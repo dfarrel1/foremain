@@ -101,7 +101,7 @@ fn memory_dir(m: &ArgMatches) -> Result<PathBuf, String> {
     }
     let project = match m.get_one::<String>("project") {
         Some(p) => fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?,
-        None => Repo::discover(&std::env::current_dir().unwrap_or_default())?.main,
+        None => Repo::locate(&std::env::current_dir().unwrap_or_default())?.main,
     };
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)

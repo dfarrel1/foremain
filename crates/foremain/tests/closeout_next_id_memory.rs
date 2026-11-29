@@ -144,6 +144,33 @@ fn closeout_track_branch_judged_by_content() {
     );
     assert!(out.out.contains("fix: git push origin --delete track/t"));
     assert!(out.out.contains("#9 MERGED track work"));
+    assert!(
+        !out.out.contains("is not released"),
+        "no open record yet: {}",
+        out.out
+    );
+
+    // An open record (phase 1's layout: <tracker_dir>/tracks/<name>.yaml),
+    // read with phase 1's parser.
+    let pickup = fx.run(&r, &["track", "pickup", "t"]);
+    assert_eq!(pickup.code, Some(0), "{}", pickup.all());
+    let out = fx.run(
+        &r,
+        &[
+            "closeout",
+            "check",
+            "--track",
+            "t",
+            "--scratch",
+            fx.tmp.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.out
+            .contains(".foremain/tracks/tracks/t.yaml is not released (status "),
+        "{}",
+        out.out
+    );
 }
 
 // --- next-id --------------------------------------------------------------
@@ -179,9 +206,20 @@ fn next_id_sees_unmerged_branches_and_the_marker_layout() {
     fx.commit(&r, "records/decisions/0040-c.md", "", "c");
     fx.git(&r, &["push", "-q", "origin", "main"]);
     assert_eq!(fx.run(&r, &["next-id", "adr"]).out, "0041\n");
+    // A version 2 marker without schema_version is refused by the one
+    // marker reader, with its fix, rather than read loosely.
     fs::write(
         r.join(".foremain.yaml"),
         "records:\n  adr_dir: records/decisions\n",
+    )
+    .unwrap();
+    let out = fx.run(&r, &["next-id", "adr"]);
+    assert_eq!(out.code, Some(2), "{}", out.all());
+    assert!(out.err.contains(".foremain.yaml"), "{}", out.err);
+    assert!(out.err.contains("fix"), "{}", out.err);
+    fs::write(
+        r.join(".foremain.yaml"),
+        "schema_version: 2\nrecords:\n  adr_dir: records/decisions\n",
     )
     .unwrap();
     assert_eq!(

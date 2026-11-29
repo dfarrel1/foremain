@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use foremain_core::flat_marker;
+use foremain_core::marker::Effective;
 use foremain_git::Outcome;
 
 /// Local `git` calls.
@@ -85,6 +85,23 @@ pub fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// Why a repository could not be used.
+#[derive(Debug)]
+pub enum RepoProblem {
+    /// Not inside a git repository.
+    NotARepo(String),
+    /// The repo marker cannot be used; the text carries what and the fix.
+    Marker(String),
+}
+
+impl std::fmt::Display for RepoProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotARepo(e) | Self::Marker(e) => f.write_str(e),
+        }
+    }
+}
+
 /// One repository, seen from a directory inside it.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -94,6 +111,9 @@ pub struct Repo {
     pub main: PathBuf,
     /// The common git directory.
     pub common: PathBuf,
+    /// The effective configuration, read by phase 1's marker loader (the
+    /// one marker reader).
+    pub config: Effective,
 }
 
 fn canon(p: &Path) -> PathBuf {
@@ -101,8 +121,9 @@ fn canon(p: &Path) -> PathBuf {
 }
 
 impl Repo {
-    /// Discover the repository containing `dir`.
-    pub fn discover(dir: &Path) -> Result<Self, String> {
+    /// The repository's paths around `dir`, without reading its marker
+    /// (for commands that need no configuration).
+    pub fn locate(dir: &Path) -> Result<Self, String> {
         let out = git(
             dir,
             &[
@@ -128,57 +149,52 @@ impl Repo {
             top: canon(Path::new(top)),
             main,
             common,
+            config: Effective::defaults(),
         })
+    }
+
+    /// Discover the repository containing `dir` and read its marker with
+    /// phase 1's loader: `.foremain.yaml`, else `.claude/agent-workflow.yaml`,
+    /// in this worktree, then in the main worktree. A marker that cannot be
+    /// used is an error, never a silent fallback to defaults.
+    pub fn discover(dir: &Path) -> Result<Self, RepoProblem> {
+        let mut r = Self::locate(dir).map_err(RepoProblem::NotARepo)?;
+        let ctx = crate::repo::Ctx {
+            cwd: dir.to_path_buf(),
+            ..crate::repo::Ctx::from_process()
+        };
+        r.config = crate::repo::Repo::discover(&ctx)
+            .map_err(|e| RepoProblem::Marker(e.to_string()))?
+            .config;
+        Ok(r)
     }
 
     /// The repository containing the current directory, or the refusal to
     /// print for `cmd`.
     pub fn here(cmd: &str) -> Result<Self, ExitCode> {
         let cwd = std::env::current_dir().unwrap_or_default();
-        Self::discover(&cwd).map_err(|e| {
-            refuse(
+        Self::discover(&cwd).map_err(|e| match e {
+            RepoProblem::NotARepo(e) => refuse(
                 cmd,
                 "not inside a git repository",
                 &e,
                 "cd into the repository and re-run",
-            )
+            ),
+            RepoProblem::Marker(e) => {
+                eprintln!("foremain {cmd}: {e}");
+                ExitCode::from(2)
+            }
         })
     }
 
-    /// The marker text: `.foremain.yaml`, else the version 1
-    /// `.claude/agent-workflow.yaml`, each looked for in this worktree, then
-    /// in the main worktree.
-    pub fn marker(&self) -> Option<String> {
-        for name in [".foremain.yaml", ".claude/agent-workflow.yaml"] {
-            for d in [&self.top, &self.main] {
-                if let Ok(t) = fs::read_to_string(d.join(name)) {
-                    return Some(t);
-                }
-            }
-        }
-        None
-    }
-
-    /// One marker key, else `default`. Dotted keys read nested values.
-    pub fn key(&self, key: &str, default: &str) -> String {
-        self.marker()
-            .and_then(|t| flat_marker::get(&t, key))
-            .unwrap_or_else(|| default.to_owned())
-    }
-
-    /// The trunk branch (`trunk:`, default `main`).
+    /// The trunk branch.
     pub fn trunk(&self) -> String {
-        self.key("trunk", "main")
+        self.config.trunk.clone()
     }
 
-    /// The track record directory (`tracker_dir:`).
+    /// The track record directory, relative to the worktree root.
     pub fn tracker_dir(&self) -> String {
-        let def = if self.main.join(".foremain.yaml").exists() {
-            ".foremain/tracks"
-        } else {
-            "docs/project/active-work"
-        };
-        self.key("tracker_dir", def)
+        self.config.tracker_dir.clone()
     }
 
     /// Every remote, `origin` first when present.

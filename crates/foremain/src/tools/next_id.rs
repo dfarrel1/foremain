@@ -39,14 +39,17 @@ pub fn command() -> Command {
 
 fn layout(repo: &Repo) -> Layout {
     let d = Layout::default();
-    let pick = |nested: &str, flat: &str, def: &str| {
-        let v = repo.key(nested, "");
-        let v = if v.is_empty() { repo.key(flat, def) } else { v };
-        v.trim_end_matches('/').to_owned()
+    let pick = |key: &str, def: &str| {
+        repo.config
+            .records
+            .get(key)
+            .map_or(def, String::as_str)
+            .trim_end_matches('/')
+            .to_owned()
     };
     Layout {
-        adr_dir: pick("records.adr_dir", "adr_dir", &d.adr_dir),
-        findings_dir: pick("records.findings_dir", "findings_dir", &d.findings_dir),
+        adr_dir: pick("adr_dir", &d.adr_dir),
+        findings_dir: pick("findings_dir", &d.findings_dir),
     }
 }
 

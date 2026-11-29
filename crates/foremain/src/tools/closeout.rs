@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::closeout::{CloseoutCheck, CloseoutReport, render};
-use foremain_core::{flat_marker, git_text};
+use foremain_core::git_text;
 
 use super::common::{Repo, gh, git, git_t, net_timeout, refuse};
 
@@ -16,8 +16,6 @@ use super::common::{Repo, gh, git, git_t, net_timeout, refuse};
 const KEY_SCAN_MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// Entries walked at most in the key scan.
 const KEY_SCAN_MAX_ENTRIES: usize = 500_000;
-/// A track record whose `status:` is one of these is released.
-const RELEASED: &[&str] = &["released", "done", "completed", "abandoned"];
 
 /// The `check` verb.
 pub fn command() -> Command {
@@ -360,19 +358,22 @@ fn check_track(repo: &Repo, slug: &str, track: Option<&str>) -> CloseoutCheck {
             }
         }
     }
+    // An open record sits under tracks/; release moves it to
+    // recently_completed/ (phase 1's store).
     let record = repo
         .main
         .join(repo.tracker_dir())
+        .join(foremain_core::track::ACTIVE_DIR)
         .join(format!("{name}.yaml"));
-    if let Ok(text) = fs::read_to_string(&record) {
-        let status = flat_marker::get(&text, "status").unwrap_or_default();
-        if !RELEASED.contains(&status.as_str()) {
-            outstanding.push(format!(
-                "track record {} is not released (status: {})",
-                record.display(),
-                if status.is_empty() { "none" } else { &status }
-            ));
-        }
+    if let Ok(bytes) = fs::read(&record) {
+        let status = foremain_core::track::Track::parse(&bytes).map_or_else(
+            |e| format!("unreadable: {e}"),
+            |r| format!("status {}", r.status),
+        );
+        outstanding.push(format!(
+            "track record {} is not released ({status})",
+            record.display()
+        ));
     }
     if outstanding.is_empty() {
         CloseoutCheck::pass("track", t, lines)

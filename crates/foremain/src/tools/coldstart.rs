@@ -47,7 +47,7 @@ struct Paths {
 
 /// The main worktree of the repository at `dir`, or `dir` itself outside git.
 fn main_checkout(dir: &Path) -> PathBuf {
-    Repo::discover(dir).map_or_else(
+    Repo::locate(dir).map_or_else(
         |_| fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
         |r| r.main,
     )
@@ -58,7 +58,7 @@ fn paths(m: &ArgMatches) -> Result<Paths, String> {
         || std::env::current_dir().unwrap_or_default(),
         PathBuf::from,
     );
-    let repo = Repo::discover(&dir)
+    let repo = Repo::locate(&dir)
         .map_or_else(|_| fs::canonicalize(&dir).unwrap_or(dir.clone()), |r| r.top);
     let key = core::marker_key(&main_checkout(&dir).display().to_string());
     let base = state_dir()?.join("coldstart");

@@ -41,7 +41,7 @@ fn instructions_size(m: &ArgMatches) -> ExitCode {
         f.map(PathBuf::from).collect()
     } else {
         let cwd = std::env::current_dir().unwrap_or_default();
-        let root = Repo::discover(&cwd).map_or(cwd, |r| r.top);
+        let root = Repo::locate(&cwd).map_or(cwd, |r| r.top);
         gates::INSTRUCTION_FILES
             .iter()
             .map(|n| root.join(n))

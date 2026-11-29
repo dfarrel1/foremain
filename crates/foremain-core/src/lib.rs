@@ -8,7 +8,6 @@
 pub mod closeout;
 pub mod coldstart;
 pub mod doctor;
-pub mod flat_marker;
 pub mod gates;
 pub mod git_text;
 pub mod marker;
