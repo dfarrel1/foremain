@@ -103,6 +103,10 @@ pub struct MarkerV1 {
     pub master_readonly: Option<bool>,
     /// `warn` or `revert` for the post-checkout hook.
     pub master_guard: Option<String>,
+    /// ADR directory (read as `records.adr_dir`).
+    pub adr_dir: Option<String>,
+    /// Findings directory (read as `records.findings_dir`).
+    pub findings_dir: Option<String>,
 }
 
 /// Which file the effective configuration came from.
@@ -394,6 +398,18 @@ impl Effective {
             e.master_readonly = v;
             set.push("master_readonly");
         }
+        for (key, raw_dir) in [
+            ("adr_dir", &raw.adr_dir),
+            ("findings_dir", &raw.findings_dir),
+        ] {
+            if let Some(v) = raw_dir.as_deref().filter(|v| !v.is_empty()) {
+                let dir = relative_dir(m, key, v)?;
+                e.records.insert(key.to_owned(), dir);
+            }
+        }
+        if !e.records.is_empty() {
+            set.push("records");
+        }
         e.set = set.into_iter().map(str::to_owned).collect();
         Ok(e)
     }
@@ -498,6 +514,12 @@ pub fn migrate(v1_text: &str) -> Result<Migration, MarkerError> {
         text.push_str(&format!("bus: {}\n", yaml_scalar(&e.bus)));
     }
     text.push_str(&format!("master_readonly: {}\n", e.master_readonly));
+    if !e.records.is_empty() {
+        text.push_str("records:\n");
+        for (kind, dir) in &e.records {
+            text.push_str(&format!("  {kind}: {}\n", yaml_scalar(dir)));
+        }
+    }
     Ok(Migration { text, dropped })
 }
 
@@ -638,6 +660,31 @@ mod tests {
             (e.tracker_dir, e.worktrees_dir, e.bus, e.trunk),
             (v1.tracker_dir, v1.worktrees_dir, v1.bus, v1.trunk)
         );
+    }
+
+    #[test]
+    fn v1_record_dirs_are_read_as_records_and_migrated() {
+        let v1 = "version: 1\nadr_dir: decisions\nfindings_dir: ./notes/f/\n";
+        let e = Effective::from_v1(v1).unwrap();
+        assert_eq!(e.get("records.adr_dir").as_deref(), Some("decisions"));
+        assert_eq!(e.get("records.findings_dir").as_deref(), Some("notes/f"));
+        assert!(e.set.contains(&"records".to_owned()));
+        assert!(Effective::from_v1("adr_dir: ../out\n").is_err());
+        assert_eq!(
+            Effective::from_v1("version: 1\n")
+                .unwrap()
+                .get("records.adr_dir"),
+            None
+        );
+        let m = migrate(v1).unwrap();
+        assert!(
+            m.text
+                .ends_with("records:\n  adr_dir: decisions\n  findings_dir: notes/f\n"),
+            "{}",
+            m.text
+        );
+        let v2 = Effective::from_v2(&m.text).unwrap();
+        assert_eq!(v2.records, e.records);
     }
 
     #[test]
