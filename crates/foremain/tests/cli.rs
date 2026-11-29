@@ -49,7 +49,7 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             count += 1;
         }
     }
-    assert!(count > 40, "surface shrank: {count} stubs");
+    assert!(count > 25, "surface shrank: {count} stubs");
 }
 
 #[test]

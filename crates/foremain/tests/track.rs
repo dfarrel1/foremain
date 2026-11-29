@@ -333,7 +333,7 @@ fn the_work_alias_takes_only_work_verbs() {
         to(&["foremain", "track", "--help"])
     );
     for (verb, why) in [
-        ("bus", "phase 5"),
+        ("bus", "is `foremain bus` now"),
         ("cluster", "dropped"),
         ("migrate", "dropped"),
         ("nope", "not a `work` verb"),

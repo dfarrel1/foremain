@@ -9,6 +9,7 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
+pub mod bus;
 pub mod config_cmd;
 pub mod doctor;
 pub mod no_personal;
@@ -233,7 +234,7 @@ fn no_personal_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt"] | ["ci", "no-personal" | "track-lint"] => true,
+        ["doctor" | "adopt"] | ["ci", "no-personal" | "track-lint"] | ["bus", _] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         _ => tools::BUILT.contains(&path),
@@ -248,6 +249,10 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true);
     for g in SURFACE {
+        if g.name == "bus" {
+            root = root.subcommand(bus::command());
+            continue;
+        }
         let mut sub = Command::new(g.name).about(g.about);
         match g.name {
             "track" => sub = track_cmd::command(),
@@ -323,7 +328,7 @@ pub fn work_alias(args: Vec<OsString>) -> Result<Vec<OsString>, String> {
         ]);
     }
     let why = match verb {
-        "bus" => "the bus moves to `foremain bus` (phase 5)",
+        "bus" => "the bus is `foremain bus` now (post, read, tail, ack, cursor)",
         "cluster" | "role" | "file" | "decisions" | "queued" | "migrate" => {
             "it is not carried into foremAIn (design 8.1: dropped, nothing calls it)"
         }
@@ -342,6 +347,9 @@ where
     T: Into<OsString> + Clone,
 {
     let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    if let Some(code) = bus::deliver_early(&args) {
+        return code;
+    }
     let invoked_as = args
         .first()
         .and_then(|a| {
@@ -433,6 +441,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
     }
     match (group, gm.subcommand()) {
         ("doctor", _) => doctor::run(gm.get_flag("json")),
+        ("bus", _) => bus::run(gm),
         ("ci", Some(("no-personal", nm))) => {
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);
             no_personal::run_cli(

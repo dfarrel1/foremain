@@ -65,6 +65,14 @@ fn schema_files() -> BTreeMap<&'static str, String> {
         text.push('\n');
         m.insert(name, text);
     };
+    add(
+        "bus-event.v2.json",
+        schemars::schema_for!(foremain_core::bus::Event),
+    );
+    add(
+        "bus-envelope.v1.json",
+        schemars::schema_for!(foremain_core::bus::Envelope),
+    );
     add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
     add(
         "closeout-report.v1.json",

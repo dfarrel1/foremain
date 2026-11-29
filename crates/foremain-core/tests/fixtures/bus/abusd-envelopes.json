@@ -1,0 +1,104 @@
+{
+ "seed_b64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+ "trust": {
+  "keys": {
+   "k_fe812c12f3ab4ce6": {
+    "machine": "host-a",
+    "party": "acme",
+    "public": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw="
+   }
+  }
+ },
+ "envelopes": [
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "team",
+   "party": "acme",
+   "id": "01M75EMYRS9K8AP6VD7F2Z8800",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRS9K8AP6VD7F2Z8800\",\"ts\":\"2026-11-11T14:02:07Z\",\"level\":\"warn\",\"topic\":\"claim\",\"msg\":\"TO track release: holding main\",\"ns\":\"internal\",\"bus\":\"team\",\"to\":[\"track:release\"],\"owner\":\"o\",\"provider\":\"codex\",\"agent\":\"reviewer\",\"session_id\":\"s-1\",\"track\":\"x\",\"host\":\"host-a\",\"cwd\":\"/work/repo\",\"branch\":\"track/x\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "ZaMjiOY7VgQbGVBWsjGcFo0hsWz6xhJgDYZMFm18CJPvtg0Rcdl9yHJwXiGXUULgjQmo/4m616zG/l87xHXQCw=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYRTZTENWFWG7WP1G8Q1",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRTZTENWFWG7WP1G8Q1\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"m\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "uXsOiMCJM+Jas9iqly3rIo+h3emj4TwtIjF4Vx6lFG5gpGo6sCcmQxvzEJHQ5pgcBuZutrcEFMZUWQaL/ucdCw=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYRVP7E7YEAKRGDHVNR9",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRVP7E7YEAKRGDHVNR9\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"quote\\\" back\\\\ lt\\u003c gt\\u003e amp\\u0026 bs\\b ff\\f nl\\n cr\\r tab\\t ctl\\u0001 us\\u001f del ls\\u2028 ps\\u2029 eé cjk日本 emoji🙂 /slash\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "xzpVbX1xnvoS7jFbRLZzxuqz9uQa7lSukxnYicQ1O3Mp20A8bR2BPrB6aWwR9mazBAlEtOCaqfVtTlmmOYXPCA=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYRXYKNHNPH74HJH4DAP",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRXYKNHNPH74HJH4DAP\",\"ts\":\"2026-11-11T14:02:10Z\",\"level\":\"info\",\"topic\":\"ack\",\"msg\":\"TO session s-1: ACK 2026-11-11T14:02:07Z — seen\",\"ns\":\"internal\",\"bus\":\"b\",\"to\":[\"session:s-1\"],\"owner\":\"o\",\"session_id\":\"s-2\",\"ref\":\"2026-11-11T14:02:07Z\",\"ref_id\":\"01M75EMYRS9K8AP6VD7F2Z8800\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "6xG1Dl/E2gj8q2ma05rK0v2I8jPh/X9Bpk29aDI/09XWgaOVPfXdLS5lENMWXEuBZkn4RZW3Q2IAFPHjX/ecDw=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYRYJWT155VAQZYZNVMV",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRYJWT155VAQZYZNVMV\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"TO session a1: TO track release: x\",\"ns\":\"internal\",\"bus\":\"b\",\"to\":[\"session:a1\",\"track:release\",\"agent:reviewer\",\"party:acme\"],\"owner\":\"o\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "jFsivszxHano9aShGXw0llfgJRYQzroO7BWUziY6ZV9rx0Z5EGS97VZ87DFZlBEhvpT3Gx5c2YxOWLSlvQ9FDA=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYS1PMKX6YHP66KTXTST",
+   "line": "{\"v\":2,\"id\":\"01M75EMYS1PMKX6YHP66KTXTST\",\"ts\":\"2026-11-11T14:02:08.123+02:00\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"m\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "19T7+oN7pso+BtY3Rq7CRE7twARzNsjnaG8y4T+ajYWSuugzHBzdUHjCIY3JJR6oV4Mn2XoHSpRLmObXmiVaAw=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "legacy-3a77d5fef157c72f53d128d92efb2207",
+   "line": "{\"ts\":\"2026-11-11T14:02:07Z\",\"level\":\"info\",\"msg\":\"x\",\"owner\":\"o\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "j4eQivw2eiJ+nobOHdo4Y8mLfQrWPdAAyANjpAljZQlMPy8QzTPW+EHlzO9gnVJT5sP++C/UEtwMYuxdjH6pBw=="
+  },
+  {
+   "ev": 1,
+   "ns": "internal",
+   "bus": "b",
+   "party": "acme",
+   "id": "legacy-93ccedafa0acb6d4d69b0300143cdb42",
+   "line": "{\"ts\":\"2026-11-11T14:02:00Z\",\"level\":\"warn\",\"msg\":\"from work bus\",\"owner\":\"o\",\"session_id\":\"w\",\"host\":\"h\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "MS5edUXSWrs7zP4g03WpYUiT617e13qnUoMW2xU/oaEfiku7GcyIJMEii9aImsLVFud9FbD06iHCgF22+CkTBQ=="
+  },
+  {
+   "ev": 1,
+   "ns": "shared/joint",
+   "bus": "b",
+   "party": "acme",
+   "id": "01M75EMYRWJMH8B6YHRHWZVE2E",
+   "line": "{\"v\":2,\"id\":\"01M75EMYRWJMH8B6YHRHWZVE2E\",\"ts\":\"2026-11-11T14:02:09Z\",\"level\":\"urgent\",\"topic\":\"sync\",\"msg\":\"joint head abc\",\"ns\":\"shared/joint\",\"bus\":\"b\",\"owner\":\"o\",\"party\":\"acme\",\"session_id\":\"s-2\"}",
+   "signer": "k_fe812c12f3ab4ce6",
+   "sig": "KYXnl/Gh9WLniuCZhkCY5KImZ12jdXS+OY2iUKa/QqhlE2D1BEXOQaaHIIUmVd0LTCmM8X8H5X+v1VkX5z0CAg=="
+  }
+ ]
+}

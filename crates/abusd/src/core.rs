@@ -1,0 +1,748 @@
+//! Paths, configuration, keys and the per-namespace log store. The event
+//! model and signatures live in `foremain_core::bus`, shared with
+//! `foremain bus`. Nothing in this module touches the network.
+
+use anyhow::{Context, Result, anyhow, bail};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use ed25519_dalek::SigningKey;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+pub use foremain_core::bus::time::{format_ts, parse_ts};
+pub use foremain_core::bus::{
+    Envelope, INTERNAL, KEY_ROOT, LineView, Policy, SHARED_PREFIX, Trust, TrustEntry, line_id,
+    line_topic, parse_line, sign, space_of, valid_bus, valid_name, verify,
+};
+
+// ---------- paths ----------
+
+fn home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow!("HOME is not set"))
+}
+
+fn xdg(var: &str, fallback: &[&str]) -> Result<PathBuf> {
+    match std::env::var_os(var) {
+        Some(v) if !v.is_empty() => Ok(PathBuf::from(v).join("agent-bus")),
+        _ => {
+            let mut p = home()?;
+            for f in fallback {
+                p.push(f);
+            }
+            Ok(p.join("agent-bus"))
+        }
+    }
+}
+
+pub fn state_dir() -> Result<PathBuf> {
+    xdg("XDG_STATE_HOME", &[".local", "state"])
+}
+
+pub fn config_dir() -> Result<PathBuf> {
+    xdg("XDG_CONFIG_HOME", &[".config"])
+}
+
+fn ns_rel(ns: &str) -> PathBuf {
+    match space_of(ns) {
+        Some(space) => Path::new("shared").join(space),
+        None => PathBuf::from("internal"),
+    }
+}
+
+/// The path agents use for a namespace file (a link in legacy mode for internal).
+pub fn ns_file(state: &Path, bus: &str, ns: &str) -> PathBuf {
+    let mut p = state.join("buses").join(bus).join(ns_rel(ns));
+    p.set_extension("jsonl");
+    p
+}
+
+/// The regular file holding a namespace's events.
+pub fn real_file(state: &Path, bus: &str, ns: &str, legacy: bool) -> Result<PathBuf> {
+    if legacy && ns == INTERNAL {
+        Ok(home()?
+            .join(".claude")
+            .join("state")
+            .join(format!("session-bus-{bus}.jsonl")))
+    } else {
+        Ok(ns_file(state, bus, ns))
+    }
+}
+
+/// Envelope store of the daemon for a namespace.
+pub fn env_store(state: &Path, bus: &str, ns: &str) -> PathBuf {
+    let mut p = state.join("sync").join(bus).join(ns_rel(ns));
+    p.set_extension("env.jsonl");
+    p
+}
+
+// ---------- configuration ----------
+
+/// Reads a top-level scalar from a flat "key: value" file with the rules of
+/// the hook's `aw_get` and the Go package's `ReadFlatKey`.
+pub fn read_flat_key(path: &Path, key: &str) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let prefix = format!("{key}:");
+    let line = text.lines().find(|l| l.starts_with(&prefix))?;
+    let mut v = line[prefix.len()..].trim().to_string();
+    if let Some(i) = v.find(" #").or_else(|| v.find("\t#")) {
+        v.truncate(i);
+    }
+    let v = v.trim();
+    let v = v
+        .strip_prefix('"')
+        .or_else(|| v.strip_prefix('\''))
+        .unwrap_or(v);
+    let v = v
+        .strip_suffix('"')
+        .or_else(|| v.strip_suffix('\''))
+        .unwrap_or(v);
+    Some(v.trim().to_string())
+}
+
+/// Machine configuration shared with the Go side: config.yaml and environment.
+#[derive(Debug, Clone)]
+#[allow(clippy::struct_field_names)] // `machine` is the config.yaml key
+pub struct Machine {
+    pub party: String,
+    pub machine: String,
+    pub legacy: bool,
+}
+
+pub fn load_machine() -> Result<Machine> {
+    let p = config_dir()?.join("config.yaml");
+    let mut party = read_flat_key(&p, "party").unwrap_or_default();
+    let mut machine = read_flat_key(&p, "machine").unwrap_or_default();
+    // Version 1 file layout: off unless asked for (design 12).
+    let mut legacy = read_flat_key(&p, "legacy").is_some_and(|v| parse_bool(&v, false));
+    if let Ok(v) = std::env::var("AGENT_BUS_PARTY")
+        && !v.is_empty()
+    {
+        party = v;
+    }
+    if let Ok(v) = std::env::var("AGENT_BUS_LEGACY")
+        && !v.is_empty()
+    {
+        legacy = parse_bool(&v, false);
+    }
+    if machine.is_empty() {
+        machine = hostname();
+    }
+    if !valid_name(&party) {
+        bail!(
+            "party {party:?} must be set (party: in {}) and match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
+            p.display()
+        );
+    }
+    let machine: String = machine
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    Ok(Machine {
+        party,
+        machine,
+        legacy,
+    })
+}
+
+fn parse_bool(s: &str, def: bool) -> bool {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => true,
+        "0" | "false" | "no" | "off" => false,
+        _ => def,
+    }
+}
+
+fn hostname() -> String {
+    fs::read_to_string("/proc/sys/kernel/hostname")
+        .or_else(|_| fs::read_to_string("/etc/hostname"))
+        .map(|s| s.trim().split('.').next().unwrap_or("").to_string())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| "machine".into())
+}
+
+/// Daemon configuration: abusd.json in the configuration directory.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonConfig {
+    /// Buses whose internal namespace this computer syncs with its own party.
+    #[serde(default)]
+    pub buses: Vec<String>,
+    /// Zenoh endpoints of the session for the operator's own computers.
+    #[serde(default)]
+    pub listen: Vec<String>,
+    #[serde(default)]
+    pub connect: Vec<String>,
+    /// Extra Zenoh configuration for the own-party session: key path -> JSON5 value.
+    #[serde(default)]
+    pub zenoh: BTreeMap<String, serde_json::Value>,
+    /// Shared spaces: name -> buses and member parties.
+    #[serde(default)]
+    pub spaces: BTreeMap<String, Space>,
+    /// One Zenoh session per other party.
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// Mutual TLS and generated access control. Required: an absent `tls`
+    /// refuses to run; `"tls": false` turns it off explicitly.
+    #[serde(default)]
+    pub tls: crate::tls::TlsSetting,
+    /// Version 1 per-clone bus files imported into a bus's internal file:
+    /// bus -> absolute paths (docs/design.md section 12).
+    #[serde(default)]
+    pub legacy_sources: BTreeMap<String, Vec<String>>,
+    #[serde(default = "default_poll_ms")]
+    pub poll_ms: u64,
+    #[serde(default = "default_repair_seconds")]
+    pub repair_seconds: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Space {
+    pub buses: Vec<String>,
+    pub parties: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub party: String,
+    pub spaces: Vec<String>,
+    #[serde(default)]
+    pub listen: Vec<String>,
+    #[serde(default)]
+    pub connect: Vec<String>,
+    #[serde(default)]
+    pub zenoh: BTreeMap<String, serde_json::Value>,
+}
+
+fn default_poll_ms() -> u64 {
+    250
+}
+fn default_repair_seconds() -> u64 {
+    600
+}
+
+pub fn load_daemon_config(path: &Path) -> Result<DaemonConfig> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let c: DaemonConfig =
+        serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+    for b in &c.buses {
+        if !valid_bus(b) {
+            bail!("bus name {b:?} is not valid");
+        }
+    }
+    for (name, s) in &c.spaces {
+        if !valid_name(name) {
+            bail!("space name {name:?} is not valid");
+        }
+        if s.buses.iter().any(|b| !valid_bus(b)) || s.parties.iter().any(|p| !valid_name(p)) {
+            bail!("space {name}: invalid bus or party name");
+        }
+    }
+    for (bus, paths) in &c.legacy_sources {
+        if !c.buses.contains(bus) {
+            bail!("legacy_sources names bus {bus}, which is not in buses");
+        }
+        for p in paths {
+            if !Path::new(p).is_absolute() {
+                bail!("legacy source {p:?} of bus {bus} must be an absolute path");
+            }
+        }
+    }
+    for l in &c.links {
+        if !valid_name(&l.party) {
+            bail!("link party {:?} is not valid", l.party);
+        }
+        for s in &l.spaces {
+            let sp = c
+                .spaces
+                .get(s)
+                .ok_or_else(|| anyhow!("link to {} names unknown space {s}", l.party))?;
+            if !sp.parties.contains(&l.party) {
+                bail!(
+                    "link to {} carries space {s}, but {} is not a member of it",
+                    l.party,
+                    l.party
+                );
+            }
+        }
+    }
+    Ok(c)
+}
+
+// ---------- keys and trust ----------
+
+/// Loads machine.key, creating it from 32 bytes of /dev/urandom when absent.
+pub fn load_or_create_key(dir: &Path) -> Result<SigningKey> {
+    let p = dir.join("machine.key");
+    if let Ok(text) = fs::read_to_string(&p) {
+        let bytes = B64
+            .decode(text.trim())
+            .context("machine.key is not base64")?;
+        let seed: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| anyhow!("machine.key must hold 32 bytes"))?;
+        return Ok(SigningKey::from_bytes(&seed));
+    }
+    let mut seed = [0u8; 32];
+    File::open("/dev/urandom")?.read_exact(&mut seed)?;
+    fs::create_dir_all(dir)?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&p)
+        .with_context(|| format!("create {}", p.display()))?;
+    writeln!(f, "{}", B64.encode(seed))?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+/// Loads trust.json; an absent file trusts nobody.
+pub fn load_trust(path: &Path) -> Result<Trust> {
+    if !path.exists() {
+        return Ok(Trust::default());
+    }
+    let text = fs::read_to_string(path)?;
+    Trust::parse(&text).with_context(|| format!("parse {}", path.display()))
+}
+
+/// The trust.json entry of this computer's key.
+pub fn trust_entry(key: &SigningKey, m: &Machine) -> (String, TrustEntry) {
+    Trust::entry_for(key, &m.party, &m.machine)
+}
+
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+// ---------- log queries ----------
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LogQuery {
+    All,
+    Since(String),
+    Digest { since: String },
+    Day(String),
+}
+
+impl LogQuery {
+    pub fn parse(params: &str) -> LogQuery {
+        let kv: HashMap<&str, &str> = params
+            .split([';', '&'])
+            .filter_map(|p| p.split_once('='))
+            .collect();
+        if let Some(day) = kv.get("day") {
+            return LogQuery::Day(day.to_string());
+        }
+        let since = kv
+            .get("since")
+            .map_or_else(String::new, ToString::to_string);
+        if kv.get("digest") == Some(&"day") {
+            return LogQuery::Digest { since };
+        }
+        if since.is_empty() {
+            LogQuery::All
+        } else {
+            LogQuery::Since(since)
+        }
+    }
+
+    pub fn params(&self) -> String {
+        match self {
+            LogQuery::All => String::new(),
+            LogQuery::Since(s) => format!("since={s}"),
+            LogQuery::Digest { since } => format!("digest=day;since={since}"),
+            LogQuery::Day(d) => format!("day={d}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct DayDigest {
+    pub count: u64,
+    pub xor: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct DigestReply {
+    pub digest: BTreeMap<String, DayDigest>,
+}
+
+// ---------- lane: one namespace of one bus ----------
+
+struct Held {
+    env: Envelope,
+    ts: String,
+}
+
+/// The daemon's state for one namespace of one bus on this computer.
+pub struct Lane {
+    pub ns: String,
+    pub bus: String,
+    pub file: PathBuf,
+    env_path: PathBuf,
+    ids: HashSet<String>,
+    /// IDs of lines imported from a legacy source and not yet scanned.
+    imported: HashSet<String>,
+    held: Vec<Held>,
+    offset: u64,
+}
+
+impl Lane {
+    pub fn open(state: &Path, bus: &str, ns: &str, legacy: bool) -> Result<Lane> {
+        let file = real_file(state, bus, ns, legacy)?;
+        if let Some(d) = file.parent() {
+            fs::create_dir_all(d)?;
+        }
+        let link = ns_file(state, bus, ns);
+        if link != file && fs::symlink_metadata(&link).is_err() {
+            if let Some(d) = link.parent() {
+                fs::create_dir_all(d)?;
+            }
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&file, &link)?;
+        }
+        let env_path = env_store(state, bus, ns);
+        if let Some(d) = env_path.parent() {
+            fs::create_dir_all(d)?;
+        }
+        let mut lane = Lane {
+            ns: ns.into(),
+            bus: bus.into(),
+            file,
+            env_path,
+            ids: HashSet::new(),
+            imported: HashSet::new(),
+            held: vec![],
+            offset: 0,
+        };
+        if let Ok(f) = File::open(&lane.env_path) {
+            for read in BufReader::new(f).lines() {
+                let text = read?;
+                if let Ok(env) = serde_json::from_str::<Envelope>(&text) {
+                    lane.remember(env);
+                }
+            }
+        }
+        Ok(lane)
+    }
+
+    fn remember(&mut self, env: Envelope) -> bool {
+        if !self.ids.insert(env.id.clone()) {
+            return false;
+        }
+        let ts = parse_line(&env.line).map_or_else(String::new, |v| v.ts);
+        self.held.push(Held { env, ts });
+        true
+    }
+
+    fn store(&mut self, env: &Envelope) -> Result<()> {
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.env_path)?;
+        let mut line = serde_json::to_vec(env)?;
+        line.push(b'\n');
+        f.write_all(&line)?;
+        Ok(())
+    }
+
+    /// Reads lines appended to the namespace file since the last scan and
+    /// returns signed envelopes for those not yet held: lines written on this
+    /// computer. A file smaller than the offset was rotated; scanning restarts.
+    pub fn scan_local(&mut self, key: &SigningKey, party: &str) -> Result<Vec<Envelope>> {
+        let mut f = match File::open(&self.file) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.offset = 0;
+                return Ok(vec![]);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let size = f.metadata()?.len();
+        if size < self.offset {
+            self.offset = 0;
+        }
+        if size == self.offset {
+            return Ok(vec![]);
+        }
+        f.seek(SeekFrom::Start(self.offset))?;
+        let mut buf = Vec::with_capacity(usize::try_from(size - self.offset).unwrap_or(0));
+        f.take(size - self.offset).read_to_end(&mut buf)?;
+        let complete = match buf.iter().rposition(|&c| c == b'\n') {
+            Some(i) => i + 1,
+            None => return Ok(vec![]),
+        };
+        self.offset += complete as u64;
+        let mut out = vec![];
+        for raw in buf[..complete].split(|&c| c == b'\n') {
+            let Ok(line) = std::str::from_utf8(raw) else {
+                continue;
+            };
+            let line = line.trim_end_matches('\r');
+            let Some(view) = parse_line(line) else {
+                continue;
+            };
+            let id = line_id(line, &view);
+            if self.ids.contains(&id) {
+                continue;
+            }
+            if !self.publishable(&view, party) {
+                eprintln!(
+                    "abusd: {} {}: not publishing {id}: its ns, bus or party does not belong here",
+                    self.bus, self.ns
+                );
+                self.ids.insert(id);
+                continue;
+            }
+            let env = sign(key, party, &self.ns, &self.bus, &id, line);
+            self.store(&env)?;
+            self.remember(env.clone());
+            out.push(env);
+        }
+        Ok(out)
+    }
+
+    fn publishable(&self, view: &LineView, party: &str) -> bool {
+        let ns_ok = match view.ns.as_deref() {
+            Some(ns) => ns == self.ns,
+            None => self.ns == INTERNAL,
+        };
+        let bus_ok = view.bus.as_deref().is_none_or(|b| b == self.bus);
+        let party_ok = self.ns == INTERNAL || view.party.as_deref() == Some(party);
+        let topic_ok = valid_name(&line_topic(view));
+        ns_ok && bus_ok && party_ok && topic_ok
+    }
+
+    /// Appends a verified remote event, byte for byte, unless it is held.
+    /// Returns whether it was new.
+    pub fn accept(&mut self, env: Envelope) -> Result<bool> {
+        if self.ids.contains(&env.id) {
+            return Ok(false);
+        }
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.file)?;
+        let mut line = env.line.clone().into_bytes();
+        line.push(b'\n');
+        f.write_all(&line)?;
+        self.store(&env)?;
+        self.remember(env);
+        Ok(true)
+    }
+
+    /// Appends a line from a legacy source, byte for byte, unless a line
+    /// with its ID is already held or already imported. Returns whether it
+    /// was appended. The next scan signs and publishes it as a local line.
+    pub fn import(&mut self, line: &str) -> Result<bool> {
+        let Some(view) = parse_line(line) else {
+            return Ok(false);
+        };
+        let id = line_id(line, &view);
+        if self.ids.contains(&id) || self.imported.contains(&id) {
+            return Ok(false);
+        }
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.file)?;
+        let mut b = line.as_bytes().to_vec();
+        b.push(b'\n');
+        f.write_all(&b)?;
+        self.imported.insert(id);
+        Ok(true)
+    }
+
+    pub fn newest_ts(&self) -> Option<&str> {
+        self.held.iter().map(|h| h.ts.as_str()).max()
+    }
+
+    /// Answers a log query with envelope payloads.
+    pub fn answer(&self, q: &LogQuery) -> Vec<Vec<u8>> {
+        let enc = |h: &Held| serde_json::to_vec(&h.env).unwrap_or_default();
+        match q {
+            LogQuery::All => self.held.iter().map(enc).collect(),
+            LogQuery::Since(s) => self
+                .held
+                .iter()
+                .filter(|h| h.ts.as_str() >= s.as_str())
+                .map(enc)
+                .collect(),
+            LogQuery::Day(d) => self
+                .held
+                .iter()
+                .filter(|h| h.ts.starts_with(d.as_str()))
+                .map(enc)
+                .collect(),
+            LogQuery::Digest { since } => {
+                vec![serde_json::to_vec(&self.digest(since)).unwrap_or_default()]
+            }
+        }
+    }
+
+    pub fn digest(&self, since: &str) -> DigestReply {
+        let mut acc: BTreeMap<String, (u64, [u8; 32])> = BTreeMap::new();
+        for h in self
+            .held
+            .iter()
+            .filter(|h| h.ts.as_str() >= since && h.ts.len() >= 10)
+        {
+            let e = acc.entry(h.ts[..10].to_string()).or_insert((0, [0u8; 32]));
+            e.0 += 1;
+            let d = Sha256::digest(h.env.id.as_bytes());
+            for (a, b) in e.1.iter_mut().zip(d.iter()) {
+                *a ^= b;
+            }
+        }
+        DigestReply {
+            digest: acc
+                .into_iter()
+                .map(|(k, (count, x))| {
+                    (
+                        k,
+                        DayDigest {
+                            count,
+                            xor: hex::encode(x),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+// ---------- legacy sources ----------
+
+/// Tails one version 1 per-clone bus file. It reads complete lines only,
+/// waits for a missing file, restarts at 0 when the file shrinks, and when
+/// the file is renamed (version 1 rotation) it finishes the old file through
+/// the open handle before opening the new one. It never writes to the file.
+pub struct LegacySource {
+    pub path: PathBuf,
+    file: Option<File>,
+    ino: u64,
+    offset: u64,
+}
+
+#[cfg(unix)]
+fn ino_of(m: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    m.ino()
+}
+#[cfg(not(unix))]
+fn ino_of(_: &fs::Metadata) -> u64 {
+    0
+}
+
+fn read_complete(f: &mut File, offset: &mut u64) -> Result<Vec<String>> {
+    let size = f.metadata()?.len();
+    if size < *offset {
+        *offset = 0;
+    }
+    if size == *offset {
+        return Ok(vec![]);
+    }
+    f.seek(SeekFrom::Start(*offset))?;
+    let mut buf = Vec::with_capacity(usize::try_from(size - *offset).unwrap_or(0));
+    f.take(size - *offset).read_to_end(&mut buf)?;
+    let Some(end) = buf.iter().rposition(|&c| c == b'\n') else {
+        return Ok(vec![]);
+    };
+    *offset += end as u64 + 1;
+    Ok(buf[..end]
+        .split(|&c| c == b'\n')
+        .filter_map(|l| std::str::from_utf8(l).ok())
+        .map(|l| l.trim_end_matches('\r').to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}
+
+impl LegacySource {
+    pub fn new(path: PathBuf) -> LegacySource {
+        LegacySource {
+            path,
+            file: None,
+            ino: 0,
+            offset: 0,
+        }
+    }
+
+    /// Returns the complete lines added since the last poll.
+    pub fn poll(&mut self) -> Result<Vec<String>> {
+        let mut out = vec![];
+        let now = fs::metadata(&self.path).ok();
+        if let Some(f) = self.file.as_mut()
+            && now.as_ref().is_none_or(|m| ino_of(m) != self.ino)
+        {
+            // Rotated or removed: drain what the old file still holds.
+            out.extend(read_complete(f, &mut self.offset)?);
+            self.file = None;
+        }
+        if self.file.is_none() {
+            let Some(m) = now else { return Ok(out) };
+            match File::open(&self.path) {
+                Ok(f) => {
+                    self.file = Some(f);
+                    self.ino = ino_of(&m);
+                    self.offset = 0;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if let Some(f) = self.file.as_mut() {
+            out.extend(read_complete(f, &mut self.offset)?);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_query_params() {
+        for q in [
+            LogQuery::All,
+            LogQuery::Since("2026-11-11T00:00:00Z".into()),
+            LogQuery::Digest {
+                since: "2026-10-01T00:00:00Z".into(),
+            },
+            LogQuery::Day("2026-11-11".into()),
+        ] {
+            assert_eq!(LogQuery::parse(&q.params()), q);
+        }
+    }
+
+    #[test]
+    fn flat_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.yaml");
+        fs::write(&p, "party: \"acme\"  # us\nlegacy: false\n").unwrap();
+        assert_eq!(read_flat_key(&p, "party").as_deref(), Some("acme"));
+        assert_eq!(read_flat_key(&p, "legacy").as_deref(), Some("false"));
+        assert_eq!(read_flat_key(&p, "machine"), None);
+    }
+}

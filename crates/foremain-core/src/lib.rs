@@ -5,6 +5,7 @@
 //! argument, so the same code runs natively and inside `foremain.wasm`
 //! (design section 7.1).
 
+pub mod bus;
 pub mod closeout;
 pub mod coldstart;
 pub mod doctor;
