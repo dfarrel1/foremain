@@ -24,6 +24,9 @@ It ships as one Rust binary (`foremain`), an optional bus daemon (`abusd`), one 
 | **Keep/discard loop** | A bounded improvement loop: a person-written program file, one editable surface, one metric, automatic revert; any agent can be the runner | Yes |
 | **Lens** (optional) | A Claude Code side panel that narrates what an agent is doing; other agents get the same data in `foremain top`, `foremain asks` and `foremain map` | Claude Code front end over neutral data |
 | **Phone** (optional) | `foremain serve`: an installable phone web app (PWA) on the person's private network, over trusted HTTPS, showing every session on every computer, the needs-you queue with one-tap answers, the bus, and loop start/stop; nothing destructive | Yes |
+| **Teams** | Several people, each with their own computers and agents, coordinate through the same tracks, worktrees and bus: claims visible to the whole team, asks routed to the right person, a team view; small teams need no extra infrastructure (section 20) | Yes |
+| **Git plane and forges** | Git as the second coordination plane: PRs and reviews, required checks, signed commits and DCO, merge queues, ownership files, issues, contributor trust gates, public-core/private-overlay repos, fork contributions. GitHub and Forgejo/Gitea first-class; plain git over SSH as the floor (section 21) | Yes |
+| **Pull-based operations** | Every machine pulls its desired state (team membership, bus trust, adapters, skills, policies, scan rules) from a git repo, verifies signed commits, and converges; drift is reported; no central push (section 22) | Yes |
 | **Practices** | Short pages on the method: inchworm, cheap loop first, one revertible module per PR, merge train, close-out | Yes |
 
 Everything that spends money, starts sessions, opens network connections or deletes data is off until a person turns it on (section 13).
@@ -50,6 +53,12 @@ The owner's words, which this design has to satisfy:
 
 > "let's put a bit of throught into how seurity and opsec and credentials are protected across all of these interactiosn. I'm not sur ehta twe ned to include tha tin this repo, but perhaps include the philosphy and the interaction space for the control mechanisms to hook up, yes?"
 
+> "I want to also enable to coordination of agents over a team of account holding humasns using many different machines across that team of humans and many different agnets across those humans and machines and it should extend within th eexisting design patterns of worktrees, message busses from files, zenoh pub/subs. and if it is becoming too complex to add it on then maybe we need to adjust the engineering design, and perhaps we might need to eeven run a [...] for cross agent development coordination, not forcing it but it might be relevant."
+
+> "yes and git coordination and git ops and such things as we already do within the [...] team and across the open community as an example of the other coordination planes to consider, but also allow for private git to be in play"
+
+> "for formain, let's start from pullbased operations being incoproated in as a first class functionality from the get go incoproating things like forgejo ... not limiting ourselves to that, but not turnign it into an afterthorugh"
+
 | Requirement | Where |
 |---|---|
 | Skills, message bus and Overwatch shared with a team | Sections 3, 6, 8 |
@@ -64,6 +73,9 @@ The owner's words, which this design has to satisfy:
 | Keep track of and manage things from a personal phone | Section 11 |
 | Works across pi, Hermes and the other agents, completed before launch | Sections 4.3, 5, 5.1, 17 |
 | Security, opsec and credentials: the philosophy and the places a person's own controls plug in, no credential store in this repo | Section 14 |
+| Coordinate agents across a team of people, machines and agents, within the existing worktree, file-bus and Zenoh patterns; adjust the design where adding on gets too complex; a managed fabric only if it is relevant | Sections 20, 14.5 |
+| Git coordination and git ops as a coordination plane, for one person, a team and the open community; private git in play | Sections 21, 5.2, 14.6 |
+| Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
 
 ## 3. Components
 
@@ -182,6 +194,9 @@ Status words: **built** = today's tools do this for that harness (the port carri
 | Loop scope enforced after each iteration | designed | designed | designed | n/a | designed | designed | n/a | designed | n/a |
 | Skills delivered | built (plugin) | designed | designed | designed (rules) | designed | designed | designed | designed (conventions) | n/a |
 | Needs-you queue: ask and get answers delivered | built (lens) | designed | designed | designed | designed | designed | designed | not planned | designed (`foremain asks`) |
+| Team: claims and path conflicts visible across people | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Team: asks routed to another person, answers delivered back | designed | designed | designed | designed | designed | designed | designed | not planned | designed |
+| Team view of teammates' sessions (`foremain top --team`) | designed | designed | designed | designed | designed | designed | designed | fallback | fallback |
 | Phone page: sessions, asks with one-tap answers, bus, loop start/stop | designed | designed | designed | designed | designed | designed | designed (later also through Hermes's own chat channels) | designed (presence through `foremain run`; no asks) | designed |
 | lens side panel | built | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned |
 
@@ -210,6 +225,26 @@ Status words: **built** = today's tools do this for that harness (the port carri
 | Phone | Full | Full; Hermes's own chat channels later (section 11) |
 
 Then, after launch and in order: Gemini CLI, OpenCode, Cursor, Aider.
+
+### 5.2 Forge support matrix
+
+Status words as above. "Floor" is plain git over SSH (a bare repo, or any forge used only as a git remote).
+
+| Feature | GitHub (`gh`) | Forgejo / Gitea | GitLab | Plain git over SSH |
+|---|---|---|---|---|
+| Tracks committed in the repo, `track release` merge proof by patch-id | built | built | built | built |
+| Merged-PR proof for `track release` and `worktree reap` | built | designed | designed | not applicable (patch-id only) |
+| Open and list PRs / merge requests | built (`gh`, today's tools) | designed | designed | degraded: branch push plus a review-request bus event |
+| Reviews and approvals | designed | designed | designed | degraded: `Reviewed-by:` trailers and signed review notes in `refs/notes/review` |
+| Required checks read before release and merge | designed | designed | designed | degraded: `foremain check run` results as signed notes in `refs/notes/checks` |
+| Branch protection read | designed | designed | designed | not available; the SSH access list is the only gate |
+| Merge queue | designed (forge queue) | designed (merge-train with a bus merge slot) | designed (forge merge trains) | designed (merge-train with a bus merge slot) |
+| `pr overlap` conflict prediction | built | designed | designed | designed (over pushed branches) |
+| Issues linked to tracks | designed | designed | designed | degraded: track records only |
+| Events: webhooks or polling | designed (polling; webhook receiver opt-in) | designed (polling; webhook receiver opt-in) | designed | polling of refs |
+| Contributor trust gate | designed | designed | designed | not applicable (no outside PRs) |
+| Signed commits and DCO checked | designed | designed | designed | designed |
+| Pull-based convergence (section 22) | designed | designed | designed | designed |
 
 ## 6. Language policy
 
@@ -273,7 +308,9 @@ foremAIn/
 | `foremain-core` | Event and decision model; session registry model; track record model and canonical serializer; repo marker and user config schemas; bus event model and signature verification; guard policy (parsed command + context → allow / refuse with text); pack model, tier filter, deal order, card codes; edit-diff and real-line helpers; ask and map models; loop program model; close-out verdict model | Touch the filesystem, network, clock or processes. Time and randomness come in as arguments, so the same code runs in `foremain.wasm` |
 | `foremain-shell` | Parse a bash command line into simple commands: argv, environment assignments, `cd` targets, `-C` and `--git-dir` options, redirections, subshells, heredocs, command substitutions | Decide policy |
 | `foremain-adapters` | One module per harness: stdin JSON → core event; decision → stdout and exit code; config and instruction-block rendering; tagged merge and exact removal; transcript readers | Decide policy |
-| `foremain-git` | Run `git` and `gh` with explicit timeouts; typed results; a timeout or error is never a pass | Use a library git implementation. foremAIn runs the user's `git` so their config, signing and hooks apply |
+| `foremain-git` | Run `git` with explicit timeouts; typed results; a timeout or error is never a pass; signature verification through `git verify-commit` | Use a library git implementation. foremAIn runs the user's `git` so their config, signing and hooks apply |
+| `foremain-forge` | The forge interface (21.3) and its implementations: GitHub through `gh`, Forgejo/Gitea through its REST API, GitLab, and the plain-git floor | Run inside a hook |
+| `foremain-converge` | Desired-state model, merge of scopes, diff against actual managed entries, apply, drift report (section 22) | Apply anything without a verified commit |
 | `foremain-bus` | Bus file layout (`${XDG_STATE_HOME}/agent-bus/`), append with size cap, cursors, delivery formatting per harness, MCP server (`rmcp`) | Open network sockets |
 | `foremain` | `clap` command tree, hook dispatcher, `git` shim entry, `ratatui` TUI | Hold logic another crate could test without I/O |
 | `abusd` | Zenoh sessions, TLS, access-control generation, trust file, import of version 1 files | Run inside a hook |
@@ -342,6 +379,12 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain serve revoke <device>` / `status` | Revoke a device's key; list devices, last use, listener, push channel | New |
 | `foremain serve service install\|uninstall` | Run `serve` as a launchd/systemd user unit | New |
 | `foremain notify test` | Send a test push to the configured channel | New |
+| `foremain team create\|invite\|join\|admit\|leave\|remove\|role\|machine\|status` | Team membership through the signed team directory (section 20) | New |
+| `foremain converge init <repo> --signers <file>` | Point this machine at a desired-state repo and set its first trust root | New |
+| `foremain converge [--apply] [--to <commit>]` | Fetch, verify signatures, show the plan; apply with `--apply` | New |
+| `foremain converge status` / `service install\|uninstall` | Applied commit, drift, age; the periodic keeper unit | New |
+| `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
+| `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -351,7 +394,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 
 | Scope | File | Notes |
 |---|---|---|
-| Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
+| Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
 | User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
@@ -495,19 +538,21 @@ Every file foremAIn writes carries `schema_version`. JSON Schemas generated from
 
 | File | Today | foremAIn reads | foremAIn writes | Schema |
 |---|---|---|---|---|
-| Track record `<tracker_dir>/<name>.yaml` | Written by `work` | Yes | Yes. Unchanged records stay byte-identical; unknown fields kept; keyed by file stem; a record whose `name` is empty or differs from its file is reported, never deleted | `track-record.v1`; v2 adds `baseline`, `harness` |
+| Track record `<tracker_dir>/<name>.yaml` | Written by `work` | Yes | Yes. Unchanged records stay byte-identical; unknown fields kept; keyed by file stem; a record whose `name` is empty or differs from its file is reported, never deleted | `track-record.v1`; v2 adds `baseline`, `harness`, `party` (the owner's party) and `paths` claimed |
 | Repo marker | `.claude/agent-workflow.yaml` | Yes, until 1.0 | `.foremain.yaml` via `migrate` or `adopt` | `marker.v2` |
-| Session registry | New | Yes | `${XDG_STATE_HOME}/foremain/sessions/<harness>-<id>.json`; closed entries pruned after 7 days | `session.v1` |
+| Session registry | New | Yes | `${XDG_STATE_HOME}/foremain/sessions/<harness>-<id>.json`; closed entries pruned after 7 days | `session.v1` (includes `party`, `owner`, `team`) |
 | Per-clone bus, version 1 | `~/.claude/state/session-bus-<12 hex>.jsonl` and cursors | For import and delivery during transition | No, after phase 4 | `bus-event.v1` |
 | Agent bus, version 2 | `${XDG_STATE_HOME}/agent-bus/buses/<bus>/<ns>.jsonl`, cursors | Yes | Yes, wire-compatible with today's `abus` and `abusd`; `provider` field carries the harness | `bus-event.v2` |
 | Bus config and keys | `${XDG_CONFIG_HOME}/agent-bus/{config.yaml,abusd.json,trust.json,machine.key,tls/}` | Yes | Same paths; legacy mode off by default | `abusd-config.v1` |
+| Desired-state repo | New | Yes, from a verified commit only | Never written by `converge`; changed by people through commits | `desired-state.v1` (22.2) |
+| Convergence state | New | Yes | `${XDG_STATE_HOME}/foremain/converge/state.json`: repo, applied commit, applied time, managed entries and their hashes, drift | `converge-state.v1` |
 | Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB | `serve-devices.v1` |
 | Session publish fields | Last prompt and last reply (240 chars) every 5 minutes | n/a | `harness`, `name`, `state`, `machine`, `repo`, timestamps; prompt and reply text only with `sessions.publish_text: true` | `session-summary.v1` |
 | Harness session stores | Claude Code's read today | Read-only, tolerant, one reader per harness; fixtures pinned per harness version | Never | Not ours |
 | Harness configs | Hand-edited | Yes | Only tagged entries foremAIn added (`"_foremain": true` in JSON, a `# foremain` marker block in TOML and YAML); `uninstall` removes exactly those | Not ours |
 | Instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursor/rules/foremain.mdc`, `CONVENTIONS.md`) | Hand-written | Yes | Only between `<!-- foremain:begin -->` and `<!-- foremain:end -->` | `instructions-block.v1` |
 | lens config | `~/.claude/lens/config.json` | Fallback | Moves to the user config | `user-config.v1` |
-| Asks and maps | `~/.claude/lens/{asks,maps,decisions}/`, `overview.json` | Yes, one file at a time | `${XDG_STATE_HOME}/foremain/{asks,maps}/`, read by lens and the CLI alike; answered and dismissed asks pruned after 1 day, maps after 7 days | `ask.v1`, `map.v1` |
+| Asks and maps | `~/.claude/lens/{asks,maps,decisions}/`, `overview.json` | Yes, one file at a time | `${XDG_STATE_HOME}/foremain/{asks,maps}/`, read by lens and the CLI alike; answered and dismissed asks pruned after 1 day, maps after 7 days | `ask.v1` (includes `party`, `owner`, `route`), `map.v1` |
 | Card packs | `packs/*.json`; user packs `~/.config/fun/packs/` | Yes. Flashcard fields `repo`, `source`, `blob`, `status`, `checked` kept; a card whose source doc changed at the remote trunk is withheld | `foremain fun check` writes `${XDG_STATE_HOME}/fun/withheld.json`, which lens reads | `pack.v1` |
 | fun state | `~/.config/fun/{off,weights.json}`, `~/.local/state/fun/` | Yes, CLI and lens alike | Same paths | `fun-state.v1` |
 | Cold-start marker | `<repo>/.claude/coldstart.md` | An in-repo file is never executed; `check` prints one line saying how to move it | `${XDG_STATE_HOME}/foremain/coldstart/<first 12 hex of SHA-256 of the main worktree path>.md` | `coldstart.v1` |
@@ -552,6 +597,10 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Phone devices | None paired; pairing codes expire after 5 minutes and work once | `foremain serve pair` |
 | Destructive actions from the phone | Do not exist | n/a |
 | Push notifications | Off; when on, no ask text unless asked | `serve.push`, `notify.include_text` |
+| Applying pulled desired state | `converge` reports the plan; nothing applies | `foremain converge --apply`, or `converge.mode: apply` for the keeper |
+| Convergence keeper | Not installed | `foremain converge service install` |
+| Forge writes (PR, review, issue comments) | Only by an explicit command; no automatic comments | The command |
+| Webhook receiver | Off; forges are polled | `forge.webhook` |
 | Telemetry | None exists | n/a |
 
 ### 13.2 Deletion
@@ -665,6 +714,35 @@ Each extension point is a declared command or URL in the user config (`security:
 | The append-only local audit log and bus audit lines | Any central log or SIEM, through the `audit` sink |
 | A policy request format and approval routing | A policy engine, if any, and the action classes that require it |
 
+### 14.5 Teams
+
+Each person keeps their own trust root; what crosses between people is only what the team space carries, and every membership change is a signed, audited event.
+
+| Concern | Rule |
+|---|---|
+| Per-party trust | Each person is a party with their own certificate authority and machine keys. A teammate's machines are trusted only for the team's shared spaces, never for the person's `internal` namespace, which is never declared on a link to anyone else (the existing link-session rule) |
+| Least-privilege namespaces | `internal` stays per person. The team space `shared/team-<name>` carries claims, presence, routed asks and posts. A repo or sub-group that needs a narrower audience gets its own space with only its members. Agents post to a shared space only through the CLI or with `FOREMAIN_BUS_MCP_SHARED=1` |
+| What crosses between people | Claim events (track, paths, owner, party), presence (harness, repo, track, state, timestamps), asks routed outside the person (question text, `route`, `ref_id`) and their answers, posts made to the team space. Never prompt or reply text, `cwd`, `host`, transcripts, credentials or another person's phone keys. Everything passes through `redact` before it leaves |
+| Directory authority | The team directory (20.4) is applied only from a commit that verifies against the team state repo's allowed signers (14.6) |
+| Revocation timing | A removal takes effect on each machine when it converges to the signed commit, prompted by the `team` bus event, with no daemon restart (20.5); a machine that is offline applies it on its next connection, before it accepts any event. Certificates carry `close_link_on_expiration`. Data already received by a removed person stays with them; revocation stops new data |
+| Approvals across people | The `policy` hook may name another person's `approval` channel (for example a second person approves a release); the approving device's signature and the request are posted to the team space |
+| Audit | Admit, remove, role change and machine revocation are directory updates: signed, kept in the local audit log of every member, and posted to the team space. Each person's own actions stay in their own audit log |
+
+### 14.6 Git and pulled configuration
+
+The trust root for everything a machine pulls is the commit signature, not the forge and not push access.
+
+| Concern | Rule |
+|---|---|
+| Signature verification | `converge` applies a commit only if it and every commit since the last applied one verify against the allowed-signers list (`git verify-commit`, SSH or OpenPGP signatures). An unsigned or unknown-signer commit refuses the whole update and is reported |
+| Changing who may sign | `allowed_signers` changes only in a commit signed by a signer listed in the previous version; the first list comes out of band (`converge init --signers`, or the team invite) |
+| Who may push | Forge branch protection (required review, signed commits) or the SSH access list on a bare repo. Push access alone cannot change any machine: a compromised forge or account without a signer key cannot inject configuration |
+| What a desired-state repo may hold | References, never values: `secrets` references, policies, adapter lists, skills pins, scan rules, team directory. `foremain scan` runs on it in CI and refuses credential material |
+| Outside contributors | Fork PRs run with no secrets and no write token; a contributor trust gate requires a maintainer's approval before any job with secrets runs |
+| Public core, private overlay | The private repo pins a public commit; nothing private flows back except through a reviewed PR that passes the leak gate (`foremain ci no-personal` plus the maintainer's needles) |
+| Forge credentials | Tokens only through the `secrets` interface, scoped to the repos used, and never given to an agent's environment beyond the one forge command |
+| Audit | Every applied commit, refused update and drift report is an audit line and a bus event |
+
 ## 15. New capabilities
 
 All designed, not built. Each works for every harness through the core; the adapter column in section 5 says how it is delivered.
@@ -756,6 +834,12 @@ Each phase ports one group, proves parity against the tool it replaces, and swit
 | 10 | **Phone**: `foremain-serve`, `web/`, pairing, push | The phone-page CI tests pass; from a real Android phone and a real iPhone on iOS 16.4 or later, through the tailnet HTTPS route: install to the home screen, pair, receive a Web Push for a new ask, see the offline shell with last-known state, see sessions from host-a and host-b, answer an ask raised by a Claude Code, a Codex and a pi session and see each delivered on the next turn, post to the bus, start and stop a loop; a revoked device is refused | `foremain serve service install` on host-a. Back: `uninstall`, revoke the device |
 | 11 | Launch: README, site, marketplace entry, release | Section 18 checklist passes; a cold reader installs on a clean machine from the README alone with Claude Code, and again with Codex CLI | Repo made public |
 | 12 | Adapters for Gemini CLI, OpenCode, Cursor, Aider, in that order, one PR each, after launch | The harness check against each real harness | Per adapter, `install --apply` on host-a |
+| T0 | **Team data model**, before launch, landing with the phase that ports each format: `party`, `owner`, `team` in the session registry (phase 2); `party` and `paths` in track records v2; `party`, `owner`, `route` in asks (phase 6); the team directory schema in `schemas/` (no code reads it yet) | Schemas exported and versioned; a record written today is read unchanged by the team phases; bus events already carry `party` and `owner` | Nothing to switch |
+| T1 | **Team mode over peer links**, after launch: `foremain team`, the directory in the team state repo (through P0's convergence), hot reload of trust in `abusd`, claims and conflict warnings, routed asks, `top --team` | Three people on three networks joined by one tailnet, two machines each, Claude Code, Codex and pi sessions: claims and conflicts appear on every machine; an ask routed to a teammate reaches their phone and the answer returns; removing a person stops their events on every daemon without a restart | `foremain team join` per person |
+| P0 | **Pull-based operations**, before launch, landing with phase 2: `desired-state.v1`, `foremain converge` (init, plan, apply, status, keeper) for adapters, skills, instruction blocks, policies and scan rules; signature verification | A fixture state repo with signed, unsigned and wrong-signer commits: only verified commits apply; drift on a managed entry is reported, not overwritten; revert of a commit converges back; offline keeps the last applied state | `foremain converge init` on host-a and host-b against one state repo. Back: remove the converge config |
+| F0 | **Forge interface**, GitHub (porting today's `gh` uses) and Forgejo/Gitea, before launch | CI runs a real Forgejo from its container image: create repo, push a branch, open a PR, set branch protection and a required check, read checks and reviews, prove a merge for `track release`; the GitHub implementation passes the same suite against a test repo on manual dispatch; the plain-git floor passes the degraded rows of 5.2 against a bare repo over SSH | `forge` detected per repo |
+| F1 | GitLab implementation, after launch | The same suite against a GitLab container | Per repo |
+| T2 | **Team fabric backend**, after launch, optional | The same scenario through Zenoh routers; no peer links; a removed identity is refused at the router | `bus.backend: fabric` per machine. Back: `peer` |
 
 After launch the source repos keep a README pointing to foremAIn, and their copies of ported tools are removed.
 
@@ -812,3 +896,205 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Phone access route | Primary: a tailnet's built-in HTTPS (for example `tailscale serve`) in front of `foremain serve` on loopback. Documented alternatives: a reverse proxy with a DNS-01 certificate for a private name, and a private CA installed on the phone. Plain HTTP is never offered |
 | Credentials | foremAIn holds no credential store; it defines the `secrets`, `policy`, `approval`, `redact`, `audit` and `scan` extension points (section 14) and the person brings their own tools |
 | Eval budget per release run | 20 USD (`--max-budget-usd 20`); evals run on release and manual dispatch only |
+| Team identity model | Open. Recommended: a person is a party; a team is a shared space with a signed directory (20.1, 20.4) |
+| Team transport | Open. Recommended: peer links over any VPN or tailnet for small teams, no extra infrastructure; an optional team fabric backend (Zenoh routers on a private mesh with per-identity access control) for larger or cross-organization teams, after launch (20.7) |
+| Team data model before launch | Open. Recommended: yes (phase T0), so team mode is not a breaking change |
+| Pull-based operations | First-class from the start (phase P0, before launch): machines pull and verify desired state; no central push is ever required |
+| Forges | Forge interface with GitHub and Forgejo/Gitea as first-class implementations before launch (phase F0), GitLab next, plain git over SSH as the floor |
+
+## 20. Teams
+
+Several people, each with an account, their own computers and their own agents, coordinate the same way one person does today: through tracks and worktrees for claimed work, the file bus for messages, and Zenoh for carrying the bus between computers. Team mode adds a signed team directory, routing of asks between people, and a team view. A small team needs no infrastructure beyond a VPN or tailnet they already share.
+
+### 20.1 The model
+
+| Layer | What it is | Identity | Where the identity lives |
+|---|---|---|---|
+| Team | A named group that shares repos and one bus space | Team name and the admin keys listed in its directory | The signed team directory (20.4) |
+| Person | Someone with an account in the team | A handle (`owner`) and a party: their own certificate authority, whose fingerprint is in the directory | `config.yaml` `party`; directory entry |
+| Machine | One of that person's computers | ed25519 machine key (`k_...`) and a TLS certificate `<party>.<machine>` signed by the person's authority | `machine.key`, `tls/`; directory entry |
+| Session | One harness session (any agent) on that machine | `session_id`, `harness`, optional `agent` name | Session registry, every bus event |
+
+**Attribution.** Every track record, bus event, ask and audit line carries `owner` and `party`, and sessions carry `harness` and `session_id`, so any action reads as "this agent, in this session, on this machine, for this person". A person is accountable for their agents; an agent never acts under another person's identity.
+
+### 20.2 What extends unchanged
+
+Most of team mode is the existing design with a wider audience.
+
+| Pattern | Today (one person) | In a team |
+|---|---|---|
+| Worktrees | One per track, per machine | Unchanged: worktrees are per machine; nothing about them crosses machines |
+| Tracks | Records committed in the repo; `release` refuses until merged | Unchanged records, now with `party` and `paths`. `pickup` refuses a track name held by another person. A `claim` event on the team space makes a claim visible before it is pushed |
+| Path conflicts | `foremain pr overlap` across one person's PRs | Overlap is checked against every active track's `paths` and every open PR in the team: `track.context` and `pickup` warn when another person's track claims the same paths; `policies.claims: refuse` turns the warning into a refusal of writes to those paths |
+| File bus | One file per namespace per machine; `internal` and `shared/<space>` | Unchanged. `internal` stays per person. The team is the shared space `shared/team-<name>`, whose member parties are the team's people |
+| Zenoh sync | Own-party session plus one link session per other party; `abusd tls add-party` installs another party's authority; access control generated per session | Unchanged mechanism: each teammate is a linked party carrying only the team space. foremAIn writes `abusd.json` spaces, links and `trust.json` from the directory instead of by hand |
+| Asks | Raised by a session, answered by its person | An ask carries `route`: by default the session's own person; `person:<handle>`, `role:<name>` (roles from the directory, such as `reviewer`) or `team`. Asks routed outside the person travel on the team space; the answer comes back as an event with `ref_id` and is delivered on the asking session's next turn |
+| Phone | One person's app, served by one of their machines | Unchanged per person: each person pairs their own phone with their own machine. It shows their sessions, asks routed to them, and the team view |
+| Overwatch | Supervises one person's sessions | One Overwatch per person, acting only on that person's sessions; it may read the team space and route asks to teammates. The team view is read-only |
+| Team view | n/a | `foremain top --team`, `foremain map --team` and the phone's team screen show teammates' presence and claims as each person publishes them: `team.publish: presence` (default: harness, repo, track, state, timestamps) or `off` |
+
+### 20.3 Joining, leaving and revocation
+
+| Action | Command | Effect |
+|---|---|---|
+| Create a team | `foremain team create <name> --state <repo>` | Writes the first directory in the team's desired-state repo (section 22) as a commit signed by the creator, who is its first admin and first allowed signer |
+| Invite | `foremain team invite <handle>` (admin) | An invite file: team name, current directory, admin keys, network endpoints. Sent by the admin through any channel |
+| Join | `foremain team join <invite>` | Creates the person's authority and machine keys if absent and writes a join request (authority certificate, machine trust entries, handle) |
+| Admit | `foremain team admit <request>` (admin) | A signed commit to the team state repo adding the person (a PR where branch protection asks for review); a `team` bus event names the commit so every member converges at once |
+| Add or revoke a machine | `foremain team machine add\|revoke <machine>` (the person, countersigned by an admin) | A directory update for that machine only |
+| Leave or remove | `foremain team leave` / `foremain team remove <handle>` (admin) | A directory update removing the party; daemons drop its link session and trust entries on receipt |
+| Roles | `foremain team role <handle> <role>` (admin) | Roles used for ask routing and approvals; no role grants access to anyone's `internal` namespace |
+
+### 20.4 The team directory
+
+The directory is one JSON file (`team-directory.v1`) in the team's desired-state repo: team name, people (handle, party, authority fingerprint, forge logins, roles), machines (key ID, certificate name, endpoints), spaces and their members, admins. Each change is a commit signed by an allowed signer (22.4); every member's machine pulls and verifies it. A `team` event on the bus names the new commit so machines converge without waiting for their next poll. It replaces the hand-edited `trust.json` entries and `abusd tls add-party` calls of today.
+
+### 20.5 Complexity assessment
+
+Team mode fits the existing design. The worktree, track, file-bus and Zenoh patterns extend without change; four things need design changes, and only one of them needs infrastructure.
+
+| Need | Fits as-is | Design change |
+|---|---|---|
+| Per-person identity, parties, shared spaces, signed events, link sessions per party, per-session access control | Yes: built in today's bus daemon | None |
+| Tracks, worktrees, claims, asks, phone, Overwatch | Yes, with the `party`/`owner`/`route` fields | The fields must exist before launch (phase T0) |
+| Distributing keys and membership | No: today each machine's `trust.json` and each link's authority are edited by hand on every member's machine | The signed team directory (20.4) |
+| Timely revocation | No: `abusd` reads `trust.json` and `abusd.json` only at start | Hot reload of trust and links when a directory update arrives |
+| Reaching people who share no LAN | Yes, when they share any VPN or tailnet: links connect by tailnet address | foremAIn never does NAT traversal itself; the network layer provides reachability |
+| Many people | No: peer links grow with the number of people (each daemon keeps one link session per teammate and connects to each), and every member must reach every other | An optional fabric backend (20.7) |
+
+**Verdict.** The base design does not need to change; team mode is the existing patterns plus a signed directory and hot reload. Peer links are the recommended transport up to a designed limit of 8 people per team, to be measured in phase T1. Past that, or across organizations that share no VPN, the transport, not the model, is what gets too complex, and the answer is an optional backend behind the existing `Transport` interface.
+
+### 20.6 Small teams: peer links
+
+Each person runs `abusd` on their machines. Teammates' machines are linked parties reached over a VPN or tailnet the team already uses. No server, no router, no directory service: the directory travels on the bus itself. This is the default and needs nothing beyond foremAIn.
+
+### 20.7 Larger teams: an optional team fabric
+
+A team fabric is Zenoh router(s) on a private mesh, with per-identity access control and enrollment. It is a second implementation of the daemon's `Transport` interface (`bus.backend: fabric`), so agents, files, events, tracks and asks are unchanged.
+
+| Property | Peer links | Team fabric |
+|---|---|---|
+| Topology | Every member's daemon links to every teammate's machines | Each daemon connects in client mode to the team's router(s) |
+| Reachability | Shared VPN or tailnet | Routers on a private mesh every member enrolls into |
+| Identity | Each person's own authority; one link session per party, because access control matches only the certificate name | The fabric's enrollment issues each identity its certificate under one authority, so a name can be enforced per identity at the router |
+| Access control | Generated per link session on every daemon | Per identity at the router, generated from the directory |
+| Revocation | Directory update applied by every daemon | Directory update applied at the router; a removed identity is refused there |
+| Infrastructure | None | Router hosts and an enrollment service the team runs |
+| When | Up to the designed limit of 8 people; one organization | Larger teams; several organizations; members without a shared VPN |
+
+foremAIn ships the interface and the peer backend; the fabric backend is designed for after launch, and any mesh that provides Zenoh routers, per-identity access control and enrollment can sit behind it.
+
+## 21. Git as a coordination plane
+
+foremAIn coordinates through two planes. The bus carries live, short-lived coordination (claims, presence, asks). Git carries durable, reviewed decisions: code, track records, and desired state. Both work with or without a forge; a forge adds reviews, required checks and merge queues on top.
+
+### 21.1 Patterns
+
+| Pattern | What foremAIn does |
+|---|---|
+| PRs and reviews | Tracks open one PR per module with a "Reverting this" section; the reviewer runs before a PR opens; `foremain forge pr create` uses the repo's forge |
+| Branch protection and required checks | `track release`, merge-train and close-out read the protection rules and required checks through the forge interface and never treat a missing or pending check as a pass; `foremain ci` gates are offered as required checks |
+| Signed commits and DCO | `foremain git-hook commit-msg` adds and checks `Signed-off-by:` where `git.require_dco` is set; `pre-push` refuses unsigned commits where `git.require_signed` is set. Agents sign with the person's own git signing setup; foremAIn never handles key material |
+| Merge queues and trains | The forge's merge queue where it has one; otherwise the merge-train skill with `pr overlap` and one merge slot claimed on the bus |
+| Ownership | A `CODEOWNERS`-style file is read for ask routing (`route: owners-of:<path>`) and claim-conflict context |
+| Issues as tracked work | `foremain track pickup --issue <ref>` links a track to an issue; `release` can comment on it with an explicit flag |
+| Track records in the repo | Unchanged: claims are reviewable and travel with the code |
+| Contributor trust gate | A required check that passes only for listed contributors or after a maintainer's approval; fork PRs never see secrets |
+| Public core, private overlay | A public open-community repo plus a private repo that pins one public commit and overlays private files onto an assembled tree. foremAIn supports tracks in both, pin bumps as their own PR, and a leak gate before any public push |
+| Fork contributions | `templates/CONTRIBUTING.agents.md` tells an outside agent what a PR must carry: DCO, signed commits, one module per PR, `foremain ci` passing locally |
+
+### 21.2 Three audiences
+
+| | One person | A team with accounts | The open community |
+|---|---|---|---|
+| Who they are | One person and their agents | People in the team directory, each with their agents | Strangers and their agents |
+| Where they push | Their own branches | Branches in shared repos, under branch protection | Forks only |
+| Bus | Their `internal` namespace | `internal` plus the team space | None; git and the forge only |
+| Trust | Their own keys | Team directory and allowed signers | The contributor trust gate and maintainer review |
+| Who merges | The person | Per branch protection and the merge train | A maintainer |
+| Desired state | Their own state repo | The team state repo, layered under their own | Not applicable |
+
+### 21.3 The forge interface
+
+foremAIn needs these operations from a forge. Each implementation declares which it supports, and `foremain forge status` prints the rest as degraded.
+
+| Operation | Input → output |
+|---|---|
+| `pr.create`, `pr.list`, `pr.get` | Branch, base, title, body → PR reference, state, head commit, mergeability |
+| `pr.merged_proof` | Branch → the merged PR and its merge commit, or none |
+| `reviews.list`, `reviews.request` | PR → reviews with author and state; request a reviewer |
+| `checks.list` | Commit → each check's name, state, conclusion; required checks marked |
+| `protection.get` | Branch → required reviews, required checks, signed-commit rule, who may push |
+| `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels; comment |
+| `events.poll` / `events.webhook` | Since a cursor → PR, review, check and push events; a webhook receiver is opt-in |
+| `identity.login` | Forge login → team directory handle |
+
+| Implementation | How | Status |
+|---|---|---|
+| GitHub | `gh` with the person's own login | Designed; today's tools use `gh` for merged-PR proof and overlap |
+| Forgejo / Gitea | REST API v1 with a token from the `secrets` interface; the reference for self-hosted, private git | Designed, before launch |
+| GitLab | REST API v4 | Designed, after launch |
+| Plain git over SSH | No forge API | The floor (21.4) |
+
+### 21.4 Without a forge
+
+Everything that matters still works over plain git: tracks and their merge proof by patch-id, signed commits and DCO, pull-based convergence, the bus, guards and close-out. What degrades:
+
+| Lost | Replacement |
+|---|---|
+| PRs | A pushed branch plus a review-request event on the bus |
+| Reviews | `Reviewed-by:` trailers and signed review notes under `refs/notes/review` |
+| Required checks | `foremain check run` results written as signed notes under `refs/notes/checks`, read by `release` and merge-train |
+| Branch protection | The SSH access list; the commit-signature check in convergence remains the trust root |
+| Merge queue | Merge-train with a bus merge slot |
+| Issues | Track records |
+| Outside contributions | Patches or bundles sent to a maintainer |
+
+## 22. Pull-based operations
+
+Each machine pulls the state it should be in from a git repo, checks that every change was signed by someone allowed to make it, and converges. Nothing is pushed to a machine from a central server, a machine that cannot reach the repo keeps its last applied state, and a change is undone by reverting its commit.
+
+### 22.1 What is pulled
+
+| Desired state | Applied to |
+|---|---|
+| Team directory | `trust.json`, `abusd.json` links and spaces, routed-ask roles (section 20) |
+| Bus spaces and parties | `abusd.json` |
+| Adapters per machine or group | `foremain adapter install` for each listed harness, through its tagged-merge rules (13.5) |
+| Skills and instruction blocks | Skills versions; managed blocks in instruction files |
+| Policies and guard settings | User config `policies`, `security` extension-point references |
+| Scan rules | `foremain scan` rule files |
+
+### 22.2 Desired-state repo layout
+
+```
+foremain.state.yaml        schema_version, scope (person | team), signers file, locked keys
+allowed_signers            git allowed-signers format (SSH keys), or an OpenPGP keyring file
+team/directory.json        team directory (team scope only)
+bus/spaces.yaml            spaces, member parties, link endpoints
+adapters/<group>.yaml      harnesses to install, per machine group
+machines/<machine>.yaml    group membership and per-machine overrides
+skills/pins.yaml           skill set versions
+instructions/*.md          managed instruction blocks
+policies/*.yaml            guard policies, security extension-point references (never values)
+scan-rules/*.yaml          extra scan rules
+```
+
+Scopes layer in this order: team state, then the person's own state, then the machine file. A key listed under `locked` in the team state cannot be overridden by a person's state.
+
+### 22.3 The convergence loop
+
+| Step | What happens |
+|---|---|
+| Fetch | `git fetch` the state repo (any remote: forge, bare repo over SSH, local path) |
+| Verify | Every commit from the last applied one to the target verifies against the allowed signers (22.4); otherwise stop and report |
+| Plan | Render the desired managed entries from the layered scopes; diff against the actual managed entries recorded at the last apply |
+| Drift | An actual managed entry that differs from what was last applied is drift: reported on the bus, by `foremain doctor` and on the phone status screen, never overwritten unless `--apply --fix-drift` is given. Entries foremAIn does not manage are never touched |
+| Apply | Only with `--apply` (or `converge.mode: apply` for the keeper): applies the plan, shows the diff, writes `converge/state.json`, posts an audit event |
+| Keeper | `foremain converge service install` runs the loop periodically (default every 15 minutes, report mode); a `team` or `state` bus event prompts an immediate run |
+| Rollback | `git revert` in the state repo, then converge; or `foremain converge --to <commit>` to hold an older verified commit locally, shown as drift from head |
+| Offline | No fetch means no change; the last applied state stays in force and `converge status` shows its age |
+
+### 22.4 Trust
+
+The first allowed-signers list comes out of band, from `converge init --signers` or a team invite. After that, a change to `allowed_signers` is accepted only in a commit signed by a signer in the previous list, so trust chains forward from the first list. A forge or SSH host that serves the repo is not trusted; only signatures are (14.6).
