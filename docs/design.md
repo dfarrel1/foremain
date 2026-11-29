@@ -896,9 +896,9 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Phone access route | Primary: a tailnet's built-in HTTPS (for example `tailscale serve`) in front of `foremain serve` on loopback. Documented alternatives: a reverse proxy with a DNS-01 certificate for a private name, and a private CA installed on the phone. Plain HTTP is never offered |
 | Credentials | foremAIn holds no credential store; it defines the `secrets`, `policy`, `approval`, `redact`, `audit` and `scan` extension points (section 14) and the person brings their own tools |
 | Eval budget per release run | 20 USD (`--max-budget-usd 20`); evals run on release and manual dispatch only |
-| Team identity model | Open. Recommended: a person is a party; a team is a shared space with a signed directory (20.1, 20.4) |
-| Team transport | Open. Recommended: peer links over any VPN or tailnet for small teams, no extra infrastructure; an optional team fabric backend (Zenoh routers on a private mesh with per-identity access control) for larger or cross-organization teams, after launch (20.7) |
-| Team data model before launch | Open. Recommended: yes (phase T0), so team mode is not a breaking change |
+| Team identity model | A person is a party; a team is a shared space with a signed directory in the team's desired-state repo (20.1, 20.4) |
+| Team transport | Peer links over any VPN or tailnet up to the designed limit of 8 people, no extra infrastructure; an optional team fabric backend (Zenoh routers on a private mesh with per-identity access control) behind the `Transport` interface for larger or cross-organization teams, after launch (20.6, 20.7) |
+| Team data model before launch | Yes: phase T0 lands the `party`, `owner`, `team`, `paths` and `route` fields and the directory schema before launch, so team mode is not a breaking change |
 | Pull-based operations | First-class from the start (phase P0, before launch): machines pull and verify desired state; no central push is ever required |
 | Forges | Forge interface with GitHub and Forgejo/Gitea as first-class implementations before launch (phase F0), GitLab next, plain git over SSH as the floor |
 
