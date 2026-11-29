@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod doctor;
 pub mod no_personal;
+pub mod tools;
 
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
@@ -237,7 +238,12 @@ pub fn command() -> Command {
         let mut sub = Command::new(g.name).about(g.about);
         match g.name {
             "doctor" => sub = sub.arg(json_flag()),
-            _ if g.verbs.is_empty() => sub = sub.arg(rest()),
+            _ if g.verbs.is_empty() => {
+                sub = match tools::single_command(g.name) {
+                    Some(built) => built.about(g.about),
+                    None => sub.arg(rest()),
+                };
+            }
             _ => {
                 // `foremain fun` alone draws a card; every other group needs a verb.
                 sub = sub.subcommand_required(g.name != "fun");
@@ -247,6 +253,8 @@ pub fn command() -> Command {
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
+                    } else if let Some(built) = tools::verb_command(g.name, v) {
+                        built
                     } else {
                         Command::new(*v).arg(rest())
                     });
@@ -290,6 +298,9 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
     let Some((group, gm)) = m.subcommand() else {
         return ExitCode::from(2);
     };
+    if let Some(code) = tools::dispatch(group, gm.subcommand(), gm) {
+        return code;
+    }
     match (group, gm.subcommand()) {
         ("doctor", _) => doctor::run(gm.get_flag("json")),
         ("ci", Some(("no-personal", nm))) => {

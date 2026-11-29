@@ -34,7 +34,10 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             }
         }
         for p in paths {
-            if p == ["doctor"] || p == ["ci", "no-personal"] {
+            if p == ["doctor"]
+                || p == ["ci", "no-personal"]
+                || foremain::tools::BUILT.contains(&p.as_slice())
+            {
                 continue;
             }
             let mut args = p.clone();
@@ -49,7 +52,7 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             count += 1;
         }
     }
-    assert!(count > 60, "surface shrank: {count} stubs");
+    assert!(count > 40, "surface shrank: {count} stubs");
 }
 
 #[test]

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use foremain_core::closeout::CloseoutReport;
 use foremain_core::doctor::DoctorReport;
 use foremain_core::personal::Finding;
 
@@ -63,6 +64,10 @@ fn schema_files() -> BTreeMap<&'static str, String> {
         m.insert(name, text);
     };
     add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
+    add(
+        "closeout-report.v1.json",
+        schemars::schema_for!(CloseoutReport),
+    );
     add(
         "no-personal-finding.v1.json",
         schemars::schema_for!(Finding),

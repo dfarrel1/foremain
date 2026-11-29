@@ -5,8 +5,18 @@
 //! argument, so the same code runs natively and inside `foremain.wasm`
 //! (design section 7.1).
 
+pub mod closeout;
+pub mod coldstart;
 pub mod doctor;
+pub mod flat_marker;
+pub mod gates;
+pub mod git_text;
+pub mod memory;
+pub mod overlap;
 pub mod personal;
+pub mod reap;
+pub mod records;
+pub mod scratch;
 
 /// The foremAIn version, shared by the CLI, the daemon and the wasm module.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
