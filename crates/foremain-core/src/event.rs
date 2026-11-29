@@ -64,6 +64,13 @@ pub enum Tool {
         /// The file, absolute or relative to the session's directory.
         path: String,
     },
+    /// One tool call that writes several files (a patch).
+    Writes {
+        /// The harness's tool name, for messages.
+        tool: String,
+        /// Every file the call adds, changes, deletes or moves to.
+        paths: Vec<String>,
+    },
     /// Any other tool: foremAIn has nothing to say about it.
     Other {
         /// The harness's tool name.

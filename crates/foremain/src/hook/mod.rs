@@ -6,8 +6,8 @@
 //! hands the outcome back to the adapter for printing. A handler that fails
 //! internally allows and writes one line to `foremain.log` (design 13.3).
 
-mod facts;
-mod state;
+pub(crate) mod facts;
+pub(crate) mod state;
 mod stubs;
 mod wired;
 
@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use foremain_adapters::claude_code;
+use foremain_adapters::{claude_code, codex};
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use foremain_core::guard::{self, AgentRefsMode, GuardContext, RepoFacts};
 use foremain_core::handlers::{self, names};
@@ -283,7 +283,7 @@ pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
         Some((_, true)) => {}
         Some((_, false)) => {
             eprintln!(
-                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: only the Claude Code adapter is built so far\nfix: use --harness claude-code, or the git fallback once it lands",
+                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: the built adapters are claude-code and codex\nfix: use one of those, or the git fallback: foremain adapter install git",
                 foremain_core::NOT_BUILT
             );
             return ExitCode::from(1);
@@ -321,7 +321,12 @@ pub fn handle(
     env: &HookEnv,
     from_plugin: bool,
 ) -> foremain_adapters::Rendered {
-    let event = match claude_code::parse_input(kind, input) {
+    let parsed = if harness == codex::HARNESS {
+        codex::parse_input(kind, input)
+    } else {
+        claude_code::parse_input(kind, input)
+    };
+    let event = match parsed {
         Ok(e) => e,
         Err(e) => {
             if let Some(dir) = env.state_dir() {
@@ -373,7 +378,11 @@ pub fn handle(
         return foremain_adapters::Rendered::default();
     }
     let outcome = dispatch(&run);
-    claude_code::render(kind, &outcome)
+    if harness == codex::HARNESS {
+        codex::render(kind, &outcome)
+    } else {
+        claude_code::render(kind, &outcome)
+    }
 }
 
 /// Owner and party for the registry (design 20.1), looked up once, at
@@ -523,6 +532,10 @@ fn tool_before(run: &Run, out: &mut Outcome) {
             r
         }
         Tool::Write { tool, path } => guard::check_write(path, tool, &ctx)
+            .filter(|_| !run.deferred(&["pretooluse-master-worktree-write-guard.sh"])),
+        Tool::Writes { tool, paths } => paths
+            .iter()
+            .find_map(|p| guard::check_write(p, tool, &ctx))
             .filter(|_| !run.deferred(&["pretooluse-master-worktree-write-guard.sh"])),
         _ => None,
     };

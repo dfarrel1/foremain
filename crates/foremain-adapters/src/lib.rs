@@ -3,10 +3,10 @@
 //! [`Outcome`](foremain_core::event::Outcome) in, that harness's output and
 //! exit code out. Adapters translate; they decide no policy.
 //!
-//! Built: Claude Code. The Codex CLI adapter lands in phase 3 and the others
-//! after it (design 17).
+//! Built: Claude Code and Codex CLI. The others follow (design 17).
 
 pub mod claude_code;
+pub mod codex;
 
 /// What a hook prints and how it exits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub struct Rendered {
 /// an adapter yet.
 pub const HARNESSES: &[(&str, bool)] = &[
     ("claude-code", true),
-    ("codex", false),
+    ("codex", true),
     ("gemini", false),
     ("cursor", false),
     ("opencode", false),

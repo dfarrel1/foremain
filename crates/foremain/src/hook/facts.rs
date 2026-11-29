@@ -17,7 +17,11 @@ pub const GIT_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_MESSAGE_FILE: u64 = 1024 * 1024;
 
 fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
-    match foremain_git::git(args, Some(dir), GIT_TIMEOUT) {
+    git_out_with("git", dir, args)
+}
+
+fn git_out_with(program: &str, dir: &Path, args: &[&str]) -> Option<String> {
+    match foremain_git::run(program, args, Some(dir), GIT_TIMEOUT) {
         Outcome::Success(o) => Some(o.stdout),
         _ => None,
     }
@@ -38,10 +42,17 @@ pub struct Tree {
 
 /// The work tree `dir` is in, or `None` (not a repo, git missing, timeout).
 pub fn tree_of(dir: &Path) -> Option<Tree> {
+    tree_of_with("git", dir)
+}
+
+/// [`tree_of`] with a named `git` program (the shim passes the real git, so
+/// it never calls itself).
+pub fn tree_of_with(program: &str, dir: &Path) -> Option<Tree> {
     if !dir.is_dir() {
         return None;
     }
-    let out = git_out(
+    let out = git_out_with(
+        program,
         dir,
         &[
             "rev-parse",

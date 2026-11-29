@@ -1,10 +1,14 @@
-//! Phase 2 parity gate (design 17): every case of the guard test suites of
-//! the tool foremAIn replaces (the `agent-workflow` hook suites
-//! `destructive-git-guard-tests.sh`, `master-worktree-git-guard-tests.sh`,
+//! Phase 2 and phase 3 parity gates (design 17): every case of the guard
+//! test suites of the tool foremAIn replaces (the `agent-workflow` hook
+//! suites `destructive-git-guard-tests.sh`,
+//! `master-worktree-git-guard-tests.sh`,
 //! `master-worktree-write-guard-tests.sh`, `docker-desktop-guard-tests.sh`
 //! and `agent-reference-guard-tests.sh`), replayed through the Claude Code
-//! hook input to the built `foremain` binary, must get the same allow or
-//! refuse.
+//! hook input (phase 2) and through the Codex CLI hook input (phase 3) to
+//! the built `foremain` binary, must get the same allow or refuse. Each
+//! suite runs once per harness: `claude_code::<suite>` and `codex::<suite>`.
+//! For Codex, an edit tool's write is sent as the `apply_patch` call Codex
+//! makes for it (see `Fixture::harness_input`).
 //!
 //! Transcription notes: absolute example paths under a home directory are
 //! written under `/srv/x/` instead (the guards read them by text, so the
@@ -25,9 +29,8 @@ use serde_json::json;
 
 const WT: &str = "/srv/x/repo/.claude/worktrees/foo";
 
-#[test]
-fn destructive_git_suite() {
-    let f = Fixture::new();
+fn destructive_git_suite(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     // The replayed suite ran the destructive-git guard alone; in this repo
     // the main-checkout guard would also refuse a bare push or rebase, so it
     // is switched off here. Stash still sees a marker repo.
@@ -185,9 +188,8 @@ fn destructive_git_suite() {
     t.finish("destructive-git", 47);
 }
 
-#[test]
-fn master_worktree_git_suite() {
-    let f = Fixture::new();
+fn master_worktree_git_suite(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let mut t = Tally::default();
     let e = Env::default();
     let w = WT;
@@ -625,9 +627,8 @@ fn master_worktree_git_suite() {
     t.finish("master-worktree-git", 161);
 }
 
-#[test]
-fn master_worktree_write_suite() {
-    let f = Fixture::new();
+fn master_worktree_write_suite(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let mut t = Tally::default();
     let m = f.repo.display().to_string();
     let edit = |tool: &str, path: &str, env: &Env| {
@@ -745,9 +746,8 @@ fn master_worktree_write_suite() {
     t.finish("master-worktree-write", 15);
 }
 
-#[test]
-fn docker_desktop_suite() {
-    let f = Fixture::new();
+fn docker_desktop_suite(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let mut t = Tally::default();
     let mk = |name: &str| {
         let h = f.root.join(name);
@@ -973,9 +973,8 @@ const VENDOR: &str = "anthropic.com"; // no-personal: allow
 const TRAILER: &str = "Co-Authored-By: Claude Opus <noreply@anthropic.com>"; // no-personal: allow
 const TRAILER_SHORT: &str = "Co-Authored-By: Claude <noreply@anthropic.com>"; // no-personal: allow
 
-#[test]
-fn agent_reference_suite() {
-    let f = Fixture::new();
+fn agent_reference_suite(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     // The replayed suite ran the agent-reference guard alone; the bare
     // commits below would also meet the main-checkout guard, so it is
     // switched off for this suite.
@@ -1162,9 +1161,8 @@ fn agent_reference_suite() {
 /// A `cd` into a real linked worktree, earlier in the command or persisted
 /// by the harness as the session's directory, is accepted for mutating git.
 /// The tool replaced refused every bare mutating git command.
-#[test]
-fn deliberate_persisted_cd_into_a_linked_worktree_is_allowed() {
-    let f = Fixture::new();
+fn deliberate_persisted_cd_into_a_linked_worktree_is_allowed(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let wt = f.repo.join(".claude/worktrees/real");
     git(
         &f.repo,
@@ -1215,9 +1213,8 @@ fn deliberate_persisted_cd_into_a_linked_worktree_is_allowed() {
 
 /// The agent-reference guard reads message text only (13.6 AW-02): a
 /// reference elsewhere on the command line is not refused.
-#[test]
-fn deliberate_agent_refs_read_message_text_only() {
-    let f = Fixture::new();
+fn deliberate_agent_refs_read_message_text_only(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let on = Env::default().var("AGENT_REFERENCE_GUARD", "on");
     let host = &LINK[8..17];
     assert_eq!(
@@ -1254,9 +1251,8 @@ fn deliberate_agent_refs_read_message_text_only() {
 
 /// The one-shot override is `FOREMAIN_ALLOW=<guard-id>`; the legacy names
 /// above keep working until 1.0.
-#[test]
-fn foremain_allow_overrides_one_guard_for_one_command() {
-    let f = Fixture::new();
+fn foremain_allow_overrides_one_guard_for_one_command(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let e = Env::default();
     assert_eq!(
         f.bash(
@@ -1306,9 +1302,8 @@ fn foremain_allow_overrides_one_guard_for_one_command() {
 
 /// Shapes the replaced tool's text matching could not see: commands inside
 /// a `bash -c` string, `eval`, a here-document fed to a shell, wrappers.
-#[test]
-fn nested_and_wrapped_commands_are_guarded() {
-    let f = Fixture::new();
+fn nested_and_wrapped_commands_are_guarded(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let e = Env::default();
     for cmd in [
         "bash -c 'git reset --hard'",
@@ -1328,9 +1323,8 @@ fn nested_and_wrapped_commands_are_guarded() {
 
 /// When the parser rejects a command, a token-level scan refuses only a
 /// destructive pattern (design 13.3).
-#[test]
-fn unparseable_commands_fall_back_to_a_token_scan() {
-    let f = Fixture::new();
+fn unparseable_commands_fall_back_to_a_token_scan(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
     let e = Env::default();
     assert_eq!(
         f.bash(&f.plain, "git reset --hard 'unterminated", &e),
@@ -1338,3 +1332,28 @@ fn unparseable_commands_fall_back_to_a_token_scan() {
     );
     assert_eq!(f.bash(&f.plain, "echo 'unterminated", &e), "allow");
 }
+
+/// Every suite above, once per harness.
+macro_rules! per_harness {
+    ($($suite:ident),* $(,)?) => {
+        mod claude_code {
+            $( #[test] fn $suite() { super::$suite("claude-code") } )*
+        }
+        mod codex {
+            $( #[test] fn $suite() { super::$suite("codex") } )*
+        }
+    };
+}
+
+per_harness!(
+    destructive_git_suite,
+    master_worktree_git_suite,
+    master_worktree_write_suite,
+    docker_desktop_suite,
+    agent_reference_suite,
+    deliberate_persisted_cd_into_a_linked_worktree_is_allowed,
+    deliberate_agent_refs_read_message_text_only,
+    foremain_allow_overrides_one_guard_for_one_command,
+    nested_and_wrapped_commands_are_guarded,
+    unparseable_commands_fall_back_to_a_token_scan,
+);

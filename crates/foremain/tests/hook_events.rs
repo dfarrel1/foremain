@@ -286,7 +286,7 @@ fn unknown_event_and_unbuilt_harness_say_so() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("unknown event"));
     let o = Command::new(BIN)
-        .args(["hook", "--harness", "codex", "tool.before"])
+        .args(["hook", "--harness", "gemini", "tool.before"])
         .stdin(Stdio::null())
         .output()
         .unwrap();

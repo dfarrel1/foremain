@@ -172,6 +172,15 @@ pub struct Fired {
     log: Option<PathBuf>,
 }
 
+/// The waiting cold-start marker of the repo containing `dir`, when there is
+/// one (for `foremain run`, which shows it before launch and runs nothing).
+pub fn pending_for(dir: &Path) -> Option<PathBuf> {
+    paths_for(dir)
+        .ok()
+        .map(|p| p.marker)
+        .filter(|m| m.is_file())
+}
+
 /// Fire the marker of the repo containing `dir` once, for the session-start
 /// hook (design 9, `coldstart.check`). Nothing happens when there is no
 /// marker or the person opted out.

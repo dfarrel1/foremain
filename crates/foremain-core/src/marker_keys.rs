@@ -28,6 +28,12 @@ pub struct MarkerKeys {
     pub agent_refs: Option<String>,
     /// The tab-title context (`policies.tab_title: on`).
     pub tab_title: bool,
+    /// The trunk branch (`trunk`; default `main`).
+    pub trunk: String,
+    /// The repo's check command (`check`), empty for none.
+    pub check: String,
+    /// The check's time limit (`check_timeout`), as written.
+    pub check_timeout: String,
     /// Why the marker did not load, with its fix; the keys above are then
     /// the defaults.
     pub load_error: Option<String>,
@@ -88,6 +94,9 @@ impl MarkerKeys {
             agent_refs: policy("agent_refs"),
             tab_title: policy("tab_title").is_some_and(|v| truthy(&v)),
             load_error,
+            trunk: eff.trunk.clone(),
+            check: eff.check.clone(),
+            check_timeout: eff.check_timeout.clone(),
         }
     }
 }
@@ -121,6 +130,8 @@ mod tests {
         assert!(m.tab_title);
         assert_eq!(m.tracker_dir, ".foremain/tracks");
         assert_eq!(m.worktrees_dir, ".foremain/worktrees");
+        assert_eq!(m.trunk, "main");
+        assert_eq!(m.check, "cargo test");
     }
 
     #[test]

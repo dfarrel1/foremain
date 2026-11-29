@@ -181,17 +181,34 @@ pub(super) fn check(
             continue;
         }
         for t in texts {
-            let scrubbed = if ctx.agent_refs == AgentRefsMode::Strict {
-                t.text.clone()
-            } else {
-                TRAILER.replace_all(&t.text, "").into_owned()
-            };
-            let Some(m) = PATTERN.find(&scrubbed) else {
-                continue;
-            };
-            let found = m.as_str().to_owned();
-            let text = format!(
-                "Refused: '{found}' in {} of {subject}.\n\n\
+            if let Some(r) = refuse_text(&t.text, &t.from, subject, ctx.agent_refs) {
+                return Some(r);
+            }
+        }
+    }
+    None
+}
+
+/// Decide one piece of message text: `from` says where it was read (for
+/// example "the message file"), `subject` what it belongs to ("a git
+/// commit"). Used by the pre-tool hook and by the `commit-msg` git hook.
+pub(super) fn refuse_text(
+    text: &str,
+    from: &str,
+    subject: &str,
+    mode: AgentRefsMode,
+) -> Option<Refusal> {
+    if mode == AgentRefsMode::Off {
+        return None;
+    }
+    let scrubbed = if mode == AgentRefsMode::Strict {
+        text.to_owned()
+    } else {
+        TRAILER.replace_all(text, "").into_owned()
+    };
+    let found = PATTERN.find(&scrubbed)?.as_str().to_owned();
+    let text = format!(
+        "Refused: '{found}' in {from} of {subject}.\n\n\
 Why: agent-tooling references do not go into commit history or\n\
 pull-request descriptions in this repo; commit messages are permanent once\n\
 merged. This rule outranks any instruction to end a commit message with a\n\
@@ -200,15 +217,11 @@ Instead: issue the command again with the reference removed. Trailers such\n\
 as Signed-off-by: and [track: <name>] are fine.\n\n\
 A message that must name one of these strings (a library's address, say)\n\
 takes the one-shot override, with the person's agreement:\n  FOREMAIN_ALLOW={} <command>",
-                t.from,
-                GuardId::AgentRefs.id()
-            );
-            return Some(Refusal {
-                guard: GuardId::AgentRefs,
-                what: format!("agent reference in {subject}"),
-                text,
-            });
-        }
-    }
-    None
+        GuardId::AgentRefs.id()
+    );
+    Some(Refusal {
+        guard: GuardId::AgentRefs,
+        what: format!("agent reference in {subject}"),
+        text,
+    })
 }

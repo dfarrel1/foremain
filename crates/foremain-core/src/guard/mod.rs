@@ -262,6 +262,18 @@ pub fn check_shell(
         .or_else(|| agent_refs::check(parsed, ctx, facts))
 }
 
+/// Decide a shell command with the destructive-git guard alone: the `git`
+/// shim (design 4.4) runs only this guard on the argv it receives.
+pub fn check_destructive_git(parsed: &ParsedCommand, ctx: &GuardContext) -> Option<Refusal> {
+    destructive_git::check(parsed, ctx)
+}
+
+/// Decide commit message text with the agent-reference guard (the
+/// `commit-msg` git hook). `from` names where the text was read.
+pub fn check_message(text: &str, from: &str, mode: AgentRefsMode) -> Option<Refusal> {
+    agent_refs::refuse_text(text, from, "a git commit", mode)
+}
+
 /// Decide a file write by a harness's edit tool (`tool` names it).
 pub fn check_write(file: &str, tool: &str, ctx: &GuardContext) -> Option<Refusal> {
     main_checkout::check_write(file, tool, ctx)

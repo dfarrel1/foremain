@@ -9,12 +9,17 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
+pub mod adapter_cmd;
 pub mod bus;
 pub mod config_cmd;
 pub mod doctor;
+pub mod git_hook;
 pub mod hook;
+pub mod instructions;
 pub mod no_personal;
 pub mod repo;
+pub mod run_cmd;
+pub mod shim;
 pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
@@ -239,7 +244,7 @@ fn hook_args(sub: Command) -> Command {
             .long("harness")
             .value_name("HARNESS")
             .required(true)
-            .help("The harness whose hook input arrives on stdin (claude-code)"),
+            .help("The harness whose hook input arrives on stdin (claude-code, codex)"),
     )
     .arg(
         Arg::new("from-plugin")
@@ -252,10 +257,31 @@ fn hook_args(sub: Command) -> Command {
     ))
 }
 
+fn git_hook_command() -> Command {
+    Command::new("git-hook")
+        .about("Git hook dispatcher: foremAIn's checks, then the repo's own hook")
+        .arg(
+            Arg::new("name")
+                .required(true)
+                .value_name("HOOK")
+                .help("The git hook's name (pre-commit, commit-msg, pre-push, post-checkout, ...)"),
+        )
+        .arg(
+            Arg::new("args")
+                .num_args(0..)
+                .trailing_var_arg(true)
+                .allow_hyphen_values(true)
+                .value_parser(clap::value_parser!(OsString))
+                .help("The arguments git passed to the hook"),
+        )
+}
+
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook"] | ["ci", "no-personal" | "track-lint"] | ["bus", _] => true,
+        ["doctor" | "adopt" | "hook" | "run" | "git-hook"]
+        | ["adapter" | "bus", _]
+        | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         _ => tools::BUILT.contains(&path),
@@ -281,6 +307,9 @@ pub fn command() -> Command {
             "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
             "hook" => sub = hook_args(sub),
+            "adapter" => sub = adapter_cmd::command(),
+            "run" => sub = run_cmd::command(),
+            "git-hook" => sub = git_hook_command(),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
                     Some(built) => built.about(g.about),
@@ -369,6 +398,14 @@ where
     T: Into<OsString> + Clone,
 {
     let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    // Reached as `git` through the shim's link (design 4.4).
+    if args
+        .first()
+        .and_then(|a| std::path::Path::new(a).file_stem())
+        .is_some_and(|s| s == "git")
+    {
+        return shim::run(&args);
+    }
     if let Some(code) = bus::deliver_early(&args) {
         return code;
     }
@@ -469,6 +506,15 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
             gm.get_flag("from-plugin"),
         ),
         ("bus", _) => bus::run(gm),
+        ("adapter", _) => adapter_cmd::run(gm),
+        ("run", _) => run_cmd::run(gm),
+        ("git-hook", _) => {
+            let name = gm.get_one::<String>("name").map_or("", String::as_str);
+            let args: Vec<OsString> = gm
+                .get_many::<OsString>("args")
+                .map_or_else(Vec::new, |v| v.cloned().collect());
+            git_hook::run(name, &args)
+        }
         ("ci", Some(("no-personal", nm))) => {
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);
             no_personal::run_cli(

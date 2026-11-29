@@ -57,6 +57,9 @@ pub struct Fixture {
     pub plain: PathBuf,
     pub home: PathBuf,
     pub state: PathBuf,
+    /// The harness whose hook input the fixture sends (`claude-code` or
+    /// `codex`).
+    pub harness: &'static str,
 }
 
 /// One hook run's environment beyond the fixture's base.
@@ -80,6 +83,11 @@ impl Env {
 
 impl Fixture {
     pub fn new() -> Self {
+        Self::for_harness("claude-code")
+    }
+
+    /// A fixture whose hook calls carry `harness`'s input shape.
+    pub fn for_harness(harness: &'static str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(tmp.path()).unwrap();
         let repo = root.join("repo");
@@ -98,18 +106,63 @@ impl Fixture {
             plain,
             home,
             state,
+            harness,
         }
+    }
+
+    /// The same tool call in this fixture's harness's input shape. Claude
+    /// Code input passes unchanged. For Codex, an edit tool's file write
+    /// becomes an `apply_patch` call updating that file (Codex's only file
+    /// writing tool), and the fields Codex adds to every hook input are set.
+    pub fn harness_input(&self, input: &Value) -> Value {
+        if self.harness != "codex" {
+            return input.clone();
+        }
+        let mut v = input.clone();
+        let Some(obj) = v.as_object_mut() else {
+            return v;
+        };
+        obj.entry("model").or_insert(json!("test-model"));
+        obj.entry("turn_id").or_insert(json!("turn-1"));
+        obj.entry("transcript_path").or_insert(Value::Null);
+        obj.entry("permission_mode").or_insert(json!("default"));
+        let tool = obj
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if matches!(
+            tool.as_str(),
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit"
+        ) {
+            let path = obj["tool_input"]
+                .get("file_path")
+                .or_else(|| obj["tool_input"].get("notebook_path"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let envelope =
+                format!("*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch\n");
+            obj.insert("tool_name".into(), json!("apply_patch"));
+            obj.insert("tool_input".into(), json!({ "command": envelope }));
+        }
+        if obj.contains_key("tool_name") {
+            obj.entry("tool_use_id").or_insert(json!("call-1"));
+        }
+        v
     }
 
     pub fn set_marker(&self, text: &str) {
         std::fs::write(self.repo.join(".claude/agent-workflow.yaml"), text).unwrap();
     }
 
-    /// Run `foremain hook --harness claude-code <event>` with `input` on
-    /// stdin, from `cwd`.
+    /// Run `foremain hook --harness <harness> <event>` with `input` (in
+    /// the harness's shape, see [`Fixture::harness_input`]) on stdin, from
+    /// `cwd`.
     pub fn hook(&self, event: &str, cwd: &Path, input: &Value, env: &Env) -> Output {
+        let input = self.harness_input(input);
         let mut c = Command::new(BIN);
-        c.arg("hook").arg("--harness").arg("claude-code");
+        c.arg("hook").arg("--harness").arg(self.harness);
         if env.from_plugin {
             c.arg("--from-plugin");
         }
