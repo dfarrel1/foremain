@@ -107,6 +107,40 @@ pub struct MarkerV1 {
     pub adr_dir: Option<String>,
     /// Findings directory (read as `records.findings_dir`).
     pub findings_dir: Option<String>,
+    /// The container-VM guard, `on`/`off` (read as `policies.container_vm`).
+    pub container_vm_guard: Option<serde_norway::Value>,
+    /// The agent-reference guard, `on`/`refuse`/`strict`/`off` (read as
+    /// `policies.agent_refs`).
+    pub agent_refs: Option<serde_norway::Value>,
+}
+
+/// A version 1 scalar as lowercase text (`on` may arrive as a bool).
+fn v1_word(v: &serde_norway::Value) -> Option<String> {
+    match v {
+        serde_norway::Value::String(s) => Some(s.trim().to_ascii_lowercase()),
+        serde_norway::Value::Bool(b) => Some(if *b { "on" } else { "off" }.to_owned()),
+        serde_norway::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// The version 1 guard keys as version 2 `policies` entries.
+fn v1_policies(raw: &MarkerV1) -> BTreeMap<String, String> {
+    let on = |w: &str| matches!(w, "on" | "1" | "true" | "yes" | "refuse");
+    let mut p = BTreeMap::new();
+    if let Some(w) = raw.container_vm_guard.as_ref().and_then(v1_word) {
+        let v = if on(&w) { "refuse" } else { "off" };
+        p.insert("container_vm".to_owned(), v.to_owned());
+    }
+    if let Some(w) = raw.agent_refs.as_ref().and_then(v1_word) {
+        let v = match w.as_str() {
+            "strict" => "strict",
+            w if on(w) => "refuse",
+            _ => "off",
+        };
+        p.insert("agent_refs".to_owned(), v.to_owned());
+    }
+    p
 }
 
 /// Which file the effective configuration came from.
@@ -360,6 +394,7 @@ impl Effective {
         let raw: MarkerV1 = serde_norway::from_str::<Option<MarkerV1>>(text)
             .map_err(|e| parse_err(m, &e))?
             .unwrap_or_default();
+        let policies = v1_policies(&raw);
         let mut e = Self::defaults();
         e.source = Source::V1;
         e.marker = Some(m.into());
@@ -409,6 +444,10 @@ impl Effective {
         }
         if !e.records.is_empty() {
             set.push("records");
+        }
+        e.policies = policies;
+        if !e.policies.is_empty() {
+            set.push("policies");
         }
         e.set = set.into_iter().map(str::to_owned).collect();
         Ok(e)
@@ -518,6 +557,12 @@ pub fn migrate(v1_text: &str) -> Result<Migration, MarkerError> {
         text.push_str("records:\n");
         for (kind, dir) in &e.records {
             text.push_str(&format!("  {kind}: {}\n", yaml_scalar(dir)));
+        }
+    }
+    if !e.policies.is_empty() {
+        text.push_str("policies:\n");
+        for (name, value) in &e.policies {
+            text.push_str(&format!("  {name}: {}\n", yaml_scalar(value)));
         }
     }
     Ok(Migration { text, dropped })
@@ -698,5 +743,29 @@ mod tests {
         assert_eq!((e.trunk.as_str(), e.bus.as_str()), ("trunk", "b"));
         assert_eq!(ignore_lines(&e), vec![".foremain/worktrees/".to_owned()]);
         assert_eq!(yaml_scalar("yes"), "\"yes\"");
+    }
+
+    #[test]
+    fn v1_guard_keys_map_to_policies_and_migrate() {
+        let e =
+            Effective::from_v1("version: 1\ncontainer_vm_guard: on\nagent_refs: strict\n").unwrap();
+        assert_eq!(e.get("policies.container_vm").as_deref(), Some("refuse"));
+        assert_eq!(e.get("policies.agent_refs").as_deref(), Some("strict"));
+        assert!(e.set.iter().any(|k| k == "policies"));
+        let e = Effective::from_v1("container_vm_guard: true\nagent_refs: refuse\n").unwrap();
+        assert_eq!(e.get("policies.container_vm").as_deref(), Some("refuse"));
+        assert_eq!(e.get("policies.agent_refs").as_deref(), Some("refuse"));
+        let e = Effective::from_v1("container_vm_guard: off\nagent_refs: off\n").unwrap();
+        assert_eq!(e.get("policies.container_vm").as_deref(), Some("off"));
+        assert_eq!(e.get("policies.agent_refs").as_deref(), Some("off"));
+        let m = migrate("version: 1\ncontainer_vm_guard: on\n").unwrap();
+        assert!(
+            m.text.contains("policies:\n  container_vm: refuse\n"),
+            "{}",
+            m.text
+        );
+        // The migrated text loads as version 2 with the same policy.
+        let v2 = Effective::from_v2(&m.text).unwrap();
+        assert_eq!(v2.get("policies.container_vm").as_deref(), Some("refuse"));
     }
 }

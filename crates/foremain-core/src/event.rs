@@ -80,6 +80,8 @@ pub struct Event {
     pub session_id: Option<String>,
     /// The session's working directory, when the harness gave one.
     pub cwd: Option<String>,
+    /// The harness's transcript file for this session, when it gave one.
+    pub transcript: Option<String>,
     /// The tool call (`tool.before` only).
     pub tool: Option<Tool>,
     /// Why a session started (`startup`, `resume`, `clear`, `compact`), or
@@ -97,6 +99,7 @@ impl Event {
             kind,
             session_id: None,
             cwd: None,
+            transcript: None,
             tool: None,
             source: None,
             continuing: false,

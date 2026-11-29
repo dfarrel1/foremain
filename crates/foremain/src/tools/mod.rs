@@ -37,7 +37,7 @@ mod next_id;
 mod pr_overlap;
 mod procs;
 mod reap;
-mod scratch;
+pub(crate) mod scratch;
 
 /// The built command for `group verb`, replacing its stub; `None` when this
 /// module does not build it.

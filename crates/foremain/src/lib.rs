@@ -17,6 +17,7 @@ pub mod no_personal;
 pub mod repo;
 pub mod tools;
 pub mod track_cmd;
+pub mod track_start;
 
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;

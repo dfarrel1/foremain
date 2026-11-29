@@ -66,6 +66,7 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     }
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
+    ev.transcript = str_field(&v, "transcript_path");
     ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
     ev.continuing = v
         .get("stop_hook_active")

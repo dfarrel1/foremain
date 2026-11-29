@@ -46,6 +46,9 @@ pub const BUILT: &[&str] = &[
     "lint",
     "whoami",
     "check-stale",
+    "start",
+    "status",
+    "stop",
 ];
 
 fn flag(name: &'static str, help: &'static str) -> Arg {
@@ -68,15 +71,6 @@ fn name_arg() -> Arg {
 
 fn json() -> Arg {
     flag("json", "Print the result as JSON")
-}
-
-fn not_built_verb(name: &'static str, about: &'static str) -> Command {
-    Command::new(name).about(about).arg(
-        Arg::new("args")
-            .num_args(0..)
-            .trailing_var_arg(true)
-            .allow_hyphen_values(true),
-    )
 }
 
 /// The `track` command tree.
@@ -161,12 +155,9 @@ pub fn command() -> Command {
                 )
                 .arg(json()),
         )
-        .subcommand(not_built_verb(
-            "start",
-            "Create the track's worktree, pick it up there and launch an agent (phase 2)",
-        ))
-        .subcommand(not_built_verb("status", "Show the current track's worktree (phase 2)"))
-        .subcommand(not_built_verb("stop", "Leave the current track's worktree (phase 2)"))
+        .subcommand(crate::track_start::start_command())
+        .subcommand(crate::track_start::status_command())
+        .subcommand(crate::track_start::stop_command())
 }
 
 /// Run `foremain track <verb>`; returns the exit code.
@@ -174,6 +165,12 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
         return 2;
     };
+    match verb {
+        "start" => return crate::track_start::start(vm, ctx, io),
+        "status" => return crate::track_start::status(vm, ctx, io),
+        "stop" => return crate::track_start::stop(vm, ctx, io),
+        _ => {}
+    }
     if verb == "whoami" {
         say!(io.out, "{}", owner(ctx));
         return 0;
@@ -562,7 +559,7 @@ fn describe(o: &Outcome) -> String {
     }
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     match track::invalid_name(name) {
         None => Ok(()),
         Some(why) => Err(format!(
@@ -1247,4 +1244,54 @@ pub fn lint(json: bool, repo: &Repo, io: &mut Io<'_>) -> Result<u8, String> {
         );
     }
     Ok(u8::from(!findings.is_empty()))
+}
+
+// ------------------------------------------------------------------ for track start
+
+/// Pick up `name` in `repo` (the track's worktree) unless it is already
+/// active; returns whether a record was written.
+pub(crate) fn pickup_if_absent(
+    name: &str,
+    ctx: &Ctx,
+    repo: &Repo,
+    io: &mut Io<'_>,
+) -> Result<bool, String> {
+    let store = Store::new(repo);
+    if store.active_path(name).is_file() {
+        return Ok(false);
+    }
+    let m = command()
+        .try_get_matches_from(["track", "pickup", name])
+        .map_err(|e| e.to_string())?;
+    let (_, pm) = m.subcommand().ok_or("pickup did not parse")?;
+    pickup(pm, ctx, repo, io).map(|_| true)
+}
+
+/// Record `baseline: {result, commit}` and `harness` on an active record
+/// (design 15.7, `track-record` v2 fields), and stage it.
+pub(crate) fn record_baseline(
+    repo: &Repo,
+    name: &str,
+    result: &str,
+    commit: &str,
+    harness: &str,
+    io: &mut Io<'_>,
+) -> Result<(), String> {
+    let store = Store::new(repo);
+    let _lock = store.lock()?;
+    let path = store.active_path(name);
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut t = Track::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    t.extra.retain(|(k, _)| k != "baseline" && k != "harness");
+    t.extra.push(("harness".into(), Node::str(harness)));
+    t.extra.push((
+        "baseline".into(),
+        Node::Map(vec![
+            (Node::str("result"), Node::str(result)),
+            (Node::str("commit"), Node::str(commit)),
+        ]),
+    ));
+    write_atomic(&path, t.to_yaml().as_bytes())?;
+    stage(repo, &path, "pickup", name, io);
+    Ok(())
 }

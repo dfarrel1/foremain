@@ -9,6 +9,7 @@
 mod facts;
 mod state;
 mod stubs;
+mod wired;
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -140,6 +141,8 @@ struct Run<'a> {
     env: &'a HookEnv,
     harness: &'a str,
     event: &'a Event,
+    /// The harness's hook input, as received.
+    input: &'a str,
     cwd: PathBuf,
     repo: Option<RepoView>,
     from_plugin: bool,
@@ -359,6 +362,7 @@ pub fn handle(
         env,
         harness,
         event: &event,
+        input,
         cwd,
         repo,
         from_plugin,
@@ -399,7 +403,9 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
-            stubs::bus_deliver(run.event, &mut out);
+            if !run.deferred(&["session-bus-tail.sh"]) {
+                wired::bus_deliver(run, &mut out);
+            }
             if let Some(k) = run.marker()
                 && !run.deferred(&["Concurrency governance", "context-concurrency.sh"])
             {
@@ -410,7 +416,14 @@ fn dispatch(run: &Run) -> Outcome {
                 out.notices.extend(fired.notice);
                 out.context.extend(fired.context);
             }
-            stubs::scratch_stale(run.event, &mut out);
+            if !run.deferred(&["scratch-sweep-hook.sh"]) {
+                wired::scratch_stale(run, &mut out);
+            }
+            if let Some(err) = run.marker().and_then(|k| k.load_error.as_ref()) {
+                out.notices.push(format!(
+                    "foremain: the repo marker did not load; the guards use their defaults (main checkout read-only).\n{err}"
+                ));
+            }
             if run.git_missing {
                 out.notices.push(
                     "foremain: git was not found on PATH.\nwhy: the guards read git facts to decide; without git the main-checkout guard cannot tell a worktree from the main checkout.\nfix: install git and put it on PATH, then run foremain doctor".into(),
@@ -424,9 +437,13 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::PromptSubmit => {
             heartbeat(run);
-            stubs::bus_deliver(run.event, &mut out);
+            if !run.deferred(&["session-bus-tail.sh"]) {
+                wired::bus_deliver(run, &mut out);
+            }
             stubs::asks_deliver(run.event, &mut out);
-            stubs::scratch_watch(run.event, &mut out);
+            if !run.deferred(&["scratch-sweep-hook.sh"]) {
+                wired::scratch_watch(run, &mut out);
+            }
         }
         EventKind::ToolBefore => {
             heartbeat(run);
@@ -453,7 +470,9 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::SessionEnd => {
             heartbeat(run);
-            stubs::scratch_remove_own(run.event, &mut out);
+            if !run.deferred(&["scratch-sweep-hook.sh"]) {
+                wired::scratch_remove_own(run);
+            }
         }
     }
     out
@@ -491,6 +510,16 @@ fn tool_before(run: &Run, out: &mut Outcome) {
             .filter(|_| !run.deferred(&["pretooluse-master-worktree-write-guard.sh"])),
         _ => None,
     };
+    let mut refusal = refusal;
+    if let (Some(r), Some(err)) = (
+        &mut refusal,
+        run.marker().and_then(|k| k.load_error.as_ref()),
+    ) && r.guard == guard::GuardId::MainCheckout
+    {
+        r.text.push_str(&format!(
+            "\n\nThe repo marker did not load, so the main-checkout guard uses its defaults:\n{err}"
+        ));
+    }
     if let Some(r) = &refusal {
         audit(run, r);
     }

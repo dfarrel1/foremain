@@ -36,12 +36,13 @@ failing baseline was there already. Say which in your report.
 
 ## Dirty state
 
-- `start` refuses when the main checkout has uncommitted changes outside
-  `tracker_dir`. Commit them on a track branch, leave a handoff baton, or
-  discard them. Do not stash: the stash is shared by every worktree of the
-  repo, and the destructive-git guard refuses it in marker repos.
-- `stop` refuses when the worktree has uncommitted changes: commit, or run the
-  `handoff` skill first.
+- `start` branches from the remote trunk, so uncommitted changes in the main
+  checkout do not follow you into the worktree. Do not stash them: the stash
+  is shared by every worktree of the repo, and the destructive-git guard
+  refuses it in marker repos.
+- `stop` marks the record `paused` and leaves the worktree as it is,
+  uncommitted changes included. Commit, or run the `handoff` skill, before
+  you pause work you may not come back to soon.
 
 ## Committing
 

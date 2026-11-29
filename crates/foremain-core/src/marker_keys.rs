@@ -28,6 +28,9 @@ pub struct MarkerKeys {
     pub agent_refs: Option<String>,
     /// The tab-title context (`policies.tab_title: on`).
     pub tab_title: bool,
+    /// Why the marker did not load, with its fix; the keys above are then
+    /// the defaults.
+    pub load_error: Option<String>,
 }
 
 /// Which marker file a repo carries.
@@ -63,46 +66,28 @@ impl MarkerKeys {
             MarkerVersion::V2 => Effective::from_v2(text),
             MarkerVersion::V1 => Effective::from_v1(text),
         };
-        // A marker that does not parse strictly still marks the repo: the
-        // guards keep their defaults (main checkout read-only) rather than
-        // switching off.
-        let eff = strict.unwrap_or_else(|_| {
-            let mut e = Effective::defaults();
-            if version == MarkerVersion::V1 {
-                e.tracker_dir = v1_defaults::TRACKER_DIR.into();
-                e.worktrees_dir = v1_defaults::WORKTREES_DIR.into();
-            }
-            e
-        });
-        // Version 1 named the two opt-in guards at the top level.
-        let legacy = |k: &str| -> Option<String> {
-            if version != MarkerVersion::V1 {
-                return None;
-            }
-            let v: serde_norway::Value = serde_norway::from_str(text).ok()?;
-            match v.get(k)? {
-                serde_norway::Value::String(s) => Some(s.clone()),
-                serde_norway::Value::Bool(b) => Some(b.to_string()),
-                serde_norway::Value::Number(n) => Some(n.to_string()),
-                _ => None,
+        // A marker that does not load still marks the repo: the guards keep
+        // their defaults (main checkout read-only) and the error is shown.
+        let (eff, load_error) = match strict {
+            Ok(e) => (e, None),
+            Err(err) => {
+                let mut e = Effective::defaults();
+                if version == MarkerVersion::V1 {
+                    e.tracker_dir = v1_defaults::TRACKER_DIR.into();
+                    e.worktrees_dir = v1_defaults::WORKTREES_DIR.into();
+                }
+                (e, Some(err.to_string()))
             }
         };
+        let policy = |k: &str| eff.policies.get(k).cloned();
         MarkerKeys {
             master_readonly: eff.master_readonly,
             worktrees_dir: eff.worktrees_dir.trim_end_matches('/').to_owned(),
             tracker_dir: eff.tracker_dir.clone(),
-            container_vm: eff
-                .policies
-                .get("container_vm")
-                .cloned()
-                .or_else(|| legacy("container_vm_guard"))
-                .map(|v| truthy(&v)),
-            agent_refs: eff
-                .policies
-                .get("agent_refs")
-                .cloned()
-                .or_else(|| legacy("agent_refs")),
-            tab_title: eff.policies.get("tab_title").is_some_and(|v| truthy(v)),
+            container_vm: policy("container_vm").map(|v| truthy(&v)),
+            agent_refs: policy("agent_refs"),
+            tab_title: policy("tab_title").is_some_and(|v| truthy(&v)),
+            load_error,
         }
     }
 }
@@ -143,5 +128,9 @@ mod tests {
         let m = MarkerKeys::parse("master_readonly: [unclosed\n", MarkerVersion::V1);
         assert!(m.master_readonly);
         assert_eq!(m.worktrees_dir, ".claude/worktrees");
+        assert!(m.load_error.is_some());
+        let m = MarkerKeys::parse("schema_version: 2\nbogus: 1\n", MarkerVersion::V2);
+        assert!(m.master_readonly);
+        assert!(m.load_error.as_deref().unwrap_or("").contains("bogus"));
     }
 }

@@ -311,13 +311,14 @@ fn a_leftover_worktree_gets_a_non_destructive_hint() {
 }
 
 #[test]
-fn whoami_needs_no_repo_and_start_is_not_built() {
+fn whoami_needs_no_repo_and_start_needs_one() {
     let dir = tempfile::tempdir().unwrap();
     let r = inproc::run(dir.path(), &["track", "whoami"], false);
     assert_eq!((r.code, r.out.as_str()), (0, "alice\n"));
-    let r = inproc::run(dir.path(), &["track", "start", "x"], false);
-    assert_eq!(r.code, 2);
-    assert!(r.err.contains("designed, not built"), "{}", r.err);
+    // `start` is built (tests/track_start.rs); outside a repo it refuses.
+    let r = inproc::run(dir.path(), &["track", "start", "x", "--no-launch"], false);
+    assert_eq!(r.code, 1);
+    assert!(r.err.contains("not inside a git worktree"), "{}", r.err);
 }
 
 #[test]

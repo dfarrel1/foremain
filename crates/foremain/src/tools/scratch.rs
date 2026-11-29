@@ -77,6 +77,11 @@ fn root(m: &ArgMatches) -> PathBuf {
     if let Some(r) = m.get_one::<String>("root") {
         return PathBuf::from(r);
     }
+    default_root()
+}
+
+/// Claude Code's temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
+pub fn default_root() -> PathBuf {
     let base =
         std::env::var_os("CLAUDE_CODE_TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
     let base = fs::canonicalize(&base).unwrap_or(base);
@@ -230,11 +235,30 @@ fn sweep(m: &ArgMatches) -> ExitCode {
     }
 }
 
-fn watch(m: &ArgMatches) -> ExitCode {
-    let root = root(m);
-    let session = m.get_one::<String>("session").cloned().unwrap_or_default();
-    let project = m.get_one::<String>("project").cloned().unwrap_or_default();
-    let every = m.get_one::<f64>("every-min").copied().unwrap_or(15.0);
+/// Limits for [`watch_for`].
+#[derive(Debug, Clone, Copy)]
+pub struct WatchLimits {
+    /// Warn below this much free disk, in GB.
+    pub disk_min_gb: f64,
+    /// Warn when this session's own temp dir is larger, in GB.
+    pub self_max_gb: f64,
+    /// At most one warning per this many minutes.
+    pub every_min: f64,
+}
+
+impl Default for WatchLimits {
+    fn default() -> Self {
+        Self {
+            disk_min_gb: 5.0,
+            self_max_gb: 2.0,
+            every_min: 15.0,
+        }
+    }
+}
+
+/// The low-disk or large-temp-dir warning for one session, at most once per
+/// interval; `None` when there is nothing to say.
+pub fn watch_for(root: &Path, session: &str, project: &str, lim: WatchLimits) -> Option<String> {
     let stamp = state_dir()
         .ok()
         .map(|d| d.join("scratch").join(format!("watch-{session}")));
@@ -242,31 +266,76 @@ fn watch(m: &ArgMatches) -> ExitCode {
         && let Some(t) = mtime(s)
     {
         #[allow(clippy::cast_precision_loss)]
-        if (now_secs().saturating_sub(t) as f64) < every * 60.0 {
-            return ExitCode::SUCCESS;
+        if (now_secs().saturating_sub(t) as f64) < lim.every_min * 60.0 {
+            return None;
         }
     }
-    let own = root.join(&project).join(&session);
+    let own = root.join(project).join(session);
     let own_bytes = if own.is_dir() { dir_size(&own) } else { 0 };
-    let mut others: Vec<(u64, String)> = sessions(&root)
+    let mut others: Vec<(u64, String)> = sessions(root)
         .into_iter()
         .filter(|s| s.session != session)
         .map(|s| (s.bytes, s.session))
         .collect();
     others.sort_by(|a, b| b.cmp(a));
-    let Some(msg) = core::watch_message(
+    let msg = core::watch_message(
         &own.display().to_string(),
         own_bytes,
-        free_gib(&root).unwrap_or(f64::MAX),
-        m.get_one::<f64>("disk-min-gb").copied().unwrap_or(5.0),
-        m.get_one::<f64>("self-max-gb").copied().unwrap_or(2.0),
+        free_gib(root).unwrap_or(f64::MAX),
+        lim.disk_min_gb,
+        lim.self_max_gb,
         &others,
-    ) else {
-        return ExitCode::SUCCESS;
-    };
+    )?;
     if let Some(s) = &stamp {
         let _ = write_private(s, b"");
     }
+    Some(msg)
+}
+
+/// A one-line report of finished sessions' temp dirs that `scratch sweep
+/// --apply` would remove; `None` when there are none. Removes nothing.
+pub fn stale_report(root: &Path, except: Option<&str>) -> Option<String> {
+    let live = live_sessions().unwrap_or_default();
+    let rows = core::decide_sweep(&sessions(root), &live, except, core::DEFAULT_STALE_HOURS);
+    rows.iter()
+        .any(|r| r.action == SweepAction::Remove)
+        .then(|| {
+            format!(
+                "{}\nfix: foremain scratch sweep --apply removes them",
+                core::sweep_summary(&rows, false, free_gib(root))
+            )
+        })
+}
+
+/// Remove this session's own temp dir, `<root>/<project>/<session>`. Refuses
+/// names that could reach outside it.
+pub fn remove_own(root: &Path, session: &str, project: &str) -> Result<bool, String> {
+    let ok =
+        |s: &str| !s.is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\\');
+    if !ok(session) || !ok(project) {
+        return Err(format!(
+            "refusing a session or project name that is not one path component: {project}/{session}"
+        ));
+    }
+    let dir = root.join(project).join(session);
+    if !dir.is_dir() {
+        return Ok(false);
+    }
+    fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(true)
+}
+
+fn watch(m: &ArgMatches) -> ExitCode {
+    let session = m.get_one::<String>("session").cloned().unwrap_or_default();
+    let project = m.get_one::<String>("project").cloned().unwrap_or_default();
+    let lim = WatchLimits {
+        disk_min_gb: m.get_one::<f64>("disk-min-gb").copied().unwrap_or(5.0),
+        self_max_gb: m.get_one::<f64>("self-max-gb").copied().unwrap_or(2.0),
+        every_min: m.get_one::<f64>("every-min").copied().unwrap_or(15.0),
+    };
+    let Some(msg) = watch_for(&root(m), &session, &project, lim) else {
+        return ExitCode::SUCCESS;
+    };
     if m.get_one::<String>("hook").is_some() {
         println!(
             "{}",
