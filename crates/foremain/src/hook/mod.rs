@@ -1,0 +1,575 @@
+//! `foremain hook --harness <h> <event>` (design 8.1 and 9): one process per
+//! hook event runs every handler for that event.
+//!
+//! The adapter turns the harness's stdin JSON into a core event; this module
+//! gathers facts (git, marker, environment, clock), lets the core decide, and
+//! hands the outcome back to the adapter for printing. A handler that fails
+//! internally allows and writes one line to `foremain.log` (design 13.3).
+
+mod facts;
+mod state;
+mod stubs;
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use foremain_adapters::claude_code;
+use foremain_core::event::{Event, EventKind, Outcome, Tool};
+use foremain_core::guard::{self, AgentRefsMode, GuardContext, RepoFacts};
+use foremain_core::handlers::{self, names};
+use foremain_core::marker_keys::{MarkerKeys, MarkerVersion};
+use foremain_core::path;
+
+use facts::{GitFacts, Tree};
+
+/// Largest hook input read from stdin.
+const MAX_INPUT: u64 = 4 * 1024 * 1024;
+
+/// Claude Code's project settings files, under `.claude/`.
+const CLAUDE_SETTINGS: [&str; 2] = ["settings.json", "settings.local.json"]; // no-personal: allow
+
+/// Default handoff-nudge window, in minutes.
+const HANDOFF_WINDOW_MIN: u64 = 30;
+
+/// Everything the hook reads from its process: environment and clock.
+#[derive(Debug, Clone)]
+pub struct HookEnv {
+    vars: HashMap<String, String>,
+    /// Seconds since the Unix epoch.
+    pub now: i64,
+    /// The process's working directory.
+    pub process_cwd: Option<PathBuf>,
+}
+
+impl HookEnv {
+    /// The real environment and clock.
+    pub fn from_process() -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        Self {
+            vars: std::env::vars().collect(),
+            now,
+            process_cwd: std::env::current_dir().ok(),
+        }
+    }
+
+    fn get(&self, k: &str) -> Option<&str> {
+        self.vars
+            .get(k)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+    }
+
+    /// The first of `keys` that is set.
+    fn first(&self, keys: &[&str]) -> Option<&str> {
+        keys.iter().find_map(|k| self.get(k))
+    }
+
+    fn home(&self) -> Option<&str> {
+        self.get("HOME")
+    }
+
+    fn config_dir(&self) -> Option<PathBuf> {
+        match (
+            self.get("XDG_CONFIG_HOME").filter(|s| s.starts_with('/')),
+            self.home(),
+        ) {
+            (Some(x), _) => Some(PathBuf::from(x)),
+            (None, Some(h)) => Some(Path::new(h).join(".config")),
+            _ => None,
+        }
+    }
+
+    fn state_dir(&self) -> Option<PathBuf> {
+        state::state_dir(self.get("XDG_STATE_HOME"), self.home())
+    }
+}
+
+fn truthy(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "on" | "1" | "true" | "yes" | "refuse"
+    )
+}
+
+/// The repo the session works in, with its marker.
+struct RepoView {
+    tree: Tree,
+    marker: Option<(PathBuf, MarkerVersion, MarkerKeys)>,
+}
+
+impl RepoView {
+    fn keys(&self) -> Option<&MarkerKeys> {
+        self.marker.as_ref().map(|(_, _, k)| k)
+    }
+
+    fn facts(&self) -> RepoFacts {
+        let keys = self.keys();
+        RepoFacts {
+            master_root: self.tree.main.display().to_string(),
+            marker: keys.is_some(),
+            master_readonly: keys.is_none_or(|k| k.master_readonly),
+            worktrees_dir: keys.map_or_else(
+                || ".claude/worktrees".to_owned(),
+                |k| k.worktrees_dir.clone(),
+            ),
+        }
+    }
+
+    /// True when the repo's own harness settings already wire a hook carrying
+    /// one of `needles` (design: no double delivery during a migration).
+    fn registers(&self, env: &HookEnv, needles: &[&str]) -> bool {
+        let mut dirs: Vec<PathBuf> = vec![self.tree.toplevel.clone(), self.tree.main.clone()];
+        if let Some(p) = env.get("CLAUDE_PROJECT_DIR") {
+            dirs.insert(0, PathBuf::from(p));
+        }
+        dirs.iter().any(|d| {
+            CLAUDE_SETTINGS.iter().any(|f| {
+                std::fs::read_to_string(d.join(".claude").join(f))
+                    .is_ok_and(|t| needles.iter().any(|n| t.contains(n)))
+            })
+        })
+    }
+}
+
+/// Inputs every handler shares.
+struct Run<'a> {
+    env: &'a HookEnv,
+    harness: &'a str,
+    event: &'a Event,
+    cwd: PathBuf,
+    repo: Option<RepoView>,
+    from_plugin: bool,
+    git_missing: bool,
+}
+
+impl Run<'_> {
+    /// The handler stays silent: the plugin copy defers to a repo that wires
+    /// foremAIn (or the legacy script this handler replaces) itself.
+    fn deferred(&self, legacy: &[&str]) -> bool {
+        if !self.from_plugin {
+            return false;
+        }
+        let Some(repo) = &self.repo else { return false };
+        let mut needles = vec!["foremain hook --harness claude-code"];
+        needles.extend_from_slice(legacy);
+        repo.registers(self.env, &needles)
+    }
+
+    fn marker(&self) -> Option<&MarkerKeys> {
+        self.repo.as_ref().and_then(RepoView::keys)
+    }
+
+    fn log(&self, handler: &str, msg: &str) {
+        if let Some(dir) = self.env.state_dir() {
+            let line = format!(
+                "{} {} {} {handler}: {msg}",
+                foremain_core::session::rfc3339(self.env.now),
+                self.harness,
+                self.event.kind.name()
+            );
+            let _ = state::append_capped(&dir.join("foremain.log"), &line);
+        }
+    }
+
+    fn session_id(&self) -> Option<String> {
+        self.event.session_id.clone().or_else(|| {
+            self.env
+                .first(&["FOREMAIN_SESSION_ID", "AGENT_SESSION_ID"])
+                .map(str::to_owned)
+        })
+    }
+
+    fn branch(&self) -> Option<String> {
+        self.repo
+            .as_ref()
+            .and_then(|r| facts::branch(&r.tree.toplevel))
+    }
+
+    fn guard_context(&self) -> GuardContext {
+        let mut ctx = GuardContext::new(&self.cwd.display().to_string());
+        ctx.home = self.env.home().map(str::to_owned);
+        ctx.repo = self.repo.as_ref().map(RepoView::facts);
+        ctx.container_vm = self.container_vm_on();
+        ctx.agent_refs = self
+            .env
+            .first(&[
+                "FOREMAIN_AGENT_REFS",
+                "AGENT_REFERENCE_GUARD",
+                "GOAT_REFERENCE_GUARD",
+            ])
+            .map(str::to_owned)
+            .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
+            .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
+        ctx.env_allow =
+            guard::overrides_in(self.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        ctx
+    }
+
+    /// The container-VM guard: the person's environment, then the legacy
+    /// sentinel file, then the repo marker turn it on; an opt-out variable or
+    /// sentinel file turns it off again.
+    fn container_vm_on(&self) -> bool {
+        let env = self.env;
+        let cfg = env.config_dir();
+        let on = match env.first(&[
+            "FOREMAIN_CONTAINER_VM_GUARD",
+            "AGENT_DOCKER_DESKTOP_GUARD",
+            "GOAT_DOCKER_DESKTOP_GUARD",
+        ]) {
+            Some(v) => truthy(v),
+            None => {
+                cfg.as_ref()
+                    .is_some_and(|c| c.join("agent-workflow/docker-desktop-guard").is_file())
+                    || self.marker().and_then(|k| k.container_vm).unwrap_or(false)
+            }
+        };
+        if !on {
+            return false;
+        }
+        if env
+            .first(&[
+                "FOREMAIN_CONTAINER_VM_OK",
+                "AGENT_DOCKER_DESKTOP_OK",
+                "GOAT_DOCKER_DESKTOP_OK",
+            ])
+            .is_some_and(|v| v == "1")
+        {
+            return false;
+        }
+        let mut sentinels: Vec<PathBuf> = Vec::new();
+        if let Some(c) = &cfg {
+            sentinels.push(c.join("foremain/container-vm-allowed"));
+            sentinels.push(c.join("agent-workflow/docker-desktop-allowed"));
+        }
+        for var in [
+            "FOREMAIN_CONTAINER_VM_SENTINELS",
+            "AGENT_DOCKER_DESKTOP_SENTINELS",
+        ] {
+            for s in env
+                .get(var)
+                .unwrap_or("")
+                .split(':')
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(p) = path::expand_tilde(s, env.home()) {
+                    sentinels.push(PathBuf::from(p));
+                }
+            }
+        }
+        !sentinels.iter().any(|p| p.is_file())
+    }
+}
+
+/// Run one hook. `from_plugin` is set by the Claude Code plugin's wiring.
+pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
+    let Some(kind) = EventKind::parse(event_name) else {
+        eprintln!(
+            "foremain hook: unknown event '{event_name}'\nwhy: the core events are {}\nfix: foremain hook --harness <harness> <event>",
+            EventKind::ALL.map(EventKind::name).join(", ")
+        );
+        return ExitCode::from(1);
+    };
+    match foremain_adapters::HARNESSES
+        .iter()
+        .find(|(h, _)| *h == harness)
+    {
+        Some((_, true)) => {}
+        Some((_, false)) => {
+            eprintln!(
+                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: only the Claude Code adapter is built so far\nfix: use --harness claude-code, or the git fallback once it lands",
+                foremain_core::NOT_BUILT
+            );
+            return ExitCode::from(1);
+        }
+        None => {
+            eprintln!(
+                "foremain hook: unknown harness '{harness}'\nwhy: known harnesses are {}\nfix: foremain hook --harness claude-code <event>",
+                foremain_adapters::HARNESSES
+                    .iter()
+                    .map(|(h, _)| *h)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            return ExitCode::from(1);
+        }
+    }
+    let mut input = String::new();
+    let _ = std::io::stdin().take(MAX_INPUT).read_to_string(&mut input);
+    let env = HookEnv::from_process();
+    let rendered = handle(harness, kind, &input, &env, from_plugin);
+    if !rendered.stdout.is_empty() {
+        print!("{}", rendered.stdout);
+    }
+    if !rendered.stderr.is_empty() {
+        eprint!("{}", rendered.stderr);
+    }
+    ExitCode::from(rendered.exit)
+}
+
+/// Handle one hook input and render the harness's output.
+pub fn handle(
+    harness: &str,
+    kind: EventKind,
+    input: &str,
+    env: &HookEnv,
+    from_plugin: bool,
+) -> foremain_adapters::Rendered {
+    let event = match claude_code::parse_input(kind, input) {
+        Ok(e) => e,
+        Err(e) => {
+            if let Some(dir) = env.state_dir() {
+                let _ = state::append_capped(
+                    &dir.join("foremain.log"),
+                    &format!(
+                        "{} {harness} {}: input: {e}",
+                        foremain_core::session::rfc3339(env.now),
+                        kind.name()
+                    ),
+                );
+            }
+            return foremain_adapters::Rendered::default();
+        }
+    };
+    let cwd = event
+        .cwd
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env.process_cwd.clone())
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let git_missing = kind == EventKind::SessionStart
+        && matches!(
+            foremain_git::git(["--version"], None, facts::GIT_TIMEOUT),
+            foremain_git::Outcome::NotFound
+        );
+    let repo = facts::tree_of(&cwd).map(|tree| {
+        let mut dirs: Vec<&Path> = vec![&tree.toplevel, &tree.main];
+        let project = env.get("CLAUDE_PROJECT_DIR").map(PathBuf::from);
+        if let Some(p) = &project {
+            dirs.push(p);
+        }
+        let marker = facts::find_marker(&dirs);
+        RepoView { tree, marker }
+    });
+    let run = Run {
+        env,
+        harness,
+        event: &event,
+        cwd,
+        repo,
+        from_plugin,
+        git_missing,
+    };
+    if run.deferred(&[]) {
+        // The repo wires foremAIn itself; the plugin copy stays silent.
+        return foremain_adapters::Rendered::default();
+    }
+    let outcome = dispatch(&run);
+    claude_code::render(kind, &outcome)
+}
+
+fn heartbeat(run: &Run) {
+    let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
+        return;
+    };
+    let repo = run.repo.as_ref();
+    let track = run
+        .branch()
+        .and_then(|b| handlers::track_of_branch(&b).map(str::to_owned));
+    if let Err(e) = state::heartbeat(
+        &dir,
+        run.harness,
+        &id,
+        run.event.kind,
+        run.env.now,
+        repo.map(|r| r.tree.main.display().to_string()),
+        repo.map(|r| r.tree.toplevel.display().to_string()),
+        track,
+    ) {
+        run.log(names::REGISTRY_HEARTBEAT, &e.to_string());
+    }
+}
+
+fn dispatch(run: &Run) -> Outcome {
+    let mut out = Outcome::default();
+    match run.event.kind {
+        EventKind::SessionStart => {
+            heartbeat(run);
+            stubs::bus_deliver(run.event, &mut out);
+            if let Some(k) = run.marker()
+                && !run.deferred(&["Concurrency governance", "context-concurrency.sh"])
+            {
+                out.context.push(handlers::track_context(&k.tracker_dir));
+            }
+            if !run.deferred(&["session-start-coldstart.sh"]) {
+                let fired = crate::tools::coldstart::fire_for(&run.cwd);
+                out.notices.extend(fired.notice);
+                out.context.extend(fired.context);
+            }
+            stubs::scratch_stale(run.event, &mut out);
+            if run.git_missing {
+                out.notices.push(
+                    "foremain: git was not found on PATH.\nwhy: the guards read git facts to decide; without git the main-checkout guard cannot tell a worktree from the main checkout.\nfix: install git and put it on PATH, then run foremain doctor".into(),
+                );
+            }
+            let tab_title = run.marker().is_some_and(|k| k.tab_title)
+                || run.env.get("FOREMAIN_TAB_TITLE").is_some_and(truthy);
+            if tab_title && !run.deferred(&["Session tab title naming", "context-tab-title.sh"]) {
+                out.context.push(handlers::TAB_TITLE_CONTEXT.to_owned());
+            }
+        }
+        EventKind::PromptSubmit => {
+            heartbeat(run);
+            stubs::bus_deliver(run.event, &mut out);
+            stubs::asks_deliver(run.event, &mut out);
+            stubs::scratch_watch(run.event, &mut out);
+        }
+        EventKind::ToolBefore => {
+            heartbeat(run);
+            tool_before(run, &mut out);
+        }
+        EventKind::TurnEnd => {
+            heartbeat(run);
+            stubs::verify_check(run.event, &mut out);
+            turn_end_nudges(run, &mut out);
+        }
+        EventKind::ContextCompact => {
+            heartbeat(run);
+            if let Some(repo) = &run.repo
+                && repo.marker.is_some()
+                && !run.deferred(&["precompact-handoff.sh"])
+            {
+                let on_track = run
+                    .branch()
+                    .is_some_and(|b| handlers::track_of_branch(&b).is_some());
+                if on_track || facts::dirty(&repo.tree.toplevel) {
+                    out.context.push(handlers::COMPACT_NUDGE.to_owned());
+                }
+            }
+        }
+        EventKind::SessionEnd => {
+            heartbeat(run);
+            stubs::scratch_remove_own(run.event, &mut out);
+        }
+    }
+    out
+}
+
+fn tool_before(run: &Run, out: &mut Outcome) {
+    let Some(tool) = &run.event.tool else { return };
+    let ctx = run.guard_context();
+    let facts = GitFacts::default();
+    let refusal = match tool {
+        Tool::Shell { command } if !command.trim().is_empty() => {
+            let parsed = foremain_shell::parse(command);
+            let mut r = guard::check_shell(&parsed, &ctx, &facts);
+            // A plugin copy defers to the repo's own wiring of that guard.
+            if let Some(ref_) = &r {
+                let legacy: &[&str] = match ref_.guard {
+                    guard::GuardId::DestructiveGit => &["pretooluse-destructive-git-guard.sh"],
+                    guard::GuardId::MainCheckout => &["pretooluse-master-worktree-git-guard.sh"],
+                    guard::GuardId::ContainerVm => &[
+                        "pretooluse-docker-desktop-guard.sh",
+                        "pretooluse-destructive-git-guard.sh",
+                    ],
+                    guard::GuardId::AgentRefs => &[
+                        "pretooluse-agent-reference-guard.sh",
+                        "pretooluse-destructive-git-guard.sh",
+                    ],
+                };
+                if run.deferred(legacy) {
+                    r = None;
+                }
+            }
+            r
+        }
+        Tool::Write { tool, path } => guard::check_write(path, tool, &ctx)
+            .filter(|_| !run.deferred(&["pretooluse-master-worktree-write-guard.sh"])),
+        _ => None,
+    };
+    if let Some(r) = &refusal {
+        audit(run, r);
+    }
+    out.refusal = refusal;
+}
+
+/// Append a refusal to the local audit log (design 14.3).
+fn audit(run: &Run, r: &guard::Refusal) {
+    let Some(dir) = run.env.state_dir() else {
+        return;
+    };
+    let line = serde_json::json!({
+        "schema_version": 1,
+        "at": foremain_core::session::rfc3339(run.env.now),
+        "kind": "guard.refusal",
+        "harness": run.harness,
+        "session_id": run.session_id(),
+        "guard": r.guard.id(),
+        "what": r.what,
+    });
+    if let Err(e) = state::append_capped(&dir.join("audit.jsonl"), &line.to_string()) {
+        run.log("audit", &e.to_string());
+    }
+}
+
+fn turn_end_nudges(run: &Run, out: &mut Outcome) {
+    let Some(repo) = &run.repo else { return };
+    let Some(keys) = repo.keys() else { return };
+    let Some(branch) = run.branch() else { return };
+    let Some(track) = handlers::track_of_branch(&branch) else {
+        return;
+    };
+    // handoff.nudge: a dirty track branch, at most once per window.
+    if !run.deferred(&["stop-handoff-throttle.sh"]) && facts::dirty(&repo.tree.toplevel) {
+        let window = run
+            .env
+            .first(&[
+                "FOREMAIN_HANDOFF_STOP_THROTTLE_MIN",
+                "HANDOFF_STOP_THROTTLE_MIN",
+            ])
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(HANDOFF_WINDOW_MIN);
+        let baton_age = facts::last_baton(&repo.tree.toplevel, track)
+            .map(|t| u64::try_from(run.env.now - t).unwrap_or(0))
+            .into_iter()
+            .chain(state::age_secs(
+                &repo
+                    .tree
+                    .toplevel
+                    .join(".claude/handoff")
+                    .join(format!("{track}.last")),
+                run.env.now,
+            ))
+            .min();
+        let stamp = run
+            .env
+            .state_dir()
+            .zip(run.session_id())
+            .and_then(|(d, id)| {
+                foremain_core::session::file_name(run.harness, &id)
+                    .map(|n| d.join("throttle").join(format!("handoff-nudge-{n}")))
+            });
+        let nudge_age = stamp.as_ref().and_then(|s| state::age_secs(s, run.env.now));
+        if handlers::handoff_due(baton_age, nudge_age, window) {
+            out.notices.push(handlers::stop_nudge(track, window));
+            if let Some(s) = &stamp
+                && let Err(e) = state::write_atomic(s, b"")
+            {
+                run.log(names::HANDOFF_NUDGE, &e.to_string());
+            }
+        }
+    }
+    // track.release-reminder: only when this session holds a track, read as
+    // a track branch whose record exists.
+    let record = Path::new(&keys.tracker_dir).join(format!("{track}.yaml"));
+    let holds = [&repo.tree.toplevel, &repo.tree.main]
+        .iter()
+        .any(|d| d.join(&record).is_file());
+    if holds && !run.deferred(&["Concurrency governance", "stop-release-reminder.sh"]) {
+        out.notices.push(handlers::release_reminder(track));
+    }
+}

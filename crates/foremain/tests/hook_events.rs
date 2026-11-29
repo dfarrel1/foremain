@@ -1,0 +1,354 @@
+//! The non-guard handlers of `foremain hook --harness claude-code` (design
+//! 9): session registry, track context, nudges, and the error paths.
+
+mod hook_fixture;
+
+use std::process::{Command, Stdio};
+
+use hook_fixture::{BIN, Env, Fixture, git};
+use serde_json::{Value, json};
+
+fn input(cwd: &std::path::Path, event: &str) -> Value {
+    json!({"session_id": "sess-1", "cwd": cwd, "hook_event_name": event})
+}
+
+fn stdout_json(o: &std::process::Output) -> Value {
+    serde_json::from_slice(&o.stdout).unwrap_or(Value::Null)
+}
+
+#[test]
+fn session_start_adds_track_context_only_in_marker_repos() {
+    let f = Fixture::new();
+    let e = Env::default();
+    let o = f.hook(
+        "session.start",
+        &f.repo,
+        &input(&f.repo, "SessionStart"),
+        &e,
+    );
+    assert_eq!(o.status.code(), Some(0));
+    let v = stdout_json(&o);
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(ctx.contains("foremain track release"), "{ctx}");
+    assert!(
+        ctx.contains("docs/project/active-work"),
+        "v1 tracker default: {ctx}"
+    );
+    assert!(
+        !ctx.contains("Session title"),
+        "tab title is off by default"
+    );
+
+    let o = f.hook(
+        "session.start",
+        &f.plain,
+        &input(&f.plain, "SessionStart"),
+        &e,
+    );
+    assert_eq!(o.status.code(), Some(0));
+    assert!(o.stdout.is_empty(), "nothing in a repo without a marker");
+}
+
+#[test]
+fn v2_marker_and_tab_title_policy() {
+    let f = Fixture::new();
+    std::fs::remove_file(f.repo.join(".claude/agent-workflow.yaml")).unwrap();
+    std::fs::write(
+        f.repo.join(".foremain.yaml"),
+        "schema_version: 2\ntracker_dir: .foremain/tracks\npolicies:\n  tab_title: on\n",
+    )
+    .unwrap();
+    let o = f.hook(
+        "session.start",
+        &f.repo,
+        &input(&f.repo, "SessionStart"),
+        &Env::default(),
+    );
+    let ctx = stdout_json(&o)["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(ctx.contains(".foremain/tracks"));
+    assert!(ctx.contains("Session title"));
+}
+
+#[test]
+fn registry_heartbeat_follows_the_session() {
+    let f = Fixture::new();
+    let e = Env::default();
+    let file = f.state.join("foremain/sessions/claude-code-sess-1.json");
+    f.hook(
+        "session.start",
+        &f.repo,
+        &input(&f.repo, "SessionStart"),
+        &e,
+    );
+    let rec: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(rec["schema_version"], 1);
+    assert_eq!(rec["harness"], "claude-code");
+    assert_eq!(rec["state"], "waiting");
+    assert_eq!(rec["repo"], f.repo.display().to_string());
+    f.hook(
+        "prompt.submit",
+        &f.repo,
+        &input(&f.repo, "UserPromptSubmit"),
+        &e,
+    );
+    let rec: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(rec["state"], "working");
+    assert_eq!(rec["last_event"], "prompt.submit");
+    f.hook("session.end", &f.repo, &input(&f.repo, "SessionEnd"), &e);
+    let rec: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(rec["state"], "closed");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
+
+#[test]
+fn turn_end_nudges_on_a_dirty_track_branch_once_per_window() {
+    let f = Fixture::new();
+    let e = Env::default();
+    std::fs::write(f.repo.join("README.md"), "x\n").unwrap();
+    git(&f.repo, &["add", "README.md"]);
+    git(
+        &f.repo,
+        &[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            "readme",
+        ],
+    );
+    let wt = f.repo.join(".claude/worktrees/t1");
+    git(
+        &f.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "track/t1",
+            wt.to_str().unwrap(),
+        ],
+    );
+    // Clean tree: no handoff nudge, and no record means no release reminder.
+    let o = f.hook("turn.end", &wt, &input(&wt, "Stop"), &e);
+    assert!(
+        o.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+    // A dirty tracked file and a track record.
+    std::fs::write(wt.join("README.md"), "changed\n").unwrap();
+    std::fs::create_dir_all(wt.join("docs/project/active-work")).unwrap();
+    std::fs::write(wt.join("docs/project/active-work/t1.yaml"), "name: t1\n").unwrap();
+    let o = f.hook("turn.end", &wt, &input(&wt, "Stop"), &e);
+    let msg = stdout_json(&o)["systemMessage"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(msg.contains("Track 't1' has uncommitted work"), "{msg}");
+    assert!(msg.contains("foremain track release t1"), "{msg}");
+    // Second turn end inside the window: the reminder only.
+    let o = f.hook("turn.end", &wt, &input(&wt, "Stop"), &e);
+    let msg = stdout_json(&o)["systemMessage"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(!msg.contains("uncommitted work"), "{msg}");
+    assert!(msg.contains("foremain track release t1"));
+}
+
+#[test]
+fn compact_nudges_on_a_track_branch() {
+    let f = Fixture::new();
+    let wt = f.repo.join(".claude/worktrees/t2");
+    git(
+        &f.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "track/t2",
+            wt.to_str().unwrap(),
+        ],
+    );
+    let o = f.hook(
+        "context.compact",
+        &wt,
+        &input(&wt, "PreCompact"),
+        &Env::default(),
+    );
+    let v = stdout_json(&o);
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PreCompact");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("handoff baton")
+    );
+    let o = f.hook(
+        "context.compact",
+        &f.repo,
+        &input(&f.repo, "PreCompact"),
+        &Env::default(),
+    );
+    assert!(o.stdout.is_empty(), "main branch, clean: nothing");
+}
+
+#[test]
+fn plugin_copy_defers_to_a_repo_that_wires_foremain() {
+    let f = Fixture::new();
+    std::fs::write(
+        f.repo.join(".claude/settings.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"foremain hook --harness claude-code session.start"}]}]}}"#,
+    )
+    .unwrap();
+    let plugin = Env {
+        from_plugin: true,
+        ..Env::default()
+    };
+    let o = f.hook(
+        "session.start",
+        &f.repo,
+        &input(&f.repo, "SessionStart"),
+        &plugin,
+    );
+    assert_eq!(o.stdout, b"");
+    assert_eq!(f.bash(&f.repo, "git reset --hard", &plugin), "allow");
+    // The repo's own wiring (no --from-plugin) still answers.
+    assert_eq!(f.bash(&f.repo, "git reset --hard", &Env::default()), "deny");
+}
+
+#[test]
+fn refusals_say_what_why_and_how_and_are_audited() {
+    let f = Fixture::new();
+    let o = f.hook(
+        "tool.before",
+        &f.plain,
+        &json!({"session_id": "s", "cwd": f.plain, "tool_name": "Bash", "tool_input": {"command": "git reset --hard"}}),
+        &Env::default(),
+    );
+    assert_eq!(o.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("Refused: git reset --hard"));
+    assert!(err.contains("Why:"));
+    assert!(err.contains("Instead:"));
+    assert!(err.contains("FOREMAIN_ALLOW=destructive-git <command>"));
+    let audit = std::fs::read_to_string(f.state.join("foremain/audit.jsonl")).unwrap();
+    let line: Value = serde_json::from_str(audit.lines().last().unwrap()).unwrap();
+    assert_eq!(line["guard"], "destructive-git");
+    assert_eq!(line["kind"], "guard.refusal");
+}
+
+#[test]
+fn bad_input_allows_and_logs() {
+    let f = Fixture::new();
+    let mut c = Command::new(BIN);
+    let mut child = c
+        .args(["hook", "--harness", "claude-code", "tool.before"])
+        .env("HOME", &f.home)
+        .env("XDG_STATE_HOME", &f.state)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(b"{not json").unwrap();
+    }
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(0));
+    let log = std::fs::read_to_string(f.state.join("foremain/foremain.log")).unwrap();
+    assert!(log.contains("input: hook input is not JSON"), "{log}");
+}
+
+#[test]
+fn unknown_event_and_unbuilt_harness_say_so() {
+    let o = Command::new(BIN)
+        .args(["hook", "--harness", "claude-code", "tool.after"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unknown event"));
+    let o = Command::new(BIN)
+        .args(["hook", "--harness", "codex", "tool.before"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("designed, not built"));
+    let o = Command::new(BIN)
+        .args(["hook", "--harness", "nope", "tool.before"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unknown harness"));
+}
+
+#[test]
+fn session_start_fires_the_cold_start_marker_once() {
+    let f = Fixture::new();
+    let mut child = Command::new(BIN)
+        .args(["coldstart", "leave", "--repo"])
+        .arg(&f.plain)
+        .env("HOME", &f.home)
+        .env("XDG_STATE_HOME", &f.state)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"# resume\n\n## Then\n\nresume-token-42\n")
+            .unwrap();
+    }
+    let o = child.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let e = Env::default();
+    let o = f.hook(
+        "session.start",
+        &f.plain,
+        &input(&f.plain, "SessionStart"),
+        &e,
+    );
+    let v = stdout_json(&o);
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(ctx.contains("resume-token-42"), "{v}");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("cold start")
+    );
+    // Fired once: the next session start has nothing.
+    let o = f.hook(
+        "session.start",
+        &f.plain,
+        &input(&f.plain, "SessionStart"),
+        &e,
+    );
+    assert_eq!(o.stdout, b"");
+}

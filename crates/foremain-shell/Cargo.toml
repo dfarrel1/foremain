@@ -1,12 +1,17 @@
 [package]
 name = "foremain-shell"
-description = "foremAIn's bash command parser for the guards (designed, not built)."
+description = "foremAIn's bash command parser for the guards."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+foremain-core.workspace = true
+# Pinned exactly (design 7.1): the guards depend on its grammar.
+brush-parser = { version = "=0.5.0", default-features = false }
 
 [lints]
 workspace = true

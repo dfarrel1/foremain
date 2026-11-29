@@ -30,7 +30,7 @@ pub const BUILT: &[&[&str]] = &[
 
 mod ci_gates;
 mod closeout;
-mod coldstart;
+pub(crate) mod coldstart;
 pub mod common;
 mod memory;
 mod next_id;

@@ -6,6 +6,7 @@
 //!   `docs/languages.md` (design section 6).
 //! - `wasm-check <file>`: fail when a wasm module has imports, has no memory
 //!   maximum or a maximum above 256 pages, or is larger than 2 MiB (design 7.1, 16.1).
+//! - `fuzz-seeds <dir>`: write the guard parser's fuzz seed corpus (design 7.1).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use foremain_core::closeout::CloseoutReport;
 use foremain_core::doctor::DoctorReport;
 use foremain_core::marker::MarkerV2;
 use foremain_core::personal::Finding;
+use foremain_core::session::SessionRecord;
 use foremain_core::track::{Completed, Track};
 
 const WASM_MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -41,9 +43,11 @@ fn main() -> ExitCode {
         ["schemas", "--check"] => schemas(&root, true),
         ["languages"] => languages(&root),
         ["wasm-check", file] => wasm_check(Path::new(file)),
-        _ => {
-            Err("usage: cargo xtask schemas [--check] | languages | wasm-check <file.wasm>".into())
-        }
+        ["fuzz-seeds", dir] => fuzz_seeds(Path::new(dir)),
+        _ => Err(
+            "usage: cargo xtask schemas [--check] | languages | wasm-check <file.wasm> | fuzz-seeds <dir>"
+                .into(),
+        ),
     };
     match result {
         Ok(msg) => {
@@ -55,6 +59,20 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Write each fuzz seed as its own file in `dir`.
+fn fuzz_seeds(dir: &Path) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (i, seed) in foremain_shell::seeds::SEEDS.iter().enumerate() {
+        let p = dir.join(format!("seed-{i:03}"));
+        std::fs::write(&p, seed).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    Ok(format!(
+        "fuzz-seeds: {} seeds in {}",
+        foremain_shell::seeds::SEEDS.len(),
+        dir.display()
+    ))
 }
 
 /// Every exported schema: file name and pretty JSON.
@@ -74,6 +92,7 @@ fn schema_files() -> BTreeMap<&'static str, String> {
         schemars::schema_for!(foremain_core::bus::Envelope),
     );
     add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
+    add("session.v1.json", schemars::schema_for!(SessionRecord));
     add(
         "closeout-report.v1.json",
         schemars::schema_for!(CloseoutReport),

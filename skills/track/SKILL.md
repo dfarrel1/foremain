@@ -1,0 +1,66 @@
+---
+name: track
+description: "Work on a piece of work in its own git worktree, on its own track/<name> branch, with a track record that says who holds it. Use at the start of any session that may write files or commit in a repo that carries .foremain.yaml, when resuming paused work, when leaving a worktree, and when asked which track or directory the session is in. Commands foremain track start, status, stop, pickup, commit and release."
+---
+
+# Track: one worktree per piece of work
+
+A track is one piece of work: a record in the repo's `tracker_dir` (default
+`.foremain/tracks/<name>.yaml`), a branch `track/<name>`, and a worktree where
+that branch is checked out. The main checkout stays on trunk. In a repo with
+`master_readonly: true` in `.foremain.yaml`, the main-checkout guard refuses
+writes and mutating git there, so start a track before the first edit.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `foremain track start <name> [--harness <h>]` | Creates the worktree on `track/<name>` from the remote trunk, copies the files listed in `.worktreeinclude`, picks up the record inside it, runs the repo's `check:` once and records `baseline: pass\|fail` with the commit, then launches the agent there |
+| `foremain track start --autonomous <name>` | The same, plus copies the repo's `autonomous_allowlist` into the worktree's local harness settings so the session runs without permission prompts. Refuses when the repo declares no allowlist; never overwrites an existing local settings file. The harness's deny rules still apply; a permission denial is a reason to stop |
+| `foremain track status` | Operating directory, branch, track, dirty flag, autonomous flag |
+| `foremain track stop` | Leaves the worktree for the main checkout; the track is paused, not released |
+| `foremain track pickup <name>` / `update <name>` | Claim a record, or change its status, notes or paths, without a worktree |
+| `foremain track list [--owner <handle>]` | Who holds what |
+| `foremain track release <name>` | Releases with a one-paragraph summary. Refuses until the branch is merged on some remote; `--allow-unmerged "<reason>"` records why it was not |
+
+Already inside a running session? Run `foremain track start <name>` from the
+main checkout; it prints the worktree path. From then on, use that absolute path
+for every file operation and run git as `git -C <worktree>`. Many harnesses do
+not keep a shell's working directory between calls, so do not rely on `cd`.
+
+## Baseline
+
+The baseline recorded at start says whether `check:` passed before any change.
+A failure after your edits on a passing baseline is yours; a failure on a
+failing baseline was there already. Say which in your report.
+
+## Dirty state
+
+- `start` refuses when the main checkout has uncommitted changes outside
+  `tracker_dir`. Commit them on a track branch, leave a handoff baton, or
+  discard them. Do not stash: the stash is shared by every worktree of the
+  repo, and the destructive-git guard refuses it in marker repos.
+- `stop` refuses when the worktree has uncommitted changes: commit, or run the
+  `handoff` skill first.
+
+## Committing
+
+Every commit on `track/<name>` carries the trailer `[track: <name>]`.
+
+```bash
+foremain track commit --paths <file>... -m "fix(scope): subject"   # commits exactly these paths, adds the trailer
+git -C <worktree> commit -s -F <msgfile>                            # by hand: msgfile ends with [track: <name>]
+```
+
+## Finishing
+
+Open a PR from `track/<name>`. When it is merged, run
+`foremain track release <name>`, then `foremain worktree reap` (dry run; it
+removes only worktrees whose branch is proven merged, with `--apply`).
+
+## Compose with
+
+- `handoff`: the baton for a pause inside a track.
+- `bus`: the bus reads your track from the `track/<name>` branch, so post from
+  inside the worktree.
+- `closeout`: runs at `track release`.

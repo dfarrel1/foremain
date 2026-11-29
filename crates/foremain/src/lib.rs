@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 pub mod bus;
 pub mod config_cmd;
 pub mod doctor;
+pub mod hook;
 pub mod no_personal;
 pub mod repo;
 pub mod tools;
@@ -231,10 +232,29 @@ fn no_personal_command() -> Command {
         .arg(json_flag())
 }
 
+fn hook_args(sub: Command) -> Command {
+    sub.arg(
+        Arg::new("harness")
+            .long("harness")
+            .value_name("HARNESS")
+            .required(true)
+            .help("The harness whose hook input arrives on stdin (claude-code)"),
+    )
+    .arg(
+        Arg::new("from-plugin")
+            .long("from-plugin")
+            .action(ArgAction::SetTrue)
+            .help("Called by a harness plugin: stay silent where the repo wires foremAIn itself"),
+    )
+    .arg(Arg::new("event").required(true).value_name("EVENT").help(
+        "session.start, prompt.submit, tool.before, turn.end, context.compact or session.end",
+    ))
+}
+
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt"] | ["ci", "no-personal" | "track-lint"] | ["bus", _] => true,
+        ["doctor" | "adopt" | "hook"] | ["ci", "no-personal" | "track-lint"] | ["bus", _] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         _ => tools::BUILT.contains(&path),
@@ -259,6 +279,7 @@ pub fn command() -> Command {
             "config" => sub = config_cmd::command(),
             "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
+            "hook" => sub = hook_args(sub),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
                     Some(built) => built.about(g.about),
@@ -441,6 +462,11 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
     }
     match (group, gm.subcommand()) {
         ("doctor", _) => doctor::run(gm.get_flag("json")),
+        ("hook", _) => hook::run(
+            gm.get_one::<String>("harness").map_or("", String::as_str),
+            gm.get_one::<String>("event").map_or("", String::as_str),
+            gm.get_flag("from-plugin"),
+        ),
         ("bus", _) => bus::run(gm),
         ("ci", Some(("no-personal", nm))) => {
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);

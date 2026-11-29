@@ -84,6 +84,30 @@ jobs:
         with:
           command: check advisories licenses bans sources
 
+  fuzz:
+    name: fuzz the guard parser (short run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            fuzz
+      - run: cargo install cargo-fuzz@0.13.2 --locked
+      - name: seed corpus from the guard suites
+        run: cargo xtask fuzz-seeds fuzz/corpus/parse
+      # The pinned stable toolchain, without a sanitizer (sanitizers need
+      # nightly): libFuzzer's coverage guidance still drives the search, and
+      # a panic or a run over 10 s fails the job.
+      - name: fuzz for 120 seconds
+        working-directory: fuzz
+        run: cargo fuzz run --sanitizer none parse corpus/parse -- -max_total_time=120 -timeout=10
+
   repo-gates:
     name: languages, no-personal, schemas
     runs-on: ubuntu-latest

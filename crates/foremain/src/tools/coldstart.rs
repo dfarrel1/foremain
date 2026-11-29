@@ -58,6 +58,11 @@ fn paths(m: &ArgMatches) -> Result<Paths, String> {
         || std::env::current_dir().unwrap_or_default(),
         PathBuf::from,
     );
+    paths_for(&dir)
+}
+
+fn paths_for(dir: &Path) -> Result<Paths, String> {
+    let dir = dir.to_path_buf();
     let repo = Repo::locate(&dir)
         .map_or_else(|_| fs::canonicalize(&dir).unwrap_or(dir.clone()), |r| r.top);
     let key = core::marker_key(&main_checkout(&dir).display().to_string());
@@ -155,34 +160,48 @@ fn spawn_run(run: &str, cwd: &Path, log: &Path) -> Result<(), String> {
     c.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
+/// What firing the marker produced.
+#[derive(Debug, Default)]
+pub struct Fired {
+    /// One line for the person.
+    pub notice: Option<String>,
+    /// The marker's instructions for the agent's context.
+    pub context: Option<String>,
+    /// The consumed marker and its run log.
+    marker: Option<PathBuf>,
+    log: Option<PathBuf>,
+}
+
+/// Fire the marker of the repo containing `dir` once, for the session-start
+/// hook (design 9, `coldstart.check`). Nothing happens when there is no
+/// marker or the person opted out.
+pub fn fire_for(dir: &Path) -> Fired {
+    paths_for(dir).map_or_else(|_| Fired::default(), |p| fire(&p))
+}
+
+fn fire(p: &Paths) -> Fired {
     if opted_out() {
-        return ExitCode::SUCCESS;
+        return Fired::default();
     }
-    let hook = m.get_one::<String>("hook").is_some();
-    let json_out = m.get_flag("json");
     if !p.marker.is_file() {
         if p.repo.join(core::LEGACY_IN_REPO).is_file() {
             let n = core::legacy_notice(&p.repo.display().to_string(), legacy_tracked(&p.repo));
-            if hook {
-                println!("{}", json!({ "systemMessage": n }));
-            } else if json_out {
-                println!("{}", json!({ "fired": false, "notice": n }));
-            } else {
-                println!("{n}");
-            }
+            return Fired {
+                notice: Some(n),
+                ..Fired::default()
+            };
         }
-        return ExitCode::SUCCESS;
+        return Fired::default();
     }
     if private_dir(&p.consumed).is_err() {
-        return ExitCode::SUCCESS;
+        return Fired::default();
     }
     let stamp = foremain_core::git_text::utc_stamp(now_secs());
     let used = p.consumed.join(format!("{stamp}.md"));
     // Flushed before anything runs: a second session that lost the race does
     // nothing.
     if fs::rename(&p.marker, &used).is_err() {
-        return ExitCode::SUCCESS;
+        return Fired::default();
     }
     let text = fs::read_to_string(&used).unwrap_or_default();
     let run = core::run_lines(&text);
@@ -204,19 +223,45 @@ fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
             "\nThe ## Run lines could not be started ({e}); start them by hand."
         ));
     }
-    if hook {
-        let doc = json!({
-            "systemMessage": format!("cold start: resuming from {}", used.display()),
-            "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": ctx },
-        });
-        println!("{doc}");
-    } else if json_out {
-        println!(
-            "{}",
-            json!({ "fired": true, "marker": used, "log": log, "context": ctx })
-        );
-    } else {
-        println!("{ctx}");
+    Fired {
+        notice: Some(format!("cold start: resuming from {}", used.display())),
+        context: Some(ctx),
+        marker: Some(used),
+        log,
+    }
+}
+
+fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
+    let hook = m.get_one::<String>("hook").is_some();
+    let json_out = m.get_flag("json");
+    let f = fire(p);
+    match (&f.context, &f.notice) {
+        (None, None) => {}
+        (None, Some(n)) => {
+            if hook {
+                println!("{}", json!({ "systemMessage": n }));
+            } else if json_out {
+                println!("{}", json!({ "fired": false, "notice": n }));
+            } else {
+                println!("{n}");
+            }
+        }
+        (Some(ctx), notice) => {
+            if hook {
+                let doc = json!({
+                    "systemMessage": notice,
+                    "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": ctx },
+                });
+                println!("{doc}");
+            } else if json_out {
+                println!(
+                    "{}",
+                    json!({ "fired": true, "marker": f.marker, "log": f.log, "context": ctx })
+                );
+            } else {
+                println!("{ctx}");
+            }
+        }
     }
     ExitCode::SUCCESS
 }
