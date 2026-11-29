@@ -25,6 +25,7 @@ pub mod reap;
 pub mod records;
 pub mod scratch;
 pub mod session;
+pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;

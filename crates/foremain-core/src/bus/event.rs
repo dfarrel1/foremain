@@ -120,6 +120,13 @@ pub fn push_go_json_string(out: &mut String, s: &str) {
 }
 
 impl Event {
+    /// Who the event is for (design 20.1): its `owner` and `party`, each
+    /// absent when empty. Both fields are already on the wire; `party` is
+    /// omitted when empty, so events stay readable by today's tools.
+    pub fn attribution(&self) -> crate::team::Attribution {
+        crate::team::Attribution::new(&self.owner, &self.party)
+    }
+
     /// The stored line, without the trailing newline: byte-identical to
     /// today's Go `json.Marshal` of the same event.
     pub fn to_line(&self) -> String {

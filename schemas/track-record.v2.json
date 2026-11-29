@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Track",
-  "description": "An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v1`).\nReaders accept any field missing but `name`; writers always write\n`name`, `owner`, `picked_up_at`, `last_activity_at` and `status`.",
+  "description": "An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v2`:\nversion 1 plus `party` and `paths`, both omitted when empty, so a version\n1 record reads and writes back byte for byte).\nReaders accept any field missing but `name`; writers always write\n`name`, `owner`, `picked_up_at`, `last_activity_at` and `status`.",
   "type": "object",
   "properties": {
     "branch": {
@@ -62,6 +62,19 @@
       "description": "Who holds the track (a handle, never an email address).",
       "type": "string",
       "default": ""
+    },
+    "party": {
+      "description": "The owner's party (design 20.1); empty outside team mode. Record v2.",
+      "type": "string",
+      "default": ""
+    },
+    "paths": {
+      "description": "Paths the track claims, for overlap checks between people (design\n20.2). Record v2.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
     },
     "picked_up_at": {
       "description": "When the track was picked up (RFC 3339).",

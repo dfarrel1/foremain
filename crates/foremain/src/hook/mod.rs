@@ -376,6 +376,21 @@ pub fn handle(
     claude_code::render(kind, &outcome)
 }
 
+/// Owner and party for the registry (design 20.1), looked up once, at
+/// session start; later events keep what the entry already holds.
+fn identity(run: &Run) -> Option<foremain_core::team::Attribution> {
+    if run.event.kind != EventKind::SessionStart {
+        return None;
+    }
+    let env = foremain_bus::env::Env::from_pairs(
+        run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+    );
+    let owner = foremain_bus::identity::owner(&env, &run.cwd);
+    let party =
+        foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party);
+    Some(foremain_core::team::Attribution::new(&owner, &party))
+}
+
 fn heartbeat(run: &Run) {
     let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
         return;
@@ -393,6 +408,7 @@ fn heartbeat(run: &Run) {
         repo.map(|r| r.tree.main.display().to_string()),
         repo.map(|r| r.tree.toplevel.display().to_string()),
         track,
+        identity(run),
     ) {
         run.log(names::REGISTRY_HEARTBEAT, &e.to_string());
     }

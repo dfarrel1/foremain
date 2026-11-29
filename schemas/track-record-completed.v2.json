@@ -44,6 +44,11 @@
       "type": "string",
       "default": ""
     },
+    "party": {
+      "description": "The owner's party (design 20.1); empty outside team mode. Record v2.",
+      "type": "string",
+      "default": ""
+    },
     "picked_up_at": {
       "description": "When the track was picked up (RFC 3339).",
       "type": "string"

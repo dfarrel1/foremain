@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TeamDirectory",
+  "description": "The signed team directory, `team-directory.v1` (design 20.4). Defined in\nphase T0 so its format is fixed before launch; no code reads it yet.",
+  "type": "object",
+  "properties": {
+    "admins": {
+      "description": "Handles of the people who may change the directory.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "machines": {
+      "description": "Members' machines.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Machine"
+      }
+    },
+    "people": {
+      "description": "Members.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Person"
+      }
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "spaces": {
+      "description": "Shared bus spaces and their member parties.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Space"
+      }
+    },
+    "team": {
+      "description": "The team's name.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "team",
+    "admins",
+    "people",
+    "machines",
+    "spaces"
+  ],
+  "$defs": {
+    "Machine": {
+      "description": "One machine in a team directory.",
+      "type": "object",
+      "properties": {
+        "certificate_name": {
+          "description": "The machine's TLS certificate name, `<party>.<machine>`.",
+          "type": "string"
+        },
+        "endpoints": {
+          "description": "Addresses the bus daemon listens on (`tcp/host-a:7447`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "key_id": {
+          "description": "The machine's ed25519 key ID (`k_...`).",
+          "type": "string"
+        },
+        "party": {
+          "description": "The owning person's party.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "party",
+        "key_id",
+        "certificate_name"
+      ]
+    },
+    "Person": {
+      "description": "One person in a team directory.",
+      "type": "object",
+      "properties": {
+        "authority_fingerprint": {
+          "description": "SHA-256 fingerprint of that authority's certificate.",
+          "type": "string"
+        },
+        "forge_logins": {
+          "description": "Logins on forges, by forge (`github: alice`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "handle": {
+          "description": "Handle (`owner` on everything they and their agents write).",
+          "type": "string"
+        },
+        "party": {
+          "description": "Party: their own certificate authority's name.",
+          "type": "string"
+        },
+        "roles": {
+          "description": "Roles used for ask routing and approvals (`reviewer`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "handle",
+        "party",
+        "authority_fingerprint"
+      ]
+    },
+    "Space": {
+      "description": "One shared bus space in a team directory.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The space name (`team-<name>` for the team's own space).",
+          "type": "string"
+        },
+        "parties": {
+          "description": "Member parties.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "parties"
+      ]
+    }
+  }
+}

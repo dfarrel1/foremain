@@ -58,7 +58,9 @@ pub struct SweepEntry {
     pub extra: Extra,
 }
 
-/// An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v1`).
+/// An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v2`:
+/// version 1 plus `party` and `paths`, both omitted when empty, so a version
+/// 1 record reads and writes back byte for byte).
 /// Readers accept any field missing but `name`; writers always write
 /// `name`, `owner`, `picked_up_at`, `last_activity_at` and `status`.
 #[derive(Debug, Clone, Default, PartialEq, JsonSchema)]
@@ -96,6 +98,11 @@ pub struct Track {
     pub branch: String,
     /// Host the work happens on.
     pub host: String,
+    /// The owner's party (design 20.1); empty outside team mode. Record v2.
+    pub party: String,
+    /// Paths the track claims, for overlap checks between people (design
+    /// 20.2). Record v2.
+    pub paths: Vec<String>,
     /// Unknown fields, kept.
     #[schemars(skip)]
     pub extra: Extra,
@@ -129,6 +136,8 @@ pub struct Completed {
     pub cluster: String,
     /// Commits swept into the release.
     pub commits_swept: Vec<SweepEntry>,
+    /// The owner's party (design 20.1); empty outside team mode. Record v2.
+    pub party: String,
     /// Unknown fields, kept.
     #[schemars(skip)]
     pub extra: Extra,
@@ -261,6 +270,8 @@ struct TrackRaw {
     worktree_path: Option<String>,
     branch: Option<String>,
     host: Option<String>,
+    party: Option<String>,
+    paths: Option<Vec<Option<String>>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -276,6 +287,7 @@ struct CompletedRaw {
     summary: Option<String>,
     cluster: Option<String>,
     commits_swept: Option<Vec<Option<SweepRaw>>>,
+    party: Option<String>,
 }
 
 const SWEEP_FIELDS: &[&str] = &["commit", "annotation", "direction", "note"];
@@ -295,6 +307,8 @@ const TRACK_FIELDS: &[&str] = &[
     "worktree_path",
     "branch",
     "host",
+    "party",
+    "paths",
 ];
 const COMPLETED_FIELDS: &[&str] = &[
     "name",
@@ -307,6 +321,7 @@ const COMPLETED_FIELDS: &[&str] = &[
     "summary",
     "cluster",
     "commits_swept",
+    "party",
 ];
 
 /// A YAML value as read for keeping: mappings in order with duplicate keys
@@ -565,6 +580,8 @@ impl Track {
             worktree_path: raw.worktree_path.unwrap_or_default(),
             branch: raw.branch.unwrap_or_default(),
             host: raw.host.unwrap_or_default(),
+            party: raw.party.unwrap_or_default(),
+            paths: list(raw.paths),
             extra: extras(&top, TRACK_FIELDS)?,
         })
     }
@@ -587,6 +604,8 @@ impl Track {
         m.opt("worktree_path", &self.worktree_path);
         m.opt("branch", &self.branch);
         m.opt("host", &self.host);
+        m.opt("party", &self.party);
+        m.list("paths", &self.paths);
         m.extra(&self.extra);
         Node::Map(m.0)
     }
@@ -617,6 +636,7 @@ impl Completed {
             summary: raw.summary.unwrap_or_default(),
             cluster: raw.cluster.unwrap_or_default(),
             commits_swept: sweeps(raw.commits_swept, lookup(&top, "commits_swept"))?,
+            party: raw.party.unwrap_or_default(),
             extra: extras(&top, COMPLETED_FIELDS)?,
         })
     }
@@ -634,6 +654,7 @@ impl Completed {
         m.opt("summary", &self.summary);
         m.opt("cluster", &self.cluster);
         m.sweeps(&self.commits_swept);
+        m.opt("party", &self.party);
         m.extra(&self.extra);
         Node::Map(m.0)
     }
@@ -756,5 +777,23 @@ mod tests {
         for good in ["demo", "track-1.2", "a_b"] {
             assert_eq!(invalid_name(good), None, "{good:?}");
         }
+    }
+
+    #[test]
+    fn v2_party_and_paths_round_trip_and_v1_records_are_unchanged() {
+        let v1 = "name: k\nowner: alice\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T13:00:00Z\nstatus: active\n";
+        let t = Track::parse(v1.as_bytes()).unwrap();
+        assert_eq!((t.party.as_str(), t.paths.len()), ("", 0));
+        assert_eq!(t.to_yaml(), v1);
+        let v2 = "name: k\nowner: alice\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T13:00:00Z\nstatus: active\nparty: acme\npaths:\n  - crates/a\n  - docs/b.md\n";
+        let t = Track::parse(v2.as_bytes()).unwrap();
+        assert_eq!(t.party, "acme");
+        assert_eq!(t.paths, vec!["crates/a".to_owned(), "docs/b.md".to_owned()]);
+        assert_eq!(t.to_yaml(), v2);
+        assert!(t.extra.is_empty(), "typed, not kept as unknown");
+        let done = "name: k\nowner: alice\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-05-22T13:00:00Z\nparty: acme\n";
+        let c = Completed::parse(done.as_bytes()).unwrap();
+        assert_eq!(c.party, "acme");
+        assert_eq!(c.to_yaml(), done);
     }
 }

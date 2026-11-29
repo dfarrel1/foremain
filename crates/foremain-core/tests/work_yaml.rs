@@ -84,6 +84,9 @@ fn track_from_json(v: &Value) -> Track {
         worktree_path: s(v, "worktree_path"),
         branch: s(v, "branch"),
         host: s(v, "host"),
+        // Not in `work`'s records; empty fields are not written.
+        party: String::new(),
+        paths: Vec::new(),
         extra: Vec::new(),
     }
 }
@@ -100,6 +103,7 @@ fn completed_from_json(v: &Value) -> Completed {
         summary: s(v, "summary"),
         cluster: s(v, "cluster"),
         commits_swept: sweeps(v),
+        party: String::new(),
         extra: Vec::new(),
     }
 }

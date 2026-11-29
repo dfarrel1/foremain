@@ -315,6 +315,7 @@ pub fn released(
         final_commit,
         notes,
         cluster: t.cluster.clone(),
+        party: t.party.clone(),
         extra: t.extra.clone(),
         ..Completed::default()
     }

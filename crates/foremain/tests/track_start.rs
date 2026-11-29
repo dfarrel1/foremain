@@ -137,3 +137,34 @@ fn stop_outside_a_track_says_so() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("not in a track worktree"));
 }
+
+#[test]
+fn pickup_records_the_party_when_one_is_configured() {
+    let f = Fixture::new();
+    let r = v2_repo(&f, "\"true\"");
+    let o = Command::new(BIN)
+        .args(["track", "pickup", "with-party"])
+        .current_dir(&r)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &f.home)
+        .env("XDG_STATE_HOME", &f.state)
+        .env("XDG_CONFIG_HOME", f.root.join("config"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("FOREMAIN_OWNER", "alice")
+        .env("FOREMAIN_BUS_PARTY", "acme")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let rec = std::fs::read_to_string(r.join(".foremain/tracks/tracks/with-party.yaml")).unwrap();
+    assert!(
+        rec.contains("owner: alice\n") && rec.contains("party: acme\n"),
+        "{rec}"
+    );
+    // Without a party configured, the record is exactly as before.
+    let o = foremain(&f, &r, &["track", "pickup", "no-party"]);
+    assert!(o.status.success());
+    let rec = std::fs::read_to_string(r.join(".foremain/tracks/tracks/no-party.yaml")).unwrap();
+    assert!(!rec.contains("party:"), "{rec}");
+}

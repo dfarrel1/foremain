@@ -113,3 +113,25 @@ fn v1_guard_keys_reach_the_guards_through_the_marker_loader() {
     f.set_marker("version: 1\nmaster_readonly: false\ncontainer_vm_guard: off\n");
     assert_eq!(f.bash(&f.repo, "colima start", &Env::default()), "allow");
 }
+
+#[test]
+fn the_session_registry_records_owner_and_party_at_session_start() {
+    let f = Fixture::new();
+    let e = Env::default()
+        .var("FOREMAIN_OWNER", "alice")
+        .var("FOREMAIN_BUS_PARTY", "acme");
+    let input = json!({"session_id": "reg-1", "cwd": f.plain, "hook_event_name": "SessionStart"});
+    f.hook("session.start", &f.plain, &input, &e);
+    let file = f.state.join("foremain/sessions/claude-code-reg-1.json");
+    let rec: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        (rec["owner"].as_str(), rec["party"].as_str()),
+        (Some("alice"), Some("acme"))
+    );
+    // Later events keep them.
+    let input =
+        json!({"session_id": "reg-1", "cwd": f.plain, "hook_event_name": "UserPromptSubmit"});
+    f.hook("prompt.submit", &f.plain, &input, &Env::default());
+    let rec: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(rec["party"].as_str(), Some("acme"));
+}

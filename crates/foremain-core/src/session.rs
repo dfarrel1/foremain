@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::event::EventKind;
+use crate::team::Attribution;
 
 /// The registry file format version.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -59,6 +60,12 @@ pub struct SessionRecord {
     /// The track it works on (from a `track/<name>` branch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<String>,
+    /// The person the session works for: `owner` and `party` (design 20.1).
+    #[serde(flatten)]
+    pub attribution: Attribution,
+    /// The team, in team mode (design 20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
     /// The last core event seen.
     pub last_event: String,
     /// When the first event was seen (RFC 3339, UTC).
@@ -90,6 +97,8 @@ impl SessionRecord {
             repo: repo.or_else(|| prev.and_then(|p| p.repo.clone())),
             worktree: worktree.or_else(|| prev.and_then(|p| p.worktree.clone())),
             track: track.or_else(|| prev.and_then(|p| p.track.clone())),
+            attribution: prev.map_or_else(Attribution::default, |p| p.attribution.clone()),
+            team: prev.and_then(|p| p.team.clone()),
             last_event: kind.name().to_owned(),
             started_at,
             last_activity: now.to_owned(),
@@ -224,5 +233,39 @@ mod tests {
         assert_eq!(b.repo.as_deref(), Some("/r"));
         assert_eq!(b.state, SessionState::Working);
         assert_eq!(b.track.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn identity_is_optional_and_kept_across_events() {
+        let mut a = SessionRecord::next(
+            None,
+            "codex",
+            "s",
+            EventKind::SessionStart,
+            "t0",
+            None,
+            None,
+            None,
+        );
+        let j = serde_json::to_value(&a).unwrap();
+        assert!(j.get("owner").is_none() && j.get("party").is_none() && j.get("team").is_none());
+        a.attribution = Attribution::new("alice", "acme");
+        let b = SessionRecord::next(
+            Some(&a),
+            "codex",
+            "s",
+            EventKind::TurnEnd,
+            "t1",
+            None,
+            None,
+            None,
+        );
+        let j = serde_json::to_value(&b).unwrap();
+        assert_eq!(
+            (j["owner"].as_str(), j["party"].as_str()),
+            (Some("alice"), Some("acme"))
+        );
+        let back: SessionRecord = serde_json::from_value(j).unwrap();
+        assert_eq!(back.attribution, a.attribution);
     }
 }

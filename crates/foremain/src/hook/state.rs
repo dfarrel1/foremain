@@ -96,6 +96,7 @@ pub fn heartbeat(
     repo: Option<String>,
     worktree: Option<String>,
     track: Option<String>,
+    identity: Option<foremain_core::team::Attribution>,
 ) -> std::io::Result<()> {
     let Some(name) = session::file_name(harness, session_id) else {
         return Ok(());
@@ -115,6 +116,10 @@ pub fn heartbeat(
         worktree,
         track,
     );
+    let mut rec = rec;
+    if let Some(a) = identity.filter(|a| a.owner.is_some() || a.party.is_some()) {
+        rec.attribution = a;
+    }
     let mut text = serde_json::to_vec_pretty(&rec).map_err(std::io::Error::other)?;
     text.push(b'\n');
     write_atomic(&path, &text)?;
@@ -171,6 +176,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .unwrap();
         let p = t.path().join("sessions/claude-code-s1.json");
@@ -195,6 +201,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .unwrap();
         heartbeat(
@@ -203,6 +210,7 @@ mod tests {
             "s1",
             EventKind::SessionEnd,
             1000 + CLOSED_RETENTION_SECS + 10,
+            None,
             None,
             None,
             None,
@@ -217,6 +225,7 @@ mod tests {
             "../x",
             EventKind::SessionStart,
             1,
+            None,
             None,
             None,
             None,

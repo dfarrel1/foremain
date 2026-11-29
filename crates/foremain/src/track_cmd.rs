@@ -217,6 +217,15 @@ fn o(m: &ArgMatches, k: &str) -> Option<String> {
     m.get_one::<String>(k).cloned()
 }
 
+/// This person's party (design 20.1), from the bus configuration
+/// (`config.yaml` `party`, or its environment override); empty when none is
+/// set or the configuration does not load.
+pub fn party(ctx: &Ctx) -> String {
+    let env =
+        foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party)
+}
+
 /// The owner this session records.
 pub fn owner(ctx: &Ctx) -> String {
     let email = git_out(&ctx.cwd, &["config", "--get", "user.email"]);
@@ -603,7 +612,8 @@ fn pickup(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
         cross_refs: s(m, "cross-refs"),
         cluster: s(m, "cluster"),
     };
-    let t = rules::picked_up(&name, &owner(ctx), ctx.now, &flags, &place, &ctx.host);
+    let mut t = rules::picked_up(&name, &owner(ctx), ctx.now, &flags, &place, &ctx.host);
+    t.party = party(ctx);
     store.write_sentinel(io)?;
     let path = store.active_path(&name);
     write_atomic(&path, t.to_yaml().as_bytes())?;

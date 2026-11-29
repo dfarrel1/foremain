@@ -16,6 +16,20 @@
       "description": "The last core event seen.",
       "type": "string"
     },
+    "owner": {
+      "description": "The person's handle.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "party": {
+      "description": "The person's party.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "repo": {
       "description": "The main worktree of the repository it works in.",
       "type": [
@@ -40,6 +54,13 @@
     "state": {
       "description": "What the session is doing.",
       "$ref": "#/$defs/SessionState"
+    },
+    "team": {
+      "description": "The team, in team mode (design 20).",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "track": {
       "description": "The track it works on (from a `track/<name>` branch).",
