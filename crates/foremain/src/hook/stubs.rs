@@ -4,14 +4,9 @@
 //!
 //! | Handler | Phase |
 //! |---|---|
-//! | `asks.deliver` | 6 |
 //! | `verify.check` | 8 (design 15.1) |
 
 use foremain_core::event::{Event, Outcome};
-
-// TODO(phase 6): deliver answers to this session's asks, framed with
-// `handlers::FOREIGN_FRAME`. No-op until `foremain asks` lands.
-pub fn asks_deliver(_event: &Event, _out: &mut Outcome) {}
 
 // TODO(phase 8): run the repo's `check:` when files changed since the last
 // green run and send the agent back on red (design 15.1). No-op until then.

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Summary",
+  "description": "One session's summary as `sessions publish` posts it (`session-summary.v1`,\ndesign 12): prompt and reply text only with `sessions.publish_text: true`.",
+  "type": "object",
+  "properties": {
+    "harness": {
+      "description": "Harness.",
+      "type": "string"
+    },
+    "last_activity": {
+      "description": "Last activity (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "last_prompt": {
+      "description": "Last prompt, 240 characters, only when publishing text.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_said": {
+      "description": "Last reply, 240 characters, only when publishing text.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "machine": {
+      "description": "Computer.",
+      "type": "string"
+    },
+    "name": {
+      "description": "Display name.",
+      "type": "string"
+    },
+    "repo": {
+      "description": "Project.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session_id": {
+      "description": "Session id.",
+      "type": "string"
+    },
+    "spoke_at": {
+      "description": "Last real exchange (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "state": {
+      "description": "What it is doing.",
+      "$ref": "#/$defs/View"
+    }
+  },
+  "required": [
+    "schema_version",
+    "harness",
+    "session_id",
+    "name",
+    "state",
+    "machine",
+    "last_activity",
+    "spoke_at"
+  ],
+  "$defs": {
+    "View": {
+      "description": "What a session is doing, as `top` groups it.",
+      "oneOf": [
+        {
+          "description": "Waiting on a question or a permission: needs a person.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "The model is working.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "Waiting for the person's next message.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Stopped at a usage limit.",
+          "type": "string",
+          "const": "limit"
+        }
+      ]
+    }
+  }
+}

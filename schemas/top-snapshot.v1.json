@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Snapshot",
+  "description": "The `top --json` document.",
+  "type": "object",
+  "properties": {
+    "machine": {
+      "description": "The computer that produced it.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "sessions": {
+      "description": "Its sessions.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Row"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "machine",
+    "sessions"
+  ],
+  "$defs": {
+    "Row": {
+      "description": "One session as `top` shows it.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "description": "Last file activity (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "cpu": {
+          "description": "CPU percent.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "cwd": {
+          "description": "Working directory.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "Its harness.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "last_prompt": {
+          "description": "The person's last prompt.",
+          "type": "string",
+          "default": ""
+        },
+        "last_said": {
+          "description": "The session's last visible reply.",
+          "type": "string",
+          "default": ""
+        },
+        "machine": {
+          "description": "The computer it runs on.",
+          "type": "string"
+        },
+        "named": {
+          "description": "A person named it (tab name or a user-set name): it never folds.",
+          "type": "boolean"
+        },
+        "pid": {
+          "description": "Process id, when local and known.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "repo": {
+          "description": "The repository's main worktree, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rss": {
+          "description": "Resident memory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "session_id": {
+          "description": "The harness's session id.",
+          "type": "string"
+        },
+        "spoke": {
+          "description": "Last real exchange: a person's prompt or a visible reply (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "What it is doing.",
+          "$ref": "#/$defs/View"
+        },
+        "waiting_for": {
+          "description": "What it waits for, when the harness says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "machine",
+        "harness",
+        "session_id",
+        "label",
+        "state",
+        "named",
+        "cwd",
+        "active",
+        "spoke"
+      ]
+    },
+    "View": {
+      "description": "What a session is doing, as `top` groups it.",
+      "oneOf": [
+        {
+          "description": "Waiting on a question or a permission: needs a person.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "The model is working.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "Waiting for the person's next message.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Stopped at a usage limit.",
+          "type": "string",
+          "const": "limit"
+        }
+      ]
+    }
+  }
+}

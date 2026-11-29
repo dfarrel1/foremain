@@ -1,0 +1,318 @@
+//! This computer's sessions, from every source (design 4.1 and 10):
+//!
+//! 1. Claude Code's own registry, `~/.claude/sessions/<pid>.json`, live by
+//!    pid, with each transcript's tail for the last prompt and reply;
+//! 2. `claude agents --json`, when `sessions.claude_agents` is on;
+//! 3. foremAIn's session registry, for every other harness (Codex, pi,
+//!    Hermes, ...), with the harness's transcript where a reader exists.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use foremain_adapters::transcripts::{self, Transcript};
+use foremain_core::session::{SessionRecord, SessionState};
+use foremain_core::session_view::{self, LabelFacts, Row};
+use foremain_core::time::Timestamp;
+use serde_json::Value;
+
+use super::ctx::Ctx;
+
+/// Bytes read from the end of a transcript for the last prompt and reply.
+pub const TAIL_BYTES: u64 = 2_000_000;
+
+/// A registry entry of another harness counts as live this long after its
+/// last event, unless it closed (the registry has no process id).
+pub const REGISTRY_LIVE_SECS: i64 = 12 * 3600;
+
+/// A working entry whose last event is older than this is shown idle: its
+/// session most likely died mid-turn.
+pub const REGISTRY_WORKING_SECS: i64 = 600;
+
+fn mtime(p: &Path) -> Option<i64> {
+    let m = fs::metadata(p).ok()?.modified().ok()?;
+    i64::try_from(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()).ok()
+}
+
+/// Read the tail of a transcript: `(text, partial)`.
+pub fn read_tail(p: &Path, max: u64) -> Option<(String, bool)> {
+    let mut f = fs::File::open(p).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = len.saturating_sub(max);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    f.take(max).read_to_end(&mut buf).ok()?;
+    Some((String::from_utf8_lossy(&buf).into_owned(), start > 0))
+}
+
+/// Claude Code transcripts by session id: `~/.claude/projects/*/<id>.jsonl`.
+pub fn claude_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
+    let mut out = BTreeMap::new();
+    let Ok(dirs) = fs::read_dir(ctx.claude().join("projects")) else {
+        return out;
+    };
+    for d in dirs.flatten() {
+        let Ok(files) = fs::read_dir(d.path()) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let p = f.path();
+            if p.extension().is_some_and(|x| x == "jsonl")
+                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+            {
+                out.entry(stem.to_owned()).or_insert(p);
+            }
+        }
+    }
+    out
+}
+
+/// Codex rollout files by session id, under `~/.codex/sessions/`.
+pub fn codex_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
+    fn walk(dir: &Path, depth: u8, out: &mut BTreeMap<String, PathBuf>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() && depth < 4 {
+                walk(&p, depth + 1, out);
+            } else if let Some(id) = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(transcripts::codex_id_from_name)
+            {
+                out.insert(id.to_owned(), p.clone());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(&ctx.codex().join("sessions"), 0, &mut out);
+    out
+}
+
+/// Read a transcript's tail with the harness's reader.
+pub fn tail_of(harness: &str, p: &Path) -> Transcript {
+    let Some((text, partial)) = read_tail(p, TAIL_BYTES) else {
+        return Transcript::default();
+    };
+    match harness {
+        "codex" => transcripts::codex(&text),
+        _ => transcripts::claude(&text, partial),
+    }
+}
+
+/// One entry of Claude Code's own registry.
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeEntry {
+    /// Session id.
+    pub session_id: String,
+    /// Process id.
+    pub pid: Option<i64>,
+    /// Working directory.
+    pub cwd: String,
+    /// Its name.
+    pub name: Option<String>,
+    /// `user` when a person set the name.
+    pub name_source: Option<String>,
+    /// `busy`, `waiting`, `idle`, `shell`.
+    pub status: Option<String>,
+    /// What it waits for.
+    pub waiting_for: Option<String>,
+    /// Last update, Unix milliseconds.
+    pub updated_at: i64,
+}
+
+fn entry_of(d: &Value) -> Option<ClaudeEntry> {
+    let s = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_owned);
+    Some(ClaudeEntry {
+        session_id: s("sessionId").filter(|x| !x.is_empty())?,
+        pid: d.get("pid").and_then(Value::as_i64),
+        cwd: s("cwd").unwrap_or_default(),
+        name: s("name"),
+        name_source: s("nameSource"),
+        status: s("status"),
+        waiting_for: s("waitingFor"),
+        updated_at: d.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+    })
+}
+
+/// Live entries of Claude Code's registry (and `claude agents --json`).
+pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
+    let mut out = BTreeMap::new();
+    if let Ok(rd) = fs::read_dir(ctx.claude().join("sessions")) {
+        let mut files: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        files.sort();
+        for p in files {
+            let Some(e) = fs::read_to_string(&p)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .as_ref()
+                .and_then(entry_of)
+            else {
+                continue;
+            };
+            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) {
+                out.insert(e.session_id.clone(), e);
+            }
+        }
+    }
+    if ctx.config.claude_agents
+        && let Some(text) = ctx.probe.claude_agents()
+        && let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&text)
+    {
+        for d in &list {
+            if let Some(e) = entry_of(d)
+                && e.pid.is_none_or(|pid| ctx.probe.alive(pid))
+            {
+                out.entry(e.session_id.clone()).or_insert(e);
+            }
+        }
+    }
+    out
+}
+
+/// foremAIn registry entries of harnesses other than Claude Code that are
+/// still live: not closed, an event within [`REGISTRY_LIVE_SECS`].
+pub fn registry_live(ctx: &Ctx) -> Vec<SessionRecord> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(ctx.registry()) else {
+        return out;
+    };
+    let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    files.sort();
+    for p in files {
+        if p.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let Some(rec) = fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<SessionRecord>(&b).ok())
+        else {
+            continue;
+        };
+        let last = foremain_core::session::parse_rfc3339(&rec.last_activity).unwrap_or(0);
+        if rec.harness != "claude-code"
+            && rec.state != SessionState::Closed
+            && ctx.now - last <= REGISTRY_LIVE_SECS
+        {
+            out.push(rec);
+        }
+    }
+    out
+}
+
+/// Every session on this computer, as `top` shows them.
+#[allow(clippy::similar_names)]
+pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
+    let names = ctx.tab_names();
+    let stats = ctx.probe.stats();
+    let claude_tx = claude_transcripts(ctx);
+    let mut rows = Vec::new();
+    for (sid, e) in claude_live(ctx) {
+        let path = claude_transcripts_path(&claude_tx, &sid);
+        let t = path.map_or_default(|p| tail_of("claude-code", p));
+        let active = path
+            .and_then(|p| mtime(p))
+            .unwrap_or_else(|| e.updated_at.div_euclid(1000));
+        let (label, named) = session_view::label(&LabelFacts {
+            tab_name: names.get(&sid).map(String::as_str),
+            name: e.name.as_deref(),
+            name_from_user: e.name_source.as_deref() == Some("user"),
+            cwd: &e.cwd,
+            last_prompt: &t.last_prompt,
+        });
+        let spoke = if t.spoke > 0 { t.spoke } else { active };
+        let state =
+            session_view::classify(e.status.as_deref(), ctx.now, active, spoke, &t.last_said);
+        let (cpu, rss) = e
+            .pid
+            .and_then(|p| stats.get(&p).copied())
+            .unwrap_or((0.0, 0));
+        rows.push(Row {
+            machine: ctx.machine.clone(),
+            harness: "claude-code".into(),
+            session_id: sid,
+            label,
+            state,
+            named,
+            cwd: e.cwd,
+            repo: None,
+            active,
+            spoke,
+            last_prompt: session_view::clip(&t.last_prompt, 400).to_owned(),
+            last_said: session_view::clip(&t.last_said, 1200).to_owned(),
+            pid: e.pid,
+            cpu,
+            rss,
+            waiting_for: e.waiting_for,
+        });
+    }
+    let codex_tx = codex_transcripts(ctx);
+    for rec in registry_live(ctx) {
+        let last = foremain_core::session::parse_rfc3339(&rec.last_activity).unwrap_or(0);
+        let path = match rec.harness.as_str() {
+            "codex" => codex_tx.get(&rec.session_id),
+            _ => None,
+        };
+        let t = path.map_or_default(|p| tail_of(&rec.harness, p));
+        let active = path.and_then(|p| mtime(p)).unwrap_or(0).max(last);
+        let status = match rec.state {
+            SessionState::Working if ctx.now - last <= REGISTRY_WORKING_SECS => "busy",
+            _ => "idle",
+        };
+        let cwd = rec
+            .worktree
+            .clone()
+            .or_else(|| rec.repo.clone())
+            .or_else(|| t.first_cwd.clone())
+            .unwrap_or_default();
+        let (label, named) = session_view::label(&LabelFacts {
+            tab_name: names.get(&rec.session_id).map(String::as_str),
+            name: rec.track.as_deref(),
+            name_from_user: false,
+            cwd: &cwd,
+            last_prompt: &t.last_prompt,
+        });
+        let spoke = if t.spoke > 0 { t.spoke } else { last };
+        rows.push(Row {
+            machine: ctx.machine.clone(),
+            harness: rec.harness.clone(),
+            session_id: rec.session_id.clone(),
+            label,
+            state: session_view::classify(Some(status), ctx.now, active, spoke, &t.last_said),
+            named,
+            cwd,
+            repo: rec.repo.clone(),
+            active,
+            spoke,
+            last_prompt: session_view::clip(&t.last_prompt, 400).to_owned(),
+            last_said: session_view::clip(&t.last_said, 1200).to_owned(),
+            pid: None,
+            cpu: 0.0,
+            rss: 0,
+            waiting_for: None,
+        });
+    }
+    rows
+}
+
+fn claude_transcripts_path<'a>(
+    tx: &'a BTreeMap<String, PathBuf>,
+    sid: &str,
+) -> Option<&'a PathBuf> {
+    tx.get(sid)
+}
+
+/// Parse an ISO timestamp to Unix seconds (0 when it does not parse).
+pub fn iso_secs(s: Option<&str>) -> i64 {
+    s.and_then(Timestamp::parse).map_or(0, |t| t.unix)
+}
+
+/// File modification time, Unix seconds.
+pub fn file_mtime(p: &Path) -> Option<i64> {
+    mtime(p)
+}

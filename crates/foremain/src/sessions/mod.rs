@@ -1,0 +1,850 @@
+//! Phase 6 (design 17): `foremain top`, `foremain sessions *`,
+//! `foremain asks`, `foremain map`, the keeper and Overwatch units, and the
+//! `asks.deliver` hook handler.
+//!
+//! Decisions live in `foremain-core` (`session_view`, `recover`, `ask`,
+//! `map`) and the transcript readers in `foremain-adapters`; these modules
+//! gather facts and act.
+
+pub mod asks;
+pub mod collect;
+pub mod ctx;
+pub mod keeper;
+pub mod maps;
+pub mod recover;
+pub mod terminal;
+pub mod top;
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::ask::{AskStatus, Raise};
+use foremain_core::map::{BusLine, TrackLine, WorkMap};
+use foremain_core::session_view::{self, Snapshot};
+
+use ctx::Ctx;
+
+/// Every command path this module builds.
+pub const BUILT: &[&[&str]] = &[
+    &["top"],
+    &["map"],
+    &["asks", "list"],
+    &["asks", "answer"],
+    &["asks", "dismiss"],
+    &["asks", "raise"],
+    &["sessions", "scan"],
+    &["sessions", "open"],
+    &["sessions", "name"],
+    &["sessions", "publish"],
+    &["sessions", "keeper"],
+    &["sessions", "overwatch"],
+];
+
+/// True when this module builds `path`.
+pub fn builds(path: &[&str]) -> bool {
+    BUILT.contains(&path)
+}
+
+fn flag(name: &'static str, help: &'static str) -> Arg {
+    Arg::new(name)
+        .long(name)
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+fn json() -> Arg {
+    flag("json", "Print the result as JSON")
+}
+
+/// The command for a group this module builds.
+pub fn command(group: &str) -> Option<Command> {
+    Some(match group {
+        "top" => Command::new("top")
+            .about("Live view of every session of every harness on this and other computers; waiting-for-you first")
+            .arg(flag("json", "Print this computer's sessions once, as JSON (what other computers read)"))
+            .arg(Arg::new("hosts").long("hosts").value_name("A,B").help("Other computers to read over SSH [default: sessions.machines in the foremain config]")),
+        "map" => Command::new("map")
+            .about("Text work map: tracks, sessions, open asks, recent bus traffic")
+            .arg(Arg::new("repo").value_name("REPO").help("Repository [default: the current one]"))
+            .arg(Arg::new("bus").long("bus").value_name("NAME").help("Bus to read [default: the repository's declared bus]"))
+            .arg(json()),
+        "asks" => Command::new("asks")
+            .about("The needs-you queue: raise, list, answer and dismiss asks")
+            .subcommand_required(true)
+            .subcommand(
+                Command::new("list")
+                    .about("Open asks, oldest first (--all adds answered and dismissed ones)")
+                    .arg(flag("all", "Also show answered and dismissed asks"))
+                    .arg(json()),
+            )
+            .subcommand(
+                Command::new("answer")
+                    .about("Answer an ask; it is delivered into the asking session's next turn")
+                    .arg(Arg::new("id").required(true).value_name("ID").help("Ask id or a unique prefix"))
+                    .arg(Arg::new("answer").required(true).num_args(1..).value_name("ANSWER").help("An offered answer's number, or the answer text")),
+            )
+            .subcommand(
+                Command::new("dismiss")
+                    .about("Dismiss an ask; the asking session is told on its next turn")
+                    .arg(Arg::new("id").required(true).value_name("ID"))
+                    .arg(Arg::new("reason").long("reason").value_name("TEXT")),
+            )
+            .subcommand(
+                Command::new("raise")
+                    .about("Raise an ask from a session's shell; the answer arrives with the session's next prompt")
+                    .arg(Arg::new("question").required(true).value_name("QUESTION"))
+                    .arg(Arg::new("option").long("option").short('o').action(ArgAction::Append).value_name("ANSWER").help("An offered answer (repeat; a leading * marks the recommended one)"))
+                    .arg(Arg::new("why").long("why").value_name("TEXT").help("Why it needs a person"))
+                    .arg(Arg::new("if-silent").long("if-silent").value_name("TEXT").help("What the session does if nobody answers"))
+                    .arg(Arg::new("route").long("route").value_name("ROUTE").default_value("self").help("self, person:<handle>, role:<name> or team"))
+                    .arg(json()),
+            ),
+        "sessions" => sessions_command(),
+        _ => return None,
+    })
+}
+
+fn sessions_command() -> Command {
+    let terminal = || {
+        Arg::new("terminal").long("terminal").value_name("iterm|wezterm|tmux").help("Terminal to open tabs in [default: sessions.terminal, then iTerm2 or WezTerm on macOS, tmux elsewhere]")
+    };
+    Command::new("sessions")
+        .about("Find, reopen, name and publish sessions; the keeper and Overwatch")
+        .subcommand_required(true)
+        .subcommand(
+            Command::new("scan")
+                .about("Sessions whose transcript changed recently and whose process died")
+                .arg(Arg::new("hours").long("hours").value_name("N").default_value("24").value_parser(clap::value_parser!(f64)))
+                .arg(json()),
+        )
+        .subcommand(
+            Command::new("open")
+                .about("Reopen sessions in named tabs, in their original harness and permission mode")
+                .long_about("Reopen sessions in named tabs, in their original harness and permission mode.\n\nSpecs come as arguments or one per line on standard input: <session-id>|<tab name>|<kick|->, the id optionally prefixed with <harness>: (claude-code, codex).")
+                .arg(Arg::new("specs").num_args(0..).value_name("SPEC"))
+                .arg(terminal())
+                .arg(Arg::new("prompt-file").long("prompt-file").value_name("FILE").help("Restart prompt for kicked sessions"))
+                .arg(flag("kick", "Send the restart prompt to specs marked kick"))
+                .arg(flag("skip-permissions", "Start with the harness's permission-skipping flag instead of the recorded mode"))
+                .arg(flag("dry-run", "Print the plan and the launcher scripts; write and open nothing")),
+        )
+        .subcommand(
+            Command::new("name")
+                .about("Record a tab name and apply it now")
+                .arg(Arg::new("session").required(true))
+                .arg(Arg::new("name").required(true))
+                .arg(terminal()),
+        )
+        .subcommand(
+            Command::new("publish")
+                .about("Post this computer's session summaries to the bus (only those that changed)")
+                .arg(Arg::new("bus").long("bus").value_name("NAME").help("[default: sessions.bus in the foremain config]"))
+                .arg(flag("loop", "Keep publishing"))
+                .arg(Arg::new("every").long("every").value_name("SECONDS").default_value("300").value_parser(clap::value_parser!(u64))),
+        )
+        .subcommand(
+            Command::new("keeper")
+                .about("The background keeper as a launchd agent or systemd user unit; dry run by default")
+                .subcommand_required(true)
+                .subcommand(Command::new("install").about("Write and start the keeper unit").arg(flag("apply", "Write the unit and start it")))
+                .subcommand(Command::new("uninstall").about("Stop the keeper and remove its unit").arg(flag("apply", "Stop it and remove the unit file")))
+                .subcommand(Command::new("status").about("Whether the keeper unit is installed and running"))
+                .subcommand(
+                    Command::new("run")
+                        .about("The keeper loop the unit runs")
+                        .arg(Arg::new("every").long("every").value_name("SECONDS").default_value("5").value_parser(clap::value_parser!(u64)))
+                        .arg(flag("once", "One pass, then exit"))
+                        .arg(terminal()),
+                ),
+        )
+        .subcommand(
+            Command::new("overwatch")
+                .about("The supervising session: off until enabled; the keeper reopens it only while enabled")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("enable")
+                        .arg(Arg::new("harness").long("harness").value_name("HARNESS").help("[default: sessions.overwatch_harness, then claude-code]"))
+                        .arg(flag("skip-permissions", "Start Overwatch with the harness's permission-skipping flag"))
+                        .arg(terminal()),
+                )
+                .subcommand(Command::new("disable"))
+                .subcommand(Command::new("status")),
+        )
+}
+
+fn fail(cmd: &str, msg: &str) -> ExitCode {
+    eprintln!("foremain {cmd}: {msg}");
+    ExitCode::from(1)
+}
+
+fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
+    m.get_one::<String>(k).map(String::as_str)
+}
+
+/// Run a command this module builds; `None` when it does not build it.
+pub fn dispatch(group: &str, gm: &ArgMatches) -> Option<ExitCode> {
+    if !matches!(group, "top" | "map" | "asks" | "sessions") {
+        return None;
+    }
+    let ctx = match Ctx::from_process() {
+        Ok(c) => c,
+        Err(e) => return Some(fail(group, &e)),
+    };
+    Some(match (group, gm.subcommand()) {
+        ("top", _) => top_cmd(&ctx, gm),
+        ("map", _) => map_cmd(&ctx, gm),
+        ("asks", Some((v, m))) => asks_cmd(&ctx, v, m),
+        ("sessions", Some((v, m))) => sessions_cmd(&ctx, v, m),
+        _ => ExitCode::from(2),
+    })
+}
+
+fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    if m.get_flag("json") {
+        let snap = Snapshot {
+            schema_version: session_view::SCHEMA_VERSION,
+            machine: ctx.machine.clone(),
+            sessions: collect::snapshot(ctx),
+        };
+        println!("{}", serde_json::to_string(&snap).unwrap_or_default());
+        return ExitCode::SUCCESS;
+    }
+    let hosts: Vec<String> = match s(m, "hosts") {
+        Some(h) => h
+            .split(',')
+            .filter(|x| !x.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        None => ctx.config.machines.clone(),
+    };
+    let cmd = ctx
+        .config
+        .remote_cmd
+        .clone()
+        .unwrap_or_else(|| "foremain top --json".into());
+    match top::run(&hosts, &cmd) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail("top", &e),
+    }
+}
+
+fn lens_asks(ctx: &Ctx) -> PathBuf {
+    ctx.claude().join("lens/asks")
+}
+
+fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
+    let mut skipped = Vec::new();
+    match verb {
+        "list" => {
+            asks::prune(&ctx.asks(), ctx.now);
+            let mut all: Vec<asks::Loaded> =
+                asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
+            all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
+            let shown: Vec<&asks::Loaded> = all
+                .iter()
+                .filter(|l| m.get_flag("all") || l.ask.status == AskStatus::Open)
+                .collect();
+            for sk in &skipped {
+                eprintln!("skipped {sk}");
+            }
+            if m.get_flag("json") {
+                let v: Vec<&foremain_core::ask::Ask> = shown.iter().map(|l| &l.ask).collect();
+                println!("{}", serde_json::to_string(&v).unwrap_or_default());
+            } else if shown.is_empty() {
+                println!("Nothing needs you right now.");
+            } else {
+                for l in shown {
+                    println!("{}", asks::list_line(&l.ask, ctx.now));
+                }
+                println!(
+                    "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        "answer" | "dismiss" => {
+            let Some(id) = s(m, "id") else {
+                return ExitCode::from(2);
+            };
+            let mut all = asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
+            let l = match asks::find(&mut all, id) {
+                Ok(l) => l,
+                Err(e) => return fail(&format!("asks {verb}"), &e),
+            };
+            let r = if verb == "answer" {
+                let text = m
+                    .get_many::<String>("answer")
+                    .map_or_default(|v| v.map(String::as_str).collect::<Vec<_>>().join(" "));
+                foremain_core::ask::answer(&mut l.ask, &text, "terminal", ctx.now)
+            } else {
+                foremain_core::ask::dismiss(
+                    &mut l.ask,
+                    s(m, "reason").unwrap_or(""),
+                    "terminal",
+                    ctx.now,
+                )
+            };
+            if let Err(e) = r {
+                return fail(
+                    &format!("asks {verb}"),
+                    &format!("{e}\nfix: foremain asks list --all shows each ask's state"),
+                );
+            }
+            if let Err(e) = asks::save(l, ctx.now) {
+                return fail(&format!("asks {verb}"), &e);
+            }
+            let whom = if l.ask.session.is_empty() {
+                session_view::clip(&l.ask.session_id, 8).to_owned()
+            } else {
+                l.ask.session.clone()
+            };
+            println!(
+                "{} {}: {}; delivered to {whom} with its next prompt{}",
+                if verb == "answer" {
+                    "answered"
+                } else {
+                    "dismissed"
+                },
+                l.ask.id,
+                l.ask.answer.as_deref().unwrap_or(""),
+                if l.format == foremain_core::ask::Format::Lens {
+                    " (by lens)"
+                } else {
+                    ""
+                }
+            );
+            ExitCode::SUCCESS
+        }
+        "raise" => raise_cmd(ctx, m),
+        _ => ExitCode::from(2),
+    }
+}
+
+/// The asking person, leaving out a field that is not a valid handle or
+/// party (a `$USER` with a space, say) rather than refusing the ask.
+fn attribution(owner: &str, party: &str) -> foremain_core::team::Attribution {
+    let owner = if foremain_core::team::valid_handle(owner) {
+        owner
+    } else {
+        ""
+    };
+    let party = if foremain_core::team::valid_party(party) {
+        party
+    } else {
+        ""
+    };
+    foremain_core::team::Attribution::new(owner, party)
+}
+
+fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| ctx.home.clone());
+    let bus_cfg = foremain_bus::location::load_config(&ctx.env).unwrap_or_default();
+    let harness = foremain_bus::identity::provider(&ctx.env);
+    let sid = ctx
+        .env
+        .first(&[
+            "FOREMAIN_SESSION_ID",
+            "AGENT_SESSION_ID",
+            "CLAUDE_SESSION_ID",
+            "CLAUDE_CODE_SESSION_ID",
+        ])
+        .unwrap_or("")
+        .to_owned();
+    let repo = foremain_bus::location::git_roots(&cwd).map(|(_, main)| main.display().to_string());
+    let names = ctx.tab_names();
+    let session = names.get(&sid).cloned().unwrap_or_else(|| {
+        let base = cwd
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        format!("{base} · {}", session_view::clip(&sid, 8))
+    });
+    let r = Raise {
+        harness: if harness.is_empty() {
+            "unknown".into()
+        } else {
+            harness
+        },
+        session_id: sid,
+        session,
+        machine: ctx.machine.clone(),
+        repo,
+        title: s(m, "question").unwrap_or("").to_owned(),
+        why: s(m, "why").unwrap_or("").to_owned(),
+        options: m
+            .get_many::<String>("option")
+            .map_or_default(|v| v.cloned().collect()),
+        if_silent: s(m, "if-silent").unwrap_or("").to_owned(),
+        attribution: attribution(
+            &foremain_bus::identity::owner(&ctx.env, &cwd),
+            &bus_cfg.party,
+        ),
+        route: s(m, "route").unwrap_or("self").to_owned(),
+    };
+    let now_ms = ctx.now * 1000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_millis()),
+        );
+    match asks::raise(&ctx.asks(), &r, now_ms) {
+        Ok(a) => {
+            if m.get_flag("json") {
+                println!("{}", serde_json::to_string(&a).unwrap_or_default());
+            } else {
+                println!(
+                    "raised {}: {}\nThe answer arrives with this session's next prompt. A person answers with: foremain asks answer {} <answer>",
+                    a.id, a.title, a.id
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail("asks raise", &e),
+    }
+}
+
+fn read_specs(m: &ArgMatches) -> Result<Vec<foremain_core::recover::Spec>, String> {
+    let mut text: String = m
+        .get_many::<String>("specs")
+        .map_or_default(|v| v.cloned().collect::<Vec<_>>().join("\n"));
+    if text.trim().is_empty() {
+        std::io::stdin()
+            .take(1 << 20)
+            .read_to_string(&mut text)
+            .map_err(|e| format!("read standard input: {e}"))?;
+    }
+    foremain_core::recover::parse_specs(&text)
+}
+
+fn pick_terminal(ctx: &Ctx, m: &ArgMatches) -> Result<Box<dyn terminal::Terminal>, String> {
+    terminal::pick(
+        s(m, "terminal"),
+        ctx.config.terminal.as_deref(),
+        &ctx.home,
+        ctx.env.get("TMUX").is_some(),
+    )
+}
+
+#[allow(clippy::too_many_lines)]
+fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
+    match verb {
+        "scan" => {
+            let hours = m.get_one::<f64>("hours").copied().unwrap_or(24.0);
+            let (rows, live) = recover::scan(ctx, hours);
+            if m.get_flag("json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rows).unwrap_or_default()
+                );
+            } else {
+                let _ = recover::print_scan(&rows, live, hours, &mut std::io::stdout());
+            }
+            ExitCode::SUCCESS
+        }
+        "open" => {
+            let specs = match read_specs(m) {
+                Ok(s) => s,
+                Err(e) => return fail("sessions open", &e),
+            };
+            let o = recover::OpenOpts {
+                skip_permissions: m.get_flag("skip-permissions"),
+                kick: m.get_flag("kick"),
+                prompt_file: s(m, "prompt-file").map(PathBuf::from),
+            };
+            let mut notes = Vec::new();
+            let planned = recover::plan(ctx, &specs, &o, &mut notes);
+            for n in &notes {
+                println!("{n}");
+            }
+            for p in &planned {
+                println!("{}", recover::plan_line(p));
+            }
+            if m.get_flag("dry-run") {
+                for p in &planned {
+                    println!("\n# would write {}\n{}", p.script.display(), p.text);
+                }
+                return ExitCode::SUCCESS;
+            }
+            if planned.is_empty() {
+                return ExitCode::SUCCESS;
+            }
+            let term = match pick_terminal(ctx, m) {
+                Ok(t) => t,
+                Err(e) => return fail("sessions open", &e),
+            };
+            match recover::execute(ctx, &planned, &o, term.as_ref()) {
+                Ok(()) => {
+                    if term.name() == "iterm" {
+                        println!(
+                            "tab names stay put while the keeper runs: foremain sessions keeper install"
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail("sessions open", &e),
+            }
+        }
+        "name" => {
+            let (Some(sid), Some(name)) = (s(m, "session"), s(m, "name")) else {
+                return ExitCode::from(2);
+            };
+            if let Err(e) = ctx.remember_name(sid, name) {
+                return fail("sessions name", &e.to_string());
+            }
+            let renamed = pick_terminal(ctx, m).map_or(0, |t| t.keep_names(&ctx.tab_names()));
+            println!(
+                "{} -> {name}; {renamed} tab(s) renamed",
+                session_view::clip(sid, 8)
+            );
+            ExitCode::SUCCESS
+        }
+        "publish" => {
+            let Some(bus) = s(m, "bus")
+                .map(str::to_owned)
+                .or_else(|| ctx.config.bus.clone())
+            else {
+                return fail(
+                    "sessions publish",
+                    "no bus to publish to\nwhy: summaries go to the bus other computers read\nfix: pass --bus <name>, or set sessions.bus in the foremain config",
+                );
+            };
+            let every = m.get_one::<u64>("every").copied().unwrap_or(300);
+            loop {
+                let c = if m.get_flag("loop") {
+                    Ctx::from_process()
+                } else {
+                    Ok(clone_ctx(ctx))
+                };
+                match c.and_then(|c| recover::publish_once(&c, &bus, !m.get_flag("loop"))) {
+                    Ok(n) if !m.get_flag("loop") => {
+                        println!("{n} session(s) published to bus {bus}");
+                        return ExitCode::SUCCESS;
+                    }
+                    Err(e) if !m.get_flag("loop") => return fail("sessions publish", &e),
+                    Err(e) => eprintln!("publish: {e}"),
+                    Ok(_) => {}
+                }
+                std::thread::sleep(std::time::Duration::from_secs(every));
+            }
+        }
+        "keeper" => keeper_cmd(ctx, m),
+        "overwatch" => overwatch_cmd(ctx, m),
+        _ => ExitCode::from(2),
+    }
+}
+
+fn clone_ctx(c: &Ctx) -> Ctx {
+    Ctx {
+        home: c.home.clone(),
+        state: c.state.clone(),
+        env: c.env.clone(),
+        now: c.now,
+        machine: c.machine.clone(),
+        config: c.config.clone(),
+        probe: Box::new(ctx::System),
+    }
+}
+
+fn current_exe() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| format!("cannot find the foremain binary: {e}"))
+}
+
+fn uid() -> u32 {
+    #[cfg(unix)]
+    {
+        rustix::process::getuid().as_raw()
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let Some((verb, vm)) = m.subcommand() else {
+        return ExitCode::from(2);
+    };
+    let macos = cfg!(target_os = "macos");
+    if !macos && !cfg!(target_os = "linux") {
+        return fail(
+            "sessions keeper",
+            "the keeper unit needs launchd (macOS) or systemd (Linux)",
+        );
+    }
+    if verb == "run" {
+        let every =
+            std::time::Duration::from_secs(vm.get_one::<u64>("every").copied().unwrap_or(5));
+        let term = match pick_terminal(ctx, vm) {
+            Ok(t) => t,
+            Err(e) => return fail("sessions keeper run", &e),
+        };
+        return match keeper::run(
+            &Ctx::from_process,
+            term.as_ref(),
+            every,
+            vm.get_flag("once"),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail("sessions keeper run", &e),
+        };
+    }
+    let bin = match current_exe() {
+        Ok(b) => b,
+        Err(e) => return fail("sessions keeper", &e),
+    };
+    let unit = keeper::unit(ctx, macos, &bin, uid());
+    match verb {
+        "install" => {
+            if !vm.get_flag("apply") {
+                println!("would write {}:\n{}", unit.path.display(), unit.text);
+                for c in &unit.start {
+                    println!("would run: {}", c.join(" "));
+                }
+                println!(
+                    "\nThe keeper keeps tab names, reopens Overwatch only while it is enabled, and publishes session summaries when sessions.bus is set.\nrun again with --apply to install it"
+                );
+                return ExitCode::SUCCESS;
+            }
+            if let Err(e) = crate::hook::state::write_atomic(&unit.path, unit.text.as_bytes()) {
+                return fail(
+                    "sessions keeper install",
+                    &format!("write {}: {e}", unit.path.display()),
+                );
+            }
+            match keeper::run_all(&unit.start) {
+                Ok(()) => {
+                    println!("installed {} and started the keeper", unit.path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(
+                    "sessions keeper install",
+                    &format!(
+                        "{e}\nthe unit file is at {}; start it by hand or run foremain sessions keeper uninstall --apply",
+                        unit.path.display()
+                    ),
+                ),
+            }
+        }
+        "uninstall" => {
+            if !vm.get_flag("apply") {
+                for c in &unit.stop {
+                    println!("would run: {}", c.join(" "));
+                }
+                println!(
+                    "would remove {}\nrun again with --apply",
+                    unit.path.display()
+                );
+                return ExitCode::SUCCESS;
+            }
+            let stopped = keeper::run_all(&unit.stop);
+            let removed = std::fs::remove_file(&unit.path);
+            match (stopped, removed) {
+                (_, Ok(())) => {
+                    println!("stopped the keeper and removed {}", unit.path.display());
+                    ExitCode::SUCCESS
+                }
+                (_, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!(
+                        "the keeper was not installed ({} does not exist)",
+                        unit.path.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                (_, Err(e)) => fail(
+                    "sessions keeper uninstall",
+                    &format!("remove {}: {e}", unit.path.display()),
+                ),
+            }
+        }
+        "status" => {
+            let installed = unit.path.is_file();
+            println!(
+                "keeper: {}; {}\nunit: {}",
+                if installed {
+                    "installed"
+                } else {
+                    "not installed (opt-in: foremain sessions keeper install)"
+                },
+                if installed && keeper::running(&unit) {
+                    "running"
+                } else {
+                    "not running"
+                },
+                unit.path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        _ => ExitCode::from(2),
+    }
+}
+
+fn overwatch_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let Some((verb, vm)) = m.subcommand() else {
+        return ExitCode::from(2);
+    };
+    match verb {
+        "enable" => {
+            let harness = s(vm, "harness")
+                .map(str::to_owned)
+                .or_else(|| ctx.config.overwatch_harness.clone())
+                .unwrap_or_else(|| "claude-code".into());
+            if let Err(e) = keeper::enable(ctx, &harness, vm.get_flag("skip-permissions")) {
+                return fail("sessions overwatch enable", &e);
+            }
+            let opened =
+                pick_terminal(ctx, vm).and_then(|t| keeper::overwatch_open(ctx, t.as_ref()));
+            println!(
+                "Overwatch enabled ({harness}); the keeper reopens it while it is enabled. {}",
+                match opened {
+                    Ok(true) => "Opened.".to_owned(),
+                    Ok(false) => "Already running.".to_owned(),
+                    Err(e) => format!("Could not open it now: {e}"),
+                }
+            );
+            ExitCode::SUCCESS
+        }
+        "disable" => match keeper::disable(ctx) {
+            Ok(()) => {
+                println!(
+                    "Overwatch disabled: the keeper will not reopen it. Close its tab if it is open; `foremain sessions overwatch enable` turns it back on."
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail("sessions overwatch disable", &e),
+        },
+        "status" => {
+            let st = keeper::overwatch_state(ctx);
+            println!(
+                "Overwatch: {}; {}",
+                if st.disabled {
+                    "disabled".to_owned()
+                } else if st.enabled {
+                    format!("enabled in {} (the keeper reopens it)", st.harness)
+                } else {
+                    "off (opt-in: foremain sessions overwatch enable)".to_owned()
+                },
+                if keeper::overwatch_running(ctx) {
+                    "running"
+                } else {
+                    "not running"
+                }
+            );
+            ExitCode::SUCCESS
+        }
+        _ => ExitCode::from(2),
+    }
+}
+
+/// Build the work map for the repository at `dir`.
+pub fn build_map(ctx: &Ctx, dir: &Path, bus: Option<&str>) -> Result<WorkMap, String> {
+    let rctx = crate::repo::Ctx {
+        cwd: dir.to_path_buf(),
+        ..crate::repo::Ctx::from_process()
+    };
+    let repo = crate::repo::Repo::discover(&rctx).map_err(|e| e.to_string())?;
+    let main = repo.main_root.clone().unwrap_or_else(|| repo.root.clone());
+    let main_s = main.display().to_string();
+    let canon = |p: &str| {
+        std::fs::canonicalize(p).map_or_else(|_| p.to_owned(), |c| c.display().to_string())
+    };
+    let main_c = canon(&main_s);
+    let tracks = crate::track_cmd::active_tracks(&repo)
+        .into_iter()
+        .map(|t| TrackLine {
+            name: t.name,
+            owner: t.owner,
+            status: t.status,
+            branch: t.branch,
+        })
+        .collect();
+    let in_repo = |r: &session_view::Row| {
+        r.repo.as_deref().is_some_and(|x| canon(x) == main_c)
+            || foremain_core::path::is_within(&canon(&r.cwd), &main_c)
+            || r.cwd.contains(&format!("{main_s}/"))
+            || r.cwd == main_s
+    };
+    let sessions: Vec<session_view::Row> =
+        collect::snapshot(ctx).into_iter().filter(in_repo).collect();
+    let ids: Vec<&str> = sessions.iter().map(|r| r.session_id.as_str()).collect();
+    let mut skipped = Vec::new();
+    let mut asks: Vec<foremain_core::ask::Ask> =
+        asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped)
+            .into_iter()
+            .map(|l| l.ask)
+            .filter(|a| {
+                ids.contains(&a.session_id.as_str())
+                    || a.repo.as_deref().is_some_and(|r| canon(r) == main_c)
+            })
+            .collect();
+    asks.sort_by(foremain_core::ask::queue_order);
+    let mut bus_lines = Vec::new();
+    let mut bus_name = None;
+    if let Ok(opened) = foremain_bus::ops::open(&ctx.env, dir, bus) {
+        bus_name = Some(opened.bus.layout.bus.clone());
+        let size = opened.bus.size(foremain_core::bus::INTERNAL).unwrap_or(0);
+        if let Ok((recs, _)) = opened.bus.read(
+            foremain_core::bus::INTERNAL,
+            size.saturating_sub(256 * 1024),
+        ) {
+            let recent: Vec<&foremain_bus::file::Record> = recs
+                .iter()
+                .rev()
+                .filter(|r| r.event.topic != "session")
+                .take(10)
+                .collect();
+            for r in recent.into_iter().rev() {
+                let from = if r.event.agent.is_empty() {
+                    r.event.session_id.clone()
+                } else {
+                    r.event.agent.clone()
+                };
+                bus_lines.push(BusLine {
+                    ts: r.event.ts.clone(),
+                    level: r.event.level.clone(),
+                    from,
+                    msg: r.event.msg.clone(),
+                });
+            }
+        }
+    }
+    let progress = maps::progress(ctx)
+        .into_iter()
+        .filter_map(|(k, p)| k.rsplit_once('/').map(|(_, id)| (id.to_owned(), p)))
+        .collect();
+    Ok(WorkMap {
+        schema_version: foremain_core::map::SCHEMA_VERSION,
+        repo: main_s,
+        tracks,
+        sessions,
+        asks,
+        bus: bus_lines,
+        progress,
+        bus_name,
+    })
+}
+
+fn map_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let dir = s(m, "repo").map_or_else(
+        || std::env::current_dir().unwrap_or_else(|_| ctx.home.clone()),
+        PathBuf::from,
+    );
+    match build_map(ctx, &dir, s(m, "bus")) {
+        Ok(map) => {
+            if m.get_flag("json") {
+                println!("{}", serde_json::to_string_pretty(&map).unwrap_or_default());
+            } else {
+                let _ = write!(
+                    std::io::stdout(),
+                    "{}",
+                    foremain_core::map::render(&map, ctx.now, 100)
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail("map", &e),
+    }
+}

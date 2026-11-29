@@ -7,6 +7,7 @@
 
 pub mod claude_code;
 pub mod codex;
+pub mod transcripts;
 
 /// What a hook prints and how it exits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

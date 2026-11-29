@@ -1,0 +1,367 @@
+//! The session keeper and Overwatch (design 8.1, 13.1).
+//!
+//! The keeper is a user unit (launchd on macOS, systemd on Linux) that runs
+//! `foremain sessions keeper run`: every 5 seconds it puts recorded tab names
+//! back, reopens Overwatch only while it is enabled (at most once every 2
+//! minutes), and every 5 minutes publishes session summaries when a bus is
+//! configured. It is not installed until a person installs it, and is never
+//! started as a side effect of another command (review finding L3).
+//!
+//! Overwatch is one supervising session of the person's chosen harness,
+//! working from `${XDG_STATE_HOME}/foremain/overwatch`. It is off until
+//! `overwatch enable`; `disable` always wins.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use foremain_core::recover;
+
+use super::ctx::Ctx;
+use super::terminal::{Tab, Terminal};
+use crate::hook::state;
+
+/// The launchd label.
+pub const LAUNCHD_LABEL: &str = "foremain.sessions-keeper";
+/// The systemd user unit.
+pub const SYSTEMD_UNIT: &str = "foremain-sessions-keeper.service";
+/// Overwatch's tab name.
+pub const OVERWATCH_TAB: &str = "◉ OVERWATCH";
+
+/// The prompt Overwatch starts with.
+pub const OVERWATCH_PROMPT: &str = "You are Overwatch for this person's agent sessions. Watch the needs-you queue (`foremain asks list`) and the work map (`foremain map`), and the session view (`foremain top --json`). Point out asks that wait, sessions that are stuck or duplicate each other, and what needs the person next. Do not answer asks on the person's behalf and do not change other sessions' work.";
+
+/// A unit file and the commands that load, unload and inspect it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit {
+    /// Where it goes.
+    pub path: PathBuf,
+    /// Its text.
+    pub text: String,
+    /// Load and start.
+    pub start: Vec<Vec<String>>,
+    /// Stop and unload.
+    pub stop: Vec<Vec<String>>,
+    /// Success means running.
+    pub status: Vec<String>,
+}
+
+fn xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn sd_quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The keeper unit for `bin` (the foremain binary).
+#[allow(clippy::format_collect)]
+pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
+    let log = ctx.state.join("sessions-keeper.log");
+    let passed: Vec<(&str, String)> = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH"]
+        .into_iter()
+        .filter_map(|k| ctx.env.get(k).map(|v| (k, v.to_owned())))
+        .collect();
+    let b = bin.display().to_string();
+    if macos {
+        let envs: String = passed
+            .iter()
+            .map(|(k, v)| format!("\t\t<key>{k}</key>\n\t\t<string>{}</string>\n", xml(v)))
+            .collect();
+        let env_block = if envs.is_empty() {
+            String::new()
+        } else {
+            format!("\t<key>EnvironmentVariables</key>\n\t<dict>\n{envs}\t</dict>\n")
+        };
+        let text = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{LAUNCHD_LABEL}</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t\t<string>sessions</string>\n\t\t<string>keeper</string>\n\t\t<string>run</string>\n\t</array>\n{env_block}\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>ThrottleInterval</key>\n\t<integer>30</integer>\n\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n</dict>\n</plist>\n", // no-personal: allow (the plist DTD URL)
+            xml(&b),
+            xml(&log.display().to_string())
+        );
+        let domain = format!("gui/{uid}");
+        let path = ctx
+            .home
+            .join("Library/LaunchAgents")
+            .join(format!("{LAUNCHD_LABEL}.plist"));
+        Unit {
+            start: vec![vec![
+                "launchctl".into(),
+                "bootstrap".into(),
+                domain.clone(),
+                path.display().to_string(),
+            ]],
+            stop: vec![vec![
+                "launchctl".into(),
+                "bootout".into(),
+                format!("{domain}/{LAUNCHD_LABEL}"),
+            ]],
+            status: vec![
+                "launchctl".into(),
+                "print".into(),
+                format!("{domain}/{LAUNCHD_LABEL}"),
+            ],
+            path,
+            text,
+        }
+    } else {
+        let envs: String = passed
+            .iter()
+            .map(|(k, v)| format!("Environment={}\n", sd_quote(&format!("{k}={v}"))))
+            .collect();
+        let text = format!(
+            "[Unit]\nDescription=foremAIn session keeper (tab names, opt-in Overwatch, session summaries)\n\n[Service]\nExecStart={} sessions keeper run\n{envs}Restart=on-failure\nRestartSec=30\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
+            sd_quote(&b),
+            log.display()
+        );
+        let config = ctx
+            .env
+            .get("XDG_CONFIG_HOME")
+            .filter(|s| s.starts_with('/'))
+            .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+        let sc = |a: &[&str]| -> Vec<String> {
+            ["systemctl", "--user"]
+                .iter()
+                .chain(a.iter())
+                .map(|s| (*s).to_owned())
+                .collect()
+        };
+        Unit {
+            path: config.join("systemd/user").join(SYSTEMD_UNIT),
+            text,
+            start: vec![
+                sc(&["daemon-reload"]),
+                sc(&["enable", "--now", SYSTEMD_UNIT]),
+            ],
+            stop: vec![sc(&["disable", "--now", SYSTEMD_UNIT])],
+            status: sc(&["is-active", "--quiet", SYSTEMD_UNIT]),
+        }
+    }
+}
+
+/// Run a list of argv commands; the first failure is the error.
+pub fn run_all(cmds: &[Vec<String>]) -> Result<(), String> {
+    for c in cmds {
+        let o = foremain_git::run(&c[0], &c[1..], None, Duration::from_secs(30));
+        if !matches!(o, foremain_git::Outcome::Success(_)) {
+            return Err(crate::tools::common::describe(&c.join(" "), &o));
+        }
+    }
+    Ok(())
+}
+
+/// True when the status command succeeds.
+pub fn running(u: &Unit) -> bool {
+    matches!(
+        foremain_git::run(&u.status[0], &u.status[1..], None, Duration::from_secs(10)),
+        foremain_git::Outcome::Success(_)
+    )
+}
+
+// ── Overwatch ──
+
+fn enabled_path(ctx: &Ctx) -> PathBuf {
+    ctx.keeper_dir().join("overwatch.enabled")
+}
+
+fn disabled_path(ctx: &Ctx) -> PathBuf {
+    ctx.keeper_dir().join("overwatch.disabled")
+}
+
+fn pid_path(ctx: &Ctx) -> PathBuf {
+    ctx.keeper_dir().join("overwatch.pid")
+}
+
+/// Overwatch's state as recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverwatchState {
+    /// Enabled and not disabled since.
+    pub enabled: bool,
+    /// Explicitly disabled.
+    pub disabled: bool,
+    /// Its harness.
+    pub harness: String,
+    /// Start with the harness's permission-skipping flag (asked for at
+    /// enable time).
+    pub skip_permissions: bool,
+}
+
+/// Read Overwatch's state.
+pub fn overwatch_state(ctx: &Ctx) -> OverwatchState {
+    let disabled = disabled_path(ctx).exists();
+    let rec = fs::read_to_string(enabled_path(ctx)).ok();
+    let v: serde_json::Value = rec
+        .as_deref()
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default();
+    OverwatchState {
+        enabled: !disabled && rec.is_some(),
+        disabled,
+        harness: v
+            .get("harness")
+            .and_then(|h| h.as_str())
+            .map(str::to_owned)
+            .or_else(|| ctx.config.overwatch_harness.clone())
+            .unwrap_or_else(|| "claude-code".into()),
+        skip_permissions: v
+            .get("skip_permissions")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+/// Enable Overwatch for `harness`.
+pub fn enable(ctx: &Ctx, harness: &str, skip: bool) -> Result<(), String> {
+    overwatch_argv(harness, skip)?;
+    let _ = fs::remove_file(disabled_path(ctx));
+    let rec = serde_json::json!({"harness": harness, "skip_permissions": skip, "at": foremain_core::session::rfc3339(ctx.now)});
+    state::write_atomic(&enabled_path(ctx), rec.to_string().as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Disable Overwatch; this always wins over an enable.
+pub fn disable(ctx: &Ctx) -> Result<(), String> {
+    let _ = fs::remove_file(enabled_path(ctx));
+    state::write_atomic(
+        &disabled_path(ctx),
+        foremain_core::session::rfc3339(ctx.now).as_bytes(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Overwatch's start command for `harness`.
+pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> {
+    let mut v: Vec<String> = match harness {
+        "claude-code" => vec!["claude".into(), "--name".into(), "overwatch".into()],
+        "codex" => vec!["codex".into()],
+        other => {
+            return Err(format!(
+                "Overwatch in {other} is {}\nwhy: foremAIn starts Overwatch in claude-code or codex so far\nfix: foremain sessions overwatch enable --harness claude-code",
+                foremain_core::NOT_BUILT
+            ));
+        }
+    };
+    if skip {
+        v.push(match harness {
+            "codex" => "--dangerously-bypass-approvals-and-sandbox".into(),
+            _ => "--dangerously-skip-permissions".into(),
+        });
+    }
+    v.push(OVERWATCH_PROMPT.into());
+    Ok(v)
+}
+
+/// The Overwatch launcher: records its pid while the harness runs.
+pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
+    let dir = ctx
+        .config
+        .overwatch_dir
+        .clone()
+        .unwrap_or_else(|| ctx.state.join("overwatch").display().to_string());
+    let pid = pid_path(ctx).display().to_string();
+    let base = recover::launcher_script(&dir, argv, None);
+    // Turn cold start off for Overwatch and record the shell's pid while the
+    // harness runs.
+    base.replacen(
+        &format!("cd {} || exit 1\n", recover::quote(&dir)),
+        &format!(
+            "export FOREMAIN_COLDSTART=off AGENT_COLDSTART=off\nmkdir -p {d} && cd {d} || exit 1\necho $$ > {p}\n",
+            d = recover::quote(&dir),
+            p = recover::quote(&pid)
+        ),
+        1,
+    )
+    .replacen("\nexec bash -l\n", &format!("\nrm -f {}\nexec bash -l\n", recover::quote(&pid)), 1)
+}
+
+/// Overwatch's harness runs now.
+pub fn overwatch_running(ctx: &Ctx) -> bool {
+    fs::read_to_string(pid_path(ctx))
+        .ok()
+        .and_then(|t| t.trim().parse::<i64>().ok())
+        .is_some_and(|p| ctx.probe.alive(p))
+}
+
+/// Open Overwatch in a tab when it is not running.
+pub fn overwatch_open(ctx: &Ctx, term: &dyn Terminal) -> Result<bool, String> {
+    if overwatch_running(ctx) {
+        return Ok(false);
+    }
+    let st = overwatch_state(ctx);
+    let argv = overwatch_argv(&st.harness, st.skip_permissions)?;
+    let script = ctx.launch_dir().join("overwatch.sh");
+    state::write_atomic(&script, overwatch_script(ctx, &argv).as_bytes())
+        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+    }
+    ctx.remember_name("overwatch", OVERWATCH_TAB)
+        .map_err(|e| e.to_string())?;
+    term.open(&[Tab {
+        script,
+        name: OVERWATCH_TAB.into(),
+    }])?;
+    Ok(true)
+}
+
+/// The keeper loop. Never returns unless `once`.
+pub fn run(
+    ctx_fn: &dyn Fn() -> Result<Ctx, String>,
+    term: &dyn Terminal,
+    every: Duration,
+    once: bool,
+) -> Result<(), String> {
+    let mut last_overwatch: Option<Instant> = None;
+    let mut last_publish: Option<Instant> = None;
+    loop {
+        match ctx_fn() {
+            Ok(ctx) => {
+                let names = ctx.tab_names();
+                term.keep_names(&names);
+                if overwatch_state(&ctx).enabled
+                    && last_overwatch.is_none_or(|t| t.elapsed() >= Duration::from_secs(120))
+                    && !overwatch_running(&ctx)
+                {
+                    last_overwatch = Some(Instant::now());
+                    if let Err(e) = overwatch_open(&ctx, term) {
+                        eprintln!("keeper: Overwatch: {e}");
+                    }
+                }
+                if let Some(bus) = ctx.config.bus.clone()
+                    && last_publish.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
+                {
+                    last_publish = Some(Instant::now());
+                    if let Err(e) = super::recover::publish_once(&ctx, &bus, false) {
+                        eprintln!("keeper: publish: {e}");
+                    }
+                }
+            }
+            Err(e) => eprintln!("keeper: {e}"),
+        }
+        if once {
+            return Ok(());
+        }
+        std::thread::sleep(every);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overwatch_argv_is_opt_in_skip() {
+        let a = overwatch_argv("claude-code", false).unwrap();
+        assert!(!a.iter().any(|x| x.contains("dangerously")));
+        assert!(
+            overwatch_argv("claude-code", true)
+                .unwrap()
+                .contains(&"--dangerously-skip-permissions".to_owned())
+        );
+        assert!(overwatch_argv("pi", false).unwrap_err().contains("fix:"));
+    }
+}

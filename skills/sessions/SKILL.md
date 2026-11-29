@@ -64,7 +64,11 @@ EOF
   mode it last recorded, or the harness default when none is recorded.
   Permission-skipping flags are never added unless asked with
   `--skip-permissions`.
-- **Terminal**: set by `sessions.terminal` in the user config.
+- **Terminal**: `--terminal iterm|wezterm|tmux`, else `sessions.terminal` in the
+  user config, else iTerm2 or WezTerm on macOS and tmux elsewhere.
+- **Check first**: `--dry-run` prints the plan and each launcher script and
+  opens nothing. Claude Code and Codex sessions reopen today; an id may be
+  written `codex:<id>` to name the harness.
 
 The tool also enforces:
 
@@ -87,13 +91,17 @@ and why.
 other computers named in `sessions.machines` in the user config: state (working,
 waiting for you, stopped at a usage limit), time since last activity, the latest
 reply. Sessions waiting for a person come first. It makes no model calls.
-`foremain asks` is the queue of questions sessions raised for a person.
+`foremain asks` is the queue of questions sessions raised for a person: a
+session raises one with `foremain asks raise "<question>" -o "*<recommended>" -o "<other>"`,
+the person answers with `foremain asks answer <id> <number or text>`, and the
+answer arrives with that session's next prompt. `foremain map` prints the
+repository's tracks, sessions, open asks and recent bus messages.
 
 ## Keeper and Overwatch (both off by default)
 
 | Command | Effect |
 |---|---|
-| `foremain sessions keeper install\|uninstall\|status` | A launchd agent (macOS) or systemd user unit (Linux) that keeps tab names and publishes this computer's session summaries |
+| `foremain sessions keeper install\|uninstall\|status` | A launchd agent (macOS) or systemd user unit (Linux) that keeps tab names, reopens Overwatch only while it is enabled, and publishes this computer's session summaries when `sessions.bus` is set. `install` and `uninstall` show what they would do; add `--apply` to do it |
 | `foremain sessions publish` | Posts session summaries to the bus, only when they changed. Prompt and reply text are included only with `sessions.publish_text: true` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | Overwatch: one supervising session showing the needs-you queue and work maps across sessions. While enabled, the keeper restarts it if it stops; disabled, it is never restarted |
 

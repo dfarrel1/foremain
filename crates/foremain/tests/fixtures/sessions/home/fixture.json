@@ -1,0 +1,27 @@
+{
+ "alive": [
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107
+ ],
+ "mtimes": {
+  ".claude/projects/-srv-src-example-com-acme-gadgets/aaaaaaaa-0000-4000-8000-000000000004.jsonl": 1799989260,
+  ".claude/projects/-srv-src-example-com-acme-gadgets/aaaaaaaa-0000-4000-8000-000000000006.jsonl": 1799998800,
+  ".claude/projects/-srv-src-example-com-acme-gadgets/aaaaaaaa-0000-4000-8000-000000000009.jsonl": 1799992800,
+  ".claude/projects/-srv-src-example-com-acme-widgets--claude-worktrees-fix-login/aaaaaaaa-0000-4000-8000-000000000007.jsonl": 1799999970,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000001.jsonl": 1799999800,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000002.jsonl": 1799999530,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000003.jsonl": 1799999360,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000005.jsonl": 1799999980,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000008.jsonl": 1799996400,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000010.jsonl": 1799740800,
+  ".claude/projects/-srv-src-example-com-acme-widgets/aaaaaaaa-0000-4000-8000-000000000011.jsonl": 1799999400,
+  ".codex/sessions/2027/01/15/rollout-2027-01-15T07-30-00-0193a1b2-dead-7e8f-9a0b-1c2d3e4f5a6b.jsonl": 1799998210,
+  ".codex/sessions/2027/01/15/rollout-2027-01-15T07-59-00-0193a1b2-c3d4-7e8f-9a0b-1c2d3e4f5a6b.jsonl": 1799999950
+ },
+ "now": 1800000000
+}

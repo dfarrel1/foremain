@@ -19,6 +19,7 @@ pub mod instructions;
 pub mod no_personal;
 pub mod repo;
 pub mod run_cmd;
+pub mod sessions;
 pub mod shim;
 pub mod tools;
 pub mod track_cmd;
@@ -100,7 +101,7 @@ pub const SURFACE: &[Group] = &[
     Group {
         name: "asks",
         about: "The needs-you queue in a terminal",
-        verbs: &["list", "answer", "dismiss"],
+        verbs: &["list", "answer", "dismiss", "raise"],
     },
     Group {
         name: "map",
@@ -284,7 +285,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
-        _ => tools::BUILT.contains(&path),
+        _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
 }
 
@@ -298,6 +299,10 @@ pub fn command() -> Command {
     for g in SURFACE {
         if g.name == "bus" {
             root = root.subcommand(bus::command());
+            continue;
+        }
+        if let Some(built) = sessions::command(g.name) {
+            root = root.subcommand(built.about(g.about));
             continue;
         }
         let mut sub = Command::new(g.name).about(g.about);
@@ -496,6 +501,9 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         return ExitCode::from(2);
     };
     if let Some(code) = tools::dispatch(group, gm.subcommand(), gm) {
+        return code;
+    }
+    if let Some(code) = sessions::dispatch(group, gm) {
         return code;
     }
     match (group, gm.subcommand()) {

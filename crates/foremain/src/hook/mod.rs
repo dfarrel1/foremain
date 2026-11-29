@@ -465,7 +465,7 @@ fn dispatch(run: &Run) -> Outcome {
             if !run.deferred(&["session-bus-tail.sh"]) {
                 wired::bus_deliver(run, &mut out);
             }
-            stubs::asks_deliver(run.event, &mut out);
+            asks_deliver(run, &mut out);
             if !run.deferred(&["scratch-sweep-hook.sh"]) {
                 wired::scratch_watch(run, &mut out);
             }
@@ -501,6 +501,19 @@ fn dispatch(run: &Run) -> Outcome {
         }
     }
     out
+}
+
+/// `asks.deliver` (design 9): answers to this session's asks, delivered
+/// exactly once into its next turn.
+fn asks_deliver(run: &Run, out: &mut Outcome) {
+    let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
+        return;
+    };
+    match crate::sessions::asks::deliver(&dir.join("asks"), run.harness, &id, run.env.now) {
+        Ok(Some(text)) => out.context.push(text),
+        Ok(None) => {}
+        Err(e) => run.log(names::ASKS_DELIVER, &e),
+    }
 }
 
 fn tool_before(run: &Run, out: &mut Outcome) {

@@ -32,6 +32,8 @@ sha2 = "0.11.1"
 hex = "0.4.3"
 getrandom = "0.3"
 tokio = { version = "1.54.1", default-features = false }
+# `foremain top` (design 7.1): the TUI and its terminal backend.
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

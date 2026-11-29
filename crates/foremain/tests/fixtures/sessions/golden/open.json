@@ -1,0 +1,50 @@
+{
+ "tab-11|skip=false|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000011"
+ },
+ "tab-11|skip=false|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000011 \"$(cat /fixture/kickoff.txt)\""
+ },
+ "tab-11|skip=true|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000011 --dangerously-skip-permissions"
+ },
+ "tab-11|skip=true|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000011 --dangerously-skip-permissions \"$(cat /fixture/kickoff.txt)\""
+ },
+ "tab-8|skip=false|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000008 --permission-mode acceptEdits"
+ },
+ "tab-8|skip=false|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000008 --permission-mode acceptEdits \"$(cat /fixture/kickoff.txt)\""
+ },
+ "tab-8|skip=true|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000008 --dangerously-skip-permissions"
+ },
+ "tab-8|skip=true|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/widgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000008 --dangerously-skip-permissions \"$(cat /fixture/kickoff.txt)\""
+ },
+ "tab-9|skip=false|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/gadgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000009 --permission-mode bypassPermissions"
+ },
+ "tab-9|skip=false|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/gadgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000009 --permission-mode bypassPermissions \"$(cat /fixture/kickoff.txt)\""
+ },
+ "tab-9|skip=true|kick=false": {
+  "cd": "cd /srv/src/example.com/acme/gadgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000009 --dangerously-skip-permissions"
+ },
+ "tab-9|skip=true|kick=true": {
+  "cd": "cd /srv/src/example.com/acme/gadgets || exit 1",
+  "cmd": "claude --resume aaaaaaaa-0000-4000-8000-000000000009 --dangerously-skip-permissions \"$(cat /fixture/kickoff.txt)\""
+ }
+}

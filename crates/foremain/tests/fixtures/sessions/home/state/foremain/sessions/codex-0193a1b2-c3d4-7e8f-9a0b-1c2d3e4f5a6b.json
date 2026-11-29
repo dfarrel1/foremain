@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "harness": "codex",
+  "session_id": "0193a1b2-c3d4-7e8f-9a0b-1c2d3e4f5a6b",
+  "state": "working",
+  "repo": "/srv/src/example.com/acme/gadgets",
+  "worktree": "/srv/src/example.com/acme/gadgets",
+  "last_event": "prompt.submit",
+  "started_at": "2027-01-15T07:59:00Z",
+  "last_activity": "2027-01-15T07:59:30Z"
+}

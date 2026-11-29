@@ -1256,6 +1256,17 @@ pub fn lint(json: bool, repo: &Repo, io: &mut Io<'_>) -> Result<u8, String> {
     Ok(u8::from(!findings.is_empty()))
 }
 
+/// The repo's active track records (for `foremain map`); records that do
+/// not parse are left out.
+pub fn active_tracks(repo: &Repo) -> Vec<Track> {
+    Store::new(repo)
+        .active()
+        .records
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect()
+}
+
 // ------------------------------------------------------------------ for track start
 
 /// Pick up `name` in `repo` (the track's worktree) unless it is already

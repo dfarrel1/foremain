@@ -112,6 +112,22 @@ fn schema_files() -> BTreeMap<&'static str, String> {
         "track-record-completed.v2.json",
         schemars::schema_for!(Completed),
     );
+    add(
+        "ask.v1.json",
+        schemars::schema_for!(foremain_core::ask::Ask),
+    );
+    add(
+        "map.v1.json",
+        schemars::schema_for!(foremain_core::map::WorkMap),
+    );
+    add(
+        "session-summary.v1.json",
+        schemars::schema_for!(foremain_core::recover::Summary),
+    );
+    add(
+        "top-snapshot.v1.json",
+        schemars::schema_for!(foremain_core::session_view::Snapshot),
+    );
     m
 }
 

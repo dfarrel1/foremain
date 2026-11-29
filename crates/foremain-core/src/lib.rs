@@ -5,6 +5,7 @@
 //! argument, so the same code runs natively and inside `foremain.wasm`
 //! (design section 7.1).
 
+pub mod ask;
 pub mod bus;
 pub mod closeout;
 pub mod coldstart;
@@ -15,6 +16,7 @@ pub mod gates;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;
+pub mod map;
 pub mod marker;
 pub mod marker_keys;
 pub mod memory;
@@ -23,8 +25,10 @@ pub mod path;
 pub mod personal;
 pub mod reap;
 pub mod records;
+pub mod recover;
 pub mod scratch;
 pub mod session;
+pub mod session_view;
 pub mod team;
 pub mod time;
 pub mod track;

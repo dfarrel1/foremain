@@ -49,7 +49,8 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             count += 1;
         }
     }
-    assert!(count > 25, "surface shrank: {count} stubs");
+    // Phase 6 built top, map, asks and sessions (12 paths).
+    assert!(count > 13, "surface shrank: {count} stubs");
 }
 
 #[test]
