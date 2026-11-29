@@ -1,0 +1,146 @@
+[
+ {
+  "name": "quirky-completed",
+  "kind": "completed",
+  "input": "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: >\n  Bumped the viewer''s deployed image so the dashboard picks up\n  four merged-but-undeployed changes — most importantly the parser fix.\n\n  Deploy ledger appended with the new SHA; the previous image stays as\n  the one-step rollback target.\n",
+  "want": "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: |\n  Bumped the viewer''s deployed image so the dashboard picks up four merged-but-undeployed changes — most importantly the parser fix.\n  Deploy ledger appended with the new SHA; the previous image stays as the one-step rollback target.\n"
+ },
+ {
+  "name": "field-order-shuffled",
+  "kind": "track",
+  "input": "status: active\nhost: host-a\nname: shuffled\nscope: [b, a]\nowner: bob\npicked_up_at: 2026-05-12T19:00:37Z\nlast_activity_at: 2026-05-13T00:00:00Z\n",
+  "want": "name: shuffled\nowner: bob\npicked_up_at: 2026-05-12T19:00:37Z\nlast_activity_at: 2026-05-13T00:00:00Z\nscope:\n  - b\n  - a\nstatus: active\nhost: host-a\n"
+ },
+ {
+  "name": "at-risk-track",
+  "kind": "track",
+  "input": "name: active-track\nowner: operator\npicked_up_at: 2026-05-12T19:00:37Z\nlast_activity_at: 2026-05-13T00:00:00Z\nscope:\n  - one\n  - two\nstatus: active\neta: 2-3h\nnotes: a-note\ncluster: c1\nmode: worktree\nworktree_path: .claude/worktrees/foo\nbranch: track/foo\nhost: host-a\n",
+  "want": "name: active-track\nowner: operator\npicked_up_at: 2026-05-12T19:00:37Z\nlast_activity_at: 2026-05-13T00:00:00Z\nscope:\n  - one\n  - two\nstatus: active\neta: 2-3h\nnotes: a-note\ncluster: c1\nmode: worktree\nworktree_path: .claude/worktrees/foo\nbranch: track/foo\nhost: host-a\n"
+ },
+ {
+  "name": "plural-final-commits",
+  "kind": "completed",
+  "input": "name: closed-plural\nowner: operator\npicked_up_at: 2026-05-11T00:00:00Z\nreleased_at: 2026-05-12T00:00:00Z\nfinal_commits: [aaaa, bbbb, cccc]\nsummary: |\n  Closeout narrative.\n",
+  "want": "name: closed-plural\nowner: operator\npicked_up_at: 2026-05-11T00:00:00Z\nreleased_at: 2026-05-12T00:00:00Z\nfinal_commits:\n  - aaaa\n  - bbbb\n  - cccc\nsummary: |\n  Closeout narrative.\n"
+ },
+ {
+  "name": "summary-keep-chomp-last",
+  "kind": "completed",
+  "input": "name: k\nowner: o\npicked_up_at: 2026-05-11T00:00:00Z\nreleased_at: 2026-05-12T00:00:00Z\nsummary: |+\n  text\n\n",
+  "want": "name: k\nowner: o\npicked_up_at: 2026-05-11T00:00:00Z\nreleased_at: 2026-05-12T00:00:00Z\nsummary: |+\n  text\n\n"
+ },
+ {
+  "name": "numbers-as-strings",
+  "kind": "track",
+  "input": "name: n\nowner: 7\nstatus: true\neta: 1.50\nnotes: 0x1F\nscope: [3, ~, a, 1e3]\nbranch: 12345678\nhost: 540e1234\n",
+  "want": "name: \"n\"\nowner: \"7\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nscope:\n  - \"3\"\n  - a\n  - \"1e3\"\nstatus: \"true\"\neta: \"1.50\"\nnotes: \"0x1F\"\nbranch: \"12345678\"\nhost: 540e1234\n"
+ },
+ {
+  "name": "missing-required",
+  "kind": "track",
+  "input": "name: bare\n",
+  "want": "name: bare\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\n"
+ },
+ {
+  "name": "null-fields",
+  "kind": "track",
+  "input": "name: nulls\nowner: ~\npicked_up_at: null\nstatus:\nscope: ~\n",
+  "want": "name: nulls\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\n"
+ },
+ {
+  "name": "date-only",
+  "kind": "track",
+  "input": "name: d\npicked_up_at: 2026-05-01\nlast_activity_at: 2026-5-1 3:4:5\n",
+  "want": "name: d\nowner: \"\"\npicked_up_at: 2026-05-01T00:00:00Z\nlast_activity_at: 2026-05-01T03:04:05Z\nstatus: \"\"\n"
+ },
+ {
+  "name": "offset-and-fraction",
+  "kind": "completed",
+  "input": "name: o\npicked_up_at: 2026-05-01T10:00:00.250+02:00\nreleased_at: 2026-05-01T10:00:00.000000001-03:30\n",
+  "want": "name: o\nowner: \"\"\npicked_up_at: 2026-05-01T10:00:00.25+02:00\nreleased_at: 2026-05-01T10:00:00.000000001-03:30\n"
+ },
+ {
+  "name": "zero-offset",
+  "kind": "completed",
+  "input": "name: z\npicked_up_at: 2026-05-01T10:00:00+00:00\nreleased_at: 2026-05-01t10:00:00Z\n",
+  "want": "name: z\nowner: \"\"\npicked_up_at: 2026-05-01T10:00:00Z\nreleased_at: 2026-05-01T10:00:00Z\n"
+ },
+ {
+  "name": "quoted-timestamp",
+  "kind": "track",
+  "input": "name: q\npicked_up_at: \"2026-05-01T10:00:00Z\"\nlast_activity_at: '2026-05-01T11:00:00+01:00'\n",
+  "want": "name: q\nowner: \"\"\npicked_up_at: 2026-05-01T10:00:00Z\nlast_activity_at: 2026-05-01T11:00:00+01:00\nstatus: \"\"\n"
+ },
+ {
+  "name": "bad-timestamp",
+  "kind": "track",
+  "input": "name: b\npicked_up_at: soon\n",
+  "error": true
+ },
+ {
+  "name": "int-timestamp",
+  "kind": "track",
+  "input": "name: b\npicked_up_at: 12345\n",
+  "error": true
+ },
+ {
+  "name": "duplicate-key",
+  "kind": "track",
+  "input": "name: budget\nowner: someone\nstatus: active\nnotes: first\nmode: master\nnotes: 'HANDOFF: second'\n",
+  "error": true
+ },
+ {
+  "name": "scalar-scope",
+  "kind": "track",
+  "input": "name: s\nscope: a\n",
+  "error": true
+ },
+ {
+  "name": "seq-name",
+  "kind": "track",
+  "input": "name: [x]\n",
+  "error": true
+ },
+ {
+  "name": "unparseable",
+  "kind": "track",
+  "input": "a: b: c\n",
+  "error": true
+ },
+ {
+  "name": "sweeps",
+  "kind": "track",
+  "input": "name: sw\ncommits_swept:\n  - commit: abc\n    note: |\n      two\n      lines\n  - {commit: 540e1234, direction: out}\n",
+  "want": "name: sw\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\ncommits_swept:\n  - commit: abc\n    note: |\n      two\n      lines\n  - commit: 540e1234\n    direction: out\n"
+ },
+ {
+  "name": "block-folded-notes",
+  "kind": "track",
+  "input": "name: f\nnotes: >-\n  folded\n  text\n\n  para\n",
+  "want": "name: f\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\nnotes: |-\n  folded text\n  para\n"
+ },
+ {
+  "name": "anchors",
+  "kind": "track",
+  "input": "name: &n anch\nbranch: *n\n",
+  "want": "name: anch\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\nbranch: anch\n"
+ },
+ {
+  "name": "crlf",
+  "kind": "track",
+  "input": "name: crlf\r\nowner: o\r\nnotes: \"a\\r\\nb\"\r\n",
+  "want": "name: crlf\nowner: o\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\nnotes: \"a\\r\\nb\"\n"
+ },
+ {
+  "name": "empty-document",
+  "kind": "track",
+  "input": "",
+  "want": "name: \"\"\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\n"
+ },
+ {
+  "name": "top-level-seq",
+  "kind": "track",
+  "input": "- a\n",
+  "error": true
+ }
+]

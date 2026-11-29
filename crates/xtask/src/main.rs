@@ -13,7 +13,9 @@ use std::process::{Command, ExitCode};
 
 use foremain_core::closeout::CloseoutReport;
 use foremain_core::doctor::DoctorReport;
+use foremain_core::marker::MarkerV2;
 use foremain_core::personal::Finding;
+use foremain_core::track::{Completed, Track};
 
 const WASM_MAX_BYTES: usize = 2 * 1024 * 1024;
 const WASM_MAX_PAGES: u64 = 256;
@@ -71,6 +73,12 @@ fn schema_files() -> BTreeMap<&'static str, String> {
     add(
         "no-personal-finding.v1.json",
         schemars::schema_for!(Finding),
+    );
+    add("marker.v2.json", schemars::schema_for!(MarkerV2));
+    add("track-record.v1.json", schemars::schema_for!(Track));
+    add(
+        "track-record-completed.v1.json",
+        schemars::schema_for!(Completed),
     );
     m
 }

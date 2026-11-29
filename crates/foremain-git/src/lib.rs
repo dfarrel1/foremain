@@ -99,6 +99,50 @@ fn wait_with_timeout(mut child: Child, timeout: Duration) -> Outcome {
     }
 }
 
+/// Run `program args...` in `dir` with the caller's stdin, stdout and stderr,
+/// for commands a person may need to see or answer (a commit whose hooks
+/// print, or whose signing asks for a passphrase). The outcome carries no
+/// captured output; the program is killed after `timeout`.
+pub fn run_attached<I, S>(program: &str, args: I, dir: Option<&Path>, timeout: Duration) -> Outcome
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    if let Some(d) = dir {
+        cmd.current_dir(d);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Outcome::NotFound,
+        Err(e) => return Outcome::Error(e),
+    };
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Outcome::TimedOut(timeout);
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Outcome::Error(e),
+        }
+    };
+    let output = Output {
+        code: status.code(),
+        stdout: String::new(),
+        stderr: String::new(),
+    };
+    if status.success() {
+        Outcome::Success(output)
+    } else {
+        Outcome::Failed(output)
+    }
+}
+
 /// Run `git args...`.
 pub fn git<I, S>(args: I, dir: Option<&Path>, timeout: Duration) -> Outcome
 where
@@ -140,6 +184,28 @@ mod tests {
             }
             other => panic!("expected failure, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn attached_run_reports_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            run_attached("git", ["--version"], None, T),
+            Outcome::Success(_)
+        ));
+        assert!(matches!(
+            run_attached(
+                "git",
+                ["rev-parse", "--verify", "--quiet", "HEAD"],
+                Some(dir.path()),
+                T
+            ),
+            Outcome::Failed(_)
+        ));
+        assert!(matches!(
+            run_attached("foremain-no-such-program-xyz", ["x"], None, T),
+            Outcome::NotFound
+        ));
     }
 
     #[cfg(unix)]

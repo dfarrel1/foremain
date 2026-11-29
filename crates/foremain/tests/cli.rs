@@ -34,10 +34,7 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             }
         }
         for p in paths {
-            if p == ["doctor"]
-                || p == ["ci", "no-personal"]
-                || foremain::tools::BUILT.contains(&p.as_slice())
-            {
+            if foremain::is_built(&p) {
                 continue;
             }
             let mut args = p.clone();

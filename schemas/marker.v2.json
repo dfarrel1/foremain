@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MarkerV2",
+  "description": "`.foremain.yaml`, as written (`marker.v2`). Every key but\n`schema_version` is optional.",
+  "type": "object",
+  "properties": {
+    "autonomous_allowlist": {
+      "description": "Commands an autonomous worktree may run without asking. No default.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "bus": {
+      "description": "A named bus shared with sibling repos; unset means one bus per clone.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "check": {
+      "description": "The command that must pass before an agent ends its turn.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "check_timeout": {
+      "description": "How long `check` may run, as a duration (`10m`). Default `10m`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harnesses": {
+      "description": "Which harness adapters the repo expects.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "master_readonly": {
+      "description": "Refuse writes and mutating git in the main worktree. Default `true`.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "policies": {
+      "description": "Opt-in guards (`container_vm: refuse`, `agent_refs: refuse`).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "records": {
+      "description": "Record directories by kind (`adr: docs/adr`), opt-in.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "schema_version": {
+      "description": "Always 2.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "tracker_dir": {
+      "description": "Track records, relative to the repo root. Default `.foremain/tracks`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "trunk": {
+      "description": "The branch work merges into. Default `main`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "worktrees_dir": {
+      "description": "Per-track worktrees, relative to the repo root. Default\n`.foremain/worktrees`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version"
+  ]
+}

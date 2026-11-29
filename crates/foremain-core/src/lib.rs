@@ -11,12 +11,17 @@ pub mod doctor;
 pub mod flat_marker;
 pub mod gates;
 pub mod git_text;
+pub mod marker;
 pub mod memory;
 pub mod overlap;
 pub mod personal;
 pub mod reap;
 pub mod records;
 pub mod scratch;
+pub mod time;
+pub mod track;
+pub mod track_rules;
+pub mod yaml;
 
 /// The foremAIn version, shared by the CLI, the daemon and the wasm module.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

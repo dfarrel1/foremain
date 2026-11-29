@@ -9,9 +9,12 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
+pub mod config_cmd;
 pub mod doctor;
 pub mod no_personal;
+pub mod repo;
 pub mod tools;
+pub mod track_cmd;
 
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
@@ -227,6 +230,16 @@ fn no_personal_command() -> Command {
         .arg(json_flag())
 }
 
+/// True when `path` (a group and optionally a verb) is a built command.
+pub fn is_built(path: &[&str]) -> bool {
+    match path {
+        ["doctor" | "adopt"] | ["ci", "no-personal" | "track-lint"] => true,
+        ["config", verb] => ["get", "show", "migrate"].contains(verb),
+        ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
+        _ => tools::BUILT.contains(&path),
+    }
+}
+
 /// Build the full command tree.
 pub fn command() -> Command {
     let mut root = Command::new("foremain")
@@ -237,6 +250,9 @@ pub fn command() -> Command {
     for g in SURFACE {
         let mut sub = Command::new(g.name).about(g.about);
         match g.name {
+            "track" => sub = track_cmd::command(),
+            "config" => sub = config_cmd::command(),
+            "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
@@ -253,6 +269,10 @@ pub fn command() -> Command {
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
+                    } else if (g.name, *v) == ("ci", "track-lint") {
+                        Command::new("track-lint")
+                            .about("Every track record parses, has no duplicate keys and is keyed by its file name")
+                            .arg(json_flag())
                     } else if let Some(built) = tools::verb_command(g.name, v) {
                         built
                     } else {
@@ -274,24 +294,134 @@ fn not_built(path: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_BUILT)
 }
 
+/// `work` verbs the binary answers when invoked as `work` (design 8.1),
+/// each the same as `foremain track <verb>`.
+pub const WORK_ALIAS_VERBS: &[&str] = &[
+    "pickup",
+    "update",
+    "release",
+    "list",
+    "check-stale",
+    "whoami",
+    "commit",
+];
+
+/// Rewrite the arguments of an invocation as `work` into `foremain track`
+/// arguments; `Err` carries the message for a verb the alias does not take.
+pub fn work_alias(args: Vec<OsString>) -> Result<Vec<OsString>, String> {
+    let verb = args.get(1).and_then(|v| v.to_str()).unwrap_or("");
+    if WORK_ALIAS_VERBS.contains(&verb) {
+        let mut out = vec![OsString::from("foremain"), OsString::from("track")];
+        out.extend(args.into_iter().skip(1));
+        return Ok(out);
+    }
+    if matches!(verb, "" | "-h" | "--help" | "help") {
+        return Ok(vec![
+            OsString::from("foremain"),
+            OsString::from("track"),
+            OsString::from("--help"),
+        ]);
+    }
+    let why = match verb {
+        "bus" => "the bus moves to `foremain bus` (phase 5)",
+        "cluster" | "role" | "file" | "decisions" | "queued" | "migrate" => {
+            "it is not carried into foremAIn (design 8.1: dropped, nothing calls it)"
+        }
+        _ => "it is not a `work` verb",
+    };
+    Err(format!(
+        "work {verb}: not answered by foremAIn's `work` alias: {why}\n  verbs: {}",
+        WORK_ALIAS_VERBS.join(", ")
+    ))
+}
+
 /// Parse `args` and run the command.
 pub fn main_with<I, T>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    let invoked_as = args
+        .first()
+        .and_then(|a| {
+            std::path::Path::new(a)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default();
+    let mut ctx = repo::Ctx::from_process();
+    if invoked_as == "work" {
+        match work_alias(args) {
+            Ok(a) => args = a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        }
+        ctx.work_alias = true;
+    }
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    let mut io = repo::Io {
+        out: &mut out,
+        err: &mut err,
+    };
+    match run_inner(args, &ctx, &mut io) {
+        Code::Injected(c) => ExitCode::from(c),
+        Code::Process(c) => c,
+    }
+}
+
+/// How a command reported its exit status: commands that take injected
+/// surroundings return a number; the others return the process exit code.
+enum Code {
+    Injected(u8),
+    Process(ExitCode),
+}
+
+/// Parse `args` and run the command against supplied surroundings; returns
+/// the exit code. Tests call this for `track`, `config`, `adopt` and
+/// `ci track-lint`, which read everything from `ctx` and write to `io`.
+/// Other commands run against the process's own surroundings, and their
+/// exit code is reported as 0, 2 (not built) or 1.
+pub fn run_with(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> u8 {
+    match run_inner(args, ctx, io) {
+        Code::Injected(c) => c,
+        Code::Process(c) if c == ExitCode::SUCCESS => 0,
+        Code::Process(c) if c == ExitCode::from(EXIT_NOT_BUILT) => EXIT_NOT_BUILT,
+        Code::Process(_) => 1,
+    }
+}
+
+fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
     let matches = match command().try_get_matches_from(args) {
         Ok(m) => m,
         Err(e) => {
-            let _ = e.print();
-            return if e.use_stderr() {
-                ExitCode::from(2)
-            } else {
-                ExitCode::SUCCESS
-            };
+            // Help and version go to standard output; usage errors to standard error.
+            if e.use_stderr() {
+                let _ = write!(io.err, "{}", e.render());
+                return Code::Injected(2);
+            }
+            let _ = write!(io.out, "{}", e.render());
+            return Code::Injected(0);
         }
     };
-    dispatch(&matches)
+    Code::Injected(match matches.subcommand() {
+        Some(("track", gm)) => track_cmd::run(gm, ctx, io),
+        Some(("config", gm)) => config_cmd::run(gm, ctx, io),
+        Some(("adopt", gm)) => config_cmd::adopt(gm, ctx, io),
+        Some(("ci", gm)) if matches!(gm.subcommand(), Some(("track-lint", _))) => {
+            let json = gm.subcommand().is_some_and(|(_, lm)| lm.get_flag("json"));
+            match repo::Repo::discover(ctx) {
+                Ok(r) => track_cmd::lint(json, &r, io).unwrap_or(1),
+                Err(e) => {
+                    let _ = writeln!(io.err, "foremain ci track-lint: {e}");
+                    1
+                }
+            }
+        }
+        _ => return Code::Process(dispatch(&matches)),
+    })
 }
 
 fn dispatch(m: &ArgMatches) -> ExitCode {

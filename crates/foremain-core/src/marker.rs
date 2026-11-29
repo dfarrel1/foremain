@@ -1,0 +1,655 @@
+//! The repo marker (design 8.2): `.foremain.yaml` (`marker.v2`), and the
+//! version 1 marker `.claude/agent-workflow.yaml` that today's tools read,
+//! which foremAIn reads until 1.0 and converts with `foremain config migrate`.
+//!
+//! A marker that does not parse, a path that leaves the repo, or a bus name
+//! with characters other than letters, digits, `.`, `_` and `-` is refused,
+//! never replaced by defaults: writing records to the wrong directory is
+//! worse than stopping. No I/O.
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::track_rules::parse_duration;
+
+/// The marker file at the repo root.
+pub const MARKER_V2: &str = ".foremain.yaml";
+/// The version 1 marker.
+pub const MARKER_V1: &str = ".claude/agent-workflow.yaml";
+
+/// Defaults of a version 2 marker (and of a repo with no marker).
+pub mod v2_defaults {
+    /// Trunk branch.
+    pub const TRUNK: &str = "main";
+    /// Track records.
+    pub const TRACKER_DIR: &str = ".foremain/tracks";
+    /// Per-track worktrees.
+    pub const WORKTREES_DIR: &str = ".foremain/worktrees";
+    /// Seconds `check:` may run.
+    pub const CHECK_TIMEOUT: &str = "10m";
+}
+
+/// Defaults of a version 1 marker, the layout today's `work` tool uses.
+pub mod v1_defaults {
+    /// Track records.
+    pub const TRACKER_DIR: &str = "docs/project/active-work";
+    /// Per-session worktrees.
+    pub const WORKTREES_DIR: &str = ".claude/worktrees";
+}
+
+/// `.foremain.yaml`, as written (`marker.v2`). Every key but
+/// `schema_version` is optional.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkerV2 {
+    /// Always 2.
+    pub schema_version: u32,
+    /// The branch work merges into. Default `main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trunk: Option<String>,
+    /// Track records, relative to the repo root. Default `.foremain/tracks`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_dir: Option<String>,
+    /// Per-track worktrees, relative to the repo root. Default
+    /// `.foremain/worktrees`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_dir: Option<String>,
+    /// A named bus shared with sibling repos; unset means one bus per clone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus: Option<String>,
+    /// The command that must pass before an agent ends its turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    /// How long `check` may run, as a duration (`10m`). Default `10m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_timeout: Option<String>,
+    /// Refuse writes and mutating git in the main worktree. Default `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_readonly: Option<bool>,
+    /// Record directories by kind (`adr: docs/adr`), opt-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<BTreeMap<String, String>>,
+    /// Commands an autonomous worktree may run without asking. No default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autonomous_allowlist: Option<Vec<String>>,
+    /// Opt-in guards (`container_vm: refuse`, `agent_refs: refuse`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policies: Option<BTreeMap<String, String>>,
+    /// Which harness adapters the repo expects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harnesses: Option<Vec<String>>,
+}
+
+/// `.claude/agent-workflow.yaml`, as today's tools read it. Unknown keys are
+/// ignored, as they are today.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MarkerV1 {
+    /// `1`.
+    pub version: Option<serde_norway::Value>,
+    /// Track records.
+    pub tracker_dir: Option<String>,
+    /// Role prompts (roles are not carried into foremAIn).
+    pub roles_dir: Option<String>,
+    /// Per-session worktrees.
+    pub worktrees_dir: Option<String>,
+    /// Trunk branch.
+    pub trunk: Option<String>,
+    /// Named bus.
+    pub bus: Option<String>,
+    /// Main-worktree guards.
+    pub master_readonly: Option<bool>,
+    /// `warn` or `revert` for the post-checkout hook.
+    pub master_guard: Option<String>,
+}
+
+/// Which file the effective configuration came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Source {
+    /// `.foremain.yaml`.
+    V2,
+    /// `.claude/agent-workflow.yaml`.
+    V1,
+    /// No marker: defaults.
+    None,
+}
+
+/// The configuration foremAIn acts on.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Effective {
+    /// Where it came from.
+    pub source: Source,
+    /// The marker's path relative to the repo root, when there is one.
+    pub marker: Option<String>,
+    /// Trunk branch.
+    pub trunk: String,
+    /// Track records, relative to the repo root.
+    pub tracker_dir: String,
+    /// Per-track worktrees, relative to the repo root.
+    pub worktrees_dir: String,
+    /// Named bus, empty for one bus per clone.
+    pub bus: String,
+    /// The check command, empty for none.
+    pub check: String,
+    /// The check timeout.
+    pub check_timeout: String,
+    /// Main-worktree guards.
+    pub master_readonly: bool,
+    /// Record directories by kind.
+    pub records: BTreeMap<String, String>,
+    /// Autonomous allow-list.
+    pub autonomous_allowlist: Vec<String>,
+    /// Opt-in guards.
+    pub policies: BTreeMap<String, String>,
+    /// Expected harnesses.
+    pub harnesses: Vec<String>,
+    /// Keys whose value came from the marker (the rest are defaults).
+    pub set: Vec<String>,
+}
+
+/// A marker that cannot be used, with what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkerError {
+    /// The marker's path relative to the repo root.
+    pub marker: String,
+    /// What is wrong.
+    pub what: String,
+    /// How to fix it.
+    pub fix: String,
+}
+
+impl std::fmt::Display for MarkerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: {}\n  why: foremAIn refuses rather than fall back to defaults, which could write records to the wrong place\n  fix: {}",
+            self.marker, self.what, self.fix
+        )
+    }
+}
+
+fn err(marker: &str, what: impl Into<String>, fix: impl Into<String>) -> MarkerError {
+    MarkerError {
+        marker: marker.to_owned(),
+        what: what.into(),
+        fix: fix.into(),
+    }
+}
+
+/// True for a bus name of letters, digits, `.`, `_` and `-`.
+pub fn valid_bus_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Normalize a repo-relative directory: no absolute path, no `..` escape;
+/// `.` segments and trailing slashes removed.
+fn relative_dir(marker: &str, key: &str, raw: &str) -> Result<String, MarkerError> {
+    let fix = format!("set {key} to a path inside the repo, relative to its root");
+    if raw.starts_with('/') || raw.starts_with('\\') || raw.get(1..3) == Some(":\\") {
+        return Err(err(marker, format!("{key} {raw:?} is absolute"), fix));
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in raw.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err(err(marker, format!("{key} {raw:?} leaves the repo"), fix));
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    if parts.is_empty() {
+        return Err(err(
+            marker,
+            format!("{key} {raw:?} names the repo root"),
+            fix,
+        ));
+    }
+    Ok(parts.join("/"))
+}
+
+fn parse_err(marker: &str, e: &serde_norway::Error) -> MarkerError {
+    let msg = e.to_string();
+    let fix = if msg.contains("duplicate") {
+        "a key is defined twice; keep one".to_owned()
+    } else if msg.contains("unknown field") {
+        format!(
+            "remove or correct the key; `foremain config show` lists the keys {MARKER_V2} takes"
+        )
+    } else {
+        format!("correct the YAML in {marker}")
+    };
+    err(marker, format!("does not parse: {msg}"), fix)
+}
+
+impl Effective {
+    /// The configuration of a repo with no marker.
+    pub fn defaults() -> Self {
+        Self {
+            source: Source::None,
+            marker: None,
+            trunk: v2_defaults::TRUNK.into(),
+            tracker_dir: v2_defaults::TRACKER_DIR.into(),
+            worktrees_dir: v2_defaults::WORKTREES_DIR.into(),
+            bus: String::new(),
+            check: String::new(),
+            check_timeout: v2_defaults::CHECK_TIMEOUT.into(),
+            master_readonly: true,
+            records: BTreeMap::new(),
+            autonomous_allowlist: Vec::new(),
+            policies: BTreeMap::new(),
+            harnesses: Vec::new(),
+            set: Vec::new(),
+        }
+    }
+
+    /// Read a `.foremain.yaml`.
+    pub fn from_v2(text: &str) -> Result<Self, MarkerError> {
+        let m = MARKER_V2;
+        let raw: MarkerV2 = serde_norway::from_str(text).map_err(|e| parse_err(m, &e))?;
+        match raw.schema_version {
+            2 => {}
+            0 => {
+                return Err(err(
+                    m,
+                    "schema_version is missing",
+                    "add `schema_version: 2` as the first line",
+                ));
+            }
+            v if v > 2 => {
+                return Err(err(
+                    m,
+                    format!("schema_version {v} is newer than this foremAIn reads (2)"),
+                    "upgrade foremain",
+                ));
+            }
+            v => {
+                return Err(err(
+                    m,
+                    format!("schema_version {v} is not a .foremain.yaml version"),
+                    "set `schema_version: 2`",
+                ));
+            }
+        }
+        let mut e = Self::defaults();
+        e.source = Source::V2;
+        e.marker = Some(m.into());
+        let mut set = Vec::new();
+        if let Some(v) = raw.trunk.filter(|v| !v.is_empty()) {
+            e.trunk = v;
+            set.push("trunk");
+        }
+        if let Some(v) = raw.tracker_dir.filter(|v| !v.is_empty()) {
+            e.tracker_dir = relative_dir(m, "tracker_dir", &v)?;
+            set.push("tracker_dir");
+        }
+        if let Some(v) = raw.worktrees_dir.filter(|v| !v.is_empty()) {
+            e.worktrees_dir = relative_dir(m, "worktrees_dir", &v)?;
+            set.push("worktrees_dir");
+        }
+        if let Some(v) = raw.bus.filter(|v| !v.is_empty()) {
+            if !valid_bus_name(&v) {
+                return Err(err(
+                    m,
+                    format!(
+                        "bus name {v:?} has characters other than letters, digits, '.', '_' and '-'"
+                    ),
+                    "rename the bus",
+                ));
+            }
+            e.bus = v;
+            set.push("bus");
+        }
+        if let Some(v) = raw.check.filter(|v| !v.trim().is_empty()) {
+            e.check = v;
+            set.push("check");
+        }
+        if let Some(v) = raw.check_timeout {
+            if parse_duration(&v).is_none_or(|s| s <= 0) {
+                return Err(err(
+                    m,
+                    format!("check_timeout {v:?} is not a positive duration"),
+                    "write it like 90s, 10m or 1h",
+                ));
+            }
+            e.check_timeout = v;
+            set.push("check_timeout");
+        }
+        if let Some(v) = raw.master_readonly {
+            e.master_readonly = v;
+            set.push("master_readonly");
+        }
+        if let Some(v) = raw.records {
+            for (kind, dir) in &v {
+                relative_dir(m, &format!("records.{kind}"), dir)?;
+            }
+            e.records = v;
+            set.push("records");
+        }
+        if let Some(v) = raw.autonomous_allowlist {
+            e.autonomous_allowlist = v;
+            set.push("autonomous_allowlist");
+        }
+        if let Some(v) = raw.policies {
+            e.policies = v;
+            set.push("policies");
+        }
+        if let Some(v) = raw.harnesses {
+            e.harnesses = v;
+            set.push("harnesses");
+        }
+        e.set = set.into_iter().map(str::to_owned).collect();
+        Ok(e)
+    }
+
+    /// Read a `.claude/agent-workflow.yaml`, with the defaults today's
+    /// tools use for the keys it leaves out.
+    pub fn from_v1(text: &str) -> Result<Self, MarkerError> {
+        let m = MARKER_V1;
+        let raw: MarkerV1 = serde_norway::from_str::<Option<MarkerV1>>(text)
+            .map_err(|e| parse_err(m, &e))?
+            .unwrap_or_default();
+        let mut e = Self::defaults();
+        e.source = Source::V1;
+        e.marker = Some(m.into());
+        e.tracker_dir = v1_defaults::TRACKER_DIR.into();
+        e.worktrees_dir = v1_defaults::WORKTREES_DIR.into();
+        let mut set = Vec::new();
+        if let Some(v) = raw.tracker_dir.filter(|v| !v.is_empty()) {
+            e.tracker_dir = relative_dir(m, "tracker_dir", &v)?;
+            set.push("tracker_dir");
+        }
+        if let Some(v) = raw.roles_dir.filter(|v| !v.is_empty()) {
+            relative_dir(m, "roles_dir", &v)?;
+        }
+        if let Some(v) = raw.worktrees_dir.filter(|v| !v.is_empty()) {
+            e.worktrees_dir = relative_dir(m, "worktrees_dir", &v)?;
+            set.push("worktrees_dir");
+        }
+        if let Some(v) = raw.trunk.filter(|v| !v.is_empty()) {
+            e.trunk = v;
+            set.push("trunk");
+        }
+        if let Some(v) = raw.bus.filter(|v| !v.is_empty()) {
+            if !valid_bus_name(&v) {
+                return Err(err(
+                    m,
+                    format!(
+                        "bus name {v:?} has characters other than letters, digits, '.', '_' and '-'"
+                    ),
+                    "rename the bus",
+                ));
+            }
+            e.bus = v;
+            set.push("bus");
+        }
+        if let Some(v) = raw.master_readonly {
+            e.master_readonly = v;
+            set.push("master_readonly");
+        }
+        e.set = set.into_iter().map(str::to_owned).collect();
+        Ok(e)
+    }
+
+    /// The value of one key, as `config get` prints it: scalars as text,
+    /// lists one item per line, maps as `key: value` lines. `None` for an
+    /// unknown key.
+    pub fn get(&self, key: &str) -> Option<String> {
+        let lines = |v: &[String]| v.join("\n");
+        let pairs = |m: &BTreeMap<String, String>| {
+            m.iter()
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        Some(match key {
+            "trunk" => self.trunk.clone(),
+            "tracker_dir" => self.tracker_dir.clone(),
+            "worktrees_dir" => self.worktrees_dir.clone(),
+            "bus" => self.bus.clone(),
+            "check" => self.check.clone(),
+            "check_timeout" => self.check_timeout.clone(),
+            "master_readonly" => self.master_readonly.to_string(),
+            "records" => pairs(&self.records),
+            "autonomous_allowlist" => lines(&self.autonomous_allowlist),
+            "policies" => pairs(&self.policies),
+            "harnesses" => lines(&self.harnesses),
+            "marker" => self.marker.clone().unwrap_or_default(),
+            "schema_version" => match self.source {
+                Source::V1 => "1".into(),
+                _ => "2".into(),
+            },
+            _ => {
+                if let Some(kind) = key.strip_prefix("records.") {
+                    return self.records.get(kind).cloned();
+                }
+                if let Some(p) = key.strip_prefix("policies.") {
+                    return self.policies.get(p).cloned();
+                }
+                return None;
+            }
+        })
+    }
+}
+
+/// The keys `config get` answers.
+pub const KEYS: &[&str] = &[
+    "trunk",
+    "tracker_dir",
+    "worktrees_dir",
+    "bus",
+    "check",
+    "check_timeout",
+    "master_readonly",
+    "records",
+    "autonomous_allowlist",
+    "policies",
+    "harnesses",
+    "marker",
+    "schema_version",
+];
+
+/// The result of converting a version 1 marker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Migration {
+    /// The `.foremain.yaml` text.
+    pub text: String,
+    /// Version 1 keys not carried over, each with the reason.
+    pub dropped: Vec<String>,
+}
+
+/// Convert a version 1 marker to `.foremain.yaml` text. Paths are written
+/// out even when they were version 1 defaults, because version 2 defaults
+/// differ: the records stay exactly where they are.
+pub fn migrate(v1_text: &str) -> Result<Migration, MarkerError> {
+    let e = Effective::from_v1(v1_text)?;
+    let raw: MarkerV1 = serde_norway::from_str::<Option<MarkerV1>>(v1_text)
+        .map_err(|er| parse_err(MARKER_V1, &er))?
+        .unwrap_or_default();
+    let mut dropped = Vec::new();
+    if raw.roles_dir.is_some() {
+        dropped.push(
+            "roles_dir: role prompts are not part of foremAIn (`work role` was dropped)".to_owned(),
+        );
+    }
+    if let Some(g) = &raw.master_guard {
+        dropped.push(format!(
+            "master_guard: {g}: foremAIn's post-checkout hook only warns; hooks never change the working tree"
+        ));
+    }
+    let mut text = String::from(
+        "# foremAIn repo marker; see `foremain config show` for every key and its default.\n",
+    );
+    text.push_str("schema_version: 2\n");
+    text.push_str(&format!("trunk: {}\n", yaml_scalar(&e.trunk)));
+    text.push_str(&format!("tracker_dir: {}\n", yaml_scalar(&e.tracker_dir)));
+    text.push_str(&format!(
+        "worktrees_dir: {}\n",
+        yaml_scalar(&e.worktrees_dir)
+    ));
+    if !e.bus.is_empty() {
+        text.push_str(&format!("bus: {}\n", yaml_scalar(&e.bus)));
+    }
+    text.push_str(&format!("master_readonly: {}\n", e.master_readonly));
+    Ok(Migration { text, dropped })
+}
+
+/// A string as a YAML scalar, quoted only when it must be.
+pub fn yaml_scalar(s: &str) -> String {
+    let doc = crate::yaml::to_string(&crate::yaml::Node::Map(vec![(
+        crate::yaml::Node::str("k"),
+        crate::yaml::Node::str(s),
+    )]));
+    doc.trim_end_matches('\n')
+        .strip_prefix("k: ")
+        .unwrap_or(s)
+        .to_owned()
+}
+
+/// Inputs to the `.foremain.yaml` that `foremain adopt` writes.
+#[derive(Debug, Clone, Default)]
+pub struct AdoptOptions {
+    /// Trunk (detected from `origin/HEAD` by the caller), default `main`.
+    pub trunk: Option<String>,
+    /// Named bus.
+    pub bus: Option<String>,
+    /// Main-worktree guards on.
+    pub master_readonly: bool,
+}
+
+/// The `.foremain.yaml` that `foremain adopt` writes.
+pub fn adopt_marker(o: &AdoptOptions) -> String {
+    let mut text = String::from(
+        "# foremAIn repo marker; see `foremain config show` for every key and its default.\n",
+    );
+    text.push_str("schema_version: 2\n");
+    text.push_str(&format!(
+        "trunk: {}\n",
+        yaml_scalar(o.trunk.as_deref().unwrap_or(v2_defaults::TRUNK))
+    ));
+    text.push_str(&format!("tracker_dir: {}\n", v2_defaults::TRACKER_DIR));
+    text.push_str(&format!("worktrees_dir: {}\n", v2_defaults::WORKTREES_DIR));
+    if let Some(b) = &o.bus {
+        text.push_str(&format!("bus: {}\n", yaml_scalar(b)));
+    }
+    text.push_str(&format!("master_readonly: {}\n", o.master_readonly));
+    text
+}
+
+/// The lines `foremain adopt` adds to `.gitignore` (or `.git/info/exclude`
+/// with `--local`): runtime state foremAIn writes inside a repo.
+pub fn ignore_lines(e: &Effective) -> Vec<String> {
+    vec![format!("{}/", e.worktrees_dir)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_marker_means_v2_defaults() {
+        let e = Effective::defaults();
+        assert_eq!(e.tracker_dir, ".foremain/tracks");
+        assert_eq!(e.trunk, "main");
+        assert!(e.master_readonly);
+    }
+
+    #[test]
+    fn v1_defaults_are_todays_layout() {
+        let e = Effective::from_v1("version: 1\n").unwrap();
+        assert_eq!(e.tracker_dir, "docs/project/active-work");
+        assert_eq!(e.worktrees_dir, ".claude/worktrees");
+        assert_eq!(e.source, Source::V1);
+        assert!(Effective::from_v1("").is_ok());
+        let e = Effective::from_v1(
+            "version: 1\ntracker_dir: .agents/tracks\nroles_dir: .agents/roles\nworktrees_dir: wt\ntrunk: trunk\nunknown_key: kept-quiet\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                e.tracker_dir.as_str(),
+                e.worktrees_dir.as_str(),
+                e.trunk.as_str()
+            ),
+            (".agents/tracks", "wt", "trunk")
+        );
+    }
+
+    #[test]
+    fn escaping_paths_and_bad_bus_names_are_refused() {
+        for body in [
+            "tracker_dir: ../outside\n",
+            "roles_dir: /etc\n",
+            "bus: has space\n",
+            "bus: a/b\n",
+            "tracker_dir: [unclosed\n",
+            "tracker_dir: a/../..\n",
+        ] {
+            assert!(Effective::from_v1(body).is_err(), "v1 {body:?}");
+        }
+        for body in [
+            "schema_version: 2\ntracker_dir: ../outside\n",
+            "schema_version: 2\nworktrees_dir: /abs\n",
+            "schema_version: 2\nbus: has space\n",
+            "schema_version: 2\ncheck_timeout: soon\n",
+            "schema_version: 2\nrecords: {adr: ../x}\n",
+            "schema_version: 2\ntrunk: a\ntrunk: b\n",
+            "schema_version: 2\ntypo_key: 1\n",
+            "schema_version: 3\n",
+            "trunk: main\n",
+        ] {
+            let e = Effective::from_v2(body).unwrap_err();
+            assert!(!e.fix.is_empty(), "{body:?}");
+        }
+    }
+
+    #[test]
+    fn v2_reads_every_key() {
+        let e = Effective::from_v2(
+            "schema_version: 2\ntrunk: develop\ntracker_dir: ./tracks/\nbus: team-x\ncheck: cargo test\ncheck_timeout: 20m\nmaster_readonly: false\nrecords: {adr: docs/adr}\npolicies: {agent_refs: refuse}\nharnesses: [claude-code, codex]\nautonomous_allowlist: [cargo test]\n",
+        )
+        .unwrap();
+        assert_eq!(e.tracker_dir, "tracks");
+        assert_eq!(e.get("records.adr").as_deref(), Some("docs/adr"));
+        assert_eq!(e.get("harnesses").as_deref(), Some("claude-code\ncodex"));
+        assert_eq!(e.get("master_readonly").as_deref(), Some("false"));
+        assert_eq!(e.get("nope"), None);
+        assert!(e.set.contains(&"check".to_owned()));
+    }
+
+    #[test]
+    fn migration_keeps_records_where_they_are() {
+        let m = migrate("version: 1\nroles_dir: ops/roles\nbus: team-x\nmaster_guard: revert\nmaster_readonly: true\n").unwrap();
+        assert_eq!(
+            m.text,
+            "# foremAIn repo marker; see `foremain config show` for every key and its default.\nschema_version: 2\ntrunk: main\ntracker_dir: docs/project/active-work\nworktrees_dir: .claude/worktrees\nbus: team-x\nmaster_readonly: true\n"
+        );
+        assert_eq!(m.dropped.len(), 2);
+        let e = Effective::from_v2(&m.text).unwrap();
+        let v1 = Effective::from_v1("version: 1\nbus: team-x\n").unwrap();
+        assert_eq!(
+            (e.tracker_dir, e.worktrees_dir, e.bus, e.trunk),
+            (v1.tracker_dir, v1.worktrees_dir, v1.bus, v1.trunk)
+        );
+    }
+
+    #[test]
+    fn adopt_marker_parses_back() {
+        let text = adopt_marker(&AdoptOptions {
+            trunk: Some("trunk".into()),
+            bus: Some("b".into()),
+            master_readonly: true,
+        });
+        let e = Effective::from_v2(&text).unwrap();
+        assert_eq!((e.trunk.as_str(), e.bus.as_str()), ("trunk", "b"));
+        assert_eq!(ignore_lines(&e), vec![".foremain/worktrees/".to_owned()]);
+        assert_eq!(yaml_scalar("yes"), "\"yes\"");
+    }
+}

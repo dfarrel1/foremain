@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Track",
+  "description": "An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v1`).\nReaders accept any field missing but `name`; writers always write\n`name`, `owner`, `picked_up_at`, `last_activity_at` and `status`.",
+  "type": "object",
+  "properties": {
+    "branch": {
+      "description": "Branch the work is on.",
+      "type": "string",
+      "default": ""
+    },
+    "cluster": {
+      "description": "Cluster the track belonged to (kept; clusters are no longer managed).",
+      "type": "string",
+      "default": ""
+    },
+    "commits_swept": {
+      "description": "Commits swept into the track.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SweepEntry"
+      }
+    },
+    "cross_refs": {
+      "description": "Related tracks, PRs or documents.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "eta": {
+      "description": "Expected time to finish, free form.",
+      "type": "string",
+      "default": ""
+    },
+    "host": {
+      "description": "Host the work happens on.",
+      "type": "string",
+      "default": ""
+    },
+    "last_activity_at": {
+      "description": "Last recorded activity (RFC 3339).",
+      "type": "string"
+    },
+    "mode": {
+      "description": "`worktree` or `master`.",
+      "type": "string",
+      "default": ""
+    },
+    "name": {
+      "description": "The track's name; equals the file stem.",
+      "type": "string",
+      "default": ""
+    },
+    "notes": {
+      "description": "Notes.",
+      "type": "string",
+      "default": ""
+    },
+    "owner": {
+      "description": "Who holds the track (a handle, never an email address).",
+      "type": "string",
+      "default": ""
+    },
+    "picked_up_at": {
+      "description": "When the track was picked up (RFC 3339).",
+      "type": "string"
+    },
+    "scope": {
+      "description": "Paths or areas the track covers.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "description": "`active`, `review`, `blocked:<reason>`, ...",
+      "type": "string",
+      "default": ""
+    },
+    "worktree_path": {
+      "description": "Worktree path relative to the main worktree, or `<master>`.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "$defs": {
+    "SweepEntry": {
+      "description": "One commit swept into a track or a release.",
+      "type": "object",
+      "properties": {
+        "annotation": {
+          "description": "Free-form annotation.",
+          "type": "string",
+          "default": ""
+        },
+        "commit": {
+          "description": "The commit.",
+          "type": "string",
+          "default": ""
+        },
+        "direction": {
+          "description": "Direction of the sweep.",
+          "type": "string",
+          "default": ""
+        },
+        "note": {
+          "description": "A note.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  }
+}
