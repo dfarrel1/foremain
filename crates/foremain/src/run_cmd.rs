@@ -109,6 +109,17 @@ fn post_check(dir: &Path, check: &str, timeout: Duration) -> Option<Result<(), S
     }
 }
 
+/// Who the session belongs to, as the hook records it at session start.
+fn identity(cwd: &Path) -> foremain_core::team::Attribution {
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    let env =
+        foremain_bus::env::Env::from_pairs(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let owner = foremain_bus::identity::owner(&env, cwd);
+    let party =
+        foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party);
+    foremain_core::team::Attribution::new(&owner, &party)
+}
+
 /// Run `foremain run`.
 pub fn run(m: &ArgMatches) -> ExitCode {
     let harness = m.get_one::<String>("harness").map_or("", String::as_str);
@@ -160,6 +171,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             tree.as_ref().map(|t| t.main.display().to_string()),
             tree.as_ref().map(|t| t.toplevel.display().to_string()),
             track,
+            (kind == EventKind::SessionStart).then(|| identity(&cwd)),
         );
     };
     beat(EventKind::SessionStart);

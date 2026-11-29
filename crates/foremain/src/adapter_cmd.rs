@@ -192,30 +192,47 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-fn backup_path(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".foremain.bak");
-    PathBuf::from(s)
+/// Where the previous copy of `path` is kept: outside the repository, in
+/// foremAIn's state directory, so install and uninstall leave nothing in the
+/// work tree beyond their own entries.
+/// `${XDG_STATE_HOME}/foremain/backups/<12 hex of the file's path>/<name>.<unix time>`.
+fn backup_path(path: &Path) -> Option<PathBuf> {
+    let dir = crate::hook::state::state_dir(
+        std::env::var("XDG_STATE_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+    )?;
+    let key = foremain_core::coldstart::marker_key(&path.display().to_string());
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Some(dir.join("backups").join(key).join(format!("{name}.{now}")))
 }
 
-fn apply_change(c: &FileChange) -> std::io::Result<()> {
+/// Apply one change; returns where the previous copy was kept, if any.
+fn apply_change(c: &FileChange) -> std::io::Result<Option<PathBuf>> {
     if !c.changed() {
-        return Ok(());
+        return Ok(None);
     }
-    // A file is removed only when nothing but foremAIn's entries were in it,
-    // so only a file that stays gets a backup.
-    if let (Some(b), Some(_)) = (&c.before, &c.after) {
-        std::fs::write(backup_path(&c.path), b)?;
+    let mut kept = None;
+    if let Some(b) = &c.before {
+        let p = backup_path(&c.path).ok_or_else(|| {
+            std::io::Error::other(
+                "no state directory for the backup (HOME and XDG_STATE_HOME unset)",
+            )
+        })?;
+        crate::hook::state::write_atomic(&p, b.as_bytes())?;
+        kept = Some(p);
     }
     if let Some(a) = &c.after {
-        return write_file(&c.path, a);
+        return write_file(&c.path, a).map(|()| kept);
     }
     std::fs::remove_file(&c.path)?;
     // Remove the directory foremAIn may have created, when empty.
     if let Some(d) = c.path.parent() {
         let _ = std::fs::remove_dir(d);
     }
-    Ok(())
+    Ok(kept)
 }
 
 fn repo_root(m: &ArgMatches) -> Result<PathBuf, String> {
@@ -388,16 +405,17 @@ fn run_changes(
         return ExitCode::SUCCESS;
     }
     for c in &todo {
-        if let Err(e) = apply_change(c) {
-            return refuse(
-                cmd,
-                &format!("could not write {}", c.path.display()),
-                &e.to_string(),
-                "check the file's permissions and re-run",
-            );
-        }
-        if c.before.is_some() && c.after.is_some() {
-            println!("backup: {}", backup_path(&c.path).display());
+        match apply_change(c) {
+            Ok(Some(kept)) => println!("previous {} kept at {}", c.path.display(), kept.display()),
+            Ok(None) => {}
+            Err(e) => {
+                return refuse(
+                    cmd,
+                    &format!("could not write {}", c.path.display()),
+                    &e.to_string(),
+                    "check the file's permissions and that the state directory is writable, then re-run",
+                );
+            }
         }
     }
     println!("done.{after_note}");

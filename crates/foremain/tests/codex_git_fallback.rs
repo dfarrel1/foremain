@@ -318,10 +318,19 @@ fn adapter_codex_dry_run_apply_status_uninstall() {
         "^(Bash|apply_patch)$"
     );
     assert_eq!(doc["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
-    assert_eq!(
-        std::fs::read_to_string(r.join(".codex/hooks.json.foremain.bak")).unwrap(),
-        foreign
+    // The previous file is kept outside the repository.
+    let backups = sb.state().join("foremain/backups");
+    let kept: Vec<String> = walk(&backups)
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect();
+    assert!(
+        kept.iter().any(|t| t == foreign),
+        "backup of hooks.json in {}",
+        backups.display()
     );
+    assert!(kept.iter().any(|t| t == mine), "backup of AGENTS.md");
+    assert_no_trace(&r);
     let agents = std::fs::read_to_string(r.join("AGENTS.md")).unwrap();
     assert!(agents.starts_with(mine));
     assert!(agents.contains("<!-- foremain:begin -->") && agents.contains("<!-- foremain:end -->"));
@@ -361,6 +370,7 @@ fn adapter_codex_dry_run_apply_status_uninstall() {
         agents.starts_with(mine) && agents.ends_with("More rules.\n"),
         "{agents}"
     );
+    assert_no_trace(&r);
 }
 
 #[test]
@@ -375,6 +385,11 @@ fn adapter_codex_creates_and_removes_files_it_owns_alone() {
     assert!(!r.join(".codex/hooks.json").exists());
     assert!(!r.join(".codex").exists());
     assert!(!r.join("AGENTS.md").exists());
+    assert_eq!(
+        sb.git_ok(&r, &["status", "--porcelain", "--ignored"]),
+        "",
+        "uninstall leaves no trace"
+    );
 }
 
 #[test]
@@ -1076,4 +1091,34 @@ fn run_registers_passes_identity_and_checks_after_exit() {
     let o = sb.foremain(&r, &["run", "codex", "--program", "/nonexistent/agent"]);
     assert_eq!(o.status.code(), Some(127));
     assert!(out(&o).contains("fix:"));
+}
+
+/// Every file under `dir`, recursively.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.filter_map(Result::ok) {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// No backup or temp file of foremAIn's in the work tree.
+fn assert_no_trace(repo: &Path) {
+    let stray: Vec<PathBuf> = walk(repo)
+        .into_iter()
+        .filter(|p| !p.starts_with(repo.join(".git")))
+        .filter(|p| p.to_string_lossy().contains("foremain"))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "foremAIn left files in the repo: {stray:?}"
+    );
 }
