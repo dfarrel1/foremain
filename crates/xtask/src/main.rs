@@ -1,0 +1,384 @@
+//! Repository tasks, run as `cargo xtask <task>`.
+//!
+//! - `schemas [--check]`: write `schemas/*.json` from `foremain-core`, or
+//!   fail when a written schema differs from the models.
+//! - `languages`: fail when a file's extension is not listed in
+//!   `docs/languages.md` (design section 6).
+//! - `wasm-check <file>`: fail when a wasm module has imports, has no memory
+//!   maximum or a maximum above 256 pages, or is larger than 2 MiB (design 7.1, 16.1).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use foremain_core::doctor::DoctorReport;
+use foremain_core::personal::Finding;
+
+const WASM_MAX_BYTES: usize = 2 * 1024 * 1024;
+const WASM_MAX_PAGES: u64 = 256;
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("xtask lives at crates/xtask")
+        .to_path_buf()
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = workspace_root();
+    let result = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["schemas"] => schemas(&root, false),
+        ["schemas", "--check"] => schemas(&root, true),
+        ["languages"] => languages(&root),
+        ["wasm-check", file] => wasm_check(Path::new(file)),
+        _ => {
+            Err("usage: cargo xtask schemas [--check] | languages | wasm-check <file.wasm>".into())
+        }
+    };
+    match result {
+        Ok(msg) => {
+            println!("{msg}");
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Every exported schema: file name and pretty JSON.
+fn schema_files() -> BTreeMap<&'static str, String> {
+    let mut m = BTreeMap::new();
+    let mut add = |name, schema: schemars::Schema| {
+        let mut text = serde_json::to_string_pretty(&schema).expect("schema serializes");
+        text.push('\n');
+        m.insert(name, text);
+    };
+    add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
+    add(
+        "no-personal-finding.v1.json",
+        schemars::schema_for!(Finding),
+    );
+    m
+}
+
+fn schemas(root: &Path, check: bool) -> Result<String, String> {
+    let dir = root.join("schemas");
+    let files = schema_files();
+    let mut stale = Vec::new();
+    for (name, text) in &files {
+        let path = dir.join(name);
+        let current = std::fs::read_to_string(&path).ok();
+        if current.as_deref() == Some(text.as_str()) {
+            continue;
+        }
+        if check {
+            stale.push((*name).to_owned());
+        } else {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if Path::new(&name).extension().is_some_and(|x| x == "json")
+                && !files.contains_key(name.as_str())
+            {
+                stale.push(format!("{name} (no model exports it)"));
+            }
+        }
+    }
+    if stale.is_empty() {
+        Ok(format!("schemas: {} up to date in schemas/", files.len()))
+    } else if check {
+        Err(format!(
+            "schemas: out of date: {}\nwhy: schemas/ must match the foremain-core models (design 11)\nfix: cargo xtask schemas, then commit schemas/",
+            stale.join(", ")
+        ))
+    } else {
+        Err(format!("schemas: remove by hand: {}", stale.join(", ")))
+    }
+}
+
+/// The backticked entries of the `Extensions` column in `docs/languages.md`.
+fn listed(languages_md: &str) -> Vec<String> {
+    let mut col = None;
+    let mut out = Vec::new();
+    for line in languages_md.lines().map(str::trim) {
+        if !line.starts_with('|') {
+            col = None;
+            continue;
+        }
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if let Some(i) = cells.iter().position(|c| *c == "Extensions") {
+            col = Some(i);
+            continue;
+        }
+        let Some(i) = col else { continue };
+        let Some(cell) = cells.get(i) else { continue };
+        out.extend(
+            cell.split('`')
+                .skip(1)
+                .step_by(2)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    out
+}
+
+/// The key a file is checked under: its `.extension`, or its whole name when
+/// it has none (including dotfiles such as `.gitignore`).
+fn language_key(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rfind('.') {
+        Some(i) if i > 0 => name[i..].to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+fn unlisted<'a>(files: &'a [String], listed: &[String]) -> Vec<&'a str> {
+    files
+        .iter()
+        .filter(|f| {
+            let name = f.rsplit('/').next().unwrap_or(f);
+            !listed.iter().any(|l| l == name || *l == language_key(f))
+        })
+        .map(String::as_str)
+        .collect()
+}
+
+fn git_files(root: &Path) -> Result<Vec<String>, String> {
+    let out = Command::new("git")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--deduplicate",
+        ])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git ls-files: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter(|s| !s.is_empty() && root.join(s).is_file())
+        .map(str::to_owned)
+        .collect())
+}
+
+fn languages(root: &Path) -> Result<String, String> {
+    let md = std::fs::read_to_string(root.join("docs/languages.md"))
+        .map_err(|e| format!("docs/languages.md: {e}"))?;
+    let listed = listed(&md);
+    let files = git_files(root)?;
+    let bad = unlisted(&files, &listed);
+    if bad.is_empty() {
+        Ok(format!(
+            "languages: {} files, every extension listed in docs/languages.md",
+            files.len()
+        ))
+    } else {
+        Err(format!(
+            "languages: not listed in docs/languages.md:\n  {}\nwhy: Rust is the default; another language needs a stated reason (design section 6)\nfix: write it in Rust, or add the extension to docs/languages.md and design section 6 with the reason",
+            bad.join("\n  ")
+        ))
+    }
+}
+
+fn leb128(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut result = 0u64;
+    let mut shift = 0;
+    loop {
+        let b = *bytes.get(*pos)?;
+        *pos += 1;
+        result |= u64::from(b & 0x7f) << shift;
+        if b & 0x80 == 0 {
+            return Some(result);
+        }
+        shift += 7;
+        if shift > 63 {
+            return None;
+        }
+    }
+}
+
+/// Check a wasm module's bytes; returns problems found.
+fn wasm_problems(bytes: &[u8]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if bytes.len() > WASM_MAX_BYTES {
+        problems.push(format!(
+            "{} bytes exceeds the {WASM_MAX_BYTES}-byte budget",
+            bytes.len()
+        ));
+    }
+    if bytes.get(..8) != Some(b"\0asm\x01\0\0\0".as_slice()) {
+        problems.push("not a version 1 wasm module".into());
+        return problems;
+    }
+    let mut pos = 8;
+    let mut memory_max = None;
+    while pos < bytes.len() {
+        let id = bytes[pos];
+        pos += 1;
+        let Some(size) = leb128(bytes, &mut pos).and_then(|s| usize::try_from(s).ok()) else {
+            problems.push("malformed section header".into());
+            return problems;
+        };
+        let end = pos.saturating_add(size);
+        if end > bytes.len() {
+            problems.push("section runs past the end".into());
+            return problems;
+        }
+        match id {
+            2 => {
+                let mut p = pos;
+                let n = leb128(bytes, &mut p).unwrap_or(0);
+                if n > 0 {
+                    problems.push(format!("{n} imports; the host supplies none"));
+                }
+            }
+            5 => {
+                let mut p = pos;
+                if leb128(bytes, &mut p) == Some(1) {
+                    let flags = bytes.get(p).copied().unwrap_or(0);
+                    p += 1;
+                    let _min = leb128(bytes, &mut p);
+                    memory_max = Some(if flags & 1 == 1 {
+                        leb128(bytes, &mut p)
+                    } else {
+                        None
+                    });
+                }
+            }
+            _ => {}
+        }
+        pos = end;
+    }
+    match memory_max {
+        Some(Some(max)) if max <= WASM_MAX_PAGES => {}
+        Some(Some(max)) => problems.push(format!(
+            "memory maximum {max} pages exceeds {WASM_MAX_PAGES}"
+        )),
+        Some(None) => problems.push("memory has no maximum".into()),
+        None => problems.push("no single memory section".into()),
+    }
+    problems
+}
+
+fn wasm_check(file: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let problems = wasm_problems(&bytes);
+    if problems.is_empty() {
+        Ok(format!(
+            "wasm-check: {} ok ({} bytes, no imports, memory capped)",
+            file.display(),
+            bytes.len()
+        ))
+    } else {
+        Err(format!(
+            "wasm-check: {}:\n  {}\nwhy: the lens mod runtime supplies no imports and caps memory (design 7.1)\nfix: remove the dependency that adds imports or size; keep the link-arg in .cargo/config.toml",
+            file.display(),
+            problems.join("\n  ")
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MD: &str = "# Languages\n\n| Language | Extensions | Reason |\n|---|---|---|\n| Rust | `.rs` | default |\n| Data | `.toml`, `.json`, `Cargo.lock`, `.gitignore` | data |\n\nText `.py` outside the table.\n";
+
+    #[test]
+    fn listed_reads_only_the_extensions_column() {
+        assert_eq!(
+            listed(MD),
+            vec![".rs", ".toml", ".json", "Cargo.lock", ".gitignore"]
+        );
+    }
+
+    #[test]
+    fn unlisted_flags_unknown_extensions_and_names() {
+        let files: Vec<String> = [
+            "src/a.rs",
+            "Cargo.lock",
+            ".gitignore",
+            "x/Cargo.toml",
+            "tool.py",
+            "Makefile",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(unlisted(&files, &listed(MD)), vec!["tool.py", "Makefile"]);
+    }
+
+    #[test]
+    fn language_key_handles_dotfiles_and_paths() {
+        assert_eq!(language_key("a/b/c.rs"), ".rs");
+        assert_eq!(language_key(".gitignore"), ".gitignore");
+        assert_eq!(language_key("LICENSE-MIT"), "LICENSE-MIT");
+        assert_eq!(language_key("a.b/README"), "README");
+    }
+
+    fn module(sections: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        for (id, body) in sections {
+            m.push(*id);
+            m.push(u8::try_from(body.len()).unwrap());
+            m.extend_from_slice(body);
+        }
+        m
+    }
+
+    #[test]
+    fn wasm_check_accepts_capped_memory_without_imports() {
+        // memory section: 1 memory, flags 1 (has max), min 17, max 256 (0x80 0x02)
+        let m = module(&[(5, &[1, 1, 17, 0x80, 0x02])]);
+        assert!(wasm_problems(&m).is_empty(), "{:?}", wasm_problems(&m));
+    }
+
+    #[test]
+    fn wasm_check_refuses_imports_and_uncapped_memory() {
+        let m = module(&[(2, &[1, 0, 0, 0]), (5, &[1, 0, 17])]);
+        let p = wasm_problems(&m);
+        assert!(p.iter().any(|s| s.contains("imports")));
+        assert!(p.iter().any(|s| s.contains("no maximum")));
+        assert_ne!(wasm_problems(b"nope"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn schemas_round_trip_in_a_temp_tree() {
+        let t = tempfile::tempdir().unwrap();
+        assert!(
+            schemas(t.path(), true).is_err(),
+            "missing schemas are stale"
+        );
+        schemas(t.path(), false).unwrap();
+        schemas(t.path(), true).unwrap();
+        std::fs::write(t.path().join("schemas/old.v1.json"), "{}").unwrap();
+        assert!(schemas(t.path(), true).unwrap_err().contains("old.v1.json"));
+    }
+
+    #[test]
+    fn committed_schemas_are_current() {
+        schemas(&workspace_root(), true).unwrap();
+    }
+}

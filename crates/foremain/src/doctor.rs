@@ -1,0 +1,228 @@
+//! `foremain doctor`: gather facts, let `foremain-core` decide, print.
+
+use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use foremain_core::doctor::{
+    Check, DoctorReport, Found, GitProbe, Status, check_base_dir, check_git, check_path,
+    resolve_base_dir,
+};
+use foremain_git::Outcome;
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Run `git --version` and describe the result.
+pub fn probe_git() -> GitProbe {
+    match foremain_git::git(["--version"], None, GIT_TIMEOUT) {
+        Outcome::Success(o) => GitProbe::Output(o.stdout),
+        Outcome::NotFound => GitProbe::NotFound,
+        Outcome::Failed(o) => GitProbe::Failed(format!(
+            "exit {}: {}",
+            o.code
+                .map_or_else(|| "by signal".to_owned(), |c| c.to_string()),
+            o.stderr.trim()
+        )),
+        Outcome::TimedOut(d) => GitProbe::Failed(format!("timed out after {}s", d.as_secs())),
+        Outcome::Error(e) => GitProbe::Failed(e.to_string()),
+    }
+}
+
+fn is_executable(p: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn resolved(p: &Path) -> String {
+    std::fs::canonicalize(p)
+        .unwrap_or_else(|_| p.to_path_buf())
+        .display()
+        .to_string()
+}
+
+/// Every `foremain` and `foreman` executable on `path_var`, in `PATH` order.
+/// A directory listed twice is looked at once.
+pub fn find_on_path(path_var: &OsStr) -> Vec<Found> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for dir in std::env::split_paths(path_var) {
+        if dir.as_os_str().is_empty() || !seen.insert(dir.clone()) {
+            continue;
+        }
+        for name in ["foremain", "foreman"] {
+            let p = dir.join(name);
+            if is_executable(&p) {
+                found.push(Found {
+                    name: name.to_owned(),
+                    path: p.display().to_string(),
+                    resolved: resolved(&p),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// Gather every fact and decide every check.
+pub fn checks(
+    path_var: &OsStr,
+    current_exe: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Check> {
+    let mut out = vec![check_git(&probe_git())];
+    let current = resolved(current_exe);
+    let current_dir = Path::new(&current)
+        .parent()
+        .map_or_else(PathBuf::new, Path::to_path_buf)
+        .display()
+        .to_string();
+    out.extend(check_path(&find_on_path(path_var), &current, &current_dir));
+    let home = env("HOME");
+    for (id, var, suffix) in [
+        ("dirs.config", "XDG_CONFIG_HOME", ".config"),
+        ("dirs.state", "XDG_STATE_HOME", ".local/state"),
+        ("dirs.data", "XDG_DATA_HOME", ".local/share"),
+    ] {
+        let dir = resolve_base_dir(var, env(var).as_deref(), home.as_deref(), suffix);
+        out.push(check_base_dir(id, &dir));
+    }
+    out
+}
+
+/// Render a report for a terminal.
+pub fn render(report: &DoctorReport) -> String {
+    let mut s = String::new();
+    for c in &report.checks {
+        let tag = match c.status {
+            Status::Ok => "ok  ",
+            Status::Warn => "warn",
+            Status::Fail => "FAIL",
+        };
+        s.push_str(&format!("{tag}  {:<14} {}\n", c.id, c.what));
+        if let Some(why) = &c.why {
+            s.push_str(&format!("      why: {why}\n"));
+        }
+        if let Some(fix) = &c.fix {
+            s.push_str(&format!("      fix: {fix}\n"));
+        }
+    }
+    s
+}
+
+/// `foremain doctor [--json]`. Exit 1 when any check fails.
+pub fn run(json: bool) -> ExitCode {
+    let path_var = std::env::var_os("PATH").unwrap_or_default();
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("foremain"));
+    let report = DoctorReport::new(checks(&path_var, &exe, &|k| std::env::var(k).ok()));
+    if json {
+        match serde_json::to_string_pretty(&report) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("foremain doctor: could not encode the report: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", render(&report));
+    }
+    if report.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn touch(path: &Path, exec: bool) {
+        fs::write(path, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = if exec { 0o755 } else { 0o644 };
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+    }
+
+    #[test]
+    fn finds_both_names_in_path_order_and_skips_non_executables() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b, c) = (t.path().join("a"), t.path().join("b"), t.path().join("c"));
+        for d in [&a, &b, &c] {
+            fs::create_dir(d).unwrap();
+        }
+        touch(&a.join("foreman"), true);
+        touch(&b.join("foremain"), true);
+        touch(&c.join("foremain"), false);
+        let path = std::env::join_paths([&a, &b, &c, &b]).unwrap();
+        let found = find_on_path(&path);
+        let names: Vec<(&str, &str)> = found
+            .iter()
+            .map(|f| (f.name.as_str(), f.path.as_str()))
+            .collect();
+        let pa = a.join("foreman").display().to_string();
+        let pb = b.join("foremain").display().to_string();
+        #[cfg(unix)]
+        assert_eq!(
+            names,
+            vec![("foreman", pa.as_str()), ("foremain", pb.as_str())]
+        );
+        #[cfg(not(unix))]
+        let _ = (names, pa, pb);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shadowed_binary_fails_the_report() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        touch(&a.join("foremain"), true);
+        touch(&b.join("foremain"), true);
+        let path = std::env::join_paths([&a, &b]).unwrap();
+        let home = t.path().display().to_string();
+        let env = move |k: &str| (k == "HOME").then(|| home.clone());
+        let checks = checks(&path, &b.join("foremain"), &env);
+        let shadow = checks.iter().find(|c| c.id == "path.foremain").unwrap();
+        assert_eq!(shadow.status, Status::Fail);
+        let report = DoctorReport::new(checks);
+        assert!(!report.ok);
+        let text = render(&report);
+        assert!(text.contains("FAIL  path.foremain"));
+        assert!(text.contains("why: "));
+        assert!(text.contains("fix: "));
+    }
+
+    #[test]
+    fn dirs_follow_xdg_and_home() {
+        let env = |k: &str| match k {
+            "HOME" => Some("/h".to_owned()),
+            "XDG_STATE_HOME" => Some("/s".to_owned()),
+            _ => None,
+        };
+        let checks = checks(OsStr::new(""), Path::new("/nowhere/foremain"), &env);
+        let get = |id: &str| checks.iter().find(|c| c.id == id).unwrap().what.clone();
+        assert!(get("dirs.config").starts_with("/h/.config/foremain"));
+        assert!(get("dirs.state").starts_with("/s/foremain"));
+        assert!(get("dirs.data").starts_with("/h/.local/share/foremain"));
+    }
+}

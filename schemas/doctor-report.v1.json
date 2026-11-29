@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DoctorReport",
+  "description": "The `foremain doctor --json` document.",
+  "type": "object",
+  "properties": {
+    "checks": {
+      "description": "Every check, in the order run.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Check"
+      }
+    },
+    "ok": {
+      "description": "True when no check failed.",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "description": "Always [`REPORT_SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "version": {
+      "description": "foremAIn version that produced the report.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "version",
+    "ok",
+    "checks"
+  ],
+  "$defs": {
+    "Check": {
+      "description": "One doctor check: what was found, and for a problem, why it matters and\nthe fix.",
+      "type": "object",
+      "properties": {
+        "fix": {
+          "description": "The fix (problems only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable identifier, for example `git` or `path.shadow`.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Result.",
+          "$ref": "#/$defs/Status"
+        },
+        "what": {
+          "description": "What was found.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why it matters (problems only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "what"
+      ]
+    },
+    "Status": {
+      "description": "Outcome of one check.",
+      "oneOf": [
+        {
+          "description": "Nothing to do.",
+          "type": "string",
+          "const": "ok"
+        },
+        {
+          "description": "Works, but something deserves attention.",
+          "type": "string",
+          "const": "warn"
+        },
+        {
+          "description": "foremAIn will not work correctly until this is fixed.",
+          "type": "string",
+          "const": "fail"
+        }
+      ]
+    }
+  }
+}
