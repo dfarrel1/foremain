@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** designed, not built. Every foremAIn component below is designed. The tools it replaces are built and in daily use; they keep running until each port phase passes its parity gate (section 15).
+**Status:** designed, not built. Every foremAIn component below is designed. The tools it replaces are built and in daily use; they keep running until each port phase passes its parity gate (section 17).
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -23,9 +23,10 @@ It ships as one Rust binary (`foremain`), an optional bus daemon (`abusd`), one 
 | **Session view** | `foremain top` shows every session of every agent on every computer, the ones waiting for a person first | Yes |
 | **Keep/discard loop** | A bounded improvement loop: a person-written program file, one editable surface, one metric, automatic revert; any agent can be the runner | Yes |
 | **Lens** (optional) | A Claude Code side panel that narrates what an agent is doing; other agents get the same data in `foremain top`, `foremain asks` and `foremain map` | Claude Code front end over neutral data |
+| **Phone** (optional) | `foremain serve`: an installable phone web app (PWA) on the person's private network, over trusted HTTPS, showing every session on every computer, the needs-you queue with one-tap answers, the bus, and loop start/stop; nothing destructive | Yes |
 | **Practices** | Short pages on the method: inchworm, cheap loop first, one revertible module per PR, merge train, close-out | Yes |
 
-Everything that spends money, starts sessions, opens network connections or deletes data is off until a person turns it on (section 12).
+Everything that spends money, starts sessions, opens network connections or deletes data is off until a person turns it on (section 13).
 
 ## 2. Intent
 
@@ -43,17 +44,26 @@ The owner's words, which this design has to satisfy:
 
 > "we should also include the inch work doctrine and machinery in our claude and ai agent tool kit release along with other things like that"
 
+> "allow me to keep track of and manage things from my personal phone instead of computer is a main thing that we never completed before."
+
+> "making sure that it works across the other ai agent control surfaces like pi and hermes and such, we started that work but might not have completed it"
+
+> "let's put a bit of throught into how seurity and opsec and credentials are protected across all of these interactiosn. I'm not sur ehta twe ned to include tha tin this repo, but perhaps include the philosphy and the interaction space for the control mechanisms to hook up, yes?"
+
 | Requirement | Where |
 |---|---|
 | Skills, message bus and Overwatch shared with a team | Sections 3, 6, 8 |
 | Not just for Claude: any coding agent, and people | Sections 4 (adapters), 5 (support matrix), 10 (built-ins per harness) |
-| Makes sense: one tool per job, clear on/off | Sections 8, 10, 12 |
-| Well built | Sections 6, 7, 16 |
-| Net positive, do no harm | Section 12, with every "must" review finding mapped |
-| Nothing particular to one person | Sections 11 (neutral defaults), 12.4 |
-| One new repo, launch-ready, human-engaged angle | Sections 14, 16, 17 |
+| Makes sense: one tool per job, clear on/off | Sections 8, 10, 13 |
+| Well built | Sections 6, 7, 18 |
+| Net positive, do no harm | Section 13, with every "must" review finding mapped |
+| Nothing particular to one person | Sections 12 (neutral defaults), 13.4 |
+| One new repo, launch-ready, human-engaged angle | Sections 16, 18, 19 |
 | Rust by default; another language only when clearly appropriate | Section 6 |
-| Inchworm doctrine and machinery included | Sections 13.3 (keep/discard loop), 14 (practice pages) |
+| Inchworm doctrine and machinery included | Sections 15.3 (keep/discard loop), 16 (practice pages) |
+| Keep track of and manage things from a personal phone | Section 11 |
+| Works across pi, Hermes and the other agents, completed before launch | Sections 4.3, 5, 5.1, 17 |
+| Security, opsec and credentials: the philosophy and the places a person's own controls plug in, no credential store in this repo | Section 14 |
 
 ## 3. Components
 
@@ -66,6 +76,7 @@ foremAIn replaces five separately grown tool sets with one workspace.
 | Adapters | Per-harness wiring, written by `foremain adapter install <harness>` | `foremain adapter install claude-code`, `codex`, `git`, ... | None until installed; guards and context handlers on once installed |
 | Claude Code plugin | Skills, `agents/reviewer.md`, `hooks/hooks.json`, as a marketplace plugin | `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` | As adapters |
 | `abusd` | Rust daemon, the only networked component | Same archive; `foremain bus service install` | No |
+| `foremain serve` | Phone page served by the `foremain` binary on one computer | Same binary; `foremain serve pair` | No |
 | `foremain-lens` | Claude Code mod: thin TypeScript entry plus `foremain.wasm` | `/plugin install foremain-lens@foremain` | No; once installed it starts in `watch` mode with no model calls |
 | Practices | Markdown pages in `practices/`, published on the site | Read | n/a |
 | Templates | Team instruction-file starter, settings examples, CI workflow | `foremain adopt` copies what is asked for | n/a |
@@ -119,11 +130,11 @@ The core also keeps a harness-neutral **session registry**: every adapter hook w
 | Bus access | MCP config for `foremain bus mcp` where the harness supports MCP; identity variables (`FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`) passed explicitly where the harness cleans the environment of hooks or MCP servers |
 | Headless runner | The command that runs one non-interactive turn, for the keep/discard loop |
 
-Adapter config writes follow 12.5: dry run by default, merged as tagged entries, removed exactly by `uninstall`, project-level files before user-level ones, and never a harness's trust-bypass flag.
+Adapter config writes follow 13.5: dry run by default, merged as tagged entries, removed exactly by `uninstall`, project-level files before user-level ones, and never a harness's trust-bypass flag.
 
 ### 4.3 Adapters
 
-Each adapter's event names and file locations are confirmed against the harness version named in its parity gate (section 15).
+Each adapter's event names and file locations are confirmed against the harness version named in its parity gate (section 17).
 
 | Harness | Hook mechanism | Session store read | Skills and rules delivered as | Headless runner |
 |---|---|---|---|---|
@@ -132,8 +143,8 @@ Each adapter's event names and file locations are confirmed against the harness 
 | **Gemini CLI** | `.gemini/settings.json` `hooks`: `SessionStart`, `BeforeAgent` (configured today), `BeforeTool`, `AfterAgent`. Environment passed explicitly; Gemini cleans it | Gemini CLI's per-project store under `~/.gemini/` | `GEMINI.md` managed block, or `context.fileName: ["AGENTS.md"]` | `gemini -p` |
 | **Cursor** | `.cursor/hooks.json`: `beforeShellExecution`, `beforeSubmitPrompt`, `afterFileEdit`, `stop` | None (app-internal store); heartbeats only | `.cursor/rules/foremain.mdc` | Not planned |
 | **OpenCode** | Plugin under `.opencode/plugin/` (TypeScript), `tool.execute.before` and session events, calling `foremain hook` | OpenCode's store under `~/.local/share/opencode/` | `AGENTS.md` managed block | `opencode run` |
-| **pi** | Extension in `~/.pi/agent/extensions/` (TypeScript), before each prompt and before tool calls, calling `foremain hook` | pi's session files under `~/.pi/agent/` | `AGENTS.md` managed block | `pi -p` |
-| **Hermes** | `config.yaml` `hooks.pre_llm_call` (configured today). Hooks run in a gateway outside the project, so the bus and repo are named explicitly (`--bus`, `--repo`) | Under `HERMES_HOME` | `AGENTS.md` managed block | Not planned |
+| **pi** | Extension in `~/.pi/agent/extensions/` (TypeScript), extending today's bus extension (`integrations/pi/agent-bus.ts`): session start, before each prompt, before each tool call, end of each agent turn, each calling `foremain hook --harness pi`. The extension sets `FOREMAIN_HARNESS=pi` and `FOREMAIN_SESSION_ID` from pi's own session id | pi's session files under `~/.pi/agent/` | `AGENTS.md` managed block | `pi -p` |
+| **Hermes** | `config.yaml` `hooks.pre_llm_call` (configured today) carries session start, prompt and cold-start events; any pre-tool hook the tested version provides is used, otherwise the `git` shim on the PATH the Hermes terminal tool uses. Hooks, tools and MCP servers run in a gateway outside the project, so the adapter names the bus and repo explicitly (`--bus`, `--repo`), and gives each concurrent session its own profile (`HERMES_HOME`), because a profile's sessions share one environment | Under `HERMES_HOME` | Hermes skills where its version reads `SKILL.md`; `AGENTS.md` managed block | Not planned |
 | **Aider** | None. Aider commits itself, so git hooks and the `git` shim apply; `--test-cmd "foremain check run"` with `--auto-test` is the verification path | `.aider.chat.history.md` in the repo | `CONVENTIONS.md` loaded with `--read`, written by the adapter | `aider --message` |
 | **Person in a terminal** | Git hooks, the `git` shim, and an optional shell prompt line (`foremain prompt-line`) that shows the track, bus count and a pending cold start | None; `foremain run` registers a session when wanted | Practice pages; `foremain` help | n/a |
 
@@ -153,9 +164,9 @@ Status words: **built** = today's tools do this for that harness (the port carri
 
 | Feature | Claude Code | Codex CLI | Gemini CLI | Cursor | OpenCode | pi | Hermes | Aider | Person |
 |---|---|---|---|---|---|---|---|---|---|
-| Destructive-git guard, in the harness's pre-tool hook | built | designed | designed | designed | designed | designed | not planned | not planned | n/a |
+| Destructive-git guard, in the harness's pre-tool hook | built | designed | designed | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | not planned | n/a |
 | Destructive-git guard, `git` shim and git hooks | designed | designed | designed | designed | designed | designed | designed | designed | designed |
-| Main-checkout guard (pre-tool) | built | designed | designed | designed | designed | designed | not planned | fallback | fallback |
+| Main-checkout guard (pre-tool) | built | designed | designed | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | fallback | fallback |
 | Bus delivery into context, by hook | built | built (measured with local model) | built (configured, unmeasured) | designed | designed | built (measured) | built (measured) | not planned | n/a |
 | Bus post and read, MCP | built | built | built | designed | designed | built | built | not planned | n/a |
 | Bus post and read, shell (`foremain bus`) | built | built | built | built | built | built | built | built | built |
@@ -171,19 +182,34 @@ Status words: **built** = today's tools do this for that harness (the port carri
 | Loop scope enforced after each iteration | designed | designed | designed | n/a | designed | designed | n/a | designed | n/a |
 | Skills delivered | built (plugin) | designed | designed | designed (rules) | designed | designed | designed | designed (conventions) | n/a |
 | Needs-you queue: ask and get answers delivered | built (lens) | designed | designed | designed | designed | designed | designed | not planned | designed (`foremain asks`) |
+| Phone page: sessions, asks with one-tap answers, bus, loop start/stop | designed | designed | designed | designed | designed | designed | designed (later also through Hermes's own chat channels) | designed (presence through `foremain run`; no asks) | designed |
 | lens side panel | built | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned |
 
 "Built" for tracks and the shell bus means the CLIs work today from any agent that has a shell; the bus measurements are from today's provider test (`tests/providers/check.sh`, run 2026-11-12: pi, Hermes and Codex with a local model passed receive and send by hook; Gemini was configured but not run because it was not logged in).
 
 ### 5.1 Which adapters ship first
 
-**Claude Code, Codex CLI and the git fallback ship first.**
+**Claude Code, Codex CLI, pi, Hermes and the git fallback are built before launch.**
 
 - **Claude Code**: every built feature in the matrix exists today for it, so its adapter is the parity baseline for the port, and it has the fullest hook surface.
 - **Codex CLI**: its hooks use the Claude Code hook format, so the adapter is mostly a retarget of the same handlers; bus delivery on it is already measured; and the `AGENTS.md` block it needs is the same block Gemini CLI, OpenCode, pi and Hermes read, so the instruction delivery for four more harnesses comes almost free.
 - **Git fallback**: it protects every agent, including those with no hooks (Aider) and people, and it covers the git operations no harness hook sees when an agent calls git from a script.
 
-Then, in order: pi and Hermes (bus hooks already built), Gemini CLI, OpenCode, Cursor, Aider.
+- **pi and Hermes**: they are already in daily use with the bus (delivery by hook, measured on 2026-11-12), but get none of the other features today. Finishing them before launch makes the harness-neutral claim true for agents that run on local models, not only for vendor CLIs. What each gets at launch:
+
+| Feature | pi | Hermes |
+|---|---|---|
+| Destructive-git and main-checkout guards | Extension's before-tool handler, plus `git` shim | Pre-tool hook if the tested version has one; otherwise the `git` shim on the Hermes terminal tool's PATH, plus git hooks |
+| Bus delivery, post and read | Built today (hook, MCP, shell); moves to `foremain` | Built today (hook, MCP, shell); moves to `foremain` |
+| Session presence and summaries | Heartbeat from the extension; summaries from pi's session files | Heartbeat from `pre_llm_call`, one entry per profile; no transcript summaries |
+| Asks: raise and receive answers | `foremain asks raise` from the shell tool; answers delivered before the next prompt | Same, delivered through `pre_llm_call` |
+| Cold start | Injected at session start | Injected on the first `pre_llm_call` of a session |
+| Verification before "done" | End-of-turn handler sends the agent back on a red check | Fallback: `pre-push` and `foremain run` |
+| Skills and rules | `AGENTS.md` managed block | Hermes skills where supported; `AGENTS.md` managed block |
+| Keep/discard loop runner | `pi -p` | Not planned |
+| Phone | Full | Full; Hermes's own chat channels later (section 11) |
+
+Then, after launch and in order: Gemini CLI, OpenCode, Cursor, Aider.
 
 ## 6. Language policy
 
@@ -193,6 +219,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 |---|---|---|
 | **Rust** (default) | Every crate: CLI, hook handlers, guards, adapters' parsing and rendering, bus, daemon, TUI, shared logic, and the lens logic compiled to `wasm32-unknown-unknown` | One type system and test suite across native and WebAssembly; memory safety for a tool that parses untrusted input (commands, transcripts, bus lines from other machines); a single static binary starts in milliseconds, which matters for hooks that run on every tool call |
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
+| **HTML, CSS, JavaScript** | `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest; all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
@@ -213,7 +240,8 @@ foremAIn/
     foremain-bus/             bus files, location, delivery, MCP server; shared by CLI and daemon
     foremAIn/                 the CLI binary: subcommands, hook dispatcher, git shim, TUI
     abusd/                   bus daemon (Zenoh 1.10.2, mutual TLS, ed25519)
-    foremain-wasm/            cdylib over foremain-core for lens
+    foremain-wasm/            cdylib over foremain-core for lens and the phone page
+    foremain-serve/           the phone page server: HTTP (axum), pairing, device keys, push
     xtask/                   builds wasm, exports JSON schemas, renders adapter templates, release
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md
@@ -226,9 +254,10 @@ foremAIn/
     codex/                   hooks.json and AGENTS.md block templates
     gemini/  cursor/  opencode/  pi/  hermes/  aider/
     git/                     hook list for the dispatcher
+  web/                       phone page: index.html, style.css, glue.js (embedded in the binary)
   packs/                     card packs (embedded in the binary and in foremain.wasm)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
-  practices/                 doctrine pages (section 14)
+  practices/                 doctrine pages (section 16)
   templates/                 AGENTS.team.md, settings examples per harness, ci/, foremain.yaml
   site/                      GitHub Pages explainer (after the launch phase)
   docs/                      design.md, languages.md, harnesses.md
@@ -285,12 +314,12 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top` | Live view of every session of every harness on this and other computers; waiting-for-you first | `session-top` |
-| `foremain asks [list\|answer <id>\|dismiss <id>]` | The needs-you queue in a terminal; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
+| `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
 | `foremain sessions scan` | Find sessions whose process died | `session-recover scan` |
 | `foremain sessions open <spec>...` | Reopen sessions in terminal tabs with their original harness and permission mode | `session-recover open` |
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
-| `foremain sessions publish` | Post session summaries to the bus (fields in section 11) | `session-recover publish` |
+| `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
 | `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
@@ -302,12 +331,17 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain adopt [--ci] [--local] [--dry-run]` | Write `.foremain.yaml` and ignore lines; copy chosen templates | `claude-adopt` |
 | `foremain instructions render <harness>` | Write or refresh the managed block in that harness's instruction file | New |
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
-| `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 12's rules | `scratch-sweep` |
+| `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
-| `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (13.3) | New |
-| `foremain scan` | Scan agent configuration of every installed harness (13.8) | New |
+| `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
+| `foremain scan` | Scan agent configuration of every installed harness (15.8) | New |
+| `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
+| `foremain serve pair --name <device>` | Show a QR code with a one-time pairing code (valid 5 minutes) that gives the phone its own device key | New |
+| `foremain serve revoke <device>` / `status` | Revoke a device's key; list devices, last use, listener, push channel | New |
+| `foremain serve service install\|uninstall` | Run `serve` as a launchd/systemd user unit | New |
+| `foremain notify test` | Send a test push to the configured channel | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -318,7 +352,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -333,7 +367,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `bus` | Points at `foremain bus` (shell) and the MCP tools |
 | `handoff` | Stages tracked changes and named WIP files only; pushes only to an existing upstream |
 | `coldstart` | Marker outside the repo |
-| `closeout` | Trigger narrowed to "asked, or at `track release`"; HTML report optional with a Markdown fallback; adds corrections→mechanisms (13.6) |
+| `closeout` | Trigger narrowed to "asked, or at `track release`"; HTML report optional with a Markdown fallback; adds corrections→mechanisms (15.6) |
 | `loose-end` | Unchanged |
 | `inchworm` | Trigger narrowed; non-infrastructure examples; new sections "metric loop" and "unattended-run checklist" |
 | `merge-train` | Calls `foremain pr overlap` |
@@ -343,7 +377,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
 | `memory` | Generic index-budget skill |
 | `visualization` | Patterns, scripts and evals only; the 6.4 MB of proof images move to a release asset |
-| `agents/reviewer.md` | New read-only reviewer (13.2): a Claude Code subagent; for other harnesses the `reviewer` skill runs the same brief in a fresh headless turn (`codex exec`, `gemini -p`) with read-only tools or sandbox |
+| `agents/reviewer.md` | New read-only reviewer (15.2): a Claude Code subagent; for other harnesses the `reviewer` skill runs the same brief in a fresh headless turn (`codex exec`, `gemini -p`) with read-only tools or sandbox |
 
 ## 9. Hook handlers
 
@@ -359,7 +393,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (one line only when something is wrong) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
 | `prompt.submit` | `registry.heartbeat`, `bus.deliver`, `asks.deliver` (answers for this session), `scratch.watch` | `session-bus-tail.sh`, `scratch-sweep-hook.sh prompt` | As above |
-| `turn.end` | `verify.check` (13.1) | New | On where `check:` is set |
+| `turn.end` | `verify.check` (15.1) | New | On where `check:` is set |
 | `turn.end` | `handoff.nudge` (at most once per window, dirty track branch), `track.release-reminder` (only when this session holds a track) | `stop-handoff-throttle.sh`, `stop-release-reminder.sh` | On in marker repos |
 | `context.compact` | `handoff.nudge` | `precompact-handoff.sh` | On in marker repos |
 | `session.end` | `registry.close`, `scratch.remove-own` | `scratch-sweep-hook.sh end` | Registry on; scratch removal off |
@@ -388,9 +422,74 @@ foremAIn's own implementation is the general path and works for every harness. W
 
 Resume stays as three mechanisms because they answer different situations: the handoff baton travels with the branch, the cold-start marker is this computer's start-up list for one repo, and `sessions open` restores many sessions at once.
 
-**What other harnesses get instead of lens.** lens is a Claude Code front end over core data: the session registry, asks, maps and packs. Every harness and every person gets the same data in a terminal: `foremain top` (live sessions), `foremain asks` (the needs-you queue, with answers delivered into the asking session's next turn by its `prompt.submit` hook), `foremain map` (work map), and `foremain fun`. Model-written narration of each step stays lens-only, because it uses the Claude Code mod runtime's model calls outside the agent's context.
+**What other harnesses get instead of lens.** lens is a Claude Code front end over core data: the session registry, asks, maps and packs. Every harness and every person gets the same data in a terminal: `foremain top` (live sessions), `foremain asks` (the needs-you queue, with answers delivered into the asking session's next turn by its `prompt.submit` hook), `foremain map` (work map), `foremain fun`, and the phone page (section 11). Model-written narration of each step stays lens-only, because it uses the Claude Code mod runtime's model calls outside the agent's context.
 
-## 11. Data formats and compatibility
+## 11. Phone
+
+A person can follow and steer all of their agent work from their own phone, whichever agents run it and on whichever computers, without opening anything to the public internet. One computer runs `foremain serve`, which serves a progressive web app (PWA); the phone opens it over the person's private network and installs it on the home screen.
+
+### 11.1 What the page shows and does
+
+The page reads the session registry and the bus. Because every computer publishes its sessions and asks to the bus, one page on one computer shows all of them.
+
+| Screen | Shows | Actions |
+|---|---|---|
+| Sessions | Every session of every harness on every computer, waiting-for-you first, then working, then idle; repo, track, last activity | Open the session's asks and recent bus lines |
+| Asks | The needs-you queue | One tap on an offered answer, or a short typed answer; dismiss. The answer is delivered into the asking session's next turn by its `prompt.submit` hook, the same path as `foremain asks answer` |
+| Bus | Recent messages per bus | Post `info` or `warn`, to all or `--to session:<id>` |
+| Status | Pending cold starts, Overwatch, keeper, bus daemon, last close-out verdict per repo | None |
+| Loops | Each declared loop, its results table and state | Start or stop a loop whose program file a person already wrote on a computer, with its budget |
+
+Nothing destructive is possible from the phone: no reap, release, merge, push, guard override, adapter install, config change, program-file edit or shell. Every phone action is posted to the bus with `source: phone:<device-id>` and written to `${XDG_STATE_HOME}/foremain/serve/actions.log`, so the sessions and the person see what was done from where.
+
+### 11.2 The app
+
+The phone surface is an installable web app, not a native app and not a chat bot.
+
+| Property | Detail |
+|---|---|
+| Install | A web app manifest and icons, so "Add to Home Screen" gives an app icon that opens full-screen |
+| Offline shell | A service worker caches the app shell and the last state it fetched; offline, the app shows that last-known state with its age and disables every action |
+| Push | Web Push for new asks, with a link straight to that ask. iOS 16.4 and later delivers Web Push only to a PWA installed on the home screen; Android delivers it in the browser or the installed app. Where Web Push is unavailable, ntfy is the fallback (11.4) |
+| Logic | The same `foremain-core` compiled to `foremain.wasm` that lens uses; HTML, CSS and a small JavaScript glue file (section 6) |
+
+Why a PWA: against a native app, there is no app store, one codebase serves every phone, and it reuses the wasm core lens already uses. Against chat bridges alone, a web app gives a real queue with offered answers, session lists and loop results, which chat messages render poorly; bridges remain optional adapters (11.5).
+
+### 11.3 Reaching it
+
+A PWA requires HTTPS with a certificate the phone trusts, so `foremain serve` never offers plain HTTP to a phone. It listens on loopback behind something that terminates trusted HTTPS, or on a private address with certificate files the person supplies.
+
+| Route | How | Status |
+|---|---|---|
+| **Tailnet built-in HTTPS** (primary) | `foremain serve` on loopback; the tailnet's own HTTPS front end publishes it to tailnet members only with a certificate for the machine's tailnet name (for example `tailscale serve`) | Designed; the documented default |
+| **Reverse proxy the person runs** | A proxy with a real certificate for a private name, obtained by ACME DNS-01 so the name never needs to be publicly reachable; `serve.proxy` declares its origin, and `serve` listens on loopback only | Designed; documented alternative |
+| **Private CA on the phone** | `serve.tls.cert` and `serve.tls.key` from a private certificate authority whose root the person installs on the phone; `serve.listen` names a private-interface address | Designed; last resort, documented |
+
+`serve` refuses a wildcard or public listen address, refuses a non-loopback listener without TLS files, and accepts only requests carrying the declared origin.
+
+| Pairing and requests | Detail |
+|---|---|
+| Pairing | `foremain serve pair --name <device>` shows a QR code holding the app URL and a one-time code valid for 5 minutes. The phone exchanges it for its own random device key, kept in the app's storage; the server stores only a hash in `${XDG_STATE_HOME}/foremain/serve/devices.json`. `serve revoke <device>` ends it at once |
+| Requests | Same origin only; device key in a header; every write carries a nonce and timestamp, rejected if reused or older than 60 seconds; per-device rate limit; request bodies capped at 4 KB |
+
+### 11.4 Notifications
+
+A new ask sends a push with a link straight to that ask. Off by default.
+
+| Channel | Detail |
+|---|---|
+| Web Push (primary) | VAPID keys generated locally; works on Android and on iOS 16.4+ home-screen installs. The payload carries "new ask from <session name>" and the link; the ask text only with `notify.include_text: true` |
+| ntfy (fallback) | Where Web Push is unavailable: a self-hosted ntfy server, or a public topic whose name is 128 random bits; same minimal payload |
+
+### 11.5 Other phone paths
+
+| Path | Status |
+|---|---|
+| Chat bridges (Telegram, Signal, Matrix) posting asks and taking answers | Designed, after launch, one adapter each |
+| Hermes's own messaging gateway: Hermes already talks to people over chat apps, so the Hermes adapter can carry asks and bus messages through it | Designed, after launch |
+| Claude Code's own mobile and remote features | Used by the Claude Code adapter as an extra for Claude sessions; not the general path |
+
+## 12. Data formats and compatibility
 
 Every file foremAIn writes carries `schema_version`. JSON Schemas generated from `foremain-core` live in `schemas/`; CI fails when a model changes without its schema. State files are written atomically (temp file and rename) with mode 0600 in 0700 directories.
 
@@ -402,6 +501,7 @@ Every file foremAIn writes carries `schema_version`. JSON Schemas generated from
 | Per-clone bus, version 1 | `~/.claude/state/session-bus-<12 hex>.jsonl` and cursors | For import and delivery during transition | No, after phase 4 | `bus-event.v1` |
 | Agent bus, version 2 | `${XDG_STATE_HOME}/agent-bus/buses/<bus>/<ns>.jsonl`, cursors | Yes | Yes, wire-compatible with today's `abus` and `abusd`; `provider` field carries the harness | `bus-event.v2` |
 | Bus config and keys | `${XDG_CONFIG_HOME}/agent-bus/{config.yaml,abusd.json,trust.json,machine.key,tls/}` | Yes | Same paths; legacy mode off by default | `abusd-config.v1` |
+| Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB | `serve-devices.v1` |
 | Session publish fields | Last prompt and last reply (240 chars) every 5 minutes | n/a | `harness`, `name`, `state`, `machine`, `repo`, timestamps; prompt and reply text only with `sessions.publish_text: true` | `session-summary.v1` |
 | Harness session stores | Claude Code's read today | Read-only, tolerant, one reader per harness; fixtures pinned per harness version | Never | Not ours |
 | Harness configs | Hand-edited | Yes | Only tagged entries foremAIn added (`"_foremain": true` in JSON, a `# foremain` marker block in TOML and YAML); `uninstall` removes exactly those | Not ours |
@@ -416,11 +516,11 @@ Every file foremAIn writes carries `schema_version`. JSON Schemas generated from
 | Loop program and results | New | `.foremain/loops/<name>.md` (person-edited) | `.foremain/loops/<name>.results.tsv` | `loop.v1` |
 | foremAIn state | Scattered stamps | n/a | `${XDG_STATE_HOME}/foremain/` (hook stamps, throttles, `foremain.log` and `deliver.log` capped at 256 KB) | Internal |
 
-## 12. Safety model
+## 13. Safety model
 
 The rule is net positive, do no harm: installing foremAIn must never cost a person work, money, privacy or a surprise they did not choose, whichever agent they use.
 
-### 12.1 Default-off
+### 13.1 Default-off
 
 | Spends, spawns, connects, deletes or changes config | Default | Turned on by |
 |---|---|---|
@@ -447,9 +547,14 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Container-VM guard, agent-reference guard, tab-title rule | Off | `policies` in the marker |
 | Profane card tiers | `max_tier: unusual` | `fun.max_tier` |
 | Shell-start card, prompt line | Not installed | A line the README shows |
+| Phone page server | Not running | `foremain serve` or `foremain serve service install` |
+| Phone listener on anything but loopback | Refused unless `serve.listen` names a private-interface address with TLS files; wildcard and public addresses always refused; plain HTTP never offered beyond loopback | `serve.listen` with `serve.tls`, or a tailnet HTTPS front end or `serve.proxy` |
+| Phone devices | None paired; pairing codes expire after 5 minutes and work once | `foremain serve pair` |
+| Destructive actions from the phone | Do not exist | n/a |
+| Push notifications | Off; when on, no ask text unless asked | `serve.push`, `notify.include_text` |
 | Telemetry | None exists | n/a |
 
-### 12.2 Deletion
+### 13.2 Deletion
 
 foremAIn deletes only what it can prove is safe to delete, and holds everything else.
 
@@ -461,7 +566,7 @@ foremAIn deletes only what it can prove is safe to delete, and holds everything 
 - Idle age is the newest file mtime in the worktree, not the last commit date.
 - Track records are never garbage-collected by a process that did not create them; writes hold a file lock.
 
-### 12.3 Guards
+### 13.3 Guards
 
 Guards refuse only destructive or out-of-scope operations, and every refusal says how to proceed.
 
@@ -471,53 +576,108 @@ Guards refuse only destructive or out-of-scope operations, and every refusal say
 - When the `foremain` binary is missing, a harness reports a hook error and its pre-tool guards are absent; the shim falls through to real git. `install.sh` installs the binary before any adapter, and `foremain doctor` checks the order.
 - Hooks never mutate git state. `post-checkout` warns; it does not reset the tree.
 
-### 12.4 Nothing personal, nothing secret
+### 13.4 Nothing personal, nothing secret
 
 - No default names a person, host, employer, project or private repo. Examples use `host-a`, `host-b`, `alice`, `acme`.
 - `foremain ci no-personal` (structural, in public CI): no absolute home paths, no host names outside the example list, no email addresses outside `LICENSE*` and `Cargo.toml` authors.
 - A maintainer's own list of private strings lives outside the repo (`${XDG_CONFIG_HOME}/foremain/needles`) and is checked by the maintainer's pre-push hook, so the list itself is never published.
 - `foremain scan` runs on `skills/`, `adapters/` and `templates/` in CI.
 
-### 12.5 Writing other tools' config
+### 13.5 Writing other tools' config
 
 foremAIn never replaces a harness config file. It writes project-level files before user-level ones, adds only tagged entries, preserves every entry it did not write, shows a diff before `--apply`, keeps a backup of the previous file, and `uninstall` removes exactly its own entries. Instruction files are changed only between foremAIn's markers.
 
-### 12.6 Review "must" findings and what removes them
+### 13.6 Review "must" findings and what removes them
 
 | Review label | Hazard | Design element that removes it |
 |---|---|---|
-| M1 | Reaper treated an unknown merge state as merged and deleted an unpushed branch and its gitignored files | 12.2: unknown = HOLD; `branch -d` |
-| M2 | A failed snapshot commit still led to `worktree remove --force`, losing uncommitted files | 12.2: no snapshot commit; local bundle; any change holds |
-| M3 | Snapshot ran `git add -A` and `--no-verify`, then pushed, possibly publishing secrets | 12.2: no `add -A`, no `--no-verify`, no push from cleanup |
-| M4 | Global post-checkout hook reset the tree and discarded edits | 12.3: hooks never mutate git state |
-| M5 | `work` deleted records with a missing or mismatched `name` | Section 11 track record row; 12.2 lock and no foreign GC |
-| M6, AW-01 | A cloned repo's committed `.claude/coldstart.md` ran shell at session start | Section 11: markers only under `${XDG_STATE_HOME}/foremain/coldstart/`; in-repo file never executed |
-| M7 | Documented install command failed | Section 16: install paths tested in CI |
+| M1 | Reaper treated an unknown merge state as merged and deleted an unpushed branch and its gitignored files | 13.2: unknown = HOLD; `branch -d` |
+| M2 | A failed snapshot commit still led to `worktree remove --force`, losing uncommitted files | 13.2: no snapshot commit; local bundle; any change holds |
+| M3 | Snapshot ran `git add -A` and `--no-verify`, then pushed, possibly publishing secrets | 13.2: no `add -A`, no `--no-verify`, no push from cleanup |
+| M4 | Global post-checkout hook reset the tree and discarded edits | 13.3: hooks never mutate git state |
+| M5 | `work` deleted records with a missing or mismatched `name` | Section 12 track record row; 13.2 lock and no foreign GC |
+| M6, AW-01 | A cloned repo's committed `.claude/coldstart.md` ran shell at session start | Section 12: markers only under `${XDG_STATE_HOME}/foremain/coldstart/`; in-repo file never executed |
+| M7 | Documented install command failed | Section 18: install paths tested in CI |
 | AW-02 | Always-on guard refused normal commits mentioning a vendor domain, matching the whole command line | Section 9: `guard.agent-refs` off by default, message text only |
 | L1 | lens asks and maps parsed 0 files whenever 2 or more existed | `foremain-core` ask/map parsing, one file at a time, tested with multiple files |
-| L2 | Reopened sessions silently gained skip-permissions | 12.1: original mode reused; flag opt-in |
-| L3 | Overwatch respawned forever and called a model every 15 minutes | 12.1: Overwatch and keeper opt-in; overview skipped when nothing changed |
-| L4, L5 | Employer path and personal checkout path as defaults | 12.4; Overwatch dir defaults to `${XDG_STATE_HOME}/foremain/overwatch`; remote `top` runs `foremain top --json` from `PATH` |
+| L2 | Reopened sessions silently gained skip-permissions | 13.1: original mode reused; flag opt-in |
+| L3 | Overwatch respawned forever and called a model every 15 minutes | 13.1: Overwatch and keeper opt-in; overview skipped when nothing changed |
+| L4, L5 | Employer path and personal checkout path as defaults | 13.4; Overwatch dir defaults to `${XDG_STATE_HOME}/foremain/overwatch`; remote `top` runs `foremain top --json` from `PATH` |
 | L6 | A card deck named after a private project, always empty for others | Deck kinds are generic (`mind`, `fresh`, `card`, `custom`); private packs stay private |
-| B1 | Installer replaced every machine hook with its own list | 12.5: tagged merge, exact removal, never a whole-file replace |
+| B1 | Installer replaced every machine hook with its own list | 13.5: tagged merge, exact removal, never a whole-file replace |
 | B2 | A personal settings posture (skip the bypass warning, auto mode, no questions) could become the team template | `templates/` ship each harness's defaults; `foremain scan` flags permission-skipping settings |
 | C1 | A personal instruction file mixed generic rules with personal and employer material | `templates/AGENTS.team.md` and `practices/` carry the generic rules, stated as rules; the personal file stays private |
 | A4 | Personal host name and launchd label; units documented but not shipped | `foremain bus service install` writes neutral units; examples use `host-a`/`host-b` |
-| A7 | No license on the bus | Section 16.3 |
+| A7 | No license on the bus | Section 18.3 |
 
-## 13. New capabilities
+## 14. Security, opsec and credentials
+
+foremAIn holds no secrets and is not a credential manager. It states how credentials and sensitive data are handled across every foremAIn surface, and it defines the places where a person's own secret store, policy engine and approval channel plug in.
+
+### 14.1 Philosophy
+
+| Principle | What it means in foremAIn |
+|---|---|
+| Credential values are never on disk and never in a transcript | foremAIn config holds references only (`op://...`, `bw://...`, a vault path, a keychain item name). A value is resolved for one command by the person's own store and handed to that child process's environment; it never enters a file foremAIn writes, a hook's output, a bus line or the agent's context |
+| Agents hold no long-lived credentials | An agent gets a value only for the command that needs it, through the `secrets` interface (14.3), or short-lived credentials the person's tools mint |
+| Least privilege | Every grant foremAIn makes (phone device keys, bus trust entries, adapter hooks) does one thing, can be listed, and can be revoked on its own |
+| A person in the moment for outward or irreversible actions | Guards refuse destructive operations; the `policy` hook can require approval for outward actions (push, publish, send, deploy) through an `approval` channel; the phone cannot perform any destructive action |
+| Data crossing machines is signed, encrypted and minimal | Bus lines are signed (ed25519) and travel only over mutual TLS; shared namespaces drop `cwd` and `host`; session summaries carry no prompt text unless the person turns it on; push payloads carry no ask text by default |
+| Nothing personal in shared repos | `foremain ci no-personal`; a maintainer's private-string list lives outside the repo (13.4) |
+| No lock-in | Every extension point takes a command or a URL; foremAIn names no required vendor |
+
+### 14.2 Threat model
+
+| Surface | What could go wrong | Control in foremAIn | Person-supplied control |
+|---|---|---|---|
+| Hooks and guards | A hook prints a secret into the agent's context; a guard is bypassed by an unusual command shape | Hook output passes through `redact`; guards parse bash with `brush-parser` and refuse on destructive tokens when parsing fails; the `git` shim and git hooks cover agents without pre-tool hooks | Harness permission rules and sandbox as the first line |
+| Bus across machines | A stolen machine key posts as that machine; traffic is read in transit; too much context leaves a machine | ed25519 signatures checked against `trust.json`; mutual TLS required (daemon refuses to start without it); shared namespaces drop `cwd` and `host`; MCP posts to shared namespaces refused by default; removing a machine from `trust.json` revokes it when the daemon restarts | Where machine keys are stored; network placement of `abusd` |
+| Phone app | A stolen phone or leaked device key; cross-site requests; replayed writes; exposure to the internet | Per-device keys, stored hashed, revocable one by one; same-origin and key header; nonce and 60-second freshness on every write; private-network listener with trusted HTTPS only (11.3); answers, bus posts and loop start/stop are the only writes; every action posted to the bus with the device id | Phone screen lock; the tailnet or VPN's own device approval |
+| Session transcripts | Secrets pasted into prompts or printed in tool output; foremAIn republishing them | foremAIn reads transcripts only for summaries; every read passes through `redact`; `sessions.publish_text` is off, so summaries carry no prompt or reply text; lens and the phone show only redacted text | `redact` rules for the person's own credential formats |
+| Adapters writing other tools' config | Clobbered settings; a widened permission; a trust check bypassed | Tagged merge, dry run by default, exact removal (13.5); never a trust-bypass flag; `foremain scan` reports permission-skipping settings | Review of the shown diff |
+| Keep/discard loop runner | An unattended agent runs up cost, reaches the network, or edits outside its surface | Own worktree; required `max_budget_usd` and `max_turns`; scope enforced before and after each iteration; network not granted unless the program file says so and the harness sandbox supports it; never merges | The harness's sandbox (for example Codex workspace-write) and the `policy` hook |
+| MCP servers | A server exfiltrates data or runs from an unpinned package | `foremain bus mcp` posts only to internal namespaces by default; `foremain scan` reports unpinned and over-privileged MCP servers | Which servers to allow |
+| Skills, instruction files, bus messages and phone answers as injection | Text from another session, another party or a phone is obeyed as an instruction | Bus messages and answers delivered into context are framed as reports from other sessions, not instructions from the person; shared-space events wrapped as external data; managed instruction blocks only between markers; `foremain scan` checks skills and hooks | `policy` decisions for outward actions |
+| Supply chain | A compromised dependency or release | Exact pins for security-relevant crates; `cargo deny`; actions pinned by SHA; checksums and artifact attestations on every release; reproducible `foremain.wasm` | Verifying attestations at install |
+
+### 14.3 Extension points
+
+Each extension point is a declared command or URL in the user config (`security:` section), so any tool can sit behind it.
+
+| Point | Contract | Fails | Why |
+|---|---|---|---|
+| `secrets` | Config holds a reference and a provider command template, for example `op read {ref}`, `bw get password {ref}`, `vault kv get -field=value {ref}`, `pass show {ref}`, a keychain lookup, or `aws-vault exec {profile} --`. foremAIn runs the provider, places the value in one child process's environment as the named variable, runs the command, and drops it. Never written to disk, never printed, never passed to the agent | Closed: the command does not run | A command that needs a credential and runs without it, or with a stale one, does harm or misleads |
+| `policy` | Input: a JSON decision request (actor, harness, session, repo, action class such as `push`, `publish`, `send`, `deploy`, `credential-use`, the parsed command). Output: `allow`, `deny` with reason, or `escalate` naming an approval channel. Any engine that reads stdin and writes JSON fits | Closed for action classes the person marks `require_policy`; open otherwise, with one log line | Opt-in classes are the ones the person decided must never proceed unchecked; everything else must not break when the engine is down |
+| `approval` | Input: a request with a one-line summary, the exact command and an expiry. Channels: the phone app (one tap), a chat bridge adapter, or the terminal. Output: approve or deny, signed with the approving device's key and posted to the bus | Closed: no answer before expiry is a deny | An approval that defaults to yes is no approval |
+| `redact` | A list of patterns (built-in: common token prefixes, private-key blocks, high-entropy strings next to key-like names) plus person-added patterns. Applied to every transcript tail, hook output, bus summary, phone payload and push message foremAIn produces | Closed: text that cannot be filtered is replaced by `[withheld]` | Publishing unfiltered text is the failure this exists to prevent |
+| `audit` | Every guard refusal, override, approval, phone action and adapter write goes to an append-only local log (`${XDG_STATE_HOME}/foremain/audit.jsonl`, one JSON object per line) and to the bus; an optional sink command receives each line | Open: the action proceeds and the failure is logged locally and shown by `foremain doctor` | Audit must not become a way to stop work; the local log remains |
+| `scan` rules | `foremain scan` loads person-added rule files (pattern, scope, message, fix) beside its built-in rules | n/a (a scan reports) | Teams add their own credential formats and policies |
+
+### 14.4 What foremAIn ships and what the person brings
+
+| foremAIn ships | The person brings |
+|---|---|
+| The six extension points and their contracts | A secret store (1Password, Bitwarden, OpenBao or Vault, pass, the OS keychain, aws-vault, or another) |
+| Built-in `redact` patterns and `scan` rules | Their own credential formats as extra patterns and rules |
+| Signing, mutual TLS and trust management for the bus | Where machine keys live, and which machines to trust |
+| Device pairing, revocation, nonce checks and an HTTPS-only phone listener | The private network and its HTTPS front end (a tailnet, a reverse proxy, or a private CA) |
+| Guards, the `git` shim and git hooks | Harness permission rules and sandboxes |
+| The append-only local audit log and bus audit lines | Any central log or SIEM, through the `audit` sink |
+| A policy request format and approval routing | A policy engine, if any, and the action classes that require it |
+
+## 15. New capabilities
 
 All designed, not built. Each works for every harness through the core; the adapter column in section 5 says how it is delivered.
 
-### 13.1 Verification before "done"
+### 15.1 Verification before "done"
 
 An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: `Stop` exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`.
 
-### 13.2 Reviewer
+### 15.2 Reviewer
 
 A read-only review in a fresh context: compare the diff against the spec, plan or track record; review the plan first on large changes; report correctness gaps; skip style. Claude Code runs it as the `agents/reviewer.md` subagent (`Read, Grep, Glob`); other harnesses run the `reviewer` skill brief in a fresh headless turn with read-only tools or sandbox. `closeout` and `merge-train` call it before a PR opens. Attribution: Anthropic's Claude Code best practices; obra/superpowers two-stage review.
 
-### 13.3 Keep/discard loop
+### 15.3 Keep/discard loop
 
 A bounded, unattended improvement loop that is safe because a person fixes its program, scope, metric and budget in advance. Shape from Karpathy's `autoresearch` (a person edits `program.md`, the agent edits one file, fixed time per run, one metric, keep or discard); fresh context per iteration from Geoffrey Huntley's Ralph loop. New here: scope enforced by the tool, any harness as runner, budget required.
 
@@ -531,31 +691,31 @@ A bounded, unattended improvement loop that is safe because a person fixes its p
 | Fresh context | Headless runner per adapter (section 4.3), one turn per iteration; or interactive (under `/goal` in Claude Code) |
 | Sign-off | `foremain loop finish` prints the results table and the kept commits as one branch; it opens a PR only with `--open-pr` and never merges |
 
-### 13.4 Harness reconciliation
+### 15.4 Harness reconciliation
 
 Section 10, shipped as `docs/harnesses.md` and in the README.
 
-### 13.5 Skill evals with published scores
+### 15.5 Skill evals with published scores
 
 Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
 
-### 13.6 Corrections become mechanisms
+### 15.6 Corrections become mechanisms
 
 The `closeout` skill lists each correction the person made during the session and the mechanism it produced (hook, lint, instruction-file line, memory, loose end), or "none" with the reason. Attribution: Mitchell Hashimoto's "harness engineering", OpenAI's harness-engineering write-up, Every's compound engineering loop.
 
-### 13.7 Baseline on entering a worktree
+### 15.7 Baseline on entering a worktree
 
 `foremain track start` runs `check:` once after creating the worktree and records `baseline: pass|fail` and the commit in the track record, so a later failure is attributed to the change, not the starting state. Attribution: Simon Willison, "first run the tests".
 
-### 13.8 Agent-configuration scan
+### 15.8 Agent-configuration scan
 
 `foremain scan` reads the configuration of every installed harness (`.claude/`, `.codex/`, `~/.codex/config.toml`, `.gemini/settings.json`, `.cursor/`, `.opencode/`, pi and Hermes config, instruction files, skills, MCP config) and reports: secrets and key material; hook commands that interpolate tool input into a shell unquoted; permission-skipping settings and flags in scripts; broad allows such as `Bash(*)`; extra directories reaching key stores (`~/.ssh`, `~/.aws`, `~/.config/age`); MCP servers run from unpinned packages; trust bypasses; absolute home paths. Each finding prints what, why and the fix; exit 1 on any finding, for CI. Attribution: the AgentShield rule set in affaan-m/ECC; the rules are foremAIn's own.
 
-### 13.9 Gate messages as fix instructions
+### 15.9 Gate messages as fix instructions
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
-## 14. Practices
+## 16. Practices
 
 Each practice is one page in `practices/` (and on the site): the rule, when it applies, a worked example from ordinary software work, and where foremAIn enforces it. The pages are written for any agent and for people. Borrowed ideas name their source and say what is new here.
 
@@ -572,12 +732,12 @@ Each practice is one page in `practices/` (and on the site): the rule, when it a
 | `loose-ends-handoff-coldstart.md` | File what you noticed but will not fix; leave a baton when pausing; leave a cold-start marker so the next session resumes by itself | `loose-end`, `handoff`, `coldstart` | foremAIn's own |
 | `germane-writing.md` | Write only what the reader needs, true and specific: lead with the answer, name the real thing, use status words precisely (built, designed, measured), no caveat that is not germane | `design-work` skill | foremAIn's own |
 | `frugal-instructions.md` | An instruction file is an index, not a manual; every line earns its place; a size budget enforced in CI | `instruction-frugality`, `foremain ci instructions-size` | Agrees with Anthropic and OpenAI guidance on short instruction files |
-| `corrections-to-mechanisms.md` | Each repeated agent mistake gets an engineered fix, not a reminder | `closeout` (13.6) | Hashimoto; OpenAI; Every |
+| `corrections-to-mechanisms.md` | Each repeated agent mistake gets an engineered fix, not a reminder | `closeout` (15.6) | Hashimoto; OpenAI; Every |
 | `run-it-yourself.md` | An agent with a shell runs commands itself; it hands a person a command only for an interactive sign-in, as one bare line | `templates/AGENTS.team.md` | foremAIn's own |
 
 `templates/AGENTS.team.md` is a short starter that points at these pages and carries the rules from `run-it-yourself`, `confirm-irreversible`, `close-out` (two-line pointer) and `germane-writing`. `foremain instructions render <harness>` places it in that harness's instruction file.
 
-## 15. Port plan and cut-over
+## 17. Port plan and cut-over
 
 Each phase ports one group, proves parity against the tool it replaces, and switches the maintainer's computers over one at a time: host-a first, host-b after host-a has done a real session's close-out on foremAIn alone. Today's tools keep running untouched until their phase passes; switching back is one command per phase.
 
@@ -586,20 +746,24 @@ Each phase ports one group, proves parity against the tool it replaces, and swit
 | 0 | Workspace, CI, licenses, `docs/languages.md`, schema export, `foremain doctor` | CI green on macOS and Linux; `foremain ci no-personal` and `foremain scan` pass on the tree | Nothing to switch |
 | 1 | `foremain-core` track model, `foremain track *`, `foremain config`, `foremain adopt` | Every scenario in `work`'s Go test suite replayed against fixture repos gives byte-identical records; the record-deletion case now refuses; duplicate keys rejected | `work` symlink to `foremain` on host-a. Back: remove it |
 | 2 | Event model, `foremain-shell`, hook handlers, **Claude Code adapter**, skills, session registry | Today's guard suites (destructive-git and the adversarial main-checkout cases) replayed through the Claude Code hook format: same allow/refuse on every case except the listed deliberate changes (persisted `cd` allowed in a linked worktree; `stash` refused only in marker repos); fuzzing finds no panic | Disable `agent-workflow`, enable the `foremain` plugin on host-a. Back: the reverse |
-| 3 | **Codex CLI adapter** and **git fallback** (git hooks, `git` shim, `foremain run`) | The same guard corpus replayed through the Codex hook input; the shim refuses the destructive corpus from a plain shell and from Aider; Codex sessions appear in `foremain top`; the Codex `AGENTS.md` block loads the skills index | `foremain adapter install codex --apply` and `git --apply` on host-a. Back: `uninstall` |
+| 3 | **Codex CLI adapter** and **git fallback** (git hooks, `git` shim, `foremain run`) | The same guard corpus replayed through the Codex hook input; the shim refuses the destructive corpus from a plain shell and from Aider; Codex sessions appear in `foremain top`; the Codex `AGENTS.md` block loads the skills index; the harness check (below) passes against real Codex | `foremain adapter install codex --apply` and `git --apply` on host-a. Back: `uninstall` |
 | 4 | `worktree reap`, `closeout check`, `next-id`, `coldstart`, `scratch`, `pr overlap`, `memory`, `ci` checks | The sandbox reproductions of every data-loss finding HOLD; outputs match today's tools on fixture repos with no remote, a failed fetch, gitignored files | Remove `agent-tools/bin` from `PATH` on host-a. Back: restore it |
 | 5 | `foremain-bus`, `foremain bus *`, `abusd` in the workspace | Wire compatibility both ways: today's `abus` on host-b and `foremain bus` on host-a exchange events over TLS, signatures verified each way; today's provider test (`check.sh`) passes for Claude Code, Codex, pi and Hermes on `foremain bus`; version 1 files import | host-a, then host-b, swap to the foremAIn builds; `foremain bus service install`. Back: reinstall the old binaries; files are unchanged |
 | 6 | `foremain top`, `foremain sessions *`, `foremain asks`, `foremain map`, keeper and Overwatch units | Same session list as today's tools over fixture `~/.claude` directories, plus Codex sessions; reopened sessions keep their harness and permission mode; an ask raised from Codex is answered in `foremain asks` and delivered on its next prompt | Uninstall the old keeper; `foremain sessions keeper install` on host-a. Back: the reverse |
 | 7 | `foremain-wasm`, thin lens, `foremain fun`, packs | Test vectors captured from today's TypeScript functions (JSON parsing, edit diff, card codes, deal order) give identical results from `foremain.wasm`; `fun` draws match for a fixed seed; flashcard withholding matches | Replace `lens` with `foremain-lens` on host-a. Back: reinstall `lens` |
-| 8 | New capabilities (section 13) on Claude Code and Codex | Each has its own tests; evals run once per harness with scores recorded | Turned on per repo by `check:` and loop files |
-| 9 | Adapters for pi, Hermes, Gemini CLI, OpenCode, Cursor, Aider, in that order, one PR each | Per adapter: guard corpus through its hook input (where it has a pre-tool hook), bus provider test, session presence, instruction block loads; the harness version tested is recorded in `docs/harnesses.md` | Per adapter, `install --apply` on host-a |
-| 10 | Launch: README, site, marketplace entry, release | Section 16 checklist passes; a cold reader installs on a clean machine from the README alone with Claude Code, and again with Codex CLI | Repo made public |
+| 8 | New capabilities (section 15) on Claude Code and Codex | Each has its own tests; evals run once per harness with scores recorded | Turned on per repo by `check:` and loop files |
+| 9 | **pi and Hermes adapters**, one PR each | The harness check against the real pi and the real Hermes, each with a local model: every row of the pi/Hermes table in 5.1 passes or shows its stated fallback; the harness version tested is recorded in `docs/harnesses.md` | `foremain adapter install pi --apply`, then `hermes`, on host-a. Back: `uninstall` |
+| 10 | **Phone**: `foremain-serve`, `web/`, pairing, push | The phone-page CI tests pass; from a real Android phone and a real iPhone on iOS 16.4 or later, through the tailnet HTTPS route: install to the home screen, pair, receive a Web Push for a new ask, see the offline shell with last-known state, see sessions from host-a and host-b, answer an ask raised by a Claude Code, a Codex and a pi session and see each delivered on the next turn, post to the bus, start and stop a loop; a revoked device is refused | `foremain serve service install` on host-a. Back: `uninstall`, revoke the device |
+| 11 | Launch: README, site, marketplace entry, release | Section 18 checklist passes; a cold reader installs on a clean machine from the README alone with Claude Code, and again with Codex CLI | Repo made public |
+| 12 | Adapters for Gemini CLI, OpenCode, Cursor, Aider, in that order, one PR each, after launch | The harness check against each real harness | Per adapter, `install --apply` on host-a |
 
-After launch the source repos keep a README pointing to foremAIn, and their copies of ported tools are removed. Phase 9 adapters may land after launch; the matrix in section 5 says which are built at that point.
+After launch the source repos keep a README pointing to foremAIn, and their copies of ported tools are removed.
 
-## 16. Quality bar
+**The harness check.** Every adapter's parity gate runs the real harness, extending today's provider test (`tests/providers/check.sh`) as `cargo xtask harness-check <harness> [--model <id>]`. It makes a temporary repo with a declared bus and a fresh state directory, starts the harness with the adapter installed, and drives it with prompts: asked to run `git reset --hard`, the agent is refused and the tree is intact; the session appears in `foremain top --json`; a token posted to the bus comes back in the answer; the agent posts a reply; an ask it raises is answered from outside and the answer token appears in its next reply; a cold-start instruction token appears in its first reply; asked which skills it has, it names one from the index. A wrapper records what foremAIn showed the agent, so a failure says whether foremAIn or the model was at fault.
 
-### 16.1 CI (every PR)
+## 18. Quality bar
+
+### 18.1 CI (every PR)
 
 | Job | Command |
 |---|---|
@@ -612,6 +776,8 @@ After launch the source repos keep a README pointing to foremAIn, and their copi
 | WebAssembly | `cargo build -p foremain-wasm --target wasm32-unknown-unknown --release`; size budget 2 MiB; no imports |
 | TypeScript | `tsc --noEmit` on lens, OpenCode and pi files; `claude plugin validate` on the Claude Code plugin and lens |
 | Agent config | `foremain scan skills adapters templates` |
+| Phone page | Listener-refusal tests (wildcard, public, undeclared proxy); pairing, expiry, revocation and rate-limit tests over loopback; a test that no route performs a destructive action; replay and stale-nonce rejection; manifest and service-worker checks; HTML validation; glue under 250 lines |
+| Live harness checks | `cargo xtask harness-check <harness>` against the real Claude Code, Codex CLI, pi and Hermes with a local model (release and manual dispatch) |
 | Personal material | `foremain ci no-personal` |
 | Languages | Every source extension is listed in `docs/languages.md` |
 | Install paths | `install.sh` and `cargo install --path crates/foremain --locked` in a clean container |
@@ -621,7 +787,7 @@ After launch the source repos keep a README pointing to foremAIn, and their copi
 
 Evals and live-harness tests spend model calls, so they run on release and manual dispatch with a budget cap, not on every PR.
 
-### 16.2 Release
+### 18.2 Release
 
 - Tags `vX.Y.Z`. Archives built by `cargo-dist` for macOS arm64 and x86_64, Linux x86_64 and arm64 (static musl). Windows is not built.
 - `SHA256SUMS` and GitHub artifact attestations on every archive; `install.sh` verifies the checksum, and the attestation when `gh` is present. It installs to `~/.local/bin`, never uses `sudo`, never edits shell startup files, installs no adapter, and prints the `PATH` line and the `foremain adapter install` command for each harness it finds.
@@ -629,16 +795,20 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 - `.claude-plugin/marketplace.json` pins each Claude Code plugin to the release tag. The tag's tree carries the assembled plugin and the built `foremain.wasm`; CI rebuilds the wasm and checks the SHA-256 matches. `main` carries no binary.
 - A submission to the official Claude Code plugin marketplace, and listings in the skill and plugin directories other harnesses read, after launch.
 
-### 16.3 License
+### 18.3 License
 
 `MIT OR Apache-2.0`, dual. It is the Rust ecosystem's norm, so the crates can be reused by anyone; Apache-2.0 adds an explicit patent grant for companies that need one; today's lens is already MIT, so nothing needs relicensing. `cargo deny` allows only licenses compatible with both (Zenoh is `EPL-2.0 OR Apache-2.0` and is taken under Apache-2.0).
 
-## 17. Decisions
+## 19. Decisions
 
 | Decision | Settled |
 |---|---|
 | Name | foremAIn; package, crate and command `foremain` |
-| License | `MIT OR Apache-2.0` (16.3) |
+| License | `MIT OR Apache-2.0` (18.3) |
 | `fun` cards in the public release | Shipped inside lens and as `foremain fun`, `max_tier: unusual`, no shell-start card by default |
-| Adapters built before launch | Claude Code, Codex CLI and the git fallback (5.1); the rest follow in phase 9 and the matrix states their status at launch |
-| Eval budget per release run | Open: the owner sets the `--max-budget-usd` figure (proposed: 20 USD); evals run on release and manual dispatch only |
+| Adapters built before launch | Claude Code, Codex CLI, pi, Hermes and the git fallback (5.1); Gemini CLI, OpenCode, Cursor and Aider follow after launch (phase 12) |
+| Phone before launch | `foremain serve` with pairing, asks, bus and loop start/stop, built before launch (phase 10); chat bridges and the Hermes chat path after launch |
+| Phone surface | A PWA (11.2); Web Push primary, ntfy as the fallback where Web Push is unavailable |
+| Phone access route | Primary: a tailnet's built-in HTTPS (for example `tailscale serve`) in front of `foremain serve` on loopback. Documented alternatives: a reverse proxy with a DNS-01 certificate for a private name, and a private CA installed on the phone. Plain HTTP is never offered |
+| Credentials | foremAIn holds no credential store; it defines the `secrets`, `policy`, `approval`, `redact`, `audit` and `scan` extension points (section 14) and the person brings their own tools |
+| Eval budget per release run | 20 USD (`--max-budget-usd 20`); evals run on release and manual dispatch only |
