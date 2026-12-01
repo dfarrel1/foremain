@@ -138,7 +138,7 @@ The core also keeps a harness-neutral **session registry**: every adapter hook w
 | Hook wiring | Writes the harness's hook config so each relevant event calls `foremain hook --harness <h> <event>`; parses that harness's stdin JSON into a core event; prints the decision in that harness's format and exit code |
 | Fallback wiring | For a harness with no hook, or an event a harness lacks: git hooks, the `git` shim, and the `foremain run <harness> -- <args>` wrapper (4.4) |
 | Session discovery | Heartbeats from its hooks; optionally a reader for the harness's own session store, for last prompt and summary |
-| Skills and rules | Installs skills where the harness reads the `SKILL.md` format; otherwise renders a managed block into the harness's instruction file (4.3) |
+| Skills and rules | Claude Code loads `skills/` through the plugin rooted at the repository. For agy, Codex CLI, Gemini CLI and pi, `adapter install` copies the skills embedded in the binary (the `skills/` of the build, so a tagged release writes that tag's skills) into `~/.gemini/config/skills/` (agy) or `~/.agents/skills/` (the other three); each copied skill carries a `.foremain-skill` stamp, a skill without one is never changed, and `uninstall` removes exactly the stamped ones. The managed instruction-file block (4.3) is written as well |
 | Bus access | MCP config for `foremain bus mcp` where the harness supports MCP; identity variables (`FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`) passed explicitly where the harness cleans the environment of hooks or MCP servers |
 | Headless runner | The command that runs one non-interactive turn, for the keep/discard loop |
 

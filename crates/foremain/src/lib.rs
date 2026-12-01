@@ -23,6 +23,7 @@ pub mod repo;
 pub mod run_cmd;
 pub mod sessions;
 pub mod shim;
+pub mod skills_install;
 pub mod tools;
 pub mod track_cmd;
 pub mod track_start;

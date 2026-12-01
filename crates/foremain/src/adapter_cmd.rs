@@ -14,6 +14,10 @@
 //! | `pi` | `<pi agent dir>/extensions/foremain.ts` (the shipped extension; pi's agent dir is `PI_CODING_AGENT_DIR`, else `~/.pi/agent`); the `AGENTS.md` managed block when run in a repository |
 //! | `hermes` | Tagged lines in the profile's `config.yaml` (`HERMES_HOME`, else `~/.hermes`): `pre_llm_call`, `pre_tool_call` and `on_session_end` hooks naming `--repo`, `--session` and `--bus`, and a `foremain bus mcp` server when the bus is known; the `AGENTS.md` managed block |
 //! | `claude-code` | Nothing: it is the plugin; this prints how to enable it |
+//!
+//! For `antigravity`, `codex`, `gemini` and `pi`, install also writes the skills
+//! embedded in this binary into the harness's user skills directory, and
+//! uninstall removes exactly them ([`crate::skills_install`]).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -1545,8 +1549,35 @@ fn run_gemini_like(
     }
 }
 
-/// Run `foremain adapter <verb> <harness>`.
+/// Run `foremain adapter <verb> <harness>`: the harness's wiring, then, for
+/// harnesses that read a user skills directory, the skills
+/// ([`crate::skills_install`]).
 pub fn run(m: &ArgMatches) -> ExitCode {
+    let code = run_wiring(m);
+    let Some((verb, vm)) = m.subcommand() else {
+        return code;
+    };
+    let harness = vm.get_one::<String>("harness").map_or("", String::as_str);
+    if crate::skills_install::target(harness, Path::new("/")).is_none()
+        || (verb != "status" && code != ExitCode::SUCCESS)
+    {
+        return code;
+    }
+    let apply = vm
+        .try_get_one::<bool>("apply")
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false);
+    let skills = crate::skills_install::run(harness, verb, apply);
+    if code == ExitCode::SUCCESS {
+        skills
+    } else {
+        code
+    }
+}
+
+fn run_wiring(m: &ArgMatches) -> ExitCode {
     let Some((verb, vm)) = m.subcommand() else {
         return ExitCode::from(2);
     };
