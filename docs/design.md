@@ -418,6 +418,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
+| `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
+| `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -1640,3 +1642,59 @@ A new skill `spend`, and one line each in `inchworm`, `team-lead` and `closeout`
 | U2 | `retro`, `--session`, `top` column, activity-stream tokens | Each retro row reproduced from a fixture ledger |
 | U3 | Hermes and agy readers | After their measurements; until then "not recorded" |
 | U4 | `spend` skill, close-out line, opt-in nudge | Skill CI gate; nudge fires once per threshold crossing |
+
+## 25. Orchestration economy
+
+**Status:** designed, not built, except where a row says otherwise.
+
+At least 90 percent of the tokens a team spends go to the task itself: reading what the task needs, writing and changing code and documents, running the checks. At most 10 percent go to coordination and overhead: re-reading context already read, waiting, messages between sessions, status, handoffs. foremAIn makes that split the default for any team, of any size and any harness, and measures it.
+
+One multi-session run before these mechanisms existed spent 64 percent of its tokens re-reading context, 11.8 percent waiting on CI inside model turns, 12.3 to 22 percent on coordination, and 7.4 percent on code edits. Each mechanism below removes one of those costs.
+
+### 25.1 Mechanisms
+
+| Mechanism | What it does | Removes | Status |
+|---|---|---|---|
+| Context budget | Each session has a budget of context size (default 200,000 tokens) and age (default 24 hours). At the budget the session finishes its current step, writes a handoff baton (the `handoff` skill), and a fresh session starts from the baton, the track record and the files it names, not from the old transcript. For a team lead the same happens automatically: the lead's state is its track record, the priority program and the queue, all files | Re-reading a long context on every turn | designed |
+| Scripts wait, models do not | Waiting is done by programs that cost no tokens and wake the agent only with a result: a merge driver that takes queued pull requests in order (rebase, wait for checks, merge, post `merged: #N` or `drop: #N`); CI and deploy watchers that end with one line (green, red with the failing check, timed out). An agent never polls inside its turns | Waiting on CI and merges inside model turns | merge driver: built as a pattern (a script outside the repository, driving a queue on the bus); watchers: designed |
+| Lane cap per account | The number of concurrent sessions per harness account is capped from the accounts view (usage against each limit, reset times, maxed accounts), so a team does not start more lanes than its allocation carries and lose turns to limits | Restarts and lost work at a usage limit | accounts view: written (in `foremain top` and `foremain lens`); the cap: designed |
+| One priority program | One file per team, `.foremain/program.md`, lists the work in priority order with an owner per item. Sessions read it instead of asking the lead what to do next; the lead changes the file, not a chat | Coordination by message | designed |
+| Message budget | A session posts to the bus at milestones (claimed, merged, blocked, done), not per step; status is one line per milestone. `foremain bus post` counts each session's posts per hour and warns past a set number | Status chatter | designed |
+| Briefs plus files | A task handed to another session is a short brief (goal, scope, done-when, what is ruled out) plus paths to files, never a long pasted conversation; the receiving session reads the files it needs | Re-reading pasted context | designed |
+| Work/overhead split as the measure | The usage ledger (24) classes each call (25.2). `foremain usage --by activity` shows the work share against the 90 percent goal per session, repo and team; `foremain usage retro` raises an alarm row when overhead passes 10 percent over the window, naming the largest overhead class and the mechanism above that addresses it | Overhead that nobody sees | ledger, classes and the work share: written (U0); the alarm: designed |
+
+### 25.2 How a call is classed
+
+Two measures, both from the ledger (24), with no model call:
+
+- **What the call did** (`activity`, written in U0): the class of the call's first tool use, stored as a class name only.
+
+| Group | Classes |
+|---|---|
+| Work | `edit`, `read`, `build-test` |
+| Overhead | `wait`, `ci-poll`, `git-pr`, `messaging`, `status`, `tooling` |
+| Other (never counted as work) | `remote`, `shell-unclassified` |
+
+A shell command is never work by default: it is classed by its program (build and test programs are `build-test`; `git` and `gh` are `git-pr`, and `gh pr checks|run|view` are `ci-poll`; `ssh`, `scp`, `rsync`, `curl`, `wget` are `remote`; anything else is `shell-unclassified`). Section 24.4 holds the full table.
+
+- **What the call carried**: every call re-reads its context, which the ledger records as `cache_read` (or `input` when the cache was missed). The context share of a session is its context tokens over its weighted total (24.5); it is overhead above what the task needs, and the context budget (25.1) caps it.
+
+The work share is work-class tokens over all tokens, weighted as in 24.5; `foremain usage` prints it against the 90 percent goal (`--by activity`). Designed, not built: a re-read of a file already read in the session counted as overhead (needs the activity stream of 12), and the alarm in `usage retro`.
+
+### 25.3 Defaults and knobs
+
+| Knob | Default | Where |
+|---|---|---|
+| Context budget | 200,000 tokens or 24 hours, whichever comes first | user config `orchestration.context_budget` |
+| Lane cap | the number of sessions the accounts view says an account carries before it reaches a limit in the current window | user config `orchestration.lanes_per_account` |
+| Message budget | 6 bus posts per session per hour | repo marker `orchestration.message_budget` |
+| Overhead alarm | 10 percent of tokens over 24 hours | user config `orchestration.overhead_alarm` |
+
+### 25.4 Build order
+
+| Step | Built | Gate |
+|---|---|---|
+| O0 | The retro alarm; re-reads counted as overhead (activity classes and the work share are in U0) | A fixture run raises the alarm past 10 percent and names the largest class |
+| O1 | CI and deploy watchers (`foremain watch checks <pr>`, `foremain watch deploy <id>`) that exit with one result line; the merge driver as `foremain forge queue` | A watched PR wakes the agent once, with the result; no model turn runs while it waits |
+| O2 | Context budget and automatic handoff | A session past the budget hands off and the next session finishes the task from the baton alone |
+| O3 | Priority program, message budget, lane cap | A three-lane fixture team runs with overhead under 10 percent in the ledger |
