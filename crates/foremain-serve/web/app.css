@@ -1,0 +1,37 @@
+:root {
+  --bg: #f5f7fa; --fg: #1f2933; --muted: #616e7c; --card: #ffffff;
+  --line: #d9e2ec; --accent: #2f6fde; --warn: #9a6700;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #11161c; --fg: #e4e7eb; --muted: #9aa5b1; --card: #1b222b; --line: #323f4b; --accent: #7aa7f7; --warn: #e3b341; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg);
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+h1 { font-size: 20px; margin: 12px 0; }
+h2 { font-size: 17px; margin: 8px 0; }
+#banner { color: var(--muted); font-size: 13px; margin: 0; }
+#banner.offline { color: var(--warn); }
+nav { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; }
+nav button { flex: 1; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; }
+nav button.on { border-color: var(--accent); color: var(--accent); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.meta { color: var(--muted); font-size: 13px; }
+.why { margin: 6px 0; }
+.options { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+button, input, select { font: inherit; }
+.options button, form button, .row button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+.options button.rec { background: var(--accent); color: var(--card); }
+.row { display: flex; gap: 6px; }
+.row input, form input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+form { display: flex; flex-wrap: wrap; gap: 6px; }
+select { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+ol { list-style: none; padding: 0; margin: 0 0 12px; }
+ol li { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.warn { color: var(--warn); }
+button:disabled { opacity: 0.4; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }

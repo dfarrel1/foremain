@@ -53,14 +53,61 @@ fn xml(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// A systemd argument: bare when it needs no quoting.
+fn sd_arg(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:=".contains(c))
+    {
+        s.to_owned()
+    } else {
+        sd_quote(s)
+    }
+}
+
 fn sd_quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// What a user unit runs: the foremain binary with `args`, under a launchd
+/// label or a systemd unit name.
+#[derive(Debug, Clone)]
+pub struct UnitSpec<'a> {
+    /// The launchd label.
+    pub label: &'a str,
+    /// The systemd user unit's file name.
+    pub systemd: &'a str,
+    /// Arguments after the binary.
+    pub args: &'a [&'a str],
+    /// The systemd description.
+    pub description: &'a str,
+    /// Where standard error goes.
+    pub log: PathBuf,
+}
+
 /// The keeper unit for `bin` (the foremain binary).
-#[allow(clippy::format_collect)]
 pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
-    let log = ctx.state.join("sessions-keeper.log");
+    user_unit(
+        ctx,
+        macos,
+        bin,
+        uid,
+        &UnitSpec {
+            label: LAUNCHD_LABEL,
+            systemd: SYSTEMD_UNIT,
+            args: &["sessions", "keeper", "run"],
+            description: "foremAIn session keeper (tab names, opt-in Overwatch, session summaries)",
+            log: ctx.state.join("sessions-keeper.log"),
+        },
+    )
+}
+
+/// A launchd agent (macOS) or systemd user unit that runs `bin` with
+/// `spec.args`, restarted on failure.
+#[allow(clippy::format_collect)]
+pub fn user_unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32, spec: &UnitSpec<'_>) -> Unit {
+    let log = &spec.log;
+    let (label, systemd) = (spec.label, spec.systemd);
     let passed: Vec<(&str, String)> = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH"]
         .into_iter()
         .filter_map(|k| ctx.env.get(k).map(|v| (k, v.to_owned())))
@@ -77,15 +124,20 @@ pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
             format!("\t<key>EnvironmentVariables</key>\n\t<dict>\n{envs}\t</dict>\n")
         };
         let text = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{LAUNCHD_LABEL}</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t\t<string>sessions</string>\n\t\t<string>keeper</string>\n\t\t<string>run</string>\n\t</array>\n{env_block}\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>ThrottleInterval</key>\n\t<integer>30</integer>\n\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n</dict>\n</plist>\n", // no-personal: allow (the plist DTD URL)
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{}</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n{}\t</array>\n{env_block}\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>ThrottleInterval</key>\n\t<integer>30</integer>\n\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n</dict>\n</plist>\n", // no-personal: allow (the plist DTD URL)
+            xml(label),
             xml(&b),
+            spec.args
+                .iter()
+                .map(|a| format!("\t\t<string>{}</string>\n", xml(a)))
+                .collect::<String>(),
             xml(&log.display().to_string())
         );
         let domain = format!("gui/{uid}");
         let path = ctx
             .home
             .join("Library/LaunchAgents")
-            .join(format!("{LAUNCHD_LABEL}.plist"));
+            .join(format!("{label}.plist"));
         Unit {
             start: vec![vec![
                 "launchctl".into(),
@@ -96,12 +148,12 @@ pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
             stop: vec![vec![
                 "launchctl".into(),
                 "bootout".into(),
-                format!("{domain}/{LAUNCHD_LABEL}"),
+                format!("{domain}/{label}"),
             ]],
             status: vec![
                 "launchctl".into(),
                 "print".into(),
-                format!("{domain}/{LAUNCHD_LABEL}"),
+                format!("{domain}/{label}"),
             ],
             path,
             text,
@@ -112,8 +164,14 @@ pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
             .map(|(k, v)| format!("Environment={}\n", sd_quote(&format!("{k}={v}"))))
             .collect();
         let text = format!(
-            "[Unit]\nDescription=foremAIn session keeper (tab names, opt-in Overwatch, session summaries)\n\n[Service]\nExecStart={} sessions keeper run\n{envs}Restart=on-failure\nRestartSec=30\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
+            "[Unit]\nDescription={}\n\n[Service]\nExecStart={} {}\n{envs}Restart=on-failure\nRestartSec=30\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
+            spec.description,
             sd_quote(&b),
+            spec.args
+                .iter()
+                .map(|a| sd_arg(a))
+                .collect::<Vec<_>>()
+                .join(" "),
             log.display()
         );
         let config = ctx
@@ -129,14 +187,11 @@ pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
                 .collect()
         };
         Unit {
-            path: config.join("systemd/user").join(SYSTEMD_UNIT),
+            path: config.join("systemd/user").join(systemd),
             text,
-            start: vec![
-                sc(&["daemon-reload"]),
-                sc(&["enable", "--now", SYSTEMD_UNIT]),
-            ],
-            stop: vec![sc(&["disable", "--now", SYSTEMD_UNIT])],
-            status: sc(&["is-active", "--quiet", SYSTEMD_UNIT]),
+            start: vec![sc(&["daemon-reload"]), sc(&["enable", "--now", systemd])],
+            stop: vec![sc(&["disable", "--now", systemd])],
+            status: sc(&["is-active", "--quiet", systemd]),
         }
     }
 }

@@ -21,6 +21,7 @@ foremain-bus.workspace = true
 anyhow.workspace = true
 foremain-git.workspace = true
 foremain-forge.workspace = true
+foremain-serve.workspace = true
 foremain-sys.workspace = true
 foremain-shell.workspace = true
 gethostname.workspace = true

@@ -16,6 +16,7 @@ foremain-git = { path = "crates/foremain-git" }
 foremain-shell = { path = "crates/foremain-shell" }
 foremain-adapters = { path = "crates/foremain-adapters" }
 foremain-sys = { path = "crates/foremain-sys" }
+foremain-serve = { path = "crates/foremain-serve" }
 foremain-converge = { path = "crates/foremain-converge" }
 foremain-forge = { path = "crates/foremain-forge" }
 clap = { version = "4", features = ["std", "help", "usage", "error-context", "suggestions"], default-features = false }

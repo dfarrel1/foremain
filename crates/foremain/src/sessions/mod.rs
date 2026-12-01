@@ -615,13 +615,13 @@ fn clone_ctx(c: &Ctx) -> Ctx {
     }
 }
 
-fn current_exe() -> Result<PathBuf, String> {
+pub(crate) fn current_exe() -> Result<PathBuf, String> {
     std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .map_err(|e| format!("cannot find the foremain binary: {e}"))
 }
 
-fn uid() -> u32 {
+pub(crate) fn uid() -> u32 {
     #[cfg(unix)]
     {
         rustix::process::getuid().as_raw()
@@ -666,40 +666,62 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         Err(e) => return fail("sessions keeper", &e),
     };
     let unit = keeper::unit(ctx, macos, &bin, uid());
+    unit_verb(
+        "sessions keeper",
+        "the keeper",
+        &unit,
+        verb,
+        vm.try_get_one::<bool>("apply")
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false),
+        "The keeper keeps tab names, reopens Overwatch only while it is enabled, and publishes session summaries when sessions.bus is set.",
+    )
+}
+
+/// `install`, `uninstall` or `status` of a user unit (launchd or systemd);
+/// install and uninstall are dry runs without `apply`.
+pub(crate) fn unit_verb(
+    cmd: &str,
+    what: &str,
+    unit: &keeper::Unit,
+    verb: &str,
+    apply: bool,
+    note: &str,
+) -> ExitCode {
     match verb {
         "install" => {
-            if !vm.get_flag("apply") {
+            if !apply {
                 println!("would write {}:\n{}", unit.path.display(), unit.text);
                 for c in &unit.start {
                     println!("would run: {}", c.join(" "));
                 }
-                println!(
-                    "\nThe keeper keeps tab names, reopens Overwatch only while it is enabled, and publishes session summaries when sessions.bus is set.\nrun again with --apply to install it"
-                );
+                println!("\n{note}\nrun again with --apply to install it");
                 return ExitCode::SUCCESS;
             }
             if let Err(e) = crate::hook::state::write_private(&unit.path, unit.text.as_bytes()) {
                 return fail(
-                    "sessions keeper install",
+                    &format!("{cmd} install"),
                     &format!("write {}: {e}", unit.path.display()),
                 );
             }
             match keeper::run_all(&unit.start) {
                 Ok(()) => {
-                    println!("installed {} and started the keeper", unit.path.display());
+                    println!("installed {} and started {what}", unit.path.display());
                     ExitCode::SUCCESS
                 }
                 Err(e) => fail(
-                    "sessions keeper install",
+                    &format!("{cmd} install"),
                     &format!(
-                        "{e}\nthe unit file is at {}; start it by hand or run foremain sessions keeper uninstall --apply",
+                        "{e}\nthe unit file is at {}; start it by hand or run foremain {cmd} uninstall --apply",
                         unit.path.display()
                     ),
                 ),
             }
         }
         "uninstall" => {
-            if !vm.get_flag("apply") {
+            if !apply {
                 for c in &unit.stop {
                     println!("would run: {}", c.join(" "));
                 }
@@ -709,22 +731,21 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
                 );
                 return ExitCode::SUCCESS;
             }
-            let stopped = keeper::run_all(&unit.stop);
-            let removed = std::fs::remove_file(&unit.path);
-            match (stopped, removed) {
-                (_, Ok(())) => {
-                    println!("stopped the keeper and removed {}", unit.path.display());
+            let _stopped = keeper::run_all(&unit.stop);
+            match std::fs::remove_file(&unit.path) {
+                Ok(()) => {
+                    println!("stopped {what} and removed {}", unit.path.display());
                     ExitCode::SUCCESS
                 }
-                (_, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     println!(
-                        "the keeper was not installed ({} does not exist)",
+                        "{what} was not installed ({} does not exist)",
                         unit.path.display()
                     );
                     ExitCode::SUCCESS
                 }
-                (_, Err(e)) => fail(
-                    "sessions keeper uninstall",
+                Err(e) => fail(
+                    &format!("{cmd} uninstall"),
                     &format!("remove {}: {e}", unit.path.display()),
                 ),
             }
@@ -732,13 +753,13 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         "status" => {
             let installed = unit.path.is_file();
             println!(
-                "keeper: {}; {}\nunit: {}",
+                "{what}: {}; {}\nunit: {}",
                 if installed {
-                    "installed"
+                    "installed".to_owned()
                 } else {
-                    "not installed (opt-in: foremain sessions keeper install)"
+                    format!("not installed (opt-in: foremain {cmd} install)")
                 },
-                if installed && keeper::running(&unit) {
+                if installed && keeper::running(unit) {
                     "running"
                 } else {
                     "not running"

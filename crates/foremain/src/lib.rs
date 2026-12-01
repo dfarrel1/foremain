@@ -21,6 +21,7 @@ pub mod instructions;
 pub mod no_personal;
 pub mod repo;
 pub mod run_cmd;
+pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
 pub mod skills_install;
@@ -213,6 +214,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["status", "pr", "note"],
     },
     Group {
+        name: "serve",
+        about: "Serve the phone page on a private listener",
+        verbs: &["run", "pair", "revoke", "status"],
+    },
+    Group {
         name: "prompt-line",
         about: "One short line for a shell prompt",
         verbs: &[],
@@ -307,8 +313,8 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge"]
-        | ["adapter" | "bus" | "forge", _]
+        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve"]
+        | ["adapter" | "bus" | "forge" | "serve", _]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -331,6 +337,10 @@ pub fn command() -> Command {
         }
         if g.name == "forge" {
             root = root.subcommand(forge_cmd::command());
+            continue;
+        }
+        if g.name == "serve" {
+            root = root.subcommand(serve_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -554,6 +564,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("bus", _) => bus::run(gm),
         ("converge", _) => converge_cmd::run(gm),
         ("forge", _) => forge_cmd::run(gm),
+        ("serve", _) => serve_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

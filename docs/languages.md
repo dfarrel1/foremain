@@ -13,6 +13,7 @@ This page mirrors section 6 of [design.md](design.md). CI (`cargo xtask language
 | **Markdown** | `.md`, `.mdc` | Skills, agents, practices, templates, docs; `.mdc` is Cursor's rules format | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | `.yaml`, `.yml`, `.json`, `.jsonl`, `.toml`, `.lock`, `.tsv` | Config, schemas, workflows, `Cargo.toml`, `Cargo.lock`, loop results, recorded harness transcripts (JSON Lines) as test fixtures | Data, not code |
 | **HCL (Terraform)** | `.tf`, `.tftpl`, `backend.hcl.example` | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository; the `.tftpl` is the first-boot idle-stop script Terraform renders into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (design 23.13) |
+| **HTML / CSS / JavaScript** | `.html`, `.css`, `.js`, `.webmanifest`, `.svg` | `crates/foremain-serve/web/`: the phone page's shell (design 11.2), one JavaScript glue file and a service worker, embedded in the binary | The phone's browser runs only these. The glue renders what the server returns and sends the allowed actions; no decision logic |
 | **Plain files** | `LICENSE-MIT`, `LICENSE-APACHE`, `.gitignore` | License texts and git configuration | Text, not code |
 
 Go and Python leave the tree when their tools reach parity; nothing in foremAIn is written in them.
