@@ -10,14 +10,33 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const BUS: &str = "b";
-pub const WAIT: Duration = Duration::from_secs(20);
+/// How long a test waits for something to happen. Every wait returns as
+/// soon as its condition holds, so this is only the deadline for a failure;
+/// it is generous because the CI pool's machines run several jobs at once.
+pub const WAIT: Duration = Duration::from_secs(90);
 
+/// A port for a test daemon to listen on. Not from the kernel's ephemeral
+/// range (asking for port 0 gives one): on a busy CI host other processes'
+/// outgoing connections take ephemeral ports all the time, so a port free
+/// when probed was often taken by the time the daemon bound it ("Address
+/// already in use"). Ports come from 20000-29999 instead, walked from a
+/// per-process start so parallel test processes differ, and each is checked
+/// free before use.
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let start = std::process::id().wrapping_mul(7919).wrapping_add(nanos);
+    for _ in 0..10_000 {
+        let n = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
+        let port = u16::try_from(20_000 + n).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free port in 20000-29999");
 }
 
 pub fn tmpdir(tag: &str) -> PathBuf {
@@ -117,24 +136,53 @@ impl Node {
     }
 
     pub fn start(&mut self) {
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.log)
-            .unwrap();
-        let child = self
-            .cmd()
-            .arg("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap();
-        self.child = Some(child);
-        wait_until(
-            || self.log_text().contains("abusd: ready"),
-            "daemon ready",
-            || self.log_text(),
-        );
+        let start = Instant::now();
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let log = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.log)
+                .unwrap();
+            let child = self
+                .cmd()
+                .arg("run")
+                .stdout(Stdio::null())
+                .stderr(log)
+                .spawn()
+                .unwrap();
+            self.child = Some(child);
+            // Ready, or exited: a port the previous daemon (or another job on
+            // a busy host) still holds is retried for a while; any other exit
+            // fails at once instead of waiting out the deadline.
+            loop {
+                if self.log_text().contains("abusd: ready") {
+                    return;
+                }
+                if let Some(status) = self.exited() {
+                    let text = self.log_text();
+                    if text.contains("Address already in use") && start.elapsed() < WAIT {
+                        std::thread::sleep(Duration::from_millis(500));
+                        break;
+                    }
+                    panic!("abusd exited before ready ({status}, attempt {attempts}):\n{text}");
+                }
+                assert!(
+                    start.elapsed() < WAIT,
+                    "timed out waiting for daemon ready\n{}",
+                    self.log_text()
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// Whether the daemon process has exited, and with what status.
+    pub fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.child
+            .as_mut()
+            .and_then(|c| c.try_wait().ok().flatten())
     }
 
     pub fn stop(&mut self) {
