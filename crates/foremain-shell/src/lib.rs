@@ -39,7 +39,9 @@ pub const MAX_LEN: usize = 256 * 1024;
 /// backtracking grows exponentially with it (found by fuzzing).
 const MAX_PAREN_DEPTH: usize = 10;
 
-/// Time budget for one parse.
+/// Time budget for one call to [`parse`], shared by every nested parse it
+/// makes (substitutions, `-c` strings, here-documents): once it is spent,
+/// what is left is scanned at the token level.
 const PARSE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Shells whose `-c` string or standard input is a command line.
@@ -47,14 +49,23 @@ const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh", "mksh", "ash"];
 
 /// Parse `command` as bash.
 pub fn parse(command: &str) -> ParsedCommand {
-    let mut w = Walker::default();
+    parse_within(command, PARSE_BUDGET)
+}
+
+/// [`parse`] with its time budget given, for tests.
+fn parse_within(command: &str, budget: std::time::Duration) -> ParsedCommand {
+    let mut w = Walker {
+        out: Vec::new(),
+        depth: 0,
+        deadline: std::time::Instant::now() + budget,
+    };
     let status = if command.len() > MAX_LEN {
         w.fallback(command, &Cwd::Session, Origin::TopLevel, &[]);
         ParseStatus::Fallback {
             error: format!("command longer than {MAX_LEN} bytes"),
         }
     } else {
-        match program(command) {
+        match program(command, w.deadline) {
             Ok(prog) => {
                 let mut st = State::default();
                 w.program(&prog, &mut st, Origin::TopLevel);
@@ -81,7 +92,13 @@ fn options() -> ParserOptions {
     }
 }
 
-fn program(text: &str) -> Result<ast::Program, String> {
+fn program(text: &str, deadline: std::time::Instant) -> Result<ast::Program, String> {
+    let Some(budget) = deadline.checked_duration_since(std::time::Instant::now()) else {
+        return Err(format!(
+            "the parse budget of {} ms is spent",
+            PARSE_BUDGET.as_millis()
+        ));
+    };
     let depth = paren_depth(text);
     if depth > MAX_PAREN_DEPTH {
         return Err(format!(
@@ -110,26 +127,58 @@ fn program(text: &str) -> Result<ast::Program, String> {
     if spawned.is_err() {
         return Err("could not start the parser thread".to_owned());
     }
-    match rx.recv_timeout(PARSE_BUDGET) {
+    match rx.recv_timeout(budget) {
         Ok(r) => r,
         Err(_) => Err(format!(
-            "the parser took longer than {} ms",
+            "the parser ran past the parse budget of {} ms",
             PARSE_BUDGET.as_millis()
         )),
     }
 }
 
-/// Deepest nesting of `(` in the text, read without quote tracking (so it
-/// over-counts, never under-counts).
+/// Deepest nesting of `(` in the text, skipping single-quoted text and the
+/// plain text of double quotes (a `$(` inside double quotes still counts):
+/// a commit message's parentheses are prose, not code. It may still
+/// over-count, never meaningfully under-count, and the parse budget bounds
+/// what it misses.
 fn paren_depth(text: &str) -> usize {
     let (mut depth, mut max) = (0usize, 0usize);
-    for c in text.chars() {
+    // One entry per open parenthesis: for a `$(`, the double-quote state it
+    // returns to when it closes; `None` for a plain `(`.
+    let mut in_dq = false;
+    let mut open: Vec<Option<bool>> = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '(' => {
+            '\\' => {
+                chars.next();
+            }
+            '\'' if !in_dq => {
+                for d in chars.by_ref() {
+                    if d == '\'' {
+                        break;
+                    }
+                }
+            }
+            '"' => in_dq = !in_dq,
+            '$' if chars.peek() == Some(&'(') => {
+                chars.next();
+                open.push(Some(in_dq));
+                in_dq = false;
                 depth += 1;
                 max = max.max(depth);
             }
-            ')' => depth = depth.saturating_sub(1),
+            '(' if !in_dq => {
+                open.push(None);
+                depth += 1;
+                max = max.max(depth);
+            }
+            ')' if !in_dq => {
+                depth = depth.saturating_sub(1);
+                if let Some(Some(back)) = open.pop() {
+                    in_dq = back;
+                }
+            }
             _ => {}
         }
     }
@@ -162,10 +211,12 @@ impl State {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Walker {
     out: Vec<SimpleCommand>,
     depth: usize,
+    /// When the whole call's parse budget runs out.
+    deadline: std::time::Instant,
 }
 
 impl Walker {
@@ -326,7 +377,7 @@ impl Walker {
             return;
         }
         self.depth += 1;
-        match program(text) {
+        match program(text, self.deadline) {
             Ok(prog) => {
                 let mut st = State {
                     cwd: cwd.clone(),
@@ -516,6 +567,7 @@ impl Walker {
             }
         }
         let new_cwd = match name.as_deref() {
+            Some("pushd") if eff.len() == 1 => Some(Cwd::Unknown),
             Some("cd" | "pushd") => Some(cd_target(&st.cwd, &eff[1..])),
             Some("popd") => Some(Cwd::Unknown),
             _ => None,

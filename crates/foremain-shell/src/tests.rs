@@ -218,3 +218,38 @@ fn output_redirections_are_writes() {
     let p = parse("cat x >& out");
     assert_eq!(p.commands[0].writes[0].text(), "out");
 }
+
+#[test]
+fn quoted_parentheses_are_prose_for_the_depth_limit() {
+    assert_eq!(paren_depth("echo '((((((((((((x))))))))))))'"), 0);
+    assert_eq!(paren_depth("git commit -m \"a (b (c (d)))\""), 0);
+    assert_eq!(paren_depth("echo \"$(a (b) )\""), 2);
+    assert_eq!(paren_depth("( ( x ) )"), 2);
+    // Twelve nested parentheses of prose in a message still parse as bash.
+    let msg = format!("git commit -m \"{}x{}\"", "(".repeat(12), ")".repeat(12));
+    assert_eq!(parse(&msg).status, ParseStatus::Parsed);
+}
+
+#[test]
+fn one_budget_covers_every_nested_parse() {
+    // A spent budget sends the whole command to the token scan, nested
+    // strings included, instead of starting a fresh budget per level.
+    let p = parse_within(
+        "bash -c 'git status' && echo $(git log)",
+        std::time::Duration::ZERO,
+    );
+    assert!(matches!(p.status, ParseStatus::Fallback { .. }));
+    assert!(
+        p.commands
+            .iter()
+            .any(|c| c.argv.first().is_some_and(|w| w.text() == "git"))
+    );
+}
+
+#[test]
+fn pushd_without_an_operand_leaves_the_directory_unknown() {
+    let p = parse("cd /a && pushd && git status");
+    assert_eq!(find(&p, "git").cwd, Cwd::Unknown);
+    let p = parse("pushd /b && git status");
+    assert_eq!(find(&p, "git").cwd, Cwd::Path("/b".into()));
+}
