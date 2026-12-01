@@ -9,8 +9,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
 use crate::env::Env;
-use crate::file::write_atomic;
 use crate::location::{self, BUS_FILE, Source};
+use foremain_sys::fsx::{Durability, Mode, write_atomic};
 
 /// What adding a legacy source would do, or did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,10 +104,11 @@ pub fn apply(plan: &Plan) -> Result<()> {
     if !plan.change {
         return Ok(());
     }
-    let before = fs::metadata(&plan.config).ok().map(|m| m.permissions());
-    write_atomic(&plan.config, plan.new_text.as_bytes())?;
-    if let Some(p) = before {
-        fs::set_permissions(&plan.config, p)?;
-    }
-    Ok(())
+    write_atomic(
+        &plan.config,
+        plan.new_text.as_bytes(),
+        Mode::Keep,
+        Durability::Durable,
+    )
+    .with_context(|| format!("write {}", plan.config.display()))
 }

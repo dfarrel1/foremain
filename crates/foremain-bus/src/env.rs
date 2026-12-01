@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
+use foremain_sys::paths::{Base, Paths};
 
 /// Environment variables, home directory and parent process of one run.
 #[derive(Debug, Clone, Default)]
@@ -74,23 +75,27 @@ impl Env {
             .ok_or_else(|| anyhow!("HOME is not set; set it to your home directory"))
     }
 
-    fn xdg(&self, var: &str, fallback: &[&str]) -> Result<PathBuf> {
-        if let Some(v) = self.get(var) {
-            return Ok(PathBuf::from(v).join(crate::BUS_DIR));
-        }
-        let mut p = self.home()?;
-        p.extend(fallback);
-        Ok(p.join(crate::BUS_DIR))
+    /// The XDG base directories of this environment, resolved by
+    /// `foremain_sys::paths` (a relative value is ignored, as the XDG rules
+    /// say).
+    pub fn paths(&self) -> Paths {
+        Paths::from_lookup(|k| self.get(k).map(String::from))
+    }
+
+    fn bus_dir(&self, base: Base) -> Result<PathBuf> {
+        self.paths()
+            .app(base, crate::BUS_DIR)
+            .map_err(|e| anyhow!("{e}"))
     }
 
     /// `${XDG_STATE_HOME:-~/.local/state}/agent-bus`: bus files and cursors.
     pub fn state_dir(&self) -> Result<PathBuf> {
-        self.xdg("XDG_STATE_HOME", &[".local", "state"])
+        self.bus_dir(Base::State)
     }
 
     /// `${XDG_CONFIG_HOME:-~/.config}/agent-bus`: `config.yaml`, `abusd.json`,
     /// `trust.json`, keys.
     pub fn config_dir(&self) -> Result<PathBuf> {
-        self.xdg("XDG_CONFIG_HOME", &[".config"])
+        self.bus_dir(Base::Config)
     }
 }

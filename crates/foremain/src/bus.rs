@@ -12,11 +12,12 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_bus::deliver::{self, Harness};
-use foremain_bus::file::{Record, mkdirs, system_clock};
+use foremain_bus::file::{Record, system_clock};
 use foremain_bus::ops::{self, FRAMING, PostOpts};
 use foremain_bus::service::{self, Manager};
 use foremain_bus::{Env, legacy, location, mcp};
 use foremain_core::bus::{INTERNAL, LEVELS, validate_ns};
+use foremain_sys::fsx;
 
 fn bus_arg() -> Arg {
     Arg::new("bus")
@@ -561,7 +562,7 @@ fn service_install(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Resul
         std::fs::create_dir_all(d)?;
     }
     if let Some(d) = unit.log.parent() {
-        mkdirs(d)?;
+        fsx::ensure_private_dir(d)?;
     }
     std::fs::write(&unit.path, &unit.text)
         .with_context(|| format!("write {}", unit.path.display()))?;
@@ -634,33 +635,16 @@ fn service_status(env: &Env, mgr: Manager, uid: &str) -> Result<()> {
     Ok(())
 }
 
-/// The delivery log: `${XDG_STATE_HOME}/foremain/deliver.log`, kept under
-/// 256 KB by dropping its older half.
+/// The delivery log: `${XDG_STATE_HOME}/foremain/deliver.log`, kept near
+/// 256 KB by `fsx::append_line`, which drops the older half at a line
+/// boundary.
 fn deliver_log(env: &Env, lines: &[String]) {
     const CAP: u64 = 256 * 1024;
-    let Ok(state) = env.state_dir() else { return };
-    let Some(base) = state.parent() else { return };
-    let dir = base.join("foremain");
-    if mkdirs(&dir).is_err() {
-        return;
-    }
+    let Ok(dir) = env.paths().state() else { return };
     let p = dir.join("deliver.log");
-    if std::fs::metadata(&p).is_ok_and(|m| m.len() > CAP)
-        && let Ok(text) = std::fs::read_to_string(&p)
-    {
-        let keep = &text[text.len() / 2..];
-        let keep = keep.find('\n').map_or(keep, |i| &keep[i + 1..]);
-        let _ = std::fs::write(&p, keep);
-    }
     let ts = foremain_core::bus::time::format_ts((system_clock())().div_euclid(1000));
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&p)
-    {
-        for l in lines {
-            let _ = writeln!(f, "{ts} {l}");
-        }
+    for l in lines {
+        let _ = fsx::append_line(&p, &format!("{ts} {l}"), CAP);
     }
 }
 

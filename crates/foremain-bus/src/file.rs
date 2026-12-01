@@ -15,6 +15,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use foremain_core::bus::time::{format_ts, parse_ts};
 use foremain_core::bus::{Event, INTERNAL, derived_id, space_of, ulid, valid_name, validate_ns};
 
+use foremain_sys::fsx::{Durability, Mode, ensure_private_dir, write_atomic};
+
 use crate::env::Env;
 use crate::identity::Identity;
 use crate::location::legacy_file;
@@ -36,18 +38,6 @@ pub fn system_clock() -> Clock {
     })
 }
 
-/// Create a directory and its parents, mode 0700 for those created.
-pub fn mkdirs(p: &Path) -> std::io::Result<()> {
-    let mut b = fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(p)
-}
-
 fn open_append(p: &Path) -> std::io::Result<File> {
     let mut o = OpenOptions::new();
     o.append(true).create(true);
@@ -57,29 +47,6 @@ fn open_append(p: &Path) -> std::io::Result<File> {
         o.mode(0o600);
     }
     o.open(p)
-}
-
-/// Write a file atomically (temporary file and rename), mode 0600.
-pub fn write_atomic(p: &Path, data: &[u8]) -> Result<()> {
-    if let Some(d) = p.parent() {
-        mkdirs(d)?;
-    }
-    let tmp = p.with_extension("tmp");
-    let _ = fs::remove_file(&tmp);
-    let mut o = OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o
-        .open(&tmp)
-        .with_context(|| format!("create {}", tmp.display()))?;
-    f.write_all(data)?;
-    drop(f);
-    fs::rename(&tmp, p).with_context(|| format!("rename {} to {}", tmp.display(), p.display()))?;
-    Ok(())
 }
 
 /// An event read from a file, with where it was found.
@@ -197,7 +164,7 @@ impl Layout {
     pub fn prepare(&self, ns: &str) -> Result<()> {
         let real = self.real_file(ns)?;
         if let Some(d) = real.parent() {
-            mkdirs(d)?;
+            ensure_private_dir(d)?;
         }
         let link = self.file(ns)?;
         if link == real {
@@ -210,7 +177,7 @@ impl Layout {
             return Ok(());
         }
         if let Some(d) = link.parent() {
-            mkdirs(d)?;
+            ensure_private_dir(d)?;
         }
         match fs::symlink_metadata(&link) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -413,10 +380,14 @@ impl Bus {
 
     /// Store a session's cursor for a namespace.
     pub fn store_cursor(&self, ns: &str, session: &str, off: u64) -> Result<()> {
+        let p = self.layout.cursor_file(ns, session)?;
         write_atomic(
-            &self.layout.cursor_file(ns, session)?,
+            &p,
             format!("{off}\n").as_bytes(),
+            Mode::Private,
+            Durability::Atomic,
         )
+        .with_context(|| format!("write cursor {}", p.display()))
     }
 
     /// Whether a session has a stored cursor for a namespace.

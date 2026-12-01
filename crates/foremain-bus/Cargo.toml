@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 foremain-core.workspace = true
 foremain-git.workspace = true
+foremain-sys.workspace = true
+gethostname.workspace = true
 anyhow.workspace = true
 getrandom.workspace = true
 serde.workspace = true

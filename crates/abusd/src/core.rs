@@ -12,100 +12,47 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+pub use foremain_bus::Env;
+use foremain_bus::file::Layout;
+use foremain_bus::{identity, location};
 pub use foremain_core::bus::time::{format_ts, parse_ts};
 pub use foremain_core::bus::{
     Envelope, INTERNAL, KEY_ROOT, LineView, Policy, SHARED_PREFIX, Trust, TrustEntry,
     check_wire_line, line_id, line_topic, parse_line, sign, space_of, valid_bus, valid_name,
     verify,
 };
+use foremain_sys::fsx::ensure_private_dir;
 
-// ---------- paths ----------
+// ---------- paths and machine configuration ----------
+//
+// Paths, `config.yaml` and the host name come from `foremain_bus`, the
+// code `foremain bus` uses, so the CLI and the daemon always agree on the
+// bus directories, the party, the legacy layout and the machine name.
 
-fn home() -> Result<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| anyhow!("HOME is not set"))
+/// The environment of this process, as `foremain_bus` reads it.
+pub fn env() -> Env {
+    Env::from_process()
 }
 
-fn xdg(var: &str, fallback: &[&str]) -> Result<PathBuf> {
-    match std::env::var_os(var) {
-        Some(v) if !v.is_empty() => Ok(PathBuf::from(v).join("agent-bus")),
-        _ => {
-            let mut p = home()?;
-            for f in fallback {
-                p.push(f);
-            }
-            Ok(p.join("agent-bus"))
-        }
-    }
-}
-
-pub fn state_dir() -> Result<PathBuf> {
-    xdg("XDG_STATE_HOME", &[".local", "state"])
-}
-
+/// `${XDG_CONFIG_HOME:-~/.config}/agent-bus`.
 pub fn config_dir() -> Result<PathBuf> {
-    xdg("XDG_CONFIG_HOME", &[".config"])
-}
-
-fn ns_rel(ns: &str) -> PathBuf {
-    match space_of(ns) {
-        Some(space) => Path::new("shared").join(space),
-        None => PathBuf::from("internal"),
-    }
-}
-
-/// The path agents use for a namespace file (a link in legacy mode for internal).
-pub fn ns_file(state: &Path, bus: &str, ns: &str) -> PathBuf {
-    let mut p = state.join("buses").join(bus).join(ns_rel(ns));
-    p.set_extension("jsonl");
-    p
-}
-
-/// The regular file holding a namespace's events.
-pub fn real_file(state: &Path, bus: &str, ns: &str, legacy: bool) -> Result<PathBuf> {
-    if legacy && ns == INTERNAL {
-        Ok(home()?
-            .join(".claude")
-            .join("state")
-            .join(format!("session-bus-{bus}.jsonl")))
-    } else {
-        Ok(ns_file(state, bus, ns))
-    }
+    env().config_dir()
 }
 
 /// Envelope store of the daemon for a namespace.
 pub fn env_store(state: &Path, bus: &str, ns: &str) -> PathBuf {
-    let mut p = state.join("sync").join(bus).join(ns_rel(ns));
+    let rel = match space_of(ns) {
+        Some(space) => Path::new("shared").join(space),
+        None => PathBuf::from("internal"),
+    };
+    let mut p = state.join("sync").join(bus).join(rel);
     p.set_extension("env.jsonl");
     p
 }
 
-// ---------- configuration ----------
-
-/// Reads a top-level scalar from a flat "key: value" file with the rules of
-/// the hook's `aw_get` and the Go package's `ReadFlatKey`.
-pub fn read_flat_key(path: &Path, key: &str) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    let prefix = format!("{key}:");
-    let line = text.lines().find(|l| l.starts_with(&prefix))?;
-    let mut v = line[prefix.len()..].trim().to_string();
-    if let Some(i) = v.find(" #").or_else(|| v.find("\t#")) {
-        v.truncate(i);
-    }
-    let v = v.trim();
-    let v = v
-        .strip_prefix('"')
-        .or_else(|| v.strip_prefix('\''))
-        .unwrap_or(v);
-    let v = v
-        .strip_suffix('"')
-        .or_else(|| v.strip_suffix('\''))
-        .unwrap_or(v);
-    Some(v.trim().to_string())
-}
-
-/// Machine configuration shared with the Go side: config.yaml and environment.
+/// This computer's party and machine name, and whether it uses the version 1
+/// layout: `config.yaml` and the environment, read by
+/// [`foremain_bus::location::load_config`].
 #[derive(Debug, Clone)]
 #[allow(clippy::struct_field_names)] // `machine` is the config.yaml key
 pub struct Machine {
@@ -114,33 +61,10 @@ pub struct Machine {
     pub legacy: bool,
 }
 
-pub fn load_machine() -> Result<Machine> {
-    let p = config_dir()?.join("config.yaml");
-    let mut party = read_flat_key(&p, "party").unwrap_or_default();
-    let mut machine = read_flat_key(&p, "machine").unwrap_or_default();
-    // Version 1 file layout: off unless asked for (design 12).
-    let mut legacy = read_flat_key(&p, "legacy").is_some_and(|v| parse_bool(&v, false));
-    if let Ok(v) = std::env::var("AGENT_BUS_PARTY")
-        && !v.is_empty()
-    {
-        party = v;
-    }
-    if let Ok(v) = std::env::var("AGENT_BUS_LEGACY")
-        && !v.is_empty()
-    {
-        legacy = parse_bool(&v, false);
-    }
-    if machine.is_empty() {
-        machine = hostname();
-    }
-    if !valid_name(&party) {
-        bail!(
-            "party {party:?} must be set (party: in {}) and match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
-            p.display()
-        );
-    }
-    let machine: String = machine
-        .to_ascii_lowercase()
+/// The machine name as it goes into a certificate common name: lower case,
+/// and anything but `[a-z0-9._-]` as `-`.
+fn cert_name(raw: &str) -> String {
+    raw.to_ascii_lowercase()
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
@@ -149,30 +73,36 @@ pub fn load_machine() -> Result<Machine> {
                 '-'
             }
         })
-        .collect();
-    Ok(Machine {
-        party,
-        machine,
-        legacy,
-    })
+        .collect()
 }
 
-fn parse_bool(s: &str, def: bool) -> bool {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => true,
-        "0" | "false" | "no" | "off" => false,
-        _ => def,
+pub fn load_machine(env: &Env) -> Result<Machine> {
+    let cfg = location::load_config(env)?;
+    if !valid_name(&cfg.party) {
+        bail!(
+            "party {:?} must be set (party: in {}, or FOREMAIN_BUS_PARTY) and match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
+            cfg.party,
+            env.config_dir()?.join("config.yaml").display()
+        );
     }
-}
-
-fn hostname() -> String {
-    fs::read_to_string("/proc/sys/kernel/hostname")
-        .or_else(|_| fs::read_to_string("/etc/hostname"))
-        .map(|s| s.trim().split('.').next().unwrap_or("").to_string())
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOSTNAME").ok())
-        .unwrap_or_else(|| "machine".into())
+    let machine = if cfg.machine.is_empty() {
+        // The short host name, as the certificate names a computer, not a
+        // domain.
+        let h = identity::hostname(env);
+        let short = h.split('.').next().unwrap_or("").to_string();
+        if short.is_empty() {
+            "machine".into()
+        } else {
+            short
+        }
+    } else {
+        cfg.machine
+    };
+    Ok(Machine {
+        party: cfg.party,
+        machine: cert_name(&machine),
+        legacy: cfg.legacy,
+    })
 }
 
 /// Daemon configuration: abusd.json in the configuration directory.
@@ -426,22 +356,15 @@ pub struct Lane {
 }
 
 impl Lane {
-    pub fn open(state: &Path, bus: &str, ns: &str, legacy: bool) -> Result<Lane> {
-        let file = real_file(state, bus, ns, legacy)?;
-        if let Some(d) = file.parent() {
-            fs::create_dir_all(d)?;
-        }
-        let link = ns_file(state, bus, ns);
-        if link != file && fs::symlink_metadata(&link).is_err() {
-            if let Some(d) = link.parent() {
-                fs::create_dir_all(d)?;
-            }
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&file, &link)?;
-        }
-        let env_path = env_store(state, bus, ns);
+    /// Open one namespace of a bus: the files `foremain bus` uses (created
+    /// and checked by [`Layout::prepare`]) and the daemon's envelope store.
+    pub fn open(layout: &Layout, ns: &str) -> Result<Lane> {
+        layout.prepare(ns)?;
+        let file = layout.real_file(ns)?;
+        let bus = layout.bus.as_str();
+        let env_path = env_store(&layout.state, bus, ns);
         if let Some(d) = env_path.parent() {
-            fs::create_dir_all(d)?;
+            ensure_private_dir(d)?;
         }
         let mut lane = Lane {
             ns: ns.into(),
@@ -763,6 +686,63 @@ mod tests {
         }
     }
 
+    /// Regression: abusd read only `AGENT_BUS_PARTY` and `AGENT_BUS_LEGACY`,
+    /// so with `FOREMAIN_BUS_PARTY` set the CLI wrote one party and the
+    /// daemon signed as another; and without `machine:` a launchd agent on
+    /// macOS was named `machine`. The daemon now reads the CLI's config.
+    #[test]
+    fn machine_config_matches_the_cli() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join("config/agent-bus");
+        fs::create_dir_all(&cfg).unwrap();
+        fs::write(
+            cfg.join("config.yaml"),
+            "party: acme\nmachine: Work Horse\n",
+        )
+        .unwrap();
+        let env = Env::from_pairs([
+            ("HOME", d.path().to_string_lossy().into_owned()),
+            (
+                "XDG_CONFIG_HOME",
+                d.path().join("config").to_string_lossy().into_owned(),
+            ),
+            ("FOREMAIN_BUS_PARTY", "other".into()),
+            ("FOREMAIN_BUS_LEGACY", "1".into()),
+        ]);
+        let m = load_machine(&env).unwrap();
+        assert_eq!(
+            (m.party.as_str(), m.machine.as_str(), m.legacy),
+            ("other", "work-horse", true)
+        );
+        let cli = location::load_config(&env).unwrap();
+        assert_eq!((cli.party.as_str(), cli.legacy), ("other", true));
+
+        // No machine: the host name from the system, never the literal
+        // fallback when the system has one.
+        fs::write(cfg.join("config.yaml"), "party: acme\n").unwrap();
+        let m = load_machine(&env).unwrap();
+        assert!(
+            !m.machine.is_empty() && !m.machine.contains('.'),
+            "{}",
+            m.machine
+        );
+        let host = gethostname::gethostname().to_string_lossy().into_owned();
+        if !host.is_empty() {
+            assert_ne!(m.machine, "machine");
+        }
+    }
+
+    fn test_lane(d: &Path) -> Lane {
+        let env = Env::from_pairs([
+            ("HOME", d.to_string_lossy().into_owned()),
+            (
+                "XDG_STATE_HOME",
+                d.join("state").to_string_lossy().into_owned(),
+            ),
+        ]);
+        Lane::open(&Layout::new(&env, "b", false).unwrap(), INTERNAL).unwrap()
+    }
+
     fn held_env(id: &str, ts: &str) -> Envelope {
         Envelope {
             ev: 1,
@@ -783,7 +763,7 @@ mod tests {
     #[test]
     fn digest_survives_a_ts_that_is_not_ascii() {
         let d = tempfile::tempdir().unwrap();
-        let mut lane = Lane::open(d.path(), "b", INTERNAL, false).unwrap();
+        let mut lane = test_lane(d.path());
         assert!(lane.remember(held_env("bad", "aaaaaaaaa\u{e9}xyz")));
         assert!(lane.remember(held_env("short", "2026")));
         assert!(lane.remember(held_env("good", "2026-11-11T14:02:07Z")));
@@ -823,7 +803,7 @@ mod tests {
     #[test]
     fn bad_lines_are_neither_published_nor_imported() {
         let d = tempfile::tempdir().unwrap();
-        let mut lane = Lane::open(d.path(), "b", INTERNAL, false).unwrap();
+        let mut lane = test_lane(d.path());
         let good = format!(
             r#"{{"ts":"{}","level":"info","msg":"ok","owner":"o"}}"#,
             format_ts(now_secs())
@@ -851,15 +831,5 @@ mod tests {
         assert!(!lane.import(bad_ts).unwrap());
         let other_good = good.replace("\"ok\"", "\"also ok\"");
         assert!(lane.import(&other_good).unwrap());
-    }
-
-    #[test]
-    fn flat_keys() {
-        let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("config.yaml");
-        fs::write(&p, "party: \"acme\"  # us\nlegacy: false\n").unwrap();
-        assert_eq!(read_flat_key(&p, "party").as_deref(), Some("acme"));
-        assert_eq!(read_flat_key(&p, "legacy").as_deref(), Some("false"));
-        assert_eq!(read_flat_key(&p, "machine"), None);
     }
 }

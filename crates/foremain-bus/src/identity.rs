@@ -68,11 +68,17 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
     }
 }
 
-/// This computer's host name, or empty when it cannot be found.
+/// This computer's host name (from the system, no child process), then
+/// `$HOSTNAME`, or empty when neither gives one.
 pub fn hostname(env: &Env) -> String {
-    match foremain_git::run("hostname", [] as [&str; 0], None, Duration::from_secs(5)) {
-        foremain_git::Outcome::Success(o) if !o.stdout.trim().is_empty() => o.stdout.trim().into(),
-        _ => env.get("HOSTNAME").unwrap_or_default().into(),
+    let h = gethostname::gethostname()
+        .to_string_lossy()
+        .trim()
+        .to_string();
+    if h.is_empty() {
+        env.get("HOSTNAME").unwrap_or_default().into()
+    } else {
+        h
     }
 }
 

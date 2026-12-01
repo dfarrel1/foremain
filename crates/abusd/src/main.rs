@@ -13,12 +13,13 @@ mod tls;
 use crate::core::{
     DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine, Policy,
     SHARED_PREFIX, Trust, check_wire_line, config_dir, format_ts, line_topic, load_daemon_config,
-    load_machine, load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts, state_dir,
+    load_machine, load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts,
     trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
 use ed25519_dalek::SigningKey;
+use foremain_bus::file::Layout;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -65,7 +66,7 @@ async fn real_main() -> Result<()> {
             run(&config()?).await
         }
         Some("check") => {
-            let m = load_machine()?;
+            let m = load_machine(&core::env())?;
             let trust = load_trust(&config_dir()?.join("trust.json"))?;
             let cfg = load_daemon_config(&config()?)?;
             if args.iter().any(|a| a == "--zenoh") {
@@ -82,7 +83,7 @@ async fn real_main() -> Result<()> {
             Ok(())
         }
         Some("tls") => {
-            let m = load_machine()?;
+            let m = load_machine(&core::env())?;
             let pos: Vec<&String> = {
                 let mut v = vec![];
                 let mut i = 2;
@@ -132,7 +133,7 @@ async fn real_main() -> Result<()> {
 }
 
 fn keygen() -> Result<()> {
-    let m = load_machine()?;
+    let m = load_machine(&core::env())?;
     let key = load_or_create_key(&config_dir()?)?;
     let (kid, entry) = trust_entry(&key, &m);
     println!(
@@ -210,12 +211,12 @@ async fn shutdown_signal() -> Result<()> {
 #[allow(clippy::too_many_lines)] // the daemon's whole start-up, in order
 async fn run(config_path: &std::path::Path) -> Result<()> {
     zenoh::init_log_from_env_or("error");
-    let machine = load_machine()?;
+    let env = core::env();
+    let machine = load_machine(&env)?;
     let cdir = config_dir()?;
     let key = load_or_create_key(&cdir)?;
     let trust = load_trust(&cdir.join("trust.json"))?;
     let cfg = load_daemon_config(config_path)?;
-    let state = state_dir()?;
     for (name, sp) in &cfg.spaces {
         if !sp.parties.contains(&machine.party) {
             bail!(
@@ -247,7 +248,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
 
     let mut lanes: Vec<Arc<LaneCtx<ZenohTransport>>> = vec![];
     for bus in &cfg.buses {
-        let lane = Lane::open(&state, bus, INTERNAL, machine.legacy)?;
+        let lane = Lane::open(&Layout::new(&env, bus, machine.legacy)?, INTERNAL)?;
         let mut sources = vec![];
         for p in cfg.legacy_sources.get(bus).into_iter().flatten() {
             let p = std::path::PathBuf::from(p);
@@ -285,7 +286,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                     .map(|(_, t)| t.clone()),
             );
             lanes.push(Arc::new(LaneCtx {
-                lane: Mutex::new(Lane::open(&state, bus, &ns, machine.legacy)?),
+                lane: Mutex::new(Lane::open(&Layout::new(&env, bus, machine.legacy)?, &ns)?),
                 sources: Mutex::new(vec![]),
                 base: format!("{KEY_ROOT}/shared/{space}/{bus}"),
                 ns: ns.clone(),
