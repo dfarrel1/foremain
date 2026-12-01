@@ -12,9 +12,9 @@ mod tls;
 
 use crate::core::{
     DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine, Policy,
-    SHARED_PREFIX, Trust, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
-    load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts, state_dir, trust_entry,
-    verify,
+    SHARED_PREFIX, Trust, check_wire_line, config_dir, format_ts, line_topic, load_daemon_config,
+    load_machine, load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts, state_dir,
+    trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -492,6 +492,16 @@ async fn ingest<T: Transport>(
     if let Err(e) = verify(&env, &shared.trust, &policy, topic) {
         eprintln!(
             "abusd: {} {}: dropped {} from {}: {e:#}",
+            lc.bus, lc.ns, env.id, env.signer
+        );
+        return;
+    }
+    // The signature says who sent the line; this says the line is one the
+    // bus accepts (level, size, ts, recipients) before it is appended,
+    // forwarded and delivered into agents' context.
+    if let Err(e) = check_wire_line(&env.line, &lc.ns, &lc.bus, now_secs()) {
+        eprintln!(
+            "abusd: {} {}: dropped {} from {}: {e}",
             lc.bus, lc.ns, env.id, env.signer
         );
         return;

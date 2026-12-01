@@ -150,3 +150,32 @@ fn foremain_lines_sign_like_go_lines() {
         assert_eq!(signed.sig, env.sig, "{}", env.id);
     }
 }
+
+/// Every line Go wrote as valid, and every line a running `abusd` signed,
+/// passes the daemon's wire check, so the check refuses nothing today's
+/// tools send.
+#[test]
+fn go_and_abusd_lines_pass_the_wire_check() {
+    let far_future = bus::time::parse_ts("2100-01-01T00:00:00Z").unwrap();
+    for f in go_fixtures() {
+        let ev = Event::from_line(&f.line).unwrap();
+        if ev.v == 0 || f.valid {
+            let ns = if ev.ns.is_empty() {
+                "internal"
+            } else {
+                ev.ns.as_str()
+            };
+            let b = if ev.bus.is_empty() {
+                "b"
+            } else {
+                ev.bus.as_str()
+            };
+            bus::check_wire_line(&f.line, ns, b, far_future)
+                .unwrap_or_else(|e| panic!("{}: refused: {e}", f.name));
+        }
+    }
+    for e in envelope_fixtures().envelopes {
+        bus::check_wire_line(&e.line, &e.ns, &e.bus, far_future)
+            .unwrap_or_else(|err| panic!("envelope {}: refused: {err}", e.id));
+    }
+}

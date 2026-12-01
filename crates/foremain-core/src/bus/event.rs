@@ -289,6 +289,74 @@ impl Event {
     }
 }
 
+/// Largest line accepted from another computer, a legacy source or a local
+/// writer other than foremAIn, in bytes. A valid version 2 line is far
+/// smaller: its `msg` is at most 2048 bytes, six times that when every
+/// character is escaped.
+pub const MAX_WIRE_LINE_BYTES: usize = 32 * 1024;
+
+/// How far in the future a line's `ts` may be, in seconds: room for clock
+/// skew between computers, not more. A later `ts` would move every peer's
+/// catch-up window past the events it should fetch.
+pub const MAX_FUTURE_SECS: i64 = 600;
+
+/// Check a line before the daemon appends, signs or forwards it: the
+/// content checks [`super::verify`] does not make. `ns` and `bus` are the
+/// lane's; a version 2 line that leaves them out takes them, as the
+/// envelope's own checks already require them to match. `now` is seconds
+/// since the epoch.
+///
+/// - every line: at most [`MAX_WIRE_LINE_BYTES`], one JSON object, an
+///   RFC 3339 `ts` no more than [`MAX_FUTURE_SECS`] ahead of `now`;
+/// - version 2: everything [`Event::validate`] checks (level, topic, a
+///   `msg` of at most 2048 bytes, ULID id, recipients);
+/// - version 1 (no `v`): a level of `info`, `warn` or `urgent`;
+/// - a later version: the version 1 checks, so a newer writer still syncs.
+pub fn check_wire_line(line: &str, ns: &str, bus: &str, now: i64) -> Result<(), String> {
+    if line.len() > MAX_WIRE_LINE_BYTES {
+        return Err(format!(
+            "line is {} bytes; the limit is {MAX_WIRE_LINE_BYTES}",
+            line.len()
+        ));
+    }
+    if line.contains('\n') {
+        return Err("line contains a newline".into());
+    }
+    let Some(ev) = Event::from_line(line) else {
+        return Err("line is not a JSON object".into());
+    };
+    if !valid_rfc3339(&ev.ts) {
+        return Err(format!("ts {:?} is not RFC 3339", ev.ts));
+    }
+    match super::time::parse_ts(&ev.ts) {
+        Some(t) if t > now.saturating_add(MAX_FUTURE_SECS) => {
+            return Err(format!(
+                "ts {} is more than {MAX_FUTURE_SECS}s in the future",
+                ev.ts
+            ));
+        }
+        Some(_) => {}
+        None => return Err(format!("ts {:?} is not RFC 3339", ev.ts)),
+    }
+    if ev.v == FORMAT_VERSION {
+        let mut ev = ev;
+        if ev.ns.is_empty() {
+            ev.ns = ns.into();
+        }
+        if ev.bus.is_empty() {
+            ev.bus = bus.into();
+        }
+        return ev.validate();
+    }
+    if !LEVELS.contains(&ev.level.as_str()) {
+        return Err(format!(
+            "level must be info, warn or urgent, got {:?}",
+            ev.level
+        ));
+    }
+    Ok(())
+}
+
 /// A reader, for deciding whether an event is addressed to it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Me {
@@ -394,6 +462,55 @@ mod tests {
             owner: "o".into(),
             ..Event::default()
         }
+    }
+
+    /// Regression: the daemon appended and forwarded any line a trusted
+    /// signer sent, so a bad `ts`, an unknown level or an oversized message
+    /// reached every computer's file and every session's context.
+    #[test]
+    fn wire_line_checks() {
+        let now = super::super::time::parse_ts("2026-11-11T14:02:07Z").unwrap();
+        let ok = |l: &str| check_wire_line(l, "internal", "b", now);
+        // A version 2 line as foremAIn writes it, and one without ns and bus.
+        let v2 = valid().to_line();
+        ok(&v2).unwrap();
+        let mut bare = valid();
+        bare.ns.clear();
+        bare.bus.clear();
+        ok(&bare.to_line()).unwrap();
+        // A version 1 line.
+        ok(r#"{"ts":"2026-11-11T14:02:07Z","level":"info","msg":"x","owner":"o"}"#).unwrap();
+
+        let bad = [
+            // ts with a multi-byte character inside its first 10 bytes.
+            r#"{"ts":"aaaaaaaaa\u00e9xyz","level":"info","msg":"x","owner":"o"}"#.to_string(),
+            r#"{"ts":"aaaaaaaaaéxyz","level":"info","msg":"x","owner":"o"}"#.to_string(),
+            r#"{"ts":"","level":"info","msg":"x","owner":"o"}"#.to_string(),
+            // More than ten minutes ahead.
+            r#"{"ts":"2026-11-11T14:20:00Z","level":"info","msg":"x","owner":"o"}"#.to_string(),
+            // Unknown level: delivery would show it to every session, uncapped.
+            r#"{"ts":"2026-11-11T14:02:07Z","level":"critical","msg":"x","owner":"o"}"#.to_string(),
+            // Oversized version 1 line.
+            format!(
+                r#"{{"ts":"2026-11-11T14:02:07Z","level":"urgent","msg":"{}","owner":"o"}}"#,
+                "a".repeat(MAX_WIRE_LINE_BYTES)
+            ),
+            "not json".to_string(),
+        ];
+        for l in &bad {
+            assert!(ok(l).is_err(), "accepted {}", &l[..l.len().min(80)]);
+        }
+        // Version 2: message over 2048 bytes, too many recipients.
+        let mut big = valid();
+        big.msg = "a".repeat(MAX_MSG_BYTES + 1);
+        assert!(ok(&big.to_line()).is_err());
+        let mut many = valid();
+        many.to = (0..=MAX_RECIPIENTS)
+            .map(|i| format!("session:s{i}"))
+            .collect();
+        assert!(ok(&many.to_line()).is_err());
+        // Two minutes ahead is clock skew, accepted.
+        ok(r#"{"ts":"2026-11-11T14:04:07Z","level":"info","msg":"x","owner":"o"}"#).unwrap();
     }
 
     #[test]

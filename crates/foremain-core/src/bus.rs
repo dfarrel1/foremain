@@ -15,7 +15,10 @@ pub mod time;
 pub mod ulid;
 
 pub use envelope::{Envelope, Policy, Trust, TrustEntry, VerifyError, key_id, sign, verify};
-pub use event::{Event, LineView, Me, derived_id, legacy_prefix, line_id, line_topic, parse_line};
+pub use event::{
+    Event, LineView, MAX_FUTURE_SECS, MAX_WIRE_LINE_BYTES, Me, check_wire_line, derived_id,
+    legacy_prefix, line_id, line_topic, parse_line,
+};
 
 /// The namespace every bus has; the default.
 pub const INTERNAL: &str = "internal";

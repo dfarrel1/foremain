@@ -14,8 +14,9 @@ use std::path::{Path, PathBuf};
 
 pub use foremain_core::bus::time::{format_ts, parse_ts};
 pub use foremain_core::bus::{
-    Envelope, INTERNAL, KEY_ROOT, LineView, Policy, SHARED_PREFIX, Trust, TrustEntry, line_id,
-    line_topic, parse_line, sign, space_of, valid_bus, valid_name, verify,
+    Envelope, INTERNAL, KEY_ROOT, LineView, Policy, SHARED_PREFIX, Trust, TrustEntry,
+    check_wire_line, line_id, line_topic, parse_line, sign, space_of, valid_bus, valid_name,
+    verify,
 };
 
 // ---------- paths ----------
@@ -531,6 +532,11 @@ impl Lane {
                 self.ids.insert(id);
                 continue;
             }
+            if let Err(e) = check_wire_line(line, &self.ns, &self.bus, now_secs()) {
+                eprintln!("abusd: {} {}: not publishing {id}: {e}", self.bus, self.ns);
+                self.ids.insert(id);
+                continue;
+            }
             let env = sign(key, party, &self.ns, &self.bus, &id, line);
             self.store(&env)?;
             self.remember(env.clone());
@@ -577,6 +583,11 @@ impl Lane {
         };
         let id = line_id(line, &view);
         if self.ids.contains(&id) || self.imported.contains(&id) {
+            return Ok(false);
+        }
+        if let Err(e) = check_wire_line(line, &self.ns, &self.bus, now_secs()) {
+            eprintln!("abusd: {} {}: not importing {id}: {e}", self.bus, self.ns);
+            self.imported.insert(id);
             return Ok(false);
         }
         let mut f = OpenOptions::new()
@@ -804,6 +815,42 @@ mod tests {
         assert!(m.is_poisoned());
         *lock(&m) += 1;
         assert_eq!(*lock(&m), 2);
+    }
+
+    /// Regression: a local line or a legacy-source line with a bad `ts`, an
+    /// unknown level or an oversized body was signed and sent to every
+    /// peer, and an imported one was appended to the bus.
+    #[test]
+    fn bad_lines_are_neither_published_nor_imported() {
+        let d = tempfile::tempdir().unwrap();
+        let mut lane = Lane::open(d.path(), "b", INTERNAL, false).unwrap();
+        let good = format!(
+            r#"{{"ts":"{}","level":"info","msg":"ok","owner":"o"}}"#,
+            format_ts(now_secs())
+        );
+        let bad_ts = r#"{"ts":"aaaaaaaaa\u00e9","level":"info","msg":"x","owner":"o"}"#;
+        let bad_level = format!(
+            r#"{{"ts":"{}","level":"critical","msg":"x","owner":"o"}}"#,
+            format_ts(now_secs())
+        );
+        let future = format!(
+            r#"{{"ts":"{}","level":"info","msg":"x","owner":"o"}}"#,
+            format_ts(now_secs() + 3600)
+        );
+        fs::write(
+            &lane.file,
+            format!("{bad_ts}\n{bad_level}\n{future}\n{good}\n"),
+        )
+        .unwrap();
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let out = lane.scan_local(&key, "p").unwrap();
+        assert_eq!(out.len(), 1, "only the good line is published");
+        assert_eq!(out[0].line, good);
+
+        assert!(!lane.import(&bad_level).unwrap());
+        assert!(!lane.import(bad_ts).unwrap());
+        let other_good = good.replace("\"ok\"", "\"also ok\"");
+        assert!(lane.import(&other_good).unwrap());
     }
 
     #[test]
