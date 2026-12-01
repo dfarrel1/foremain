@@ -417,6 +417,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain converge status` / `service install\|uninstall` | Applied commit, drift, age; the periodic keeper unit | New |
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
+| `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -487,7 +488,7 @@ foremAIn's own implementation is the general path and works for every harness. W
 | Worktree per piece of work | `foremain track start` (`git worktree add`, `track/<name>` branch, `.worktreeinclude` copied), guards, reaping that holds anything unproven | `claude -w` when it can produce the `track/<name>` branch | foremAIn path | foremAIn path |
 | Work toward one objective | Keep/discard loop: metric, guard check, time box, automatic revert | Interactive runner under `/goal` | `codex exec` per iteration | Headless runner per adapter |
 | Memory | `foremain memory seed` / `budget` where a harness has a memory directory | Auto memory directory | Instruction-file block | Instruction-file block |
-| Cost | No cost ledger; loop runs carry a required budget | `/usage`; lens shows each of its own calls' cost | Codex's own usage reporting | Harness's own |
+| Cost | Usage ledger (24, designed): every model call from every adapted harness, read from the harness's own record; `foremain usage`. Loop runs carry a required budget | `/usage`; lens shows each of its own calls' cost | Codex's own usage reporting | Harness's own |
 | Scheduled runs | Recipes in `practices/` | `/loop`, `/schedule` | Harness scheduler where present | Cron recipe |
 | Resume | Cold-start marker; handoff baton; `foremain sessions open` | Plus `--resume` for reopening | Plus `codex resume` | Plus the harness's resume where present |
 | Reviewer | `reviewer` skill in a fresh headless turn | `agents/reviewer.md` subagent | `codex exec` read-only sandbox | Headless runner, read-only |
@@ -592,6 +593,7 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Handoff baton | Commit `wip(<track>): handoff baton` | Yes | Same | n/a |
 | Tab names | `tab-names.json` beside the session tool | Yes | `${XDG_STATE_HOME}/foremain/sessions/tab-names.json` | `tab-names.v1` |
 | Loop program and results | New | `.foremain/loops/<name>.md` (person-edited) | `.foremain/loops/<name>.results.tsv` | `loop.v1` |
+| Usage ledger | New | Yes | `${XDG_STATE_HOME}/foremain/usage/ledger-YYYY-MM.jsonl`, append-only, numbers only (section 24; designed) | `usage-call.v1`, `usage-limit.v1` |
 | foremAIn state | Scattered stamps | n/a | `${XDG_STATE_HOME}/foremain/` (hook stamps, throttles, `foremain.log` and `deliver.log` capped at 256 KB) | Internal |
 
 ## 13. Safety model
@@ -1546,3 +1548,95 @@ These are for the owner. Each has a recommendation; settled ones move to section
 | Evidence, verifier and relying party as separate roles; a nonce for freshness | IETF RATS architecture (RFC 9334) | The evidence-item list and the send gate of 23.14 take that shape from the first build step |
 | Keys released only to an attested workload | The Confidential Containers key broker protocol; cloud key services that release to an attested enclave | The controller as its own verifier and broker, with no third service |
 
+## 24. Token economy
+
+**Status:** designed, not built.
+
+Tokens are spent deliberately, and every session's spending can be reviewed afterwards, in summary and turn by turn, from local records.
+
+### 24.1 Rule
+
+Every model call made by any session foremAIn sees, in any harness, is one line in a local ledger, read from the harness's own record of that call. Nothing is estimated: a harness whose record foremAIn cannot read shows "not recorded", never zero. The ledger holds numbers only, never prompt or reply text.
+
+### 24.2 Sources
+
+| Harness | Record read | Per-call fields | Status |
+|---|---|---|---|
+| Claude Code | Transcript at the hook's `transcript_path`; subagent transcripts under `<session>/subagents/` | assistant lines: `requestId`, `message.id`, `message.model`, `message.usage` (`input_tokens`, `cache_creation_input_tokens` with 5-minute and 1-hour parts, `cache_read_input_tokens`, `output_tokens`, `output_tokens_details.thinking_tokens`, `server_tool_use`, `service_tier`, `speed`). One response spans several lines with the same `message.id`: deduplicate on (`requestId`, `message.id`), keep the last | field names read from a live transcript |
+| Codex CLI | Rollout file | `event_msg` / `token_count`: `info.last_token_usage` (`input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`), `rate_limits` (used percent, window, reset time); model from `turn_context` | designed; confirm on a recorded 0.167 rollout |
+| Gemini CLI | `~/.gemini/tmp/<project hash>/chats/session-*.json` | per message `tokens` (`input`, `output`, `cached`, `thoughts`, `tool`), `model` | designed; confirm in the live Gemini measurement |
+| pi | Session file | assistant `usage` (`input`, `output`, `cacheRead`, `cacheWrite`), `provider`, `model` | designed; confirm |
+| Hermes | Profile state database | per-session totals | designed; recorded with `granularity: session` |
+| Antigravity | `conversations/<id>.db`, table `gen_metadata` (one protobuf row per generation) | unknown until decoded | designed; needs a decoding measurement |
+| foremAIn's own calls (`lens --guide`, loop runner, reviewer, evals) | The caller writes its line directly | exact | designed |
+
+### 24.3 When it is read
+
+`turn.end`, `context.compact` and `session.end` read the bytes appended to the session's record since a stored offset (`${XDG_STATE_HOME}/foremain/usage/cursors/<harness>-<id>.json`), capped at 2 MB and 20 ms per hook; what is left is read next time or by `foremain usage scan`. `tool.before` never reads. Lines are keyed by (`harness`, `session`, `call_id`), so a re-read or a backfill never double-counts.
+
+### 24.4 Ledger
+
+`${XDG_STATE_HOME}/foremain/usage/ledger-YYYY-MM.jsonl`, mode 0600, append-only, one file per month, never truncated (it is the record). `foremain usage compact` folds months older than 90 days into `rollup-YYYY-MM.json` (per day × harness × model × repo).
+
+```json
+{"schema_version":1,"ts":"2026-12-01T08:47:12Z","harness":"claude-code","session":"…",
+ "machine":"host-a","repo":"…","worktree":"…","track":"…","party":"…","agent":"main",
+ "call_id":"req_…/msg_…","provider":"anthropic","model":"…",
+ "tier":"frontier","billing":"subscription",
+ "tokens":{"input":2,"cache_write":79390,"cache_read":0,"output":476,"reasoning":223},
+ "source":"transcript","granularity":"call"}
+```
+
+Schema `usage-call.v1`, one line per model call:
+
+| Field | Meaning |
+|---|---|
+| `ts` | RFC 3339 UTC time of the call, whole seconds |
+| `harness`, `session`, `machine`, `repo`, `worktree`, `track`, `party` | Where it ran; `repo`, `worktree`, `track` optional |
+| `agent` | `main` or `subagent:<name>` (the subagent's type from its metadata, else its id) |
+| `call_id` | The harness's own id for the call; with `harness` and `session` the key that makes a re-read add nothing |
+| `provider`, `model` | As the harness recorded them |
+| `tier` | `frontier` \| `cheap` \| `local` \| `unknown`, from a model map in the user config |
+| `billing` | `subscription` \| `metered` \| `local` \| `unknown`, from a provider and model map in the user config |
+| `tokens` | `input`, `cache_write`, `cache_read`, `output`, `reasoning`; a count the harness does not record is absent, never 0 |
+| `source` | `transcript` \| `harness-db` (read from the harness's record) \| `self` (written by foremAIn's own call) |
+| `granularity` | `call`, or `session` where the harness records only session totals (Hermes) |
+| `activity` | What the call did, as a class name only, from its first tool use: work classes `edit`, `read`, `build-test`, `shell`; overhead classes `wait`, `ci-poll`, `git-pr`, `messaging`, `status`, `tooling` (section 25) |
+| `purpose`, `fallback_used` | Only on `self` lines: a short purpose, and whether the deterministic fallback served the call instead of a model |
+
+The model and its arithmetic live in `foremain-core` with no I/O, so `foremain usage`, `foremain lens` and the phone page compute one result: `summarize(lines, window)` (totals per day, session, model, harness, tier and billing, cache-read share, metered share), `retrospective(lines, …)` (the rows of `usage retro` that need only the ledger) and `check_cost_rule(line)` (a `metered` call with no explicit allowance in the user config is a violation, reported by `usage retro` and as a notice at the next `prompt.submit`). The readers that fill the ledger from each harness's record live in `foremain-adapters`. No price is stored; a metered line's cost is computed at report time from a price table the person supplies. Harness rate-limit snapshots (Codex `rate_limits`) go in `usage-limit.v1` lines in the same file, so the summary can show how much of a flat-rate allocation a window has used.
+
+### 24.5 `foremain usage`
+
+| Command | Output |
+|---|---|
+| `foremain usage` | Today, 7 days, 30 days: calls, input, cache write, cache read, output, reasoning tokens, cache-read share, and a weighted total (input + cache write × 1.25 + cache read × 0.1 + output × 5, the relative price of each kind) so kinds of token can be compared; by harness and by model; the work share against the 90 percent goal (25); allocation used per window where the harness reports it; a line saying billing is unknown until the 24.4 map is set |
+| `foremain usage --by harness\|model\|repo\|track\|day\|tier\|billing\|agent\|activity` | The same table grouped |
+| `foremain usage --session <ref>` | One session turn by turn; its ten largest calls with the tool call that preceded each |
+| `foremain usage retro [--since 7d]` | Deterministic efficiency review, no model call. Each row: what, the number, the session, the habit that fixes it. Rows: cache-read share below a threshold; context growth per turn; cache rebuilt after an idle gap longer than the cache lifetime; the same file read three or more times in one session; the same long command run twice (from the activity stream); sessions that spent over a threshold with no commit; subagent share of tokens; tokens per merged PR and per released track (joined with track records and the forge) |
+| `foremain usage scan [--harness <h>] [--since <d>]` | Backfill from the harnesses' stores |
+| all | `--json`; `foremain top` gains a tokens column; the activity stream line for `turn.end` carries the turn's tokens |
+
+`retro --narrate` may add a short written summary through the person's own flat-rate harness, never a metered API, with the table as the fallback. Publishing daily rollups to the bus (numbers only) is opt-in, off by default (13.1).
+
+### 24.6 Behaviour
+
+A new skill `spend`, and one line each in `inchworm`, `team-lead` and `closeout`:
+
+- Before a fan-out, count it: each new agent re-reads its context. Prefer one agent holding the files to several re-reading them; ask subagents for conclusions, not file dumps.
+- Read the lines needed (search first, then a range), not whole files.
+- Keep large-context work continuous; an idle gap longer than the cache lifetime rebuilds the whole context at full price.
+- Do not run a long command a second time to learn one more fact (inchworm).
+- Model choice follows the cost rule: frontier models on flat-rate subscriptions for the important work; a cheaper tier only for proven-safe, unmetered work; never a metered per-token API as a default.
+- Close-out records the session's own `foremain usage --session self` line (tokens, cache-read share), so the retrospective is in the record.
+- Opt-in `turn.end` notice (never a send-back) when a session's context passes a set size or its cache-read share over the last N calls drops below a set value.
+
+### 24.7 Build order
+
+| Step | Built | Gate |
+|---|---|---|
+| U0 | `usage-call.v1`, ledger writer, Claude Code reader, `foremain usage` summary | Fixture transcripts with split responses count each call once; a re-scan adds nothing; the hook stays inside 20 ms |
+| U1 | Codex, pi, Gemini readers | Recorded fixtures per harness version; totals match each harness's own report for one real session |
+| U2 | `retro`, `--session`, `top` column, activity-stream tokens | Each retro row reproduced from a fixture ledger |
+| U3 | Hermes and agy readers | After their measurements; until then "not recorded" |
+| U4 | `spend` skill, close-out line, opt-in nudge | Skill CI gate; nudge fires once per threshold crossing |
