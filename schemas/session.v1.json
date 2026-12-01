@@ -16,6 +16,13 @@
       "description": "The last core event seen.",
       "type": "string"
     },
+    "native": {
+      "description": "Harness-specific names, by kind: a Claude Code session title, an\nAntigravity conversation title (design 4.5).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "owner": {
       "description": "The person's handle.",
       "type": [
@@ -64,6 +71,13 @@
     },
     "track": {
       "description": "The track it works on (from a `track/<name>` branch).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "transcript": {
+      "description": "The transcript path the harness's hook reported (design 4.5).",
       "type": [
         "string",
         "null"

@@ -2,6 +2,8 @@
 //! small file per session of any harness, written by every hook, read by
 //! `foremain top`, the bus and Overwatch.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +74,13 @@ pub struct SessionRecord {
     pub started_at: String,
     /// When the last event was seen (RFC 3339, UTC).
     pub last_activity: String,
+    /// The transcript path the harness's hook reported (design 4.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
+    /// Harness-specific names, by kind: a Claude Code session title, an
+    /// Antigravity conversation title (design 4.5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub native: BTreeMap<String, String>,
 }
 
 impl SessionRecord {
@@ -102,8 +111,104 @@ impl SessionRecord {
             last_event: kind.name().to_owned(),
             started_at,
             last_activity: now.to_owned(),
+            transcript: prev.and_then(|p| p.transcript.clone()),
+            native: prev.map_or_default(|p| p.native.clone()),
         }
     }
+
+    /// The same record with the transcript path a hook reported, when it
+    /// reported one.
+    #[must_use]
+    pub fn with_transcript(mut self, transcript: Option<String>) -> Self {
+        if let Some(t) = transcript.filter(|t| !t.is_empty()) {
+            self.transcript = Some(t);
+        }
+        self
+    }
+
+    /// The same record with a harness-specific name (`title`, ...).
+    #[must_use]
+    pub fn with_native(mut self, kind: &str, value: &str) -> Self {
+        if !value.trim().is_empty() {
+            self.native.insert(kind.to_owned(), value.trim().to_owned());
+        }
+        self
+    }
+}
+
+/// What a session reference resolved to (`foremain sessions resolve`,
+/// design 4.5).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Resolved<'a> {
+    /// Exactly one session.
+    One(&'a SessionRecord),
+    /// Several: the caller lists them and refuses.
+    Ambiguous(Vec<&'a SessionRecord>),
+    /// None.
+    NotFound,
+}
+
+/// Shortest id prefix accepted, so a reference cannot match by accident.
+pub const MIN_PREFIX: usize = 4;
+
+/// Resolve a session reference against registry entries (this computer's
+/// and the ones `foremain top --hosts` reads). A reference is
+/// `<harness>:<id or prefix>`, `track:<name>`, a session id, an id prefix of
+/// at least [`MIN_PREFIX`] characters, or a harness-specific name such as a
+/// tab title (case-insensitive). Exact matches win over prefixes; anything
+/// that still matches more than one session is ambiguous.
+pub fn resolve<'a>(reference: &str, records: &'a [SessionRecord]) -> Resolved<'a> {
+    let r = reference.trim();
+    if r.is_empty() {
+        return Resolved::NotFound;
+    }
+    let pick = |v: Vec<&'a SessionRecord>| match v.len() {
+        0 => None,
+        1 => Some(Resolved::One(v[0])),
+        _ => Some(Resolved::Ambiguous(v)),
+    };
+    if let Some(name) = r.strip_prefix("track:") {
+        return pick(
+            records
+                .iter()
+                .filter(|s| s.track.as_deref() == Some(name))
+                .collect(),
+        )
+        .unwrap_or(Resolved::NotFound);
+    }
+    let (harness, id) = match r.split_once(':') {
+        Some((h, id)) if records.iter().any(|s| s.harness == h) => (Some(h), id),
+        _ => (None, r),
+    };
+    let in_harness = |s: &&SessionRecord| harness.is_none_or(|h| s.harness == h);
+    let exact: Vec<_> = records
+        .iter()
+        .filter(in_harness)
+        .filter(|s| s.session_id == id)
+        .collect();
+    if let Some(found) = pick(exact) {
+        return found;
+    }
+    if harness.is_none() {
+        let named: Vec<_> = records
+            .iter()
+            .filter(|s| s.native.values().any(|v| v.eq_ignore_ascii_case(id)))
+            .collect();
+        if let Some(found) = pick(named) {
+            return found;
+        }
+    }
+    if id.chars().count() >= MIN_PREFIX {
+        let prefixed: Vec<_> = records
+            .iter()
+            .filter(in_harness)
+            .filter(|s| s.session_id.starts_with(id))
+            .collect();
+        if let Some(found) = pick(prefixed) {
+            return found;
+        }
+    }
+    Resolved::NotFound
 }
 
 /// The registry file name for a session, or `None` when the harness or id
@@ -130,6 +235,68 @@ pub use crate::time::parse_utc_seconds as parse_rfc3339;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rec(harness: &str, id: &str) -> SessionRecord {
+        SessionRecord::next(
+            None,
+            harness,
+            id,
+            EventKind::SessionStart,
+            "2026-01-01T00:00:00Z",
+            None,
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn transcript_and_native_names_carry_over() {
+        let r = rec("antigravity", "c1")
+            .with_transcript(Some("/t/c1.jsonl".into()))
+            .with_native("title", "Fix the parser");
+        let next = SessionRecord::next(
+            Some(&r),
+            "antigravity",
+            "c1",
+            EventKind::PromptSubmit,
+            "2026-01-01T00:01:00Z",
+            None,
+            None,
+            None,
+        )
+        .with_transcript(None);
+        assert_eq!(next.transcript.as_deref(), Some("/t/c1.jsonl"));
+        assert_eq!(next.native["title"], "Fix the parser");
+        // A record written before these fields existed still reads.
+        let old = r#"{"schema_version":1,"harness":"codex","session_id":"x","state":"waiting","last_event":"session.start","started_at":"t","last_activity":"t"}"#;
+        let o: SessionRecord = serde_json::from_str(old).unwrap();
+        assert!(o.transcript.is_none() && o.native.is_empty());
+    }
+
+    #[test]
+    fn references_resolve_or_refuse_when_ambiguous() {
+        let mut a = rec("claude-code", "abcd1234-0000");
+        a.track = Some("parser".into());
+        let b = rec("codex", "abcd9999-1111").with_native("title", "Docs pass");
+        let c = rec("gemini", "abcd1234-0000");
+        let all = [a, b, c];
+        let one = |r: &str| match resolve(r, &all) {
+            Resolved::One(s) => format!("{}:{}", s.harness, s.session_id),
+            other => format!("{other:?}").chars().take(12).collect(),
+        };
+        assert_eq!(one("codex:abcd9999-1111"), "codex:abcd9999-1111");
+        assert_eq!(one("claude-code:abcd1234"), "claude-code:abcd1234-0000");
+        assert_eq!(one("track:parser"), "claude-code:abcd1234-0000");
+        assert_eq!(one("docs PASS"), "codex:abcd9999-1111");
+        assert_eq!(one("abcd99"), "codex:abcd9999-1111");
+        // The same id on two harnesses, and a prefix of three sessions.
+        assert!(matches!(resolve("abcd1234-0000", &all), Resolved::Ambiguous(v) if v.len() == 2));
+        assert!(matches!(resolve("abcd", &all), Resolved::Ambiguous(v) if v.len() == 3));
+        // Too short to be a prefix, unknown, or empty.
+        assert_eq!(resolve("abc", &all), Resolved::NotFound);
+        assert_eq!(resolve("track:none", &all), Resolved::NotFound);
+        assert_eq!(resolve("  ", &all), Resolved::NotFound);
+    }
 
     #[test]
     fn rfc3339_round_trips() {
