@@ -128,7 +128,13 @@ pub fn render(report: &DoctorReport) -> String {
 pub fn run(json: bool) -> ExitCode {
     let path_var = std::env::var_os("PATH").unwrap_or_default();
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("foremain"));
-    let report = DoctorReport::new(checks(&path_var, &exe, &|k| std::env::var(k).ok()));
+    let env = |k: &str| std::env::var(k).ok();
+    let mut all = checks(&path_var, &exe, &env);
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    all.extend(crate::doctor_codex::checks(&crate::doctor_codex::facts(
+        &env, &cwd,
+    )));
+    let report = DoctorReport::new(all);
     if json {
         match serde_json::to_string_pretty(&report) {
             Ok(text) => println!("{text}"),

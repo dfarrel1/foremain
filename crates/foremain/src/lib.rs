@@ -14,6 +14,7 @@ pub mod bus;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
+pub mod doctor_codex;
 pub mod forge_cmd;
 pub mod git_hook;
 pub mod hook;
