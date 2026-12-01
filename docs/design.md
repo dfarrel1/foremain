@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** designed, not built. Every foremAIn component below is designed. The tools it replaces are built and in daily use; they keep running until each port phase passes its parity gate (section 17).
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Designed: phases 7, 8, 10 to 12, T1, T2, F1, remote workers (23) and the token economy (24). Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -101,8 +101,8 @@ The tools being absorbed, and where each goes:
 | `abus` (cross-machine bus CLI, delivery hook for Claude Code, Codex, Gemini, Hermes and pi, MCP server) | Go | `foremain bus` |
 | `abusd` (bus daemon on Zenoh 1.10.2) | Rust | `abusd`, moved into the workspace with unchanged behavior |
 | pi bus extension (`integrations/pi/agent-bus.ts`) | TypeScript | `adapters/pi/` |
-| `agent-workflow` Claude Code hooks (16 shell scripts plus `lib.sh`) | bash, jq, Python | `foremain hook` handlers in the core, wired per harness |
-| `agent-workflow` skills (12) and memory seeds | Markdown | `skills/`, `memory-seeds/` |
+| Claude Code hook scripts (16 shell scripts plus a shared library) | bash, jq, Python | `foremain hook` handlers in the core, wired per harness |
+| Skills (12) and memory seeds kept beside those scripts | Markdown | `skills/`, `memory-seeds/` |
 | `agent-tools/bin` (`claude-session`, `worktree-reap`, `closeout-check`, `next-id`, `aw-config`, `aw-seed-memories`, `coldstart`) | bash | `foremain` subcommands |
 | `git-hooks/dispatch`, `install-global` | bash | `foremain git-hook`, `foremain adapter install git` |
 | `ci/` gate scripts | bash, Python | `foremain ci <check>` plus `templates/ci/` |
@@ -173,7 +173,7 @@ Three mechanisms protect and connect any agent and any person, whether or not a 
 
 ### 4.5 Session references across harnesses and computers
 
-Status: designed, not built. What exists today: the session registry (4.1), the bus with `--to session:<id>` addressing, and transcript readers for Claude Code and Codex.
+Status: designed, not built. What exists today: the session registry (4.1), the bus with `--to session:<id>` addressing, and transcript readers for Claude Code, Codex CLI and pi.
 
 Any session can find, message, reopen or take over any other, whatever its harness and computer, as easily as two sessions of one harness on one computer. The registry entry is the one identity for a session: harness, session id and computer. Each adapter maps its harness's own forms onto that entry:
 
@@ -196,36 +196,36 @@ Other harnesses add a row when their adapter is built.
 
 ## 5. Harness support matrix
 
-Status words: **built** = today's tools do this for that harness (the port carries it); **designed** = decided, not implemented; **fallback** = covered by the git hooks, `git` shim or `foremain run` (4.4) rather than by the harness's own hooks; **not planned**.
+Status words: **built** = foremAIn does this for that harness and it was measured against the real harness; **written** = foremAIn does it, tested on recorded or fixture input, not yet measured against the real harness; **designed** = decided, not implemented; **fallback** = covered by the git hooks, `git` shim or `foremain run` (4.4) rather than by the harness's own hooks; **not planned**.
 
 | Feature | Claude Code | Codex CLI | Gemini CLI | Antigravity | Cursor | OpenCode | pi | Hermes | Aider | Person |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Destructive-git guard, in the harness's pre-tool hook | built | designed | built | built | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | not planned | n/a |
-| Destructive-git guard, `git` shim and git hooks | designed | designed | designed | designed | designed | designed | designed | designed | designed | designed |
-| Main-checkout guard (pre-tool) | built | designed | built | built | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | fallback | fallback |
+| Destructive-git guard, in the harness's pre-tool hook | built | written | written | written (payloads recorded from agy 1.5.21) | designed | designed | written | written (where the version has `pre_tool_call`, else fallback) | not planned | n/a |
+| Destructive-git guard, `git` shim and git hooks | built | built | built | built | built | built | built | built | built | built |
+| Main-checkout guard (pre-tool) | built | written | written | written (payloads recorded from agy 1.5.21) | designed | designed | written | written (where the version has `pre_tool_call`, else fallback) | fallback | fallback |
 | Bus delivery into context, by hook | built | built (measured with local model) | built (configured, unmeasured) | built (fixtures) | designed | designed | built (measured) | built (measured) | not planned | n/a |
 | Bus post and read, MCP | built | built | built | built (user-level install) | designed | designed | built | built | not planned | n/a |
 | Bus post and read, shell (`foremain bus`) | built | built | built | built | built | built | built | built | built | built |
 | Tracks (`foremain track`) | built | built | built | built | built | built | built | built | built | built |
-| Worktree per track | built | designed | designed | designed | designed | designed | designed | designed | designed | designed |
-| Session presence in `foremain top` | built | designed | built | built | designed | designed | designed | designed | fallback | fallback |
-| Session summaries from the harness's transcript | built | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
-| Cold start injected at session start | built | designed | designed | designed | fallback | designed | designed | designed | fallback | fallback |
+| Worktree per track (`foremain track start`) | built | built | built | built | built | built | built | built | built | built |
+| Session presence in `foremain top` | built | written | written | built | designed | designed | written | written | fallback | fallback |
+| Session summaries from the harness's transcript | built | written | designed | designed | not planned | designed | written | not planned | designed | not planned |
+| Cold start injected at session start | built | written | written | written | fallback | designed | written | written | fallback | fallback |
 | Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
-| Close-out check and skill | built | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Close-out check (`foremain closeout check`) | built | built | built | built | built | built | built | built | built | built |
 | Keep/discard loop runner | designed | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
 | Loop scope enforced before a write | designed | designed | designed | designed | designed | designed | designed | not planned | not planned | n/a |
 | Loop scope enforced after each iteration | designed | designed | designed | designed | n/a | designed | designed | n/a | designed | n/a |
 | Skills delivered | built (plugin) | designed | designed | designed | designed (rules) | designed | designed | designed | designed (conventions) | n/a |
-| Needs-you queue: ask and get answers delivered | built (lens) | designed | designed | designed | designed | designed | designed | designed | not planned | designed (`foremain asks`) |
+| Needs-you queue: ask and get answers delivered | built | written | written | written | designed | designed | written | written | not planned | built (`foremain asks`) |
 | Team: claims and path conflicts visible across people | designed | designed | designed | designed | designed | designed | designed | designed | designed | designed |
 | Team: asks routed to another person, answers delivered back | designed | designed | designed | designed | designed | designed | designed | designed | not planned | designed |
 | Team view of teammates' sessions (`foremain top --team`) | designed | designed | designed | designed | designed | designed | designed | designed | fallback | fallback |
 | Phone page: sessions, asks with one-tap answers, bus, loop start/stop | designed | designed | designed | designed | designed | designed | designed | designed (later also through Hermes's own chat channels) | designed (presence through `foremain run`; no asks) | designed |
 | lens side panel | built | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned |
-| Activity pane in a terminal (`foremain lens`) | built | built | built | built | designed | designed | built | built | designed | n/a |
+| Activity pane in a terminal (`foremain lens`) | built | written | written | built | designed | designed | written | written | designed | n/a |
 
-Gemini CLI and Antigravity rows marked built are covered by the 285-case guard corpus run through each harness's tool-call input (`parity_guards.rs` `gemini::*`, `antigravity::*`) and by `tests/gemini_antigravity.rs` (install, status and removal; bus delivery and registry presence). "built (fixtures)" means tested with recorded payload shapes, not yet measured in a live session. "Built" for tracks and the shell bus means the CLIs work today from any agent that has a shell; the bus measurements are from today's provider test (`tests/providers/check.sh`, run 2026-11-12: pi, Hermes and Codex with a local model passed receive and send by hook; Gemini was configured but not run because it was not logged in).
+Every adapted harness's guard rows are covered by the 285-case guard corpus run through that harness's tool-call input, and by matcher-coverage tests that run the shipped matcher against the tool names in payloads recorded from the real harness (`crates/foremain-adapters/tests/matchers.rs`; recorded so far: Claude Code 2.1.333 and agy 1.5.21). Antigravity's session presence and activity rows are built: its hooks wrote registry entries and activity lines in a live agy session. Gemini CLI rows are also covered by the corpus run through each harness's tool-call input (`parity_guards.rs` `gemini::*`, `antigravity::*`) and by `tests/gemini_antigravity.rs` (install, status and removal; bus delivery and registry presence). "built (fixtures)" means tested with recorded payload shapes, not yet measured in a live session. "Built" for tracks and the shell bus means the CLIs work today from any agent that has a shell; the bus measurements are from today's provider test (`tests/providers/check.sh`, run 2026-11-12: pi, Hermes and Codex with a local model passed receive and send by hook; Gemini was configured but not run because it was not logged in).
 
 ### 5.1 Which adapters ship first
 
@@ -244,7 +244,7 @@ Gemini CLI and Antigravity rows marked built are covered by the 285-case guard c
 | Session presence and summaries | Heartbeat from the extension; summaries from pi's session files | Heartbeat from `pre_llm_call`, one entry per profile; no transcript summaries |
 | Asks: raise and receive answers | `foremain asks raise` from the shell tool; answers delivered before the next prompt | Same, delivered through `pre_llm_call` |
 | Cold start | Injected at session start | Injected on the first `pre_llm_call` of a session |
-| Verification before "done" | End-of-turn handler sends the agent back on a red check | Fallback: `pre-push` and `foremain run` |
+| Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
 | Skills and rules | `AGENTS.md` managed block | Hermes skills where supported; `AGENTS.md` managed block |
 | Keep/discard loop runner | `pi -p` | Not planned |
 | Phone | Full | Full; Hermes's own chat channels later (section 11) |
@@ -298,33 +298,36 @@ foremAIn/
     foremain-adapters/        per-harness hook input parsing, output formatting, config and
                              instruction rendering, session store readers
     foremain-git/             runs the git and gh CLIs with timeouts; parsers live in core
+    foremain-sys/             paths, atomic files, the process runner
     foremain-bus/             bus files, location, delivery, MCP server; shared by CLI and daemon
     foremAIn/                 the CLI binary: subcommands, hook dispatcher, git shim, TUI
     abusd/                   bus daemon (Zenoh 1.10.2, mutual TLS, ed25519)
     foremain-wasm/            cdylib over foremain-core for lens and the phone page
-    foremain-serve/           the phone page server: HTTP (axum), pairing, device keys, push
-    xtask/                   builds wasm, exports JSON schemas, renders adapter templates, release
+    foremain-serve/           the phone page server: HTTP (axum), pairing, device keys, push (designed)
+    xtask/                   exports and checks JSON schemas, checks the language list, checks the wasm
+                             build, writes fuzz seeds
+    foremain-forge/           the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
+    foremain-converge/        desired state, plan, apply, drift (section 22)
   skills/                    one source, Agent Skills SKILL.md format
-  agents/reviewer.md
+  agents/reviewer.md         (designed)
   memory-seeds/
-  evals/                     eval suites per harness that can run them
+  evals/                     eval suites per harness that can run them (designed)
   adapters/
     claude-code/plugin/      .claude-plugin/plugin.json, hooks/hooks.json (skills/ and agents/
                              assembled from the top-level trees at release)
-    claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (release tags only)
+    claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
     codex/                   hooks.json and AGENTS.md block templates
-    gemini/  antigravity/  cursor/  opencode/  pi/  hermes/  aider/
-    git/                     hook list for the dispatcher
-  web/                       phone page: index.html, style.css, glue.js (embedded in the binary)
-  packs/                     card packs (embedded in the binary and in foremain.wasm)
+    gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
+  web/                       phone page: index.html, style.css, glue.js (designed, phase 10)
+  packs/                     card packs (designed, phase 7)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
-  practices/                 doctrine pages (section 16)
-  templates/                 AGENTS.team.md, settings examples per harness, ci/, foremain.yaml,
-                             remote-workers/ (example Terraform for hosts; foremAIn never runs it)
-  site/                      GitHub Pages explainer (after the launch phase)
+  practices/                 doctrine pages (section 16; designed)
+  templates/                 remote-workers/ (example Terraform for hosts; foremAIn never runs it);
+                             AGENTS.team.md, settings examples, ci/ (designed)
+  site/                      GitHub Pages explainer (designed, launch phase)
   docs/                      design.md, languages.md, harnesses.md
   .claude-plugin/marketplace.json   lists foremAIn and foremain-lens
-  install.sh
+  install.sh                 (designed)
   LICENSE-MIT  LICENSE-APACHE
 ```
 
@@ -332,16 +335,17 @@ foremAIn/
 
 | Crate | Holds | Must not |
 |---|---|---|
-| `foremain-core` | Event and decision model; session registry model; track record model and canonical serializer; repo marker and user config schemas; bus event model and signature verification; guard policy (parsed command + context → allow / refuse with text); pack model, tier filter, deal order, card codes; edit-diff and real-line helpers; ask and map models; loop program model; close-out verdict model | Touch the filesystem, network, clock or processes. Time and randomness come in as arguments, so the same code runs in `foremain.wasm` |
+| `foremain-core` | Event and decision model; session registry model; track record model and canonical serializer; repo marker and user config schemas; schema names and versions (`schema::Versioned`); bus event model and signature verification; guard policy (parsed command + context → allow / refuse with text); edit-diff and real-line helpers; ask and map models; close-out verdict model. Designed, not built: the pack model, tier filter, deal order and card codes; the loop program model | Touch the filesystem, network, clock or processes. Time and randomness come in as arguments, so the same code runs in `foremain.wasm` |
 | `foremain-shell` | Parse a bash command line into simple commands: argv, environment assignments, `cd` targets, `-C` and `--git-dir` options, redirections, subshells, heredocs, command substitutions | Decide policy |
 | `foremain-adapters` | One module per harness: stdin JSON → core event; decision → stdout and exit code; config and instruction-block rendering; tagged merge and exact removal; transcript readers | Decide policy |
 | `foremain-git` | Run `git` with explicit timeouts; typed results; a timeout or error is never a pass; signature verification through `git verify-commit` | Use a library git implementation. foremAIn runs the user's `git` so their config, signing and hooks apply |
 | `foremain-forge` | The forge interface (21.3) and its implementations: GitHub through `gh`, Forgejo/Gitea through its REST API, GitLab, and the plain-git floor | Run inside a hook |
-| `foremain-converge` | Desired-state model, merge of scopes, diff against actual managed entries, apply, drift report (section 22) | Apply anything without a verified commit |
+| `foremain-converge` | Desired-state model for one state repo (one scope) layered with the machine file, signature verification of the commit, plan against the managed entries, staging of verified entries, drift report (section 22). The appliers per entry kind are designed, not built | Apply anything without a verified commit |
+| `foremain-sys` | Paths (`XDG_*`, `HOME`), atomic file writes, the process runner with timeouts; used by the CLI and `foremain-git` | Decide policy |
 | `foremain-bus` | Bus file layout (`${XDG_STATE_HOME}/agent-bus/`), append with size cap, cursors, delivery formatting per harness, MCP server (`rmcp`) | Open network sockets |
 | `foremain` | `clap` command tree, hook dispatcher, `git` shim entry, `ratatui` TUI | Hold logic another crate could test without I/O |
 | `abusd` | Zenoh sessions, TLS, access-control generation, trust file, import of version 1 files | Run inside a hook |
-| `foremain-wasm` | JSON-in, JSON-out ABI over `foremain-core`: one export `foremain_call(op, ptr, len) -> ptr` plus `alloc`/`free`; no imports; memory `maximum` 256 pages (16 MiB) | Use WASI or any import; the mod runtime supplies none |
+| `foremain-wasm` | JSON-in, JSON-out ABI over `foremain-core`: one export `foremain_call(op, ptr, len) -> ptr` plus `alloc`/`free`; no imports; memory `maximum` 256 pages (16 MiB). Built: op 0 (version); the ops lens and the phone page call are designed, not built | Use WASI or any import; the mod runtime supplies none |
 
 **Guard parser: `brush-parser`.** Agents run commands through bash, so the parser must accept bash, not only POSIX `sh`: `[[ ]]`, `$'...'`, `<<<`, arrays, process substitution. `brush-parser` is a pure-Rust bash grammar maintained as part of the `brush` shell. The alternatives fall short: `conch-parser` has had no release since 2018 and parses POSIX only; `yash-syntax` is maintained but POSIX only; `tree-sitter-bash` brings a C toolchain and returns a syntax tree without word expansion. The version is pinned exactly, and `cargo fuzz` runs on a corpus built from today's guard test suites. The `git` shim needs no parser: it receives argv already split.
 
@@ -447,7 +451,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `instruction-frugality` | Today's `claude-md-frugality`, for any instruction file |
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
 | `memory` | Generic index-budget skill |
-| `visualization` | Patterns, scripts and evals only; the 6.4 MB of proof images move to a release asset |
+| `visualization` | `SKILL.md` and `references/` ship; the figure toolkit (patterns, scripts, evals) is designed, to ship as a release asset, since the language policy (6) does not admit its Python |
 | `agents/reviewer.md` | New read-only reviewer (15.2): a Claude Code subagent; for other harnesses the `reviewer` skill runs the same brief in a fresh headless turn (`codex exec`, `gemini -p`) with read-only tools or sandbox |
 
 ## 9. Hook handlers
@@ -460,14 +464,14 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
-| `tool.before` (write, shell) | `guard.loop-scope`: while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
-| `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (one line only when something is wrong) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
+| `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
+| `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
 | `prompt.submit` | `registry.heartbeat`, `bus.deliver`, `asks.deliver` (answers for this session), `scratch.watch` | `session-bus-tail.sh`, `scratch-sweep-hook.sh prompt` | As above |
-| `turn.end` | `verify.check` (15.1) | New | On where `check:` is set |
+| `turn.end` | `verify.check` (15.1; designed, wired as a no-op) | New | On where `check:` is set |
 | `turn.end` | `handoff.nudge` (at most once per window, dirty track branch), `track.release-reminder` (only when this session holds a track) | `stop-handoff-throttle.sh`, `stop-release-reminder.sh` | On in marker repos |
 | `context.compact` | `handoff.nudge` | `precompact-handoff.sh` | On in marker repos |
-| `session.end` | `registry.close`, `scratch.remove-own` | `scratch-sweep-hook.sh end` | Registry on; scratch removal off |
+| `session.end` | `registry.close` (the session-end heartbeat marks the entry closed; closed entries are pruned after 7 days), `scratch.remove-own` | `scratch-sweep-hook.sh end` | Registry on; scratch removal off |
 
 `session-end-handoff.sh` is not ported: session-end output cannot reach the model.
 
@@ -562,7 +566,7 @@ A new ask sends a push with a link straight to that ask. Off by default.
 
 ## 12. Data formats and compatibility
 
-Every file foremAIn writes carries `schema_version`. JSON Schemas generated from `foremain-core` live in `schemas/`; CI fails when a model changes without its schema. State files are written atomically (temp file and rename) with mode 0600 in 0700 directories.
+Every file foremAIn writes carries `schema_version`. Schema names and versions come from `foremain-core`'s `schema::Versioned`; JSON Schemas generated from it live in `schemas/`; CI fails when a model changes without its schema, and refuses a breaking change under an unchanged version. State files are written atomically (temp file and rename) with mode 0600 in 0700 directories.
 
 | File | Today | foremAIn reads | foremAIn writes | Schema |
 |---|---|---|---|---|
@@ -578,7 +582,7 @@ Every file foremAIn writes carries `schema_version`. JSON Schemas generated from
 | Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB | `serve-devices.v1` |
 | Session publish fields | Last prompt and last reply (240 chars) every 5 minutes | n/a | `harness`, `name`, `state`, `machine`, `repo`, timestamps; prompt and reply text only with `sessions.publish_text: true` | `session-summary.v1` |
 | Harness session stores | Claude Code's read today | Read-only, tolerant, one reader per harness; fixtures pinned per harness version | Never | Not ours |
-| Harness configs | Hand-edited | Yes | Only tagged entries foremAIn added (`"_foremain": true` in JSON, a `# foremain` marker block in TOML and YAML); `uninstall` removes exactly those | Not ours |
+| Harness configs | Hand-edited | Yes | Only entries foremAIn added, found by what they are: in JSON hook files, a hook group whose command starts with `foremain hook --harness <h> ` (Codex, Gemini CLI) or the named `foremain` entry (Antigravity, which keeps a person's `"enabled": false`); in YAML, lines ending `# foremain:managed` (Hermes); `uninstall` removes exactly those | Not ours |
 | Instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursor/rules/foremain.mdc`, `CONVENTIONS.md`) | Hand-written | Yes | Only between `<!-- foremain:begin -->` and `<!-- foremain:end -->` | `instructions-block.v1` |
 | lens config | `~/.claude/lens/config.json` | Fallback | Moves to the user config | `user-config.v1` |
 | Asks and maps | `~/.claude/lens/{asks,maps,decisions}/`, `overview.json` | Yes, one file at a time | `${XDG_STATE_HOME}/foremain/{asks,maps}/`, read by lens and the CLI alike; answered and dismissed asks pruned after 1 day, maps after 7 days | `ask.v1` (includes `party`, `owner`, `route`), `map.v1` |
@@ -652,6 +656,7 @@ Guards refuse only destructive or out-of-scope operations, and every refusal say
 - A refusal is returned in the harness's blocking form (exit 2 for the Claude Code hook format) or, in the shim and git hooks, as a non-zero exit, and prints: what was refused, why, the safe alternative, and the one-shot override `FOREMAIN_ALLOW=<guard-id> <command>`, read from the command's own environment assignments (or the shim's environment).
 - Parsing: when `brush-parser` rejects a command, the guard refuses only if a token-level scan finds a destructive pattern (override printed); otherwise it allows.
 - A guard that hits an internal error allows and writes one line to `${XDG_STATE_HOME}/foremain/foremain.log`; only a guard decision refuses.
+- A `tool.before` whose hook input cannot be read (not JSON, not UTF-8, or over 64 MiB) is refused with that reason under guard id `hook-input`, which has no override: a call foremAIn cannot see is not let through. Every other event with unreadable input allows and writes one line to `foremain.log`.
 - When the `foremain` binary is missing, a harness reports a hook error and its pre-tool guards are absent; the shim falls through to real git. `install.sh` installs the binary before any adapter, and `foremain doctor` checks the order.
 - Hooks never mutate git state. `post-checkout` warns; it does not reset the tree.
 
@@ -853,7 +858,7 @@ Each phase ports one group, proves parity against the tool it replaces, and swit
 |---|---|---|---|
 | 0 | Workspace, CI, licenses, `docs/languages.md`, schema export, `foremain doctor` | CI green on macOS and Linux; `foremain ci no-personal` and `foremain scan` pass on the tree | Nothing to switch |
 | 1 | `foremain-core` track model, `foremain track *`, `foremain config`, `foremain adopt` | Every scenario in `work`'s Go test suite replayed against fixture repos gives byte-identical records; the record-deletion case now refuses; duplicate keys rejected | `work` symlink to `foremain` on host-a. Back: remove it |
-| 2 | Event model, `foremain-shell`, hook handlers, **Claude Code adapter**, skills, session registry | Today's guard suites (destructive-git and the adversarial main-checkout cases) replayed through the Claude Code hook format: same allow/refuse on every case except the listed deliberate changes (persisted `cd` allowed in a linked worktree; `stash` refused only in marker repos); fuzzing finds no panic | Disable `agent-workflow`, enable the `foremain` plugin on host-a. Back: the reverse |
+| 2 | Event model, `foremain-shell`, hook handlers, **Claude Code adapter**, skills, session registry | Today's guard suites (destructive-git and the adversarial main-checkout cases) replayed through the Claude Code hook format: same allow/refuse on every case except the listed deliberate changes (persisted `cd` allowed in a linked worktree; `stash` refused only in marker repos); fuzzing finds no panic | Disable the hook-script plugin, enable the `foremain` plugin on host-a. Back: the reverse |
 | 3 | **Codex CLI adapter** and **git fallback** (git hooks, `git` shim, `foremain run`) | The same guard corpus replayed through the Codex hook input; the shim refuses the destructive corpus from a plain shell and from Aider; Codex sessions appear in `foremain top`; the Codex `AGENTS.md` block loads the skills index; the harness check (below) passes against real Codex | `foremain adapter install codex --apply` and `git --apply` on host-a. Back: `uninstall` |
 | 4 | `worktree reap`, `closeout check`, `next-id`, `coldstart`, `scratch`, `pr overlap`, `memory`, `ci` checks | The sandbox reproductions of every data-loss finding HOLD; outputs match today's tools on fixture repos with no remote, a failed fetch, gitignored files | Remove `agent-tools/bin` from `PATH` on host-a. Back: restore it |
 | 5 | `foremain-bus`, `foremain bus *`, `abusd` in the workspace | Wire compatibility both ways: today's `abus` on host-b and `foremain bus` on host-a exchange events over TLS, signatures verified each way; today's provider test (`check.sh`) passes for Claude Code, Codex, pi and Hermes on `foremain bus`; version 1 files import | host-a, then host-b, swap to the foremAIn builds; `foremain bus service install`. Back: reinstall the old binaries; files are unchanged |
@@ -1086,6 +1091,8 @@ Each machine pulls the state it should be in from a git repo, checks that every 
 
 ### 22.1 What is pulled
 
+Status: `foremain converge --apply` verifies the commit and stages the verified managed entries under `${XDG_CONFIG_HOME}/foremain/converged/<entry>`; nothing reads that directory yet. The appliers per entry kind (the "Applied to" column) are designed, not built.
+
 | Desired state | Applied to |
 |---|---|
 | Team directory | `trust.json`, `abusd.json` links and spaces, routed-ask roles (section 20) |
@@ -1110,7 +1117,7 @@ policies/*.yaml            guard policies, security extension-point references (
 scan-rules/*.yaml          extra scan rules
 ```
 
-Scopes layer in this order: team state, then the person's own state, then the machine file. A key listed under `locked` in the team state cannot be overridden by a person's state.
+Built: one state repo holds one scope (`scope: person | team`), layered with the machine file (`machines/<machine>.yaml`); a key listed under `locked` cannot be excluded by the machine file. Designed, not built: layering across two repos, team state then the person's own state then the machine file, where a key listed under `locked` in the team state cannot be overridden by a person's state.
 
 ### 22.3 The convergence loop
 

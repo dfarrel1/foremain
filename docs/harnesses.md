@@ -8,10 +8,12 @@ Which harness versions each adapter is written against, how each harness's event
 
 | Harness | Version targeted | Hook mechanism | Status |
 |---|---|---|---|
-| Claude Code | current plugin hook format | Plugin `hooks/hooks.json` | Golden tests |
+| Claude Code | 2.1.333 (recorded payloads) | Plugin `hooks/hooks.json` | Golden tests; payloads recorded from the real harness; in daily use |
 | Codex CLI | 0.167 | `.codex/hooks.json` | Golden tests |
 | pi | 1.4 | Extension `adapters/pi/foremain.ts` in `~/.pi/agent/extensions/` | Golden tests; real-harness check not yet run |
 | Hermes Agent | 0.22.5 | Shell hooks in the profile's `config.yaml` | Golden tests; real-harness check not yet run |
+| Gemini CLI | 0.68 | `hooks` in `.gemini/settings.json` (or `~/.gemini/settings.json` with `--user`) | Golden tests; not yet run against the real harness |
+| Antigravity (`agy`) | 1.5.21 | Named `foremain` entry in `.agents/hooks.json` (or `~/.gemini/config/hooks.json` with `--user`) | Golden tests; payloads recorded from the real harness (`crates/foremain-adapters/tests/fixtures/antigravity/1.5.21/`); registry and activity seen live |
 
 ## pi
 
@@ -56,14 +58,4 @@ Hermes asks the person to approve new hooks the first time they run. foremAIn ne
 
 ## Harness built-ins and foremAIn
 
-foremAIn's own implementation is the general path and works for every harness. Where a harness has a built-in that covers the same case, that harness's adapter uses it.
-
-| Need | foremAIn general path (every harness) | Claude Code adapter uses | Codex CLI adapter uses | Others |
-|---|---|---|---|---|
-| See sessions; which need a person | Session registry + `foremain top`, across computers over the bus | `claude agents --json` as an extra local source | Rollout files for summaries | pi: session files for summaries; Hermes: registry only |
-| Worktree per piece of work | `foremain track start` | `claude -w` when it can produce the `track/<name>` branch | foremAIn path | foremAIn path |
-| Work toward one objective | Keep/discard loop | Interactive runner under `/goal` | `codex exec` per iteration | Headless runner per adapter (`pi -p`) |
-| Memory | `foremain memory seed` / `budget` where a harness has a memory directory | Auto memory directory | Instruction-file block | Instruction-file block |
-| Resume | Cold-start marker; handoff baton; `foremain sessions open` | Plus `--resume` | Plus `codex resume` | Plus the harness's resume where present |
-| Messaging between sessions | The agent bus | Agent teams for in-process work inside one lead's team | n/a | n/a |
-| Refuse dangerous commands | Parsed-command guards in the pre-tool hook, `git` shim and git hooks | Permission rules stay the first line | Codex sandbox and approval policy stay the first line | Harness's own permission system first |
+Design section 10 is the one copy of this table.
