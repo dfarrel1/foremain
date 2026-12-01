@@ -635,6 +635,14 @@ fn dispatch(run: &Run) -> Outcome {
             if !run.deferred(&["scratch-sweep-hook.sh"]) {
                 wired::scratch_stale(run, &mut out);
             }
+            if let Some(k) = run.marker().filter(|k| k.load_error.is_none())
+                && !k.ignored_keys.is_empty()
+            {
+                out.notices.push(format!(
+                    "foremain: .foremain.yaml has keys this version does not read ({}); they are ignored and the other keys apply.\nfix: upgrade foremain",
+                    k.ignored_keys.join(", ")
+                ));
+            }
             if let Some(err) = run.marker().and_then(|k| k.load_error.as_ref()) {
                 out.notices.push(format!(
                     "foremain: the repo marker did not load; the guards use their defaults (main checkout read-only).\n{err}"

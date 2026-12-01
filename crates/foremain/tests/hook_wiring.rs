@@ -121,6 +121,32 @@ fn a_newer_marker_keeps_the_keys_this_version_knows() {
 }
 
 #[test]
+fn session_start_names_the_marker_keys_this_version_ignores() {
+    let f = Fixture::new();
+    std::fs::remove_file(f.repo.join(".claude/agent-workflow.yaml")).unwrap();
+    std::fs::write(
+        f.repo.join(".foremain.yaml"),
+        "schema_version: 2\nkey_from_a_newer_version: 1\nanother_new_key: x\n",
+    )
+    .unwrap();
+    let input = json!({"session_id": "s", "cwd": f.repo, "hook_event_name": "SessionStart"});
+    let o = f.hook("session.start", &f.repo, &input, &Env::default());
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        out.contains("keys this version does not read (another_new_key, key_from_a_newer_version)")
+            || out.contains(
+                "keys this version does not read (key_from_a_newer_version, another_new_key)"
+            ),
+        "{out}"
+    );
+    assert!(!out.contains("the guards use their defaults"), "{out}");
+    // A marker with only known keys says nothing about it.
+    std::fs::write(f.repo.join(".foremain.yaml"), "schema_version: 2\n").unwrap();
+    let o = f.hook("session.start", &f.repo, &input, &Env::default());
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("does not read"));
+}
+
+#[test]
 fn v1_guard_keys_reach_the_guards_through_the_marker_loader() {
     let f = Fixture::new();
     f.set_marker("version: 1\nmaster_readonly: false\ncontainer_vm_guard: on\n");
