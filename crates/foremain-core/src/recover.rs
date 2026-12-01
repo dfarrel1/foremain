@@ -320,7 +320,7 @@ pub struct Summary {
 pub fn summary_of(row: &super::session_view::Row, publish_text: bool) -> Summary {
     use super::session_view::{clip, one_line};
     Summary {
-        schema_version: 1,
+        schema_version: <Summary as crate::schema::Versioned>::VERSION,
         harness: row.harness.clone(),
         session_id: row.session_id.clone(),
         name: row.label.clone(),

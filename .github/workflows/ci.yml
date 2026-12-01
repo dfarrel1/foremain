@@ -135,14 +135,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The trunk's schemas/ is the base the compatibility check compares with.
+          fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: every source extension is listed in docs/languages.md
         run: cargo xtask languages
       - name: no personal material
         run: cargo run --quiet --locked -p foremain -- ci no-personal
-      - name: schemas match the models
-        run: cargo xtask schemas --check
+      - name: schemas match the models, and no published version breaks
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/schemas-base"
+          mkdir -p "$base"
+          git archive origin/main schemas | tar -x -C "$base" --strip-components=1
+          cargo xtask schemas --check --base "$base"
 
   forge:
     name: forge interface against a real Forgejo, plain git over SSH

@@ -23,6 +23,7 @@ use std::time::Duration;
 use foremain_core::converge::{
     self as model, Action, ConvergeConfig, ConvergeState, Desired, STATE_FILE, Step,
 };
+use foremain_core::schema::Versioned;
 use foremain_core::time::Timestamp;
 use foremain_git::Outcome;
 use serde::Serialize;
@@ -264,7 +265,7 @@ pub fn read_state(p: &Paths) -> Result<ConvergeState, Refusal> {
             )
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ConvergeState {
-            schema_version: 1,
+            schema_version: <ConvergeState as Versioned>::VERSION,
             ..ConvergeState::default()
         }),
         Err(e) => Err(io_refusal("read", &path, &e)),
@@ -344,7 +345,7 @@ pub fn init(
         ));
     }
     let cfg = ConvergeConfig {
-        schema_version: 1,
+        schema_version: <ConvergeConfig as Versioned>::VERSION,
         repo: repo.clone(),
         branch: branch.to_owned(),
         machine: machine.to_owned(),
@@ -362,7 +363,7 @@ pub fn init(
         state.held_to = None;
     }
     state.repo.clone_from(&repo);
-    state.schema_version = 1;
+    state.schema_version = <ConvergeState as Versioned>::VERSION;
     write_state(p, &state)?;
     audit(
         p,

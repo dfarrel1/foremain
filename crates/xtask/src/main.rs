@@ -1,7 +1,9 @@
 //! Repository tasks, run as `cargo xtask <task>`.
 //!
-//! - `schemas [--check]`: write `schemas/*.json` from `foremain-core`, or
-//!   fail when a written schema differs from the models.
+//! - `schemas [--check [--base <dir>]]`: write `schemas/*.json` from
+//!   `foremain-core`, or fail when a written schema differs from the models;
+//!   with `--base`, also fail when a schema keeps the version of the one in
+//!   `<dir>` (the trunk's `schemas/`) but breaks it.
 //! - `languages`: fail when a file's extension is not listed in
 //!   `docs/languages.md` (design section 6).
 //! - `wasm-check <file>`: fail when a wasm module has imports, has no memory
@@ -17,6 +19,7 @@ use foremain_core::converge::{ConvergeConfig, ConvergeState, MachineFile, StateF
 use foremain_core::doctor::DoctorReport;
 use foremain_core::marker::MarkerV2;
 use foremain_core::personal::Finding;
+use foremain_core::schema::Versioned;
 use foremain_core::session::SessionRecord;
 use foremain_core::team::TeamDirectory;
 use foremain_core::track::{Completed, Track};
@@ -43,11 +46,14 @@ fn main() -> ExitCode {
     {
         ["schemas"] => schemas(&root, false),
         ["schemas", "--check"] => schemas(&root, true),
+        ["schemas", "--check", "--base", base] => {
+            schemas(&root, true).and_then(|ok| compat(Path::new(base)).map(|c| format!("{ok}\n{c}")))
+        }
         ["languages"] => languages(&root),
         ["wasm-check", file] => wasm_check(Path::new(file)),
         ["fuzz-seeds", dir] => fuzz_seeds(Path::new(dir)),
         _ => Err(
-            "usage: cargo xtask schemas [--check] | languages | wasm-check <file.wasm> | fuzz-seeds <dir>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir>"
                 .into(),
         ),
     };
@@ -77,76 +83,70 @@ fn fuzz_seeds(dir: &Path) -> Result<String, String> {
     ))
 }
 
+/// One exported schema: its file name (from [`Versioned`]) and pretty JSON.
+fn entry<T: Versioned + schemars::JsonSchema>() -> (String, String) {
+    let mut text =
+        serde_json::to_string_pretty(&schemars::schema_for!(T)).expect("schema serializes");
+    text.push('\n');
+    (T::file_name(), text)
+}
+
 /// Every exported schema: file name and pretty JSON.
-fn schema_files() -> BTreeMap<&'static str, String> {
-    let mut m = BTreeMap::new();
-    let mut add = |name, schema: schemars::Schema| {
-        let mut text = serde_json::to_string_pretty(&schema).expect("schema serializes");
-        text.push('\n');
-        m.insert(name, text);
-    };
-    add(
-        "bus-event.v2.json",
-        schemars::schema_for!(foremain_core::bus::Event),
-    );
-    add(
-        "bus-envelope.v1.json",
-        schemars::schema_for!(foremain_core::bus::Envelope),
-    );
-    add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
-    add("session.v1.json", schemars::schema_for!(SessionRecord));
-    add(
-        "lens-event.v1.json",
-        schemars::schema_for!(foremain_core::lens::LensEvent),
-    );
-    add(
-        "closeout-report.v1.json",
-        schemars::schema_for!(CloseoutReport),
-    );
-    add(
-        "no-personal-finding.v1.json",
-        schemars::schema_for!(Finding),
-    );
-    add("marker.v2.json", schemars::schema_for!(MarkerV2));
-    add("desired-state.v1.json", schemars::schema_for!(StateFile));
-    add(
-        "desired-state-machine.v1.json",
-        schemars::schema_for!(MachineFile),
-    );
-    add(
-        "converge-config.v1.json",
-        schemars::schema_for!(ConvergeConfig),
-    );
-    add(
-        "converge-state.v1.json",
-        schemars::schema_for!(ConvergeState),
-    );
-    add("track-record.v2.json", schemars::schema_for!(Track));
-    add(
-        "team-directory.v1.json",
-        schemars::schema_for!(TeamDirectory),
-    );
-    add(
-        "track-record-completed.v2.json",
-        schemars::schema_for!(Completed),
-    );
-    add(
-        "ask.v1.json",
-        schemars::schema_for!(foremain_core::ask::Ask),
-    );
-    add(
-        "map.v1.json",
-        schemars::schema_for!(foremain_core::map::WorkMap),
-    );
-    add(
-        "session-summary.v1.json",
-        schemars::schema_for!(foremain_core::recover::Summary),
-    );
-    add(
-        "top-snapshot.v1.json",
-        schemars::schema_for!(foremain_core::session_view::Snapshot),
-    );
-    m
+fn schema_files() -> BTreeMap<String, String> {
+    [
+        entry::<foremain_core::ask::Ask>(),
+        entry::<foremain_core::bus::Envelope>(),
+        entry::<foremain_core::bus::Event>(),
+        entry::<foremain_core::lens::LensEvent>(),
+        entry::<CloseoutReport>(),
+        entry::<ConvergeConfig>(),
+        entry::<ConvergeState>(),
+        entry::<MachineFile>(),
+        entry::<StateFile>(),
+        entry::<DoctorReport>(),
+        entry::<foremain_core::map::WorkMap>(),
+        entry::<MarkerV2>(),
+        entry::<Finding>(),
+        entry::<foremain_core::recover::Summary>(),
+        entry::<SessionRecord>(),
+        entry::<foremain_core::session_view::Snapshot>(),
+        entry::<TeamDirectory>(),
+        entry::<Completed>(),
+        entry::<Track>(),
+    ]
+    .into_iter()
+    .collect()
+}
+
+/// Fail when a generated schema keeps the version (and so the file name) of
+/// the one in `base` but is not compatible with it.
+fn compat(base: &Path) -> Result<String, String> {
+    let mut broken = Vec::new();
+    let mut compared = 0;
+    for (name, text) in schema_files() {
+        let Ok(old) = std::fs::read_to_string(base.join(&name)) else {
+            continue;
+        };
+        compared += 1;
+        let parse = |t: &str, what: &str| {
+            serde_json::from_str::<serde_json::Value>(t).map_err(|e| format!("{what} {name}: {e}"))
+        };
+        let (old, new) = (parse(&old, "base")?, parse(&text, "generated")?);
+        for b in foremain_core::schema::breaking_changes(&old, &new) {
+            broken.push(format!("  {name} {b}"));
+        }
+    }
+    if broken.is_empty() {
+        Ok(format!(
+            "schemas: {compared} compatible with {}",
+            base.display()
+        ))
+    } else {
+        Err(format!(
+            "schemas: breaking change under an unchanged version:\n{}\nwhy: readers and writers of a published version must keep working (design 12)\nfix: make the change additive, or move the model to its next version (Versioned::VERSION) and keep reading the old one",
+            broken.join("\n")
+        ))
+    }
 }
 
 fn schemas(root: &Path, check: bool) -> Result<String, String> {
@@ -160,7 +160,7 @@ fn schemas(root: &Path, check: bool) -> Result<String, String> {
             continue;
         }
         if check {
-            stale.push((*name).to_owned());
+            stale.push(name.clone());
         } else {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;

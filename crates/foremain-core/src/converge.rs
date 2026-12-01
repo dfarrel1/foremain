@@ -399,9 +399,10 @@ pub fn desired(files: &BTreeMap<String, String>, machine: &str) -> Result<Desire
         return Err(format!("{STATE_FILE} is missing at the repo root"));
     };
     let state: StateFile = yaml(STATE_FILE, state_text)?;
-    if state.schema_version != 1 {
+    let version = <StateFile as crate::schema::Versioned>::VERSION;
+    if state.schema_version != version {
         return Err(format!(
-            "{STATE_FILE}: schema_version {} is not 1",
+            "{STATE_FILE}: schema_version {} is not {version}",
             state.schema_version
         ));
     }
