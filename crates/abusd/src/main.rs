@@ -13,13 +13,16 @@ mod tls;
 use crate::core::{
     DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine, Policy,
     SHARED_PREFIX, Trust, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
-    load_or_create_key, load_trust, now_secs, parse_line, parse_ts, state_dir, trust_entry, verify,
+    load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts, state_dir, trust_entry,
+    verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
 use ed25519_dalek::SigningKey;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 const USAGE: &str = "usage:
   abusd keygen
@@ -159,6 +162,51 @@ struct Shared {
     trust: Trust,
 }
 
+/// Reports the name of a long-running task when the task ends, however it
+/// ends (its loop finished, its channel closed, or it panicked), so the
+/// daemon exits instead of running on without it.
+struct Watch {
+    name: String,
+    died: mpsc::UnboundedSender<String>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.died.send(std::mem::take(&mut self.name));
+    }
+}
+
+/// Spawns a task that must run for the daemon's whole life.
+fn supervised<F>(died: &mpsc::UnboundedSender<String>, name: String, fut: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let watch = Watch {
+        name,
+        died: died.clone(),
+    };
+    tokio::spawn(async move {
+        let _watch = watch;
+        fut.await;
+    });
+}
+
+/// Waits for Ctrl-C or, on Unix, SIGTERM (what launchd and systemd send).
+async fn shutdown_signal() -> Result<()> {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        let ctrl_c = tokio::signal::ctrl_c();
+        tokio::select! {
+            r = ctrl_c => r?,
+            _ = term.recv() => (),
+        };
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)] // the daemon's whole start-up, in order
 async fn run(config_path: &std::path::Path) -> Result<()> {
     zenoh::init_log_from_env_or("error");
@@ -253,9 +301,10 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         trust,
     });
 
+    let (died, mut deaths) = mpsc::unbounded_channel::<String>();
     for lc in &lanes {
         for (i, t) in lc.carriers.iter().enumerate() {
-            start_carrier(lc.clone(), shared.clone(), i, t.clone()).await?;
+            start_carrier(lc.clone(), shared.clone(), i, t.clone(), &died).await?;
         }
     }
 
@@ -264,11 +313,11 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         let lanes = lanes.clone();
         let shared = shared.clone();
         let poll = Duration::from_millis(cfg.poll_ms.max(20));
-        tokio::spawn(async move {
+        supervised(&died, "publish".into(), async move {
             loop {
                 for lc in &lanes {
                     let new = {
-                        let mut lane = lc.lane.lock().unwrap();
+                        let mut lane = lock(&lc.lane);
                         match lane.scan_local(&shared.key, &shared.machine.party) {
                             Ok(v) => v,
                             Err(e) => {
@@ -294,7 +343,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         let lanes = lanes.clone();
         let shared = shared.clone();
         let every = Duration::from_secs(cfg.repair_seconds.max(1));
-        tokio::spawn(async move {
+        supervised(&died, "repair".into(), async move {
             loop {
                 tokio::time::sleep(every).await;
                 for lc in &lanes {
@@ -316,13 +365,20 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             .collect::<Vec<_>>()
             .join(",")
     );
-    tokio::signal::ctrl_c().await?;
-    Ok(())
+    tokio::select! {
+        r = shutdown_signal() => r,
+        Some(name) = deaths.recv() => {
+            // The unit restarts the daemon (launchd KeepAlive, systemd
+            // Restart=on-failure); running on without the task would sync
+            // nothing while reporting ready.
+            bail!("task {name} ended; exiting so the service manager restarts abusd")
+        }
+    }
 }
 
 /// Appends new lines of the lane's legacy sources to its file, once each.
 fn import_sources<T: Transport>(lc: &LaneCtx<T>) {
-    let mut sources = lc.sources.lock().unwrap();
+    let mut sources = lock(&lc.sources);
     for src in sources.iter_mut() {
         let lines = match src.poll() {
             Ok(l) => l,
@@ -331,7 +387,7 @@ fn import_sources<T: Transport>(lc: &LaneCtx<T>) {
                 continue;
             }
         };
-        let mut lane = lc.lane.lock().unwrap();
+        let mut lane = lock(&lc.lane);
         let mut n = 0;
         for l in lines {
             match lane.import(&l) {
@@ -363,12 +419,14 @@ async fn start_carrier<T: Transport>(
     shared: Arc<Shared>,
     idx: usize,
     t: T,
+    died: &mpsc::UnboundedSender<String>,
 ) -> Result<()> {
+    let label = |what: &str| format!("{what} {} {} carrier {idx}", lc.bus, lc.ns);
     // Receive published events.
     let mut rx = t.subscribe(format!("{}/*", lc.base)).await?;
     {
         let (lc, shared) = (lc.clone(), shared.clone());
-        tokio::spawn(async move {
+        supervised(died, label("subscriber"), async move {
             while let Some(m) = rx.recv().await {
                 let topic = m.key.rsplit('/').next().unwrap_or("").to_string();
                 ingest(&lc, &shared, idx, &m.payload, Some(&topic)).await;
@@ -379,10 +437,10 @@ async fn start_carrier<T: Transport>(
     let mut qrx = t.serve_log(format!("{}/@log", lc.base)).await?;
     {
         let lc = lc.clone();
-        tokio::spawn(async move {
+        supervised(died, label("log queryable"), async move {
             while let Some(req) = qrx.recv().await {
                 let q = LogQuery::parse(&req.params);
-                let payloads = lc.lane.lock().unwrap().answer(&q);
+                let payloads = lock(&lc.lane).answer(&q);
                 let _ = req.reply.send(payloads);
             }
         });
@@ -393,7 +451,7 @@ async fn start_carrier<T: Transport>(
     let mut prx = t.peers(format!("{}/@peer/*", lc.base)).await?;
     {
         let (lc, shared, t) = (lc.clone(), shared.clone(), t.clone());
-        tokio::spawn(async move {
+        supervised(died, label("peer watch"), async move {
             while let Some(k) = prx.recv().await {
                 if k.ends_with(&format!("/{me}")) {
                     continue;
@@ -438,7 +496,7 @@ async fn ingest<T: Transport>(
         );
         return;
     }
-    let new = match lc.lane.lock().unwrap().accept(env.clone()) {
+    let new = match lock(&lc.lane).accept(env.clone()) {
         Ok(n) => n,
         Err(e) => {
             eprintln!("abusd: {} {}: append {}: {e:#}", lc.bus, lc.ns, env.id);
@@ -469,7 +527,7 @@ async fn publish_all<T: Transport>(lc: &LaneCtx<T>, env: &Envelope, except: Opti
 }
 
 async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
-    let q = match lc.lane.lock().unwrap().newest_ts().and_then(parse_ts) {
+    let q = match lock(&lc.lane).newest_ts().and_then(parse_ts) {
         Some(s) => LogQuery::Since(format_ts(s - 86400)),
         None => LogQuery::All,
     };
@@ -502,7 +560,7 @@ async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &
             return;
         }
     };
-    let mine = lc.lane.lock().unwrap().digest(&since);
+    let mine = lock(&lc.lane).digest(&since);
     let mut days = std::collections::BTreeSet::new();
     for p in replies {
         if let Ok(theirs) = serde_json::from_slice::<DigestReply>(&p) {

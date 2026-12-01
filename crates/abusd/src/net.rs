@@ -184,7 +184,10 @@ impl Transport for ZenohTransport {
             .declare_token(key)
             .await
             .map_err(|e| anyhow!("liveliness: {e}"))?;
-        self.tokens.lock().unwrap().push(t);
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(t);
         Ok(())
     }
 

@@ -388,6 +388,22 @@ pub struct DigestReply {
     pub digest: BTreeMap<String, DayDigest>,
 }
 
+// ---------- locks ----------
+
+/// Lock a mutex, recovering it when a panic poisoned it. A panic while one
+/// task holds a lane must not stop every later task on that lane: the data
+/// behind the lock is an append-only index, and a half-finished update
+/// leaves at worst a line that the next scan or repair picks up again.
+pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The day of an event's `ts`: its first 10 bytes, when they end on a
+/// character boundary.
+pub fn day_of(ts: &str) -> Option<&str> {
+    ts.get(..10)
+}
+
 // ---------- lane: one namespace of one bus ----------
 
 struct Held {
@@ -603,12 +619,12 @@ impl Lane {
 
     pub fn digest(&self, since: &str) -> DigestReply {
         let mut acc: BTreeMap<String, (u64, [u8; 32])> = BTreeMap::new();
-        for h in self
-            .held
-            .iter()
-            .filter(|h| h.ts.as_str() >= since && h.ts.len() >= 10)
-        {
-            let e = acc.entry(h.ts[..10].to_string()).or_insert((0, [0u8; 32]));
+        for h in self.held.iter().filter(|h| h.ts.as_str() >= since) {
+            // The day is the first 10 bytes of `ts`. A `ts` whose first 10
+            // bytes are not whole characters (from another computer or a
+            // hand-edited file) has no day and is left out, never sliced.
+            let Some(day) = day_of(&h.ts) else { continue };
+            let e = acc.entry(day.to_string()).or_insert((0, [0u8; 32]));
             e.0 += 1;
             let d = Sha256::digest(h.env.id.as_bytes());
             for (a, b) in e.1.iter_mut().zip(d.iter()) {
@@ -734,6 +750,60 @@ mod tests {
         ] {
             assert_eq!(LogQuery::parse(&q.params()), q);
         }
+    }
+
+    fn held_env(id: &str, ts: &str) -> Envelope {
+        Envelope {
+            ev: 1,
+            ns: INTERNAL.into(),
+            bus: "b".into(),
+            party: "p".into(),
+            id: id.into(),
+            line: serde_json::json!({ "ts": ts, "level": "info", "msg": "m", "owner": "o" })
+                .to_string(),
+            signer: "k_0".into(),
+            sig: String::new(),
+        }
+    }
+
+    /// Regression: a `ts` with a multi-byte character inside its first 10
+    /// bytes panicked `digest` (`h.ts[..10]`) while the lane lock was held,
+    /// which poisoned the lane for every later task.
+    #[test]
+    fn digest_survives_a_ts_that_is_not_ascii() {
+        let d = tempfile::tempdir().unwrap();
+        let mut lane = Lane::open(d.path(), "b", INTERNAL, false).unwrap();
+        assert!(lane.remember(held_env("bad", "aaaaaaaaa\u{e9}xyz")));
+        assert!(lane.remember(held_env("short", "2026")));
+        assert!(lane.remember(held_env("good", "2026-11-11T14:02:07Z")));
+        let digest = lane.digest("");
+        assert_eq!(digest.digest.len(), 1, "{digest:?}");
+        assert_eq!(digest.digest["2026-11-11"].count, 1);
+        // The queryable path that holds the lock answers too.
+        assert_eq!(
+            lane.answer(&LogQuery::Digest {
+                since: String::new()
+            })
+            .len(),
+            1
+        );
+        assert_eq!(lane.answer(&LogQuery::Day("2026-11-11".into())).len(), 1);
+    }
+
+    /// Regression: one panic while a lane was locked made every later
+    /// `lock().unwrap()` on it panic too.
+    #[test]
+    fn lock_recovers_from_poisoning() {
+        let m = std::sync::Arc::new(std::sync::Mutex::new(1));
+        let m2 = m.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = m2.lock().unwrap();
+            panic!("poison it");
+        })
+        .join();
+        assert!(m.is_poisoned());
+        *lock(&m) += 1;
+        assert_eq!(*lock(&m), 2);
     }
 
     #[test]
