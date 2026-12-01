@@ -2,9 +2,13 @@
 //! `foremain hook --harness codex <event>` with Codex's hook JSON on
 //! standard input.
 //!
-//! Target: the Codex hooks reference as published for the 0.16x line
-//! (`SessionStart` and `UserPromptSubmit` measured on 0.167 by today's bus
-//! provider test; the rest from the reference). [`TARGET_VERSION`] names it.
+//! Target: Codex CLI [`TARGET_VERSION`]: the hooks reference, and payloads
+//! recorded from that version for every wired event
+//! (`tests/fixtures/codex/0.172.0/`). Hooks load from `$CODEX_HOME/hooks.json`
+//! (user, `~/.codex` by default), `.codex/hooks.json` (a trusted project) or
+//! `/etc/codex/hooks.json`; Codex runs a hook only after the person trusts it
+//! with `/hooks` (trust is recorded per hook hash), and foremAIn never passes
+//! `--dangerously-bypass-hook-trust`.
 //!
 //! | Codex hook | Core event | Notes |
 //! |---|---|---|
@@ -35,7 +39,7 @@ use crate::Rendered;
 pub const HARNESS: &str = "codex";
 
 /// The Codex version whose hook format this adapter targets.
-pub const TARGET_VERSION: &str = "0.167";
+pub const TARGET_VERSION: &str = "0.172";
 
 /// The command prefix every foremAIn entry in `.codex/hooks.json` starts
 /// with. It is how `uninstall` finds exactly its own entries.
@@ -147,6 +151,7 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     }
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
+    ev.transcript = str_field(&v, "transcript_path");
     ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
     ev.continuing = v
         .get("stop_hook_active")

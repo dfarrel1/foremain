@@ -394,6 +394,46 @@ fn adapter_codex_creates_and_removes_files_it_owns_alone() {
 }
 
 #[test]
+fn adapter_codex_user_level_writes_codex_home_hooks_and_leaves_the_repo_alone() {
+    let sb = Sandbox::new();
+    let r = sb.newrepo("user-level");
+    let codex_home = sb.home.join(".codex");
+    let user = |args: &[&str]| {
+        let mut full = vec!["adapter"];
+        full.extend_from_slice(args);
+        full.push("--user");
+        sb.foremain(&r, &full)
+    };
+    let o = user(&["status", "codex"]);
+    assert_eq!(
+        o.status.code(),
+        Some(1),
+        "absent before install: {}",
+        out(&o)
+    );
+    let o = user(&["install", "codex", "--apply"]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(
+        out(&o).contains("/hooks"),
+        "the trust step is named: {}",
+        out(&o)
+    );
+    assert!(!out(&o).contains("bypass-hook-trust "), "{}", out(&o));
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(codex_home.join("hooks.json")).unwrap())
+            .unwrap();
+    let (have, lack) = foremain_adapters::codex::wired_events(&v);
+    assert_eq!((have.len(), lack.len()), (6, 0));
+    assert!(!r.join(".codex").exists() && !r.join("AGENTS.md").exists());
+    assert_eq!(sb.git_ok(&r, &["status", "--porcelain", "--ignored"]), "");
+    let o = user(&["status", "codex"]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let o = user(&["uninstall", "codex", "--apply"]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(!codex_home.join("hooks.json").exists());
+}
+
+#[test]
 fn adapter_codex_refuses_a_file_it_cannot_parse() {
     let sb = Sandbox::new();
     let r = sb.newrepo("bad");

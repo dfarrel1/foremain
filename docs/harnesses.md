@@ -9,11 +9,28 @@ Which harness versions each adapter is written against, how each harness's event
 | Harness | Version targeted | Hook mechanism | Status |
 |---|---|---|---|
 | Claude Code | 2.1.333 (recorded payloads) | Plugin `hooks/hooks.json` | Golden tests; payloads recorded from the real harness; in daily use |
-| Codex CLI | 0.167 | `.codex/hooks.json` | Golden tests |
+| Codex CLI | 0.172 | `~/.codex/hooks.json` (`--user`, `$CODEX_HOME` honoured) or a trusted project's `.codex/hooks.json` | Golden tests; payloads recorded from the real harness for every wired event (`crates/foremain-adapters/tests/fixtures/codex/0.172.0/`) |
 | pi | 1.4 | Extension `adapters/pi/foremain.ts` in `~/.pi/agent/extensions/` | Golden tests; real-harness check not yet run |
 | Hermes Agent | 0.22.5 | Shell hooks in the profile's `config.yaml` | Golden tests; real-harness check not yet run |
 | Gemini CLI | 0.68 | `hooks` in `.gemini/settings.json` (or `~/.gemini/settings.json` with `--user`) | Golden tests; not yet run against the real harness |
 | Antigravity (`agy`) | 1.5.21 | Named `foremain` entry in `.agents/hooks.json` (or `~/.gemini/config/hooks.json` with `--user`) | Golden tests; payloads recorded from the real harness (`crates/foremain-adapters/tests/fixtures/antigravity/1.5.21/`); registry and activity seen live |
+
+## Codex CLI
+
+`foremain adapter install codex --user --apply` writes foremAIn's hook groups into `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json` by default): every session on the computer gets the guards, bus delivery and cold start, and no repository changes. Without `--user` it writes the repository's `.codex/hooks.json` and the `AGENTS.md` managed block; use that only in a repository whose owners want those files committed, since `adapter install` writes them into the work tree.
+
+Codex runs a hook only after the person trusts it: start `codex` and approve foremAIn's hooks with `/hooks`. Trust is recorded per hook, so a changed hook asks again. A project's `.codex/hooks.json` is read only when the project itself is trusted. foremAIn never passes `--dangerously-bypass-hook-trust`.
+
+| Codex hook | Core event | Notes |
+|---|---|---|
+| `SessionStart` | `session.start` | `source`: startup, resume, clear, compact, fork |
+| `UserPromptSubmit` | `prompt.submit` | |
+| `PreToolUse` (matcher `^(Bash\|apply_patch)$`) | `tool.before` | shell commands arrive as `Bash` (`tool_input.command`), file edits as `apply_patch` (the patch envelope in `tool_input.command`); a refusal exits 2 with the text on standard error |
+| `Stop` | `turn.end` | a send-back is `{"decision":"block","reason":...}` |
+| `PreCompact` | `context.compact` | no added context: text goes to `systemMessage` |
+| `SessionEnd` | `session.end` | at most 3 seconds |
+
+Every payload carries `session_id`, `cwd` and `transcript_path` (the rollout file under `~/.codex/sessions/`). `foremain sessions open` resumes with `codex resume <id>`, keeping the approval policy (`on-request` or `never`) and sandbox the rollout recorded.
 
 ## pi
 

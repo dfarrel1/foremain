@@ -208,3 +208,27 @@ fn recorded_antigravity_events_parse() {
         assert!(e.transcript.is_some(), "{file}");
     }
 }
+
+/// Recorded Codex 0.172 events parse with their session, directory and
+/// transcript.
+#[test]
+fn recorded_codex_events_parse() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex/0.172.0");
+    for (file, kind) in [
+        ("session_start.json", EventKind::SessionStart),
+        ("user_prompt_submit.json", EventKind::PromptSubmit),
+        ("pre_tool_use_bash.json", EventKind::ToolBefore),
+        ("stop.json", EventKind::TurnEnd),
+        ("session_end.json", EventKind::SessionEnd),
+    ] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let e = codex::parse_input(kind, &text).unwrap();
+        assert!(e.session_id.is_some(), "{file}");
+        assert_eq!(
+            e.cwd.as_deref(),
+            Some("/srv/src/example.com/acme/widgets"),
+            "{file}"
+        );
+        assert!(e.transcript.is_some(), "{file}: transcript_path");
+    }
+}

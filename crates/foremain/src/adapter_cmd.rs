@@ -73,7 +73,7 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
             Arg::new("user")
                 .long("user")
                 .action(ArgAction::SetTrue)
-                .help("Wire user-level config (~/.gemini/...) instead of project-level files (gemini, antigravity)"),
+                .help("Wire user-level config instead of project-level files: ~/.codex/hooks.json (codex), ~/.gemini/... (gemini, antigravity)"),
         );
     if name == "install" {
         c = c.arg(
@@ -285,6 +285,9 @@ fn repo_root(m: &ArgMatches) -> Result<PathBuf, String> {
 // ---------------------------------------------------------------- codex ---
 
 const CODEX_HOOKS: &str = ".codex/hooks.json";
+
+/// What Codex asks before foremAIn's hooks run. foremAIn never bypasses it.
+const CODEX_TRUST_NOTE: &str = "Codex runs these hooks only after you trust them: start codex and approve them with /hooks (a project's hooks also need the project trusted). foremAIn never passes --dangerously-bypass-hook-trust.";
 const AGENTS_MD: &str = "AGENTS.md";
 
 fn read_opt(p: &Path) -> Result<Option<String>, String> {
@@ -305,8 +308,26 @@ fn parse_hooks(p: &Path, text: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|e| format!("{} is not valid JSON: {e}", p.display()))
 }
 
-fn codex_changes(root: &Path, install: bool) -> Result<Vec<FileChange>, String> {
-    let hooks_path = root.join(CODEX_HOOKS);
+/// Codex's home: `$CODEX_HOME`, else `~/.codex`. User-level hooks live in
+/// its `hooks.json`.
+fn codex_home() -> Result<PathBuf, String> {
+    match std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()) {
+        Some(h) => Ok(PathBuf::from(h)),
+        None => Ok(home_dir()?.join(".codex")),
+    }
+}
+
+/// The hooks file `codex` install writes: the project's `.codex/hooks.json`,
+/// or with `--user` (no `root`) `$CODEX_HOME/hooks.json`.
+fn codex_hooks_path(root: Option<&Path>) -> Result<PathBuf, String> {
+    match root {
+        Some(r) => Ok(r.join(CODEX_HOOKS)),
+        None => Ok(codex_home()?.join("hooks.json")),
+    }
+}
+
+fn codex_changes(root: Option<&Path>, install: bool) -> Result<Vec<FileChange>, String> {
+    let hooks_path = codex_hooks_path(root)?;
     let before = read_opt(&hooks_path)?;
     let mut doc = match &before {
         Some(t) => parse_hooks(&hooks_path, t)?,
@@ -333,18 +354,27 @@ fn codex_changes(root: &Path, install: bool) -> Result<Vec<FileChange>, String> 
         _ if !install && empty => None,
         _ => Some(pretty(&doc)),
     };
-    Ok(vec![
-        FileChange {
-            path: hooks_path,
-            before,
-            after,
-        },
-        agents_change(root, "codex", install)?,
-    ])
+    let mut changes = vec![FileChange {
+        path: hooks_path,
+        before,
+        after,
+    }];
+    // The instruction block belongs to a repository; user-level install
+    // writes none (skills reach Codex through ~/.agents/skills).
+    if let Some(r) = root {
+        changes.push(agents_change(r, "codex", install)?);
+    }
+    Ok(changes)
 }
 
-fn codex_status(root: &Path) -> ExitCode {
-    let hooks_path = root.join(CODEX_HOOKS);
+fn codex_status(root: Option<&Path>) -> ExitCode {
+    let hooks_path = match codex_hooks_path(root) {
+        Ok(p) => p,
+        Err(e) => {
+            println!("codex: {e}");
+            return ExitCode::from(1);
+        }
+    };
     let mut ok = true;
     match read_opt(&hooks_path) {
         Ok(Some(t)) => match parse_hooks(&hooks_path, &t) {
@@ -377,10 +407,13 @@ fn codex_status(root: &Path) -> ExitCode {
             ok = false;
         }
     }
-    ok &= agents_status(root, "codex");
+    if let Some(r) = root {
+        ok &= agents_status(r, "codex");
+    }
     println!(
-        "codex: hook format targeted: Codex {}; project hooks run only after you trust them in Codex (/hooks)",
-        foremain_adapters::codex::TARGET_VERSION
+        "codex: hook format targeted: Codex {}; {}",
+        foremain_adapters::codex::TARGET_VERSION,
+        CODEX_TRUST_NOTE
     );
     if ok {
         ExitCode::SUCCESS
@@ -1607,33 +1640,28 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
         "hermes" => hermes_run(verb, vm, apply),
         "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user),
         "codex" => {
-            let root = match repo_root(vm) {
-                Ok(r) => r,
-                Err(e) => {
-                    return refuse(
-                        verb,
-                        &e,
-                        "Codex project hooks and AGENTS.md live at a repository's root",
-                        "run inside the repository, or pass --repo <dir>",
-                    );
+            let root = if user {
+                None
+            } else {
+                match repo_root(vm) {
+                    Ok(r) => Some(r),
+                    Err(e) => {
+                        return refuse(
+                            verb,
+                            &e,
+                            "Codex project hooks and AGENTS.md live at a repository's root",
+                            "run inside the repository, pass --repo <dir>, or pass --user for ~/.codex/hooks.json",
+                        );
+                    }
                 }
             };
             if verb == "status" {
-                return codex_status(&root);
+                return codex_status(root.as_deref());
             }
             let install = verb == "install";
-            match codex_changes(&root, install) {
-                Ok(ch) => run_changes(
-                    verb,
-                    "codex",
-                    &ch,
-                    apply,
-                    if install {
-                        "\nCodex runs project hooks only after you trust them: open codex in this repo and approve them with /hooks."
-                    } else {
-                        ""
-                    },
-                ),
+            let note = format!("\n{CODEX_TRUST_NOTE}");
+            match codex_changes(root.as_deref(), install) {
+                Ok(ch) => run_changes(verb, "codex", &ch, apply, if install { &note } else { "" }),
                 Err(e) => refuse(
                     verb,
                     &e,
