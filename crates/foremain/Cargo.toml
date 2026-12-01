@@ -29,6 +29,11 @@ serde.workspace = true
 serde_json.workspace = true
 ratatui.workspace = true
 serde_norway.workspace = true
+# OpenTelemetry export (design 26.3): OTLP JSON over HTTP, gzip.
+flate2 = "1.1.11"
+hex.workspace = true
+sha2.workspace = true
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }

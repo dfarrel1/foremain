@@ -243,35 +243,7 @@ impl Activity {
     /// Classify one shell command by its first real command: leading
     /// `cd <dir>`, `export` and `VAR=value` segments and words are skipped.
     pub fn of_shell(cmd: &str) -> Activity {
-        let first = cmd
-            .split("&&")
-            .flat_map(|p| p.split(';'))
-            .map(str::trim)
-            .find(|p| {
-                !p.is_empty()
-                    && !p.starts_with("cd ")
-                    && !p.starts_with("export ")
-                    && !p.split_whitespace().all(is_assignment)
-            })
-            .unwrap_or("");
-        // Wrappers run the command after them: `timeout 900 cargo test` is a test.
-        let mut words = first.split_whitespace().peekable();
-        while let Some(w) = words.peek().copied() {
-            match w {
-                "timeout" => {
-                    words.next();
-                    words.next_if(|d| d.chars().next().is_some_and(|c| c.is_ascii_digit()));
-                }
-                "nohup" | "time" | "env" | "nice" | "sudo" | "exec" => {
-                    words.next();
-                }
-                w if is_assignment(w) => {
-                    words.next();
-                }
-                _ => break,
-            }
-        }
-        let word = words.next().unwrap_or("");
+        let (first, word) = first_command(cmd);
         let has = |s: &str| first.contains(s);
         match word {
             "sleep" | "until" | "wait" | "while" => Activity::Wait,
@@ -317,6 +289,43 @@ impl Activity {
     }
 }
 
+/// The first real command of a shell command line and its program: leading
+/// `cd <dir>`, `export` and `VAR=value` segments and words are skipped, and
+/// the wrappers `timeout <n>`, `nohup`, `time`, `env`, `nice`, `sudo` and
+/// `exec` are looked through (`timeout 900 cargo test` runs `cargo`).
+pub fn first_command(cmd: &str) -> (&str, &str) {
+    let first = cmd
+        .split("&&")
+        .flat_map(|p| p.split(';'))
+        .map(str::trim)
+        .find(|p| {
+            !p.is_empty()
+                && !p.starts_with("cd ")
+                && !p.starts_with("export ")
+                && !p.split_whitespace().all(is_assignment)
+        })
+        .unwrap_or("");
+    // Wrappers run the command after them: `timeout 900 cargo test` is a test.
+    let mut words = first.split_whitespace().peekable();
+    while let Some(w) = words.peek().copied() {
+        match w {
+            "timeout" => {
+                words.next();
+                words.next_if(|d| d.chars().next().is_some_and(|c| c.is_ascii_digit()));
+            }
+            "nohup" | "time" | "env" | "nice" | "sudo" | "exec" => {
+                words.next();
+            }
+            w if is_assignment(w) => {
+                words.next();
+            }
+            _ => break,
+        }
+    }
+    let word = words.next().unwrap_or("");
+    (first, word)
+}
+
 /// `NAME=value`, as a shell word before a command.
 fn is_assignment(w: &str) -> bool {
     w.split_once('=').is_some_and(|(k, _)| {
@@ -339,7 +348,7 @@ fn num(v: &Value, k: &str) -> Option<u64> {
 
 /// The repository a working directory belongs to: the part before a
 /// `.foremain/worktrees/` or `.claude/worktrees/` component, else itself.
-fn repo_of(worktree: &str) -> String {
+pub fn repo_of(worktree: &str) -> String {
     for marker in ["/.foremain/worktrees/", "/.claude/worktrees/"] {
         if let Some(i) = worktree.find(marker) {
             return worktree[..i].to_owned();
@@ -812,7 +821,9 @@ pub fn render(s: &Value) -> String {
 }
 
 /// Claude Code transcripts under `<claude>/projects`, subagents included.
-fn claude_transcripts(claude: &Path) -> Vec<PathBuf> {
+/// Every Claude Code transcript under a configuration directory, subagents'
+/// included.
+pub fn claude_transcripts(claude: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(projects) = fs::read_dir(claude.join("projects")) else {
         return out;
@@ -842,7 +853,8 @@ fn claude_transcripts(claude: &Path) -> Vec<PathBuf> {
 
 /// For a subagent's transcript (`<session>/subagents/agent-<id>.jsonl`): its
 /// type from the `agent-<id>.meta.json` beside it, else its id.
-fn subagent_name(t: &Path) -> Option<String> {
+/// A subagent transcript's subagent name.
+pub fn subagent_name(t: &Path) -> Option<String> {
     if t.parent()?.file_name()? != "subagents" {
         return None;
     }
@@ -876,14 +888,60 @@ pub fn command() -> Command {
         )
 }
 
-fn claude_dir() -> Option<PathBuf> {
+/// The Claude Code configuration directory.
+pub fn claude_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
 }
 
-fn machine() -> String {
+/// This computer's name.
+pub fn machine() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
+}
+
+/// What one scan of the harnesses' records added.
+#[derive(Debug, Default)]
+pub struct Scanned {
+    /// Records read.
+    pub records: usize,
+    /// Calls added to the ledger.
+    pub calls: usize,
+    /// One line per record that could not be read.
+    pub errors: Vec<String>,
+}
+
+/// Read what the harnesses recorded since the last scan into the ledger.
+pub fn scan(udir: &Path) -> Scanned {
+    let base = Meta {
+        machine: machine(),
+        party: foremain_bus::location::load_config(&foremain_bus::Env::from_process())
+            .map_or_else(|_| String::new(), |c| c.party),
+        subagent: None,
+    };
+    let mut out = Scanned::default();
+    for t in claude_dir().map_or_default(|c| claude_transcripts(&c)) {
+        out.records += 1;
+        let meta = Meta {
+            subagent: subagent_name(&t),
+            ..base.clone()
+        };
+        loop {
+            match read_record(udir, &t, |s| claude_calls(s, &meta)) {
+                Ok(r) => {
+                    out.calls += r.calls;
+                    if !r.more {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    out.errors.push(e);
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Run `foremain usage ...`.
@@ -896,34 +954,11 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         }
     };
     if let Some(("scan", sm)) = m.subcommand() {
-        let base = Meta {
-            machine: machine(),
-            party: foremain_bus::location::load_config(&foremain_bus::Env::from_process())
-                .map_or_else(|_| String::new(), |c| c.party),
-            subagent: None,
-        };
-        let (mut files, mut calls, mut errors) = (0, 0, Vec::new());
-        for t in claude_dir().map_or_default(|c| claude_transcripts(&c)) {
-            files += 1;
-            let meta = Meta {
-                subagent: subagent_name(&t),
-                ..base.clone()
-            };
-            loop {
-                match read_record(&udir, &t, |s| claude_calls(s, &meta)) {
-                    Ok(r) => {
-                        calls += r.calls;
-                        if !r.more {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        errors.push(e);
-                        break;
-                    }
-                }
-            }
-        }
+        let Scanned {
+            records: files,
+            calls,
+            errors,
+        } = scan(&udir);
         if sm.get_flag("json") {
             println!(
                 "{}",

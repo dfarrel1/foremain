@@ -20,6 +20,7 @@ pub mod git_hook;
 pub mod hook;
 pub mod instructions;
 pub mod no_personal;
+pub mod otel;
 pub mod repo;
 pub mod run_cmd;
 pub mod serve_cmd;
@@ -231,6 +232,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["scan"],
     },
     Group {
+        name: "otel",
+        about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
+        verbs: &["export"],
+    },
+    Group {
         name: "doctor",
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
@@ -323,6 +329,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
+        | ["otel", "export"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -353,6 +360,10 @@ pub fn command() -> Command {
         }
         if g.name == "usage" {
             root = root.subcommand(usage::command());
+            continue;
+        }
+        if g.name == "otel" {
+            root = root.subcommand(otel::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -578,6 +589,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("forge", _) => forge_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
         ("usage", _) => usage::run(gm),
+        ("otel", _) => otel::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {
