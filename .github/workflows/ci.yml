@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -125,3 +126,94 @@ jobs:
         run: cargo run --quiet --locked -p foremain -- ci no-personal
       - name: schemas match the models
         run: cargo xtask schemas --check
+
+  forge:
+    name: forge interface against a real Forgejo, plain git over SSH
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Forgejo 17.0.1, official image, pinned by digest (design 17, F0).
+      FORGEJO_IMAGE: codeberg.org/forgejo/forgejo:17.0.1@sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be # no-personal: allow (the forge project's public registry)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: build the tests while Forgejo starts
+        run: cargo test --locked -p foremain --test forge_live --no-run && cargo test --locked -p foremain-forge --test plain_floor --no-run
+      - name: start Forgejo on loopback, two users with tokens
+        run: |
+          docker run -d --name forgejo -p 127.0.0.1:3000:3000 \
+            -e FORGEJO__security__INSTALL_LOCK=true \
+            -e FORGEJO__database__DB_TYPE=sqlite3 \
+            -e FORGEJO__server__ROOT_URL=http://127.0.0.1:3000/ \
+            -e FORGEJO__server__DISABLE_SSH=true \
+            -e FORGEJO__service__DISABLE_REGISTRATION=true \
+            -e FORGEJO__repository__DEFAULT_BRANCH=main \
+            "$FORGEJO_IMAGE"
+          for _ in $(seq 1 90); do
+            curl -sf http://127.0.0.1:3000/api/v1/version && break
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:3000/api/v1/version
+          for u in owner reviewer; do
+            admin=""
+            if [ "$u" = owner ]; then admin="--admin"; fi
+            docker exec -u git forgejo forgejo admin user create --username "$u" \
+              --password "$(openssl rand -hex 16)" --email "$u@example.com" $admin --must-change-password=false
+            tok=$(docker exec -u git forgejo forgejo admin user generate-access-token \
+              --username "$u" --token-name ci --scopes all --raw)
+            echo "::add-mask::$tok"
+            up=$(echo "$u" | tr '[:lower:]' '[:upper:]')
+            echo "FOREMAIN_TEST_FORGE_${up}_TOKEN=$tok" >> "$GITHUB_ENV"
+          done
+      - name: a private sshd can run as this user
+        run: |
+          command -v /usr/sbin/sshd || { sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server; }
+          sudo mkdir -p /run/sshd
+      - name: forge tests (Forgejo end to end; plain-git floor over a bare repo and over SSH)
+        shell: bash
+        env:
+          FOREMAIN_TEST_FORGE_URL: http://127.0.0.1:3000
+          FOREMAIN_TEST_FORGE_KIND: forgejo
+          FOREMAIN_TEST_FORGE_OWNER: owner
+          FOREMAIN_TEST_FORGE_REVIEWER: reviewer
+          FOREMAIN_TEST_SSHD: "1"
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          : > "$RUNNER_TEMP/gitconfig"
+          export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
+          cargo test --locked -p foremain --test forge_live -- --nocapture
+          cargo test --locked -p foremain-forge --test plain_floor -- --nocapture
+      - name: Forgejo log on failure
+        if: failure()
+        run: docker logs forgejo 2>&1 | tail -200
+
+  forge-github:
+    name: forge interface against GitHub (manual dispatch)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: forge-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: GitHub end to end against the test repository
+        shell: bash
+        env:
+          FOREMAIN_TEST_GITHUB_REPO: ${{ vars.FOREMAIN_TEST_GITHUB_REPO }}
+          GH_TOKEN: ${{ secrets.FOREMAIN_TEST_GITHUB_TOKEN }}
+        run: |
+          test -n "$FOREMAIN_TEST_GITHUB_REPO" || { echo "set the forge-test environment's FOREMAIN_TEST_GITHUB_REPO variable"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "set the forge-test environment's FOREMAIN_TEST_GITHUB_TOKEN secret"; exit 1; }
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          printf '[user]\n\tname = foremain test\n\temail = test@example.com\n' > "$RUNNER_TEMP/gitconfig"
+          export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
+          cargo test --locked -p foremain --test forge_github_live -- --nocapture

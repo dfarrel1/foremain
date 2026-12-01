@@ -10,7 +10,9 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::closeout::{CloseoutCheck, CloseoutReport, render};
 use foremain_core::git_text;
 
-use super::common::{Repo, gh, git, git_t, net_timeout, refuse};
+use foremain_forge::{ErrorKind, Forge, ForgeError, Kind, PrQuery, PrState, StateFilter};
+
+use super::common::{Repo, git, git_t, net_timeout, refuse};
 
 /// Files larger than this are not read for key material.
 const KEY_SCAN_MAX_BYTES: u64 = 10 * 1024 * 1024;
@@ -31,7 +33,7 @@ pub fn command() -> Command {
             Arg::new("repo")
                 .long("repo")
                 .value_name("OWNER/NAME")
-                .help("GitHub repository [default: $GH_REPO, else the origin remote]"),
+                .help("GitHub repository [default: $GH_REPO, else the forge of the origin remote]"),
         )
         .arg(
             Arg::new("scratch")
@@ -135,67 +137,62 @@ fn check_uncommitted(repo: &Repo) -> CloseoutCheck {
     }
 }
 
-fn check_open_prs(repo: &Repo, slug: &str) -> CloseoutCheck {
+/// A forge error as a "not run" result: never a pass.
+fn forge_not_run(id: &str, t: &str, e: &ForgeError) -> CloseoutCheck {
+    let why = if e.kind == ErrorKind::NotInstalled {
+        e.what.clone()
+    } else {
+        format!("{}: {}", e.what, e.why)
+    };
+    let fix = if e.kind == ErrorKind::NotInstalled {
+        "install the GitHub CLI, run gh auth login, and re-run".to_owned()
+    } else {
+        e.fix.clone()
+    };
+    CloseoutCheck::not_run(id, t, why, fix)
+}
+
+/// Plain git has no pull requests; the track-branch check covers branches.
+fn plain_git(forge: &dyn Forge) -> bool {
+    forge.kind() == Kind::Git
+}
+
+fn check_open_prs(forge: Result<&dyn Forge, &ForgeError>) -> CloseoutCheck {
     let t = "your open pull requests";
-    match gh(
-        &repo.main,
-        &[
-            "pr",
-            "list",
-            "--repo",
-            slug,
-            "--state",
-            "open",
-            "--author",
-            "@me",
-            "--limit",
-            "100",
-            "--json",
-            "number,title,headRefName",
-        ],
-    ) {
-        Ok(None) => CloseoutCheck::not_run(
-            "open-prs",
-            t,
-            "gh not found on PATH",
-            "install the GitHub CLI, run gh auth login, and re-run",
-        ),
-        Err(e) => CloseoutCheck::not_run(
-            "open-prs",
-            t,
-            e,
-            "run gh auth status and fix what it reports, then re-run",
-        ),
-        Ok(Some(out)) => match serde_json::from_str::<serde_json::Value>(&out) {
-            Ok(serde_json::Value::Array(prs)) if prs.is_empty() => CloseoutCheck::pass(
+    let f = match forge {
+        Err(e) => return forge_not_run("open-prs", t, e),
+        Ok(f) if plain_git(f) => {
+            return CloseoutCheck::skipped(
                 "open-prs",
                 t,
-                vec!["none open under your account".to_owned()],
-            ),
-            Ok(serde_json::Value::Array(prs)) => {
-                let mut lines = vec![format!("{} pull request(s) still open", prs.len())];
-                lines.extend(prs.iter().map(|p| {
-                    format!(
-                        "#{} {}: {}",
-                        p["number"],
-                        p["headRefName"].as_str().unwrap_or("?"),
-                        p["title"].as_str().unwrap_or("")
-                    )
-                }));
-                CloseoutCheck::outstanding(
-                    "open-prs",
-                    t,
-                    lines,
-                    "merge or close each, or name it as an open item with its owner",
-                )
-            }
-            _ => CloseoutCheck::not_run(
+                &format!(
+                    "{} is plain git: no pull requests; pushed branches are judged below",
+                    f.target()
+                ),
+            );
+        }
+        Ok(f) => f,
+    };
+    match f.pr_list(&PrQuery::new(StateFilter::Open).mine().limit(100)) {
+        Err(e) => forge_not_run("open-prs", t, &e),
+        Ok(prs) if prs.is_empty() => CloseoutCheck::pass(
+            "open-prs",
+            t,
+            vec!["none open under your account".to_owned()],
+        ),
+        Ok(prs) => {
+            let mut lines = vec![format!("{} pull request(s) still open", prs.len())];
+            lines.extend(
+                prs.iter()
+                    .map(|p| format!("#{} {}: {}", p.number, p.head, p.title)),
+            );
+            CloseoutCheck::outstanding(
                 "open-prs",
                 t,
-                "gh printed something that is not a JSON list",
-                "run the gh command by hand and check its output",
-            ),
-        },
+                lines,
+                "merge or close each, or name it as an open item with its owner",
+            )
+        }
     }
 }
 
@@ -300,63 +297,47 @@ fn check_track_branches(
     }
 }
 
-fn check_track(repo: &Repo, slug: &str, track: Option<&str>) -> CloseoutCheck {
+fn check_track(
+    repo: &Repo,
+    forge: Result<&dyn Forge, &ForgeError>,
+    track: Option<&str>,
+) -> CloseoutCheck {
     let t = "the named track is finished";
     let Some(name) = track else {
         return CloseoutCheck::skipped("track", t, "no --track given");
     };
     let mut lines = Vec::new();
     let mut outstanding = Vec::new();
-    match gh(
-        &repo.main,
-        &[
-            "pr",
-            "list",
-            "--repo",
-            slug,
-            "--head",
-            &format!("track/{name}"),
-            "--state",
-            "all",
-            "--limit",
-            "10",
-            "--json",
-            "number,state,title",
-        ],
-    ) {
-        Ok(None) => {
-            return CloseoutCheck::not_run(
-                "track",
-                t,
-                "gh not found on PATH",
-                "install the GitHub CLI, run gh auth login, and re-run",
-            );
-        }
-        Err(e) => {
-            return CloseoutCheck::not_run(
-                "track",
-                t,
-                e,
-                "run gh auth status and fix what it reports",
-            );
-        }
-        Ok(Some(out)) => {
-            let prs: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap_or_default();
-            if prs.is_empty() {
-                lines.push(format!("no pull request was opened from track/{name}"));
-            }
-            for p in &prs {
-                let state = p["state"].as_str().unwrap_or("?");
-                lines.push(format!(
-                    "#{} {state} {}",
-                    p["number"],
-                    p["title"].as_str().unwrap_or("")
-                ));
-                if state == "OPEN" {
-                    outstanding.push(format!("the pull request from track/{name} is still open"));
+    match forge {
+        Err(e) => return forge_not_run("track", t, e),
+        Ok(f) if plain_git(f) => lines.push(format!(
+            "{} is plain git: no pull request to read; the branch check above judges track/{name}",
+            f.target()
+        )),
+        Ok(f) => match f.pr_list(
+            &PrQuery::new(StateFilter::All)
+                .head(&format!("track/{name}"))
+                .limit(10),
+        ) {
+            Err(e) => return forge_not_run("track", t, &e),
+            Ok(prs) => {
+                if prs.is_empty() {
+                    lines.push(format!("no pull request was opened from track/{name}"));
+                }
+                for p in &prs {
+                    let state = match p.state {
+                        PrState::Open => "OPEN",
+                        PrState::Closed => "CLOSED",
+                        PrState::Merged => "MERGED",
+                    };
+                    lines.push(format!("#{} {state} {}", p.number, p.title));
+                    if p.state == PrState::Open {
+                        outstanding
+                            .push(format!("the pull request from track/{name} is still open"));
+                    }
                 }
             }
-        }
+        },
     }
     // An open record sits under tracks/; release moves it to
     // recently_completed/ (phase 1's store).
@@ -486,19 +467,32 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Err(code) => return code,
     };
     let remotes = repo.remotes();
-    let remote = remotes.first().cloned();
-    let slug = m
-        .get_one::<String>("repo")
-        .cloned()
-        .or_else(|| std::env::var("GH_REPO").ok().filter(|s| !s.is_empty()))
-        .or_else(|| remote.as_deref().and_then(|r| repo.slug(r)));
-    let (Some(remote), Some(slug)) = (remote, slug) else {
+    let Some(remote) = remotes.first().cloned() else {
         return refuse(
             cmd,
             "no remote to judge against",
             "a close-out compares local work with a remote trunk and its pull requests",
             "add a remote (git remote add origin <url>), or pass --repo <owner/name>",
         );
+    };
+    // --repo and GH_REPO name a GitHub repository, as they always have;
+    // otherwise the repo's forge answers (design 21.3).
+    let repo_override = m
+        .get_one::<String>("repo")
+        .cloned()
+        .or_else(|| std::env::var("GH_REPO").ok().filter(|s| !s.is_empty()));
+    let detected =
+        crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, repo_override.as_deref());
+    let forge: Result<&dyn Forge, &ForgeError> = match &detected {
+        Ok(d) => Ok(d.forge.as_ref()),
+        Err(e) => Err(e),
+    };
+    let slug = match &detected {
+        Ok(d) => d.forge.target(),
+        Err(_) => repo_override
+            .clone()
+            .or_else(|| repo.slug(&remote))
+            .unwrap_or_else(|| remote.clone()),
     };
     let track = m.get_one::<String>("track").map(String::as_str);
     let trunk = repo.trunk();
@@ -511,9 +505,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         check_fetch(&repo, &remote),
         check_worktrees(&repo, &trunk),
         check_uncommitted(&repo),
-        check_open_prs(&repo, &slug),
+        check_open_prs(forge),
         check_track_branches(&repo, &remote, &trunk, track),
-        check_track(&repo, &slug, track),
+        check_track(&repo, forge, track),
         check_keys(&scratch),
     ];
     let report = CloseoutReport::new(slug, track.map(str::to_owned), checks);

@@ -3,7 +3,8 @@
 //! `ci` gates `instructions-size` and `agent-refs`.
 //!
 //! Decisions live in `foremain-core`; these modules gather facts (through
-//! `foremain-git` for every `git` and `gh` call) and do what was decided.
+//! `foremain-git` for every `git` call and `foremain-forge` for every forge
+//! question) and do what was decided.
 
 use std::process::ExitCode;
 

@@ -30,7 +30,6 @@ use crate::say;
 /// How long `git commit` (with its hooks) may take.
 const GIT_COMMIT: Duration = Duration::from_mins(30);
 /// How long `gh pr list` may take per remote.
-const GH_QUERY: Duration = Duration::from_secs(30);
 /// How long a write waits for another track command's lock.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
@@ -796,26 +795,25 @@ fn merge_check(repo: &Repo, branch: &str) -> MergeCheck {
     }
 }
 
-/// True when some hosted remote has a merged PR from `branch`. Asked only
-/// when the patch-id check finds unmerged commits (a squash merge defeats
-/// it). Local remotes are never asked; a `gh` failure counts as no PR.
+/// True when some hosted remote's forge has a merged PR from `branch`.
+/// Asked only when the patch-id check finds unmerged commits (a squash
+/// merge defeats it). Local remotes are never asked; a forge that cannot be
+/// asked counts as no PR. The forge is the repo's (design 21.3): GitHub
+/// through `gh`, Forgejo or Gitea through their API.
 fn merged_via_pr(repo: &Repo, branch: &str) -> bool {
+    let dir = repo.main_root.as_deref().unwrap_or(&repo.root);
     for remote in remotes_with_trunk(repo) {
         let Some(url) = git_out(&repo.root, &["remote", "get-url", &remote]) else {
             continue;
         };
-        let Some(slug) = rules::remote_slug(&url) else {
+        if rules::remote_slug(&url).is_none() {
+            continue;
+        }
+        let Ok(d) = crate::forge_cmd::detect_for(dir, &remote, &repo.config) else {
             continue;
         };
-        let args = [
-            "pr", "list", "--repo", &slug, "--head", branch, "--state", "merged", "--json",
-            "number", "--jq", "length",
-        ];
-        if let Outcome::Success(o) = foremain_git::run("gh", args, Some(&repo.root), GH_QUERY) {
-            let n = o.stdout.trim();
-            if !n.is_empty() && n != "0" {
-                return true;
-            }
+        if let Ok(Some(_)) = d.forge.merged_proof(branch, None) {
+            return true;
         }
     }
     false

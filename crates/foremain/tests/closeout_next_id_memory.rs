@@ -15,6 +15,7 @@ use common::Fx;
 #[test]
 fn closeout_without_gh_is_not_a_pass_and_names_the_repo() {
     let fx = Fx::new();
+    fx.forge_is_github();
     let r = fx.newrepo("close");
     let out = fx.run(&r, &["closeout", "check"]);
     assert_eq!(out.code, Some(1), "{}", out.all());

@@ -14,6 +14,7 @@ pub mod bus;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
+pub mod forge_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
@@ -201,6 +202,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["init", "status", "service"],
     },
     Group {
+        name: "forge",
+        about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
+        verbs: &["status", "pr", "note"],
+    },
+    Group {
         name: "prompt-line",
         about: "One short line for a shell prompt",
         verbs: &[],
@@ -287,7 +293,7 @@ fn git_hook_command() -> Command {
 pub fn is_built(path: &[&str]) -> bool {
     match path {
         ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge"]
-        | ["adapter" | "bus", _]
+        | ["adapter" | "bus" | "forge", _]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -306,6 +312,10 @@ pub fn command() -> Command {
     for g in SURFACE {
         if g.name == "bus" {
             root = root.subcommand(bus::command());
+            continue;
+        }
+        if g.name == "forge" {
+            root = root.subcommand(forge_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -523,6 +533,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ),
         ("bus", _) => bus::run(gm),
         ("converge", _) => converge_cmd::run(gm),
+        ("forge", _) => forge_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

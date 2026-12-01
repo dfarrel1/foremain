@@ -139,6 +139,7 @@ fn pr_overlap_conflicts_shared_files_branch_overlap_and_unknown() {
 #[test]
 fn pr_overlap_without_gh_refuses() {
     let fx = Fx::new();
+    fx.forge_is_github();
     let r = fx.newrepo("ov");
     let out = fx.run(&r, &["pr", "overlap"]);
     assert_eq!(out.code, Some(2));

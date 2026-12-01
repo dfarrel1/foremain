@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::overlap::{self, PrFacts};
 
-use super::common::{Repo, gh, git, git_t, net_timeout, refuse};
+use super::common::{Repo, git, git_t, net_timeout, refuse};
 
 /// The `overlap` verb.
 pub fn command() -> Command {
@@ -58,51 +58,39 @@ fn conflicts(repo: &Repo, base: &str, head: &str) -> Result<bool, String> {
 }
 
 /// The open pull requests' numbers and head branches, or the refusal.
-fn open_prs(repo: &Repo, slug: &str) -> Result<Vec<(u64, String)>, ExitCode> {
+fn open_prs(forge: &dyn foremain_forge::Forge) -> Result<Vec<(u64, String)>, ExitCode> {
     let cmd = "pr overlap";
-    let args = [
-        "pr",
-        "list",
-        "--repo",
-        slug,
-        "--state",
-        "open",
-        "--limit",
-        "200",
-        "--json",
-        "number,headRefName",
-    ];
-    let out = match gh(&repo.main, &args) {
-        Ok(Some(o)) => o,
-        Ok(None) => {
-            return Err(refuse(
-                cmd,
-                "gh not found on PATH",
-                "open pull requests are listed through the GitHub CLI",
-                "install the GitHub CLI and run gh auth login",
-            ));
-        }
-        Err(e) => {
-            return Err(refuse(
-                cmd,
-                "could not list pull requests",
-                &e,
-                "run gh auth status and fix what it reports",
-            ));
-        }
-    };
-    let prs: Vec<serde_json::Value> = serde_json::from_str(&out).map_err(|e| {
-        refuse(
+    if forge.kind() == foremain_forge::Kind::Git {
+        return Err(refuse(
             cmd,
-            "gh printed something that is not a JSON list",
-            &e.to_string(),
-            "run the gh command by hand and check its output",
-        )
-    })?;
-    Ok(prs
-        .iter()
-        .filter_map(|p| Some((p["number"].as_u64()?, p["headRefName"].as_str()?.to_owned())))
-        .collect())
+            &format!(
+                "{} is plain git: there are no open pull requests to compare",
+                forge.target()
+            ),
+            "overlap over pushed branches is designed, not built (design 5.2)",
+            "declare the forge in .foremain.yaml (`forge: {kind: github|forgejo|gitea}`) if the remote has one",
+        ));
+    }
+    let prs = forge
+        .pr_list(&foremain_forge::PrQuery::new(foremain_forge::StateFilter::Open).limit(200))
+        .map_err(|e| {
+            if e.kind == foremain_forge::ErrorKind::NotInstalled {
+                refuse(
+                    cmd,
+                    &e.what,
+                    "open pull requests are listed through the GitHub CLI",
+                    "install the GitHub CLI and run gh auth login",
+                )
+            } else {
+                refuse(
+                    cmd,
+                    "could not list pull requests",
+                    &format!("{}: {}", e.what, e.why),
+                    &e.fix,
+                )
+            }
+        })?;
+    Ok(prs.into_iter().map(|p| (p.number, p.head)).collect())
 }
 
 fn pr_facts(repo: &Repo, remote: &str, base: &str, number: u64, branch: String) -> PrFacts {
@@ -140,13 +128,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             "git remote add origin <url>",
         );
     };
-    let Some(slug) = repo.slug(&remote) else {
-        return refuse(
-            cmd,
-            &format!("cannot tell the repository of remote {remote}"),
-            "gh needs owner/name",
-            "check git remote get-url origin",
-        );
+    let detected = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config) {
+        Ok(d) => d,
+        Err(e) => return refuse(cmd, &e.what, &e.why, &e.fix),
     };
     if let Err(e) = git_t(&repo.main, &["fetch", "--quiet", &remote], net_timeout()) {
         return refuse(
@@ -156,7 +140,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             &format!("check access to {remote}; a stale answer is not given"),
         );
     }
-    let prs = match open_prs(&repo, &slug) {
+    let prs = match open_prs(detected.forge.as_ref()) {
         Ok(p) => p,
         Err(code) => return code,
     };

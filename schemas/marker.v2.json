@@ -35,6 +35,17 @@
         "null"
       ]
     },
+    "forge": {
+      "description": "The repo's forge (design 21.3); detected from the remote when absent.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForgeSetting"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "harnesses": {
       "description": "Which harness adapters the repo expects.",
       "type": [
@@ -103,5 +114,42 @@
   "additionalProperties": false,
   "required": [
     "schema_version"
-  ]
+  ],
+  "$defs": {
+    "ForgeSetting": {
+      "description": "The `forge:` key of `.foremain.yaml`. Credentials are never values here:\n`token_env` names the environment variable a token arrives in (placed\nthere by the person's `secrets` provider, design 14.3).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "`github`, `forgejo`, `gitea`, `gitlab` or `none` (plain git).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repo": {
+          "description": "`owner/name` on the forge; read from the remote URL when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token_env": {
+          "description": "The environment variable holding the API token (Forgejo and Gitea).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The forge's web address (`https://forge.example.com`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

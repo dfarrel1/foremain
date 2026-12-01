@@ -80,6 +80,32 @@ pub struct MarkerV2 {
     /// Which harness adapters the repo expects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harnesses: Option<Vec<String>>,
+    /// The repo's forge (design 21.3); detected from the remote when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge: Option<ForgeSetting>,
+}
+
+/// The forge kinds a marker may name.
+pub const FORGE_KINDS: &[&str] = &["github", "forgejo", "gitea", "gitlab", "none"];
+
+/// The `forge:` key of `.foremain.yaml`. Credentials are never values here:
+/// `token_env` names the environment variable a token arrives in (placed
+/// there by the person's `secrets` provider, design 14.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeSetting {
+    /// `github`, `forgejo`, `gitea`, `gitlab` or `none` (plain git).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The forge's web address (`https://forge.example.com`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// `owner/name` on the forge; read from the remote URL when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The environment variable holding the API token (Forgejo and Gitea).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_env: Option<String>,
 }
 
 /// `.claude/agent-workflow.yaml`, as today's tools read it. Unknown keys are
@@ -112,6 +138,39 @@ pub struct MarkerV1 {
     /// The agent-reference guard, `on`/`refuse`/`strict`/`off` (read as
     /// `policies.agent_refs`).
     pub agent_refs: Option<serde_norway::Value>,
+}
+
+/// Refuse a `forge:` key that names an unknown kind, a malformed repo, or
+/// something other than a variable name as `token_env`.
+fn validate_forge(m: &str, v: &ForgeSetting) -> Result<(), MarkerError> {
+    if let Some(k) = v.kind.as_deref()
+        && !FORGE_KINDS.contains(&k)
+    {
+        return Err(err(
+            m,
+            format!("forge.kind {k:?} is not one of {}", FORGE_KINDS.join(", ")),
+            "set forge.kind to one of those, or remove it to detect the forge from the remote",
+        ));
+    }
+    if let Some(r) = v.repo.as_deref()
+        && r.split('/').filter(|p| !p.is_empty()).count() != 2
+    {
+        return Err(err(
+            m,
+            format!("forge.repo {r:?} is not owner/name"),
+            "write it as owner/name, or remove it to read it from the remote URL",
+        ));
+    }
+    if let Some(t) = v.token_env.as_deref()
+        && (t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    {
+        return Err(err(
+            m,
+            format!("forge.token_env {t:?} is not an environment variable name"),
+            "name the variable your secrets provider sets (letters, digits and _), never the token itself",
+        ));
+    }
+    Ok(())
 }
 
 /// A version 1 scalar as lowercase text (`on` may arrive as a bool).
@@ -184,6 +243,8 @@ pub struct Effective {
     pub policies: BTreeMap<String, String>,
     /// Expected harnesses.
     pub harnesses: Vec<String>,
+    /// The declared forge; every field empty when the marker names none.
+    pub forge: ForgeSetting,
     /// Keys whose value came from the marker (the rest are defaults).
     pub set: Vec<String>,
 }
@@ -284,6 +345,7 @@ impl Effective {
             autonomous_allowlist: Vec::new(),
             policies: BTreeMap::new(),
             harnesses: Vec::new(),
+            forge: ForgeSetting::default(),
             set: Vec::new(),
         }
     }
@@ -383,6 +445,11 @@ impl Effective {
             e.harnesses = v;
             set.push("harnesses");
         }
+        if let Some(v) = raw.forge {
+            validate_forge(m, &v)?;
+            e.forge = v;
+            set.push("forge");
+        }
         e.set = set.into_iter().map(str::to_owned).collect();
         Ok(e)
     }
@@ -476,6 +543,23 @@ impl Effective {
             "autonomous_allowlist" => lines(&self.autonomous_allowlist),
             "policies" => pairs(&self.policies),
             "harnesses" => lines(&self.harnesses),
+            "forge" => {
+                let f = &self.forge;
+                [
+                    ("kind", &f.kind),
+                    ("url", &f.url),
+                    ("repo", &f.repo),
+                    ("token_env", &f.token_env),
+                ]
+                .iter()
+                .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}: {v}")))
+                .collect::<Vec<_>>()
+                .join("\n")
+            }
+            "forge.kind" => self.forge.kind.clone().unwrap_or_default(),
+            "forge.url" => self.forge.url.clone().unwrap_or_default(),
+            "forge.repo" => self.forge.repo.clone().unwrap_or_default(),
+            "forge.token_env" => self.forge.token_env.clone().unwrap_or_default(),
             "marker" => self.marker.clone().unwrap_or_default(),
             "schema_version" => match self.source {
                 Source::V1 => "1".into(),
@@ -507,6 +591,7 @@ pub const KEYS: &[&str] = &[
     "autonomous_allowlist",
     "policies",
     "harnesses",
+    "forge",
     "marker",
     "schema_version",
 ];
@@ -767,5 +852,33 @@ mod tests {
         // The migrated text loads as version 2 with the same policy.
         let v2 = Effective::from_v2(&m.text).unwrap();
         assert_eq!(v2.get("policies.container_vm").as_deref(), Some("refuse"));
+    }
+    #[test]
+    fn forge_key_is_read_and_checked() {
+        let e = Effective::from_v2(
+            "schema_version: 2\nforge: {kind: forgejo, url: https://forge.example.com, repo: team/app, token_env: TEAM_FORGE_TOKEN}\n",
+        )
+        .unwrap();
+        assert_eq!(e.forge.kind.as_deref(), Some("forgejo"));
+        assert_eq!(e.get("forge.repo").as_deref(), Some("team/app"));
+        assert!(
+            e.get("forge")
+                .unwrap()
+                .contains("token_env: TEAM_FORGE_TOKEN")
+        );
+        assert!(e.set.contains(&"forge".to_owned()));
+        for (bad, says) in [
+            ("{kind: svn}", "forge.kind"),
+            ("{repo: justone}", "owner/name"),
+            ("{token_env: \"ghp abc\"}", "never the token itself"),
+            ("{kind: github, password: x}", "unknown field"),
+        ] {
+            let err =
+                Effective::from_v2(&format!("schema_version: 2\nforge: {bad}\n")).unwrap_err();
+            assert!(
+                format!("{} {}", err.what, err.fix).contains(says),
+                "{bad}: {err:?}"
+            );
+        }
     }
 }

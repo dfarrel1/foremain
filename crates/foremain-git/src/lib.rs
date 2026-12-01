@@ -143,6 +143,50 @@ where
     }
 }
 
+/// Run `program args...` in `dir` with `input` written to its standard
+/// input (for example a message for `ssh-keygen -Y sign`), and kill it
+/// after `timeout`. `envs` are added to the inherited environment.
+pub fn run_input<I, S>(
+    program: &str,
+    args: I,
+    dir: Option<&Path>,
+    envs: &[(&str, &str)],
+    input: &[u8],
+    timeout: Duration,
+) -> Outcome
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    use std::io::Write as _;
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .envs(envs.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(d) = dir {
+        cmd.current_dir(d);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Outcome::NotFound,
+        Err(e) => return Outcome::Error(e),
+    };
+    let stdin = child.stdin.take();
+    let data = input.to_vec();
+    // Written from a thread so a child that fills its output pipes before
+    // reading all of its input cannot deadlock us.
+    let writer = thread::spawn(move || {
+        if let Some(mut s) = stdin {
+            let _ = s.write_all(&data);
+        }
+    });
+    let outcome = wait_with_timeout(child, timeout);
+    let _ = writer.join();
+    outcome
+}
+
 /// Run `git args...`.
 pub fn git<I, S>(args: I, dir: Option<&Path>, timeout: Duration) -> Outcome
 where
@@ -206,6 +250,24 @@ mod tests {
             run_attached("foremain-no-such-program-xyz", ["x"], None, T),
             Outcome::NotFound
         ));
+    }
+
+    #[test]
+    fn input_reaches_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        match run_input(
+            "git",
+            ["hash-object", "--stdin"],
+            Some(dir.path()),
+            &[],
+            b"hello\n",
+            T,
+        ) {
+            Outcome::Success(o) => {
+                assert_eq!(o.stdout.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+            }
+            other => panic!("expected success, got {other:?}"),
+        }
     }
 
     #[cfg(unix)]

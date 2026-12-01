@@ -63,15 +63,6 @@ pub fn git_t(dir: &Path, args: &[&str], timeout: Duration) -> Result<String, Str
     }
 }
 
-/// Run `gh args`; `Ok(None)` when gh is not installed.
-pub fn gh(dir: &Path, args: &[&str]) -> Result<Option<String>, String> {
-    match foremain_git::run("gh", args, Some(dir), net_timeout()) {
-        Outcome::Success(o) => Ok(Some(o.stdout)),
-        Outcome::NotFound => Ok(None),
-        other => Err(describe(&format!("gh {}", args.join(" ")), &other)),
-    }
-}
-
 /// Seconds since the Unix epoch.
 pub fn now_secs() -> u64 {
     SystemTime::now()

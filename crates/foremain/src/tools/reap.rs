@@ -14,7 +14,7 @@ use foremain_core::reap::{
 };
 use serde_json::json;
 
-use super::common::{Repo, gh, git, git_t, net_timeout, now_secs, refuse};
+use super::common::{Repo, git, git_t, net_timeout, now_secs, refuse};
 use super::procs;
 
 /// Walk at most this many entries when measuring idle age.
@@ -39,7 +39,7 @@ pub fn command() -> Command {
         )
         .arg(flag(
             "skip-open-prs",
-            "Never touch a worktree whose branch has an open pull request (needs gh)",
+            "Never touch a worktree whose branch has an open pull request (asks the forge)",
         ))
         .arg(flag("keep-branches", "Remove worktrees but keep every local branch"))
         .arg(flag("json", "Print the plan as JSON"))
@@ -59,7 +59,8 @@ struct Remotes {
     usable: Vec<String>,
     /// Why each other remote cannot be compared against.
     problems: Vec<String>,
-    gh: bool,
+    /// Each remote's forge, when one could be chosen (design 21.3).
+    forges: Vec<(String, Box<dyn foremain_forge::Forge>)>,
 }
 
 fn gather_remotes(repo: &Repo) -> Remotes {
@@ -81,21 +82,20 @@ fn gather_remotes(repo: &Repo) -> Remotes {
     if names.is_empty() {
         problems.push("no remote, so no merge into a trunk can be proven".to_owned());
     }
-    let gh = !matches!(
-        foremain_git::run(
-            "gh",
-            ["--version"],
-            None,
-            std::time::Duration::from_secs(10)
-        ),
-        foremain_git::Outcome::NotFound
-    );
+    let forges = names
+        .iter()
+        .filter_map(|r| {
+            crate::forge_cmd::detect_for(&repo.main, r, &repo.config)
+                .ok()
+                .map(|d| (r.clone(), d.forge))
+        })
+        .collect();
     Remotes {
         trunk,
         names,
         usable,
         problems,
-        gh,
+        forges,
     }
 }
 
@@ -138,63 +138,31 @@ fn branch_merge(repo: &Repo, rm: &Remotes, branch: &str) -> MergeState {
 }
 
 fn merged_pr(repo: &Repo, rm: &Remotes, branch: &str) -> Option<(u64, String)> {
-    if !rm.gh {
+    if rm.forges.is_empty() {
         return None;
     }
     let tip = git(&repo.main, &["rev-parse", &format!("refs/heads/{branch}")]).ok()?;
     let tip = tip.trim();
-    for r in &rm.names {
-        let Some(slug) = repo.slug(r) else { continue };
-        let Ok(Some(out)) = gh(
-            &repo.main,
-            &[
-                "pr",
-                "list",
-                "--repo",
-                &slug,
-                "--state",
-                "merged",
-                "--head",
-                branch,
-                "--json",
-                "number,headRefOid",
-            ],
-        ) else {
-            continue;
-        };
-        let Ok(serde_json::Value::Array(prs)) = serde_json::from_str(&out) else {
-            continue;
-        };
-        for p in prs {
-            if p["headRefOid"].as_str() == Some(tip)
-                && let Some(n) = p["number"].as_u64()
-            {
-                return Some((n, slug));
-            }
-        }
-    }
-    None
+    rm.forges.iter().find_map(|(_, f)| {
+        f.merged_proof(branch, Some(tip))
+            .ok()
+            .flatten()
+            .map(|p| (p.number, f.target()))
+    })
 }
 
-fn open_pr(repo: &Repo, rm: &Remotes, branch: &str) -> Option<u64> {
-    if !rm.gh {
-        return None;
-    }
-    for r in &rm.names {
-        let Some(slug) = repo.slug(r) else { continue };
-        if let Ok(Some(out)) = gh(
-            &repo.main,
-            &[
-                "pr", "list", "--repo", &slug, "--state", "open", "--head", branch, "--json",
-                "number",
-            ],
-        ) && let Ok(serde_json::Value::Array(prs)) = serde_json::from_str(&out)
-            && let Some(n) = prs.first().and_then(|p| p["number"].as_u64())
-        {
-            return Some(n);
-        }
-    }
-    None
+fn open_pr(rm: &Remotes, branch: &str) -> Option<u64> {
+    rm.forges.iter().find_map(|(_, f)| {
+        f.pr_list(
+            &foremain_forge::PrQuery::new(foremain_forge::StateFilter::Open)
+                .head(branch)
+                .limit(1),
+        )
+        .ok()?
+        .first()
+        .map(|p| p.number)
+        .filter(|n| *n != 0)
+    })
 }
 
 fn detached_merge(repo: &Repo, rm: &Remotes, head: &str) -> MergeState {
@@ -330,7 +298,7 @@ fn facts(ctx: &Ctx<'_>, e: &git_text::WorktreeEntry) -> WorktreeFacts {
             f.merge = branch_merge(repo, rm, b);
             f.remote_copy = remote_copy(repo, rm, b);
             if skip_open_prs {
-                f.open_pr = open_pr(repo, rm, b);
+                f.open_pr = open_pr(rm, b);
             }
         }
         (None, Some(h)) => f.merge = detached_merge(repo, rm, h),

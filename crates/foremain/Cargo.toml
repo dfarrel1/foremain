@@ -20,6 +20,7 @@ foremain-converge.workspace = true
 foremain-bus.workspace = true
 anyhow.workspace = true
 foremain-git.workspace = true
+foremain-forge.workspace = true
 foremain-shell.workspace = true
 gethostname.workspace = true
 serde.workspace = true

@@ -127,6 +127,12 @@ impl Fx {
             .env("TMPDIR", &self.tmp)
             .env("LANG", "C")
             .env("FOREMAIN_NET_TIMEOUT", "20");
+        // The fixtures' remotes are local bare repositories; a test that
+        // stands in for GitHub says so, as a person would with
+        // `forge: {kind: github}` (design 21.3).
+        if self.gh_dir.join("forge-is-github").exists() {
+            c.env("FOREMAIN_FORGE", "github");
+        }
     }
 
     /// Run git; panic with its output when it fails.
@@ -243,9 +249,17 @@ impl Fx {
         self.git(dir, &["commit", "-q", "-m", msg]);
     }
 
+    /// Treat the fixture's remotes as GitHub repositories (without
+    /// installing a fake `gh`).
+    pub fn forge_is_github(&self) {
+        fs::write(self.gh_dir.join("forge-is-github"), "").expect("write");
+    }
+
     /// Install a fake `gh` whose `pr list` answers come from
-    /// `gh/{merged,open,all}.json` (empty list when absent).
+    /// `gh/{merged,open,all}.json` (empty list when absent), and treat the
+    /// fixture's remotes as GitHub repositories.
     pub fn fake_gh(&self) {
+        self.forge_is_github();
         let g = self.gh_dir.display();
         let script = format!(
             "#!/bin/sh\ncase \"$*\" in\n  --version) echo 'gh version 0.0.0-test' ;;\n  *'--state merged'*) cat '{g}/merged.json' 2>/dev/null || echo '[]' ;;\n  *'--state open'*) cat '{g}/open.json' 2>/dev/null || echo '[]' ;;\n  *'--state all'*) cat '{g}/all.json' 2>/dev/null || echo '[]' ;;\n  *) echo \"fake gh: unexpected: $*\" >&2; exit 1 ;;\nesac\n"
