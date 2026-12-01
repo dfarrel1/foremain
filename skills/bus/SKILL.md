@@ -42,8 +42,8 @@ person. Verify before acting on one.
 ## Posting is not delivery
 
 An event is a durable record the moment it is written. It reaches another
-session only when that session's hook fires: at its start (a catch-up window)
-and on each of its prompts. A session mid-turn or stopped receives nothing until
+session only when that session's hook fires: at its start (a catch-up over the
+last 24 hours) and on each of its prompts. A session mid-turn or stopped receives nothing until
 its next prompt. There is no push and no interrupt.
 
 So **post, then continue.** Do not wait for a reply and do not treat silence as
@@ -52,13 +52,16 @@ agreement. Confirmation that a reader acted is an `ack`.
 | Level | Reaches a live session | Reaches a session at start |
 |---|---|---|
 | `urgent` | always, in full | always, in full |
-| `warn` | always, in full | the most recent few, bodies shortened |
-| `info` | the most recent few | the most recent few, bodies shortened |
+| `warn` | always, in full | the last 8, bodies cut to 300 characters |
+| `info` | the last 5 | the last 5, bodies cut to 300 characters |
 | anything addressed to you | always, in full, flagged | always, in full, flagged |
 
-Choose the level by what the reader must do. A claim you need respected is
-`warn`, not `info`. Omitted events are counted, never hidden, and nothing is
-delivered twice.
+Choose the level by what the reader must do. `info` is capped at 5, so a claim
+you need respected is `warn`. Omitted events are counted, never hidden (the
+reader sees `(N older event(s) omitted)`), and nothing is delivered twice: each
+session keeps a byte cursor. The caps are `FOREMAIN_BUS_INFO_CAP`,
+`FOREMAIN_BUS_WARN_CAP`, `FOREMAIN_BUS_CATCHUP_HOURS` and
+`FOREMAIN_BUS_CATCHUP_TRUNC`.
 
 ## Addressing
 

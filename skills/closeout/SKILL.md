@@ -5,7 +5,8 @@ description: "Close out a session or track with a checked verdict. Run the clean
 
 # Closeout: a checked verdict and a record
 
-If `FOREMAIN_CLOSEOUT_PROTOCOL=off` is set, stop and say so. The protocol exists
+If `FOREMAIN_CLOSEOUT_PROTOCOL=off` (or the older `AGENT_CLOSEOUT_PROTOCOL=off`)
+is set, stop and say so. The protocol exists
 because a session can believe it finished when it did not.
 
 Four parts, always all four: the verdict, corrections and mechanisms, the
@@ -100,8 +101,10 @@ person corrected course: this is a record, not a highlight reel.
 ## 4. Cold-read report
 
 Write a report a person who was not in the session can follow. Where the
-harness can publish an HTML page, publish one; otherwise write Markdown. Both
-have the same shape, in this order:
+harness can publish an HTML page, start from `report-template.html` beside this
+file: copy it to the session's temp directory, replace every capitalized
+placeholder, delete unused rows, and publish it; do not hand-write a new page.
+Otherwise write Markdown. Both have the same shape, in this order:
 
 1. **Verdict**: Clean or Not clean, two sentences, three or four facts with
    numbers.

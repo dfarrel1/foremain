@@ -5,7 +5,8 @@ description: "Make the next session resume unfinished work by itself. At close-o
 
 # Coldstart: a marker so the next session starts itself
 
-If `FOREMAIN_COLDSTART=off` is set, stop and say so.
+If `FOREMAIN_COLDSTART=off` (or the older `AGENT_COLDSTART=off`) is set, stop
+and say so.
 
 A person returning after a break should not have to remember how to restart.
 The `handoff` baton carries the state in a commit; the marker restarts local
