@@ -1,0 +1,11 @@
+{
+  "name": "foremain",
+  "version": "0.0.0",
+  "description": "foremAIn for Claude Code: guards against destructive git and edits to a read-only main checkout, track context, handoff nudges and a session registry, all decided by the foremain binary; the skills in skills/ (tracks, the bus, handoff, cold start, close-out and the rest).",
+  "author": {
+    "name": "foremAIn contributors"
+  },
+  "homepage": "https://github.com/dfarrel1/foremain",
+  "license": "MIT OR Apache-2.0",
+  "hooks": "./adapters/claude-code/plugin/hooks/hooks.json"
+}

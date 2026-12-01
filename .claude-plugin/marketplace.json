@@ -1,0 +1,14 @@
+{
+  "name": "foremain",
+  "owner": {
+    "name": "foremAIn contributors"
+  },
+  "description": "foremAIn: guards, tracks, the agent bus and skills for coding agents, decided by one binary.",
+  "plugins": [
+    {
+      "name": "foremain",
+      "source": "./",
+      "description": "Guards, tracks, the agent bus, session registry and skills for Claude Code, decided by the foremain binary."
+    }
+  ]
+}

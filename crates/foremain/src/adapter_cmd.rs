@@ -1594,7 +1594,7 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
     match harness {
         "claude-code" => {
             println!(
-                "claude-code: foremAIn is a Claude Code plugin (adapters/claude-code/plugin); enable it with Claude Code's /plugin command. `adapter {verb}` writes nothing for it."
+                "claude-code: foremAIn is a Claude Code plugin rooted at the repository (.claude-plugin/, hooks in adapters/claude-code/plugin/hooks/, skills in skills/); enable it with Claude Code's /plugin command. `adapter {verb}` writes nothing for it."
             );
             ExitCode::SUCCESS
         }

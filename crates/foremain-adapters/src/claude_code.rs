@@ -239,6 +239,40 @@ mod tests {
         );
     }
 
+    /// The plugin is rooted at the repository: its manifest names the hooks
+    /// file, and Claude Code finds the skills in `skills/` by default.
+    #[test]
+    fn plugin_manifest_is_at_the_repo_root() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let read = |rel: &str| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(format!("{root}/{rel}")).unwrap())
+                .unwrap()
+        };
+        let plugin = read(".claude-plugin/plugin.json");
+        assert_eq!(plugin["name"], "foremain");
+        let hooks = plugin["hooks"].as_str().unwrap();
+        assert_eq!(hooks, "./adapters/claude-code/plugin/hooks/hooks.json");
+        assert!(std::path::Path::new(&format!("{root}/{hooks}")).is_file());
+        let market = read(".claude-plugin/marketplace.json");
+        assert_eq!(market["plugins"][0]["name"], "foremain");
+        assert_eq!(market["plugins"][0]["source"], "./");
+        let skills = std::fs::read_dir(format!("{root}/skills"))
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().join("SKILL.md").is_file())
+            .count();
+        assert!(
+            skills > 0,
+            "no skills/<name>/SKILL.md for the plugin to load"
+        );
+        assert!(
+            !std::path::Path::new(&format!(
+                "{root}/adapters/claude-code/plugin/.claude-plugin/plugin.json"
+            ))
+            .exists(),
+            "a second plugin root would load without the skills"
+        );
+    }
+
     #[test]
     fn plugin_hooks_json_matches_the_wiring() {
         let path = concat!(

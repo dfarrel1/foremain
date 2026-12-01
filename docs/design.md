@@ -86,7 +86,7 @@ foremAIn replaces five separately grown tool sets with one workspace.
 | `foremain` | Rust binary on `PATH` | `install.sh`, `cargo install`, or a release archive | Yes (does nothing until called) |
 | Skills | One source tree in the Agent Skills `SKILL.md` format | Each adapter delivers them its harness's way (section 4.3) | n/a |
 | Adapters | Per-harness wiring, written by `foremain adapter install <harness>` | `foremain adapter install claude-code`, `codex`, `git`, ... | None until installed; guards and context handlers on once installed |
-| Claude Code plugin | Skills, `agents/reviewer.md`, `hooks/hooks.json`, as a marketplace plugin | `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` | As adapters |
+| Claude Code plugin | The repository itself: `.claude-plugin/plugin.json` at the root, `skills/` loaded in place, hooks from `adapters/claude-code/plugin/hooks/hooks.json` | `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` | As adapters |
 | `abusd` | Rust daemon, the only networked component | Same archive; `foremain bus service install` | No |
 | `foremain serve` | Phone page served by the `foremain` binary on one computer | Same binary; `foremain serve pair` | No |
 | `foremain-lens` | Claude Code mod: thin TypeScript entry plus `foremain.wasm` | `/plugin install foremain-lens@foremain` | No; once installed it starts in `watch` mode with no model calls |
@@ -313,8 +313,7 @@ foremAIn/
   memory-seeds/
   evals/                     eval suites per harness that can run them (designed)
   adapters/
-    claude-code/plugin/      .claude-plugin/plugin.json, hooks/hooks.json (skills/ and agents/
-                             assembled from the top-level trees at release)
+    claude-code/plugin/      hooks/hooks.json, named by the plugin manifest at the repo root
     claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
     codex/                   hooks.json and AGENTS.md block templates
     gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
@@ -326,7 +325,8 @@ foremAIn/
                              AGENTS.team.md, settings examples, ci/ (designed)
   site/                      GitHub Pages explainer (designed, launch phase)
   docs/                      design.md, languages.md, harnesses.md
-  .claude-plugin/marketplace.json   lists foremAIn and foremain-lens
+  .claude-plugin/            plugin.json and marketplace.json: the Claude Code plugin is rooted
+                             at the repository, so it loads skills/ in place (one source)
   install.sh                 (designed)
   LICENSE-MIT  LICENSE-APACHE
 ```
