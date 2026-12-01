@@ -29,6 +29,7 @@ pub mod skills_install;
 pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
+pub mod usage;
 
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
@@ -225,6 +226,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "usage",
+        about: "Token use by every session, from the harnesses' own records (design 24)",
+        verbs: &["scan"],
+    },
+    Group {
         name: "doctor",
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
@@ -314,8 +320,9 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve"]
+        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
         | ["adapter" | "bus" | "forge" | "serve", _]
+        | ["usage", "scan"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -342,6 +349,10 @@ pub fn command() -> Command {
         }
         if g.name == "serve" {
             root = root.subcommand(serve_cmd::command());
+            continue;
+        }
+        if g.name == "usage" {
+            root = root.subcommand(usage::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -566,6 +577,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("converge", _) => converge_cmd::run(gm),
         ("forge", _) => forge_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("usage", _) => usage::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {
