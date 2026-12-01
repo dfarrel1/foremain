@@ -50,10 +50,10 @@ canonical home.
 ## Several harnesses, one repo
 
 When a repo serves more than one agent, keep the shared rules in one file
-(usually `AGENTS.md`) and let the others point at it. `foremain instructions
-render <harness>` writes foremAIn's own block between `<!-- foremain:begin -->`
-and `<!-- foremain:end -->` in that harness's file; do not hand-edit inside the
-markers, and keep your own lines outside them.
+(usually `AGENTS.md`) and let the others point at it. `foremain adapter install
+<harness>` writes foremAIn's own block between `<!-- foremain:begin -->` and
+`<!-- foremain:end -->` in that harness's instruction file; do not hand-edit
+inside the markers, and keep your own lines outside them.
 
 ## The size gate
 

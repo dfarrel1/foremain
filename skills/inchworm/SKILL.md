@@ -48,15 +48,17 @@ loop before running the expensive one again.
 ## Metric loop
 
 When the goal is to improve one number (a benchmark time, a test pass count, a
-binary size, an evaluation score), do not iterate by hand. Write the question as
-a keep/discard loop: a program file at `.foremain/loops/<name>.md` naming the
-goal, the `editable` paths, a `metric` command that prints one number and its
-direction, a `guard` command that must still pass, a `timebox` per iteration, a
-cap, and a `runner`. Then `foremain loop run <name>`: each iteration that beats
-the best score is committed with the score; every other change is reverted.
-`foremain loop finish` prints the results table and the kept commits as one
-branch. The shape follows Andrej Karpathy's `autoresearch` and Geoffrey
-Huntley's Ralph loop.
+binary size, an evaluation score), write the question as a keep/discard loop: a
+program file at `.foremain/loops/<name>.md` naming the goal, the `editable`
+paths, a `metric` command that prints one number and its direction, a `guard`
+command that must still pass, a `timebox` per iteration, and a cap. Each
+iteration makes one change and measures it; a change that beats the best score
+is committed with the score, every other change is reverted (`git restore`),
+and each row goes into `.foremain/loops/<name>.results.tsv`. The shape follows
+Andrej Karpathy's `autoresearch` and Geoffrey Huntley's Ralph loop.
+
+The runner that does this unattended (`foremain loop run`, design 15.3) is designed, not built.
+Until it is, run the iterations yourself by exactly these rules.
 
 ## Unattended-run checklist
 
@@ -77,8 +79,8 @@ job, a headless agent run), check every line:
       own worktree.
 - [ ] Results land in a file a person can read cold
       (`.foremain/loops/<name>.results.tsv` for loops).
-- [ ] You know how to stop it (`foremain loop stop <name>`, or the process to
-      end).
+- [ ] You know how to stop it: the process to end, or the job's own stop
+      command.
 
 ## Anti-patterns
 
