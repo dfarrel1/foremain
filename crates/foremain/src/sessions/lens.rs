@@ -340,6 +340,7 @@ fn tui_loop(
     let mut cached_narration: Option<String> = None;
     let mut last_refresh: Option<Instant> = None;
     let mut cache = EventCache::default();
+    let mut accounts: Vec<String> = Vec::new();
     let mut snap = LensSnapshot {
         now: 0,
         sessions: Vec::new(),
@@ -353,6 +354,10 @@ fn tui_loop(
             if let Ok(ctx) = Ctx::from_process() {
                 opt.guide = false;
                 snap = snapshot_with(&ctx, &opt, &mut cache);
+                super::accounts::refresh_in_background(&ctx);
+                accounts = super::accounts::read(&ctx)
+                    .map_or_else(Vec::new, |c| super::accounts::lines(&c, ctx.now));
+                accounts.extend(super::accounts::bus_lines(&ctx));
                 if guide {
                     let latest = snap.events.last().map_or(0, |e| e.ts);
                     if latest != last_guide_ts || cached_narration.is_none() {
@@ -371,7 +376,7 @@ fn tui_loop(
             last_refresh = Some(Instant::now());
         }
 
-        term.draw(|f| draw(f, &snap, guide, scroll))
+        term.draw(|f| draw(f, &snap, &accounts, guide, scroll))
             .map_err(|e| format!("draw: {e}"))?;
 
         if event::poll(Duration::from_millis(200)).map_err(|e| format!("poll: {e}"))?
@@ -396,8 +401,8 @@ fn tui_loop(
     Ok(())
 }
 
-fn sessions_widget(snap: &LensSnapshot) -> Paragraph<'_> {
-    let sess_lines: Vec<Line> = if snap.sessions.is_empty() {
+fn sessions_widget<'a>(snap: &'a LensSnapshot, accounts: &'a [String]) -> Paragraph<'a> {
+    let mut sess_lines: Vec<Line> = if snap.sessions.is_empty() {
         vec![Line::from("No active sessions in registry yet.")]
     } else {
         snap.sessions
@@ -418,14 +423,29 @@ fn sessions_widget(snap: &LensSnapshot) -> Paragraph<'_> {
             })
             .collect()
     };
+    for a in accounts.iter().take(4) {
+        let style = if a.starts_with("MAXED") || a.starts_with("WARN") {
+            Style::default().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().add_modifier(Modifier::DIM)
+        };
+        sess_lines.push(Line::from(Span::styled(a.clone(), style)));
+    }
     Paragraph::new(sess_lines).block(Block::default().borders(Borders::ALL).title(format!(
         " foremAIn lens ({} sessions) ",
         snap.sessions.len()
     )))
 }
 
-fn draw(f: &mut ratatui::Frame, snap: &LensSnapshot, guide: bool, scroll: usize) {
-    let mut constraints = vec![Constraint::Length(5), Constraint::Min(6)];
+fn draw(
+    f: &mut ratatui::Frame,
+    snap: &LensSnapshot,
+    accounts: &[String],
+    guide: bool,
+    scroll: usize,
+) {
+    let extra = u16::try_from(accounts.len().min(4)).unwrap_or(0);
+    let mut constraints = vec![Constraint::Length(5 + extra), Constraint::Min(6)];
     if !snap.open_asks.is_empty() {
         constraints.insert(1, Constraint::Length(4));
     }
@@ -440,7 +460,7 @@ fn draw(f: &mut ratatui::Frame, snap: &LensSnapshot, guide: bool, scroll: usize)
         .split(f.area());
 
     let mut idx = 0;
-    f.render_widget(sessions_widget(snap), chunks[idx]);
+    f.render_widget(sessions_widget(snap, accounts), chunks[idx]);
     idx += 1;
 
     // Open asks (if any)

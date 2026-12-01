@@ -6,6 +6,7 @@
 //! `map`) and the transcript readers in `foremain-adapters`; these modules
 //! gather facts and act.
 
+pub mod accounts;
 pub mod asks;
 pub mod collect;
 pub mod ctx;
@@ -45,6 +46,7 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "overwatch"],
     &["sessions", "resolve"],
     &["sessions", "context"],
+    &["sessions", "accounts"],
 ];
 
 /// True when this module builds `path`.
@@ -173,6 +175,12 @@ fn sessions_command() -> Command {
                 .arg(flag("hosts", "Also search the computers in sessions.machines (over SSH)")),
         )
         .subcommand(
+            Command::new("accounts")
+                .about("Each harness account on this computer: its sessions, usage per limit with reset times, MAXED")
+                .arg(flag("refresh", "Collect now instead of reading the cache (at most every 10 minutes otherwise)"))
+                .arg(json()),
+        )
+        .subcommand(
             Command::new("keeper")
                 .about("The background keeper as a launchd agent or systemd user unit; dry run by default")
                 .subcommand_required(true)
@@ -258,7 +266,16 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             machine: ctx.machine.clone(),
             sessions: collect::snapshot(ctx),
         };
-        println!("{}", serde_json::to_string(&snap).unwrap_or_default());
+        // The accounts ride along for `top --hosts` on another computer.
+        let mut v = serde_json::to_value(&snap).unwrap_or_default();
+        accounts::refresh_in_background(ctx);
+        if let (Some(o), Some(c)) = (v.as_object_mut(), accounts::read(ctx)) {
+            o.insert(
+                "accounts".into(),
+                serde_json::to_value(c).unwrap_or_default(),
+            );
+        }
+        println!("{v}");
         return ExitCode::SUCCESS;
     }
     let hosts: Vec<String> = match s(m, "hosts") {
@@ -599,6 +616,25 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        "accounts" => match accounts::refresh(ctx, m.get_flag("refresh")) {
+            Ok(c) if m.get_flag("json") => {
+                println!("{}", serde_json::to_string_pretty(&c).unwrap_or_default());
+                ExitCode::SUCCESS
+            }
+            Ok(c) => {
+                if c.accounts.is_empty() {
+                    println!("No harness accounts found on this computer.");
+                }
+                for l in accounts::lines(&c, ctx.now) {
+                    println!("{l}");
+                }
+                for l in accounts::bus_lines(ctx) {
+                    println!("{l}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail("sessions accounts", &e),
+        },
         _ => ExitCode::from(2),
     }
 }

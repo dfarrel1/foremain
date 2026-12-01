@@ -73,6 +73,9 @@ impl Probe for System {
 pub struct SessionsConfig {
     /// Other computers whose sessions `top` reads over SSH.
     pub machines: Vec<String>,
+    /// Extra Claude Code config directories (one per account) the accounts
+    /// view reads, besides `~/.claude` and `CLAUDE_CONFIG_DIR`.
+    pub claude_config_dirs: Vec<String>,
     /// The command run on another computer; `foremain top --json` when unset.
     pub remote_cmd: Option<String>,
     /// `iterm`, `wezterm` or `tmux`.

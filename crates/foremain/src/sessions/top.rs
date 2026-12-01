@@ -62,6 +62,8 @@ pub struct TopState {
     /// Activity per minute, by `machine/session_id`: one cell per minute,
     /// oldest first, `Some(true)` working.
     pub history: BTreeMap<String, Vec<Option<bool>>>,
+    /// One line per harness account, every computer.
+    pub accounts: Vec<String>,
 }
 
 impl TopState {
@@ -251,6 +253,15 @@ pub fn render(f: &mut Frame, st: &TopState) {
         ));
     }
     out.push(Line::from(chips));
+    // One line per harness account.
+    for a in &st.accounts {
+        let style = if a.starts_with("MAXED") || a.starts_with("WARN") {
+            Style::new().add_modifier(bold)
+        } else {
+            Style::new().add_modifier(Modifier::DIM)
+        };
+        out.push(Line::from(Span::styled(format!(" {a}"), style)));
+    }
 
     // Body.
     let lines = st.lines(w);
@@ -471,6 +482,7 @@ pub fn render(f: &mut Frame, st: &TopState) {
 #[derive(Debug, Default)]
 pub struct Remote {
     rows: Vec<Row>,
+    accounts: Vec<String>,
     at: i64,
     err: String,
 }
@@ -501,6 +513,13 @@ fn spawn_remote(host: String, cmd: String, every: Duration) -> Arc<Mutex<Remote>
                                     x
                                 })
                                 .collect();
+                            r.accounts = serde_json::from_str::<serde_json::Value>(&out.stdout)
+                                .ok()
+                                .and_then(|v| v.get("accounts").cloned())
+                                .and_then(|a| {
+                                    serde_json::from_value::<super::accounts::Cache>(a).ok()
+                                })
+                                .map_or_else(Vec::new, |c| super::accounts::lines(&c, now));
                             r.at = now;
                             r.err.clear();
                         }
@@ -525,11 +544,16 @@ fn spawn_remote(host: String, cmd: String, every: Duration) -> Arc<Mutex<Remote>
 /// digest.
 pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote>>)]) {
     let mut rows = super::collect::snapshot(ctx);
+    super::accounts::refresh_in_background(ctx);
+    st.accounts =
+        super::accounts::read(ctx).map_or_else(Vec::new, |c| super::accounts::lines(&c, ctx.now));
+    st.accounts.extend(super::accounts::bus_lines(ctx));
     st.fresh.clear();
     st.fresh.insert(ctx.machine.clone(), "live".into());
     for (host, r) in remotes {
         let r = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         rows.extend(r.rows.iter().cloned());
+        st.accounts.extend(r.accounts.iter().cloned());
         let mut f = if r.at > 0 {
             format!("{} ago", session_view::ago(ctx.now, r.at))
         } else {
