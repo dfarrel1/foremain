@@ -25,8 +25,10 @@ use foremain_core::path;
 
 use facts::{GitFacts, Tree};
 
-/// Largest hook input read from stdin.
-const MAX_INPUT: u64 = 4 * 1024 * 1024;
+/// Largest hook input read from stdin. A tool call's input carries the
+/// whole content of a write, so this is well above any real file an agent
+/// writes; past it, a `tool.before` is refused, never allowed unread.
+const MAX_INPUT: u64 = 64 * 1024 * 1024;
 
 /// Claude Code's project settings files, under `.claude/`.
 const CLAUDE_SETTINGS: [&str; 2] = ["settings.json", "settings.local.json"]; // no-personal: allow
@@ -321,10 +323,38 @@ pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    let mut input = String::new();
-    let _ = std::io::stdin().take(MAX_INPUT).read_to_string(&mut input);
+    let mut raw = Vec::new();
+    let read = std::io::stdin()
+        .take(MAX_INPUT + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("reading hook input failed: {e}"));
+    let input = read.and_then(|_| input_text(&raw));
     let env = HookEnv::from_process();
-    let rendered = handle(harness, kind, &input, &env, opts);
+    // A panic is reported in foremain.log, never on standard error, which a
+    // harness may hand to the agent beside a refusal (design 13.3).
+    std::panic::set_hook(Box::new(|_| {}));
+    let rendered = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle(
+            harness,
+            kind,
+            input.as_ref().copied().map_err(String::as_str),
+            &env,
+            opts,
+        )
+    })) {
+        Ok(r) => r,
+        Err(p) => {
+            // A handler that fails internally allows (design 13.3).
+            log_to(
+                &env,
+                harness,
+                kind,
+                "hook",
+                &format!("panicked: {}", panic_text(&*p)),
+            );
+            foremain_adapters::Rendered::default()
+        }
+    };
     if !rendered.stdout.is_empty() {
         print!("{}", rendered.stdout);
     }
@@ -332,6 +362,17 @@ pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
         eprint!("{}", rendered.stderr);
     }
     ExitCode::from(rendered.exit)
+}
+
+/// The hook input as text, or why it cannot be read.
+fn input_text(raw: &[u8]) -> Result<&str, String> {
+    if raw.len() as u64 > MAX_INPUT {
+        return Err(format!(
+            "hook input is over the {} MiB limit",
+            MAX_INPUT / (1024 * 1024)
+        ));
+    }
+    std::str::from_utf8(raw).map_err(|e| format!("hook input is not UTF-8: {e}"))
 }
 
 /// Parse a harness's hook input.
@@ -376,35 +417,33 @@ fn apply_repo(event: &mut Event, repo: &str) {
     }
 }
 
-/// Handle one hook input and render the harness's output.
+/// Handle one hook input (`Err` when it could not be read) and render the
+/// harness's output.
 pub fn handle(
     harness: &str,
     kind: EventKind,
-    input: &str,
+    input: Result<&str, &str>,
     env: &HookEnv,
     opts: &Opts,
 ) -> foremain_adapters::Rendered {
     let from_plugin = opts.from_plugin;
-    let event = match parse(harness, kind, input).map(|mut e| {
-        if let Some(s) = opts.session.as_deref().filter(|s| !s.is_empty()) {
-            e.session_id = Some(s.to_owned());
-        }
-        if let Some(r) = opts.repo.as_deref().filter(|r| !r.is_empty()) {
-            apply_repo(&mut e, r);
-        }
-        e
-    }) {
-        Ok(e) => e,
+    let parsed = input.map_err(str::to_owned).and_then(|input| {
+        parse(harness, kind, input).map(|mut e| {
+            if let Some(s) = opts.session.as_deref().filter(|s| !s.is_empty()) {
+                e.session_id = Some(s.to_owned());
+            }
+            if let Some(r) = opts.repo.as_deref().filter(|r| !r.is_empty()) {
+                apply_repo(&mut e, r);
+            }
+            (input, e)
+        })
+    });
+    let (input, event) = match parsed {
+        Ok(p) => p,
         Err(e) => {
-            if let Some(dir) = env.state_dir() {
-                let _ = state::append_capped(
-                    &dir.join("foremain.log"),
-                    &format!(
-                        "{} {harness} {}: input: {e}",
-                        foremain_core::session::rfc3339(env.now),
-                        kind.name()
-                    ),
-                );
+            log_to(env, harness, kind, "input", &e);
+            if kind == EventKind::ToolBefore {
+                return refuse_unread(harness, kind, env, &e);
             }
             return foremain_adapters::Rendered::default();
         }
@@ -448,7 +487,85 @@ pub fn handle(
     let outcome = dispatch(&run);
     record_lens(&run, &outcome);
     // The event as parsed: a Hermes first turn is a session start.
-    render(harness, event.kind, &outcome)
+    let rendered = render(harness, event.kind, &outcome);
+    // Bookkeeping runs after the decision is rendered, so a failure in it
+    // cannot cost the hook a refusal.
+    if let Some(r) = &outcome.refusal {
+        contain(&run, "audit", || audit(&run, r));
+    }
+    rendered
+}
+
+/// A tool call whose input could not be read or parsed is refused: the
+/// guards cannot see what it would do, and an unread call is never allowed.
+fn refuse_unread(
+    harness: &str,
+    kind: EventKind,
+    env: &HookEnv,
+    why: &str,
+) -> foremain_adapters::Rendered {
+    let refusal = guard::Refusal {
+        guard: guard::GuardId::HookInput,
+        what: "a tool call whose hook input could not be read".to_owned(),
+        text: format!(
+            "Refused: a tool call whose hook input foremAIn could not read.\n\nWhy: {why}. Without the input the guards cannot see what the tool would do, so the call is refused rather than run unchecked.\n\nInstead: retry the call smaller (split a very large write into parts). If it repeats, run `foremain doctor` and read foremain.log."
+        ),
+    };
+    let outcome = Outcome {
+        refusal: Some(refusal),
+        ..Outcome::default()
+    };
+    let rendered = render(harness, kind, &outcome);
+    if let (Some(dir), Some(r)) = (env.state_dir(), &outcome.refusal) {
+        let line = serde_json::json!({
+            "schema_version": 1,
+            "at": foremain_core::session::rfc3339(env.now),
+            "kind": "guard.refusal",
+            "harness": harness,
+            "session_id": serde_json::Value::Null,
+            "guard": r.guard.id(),
+            "what": r.what,
+        });
+        let _ = contained(|| {
+            let _ = state::append_capped(&dir.join("audit.jsonl"), &line.to_string());
+        });
+    }
+    rendered
+}
+
+/// Run one bookkeeping step (registry, audit) so that a panic in it is
+/// logged and the hook goes on to its decision.
+fn contain(run: &Run, what: &str, f: impl FnOnce()) {
+    if let Some(msg) = contained(f) {
+        run.log(what, &format!("panicked: {msg}"));
+    }
+}
+
+/// Run `f`; the panic message when it panicked.
+fn contained(f: impl FnOnce()) -> Option<String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .err()
+        .map(|p| panic_text(&*p))
+}
+
+/// The message a panic carried.
+fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".to_owned())
+}
+
+/// One line in `foremain.log`, for failures before a [`Run`] exists.
+fn log_to(env: &HookEnv, harness: &str, kind: EventKind, handler: &str, msg: &str) {
+    if let Some(dir) = env.state_dir() {
+        let line = format!(
+            "{} {harness} {} {handler}: {msg}",
+            foremain_core::session::rfc3339(env.now),
+            kind.name()
+        );
+        let _ = state::append_capped(&dir.join("foremain.log"), &line);
+    }
 }
 
 /// Owner and party for the registry (design 20.1), looked up once, at
@@ -491,6 +608,10 @@ fn record_lens(run: &Run, outcome: &Outcome) {
 }
 
 fn heartbeat(run: &Run) {
+    contain(run, names::REGISTRY_HEARTBEAT, || heartbeat_inner(run));
+}
+
+fn heartbeat_inner(run: &Run) {
     let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
         return;
     };
@@ -627,6 +748,7 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                         "pretooluse-agent-reference-guard.sh",
                         "pretooluse-destructive-git-guard.sh",
                     ],
+                    guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {
                     r = None;
@@ -651,9 +773,6 @@ fn tool_before(run: &Run, out: &mut Outcome) {
         r.text.push_str(&format!(
             "\n\nThe repo marker did not load, so the main-checkout guard uses its defaults:\n{err}"
         ));
-    }
-    if let Some(r) = &refusal {
-        audit(run, r);
     }
     out.refusal = refusal;
 }
@@ -732,5 +851,37 @@ fn turn_end_nudges(run: &Run, out: &mut Outcome) {
         .any(|d| d.join(&record).is_file());
     if holds && !run.deferred(&["Concurrency governance", "stop-release-reminder.sh"]) {
         out.notices.push(handlers::release_reminder(track));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_over_the_limit_or_not_utf8_is_unreadable() {
+        assert_eq!(input_text(b"{}"), Ok("{}"));
+        assert!(input_text(b"{\xff}").unwrap_err().contains("not UTF-8"));
+        let big = vec![b' '; usize::try_from(MAX_INPUT).unwrap() + 1];
+        assert!(
+            input_text(&big)
+                .unwrap_err()
+                .contains("over the 64 MiB limit")
+        );
+    }
+
+    #[test]
+    fn a_panicking_step_is_contained_and_reported() {
+        let mut after = false;
+        assert_eq!(
+            contained(|| panic!("boom {}", 1)),
+            Some("boom 1".to_owned())
+        );
+        assert_eq!(
+            contained(|| std::panic::panic_any(7_u8)),
+            Some("no message".to_owned())
+        );
+        assert_eq!(contained(|| after = true), None);
+        assert!(after);
     }
 }

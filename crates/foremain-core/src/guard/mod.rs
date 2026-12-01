@@ -24,6 +24,9 @@ pub enum GuardId {
     ContainerVm,
     /// Refuse agent attribution in commit and PR message text (opt-in).
     AgentRefs,
+    /// Refuse a tool call whose hook input could not be read or parsed. Not
+    /// in [`GuardId::ALL`]: it is not a policy and has no override.
+    HookInput,
 }
 
 impl GuardId {
@@ -42,6 +45,7 @@ impl GuardId {
             GuardId::MainCheckout => "main-checkout",
             GuardId::ContainerVm => "container-vm",
             GuardId::AgentRefs => "agent-refs",
+            GuardId::HookInput => "hook-input",
         }
     }
 
@@ -60,6 +64,7 @@ impl GuardId {
             ],
             GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP", "GOAT_ALLOW_DOCKER_DESKTOP"],
             GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS", "GOAT_ALLOW_AGENT_REFS"],
+            GuardId::HookInput => &[],
         }
     }
 

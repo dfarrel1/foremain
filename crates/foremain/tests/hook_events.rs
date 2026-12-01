@@ -254,13 +254,41 @@ fn refusals_say_what_why_and_how_and_are_audited() {
 }
 
 #[test]
-fn bad_input_allows_and_logs() {
+fn a_refusal_survives_rotating_an_audit_log_of_multibyte_text() {
+    // Regression: rotation sliced the log at its half-way byte; inside a
+    // multi-byte character that panicked before the refusal was printed,
+    // the hook exited 101 and the harness ran the command.
     let f = Fixture::new();
-    let mut c = Command::new(BIN);
-    let mut child = c
-        .args(["hook", "--harness", "claude-code", "tool.before"])
+    let dir = f.state.join("foremain");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = String::from("a");
+    text.push_str(&"\u{e9}".repeat(140_000));
+    while text.is_char_boundary(text.len() / 2) {
+        text.insert(0, 'a');
+    }
+    std::fs::write(dir.join("audit.jsonl"), &text).unwrap();
+    let o = f.hook(
+        "tool.before",
+        &f.plain,
+        &json!({"session_id": "s", "cwd": f.plain, "tool_name": "Bash", "tool_input": {"command": "git reset --hard"}}),
+        &Env::default(),
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(err.contains("Refused: git reset --hard"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let audit = std::fs::read_to_string(dir.join("audit.jsonl")).unwrap();
+    let line: Value = serde_json::from_str(audit.lines().last().unwrap()).unwrap();
+    assert_eq!(line["guard"], "destructive-git");
+}
+
+/// Run a hook with `raw` bytes on standard input.
+fn hook_raw(f: &Fixture, event: &str, raw: &[u8]) -> std::process::Output {
+    let mut child = Command::new(BIN)
+        .args(["hook", "--harness", "claude-code", event])
         .env("HOME", &f.home)
         .env("XDG_STATE_HOME", &f.state)
+        .env("CLAUDE_CODE_TMPDIR", f.root.join("tmp"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -268,12 +296,63 @@ fn bad_input_allows_and_logs() {
         .unwrap();
     {
         use std::io::Write;
-        child.stdin.take().unwrap().write_all(b"{not json").unwrap();
+        child.stdin.take().unwrap().write_all(raw).unwrap();
     }
-    let o = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn unreadable_tool_input_is_refused_other_events_allow_and_log() {
+    // Regression: an unparseable tool.before input exited 0, so the harness
+    // ran a tool call no guard had seen.
+    let f = Fixture::new();
+    for raw in [&b"{not json"[..], &b"{\"tool_name\": \"Bash\", \xff}"[..]] {
+        let o = hook_raw(&f, "tool.before", raw);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(2), "{err}");
+        assert!(err.contains("could not read"), "{err}");
+        assert!(err.contains("Why: hook input is not"), "{err}");
+    }
+    let audit = std::fs::read_to_string(f.state.join("foremain/audit.jsonl")).unwrap();
+    let line: Value = serde_json::from_str(audit.lines().last().unwrap()).unwrap();
+    assert_eq!(line["guard"], "hook-input");
+
+    let o = hook_raw(&f, "prompt.submit", b"{not json");
     assert_eq!(o.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&o.stderr), "");
     let log = std::fs::read_to_string(f.state.join("foremain/foremain.log")).unwrap();
     assert!(log.contains("input: hook input is not JSON"), "{log}");
+}
+
+#[test]
+fn tool_inputs_past_the_old_4_mib_cut_are_still_guarded() {
+    // Regression: standard input was cut at 4 MiB, the JSON then failed to
+    // parse, and the hook allowed the call.
+    let f = Fixture::new();
+    let pad = "x".repeat(4 * 1024 * 1024 + 4096);
+    let o = f.hook(
+        "tool.before",
+        &f.plain,
+        &json!({"session_id": "s", "cwd": f.plain, "tool_name": "Bash",
+                "tool_input": {"command": "git reset --hard", "description": pad}}),
+        &Env::default(),
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{}", &err[..err.len().min(400)]);
+    assert!(err.contains("Refused: git reset --hard"));
+
+    let content = "y".repeat(5 * 1024 * 1024);
+    let target = f.repo.join("big.txt");
+    let o = f.hook(
+        "tool.before",
+        &f.repo,
+        &json!({"session_id": "s", "cwd": f.repo, "tool_name": "Write",
+                "tool_input": {"file_path": target, "content": content}}),
+        &Env::default(),
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{}", &err[..err.len().min(400)]);
+    assert!(err.contains("read-only main checkout"), "{err}");
 }
 
 #[test]

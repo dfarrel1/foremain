@@ -76,10 +76,15 @@ pub fn append_capped(path: &Path, line: &str) -> std::io::Result<()> {
         ensure_dir(dir)?;
     }
     if fs::metadata(path).is_ok_and(|m| m.len() > LOG_CAP) {
-        let text = fs::read_to_string(path).unwrap_or_default();
-        let keep = text.len() / 2;
-        let cut = text[keep..].find('\n').map_or(text.len(), |i| keep + i + 1);
-        write_atomic(path, &text.as_bytes()[cut..])?;
+        // Bytes, not text: the half-way point may fall inside a character,
+        // and a log with invalid UTF-8 is trimmed rather than emptied.
+        let bytes = fs::read(path).unwrap_or_default();
+        let keep = bytes.len() / 2;
+        let cut = bytes[keep..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |i| keep + i + 1);
+        write_atomic(path, &bytes[cut..])?;
     }
     let mut f = open_private(path, true)?;
     writeln!(f, "{}", line.replace('\n', " "))
@@ -256,6 +261,34 @@ mod tests {
             append_capped(&p, &line).unwrap();
         }
         assert!(fs::metadata(&p).unwrap().len() <= LOG_CAP + 2000);
+    }
+
+    #[test]
+    fn log_rotation_cuts_at_a_line_inside_multibyte_text() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("l.log");
+        // The half-way byte falls inside a two-byte character.
+        let mut text = String::from("a");
+        while text.len() <= usize::try_from(LOG_CAP).unwrap() {
+            text.push_str(&"\u{e9}".repeat(99));
+            text.push('\n');
+        }
+        while text.is_char_boundary(text.len() / 2) {
+            text.insert(0, 'a');
+        }
+        fs::write(&p, &text).unwrap();
+        append_capped(&p, "next \u{2026}").unwrap();
+        let after = fs::read_to_string(&p).unwrap();
+        assert!(after.len() < text.len());
+        assert!(after.ends_with("next \u{2026}\n"));
+        assert!(after.starts_with('\u{e9}'), "starts on a line boundary");
+
+        // Invalid UTF-8 is trimmed, not emptied.
+        let mut bytes = vec![0xff_u8; usize::try_from(LOG_CAP).unwrap()];
+        bytes.extend_from_slice(b"\nkept\n");
+        fs::write(&p, &bytes).unwrap();
+        append_capped(&p, "x").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"kept\nx\n");
     }
 
     #[test]
