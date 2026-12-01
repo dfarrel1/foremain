@@ -199,50 +199,34 @@ fn audit(p: &Paths, now: i64, event: &str, commit: Option<&str>, detail: &str) {
     }
 }
 
-/// Holds the run lock until dropped.
+/// Holds the run lock until dropped: an OS file lock, released when the
+/// process exits however it exits, so a run that died never blocks the next.
 #[derive(Debug)]
-struct Lock(PathBuf);
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
+struct Lock {
+    _file: fs::File,
 }
 
-fn lock(p: &Paths, now: i64) -> Result<Lock, Refusal> {
+fn lock(p: &Paths) -> Result<Lock, Refusal> {
     let path = p.lock();
     let dir = path.parent().unwrap_or(Path::new("."));
     mkdirs(dir).map_err(|e| io_refusal("create", dir, &e))?;
-    for _ in 0..2 {
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut f) => {
-                let _ = writeln!(f, "{} {now}", std::process::id());
-                return Ok(Lock(path));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // A lock older than ten minutes is from a run that died.
-                let stale = fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|t| t.split_whitespace().nth(1)?.parse::<i64>().ok())
-                    .is_none_or(|t| now - t > 600);
-                if stale {
-                    let _ = fs::remove_file(&path);
-                    continue;
-                }
-                return Err(Refusal::new(
-                    "another foremain converge run is in progress",
-                    format!("{} exists", path.display()),
-                    "wait for it to finish and re-run; if no run is going, it is removed after 10 minutes",
-                ));
-            }
-            Err(e) => return Err(io_refusal("create", &path, &e)),
-        }
+    let mut o = OpenOptions::new();
+    o.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
     }
-    Err(Refusal::new(
-        "could not take the converge lock",
-        format!("{} keeps reappearing", path.display()),
-        "re-run in a moment",
-    ))
+    let f = o.open(&path).map_err(|e| io_refusal("create", &path, &e))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Lock { _file: f }),
+        Err(fs::TryLockError::WouldBlock) => Err(Refusal::new(
+            "another foremain converge run is in progress",
+            format!("{} is locked by a running process", path.display()),
+            "wait for it to finish and re-run",
+        )),
+        Err(fs::TryLockError::Error(e)) => Err(io_refusal("lock", &path, &e)),
+    }
 }
 
 fn read_config(p: &Paths) -> Result<ConvergeConfig, Refusal> {
@@ -826,7 +810,7 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
         ));
     }
     let cfg = read_config(p)?;
-    let _lock = lock(p, now)?;
+    let _lock = lock(p)?;
     let mut state = read_state(p)?;
     let mut r = Report {
         schema_version: 1,
@@ -892,7 +876,13 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
     }
     state.drift.clone_from(&drift);
     if opts.apply {
-        apply(p, &mut state, &steps, &entries, opts.fix_drift)?;
+        if let Err(e) = apply(p, &mut state, &steps, &entries, opts.fix_drift) {
+            // Record the entries written before the failure, so the next run
+            // sees them as applied rather than as drift.
+            audit(p, now, "apply-failed", Some(&target), &e.what);
+            write_state(p, &state)?;
+            return Err(e);
+        }
         state.applied_commit = Some(target.clone());
         state.applied_at = Some(rfc3339(now));
         state.held_to = (target != head).then(|| target.clone());

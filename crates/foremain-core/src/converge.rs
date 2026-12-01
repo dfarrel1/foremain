@@ -535,6 +535,9 @@ pub fn plan(
             held: None,
         };
         let s = match (want, rec) {
+            // No longer asked for and already gone from disk: only the
+            // record remains, and removing it is all there is to do.
+            (None, Some(_)) if have.is_none() => step(Action::Remove),
             (Some(w), None) => match have {
                 None => step(Action::Add),
                 Some(h) if h == w => step(Action::Unchanged),
@@ -835,6 +838,7 @@ mod tests {
             ("policies/drifted", "d2"),
             ("policies/theirs", "t"),
             ("policies/adopt", "x"),
+            ("policies/vanished", "v"),
         ]);
         let recorded: BTreeMap<String, String> = [
             ("policies/same", h("s")),
@@ -842,6 +846,7 @@ mod tests {
             ("policies/drifted", h("d1")),
             ("policies/gone", h("g")),
             ("policies/deleted", h("z")),
+            ("policies/vanished", h("v")),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -853,6 +858,7 @@ mod tests {
             ("policies/drifted", Some(h("edited"))),
             ("policies/gone", Some(h("g"))),
             ("policies/deleted", None),
+            ("policies/vanished", None),
             ("policies/theirs", Some(h("other"))),
             ("policies/adopt", Some(h("x"))),
         ]
@@ -867,8 +873,11 @@ mod tests {
         assert_eq!(get("policies/drifted").action, Action::Drift);
         assert_eq!(*get("policies/drifted").held.unwrap(), Action::Change);
         assert_eq!(get("policies/gone").action, Action::Remove);
-        assert_eq!(get("policies/deleted").action, Action::Drift);
-        assert_eq!(*get("policies/deleted").held.unwrap(), Action::Remove);
+        // Removed from the commit and already deleted on disk: just forgotten.
+        assert_eq!(get("policies/deleted").action, Action::Remove);
+        // Still asked for but deleted on disk: drift, held.
+        assert_eq!(get("policies/vanished").action, Action::Drift);
+        assert_eq!(*get("policies/vanished").held.unwrap(), Action::Unchanged);
         assert_eq!(get("policies/theirs").action, Action::Conflict);
         assert_eq!(get("policies/adopt").action, Action::Unchanged);
     }

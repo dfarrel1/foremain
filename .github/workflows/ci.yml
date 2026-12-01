@@ -60,6 +60,8 @@ jobs:
           export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
           mkdir -p "$RUNNER_TEMP/home"
           : > "$RUNNER_TEMP/gitconfig"
+          # The signature tests fail instead of skipping when ssh-keygen or gpg is missing.
+          export FOREMAIN_REQUIRE_SIGNATURE_TESTS=1
           HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" cargo test --workspace --locked
 
   wasm:

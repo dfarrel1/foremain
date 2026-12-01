@@ -58,6 +58,10 @@ fn keygen(fx: &Fx, name: &str) -> Key {
 fn world() -> Option<W> {
     let fx = Fx::new();
     let Some(kg) = which("ssh-keygen") else {
+        assert!(
+            std::env::var_os("FOREMAIN_REQUIRE_SIGNATURE_TESTS").is_none(),
+            "ssh-keygen not on PATH and FOREMAIN_REQUIRE_SIGNATURE_TESTS is set"
+        );
         eprintln!("SKIP: ssh-keygen not on PATH; the signature tests need it");
         return None;
     };
@@ -624,6 +628,10 @@ fn gpg(w: &W, home: &std::path::Path, args: &[&str]) -> Vec<u8> {
 fn an_openpgp_signature_from_the_keyring_is_refused() {
     let Some(w) = world() else { return };
     let Some(g) = which("gpg") else {
+        assert!(
+            std::env::var_os("FOREMAIN_REQUIRE_SIGNATURE_TESTS").is_none(),
+            "gpg not on PATH and FOREMAIN_REQUIRE_SIGNATURE_TESTS is set"
+        );
         eprintln!("SKIP: gpg not on PATH; the OpenPGP refusal test needs it");
         return;
     };
@@ -701,4 +709,54 @@ fn an_openpgp_signature_from_the_keyring_is_refused() {
     assert!(r.err.contains("only SSH signatures"), "{}", r.err);
     assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 1\n"));
     assert_eq!(w.applied(), c1);
+}
+
+#[test]
+fn a_failed_apply_records_what_it_wrote() {
+    let Some(w) = world() else { return };
+    w.first();
+    w.init();
+    w.ok(&["converge", "--apply"]);
+    w.commit(
+        Some(&w.alice),
+        &[
+            ("policies/a.yaml", "a: 2\n"),
+            ("scan-rules/extra.yaml", "x: 1\n"),
+        ],
+        "change one, add one",
+    );
+    // A file where the scan-rules directory goes makes the second write fail
+    // after the change to policies/a.yaml landed.
+    let blocker = w.managed("scan-rules");
+    fs::write(&blocker, "not a directory\n").unwrap();
+    let r = w.run(&["converge", "--apply"]);
+    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 2\n"));
+    fs::remove_file(&blocker).unwrap();
+    let r = w.ok(&["converge", "--apply"]);
+    assert!(
+        !r.out.contains("drift: "),
+        "the change written before the failure is not drift: {}",
+        r.out
+    );
+    assert_eq!(w.read("scan-rules/extra.yaml").as_deref(), Some("x: 1\n"));
+}
+
+#[test]
+fn a_lock_left_by_a_dead_run_does_not_block_and_a_live_one_does() {
+    let Some(w) = world() else { return };
+    w.first();
+    w.init();
+    let lock = w.fx.state.join("foremain/converge/run.lock");
+    // A stale lock file from a run that died: no process holds it.
+    fs::write(&lock, "12345 0\n").unwrap();
+    w.ok(&["converge"]);
+    // A run that is going holds the OS lock.
+    let held = fs::OpenOptions::new().write(true).open(&lock).unwrap();
+    held.try_lock().unwrap();
+    let r = w.run(&["converge"]);
+    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert!(r.err.contains("in progress"), "{}", r.err);
+    drop(held);
+    w.ok(&["converge"]);
 }
