@@ -36,9 +36,6 @@ pub const MAX_RECIPIENTS: usize = 8;
 /// Event levels.
 pub const LEVELS: [&str; 3] = ["info", "warn", "urgent"];
 
-/// Core topics. Any other name that passes [`valid_name`] is allowed.
-pub const CORE_TOPICS: [&str; 7] = ["sync", "update", "issue", "claim", "ask", "answer", "ack"];
-
 /// Rule for topics, spaces and parties, `^[a-z0-9][a-z0-9._-]{0,62}$`: safe
 /// as one Zenoh key chunk.
 pub fn valid_name(s: &str) -> bool {
