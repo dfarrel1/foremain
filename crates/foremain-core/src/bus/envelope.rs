@@ -9,7 +9,7 @@ use std::fmt;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -178,7 +178,7 @@ pub fn verify(
     let sig = Signature::from_slice(&sig_bytes)
         .map_err(|e| VerifyError(format!("bad signature encoding: {e}")))?;
     if vk
-        .verify(&signed_bytes(&env.ns, &env.bus, &env.line), &sig)
+        .verify_strict(&signed_bytes(&env.ns, &env.bus, &env.line), &sig)
         .is_err()
     {
         refuse!("signature does not verify");
@@ -252,6 +252,50 @@ mod tests {
         Trust {
             keys: [(kid, e)].into_iter().collect(),
         }
+    }
+
+    #[test]
+    fn a_weak_key_signature_is_refused() {
+        // The identity point as a public key with an all-identity signature
+        // satisfies the plain ed25519 equation for every message; the strict
+        // check refuses small-order keys and R values.
+        let mut identity = [0u8; 32];
+        identity[0] = 1;
+        let vk = VerifyingKey::from_bytes(&identity).unwrap();
+        let kid = key_id(&vk);
+        let trust = Trust {
+            keys: [(
+                kid.clone(),
+                TrustEntry {
+                    party: "p1".into(),
+                    machine: "m".into(),
+                    public: B64.encode(identity),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let line = r#"{"ts":"2026-11-11T14:02:07Z","level":"info","msg":"forged","owner":"o"}"#;
+        let mut sig = [0u8; 64];
+        sig[0] = 1;
+        let env = Envelope {
+            ev: 1,
+            ns: INTERNAL.into(),
+            bus: "b".into(),
+            party: "p1".into(),
+            id: derived_id(line),
+            line: line.into(),
+            signer: kid,
+            sig: B64.encode(sig),
+        };
+        let internal = Policy {
+            own_party: "p1",
+            ns: INTERNAL,
+            bus: "b",
+            parties: &[],
+        };
+        let err = verify(&env, &trust, &internal, Some("update")).unwrap_err();
+        assert!(err.0.contains("does not verify"), "{}", err.0);
     }
 
     #[test]
