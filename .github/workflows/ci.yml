@@ -12,6 +12,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Linux jobs run on the self-hosted pool (one ephemeral Spot VM per job, label
+# devsupport-a). The macOS test leg runs weekly in macos-weekly.yml and is not
+# a required check.
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -19,7 +23,7 @@ env:
 
 jobs:
   fmt:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,7 +33,7 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,11 +44,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: test (linux)
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +62,7 @@ jobs:
           HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" cargo test --workspace --locked
 
   wasm:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +75,7 @@ jobs:
       - run: cargo xtask wasm-check target/wasm32-unknown-unknown/release/foremain_wasm.wasm
 
   deny:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,7 +87,7 @@ jobs:
 
   fuzz:
     name: fuzz the guard parser (short run)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +111,7 @@ jobs:
 
   repo-gates:
     name: languages, no-personal, schemas
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
