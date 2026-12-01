@@ -13,8 +13,6 @@
 //!
 //! This crate decides no policy and does no I/O.
 
-pub mod seeds;
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use brush_parser::ast::{

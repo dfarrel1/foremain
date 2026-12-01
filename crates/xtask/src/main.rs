@@ -10,6 +10,8 @@
 //!   maximum or a maximum above 256 pages, or is larger than 2 MiB (design 7.1, 16.1).
 //! - `fuzz-seeds <dir>`: write the guard parser's fuzz seed corpus (design 7.1).
 
+mod seeds;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -72,13 +74,13 @@ fn main() -> ExitCode {
 /// Write each fuzz seed as its own file in `dir`.
 fn fuzz_seeds(dir: &Path) -> Result<String, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for (i, seed) in foremain_shell::seeds::SEEDS.iter().enumerate() {
+    for (i, seed) in seeds::SEEDS.iter().enumerate() {
         let p = dir.join(format!("seed-{i:03}"));
         std::fs::write(&p, seed).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     Ok(format!(
         "fuzz-seeds: {} seeds in {}",
-        foremain_shell::seeds::SEEDS.len(),
+        seeds::SEEDS.len(),
         dir.display()
     ))
 }

@@ -148,7 +148,23 @@ impl SimpleCommand {
             let skip = if name == "env" {
                 env_wrapper(argv, &mut env, &mut chdir)
             } else if let Some(w) = WRAPPERS.iter().find(|w| w.names.contains(&name)) {
-                skip_flags(argv, w.value_flags) + w.positionals
+                let mut n = skip_flags(argv, w.value_flags) + w.positionals;
+                if name == "sudo" {
+                    // `sudo NAME=value command` sets variables for the command.
+                    while let Some(word) = argv.get(n)
+                        && let Some((k, v)) = split_assignment(word.text())
+                    {
+                        env.push((
+                            k.to_owned(),
+                            Word {
+                                raw: v.to_owned(),
+                                literal: word.literal.as_ref().map(|_| v.to_owned()),
+                            },
+                        ));
+                        n += 1;
+                    }
+                }
+                n
             } else {
                 0
             }
@@ -699,6 +715,9 @@ mod tests {
             c.argv = words(line);
             assert_eq!(c.name(), Some("git"), "{line}");
         }
+        c.argv = words("sudo A=1 B=2 git status");
+        assert_eq!(c.name(), Some("git"));
+        assert_eq!(c.effective().0.len(), 2);
         c.argv = words("env -C /a --chdir=b X=1 git status");
         assert_eq!(c.name(), Some("git"));
         assert_eq!(c.chdir().unwrap().text(), "/a/b");

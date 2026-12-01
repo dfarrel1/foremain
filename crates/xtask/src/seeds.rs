@@ -1,6 +1,7 @@
 //! Seed inputs for the fuzz target (design 7.1: "`cargo fuzz` runs on a
 //! corpus built from today's guard test suites"): the command shapes those
-//! suites exercise, written out by `cargo xtask fuzz-seeds <dir>`.
+//! suites exercise, written out by `cargo xtask fuzz-seeds <dir>`. They live
+//! in xtask, not the parser crate, so the shipped library carries no test data.
 
 /// The seed commands.
 pub const SEEDS: &[&str] = &[
@@ -76,7 +77,7 @@ mod tests {
     #[test]
     fn every_seed_yields_commands() {
         for s in SEEDS {
-            assert_ne!(crate::parse(s).commands.len(), 0, "{s}");
+            assert_ne!(foremain_shell::parse(s).commands.len(), 0, "{s}");
         }
     }
 }
