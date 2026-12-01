@@ -218,3 +218,73 @@ fn import_legacy_plan_and_apply() {
         .to_string();
     assert!(err.contains("not in buses"), "{err}");
 }
+
+/// Regression: `bus_read` for a session with no cursor returned every event
+/// in every namespace (200 events gave a 163 KB reply). A first read now
+/// starts at the catch-up window, and every read is paged.
+#[test]
+fn bus_read_is_bounded_and_paged() {
+    let sb = sandbox(&[("AGENT_SESSION_ID", "reader")]);
+    let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: big\n")]);
+    let b = bus(&sb.env, "big");
+    add_line(&b, "internal", "info", "w", "two days old", 48 * 3600, &[]);
+    let pad = "p".repeat(100);
+    for i in 0..200 {
+        add_line(
+            &b,
+            "internal",
+            "info",
+            "w",
+            &format!("event-{i:03} {pad}"),
+            60,
+            &[],
+        );
+    }
+    let s = server(&sb.env, &repo);
+    let first = s.read(json!({})).unwrap();
+    let evs = first["events"].as_array().unwrap();
+    assert_eq!(evs.len(), 50, "default limit");
+    assert_eq!(first["more"], json!(true));
+    assert!(
+        first.to_string().len() < 40 * 1024,
+        "{}",
+        first.to_string().len()
+    );
+    assert!(!first.to_string().contains("two days old"));
+    assert!(evs[0]["msg"].as_str().unwrap().starts_with("event-000"));
+
+    // Paging reads every recent event exactly once.
+    let mut seen = evs.len();
+    let mut last = first;
+    while last["more"] == json!(true) {
+        last = s.read(json!({"limit": 500})).unwrap();
+        let n = last["events"].as_array().unwrap().len();
+        assert!(n <= 200 && n > 0, "{n}");
+        seen += n;
+    }
+    assert_eq!(seen, 200);
+    assert_eq!(
+        s.read(json!({})).unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // An explicit since pages without moving the cursor.
+    let p = s
+        .read(json!({"ns": "internal", "since": 0, "limit": 10}))
+        .unwrap();
+    assert_eq!(p["events"].as_array().unwrap().len(), 10);
+    assert_eq!(p["more"], json!(true));
+    let next = p["cursors"]["internal"].as_u64().unwrap();
+    let p2 = s
+        .read(json!({"ns": "internal", "since": next, "limit": 1}))
+        .unwrap();
+    assert!(
+        p2["events"][0]["msg"]
+            .as_str()
+            .unwrap()
+            .starts_with("event-009")
+    );
+}

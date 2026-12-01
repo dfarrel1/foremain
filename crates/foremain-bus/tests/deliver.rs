@@ -318,7 +318,7 @@ fn policy() {
     // The cursor is at the end: nothing new, nothing printed.
     assert_eq!(run(&sb.env, "me", "UserPromptSubmit", &repo), "");
 
-    // Before a prompt: everything after the cursor, info capped, warn not capped or cut.
+    // Before a prompt: everything after the cursor, info and warn capped, nothing cut.
     for i in 0..7 {
         add_line(
             &b,
@@ -344,11 +344,11 @@ fn policy() {
     add_line(&b, "internal", "warn", "me", "own again", 0, &[]);
     let out = run(&sb.env, "me", "UserPromptSubmit", &repo);
     assert_eq!(count(&out, "  later-info-"), 5, "{out}");
-    assert_eq!(count(&out, "  later-warn-"), 10, "{out}");
-    assert_eq!(count(&out, &format!("{long}\n")), 10);
+    assert_eq!(count(&out, "  later-warn-"), 8, "{out}");
+    assert_eq!(count(&out, &format!("{long}\n")), 8);
     assert!(!out.contains("truncated"));
     assert!(
-        out.contains("(2 older event(s) omitted") && !out.contains("own again"),
+        out.contains("(4 older event(s) omitted") && !out.contains("own again"),
         "{out}"
     );
 
@@ -709,4 +709,74 @@ fn skips_own_legacy_lines() {
     ] {
         assert!(out.contains(m), "other computer missed {m:?}:\n{out}");
     }
+}
+
+/// Regression: after the first catch-up, warn, urgent, directed and
+/// unknown-level events were delivered without any cap or cut, so a burst
+/// filled the session's context on the next prompt.
+#[test]
+fn every_delivery_is_bounded() {
+    let sb = sandbox(&[]);
+    let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: burst\n")]);
+    let b = bus(&sb.env, "burst");
+    add_line(&b, "internal", "info", "s2", "start", 0, &[]);
+    assert!(run(&sb.env, "me", "SessionStart", &repo).contains("start"));
+
+    let huge = "h".repeat(10_000);
+    for i in 0..30 {
+        add_line(
+            &b,
+            "internal",
+            "urgent",
+            "s2",
+            &format!("urgent-{i:02}"),
+            0,
+            &[],
+        );
+    }
+    for i in 0..30 {
+        add_line(
+            &b,
+            "internal",
+            "warn",
+            "s2",
+            &format!("warn-{i:02}"),
+            0,
+            &[],
+        );
+    }
+    // A line no foremAIn writer would produce: unknown level, 10 KB body.
+    add_line(
+        &b,
+        "internal",
+        "critical",
+        "s2",
+        &format!("odd {huge}"),
+        0,
+        &[],
+    );
+    let out = run(&sb.env, "me", "UserPromptSubmit", &repo);
+    assert_eq!(count(&out, "  urgent-"), 19, "{out}");
+    assert_eq!(count(&out, "  warn-"), 8, "{out}");
+    assert!(out.contains("odd ") && !out.contains(&huge), "body not cut");
+    assert!(out.contains("older event(s) omitted"), "{out}");
+    assert!(out.len() < 16 * 1024 + 2048, "{}", out.len());
+
+    // The byte budget holds across levels and keeps the newest events.
+    let mut env = sb.env.clone();
+    env.set("FOREMAIN_BUS_MAX_BYTES", "2000");
+    for i in 0..20 {
+        add_line(
+            &b,
+            "internal",
+            "urgent",
+            "s2",
+            &format!("u2-{i:02} {}", "x".repeat(300)),
+            0,
+            &[],
+        );
+    }
+    let out = run(&env, "me", "UserPromptSubmit", &repo);
+    assert!(out.contains("u2-19") && !out.contains("u2-00"), "{out}");
+    assert!(count(&out, "  u2-") < 6, "{out}");
 }

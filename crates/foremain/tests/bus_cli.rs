@@ -577,3 +577,44 @@ fn service_install_is_a_dry_run_and_checks_first() {
             .contains("nothing to do")
     );
 }
+
+/// Regression: `foremain bus read` from a session with no cursor printed
+/// every event in every namespace. It now starts at the catch-up window and
+/// prints at most `--limit` events (default 50), saying when more remain.
+#[test]
+fn read_is_bounded_and_paged() {
+    let sb = sandbox();
+    let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: page\n")]);
+    let file = sb.root.join("state/agent-bus/buses/page/internal.jsonl");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let mut lines = String::from(
+        r#"{"ts":"2020-01-01T00:00:00Z","level":"info","msg":"years old","owner":"o","session_id":"w"}"#,
+    );
+    lines.push('\n');
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // Recent version 1 lines; the reader needs only ts, level and msg.
+    let ts = foremain_core::bus::time::format_ts(i64::try_from(now).unwrap());
+    for i in 0..120 {
+        lines.push_str(&format!(
+            r#"{{"ts":"{ts}","level":"info","msg":"recent-{i:03}","owner":"o","session_id":"w"}}"#
+        ));
+        lines.push('\n');
+    }
+    fs::write(&file, lines).unwrap();
+    let me = [("FOREMAIN_SESSION_ID", "reader")];
+
+    let o = sb.run(&repo, &me, &["bus", "read", "--json"]);
+    assert!(o.status.success());
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(out.lines().count(), 50, "{out}");
+    assert!(!out.contains("years old") && out.contains("recent-000"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("more events remain"));
+
+    let out = sb.ok(&repo, &me, &["bus", "read", "--json", "--limit", "200"]);
+    assert_eq!(out.lines().count(), 70, "{out}");
+    assert!(out.contains("recent-050") && out.contains("recent-119"));
+    assert_eq!(sb.ok(&repo, &me, &["bus", "read", "--json"]), "");
+}

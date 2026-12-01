@@ -80,17 +80,31 @@ pub struct HookExtra {
     pub is_first_turn: bool,
 }
 
-/// The version 1 hook's limits, each with an environment knob.
+/// Longest body delivered, in characters, whatever the event's level or
+/// address: the largest valid `msg` (2048 bytes). A longer one came from a
+/// writer that skipped validation.
+pub const MAX_BODY_CHARS: usize = foremain_core::bus::MAX_MSG_BYTES;
+
+/// Delivery limits, each with an environment knob. Every delivery is
+/// bounded: a count per level and a byte budget for the whole delivery, so
+/// a burst of events cannot fill a session's context.
 #[derive(Debug, Clone, Copy)]
 pub struct Policy {
     /// Info events shown per delivery; 0 shows none.
     pub info_cap: i64,
-    /// Session-start catch-up window, in hours.
+    /// Session-start catch-up window, in hours; also where a new read
+    /// cursor starts.
     pub catchup_hours: i64,
-    /// Warn events shown at catch-up; 0 is unlimited.
+    /// Warn events shown per delivery; 0 is unlimited.
     pub catchup_warn: i64,
+    /// Urgent, directed and unknown-level events shown per delivery; 0 is
+    /// unlimited.
+    pub urgent_cap: i64,
     /// Body length cut at catch-up, in characters; 0 never cuts.
     pub catchup_trunc: i64,
+    /// Bytes of rendered events per delivery, across every namespace; 0 is
+    /// unlimited. The newest events that fit are kept.
+    pub max_bytes: i64,
     /// Now, in milliseconds.
     pub now_ms: i64,
 }
@@ -105,6 +119,11 @@ impl Policy {
                 24,
             ),
             catchup_warn: env.int(&["FOREMAIN_BUS_WARN_CAP", "AGENT_BUS_WARN_CAP"], 8),
+            urgent_cap: env.int(&["FOREMAIN_BUS_URGENT_CAP", "AGENT_BUS_URGENT_CAP"], 20),
+            max_bytes: env.int(
+                &["FOREMAIN_BUS_MAX_BYTES", "AGENT_BUS_MAX_BYTES"],
+                16 * 1024,
+            ),
             catchup_trunc: env.int(
                 &["FOREMAIN_BUS_CATCHUP_TRUNC", "AGENT_BUS_CATCHUP_TRUNC"],
                 300,
@@ -256,13 +275,17 @@ fn deliver_text(
         }
     }
     let mut blocks = vec![];
+    let mut budget = usize::try_from(pol.max_bytes)
+        .ok()
+        .filter(|b| *b > 0)
+        .unwrap_or(usize::MAX);
     for ns in &nss {
         let skip = if ns == INTERNAL {
             &own
         } else {
             &HashSet::new()
         };
-        match deliver_ns(&bus, ns, &id, session_start, pol, skip) {
+        match deliver_ns(&bus, ns, &id, session_start, pol, skip, &mut budget) {
             Ok(t) if !t.is_empty() => blocks.push(t),
             Ok(_) => {}
             Err(e) => errs.push(format!("{name} {ns}: {e}")),
@@ -277,8 +300,21 @@ fn deliver_text(
     out
 }
 
+/// `msg` cut to `limit` characters, with a note saying where the full text is.
+fn cut_body(msg: &str, limit: usize) -> String {
+    if msg.chars().count() <= limit {
+        return msg.to_string();
+    }
+    let cut: String = msg.chars().take(limit).collect();
+    format!(
+        "{} \u{2026} [truncated \u{2014} full text: foremain bus tail --format text]",
+        cut.trim_end_matches([' ', '\t', '\r', '\n'])
+    )
+}
+
 /// Apply the delivery policy to one namespace file and render its events,
-/// advancing the session's cursor.
+/// advancing the session's cursor. `budget` is the bytes the delivery may
+/// still add; what this namespace renders is taken from it.
 fn deliver_ns(
     bus: &Bus,
     ns: &str,
@@ -286,12 +322,13 @@ fn deliver_ns(
     session_start: bool,
     pol: Policy,
     skip: &HashSet<String>,
+    budget: &mut usize,
 ) -> anyhow::Result<String> {
-    let (since, cutoff, warn_cap, trunc) = if bus.has_cursor(ns, &id.session_id) {
-        (bus.load_cursor(ns, &id.session_id)?, None, 0, 0)
+    let (since, cutoff, trunc) = if bus.has_cursor(ns, &id.session_id) {
+        (bus.load_cursor(ns, &id.session_id)?, None, 0)
     } else if session_start {
         let cutoff = format_ts(pol.now_ms.div_euclid(1000) - pol.catchup_hours * 3600);
-        (0, Some(cutoff), pol.catchup_warn, pol.catchup_trunc)
+        (0, Some(cutoff), pol.catchup_trunc)
     } else {
         // First run without a session start: start at the end, show nothing.
         let end = bus.size(ns)?;
@@ -327,38 +364,40 @@ fn deliver_ns(
             _ => 0,
         }
     };
-    let w_from = keep_last(&warn, warn_cap);
+    let a_from = keep_last(&always, pol.urgent_cap);
+    let w_from = keep_last(&warn, pol.catchup_warn);
     let i_from = if pol.info_cap <= 0 {
         info.len()
     } else {
         keep_last(&info, pol.info_cap)
     };
-    let omitted = w_from + i_from;
-    let mut show: Vec<&Record> = always;
+    let mut omitted = a_from + w_from + i_from;
+    let mut show: Vec<&Record> = always[a_from..].to_vec();
     show.extend(&warn[w_from..]);
     show.extend(&info[i_from..]);
     show.sort_by(|a, b| a.event.ts.cmp(&b.event.ts));
     if show.is_empty() && omitted == 0 {
         return Ok(String::new());
     }
-    let mut sb = String::new();
-    for r in show {
+    // Render newest first so the byte budget keeps the newest events, then
+    // put them back in time order.
+    let mut rendered: Vec<String> = Vec::with_capacity(show.len());
+    for r in show.iter().rev() {
         let directed = r.event.addressed_to(&me);
-        let mut body = r.event.msg.clone();
-        if r.event.level != "urgent"
-            && !directed
-            && let Ok(t) = usize::try_from(trunc)
-            && t > 0
-            && body.chars().count() > t
-        {
-            let cut: String = body.chars().take(t).collect();
-            body = format!(
-                "{} \u{2026} [truncated \u{2014} full text: foremain bus tail --format text]",
-                cut.trim_end_matches([' ', '\t', '\r', '\n'])
-            );
+        let limit = match usize::try_from(trunc) {
+            Ok(t) if t > 0 && r.event.level != "urgent" && !directed => t.min(MAX_BODY_CHARS),
+            _ => MAX_BODY_CHARS,
+        };
+        let text = render_event(r, &me, &cut_body(&r.event.msg, limit));
+        if text.len() > *budget {
+            omitted += 1;
+            continue;
         }
-        sb.push_str(&render_event(r, &me, &body));
+        *budget -= text.len();
+        rendered.push(text);
     }
+    rendered.reverse();
+    let mut sb = rendered.concat();
     if omitted > 0 {
         sb.push_str(&format!(
             "({omitted} older event(s) omitted \u{2014} read with: foremain bus tail --ns {ns} --format text)\n"

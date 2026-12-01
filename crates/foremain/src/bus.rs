@@ -103,8 +103,15 @@ pub fn command() -> Command {
         .subcommand(post_command())
         .subcommand(
             Command::new("read")
-                .about("Read new events in every namespace since this session's cursor, and advance it")
+                .about("Read new events in every namespace since this session's cursor, and advance it; a first read starts at the catch-up window, and each read is paged")
                 .arg(Arg::new("topic").long("topic").help("Only events with this topic"))
+                .arg(
+                    Arg::new("limit")
+                        .long("limit")
+                        .value_name("N")
+                        .value_parser(clap::value_parser!(u64).range(1..=200))
+                        .help("Most events to print [default: 50]; run again for the rest"),
+                )
                 .arg(flag("include-own", "Also show this session's own events"))
                 .arg(flag("json", "One JSON object per event"))
                 .arg(bus_arg()),
@@ -270,31 +277,51 @@ fn read(env: &Env, m: &ArgMatches) -> Result<()> {
     let o = ops::open(env, &cwd(), s(m, "bus"))?;
     let sid = &o.identity.session_id;
     let topic = s(m, "topic").unwrap_or_default();
+    let include_own = m.get_flag("include-own");
+    let pol = deliver::Policy::from_env(env, o.bus.now_ms());
+    let mut left = m
+        .get_one::<u64>("limit")
+        .and_then(|l| usize::try_from(*l).ok())
+        .unwrap_or(ops::DEFAULT_READ_LIMIT);
+    let mut bytes_left = ops::READ_BYTES;
     let mut text = String::new();
     let mut shown = 0usize;
+    let mut more = false;
     for ns in o.bus.namespaces()? {
-        let since = o.bus.load_cursor(&ns, sid)?;
-        let (recs, end) = o.bus.read(&ns, since)?;
-        let recs: Vec<Record> = recs
-            .into_iter()
-            .filter(|r| topic.is_empty() || r.event.effective_topic() == topic)
-            .filter(|r| {
-                m.get_flag("include-own")
-                    || r.event.session_id.is_empty()
-                    || r.event.session_id != *sid
-            })
-            .collect();
-        shown += recs.len();
-        if m.get_flag("json") {
-            print_json(&recs, &ns)?;
-        } else {
-            text.push_str(&ops::render_text(&recs, &ns, &o.identity));
+        if left == 0 || bytes_left == 0 {
+            more = true;
+            break;
         }
-        o.bus.store_cursor(&ns, sid, end)?;
+        let (since, cutoff) = ops::read_start(&o.bus, &ns, sid, pol.now_ms, pol.catchup_hours)?;
+        let page = ops::read_page(
+            &o.bus,
+            &ns,
+            since,
+            cutoff.as_deref(),
+            left,
+            bytes_left,
+            |r| {
+                (topic.is_empty() || r.event.effective_topic() == topic)
+                    && (include_own || r.event.session_id.is_empty() || r.event.session_id != *sid)
+            },
+        )?;
+        left -= page.records.len();
+        bytes_left = bytes_left.saturating_sub(page.records.iter().map(|r| r.line.len()).sum());
+        more |= page.more;
+        shown += page.records.len();
+        if m.get_flag("json") {
+            print_json(&page.records, &ns)?;
+        } else {
+            text.push_str(&ops::render_text(&page.records, &ns, &o.identity));
+        }
+        o.bus.store_cursor(&ns, sid, page.next)?;
     }
     print!("{}", framed(&text));
     if shown == 0 {
         eprintln!("(no new events)");
+    }
+    if more {
+        eprintln!("(more events remain; run foremain bus read again)");
     }
     Ok(())
 }

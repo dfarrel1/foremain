@@ -133,6 +133,85 @@ pub fn ack(
     Ok((ev, orig))
 }
 
+/// Events returned by one read when the caller names no limit.
+pub const DEFAULT_READ_LIMIT: usize = 50;
+/// Most events one read returns, whatever the caller asks for.
+pub const MAX_READ_LIMIT: usize = 200;
+/// Bytes of stored lines one read returns at most.
+pub const READ_BYTES: usize = 16 * 1024;
+
+/// One page of a namespace file.
+#[derive(Debug, Clone, Default)]
+pub struct Page {
+    /// The records kept, in file order.
+    pub records: Vec<Record>,
+    /// Byte offset to read from next: past every record looked at, so the
+    /// next page starts where this one stopped.
+    pub next: u64,
+    /// Whether records remain after `next` that a limit held back.
+    pub more: bool,
+    /// Records left out because they were older than the catch-up window.
+    pub before_window: usize,
+}
+
+/// Read one page of a namespace file from `since`: records that pass
+/// `keep`, at most `limit` of them and at most `max_bytes` of stored lines
+/// (always at least one), skipping records older than `cutoff`. Records
+/// that `keep` refuses are passed over and count as read.
+pub fn read_page(
+    bus: &Bus,
+    ns: &str,
+    since: u64,
+    cutoff: Option<&str>,
+    limit: usize,
+    max_bytes: usize,
+    keep: impl Fn(&Record) -> bool,
+) -> Result<Page> {
+    let (recs, end) = bus.read(ns, since)?;
+    let mut page = Page {
+        next: end,
+        ..Page::default()
+    };
+    let mut bytes = 0usize;
+    for r in recs {
+        if cutoff.is_some_and(|c| r.event.ts.as_str() < c) {
+            page.before_window += 1;
+            continue;
+        }
+        if !keep(&r) {
+            continue;
+        }
+        if page.records.len() >= limit
+            || (!page.records.is_empty() && bytes + r.line.len() > max_bytes)
+        {
+            page.next = r.offset;
+            page.more = true;
+            break;
+        }
+        bytes += r.line.len();
+        page.records.push(r);
+    }
+    Ok(page)
+}
+
+/// Where a session's read of a namespace starts: its stored cursor, or for
+/// a session that has none, the start of the file with the catch-up window
+/// as cutoff, so a first read is the recent past and not the whole history.
+pub fn read_start(
+    bus: &Bus,
+    ns: &str,
+    session: &str,
+    now_ms: i64,
+    catchup_hours: i64,
+) -> Result<(u64, Option<String>)> {
+    if bus.has_cursor(ns, session) {
+        return Ok((bus.load_cursor(ns, session)?, None));
+    }
+    let cutoff =
+        foremain_core::bus::time::format_ts(now_ms.div_euclid(1000) - catchup_hours * 3600);
+    Ok((0, Some(cutoff)))
+}
+
 /// The stored object with `id` and `ns` filled in and `offset` and
 /// `external` added. Unknown fields are kept.
 pub fn normalized(r: &Record, external: bool) -> Result<Map<String, Value>> {
