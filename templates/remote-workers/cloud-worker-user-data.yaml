@@ -1,0 +1,30 @@
+#cloud-config
+# Generic credential-less nested-KVM build/test worker.
+hostname: cloud-worker
+package_update: true
+package_upgrade: true
+packages:
+  - qemu-system-x86
+  - qemu-utils
+  - cloud-image-utils
+  - git
+  - curl
+  - jq
+  - python3
+  - tmux
+  - rsync
+write_files:
+  - path: /usr/local/bin/cloud-worker-check
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      rc=0
+      row() { printf '%-4s %s\n' "$1" "$2"; [ "$1" = ok ] || rc=1; }
+      [ -c /dev/kvm ] && row ok "/dev/kvm ready" || row FAIL "/dev/kvm missing"
+      for t in qemu-system-x86_64 git curl jq python3 tmux; do
+        command -v "$t" >/dev/null && row ok "$t" || row FAIL "$t missing"
+      done
+      exit $rc
+runcmd:
+  - [usermod, -aG, kvm, ubuntu]
+  - [install, -d, -o, ubuntu, -g, ubuntu, /home/ubuntu/work] # no-personal: allow

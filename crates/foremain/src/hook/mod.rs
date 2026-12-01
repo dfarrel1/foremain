@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use foremain_adapters::{claude_code, codex, hermes, pi};
+use foremain_adapters::{antigravity, claude_code, codex, gemini, hermes, pi};
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use foremain_core::guard::{self, AgentRefsMode, GuardContext, RepoFacts};
 use foremain_core::handlers::{self, names};
@@ -338,6 +338,8 @@ pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
 fn parse(harness: &str, kind: EventKind, input: &str) -> Result<Event, String> {
     match harness {
         codex::HARNESS => codex::parse_input(kind, input),
+        gemini::HARNESS => gemini::parse_input(kind, input),
+        antigravity::HARNESS => antigravity::parse_input(kind, input),
         pi::HARNESS => pi::parse_input(kind, input),
         hermes::HARNESS => hermes::parse_input(kind, input),
         _ => claude_code::parse_input(kind, input),
@@ -348,6 +350,8 @@ fn parse(harness: &str, kind: EventKind, input: &str) -> Result<Event, String> {
 fn render(harness: &str, kind: EventKind, outcome: &Outcome) -> foremain_adapters::Rendered {
     match harness {
         codex::HARNESS => codex::render(kind, outcome),
+        gemini::HARNESS => gemini::render(kind, outcome),
+        antigravity::HARNESS => antigravity::render(kind, outcome),
         pi::HARNESS => pi::render(kind, outcome),
         hermes::HARNESS => hermes::render(kind, outcome),
         _ => claude_code::render(kind, outcome),
@@ -442,6 +446,7 @@ pub fn handle(
         return foremain_adapters::Rendered::default();
     }
     let outcome = dispatch(&run);
+    record_lens(&run, &outcome);
     // The event as parsed: a Hermes first turn is a session start.
     render(harness, event.kind, &outcome)
 }
@@ -459,6 +464,30 @@ fn identity(run: &Run) -> Option<foremain_core::team::Attribution> {
     let party =
         foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party);
     Some(foremain_core::team::Attribution::new(&owner, &party))
+}
+
+fn record_lens(run: &Run, outcome: &Outcome) {
+    let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
+        return;
+    };
+    let branch = run.branch();
+    let track = branch
+        .as_deref()
+        .and_then(handlers::track_of_branch)
+        .map(str::to_owned);
+    let ev = foremain_core::lens::from_hook(
+        run.env.now,
+        run.harness,
+        &id,
+        &run.cwd.display().to_string(),
+        branch,
+        track,
+        run.event,
+        outcome,
+    );
+    if let Err(e) = state::record_lens_event(&dir, &ev) {
+        run.log("lens.record", &e.to_string());
+    }
 }
 
 fn heartbeat(run: &Run) {

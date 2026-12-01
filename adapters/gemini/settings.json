@@ -1,0 +1,77 @@
+{
+  "hooks": {
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini turn.end",
+            "name": "foremain-turn.end",
+            "timeout": 60000,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini prompt.submit",
+            "name": "foremain-prompt.submit",
+            "timeout": 30000,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini tool.before",
+            "name": "foremain-tool.before",
+            "timeout": 30000,
+            "type": "command"
+          }
+        ],
+        "matcher": "^(run_shell_command|write_file|replace)$"
+      }
+    ],
+    "PreCompress": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini context.compact",
+            "name": "foremain-context.compact",
+            "timeout": 30000,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini session.end",
+            "name": "foremain-session.end",
+            "timeout": 3000,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "foremain hook --harness gemini session.start",
+            "name": "foremain-session.start",
+            "timeout": 30000,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

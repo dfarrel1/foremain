@@ -50,6 +50,14 @@ pub const EXTENSION_MARKER: &str = "// foremain: managed file";
 /// pi's file-writing tools.
 const WRITE_TOOLS: &[&str] = &["write", "edit"];
 
+/// The tool names this adapter turns into a shell command or a file write.
+/// pi has no matcher: the extension forwards every `tool_call`.
+pub fn parsed_tools() -> Vec<&'static str> {
+    std::iter::once("bash")
+        .chain(WRITE_TOOLS.iter().copied())
+        .collect()
+}
+
 fn str_field(v: &Value, k: &str) -> Option<String> {
     v.get(k)
         .and_then(Value::as_str)

@@ -24,6 +24,7 @@ pub const PROGRAMS: &[(&str, &str)] = &[
     ("claude-code", "claude"),
     ("codex", "codex"),
     ("gemini", "gemini"),
+    ("antigravity", "agy"),
     ("cursor", "cursor-agent"),
     ("opencode", "opencode"),
     ("pi", "pi"),
@@ -39,7 +40,7 @@ pub fn command() -> Command {
             Arg::new("harness")
                 .required(true)
                 .value_name("HARNESS")
-                .help("claude-code, codex, gemini, cursor, opencode, pi, hermes or aider"),
+                .help("claude-code, codex, gemini, antigravity, cursor, opencode, pi, hermes or aider"),
         )
         .arg(
             Arg::new("program")

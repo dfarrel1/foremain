@@ -1,0 +1,17 @@
+{
+  "artifactDirectoryPath": "/srv/state/agent/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001",
+  "continuationActive": false,
+  "conversationId": "00000000-0000-4000-8000-000000000001",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "Create notes.txt, edit it, then list the files.",
+  "modelName": "gemini-4-neon-high",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "/srv/state/agent/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/srv/src/example.com/acme/widgets"
+  ]
+}

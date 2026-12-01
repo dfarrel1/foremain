@@ -10,6 +10,7 @@ pub mod asks;
 pub mod collect;
 pub mod ctx;
 pub mod keeper;
+pub mod lens;
 pub mod maps;
 pub mod recover;
 pub mod terminal;
@@ -29,6 +30,7 @@ use ctx::Ctx;
 /// Every command path this module builds.
 pub const BUILT: &[&[&str]] = &[
     &["top"],
+    &["lens"],
     &["map"],
     &["asks", "list"],
     &["asks", "answer"],
@@ -65,6 +67,16 @@ pub fn command(group: &str) -> Option<Command> {
             .about("Live view of every session of every harness on this and other computers; waiting-for-you first")
             .arg(flag("json", "Print this computer's sessions once, as JSON (what other computers read)"))
             .arg(Arg::new("hosts").long("hosts").value_name("A,B").help("Other computers to read over SSH [default: sessions.machines in the foremain config]")),
+        "lens" => Command::new("lens")
+            .about("Live side-pane view of any harness's actions, asks and optional local Ollama guide")
+            .arg(Arg::new("harness").long("harness").value_name("HARNESS").help("Filter to one harness (claude-code, antigravity, gemini, codex, ...)"))
+            .arg(Arg::new("session").long("session").value_name("ID").help("Filter to one session id or prefix"))
+            .arg(Arg::new("limit").long("limit").value_name("N").default_value("40").value_parser(clap::value_parser!(usize)).help("Maximum recent events to display"))
+            .arg(flag("once", "Print one plain-text snapshot and exit"))
+            .arg(json())
+            .arg(flag("guide", "Opt in to $0 local Ollama narration (off by default)"))
+            .arg(Arg::new("ollama-addr").long("ollama-addr").value_name("HOST:PORT").default_value(lens::DEFAULT_OLLAMA_ADDR).help("Local Ollama HTTP address for --guide"))
+            .arg(Arg::new("ollama-model").long("ollama-model").value_name("MODEL").default_value(lens::DEFAULT_OLLAMA_MODEL).help("Local Ollama model name for --guide")),
         "map" => Command::new("map")
             .about("Text work map: tracks, sessions, open asks, recent bus traffic")
             .arg(Arg::new("repo").value_name("REPO").help("Repository [default: the current one]"))
@@ -185,7 +197,7 @@ fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
 
 /// Run a command this module builds; `None` when it does not build it.
 pub fn dispatch(group: &str, gm: &ArgMatches) -> Option<ExitCode> {
-    if !matches!(group, "top" | "map" | "asks" | "sessions") {
+    if !matches!(group, "top" | "lens" | "map" | "asks" | "sessions") {
         return None;
     }
     let ctx = match Ctx::from_process() {
@@ -194,11 +206,33 @@ pub fn dispatch(group: &str, gm: &ArgMatches) -> Option<ExitCode> {
     };
     Some(match (group, gm.subcommand()) {
         ("top", _) => top_cmd(&ctx, gm),
+        ("lens", _) => lens_cmd(&ctx, gm),
         ("map", _) => map_cmd(&ctx, gm),
         ("asks", Some((v, m))) => asks_cmd(&ctx, v, m),
         ("sessions", Some((v, m))) => sessions_cmd(&ctx, v, m),
         _ => ExitCode::from(2),
     })
+}
+
+fn lens_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let opt = lens::Options {
+        harness: s(m, "harness").map(str::to_owned),
+        session: s(m, "session").map(str::to_owned),
+        limit: m.get_one::<usize>("limit").copied().unwrap_or(40),
+        once: m.get_flag("once"),
+        json: m.get_flag("json"),
+        guide: m.get_flag("guide"),
+        ollama_addr: s(m, "ollama-addr")
+            .unwrap_or(lens::DEFAULT_OLLAMA_ADDR)
+            .to_owned(),
+        ollama_model: s(m, "ollama-model")
+            .unwrap_or(lens::DEFAULT_OLLAMA_MODEL)
+            .to_owned(),
+    };
+    match lens::run(ctx, &opt) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail("lens", &e),
+    }
 }
 
 fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {

@@ -110,14 +110,88 @@ impl Fixture {
         }
     }
 
+    fn gemini_input(input: &Value) -> Value {
+        let mut v = input.clone();
+        let Some(obj) = v.as_object_mut() else {
+            return v;
+        };
+        let tool = obj
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if tool == "Bash" {
+            obj.insert("tool_name".into(), json!("run_shell_command"));
+        } else if matches!(
+            tool.as_str(),
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit"
+        ) {
+            let path = obj["tool_input"]
+                .get("file_path")
+                .or_else(|| obj["tool_input"].get("notebook_path"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            obj.insert("tool_name".into(), json!("write_file"));
+            obj.insert("tool_input".into(), json!({ "file_path": path }));
+        }
+        if obj.get("hook_event_name").and_then(Value::as_str) == Some("PreToolUse") {
+            obj.insert("hook_event_name".into(), json!("BeforeTool"));
+        }
+        v
+    }
+
+    fn antigravity_input(input: &Value) -> Value {
+        let Some(obj) = input.as_object() else {
+            return input.clone();
+        };
+        if obj.contains_key("conversationId") || obj.contains_key("toolCall") {
+            return input.clone();
+        }
+        let mut out = serde_json::Map::new();
+        if let Some(s) = obj.get("session_id") {
+            out.insert("conversationId".into(), s.clone());
+        }
+        if let Some(c) = obj.get("cwd") {
+            out.insert("cwd".into(), c.clone());
+        }
+        if let Some(tool) = obj.get("tool_name").and_then(Value::as_str) {
+            let ti = obj.get("tool_input").unwrap_or(&Value::Null);
+            let (name, args) = if tool == "Bash" {
+                (
+                    "run_command",
+                    json!({ "CommandLine": ti.get("command").and_then(Value::as_str).unwrap_or("") }),
+                )
+            } else if matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+                let path = ti
+                    .get("file_path")
+                    .or_else(|| ti.get("notebook_path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                ("write_file", json!({ "Path": path }))
+            } else {
+                (tool, ti.clone())
+            };
+            out.insert(
+                "toolCall".into(),
+                json!({ "id": "toolu_01", "name": name, "args": args }),
+            );
+        }
+        Value::Object(out)
+    }
+
     /// The same tool call in this fixture's harness's input shape. Claude
     /// Code input passes unchanged. For Codex, an edit tool's file write
     /// becomes an `apply_patch` call updating that file (Codex's only file
-    /// writing tool), and the fields Codex adds to every hook input are set.
+    /// writing tool). For Gemini CLI, `Bash` becomes `run_shell_command` and
+    /// edit tools become `write_file`. For Antigravity, fields become
+    /// camelCase protojson (`conversationId`, `toolCall.name`, `toolCall.args`).
     pub fn harness_input(&self, input: &Value) -> Value {
         match self.harness {
             "pi" => return pi_input(input),
             "hermes" => return hermes_input(input),
+            "gemini" => return Self::gemini_input(input),
+            "antigravity" => return Self::antigravity_input(input),
             "codex" => {}
             _ => return input.clone(),
         }
@@ -195,10 +269,40 @@ impl Fixture {
         child.wait_with_output().unwrap()
     }
 
-    /// A `PreToolUse` hook's decision: `deny` (exit 2), `allow` (exit 0 with
-    /// no refusal), panicking on anything else.
+    /// A `PreToolUse` hook's decision: `deny` or `allow`, panicking on
+    /// anything unexpected.
     pub fn decide(&self, cwd: &Path, input: &Value, env: &Env) -> &'static str {
         let o = self.hook("tool.before", cwd, input, env);
+        if self.harness == "antigravity" {
+            assert_eq!(
+                o.status.code(),
+                Some(0),
+                "antigravity hook exited {:?}: {}",
+                o.status.code(),
+                String::from_utf8_lossy(&o.stderr)
+            );
+            let out = String::from_utf8_lossy(&o.stdout);
+            // Empty output is "no opinion": agy's own permission system
+            // decides. `{}` must never appear: agy 1.5.21 reads it as a
+            // refusal. "allow" must never appear: it approves the call past
+            // the person's prompt.
+            if out.trim().is_empty() {
+                return "allow";
+            }
+            let v: Value = serde_json::from_str(&out)
+                .unwrap_or_else(|e| panic!("invalid antigravity JSON ({e}): {out}"));
+            return match v["decision"].as_str() {
+                Some("deny") => {
+                    let reason = v["reason"].as_str().unwrap_or("");
+                    assert!(
+                        reason.contains("FOREMAIN_ALLOW=") || reason.contains("Refused"),
+                        "{reason}"
+                    );
+                    "deny"
+                }
+                other => panic!("unexpected antigravity decision {other:?}: {out}"),
+            };
+        }
         match o.status.code() {
             Some(2) => {
                 let err = String::from_utf8_lossy(&o.stderr);

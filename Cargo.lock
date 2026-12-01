@@ -1031,6 +1031,7 @@ name = "foremain-adapters"
 version = "0.0.0"
 dependencies = [
  "foremain-core",
+ "regex",
  "serde_json",
  "serde_norway",
 ]

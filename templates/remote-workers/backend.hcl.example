@@ -1,0 +1,6 @@
+# Copy to backend.hcl (keep it out of git), fill in, then: terraform init -backend-config=backend.hcl
+bucket       = "<state bucket in the target account>"
+key          = "remote-workers/terraform.tfstate"
+region       = "<region>"
+encrypt      = true
+use_lockfile = true

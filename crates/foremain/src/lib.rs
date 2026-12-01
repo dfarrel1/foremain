@@ -101,6 +101,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "lens",
+        about: "Live side-pane view of any harness's actions, asks and optional local guide",
+        verbs: &[],
+    },
+    Group {
         name: "asks",
         about: "The needs-you queue in a terminal",
         verbs: &["list", "answer", "dismiss", "raise"],
@@ -257,7 +262,7 @@ fn hook_args(sub: Command) -> Command {
             .long("harness")
             .value_name("HARNESS")
             .required(true)
-            .help("The harness whose hook input arrives on stdin (claude-code, codex, pi, hermes)"),
+            .help("The harness whose hook input arrives on stdin (claude-code, codex, pi, hermes, gemini, antigravity)"),
     )
     .arg(Arg::new("bus").long("bus").value_name("NAME").help(
         "The bus to deliver from, for hooks that run outside the project (Hermes's gateway)",

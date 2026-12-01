@@ -27,7 +27,15 @@ use crate::instructions;
 use crate::shim;
 
 /// The harnesses `adapter` takes.
-pub const ADAPTERS: &[&str] = &["claude-code", "codex", "pi", "hermes", "git"];
+pub const ADAPTERS: &[&str] = &[
+    "claude-code",
+    "codex",
+    "pi",
+    "hermes",
+    "gemini",
+    "antigravity",
+    "git",
+];
 
 fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
     let mut c = Command::new(name)
@@ -37,7 +45,7 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .required(true)
                 .value_name("HARNESS")
                 .value_parser(clap::builder::PossibleValuesParser::new(ADAPTERS))
-                .help("claude-code, codex, pi, hermes or git"),
+                .help("claude-code, codex, pi, hermes, gemini, antigravity or git"),
         )
         .arg(
             Arg::new("repo")
@@ -56,7 +64,21 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .long("hermes-home")
                 .value_name("DIR")
                 .help("hermes: the profile directory (default: $HERMES_HOME, else ~/.hermes); one profile per concurrent session"),
+        )
+        .arg(
+            Arg::new("user")
+                .long("user")
+                .action(ArgAction::SetTrue)
+                .help("Wire user-level config (~/.gemini/...) instead of project-level files (gemini, antigravity)"),
         );
+    if name == "install" {
+        c = c.arg(
+            Arg::new("force-enable")
+                .long("force-enable")
+                .action(ArgAction::SetTrue)
+                .help("antigravity: turn foremAIn's hooks back on when the file has \"enabled\": false (default: keep them off and say so)"),
+        );
+    }
     if apply {
         c = c.arg(
             Arg::new("apply")
@@ -1145,7 +1167,383 @@ fn git_status() -> ExitCode {
     }
 }
 
+// ---------------------------------------------------- gemini + antigravity ---
+
+const GEMINI_SETTINGS: &str = ".gemini/settings.json";
+const GEMINI_MD: &str = "GEMINI.md";
+const ANTIGRAVITY_HOOKS: &str = ".agents/hooks.json";
+
+fn parse_json_or_empty(p: &Path, text: &str) -> Result<Value, String> {
+    if text.trim().is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    parse_hooks(p, text)
+}
+
+fn home_dir() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME is not set".to_owned())
+}
+
+fn json_after(before: Option<&str>, doc: &Value, install: bool, empty: bool) -> Option<String> {
+    let unchanged = before
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .is_some_and(|b| b == *doc);
+    match before {
+        Some(b) if unchanged => Some(b.to_owned()),
+        _ if !install && empty => None,
+        _ => Some(pretty(doc)),
+    }
+}
+
+fn managed_md_change(path: PathBuf, harness: &str, install: bool) -> Result<FileChange, String> {
+    let before = read_opt(&path)?;
+    let text = before.clone().unwrap_or_default();
+    let after = if install {
+        Some(
+            instructions::upsert(&text, &instructions::block(harness))
+                .map_err(|e| format!("{}: {e}", path.display()))?,
+        )
+    } else {
+        let r = instructions::remove(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        match &before {
+            None => None,
+            Some(_) if r.trim().is_empty() => None,
+            Some(_) => Some(r),
+        }
+    };
+    Ok(FileChange {
+        path,
+        before,
+        after,
+    })
+}
+
+fn gemini_changes(root: Option<&Path>, install: bool) -> Result<Vec<FileChange>, String> {
+    let settings_path = match root {
+        Some(r) => r.join(GEMINI_SETTINGS),
+        None => home_dir()?.join(GEMINI_SETTINGS),
+    };
+    let before = read_opt(&settings_path)?;
+    let mut doc = match &before {
+        Some(t) => parse_json_or_empty(&settings_path, t)?,
+        None => serde_json::json!({}),
+    };
+    if install {
+        foremain_adapters::gemini::merge_ours(&mut doc)
+            .map_err(|e| format!("{}: {e}", settings_path.display()))?;
+    } else {
+        foremain_adapters::gemini::strip_ours(&mut doc);
+    }
+    let empty = doc.as_object().is_some_and(serde_json::Map::is_empty);
+    let after = json_after(before.as_deref(), &doc, install, empty);
+    let mut changes = vec![FileChange {
+        path: settings_path,
+        before,
+        after,
+    }];
+    if let Some(r) = root {
+        changes.push(managed_md_change(r.join(GEMINI_MD), "gemini", install)?);
+    }
+    Ok(changes)
+}
+
+fn gemini_status(root: Option<&Path>) -> ExitCode {
+    let settings_path = match root {
+        Some(r) => r.join(GEMINI_SETTINGS),
+        None => match home_dir() {
+            Ok(h) => h.join(GEMINI_SETTINGS),
+            Err(e) => {
+                println!("gemini: {e}");
+                return ExitCode::from(1);
+            }
+        },
+    };
+    let mut ok = true;
+    match read_opt(&settings_path) {
+        Ok(Some(t)) => match parse_json_or_empty(&settings_path, &t) {
+            Ok(doc) => {
+                let (have, lack) = foremain_adapters::gemini::wired_events(&doc);
+                println!(
+                    "{}: {} of {} events wired{}",
+                    settings_path.display(),
+                    have.len(),
+                    have.len() + lack.len(),
+                    if lack.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (missing: {})", lack.join(", "))
+                    }
+                );
+                ok &= lack.is_empty();
+            }
+            Err(e) => {
+                println!("{e}");
+                ok = false;
+            }
+        },
+        Ok(None) => {
+            println!("{}: absent", settings_path.display());
+            ok = false;
+        }
+        Err(e) => {
+            println!("{e}");
+            ok = false;
+        }
+    }
+    if let Some(r) = root {
+        let md = r.join(GEMINI_MD);
+        let want = instructions::block("gemini");
+        let text = read_opt(&md).ok().flatten();
+        let line = match text.as_deref().map(instructions::current) {
+            Some(Some(b)) if b == want => "managed block current",
+            Some(Some(_)) => {
+                "managed block out of date (re-run: foremain adapter install gemini --apply)"
+            }
+            Some(None) => "no managed block",
+            None => "absent",
+        };
+        ok &= line == "managed block current";
+        println!("{}: {line}", md.display());
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// The text `install` prints about a person's `"enabled": false`.
+fn antigravity_disabled_note(d: foremain_adapters::antigravity::Disabled, user: bool) -> String {
+    use foremain_adapters::antigravity::Disabled;
+    let scope = if user { " --user" } else { "" };
+    match d {
+        Disabled::No => String::new(),
+        Disabled::Kept => format!(
+            "\nwarning: foremAIn's hooks in this file are turned off (\"enabled\": false) and stay off: agy runs none of them, so no guard, bus delivery or cold start reaches agy sessions.\nfix: foremain adapter install antigravity{scope} --force-enable --apply"
+        ),
+        Disabled::Cleared => {
+            "\nnote: foremAIn's hooks were turned off (\"enabled\": false); --force-enable turns them back on.".into()
+        }
+    }
+}
+
+fn antigravity_changes(
+    root: Option<&Path>,
+    install: bool,
+    force_enable: bool,
+) -> Result<(Vec<FileChange>, String), String> {
+    let hooks_path = match root {
+        Some(r) => r.join(ANTIGRAVITY_HOOKS),
+        None => home_dir()?.join(".gemini/config/hooks.json"),
+    };
+    let before = read_opt(&hooks_path)?;
+    let mut doc = match &before {
+        Some(t) => parse_json_or_empty(&hooks_path, t)?,
+        None => serde_json::json!({}),
+    };
+    let mut note = String::new();
+    if install {
+        let d = foremain_adapters::antigravity::merge_hooks(&mut doc, force_enable)
+            .map_err(|e| format!("{}: {e}", hooks_path.display()))?;
+        note = antigravity_disabled_note(d, root.is_none());
+    } else {
+        foremain_adapters::antigravity::strip_hooks(&mut doc);
+    }
+    let empty = doc.as_object().is_some_and(serde_json::Map::is_empty);
+    let after = json_after(before.as_deref(), &doc, install, empty);
+    let mut changes = vec![FileChange {
+        path: hooks_path,
+        before,
+        after,
+    }];
+    if let Some(r) = root {
+        changes.push(managed_md_change(
+            r.join(AGENTS_MD),
+            "antigravity",
+            install,
+        )?);
+    } else {
+        let mcp_path = home_dir()?.join(".gemini/config/mcp_config.json");
+        let before = read_opt(&mcp_path)?;
+        let mut mcp = match &before {
+            Some(t) => parse_json_or_empty(&mcp_path, t)?,
+            None => serde_json::json!({}),
+        };
+        if install {
+            foremain_adapters::antigravity::merge_mcp(&mut mcp, "foremain")
+                .map_err(|e| format!("{}: {e}", mcp_path.display()))?;
+        } else {
+            foremain_adapters::antigravity::strip_mcp(&mut mcp);
+        }
+        let empty = mcp.as_object().is_some_and(serde_json::Map::is_empty);
+        let after = json_after(before.as_deref(), &mcp, install, empty);
+        changes.push(FileChange {
+            path: mcp_path,
+            before,
+            after,
+        });
+    }
+    Ok((changes, note))
+}
+
+fn antigravity_status(root: Option<&Path>) -> ExitCode {
+    let hooks_path = match root {
+        Some(r) => r.join(ANTIGRAVITY_HOOKS),
+        None => match home_dir() {
+            Ok(h) => h.join(".gemini/config/hooks.json"),
+            Err(e) => {
+                println!("antigravity: {e}");
+                return ExitCode::from(1);
+            }
+        },
+    };
+    let mut ok = true;
+    match read_opt(&hooks_path) {
+        Ok(Some(t)) => match parse_json_or_empty(&hooks_path, &t) {
+            Ok(doc) => {
+                let (have, lack) = foremain_adapters::antigravity::wired_events(&doc);
+                println!(
+                    "{}: {} of {} events wired{}",
+                    hooks_path.display(),
+                    have.len(),
+                    have.len() + lack.len(),
+                    if lack.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (missing: {})", lack.join(", "))
+                    }
+                );
+                ok &= lack.is_empty();
+                if foremain_adapters::antigravity::enabled(&doc) == Some(false) {
+                    let scope = if root.is_none() { " --user" } else { "" };
+                    println!(
+                        "{}: turned off (\"enabled\": false): agy runs none of foremAIn's hooks\nfix: foremain adapter install antigravity{scope} --force-enable --apply",
+                        hooks_path.display()
+                    );
+                    ok = false;
+                }
+            }
+            Err(e) => {
+                println!("{e}");
+                ok = false;
+            }
+        },
+        Ok(None) => {
+            println!("{}: absent", hooks_path.display());
+            ok = false;
+        }
+        Err(e) => {
+            println!("{e}");
+            ok = false;
+        }
+    }
+    if let Some(r) = root {
+        let md = r.join(AGENTS_MD);
+        let want = instructions::block("antigravity");
+        let text = read_opt(&md).ok().flatten();
+        let line = match text.as_deref().map(instructions::current) {
+            Some(Some(b)) if b == want => "managed block current",
+            Some(Some(_)) => {
+                "managed block out of date (re-run: foremain adapter install antigravity --apply)"
+            }
+            Some(None) => "no managed block",
+            None => "absent",
+        };
+        ok &= line == "managed block current";
+        println!("{}: {line}", md.display());
+    } else if let Ok(h) = home_dir() {
+        let mcp_path = h.join(".gemini/config/mcp_config.json");
+        let wired = read_opt(&mcp_path)
+            .ok()
+            .flatten()
+            .and_then(|t| parse_json_or_empty(&mcp_path, &t).ok())
+            .is_some_and(|d| foremain_adapters::antigravity::mcp_wired(&d));
+        println!(
+            "{}: {}",
+            mcp_path.display(),
+            if wired {
+                "foremain-bus MCP server wired"
+            } else {
+                "foremain-bus MCP server absent"
+            }
+        );
+        ok &= wired;
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
 // ------------------------------------------------------------- dispatch ---
+
+fn run_gemini_like(
+    harness: &str,
+    verb: &str,
+    vm: &ArgMatches,
+    apply: bool,
+    user: bool,
+) -> ExitCode {
+    let root = if user {
+        None
+    } else {
+        match repo_root(vm) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                let why = if harness == "gemini" {
+                    "Gemini CLI project hooks and GEMINI.md live at a repository's root"
+                } else {
+                    "Antigravity project hooks and AGENTS.md live at a repository's root"
+                };
+                return refuse(
+                    verb,
+                    &e,
+                    why,
+                    "run inside the repository, pass --repo <dir>, or pass --user",
+                );
+            }
+        }
+    };
+    if verb == "status" {
+        return if harness == "gemini" {
+            gemini_status(root.as_deref())
+        } else {
+            antigravity_status(root.as_deref())
+        };
+    }
+    let install = verb == "install";
+    let force_enable = vm
+        .try_get_one::<bool>("force-enable")
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false);
+    let res = if harness == "gemini" {
+        gemini_changes(root.as_deref(), install).map(|ch| (ch, String::new()))
+    } else {
+        antigravity_changes(root.as_deref(), install, force_enable)
+    };
+    match res {
+        Ok((ch, note)) => {
+            // Said on every install, dry run or not, changed or not, so a
+            // person whose hooks are off hears it each time.
+            if !note.is_empty() {
+                println!("{}", note.trim_start());
+            }
+            run_changes(verb, harness, &ch, apply, "")
+        }
+        Err(e) => refuse(
+            verb,
+            &e,
+            "foremAIn changes only files it can parse, and never replaces one",
+            "fix or move the file, then re-run",
+        ),
+    }
+}
 
 /// Run `foremain adapter <verb> <harness>`.
 pub fn run(m: &ArgMatches) -> ExitCode {
@@ -1155,6 +1553,12 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let harness = vm.get_one::<String>("harness").map_or("", String::as_str);
     let apply = vm
         .try_get_one::<bool>("apply")
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false);
+    let user = vm
+        .try_get_one::<bool>("user")
         .ok()
         .flatten()
         .copied()
@@ -1173,6 +1577,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         },
         "pi" => pi_run(verb, vm, apply),
         "hermes" => hermes_run(verb, vm, apply),
+        "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user),
         "codex" => {
             let root = match repo_root(vm) {
                 Ok(r) => r,

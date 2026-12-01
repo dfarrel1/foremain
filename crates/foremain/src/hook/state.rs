@@ -85,6 +85,17 @@ pub fn append_capped(path: &Path, line: &str) -> std::io::Result<()> {
     writeln!(f, "{}", line.replace('\n', " "))
 }
 
+/// Append one redacted harness-neutral lens activity event for this session.
+pub fn record_lens_event(state: &Path, ev: &foremain_core::lens::LensEvent) -> std::io::Result<()> {
+    let Some(base) = session::file_name(&ev.harness, &ev.session_id) else {
+        return Ok(());
+    };
+    let stem = base.strip_suffix(".json").unwrap_or(&base);
+    let path = state.join("sessions").join(format!("{stem}.events.jsonl"));
+    let line = serde_json::to_string(ev).map_err(std::io::Error::other)?;
+    append_capped(&path, &line)
+}
+
 /// Write this session's registry entry after an event (design 4.1).
 #[allow(clippy::too_many_arguments)]
 pub fn heartbeat(
@@ -148,6 +159,8 @@ pub fn prune_closed(dir: &Path, now: i64) {
         let age = session::parse_rfc3339(&rec.last_activity).map(|t| now - t);
         if rec.state == SessionState::Closed && age.is_some_and(|a| a > CLOSED_RETENTION_SECS) {
             let _ = fs::remove_file(&p);
+            // The session's activity stream goes with its registry entry.
+            let _ = fs::remove_file(p.with_extension("events.jsonl"));
         }
     }
 }

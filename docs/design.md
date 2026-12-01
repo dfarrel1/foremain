@@ -8,7 +8,7 @@
 
 ## 1. Summary
 
-foremAIn is a toolkit for running coding agents on serious engineering work with a person in charge of it. It works with any coding agent, not one vendor's: Claude Code, OpenAI Codex CLI, Gemini CLI, Cursor, OpenCode, pi, Hermes, Aider, and a person typing in a terminal. A harness-neutral core does the work; a thin adapter per agent wires the core into that agent's hooks, session store and instruction files.
+foremAIn is a toolkit for running coding agents on serious engineering work with a person in charge of it. It works with any coding agent, not one vendor's: Claude Code, OpenAI Codex CLI, Gemini CLI, Antigravity (`agy`), Cursor, OpenCode, pi, Hermes, Aider, and a person typing in a terminal. A harness-neutral core does the work; a thin adapter per agent wires the core into that agent's hooks, session store and instruction files.
 
 It ships as one Rust binary (`foremain`), an optional bus daemon (`abusd`), one set of skills, per-harness adapters, an optional Claude Code side panel (lens), and practice pages that explain the method behind the tools.
 
@@ -152,7 +152,8 @@ Each adapter's event names and file locations are confirmed against the harness 
 |---|---|---|---|---|
 | **Claude Code** | Plugin `hooks/hooks.json`: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, `PreCompact`, `SessionEnd` | `claude agents --json`; `~/.claude/sessions/`, `~/.claude/projects/<dir>/*.jsonl` as fallback | Marketplace plugin (skills, `agents/reviewer.md`); `CLAUDE.md` managed block | `claude -p --max-turns N --max-budget-usd X` |
 | **Codex CLI** | `.codex/hooks.json` in the Claude Code hook format (`SessionStart` and `UserPromptSubmit` measured on 0.167; `PreToolUse` and `Stop` used where the version provides them, git fallback otherwise). Project hooks need the person's trust approval in Codex | `~/.codex/sessions/` rollout files | Codex skills directory where supported; `AGENTS.md` managed block | `codex exec` |
-| **Gemini CLI** | `.gemini/settings.json` `hooks`: `SessionStart`, `BeforeAgent` (configured today), `BeforeTool`, `AfterAgent`. Environment passed explicitly; Gemini cleans it | Gemini CLI's per-project store under `~/.gemini/` | `GEMINI.md` managed block, or `context.fileName: ["AGENTS.md"]` | `gemini -p` |
+| **Gemini CLI** | `.gemini/settings.json` (or `~/.gemini/settings.json` with `--user`) `hooks`: `SessionStart`, `BeforeAgent`, `BeforeTool` (matcher `run_shell_command`, `write_file`, `replace`), `AfterAgent`, `PreCompress`, `SessionEnd`; timeouts in milliseconds. A refusal exits 2 with the text on standard error; context is `hookSpecificOutput.additionalContext`; `AfterAgent` sends the agent back with `decision: deny`. `PreCompress` and `SessionEnd` are advisory, so what foremAIn says there goes to `systemMessage`. Confirmed against Gemini CLI 0.68's hook reference | Gemini CLI's per-project store under `~/.gemini/` | `GEMINI.md` managed block, or `context.fileName: ["AGENTS.md"]` | `gemini -p` |
+| **Antigravity** (`agy`) | `.agents/hooks.json` (or `~/.gemini/config/hooks.json` with `--user`), one named hook `foremain`: `SessionStart`, `PreInvocation`, `PreToolUse` (matcher `run_command`, `write_file`, `edit_file`), `Stop`. agy has no compaction or session-end hook. Payloads are camelCase (`conversationId`, `toolCall.name`, `toolCall.args.CommandLine`). A refusal is `{"decision":"deny","reason":...}`; anything else is empty output: never `"allow"`, because `allow` approves the call past the person's own permission prompt, and never `{}`, because agy 1.5.21 reads `{}` (and `{"decision":""}`) from a `PreToolUse` hook as a refusal. `PreInvocation` runs before every model call of a turn, not once per prompt. Context is an injected `systemMessage` step; `Stop` sends the agent back with `decision: continue`. User-level install also adds the `foremain bus mcp` server to `~/.gemini/config/mcp_config.json`. Confirmed against agy's hook reference and payloads recorded from agy 1.5.21 (`crates/foremain-adapters/tests/fixtures/antigravity/1.5.21/`) | Under `~/.gemini/antigravity-cli/` (read designed) | `AGENTS.md` managed block | `agy -p` |
 | **Cursor** | `.cursor/hooks.json`: `beforeShellExecution`, `beforeSubmitPrompt`, `afterFileEdit`, `stop` | None (app-internal store); heartbeats only | `.cursor/rules/foremain.mdc` | Not planned |
 | **OpenCode** | Plugin under `.opencode/plugin/` (TypeScript), `tool.execute.before` and session events, calling `foremain hook` | OpenCode's store under `~/.local/share/opencode/` | `AGENTS.md` managed block | `opencode run` |
 | **pi** | Extension in `~/.pi/agent/extensions/` (TypeScript), extending today's bus extension (`integrations/pi/agent-bus.ts`): session start, before each prompt, before each tool call, end of each agent turn, each calling `foremain hook --harness pi`. The extension sets `FOREMAIN_HARNESS=pi` and `FOREMAIN_SESSION_ID` from pi's own session id | pi's session files under `~/.pi/agent/` | `AGENTS.md` managed block | `pi -p` |
@@ -170,37 +171,61 @@ Three mechanisms protect and connect any agent and any person, whether or not a 
 | **`git` shim** (the `foremain` binary reached as `git` through a symlink in `${XDG_DATA_HOME}/foremain/shim/`, placed first on `PATH`) | Every `git` call by any agent or person: the destructive-git guard reads the argv, then execs the real `git` found later on `PATH` | Only callers whose `PATH` includes the shim directory; anyone can call the real git by full path |
 | **`foremain run <harness> -- <args>`** wrapper | Registers the session, sets `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID`, prints a pending cold start and bus messages before launch, and runs `check:` after exit with a red line if it fails | No mid-session events |
 
+### 4.5 Session references across harnesses and computers
+
+Status: designed, not built. What exists today: the session registry (4.1), the bus with `--to session:<id>` addressing, and transcript readers for Claude Code and Codex.
+
+Any session can find, message, reopen or take over any other, whatever its harness and computer, as easily as two sessions of one harness on one computer. The registry entry is the one identity for a session: harness, session id and computer. Each adapter maps its harness's own forms onto that entry:
+
+| Harness | Registry `session_id` comes from | Reopen | Transcript |
+|---|---|---|---|
+| Claude Code | hook `session_id` | `claude --resume <id>` (built, `sessions open`) | `~/.claude/projects/<dir>/<id>.jsonl` (reader built) |
+| Codex CLI | hook `session_id` | `codex resume <id>` (built, `sessions open`) | rollout file under `~/.codex/sessions/` (reader built) |
+| Gemini CLI | hook `session_id` | `gemini --resume` takes `latest` or a list index on 0.68; reopening by id is not confirmed | hook `transcript_path` |
+| Antigravity | hook `conversationId` | `agy --conversation <id>` | hook `transcriptPath` |
+
+Other harnesses add a row when their adapter is built.
+
+| Designed piece | What it does |
+|---|---|
+| `session.v2` registry fields | `transcript` (the path the hook reported) and `native` (harness-specific names, such as a Claude Code session title or an Antigravity conversation title), written by the heartbeat |
+| `foremain sessions resolve <ref>` | Takes `<harness>:<id>`, an id prefix, a tab name, `track:<name>`, or a harness's own session link; searches this computer's registry and the registries `foremain top --hosts` reads; prints computer, harness, session id, repository, worktree, track, state, the reopen command and the transcript path. An ambiguous reference lists the candidates and refuses |
+| Messages | Unchanged: `foremain bus post --to session:<id>` after `resolve`. The receiving adapter delivers in its harness's form on the next turn |
+| `foremain sessions context <ref>` | A redacted, harness-neutral handoff packet from that harness's transcript reader: the last turns, track, branch and diff summary, open asks and recent bus events. A session of any harness reads it as text and takes the work over; nothing resumes another harness's native transcript |
+| `foremain sessions open` for Gemini CLI and Antigravity | Uses the reopen command above once each has a transcript reader |
+
 ## 5. Harness support matrix
 
 Status words: **built** = today's tools do this for that harness (the port carries it); **designed** = decided, not implemented; **fallback** = covered by the git hooks, `git` shim or `foremain run` (4.4) rather than by the harness's own hooks; **not planned**.
 
-| Feature | Claude Code | Codex CLI | Gemini CLI | Cursor | OpenCode | pi | Hermes | Aider | Person |
-|---|---|---|---|---|---|---|---|---|---|
-| Destructive-git guard, in the harness's pre-tool hook | built | designed | designed | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | not planned | n/a |
-| Destructive-git guard, `git` shim and git hooks | designed | designed | designed | designed | designed | designed | designed | designed | designed |
-| Main-checkout guard (pre-tool) | built | designed | designed | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | fallback | fallback |
-| Bus delivery into context, by hook | built | built (measured with local model) | built (configured, unmeasured) | designed | designed | built (measured) | built (measured) | not planned | n/a |
-| Bus post and read, MCP | built | built | built | designed | designed | built | built | not planned | n/a |
-| Bus post and read, shell (`foremain bus`) | built | built | built | built | built | built | built | built | built |
-| Tracks (`foremain track`) | built | built | built | built | built | built | built | built | built |
-| Worktree per track | built | designed | designed | designed | designed | designed | designed | designed | designed |
-| Session presence in `foremain top` | built | designed | designed | designed | designed | designed | designed | fallback | fallback |
-| Session summaries from the harness's transcript | built | designed | designed | not planned | designed | designed | not planned | designed | not planned |
-| Cold start injected at session start | built | designed | designed | fallback | designed | designed | designed | fallback | fallback |
-| Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
-| Close-out check and skill | built | designed | designed | designed | designed | designed | designed | designed | designed |
-| Keep/discard loop runner | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
-| Loop scope enforced before a write | designed | designed | designed | designed | designed | designed | not planned | not planned | n/a |
-| Loop scope enforced after each iteration | designed | designed | designed | n/a | designed | designed | n/a | designed | n/a |
-| Skills delivered | built (plugin) | designed | designed | designed (rules) | designed | designed | designed | designed (conventions) | n/a |
-| Needs-you queue: ask and get answers delivered | built (lens) | designed | designed | designed | designed | designed | designed | not planned | designed (`foremain asks`) |
-| Team: claims and path conflicts visible across people | designed | designed | designed | designed | designed | designed | designed | designed | designed |
-| Team: asks routed to another person, answers delivered back | designed | designed | designed | designed | designed | designed | designed | not planned | designed |
-| Team view of teammates' sessions (`foremain top --team`) | designed | designed | designed | designed | designed | designed | designed | fallback | fallback |
-| Phone page: sessions, asks with one-tap answers, bus, loop start/stop | designed | designed | designed | designed | designed | designed | designed (later also through Hermes's own chat channels) | designed (presence through `foremain run`; no asks) | designed |
-| lens side panel | built | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned |
+| Feature | Claude Code | Codex CLI | Gemini CLI | Antigravity | Cursor | OpenCode | pi | Hermes | Aider | Person |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Destructive-git guard, in the harness's pre-tool hook | built | designed | built | built | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | not planned | n/a |
+| Destructive-git guard, `git` shim and git hooks | designed | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Main-checkout guard (pre-tool) | built | designed | built | built | designed | designed | designed | designed where the version has a pre-tool hook, else fallback | fallback | fallback |
+| Bus delivery into context, by hook | built | built (measured with local model) | built (configured, unmeasured) | built (fixtures) | designed | designed | built (measured) | built (measured) | not planned | n/a |
+| Bus post and read, MCP | built | built | built | built (user-level install) | designed | designed | built | built | not planned | n/a |
+| Bus post and read, shell (`foremain bus`) | built | built | built | built | built | built | built | built | built | built |
+| Tracks (`foremain track`) | built | built | built | built | built | built | built | built | built | built |
+| Worktree per track | built | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Session presence in `foremain top` | built | designed | built | built | designed | designed | designed | designed | fallback | fallback |
+| Session summaries from the harness's transcript | built | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
+| Cold start injected at session start | built | designed | designed | designed | fallback | designed | designed | designed | fallback | fallback |
+| Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
+| Close-out check and skill | built | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Keep/discard loop runner | designed | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
+| Loop scope enforced before a write | designed | designed | designed | designed | designed | designed | designed | not planned | not planned | n/a |
+| Loop scope enforced after each iteration | designed | designed | designed | designed | n/a | designed | designed | n/a | designed | n/a |
+| Skills delivered | built (plugin) | designed | designed | designed | designed (rules) | designed | designed | designed | designed (conventions) | n/a |
+| Needs-you queue: ask and get answers delivered | built (lens) | designed | designed | designed | designed | designed | designed | designed | not planned | designed (`foremain asks`) |
+| Team: claims and path conflicts visible across people | designed | designed | designed | designed | designed | designed | designed | designed | designed | designed |
+| Team: asks routed to another person, answers delivered back | designed | designed | designed | designed | designed | designed | designed | designed | not planned | designed |
+| Team view of teammates' sessions (`foremain top --team`) | designed | designed | designed | designed | designed | designed | designed | designed | fallback | fallback |
+| Phone page: sessions, asks with one-tap answers, bus, loop start/stop | designed | designed | designed | designed | designed | designed | designed | designed (later also through Hermes's own chat channels) | designed (presence through `foremain run`; no asks) | designed |
+| lens side panel | built | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned | not planned |
+| Activity pane in a terminal (`foremain lens`) | built | built | built | built | designed | designed | built | built | designed | n/a |
 
-"Built" for tracks and the shell bus means the CLIs work today from any agent that has a shell; the bus measurements are from today's provider test (`tests/providers/check.sh`, run 2026-11-12: pi, Hermes and Codex with a local model passed receive and send by hook; Gemini was configured but not run because it was not logged in).
+Gemini CLI and Antigravity rows marked built are covered by the 285-case guard corpus run through each harness's tool-call input (`parity_guards.rs` `gemini::*`, `antigravity::*`) and by `tests/gemini_antigravity.rs` (install, status and removal; bus delivery and registry presence). "built (fixtures)" means tested with recorded payload shapes, not yet measured in a live session. "Built" for tracks and the shell bus means the CLIs work today from any agent that has a shell; the bus measurements are from today's provider test (`tests/providers/check.sh`, run 2026-11-12: pi, Hermes and Codex with a local model passed receive and send by hook; Gemini was configured but not run because it was not logged in).
 
 ### 5.1 Which adapters ship first
 
@@ -224,7 +249,7 @@ Status words: **built** = today's tools do this for that harness (the port carri
 | Keep/discard loop runner | `pi -p` | Not planned |
 | Phone | Full | Full; Hermes's own chat channels later (section 11) |
 
-Then, after launch and in order: Gemini CLI, OpenCode, Cursor, Aider.
+Gemini CLI and Antigravity are built as well, on the person's direction, so a person working across Claude Code, Gemini and Antigravity gets the same guards, bus and registry. Then, after launch and in order: OpenCode, Cursor, Aider.
 
 ### 5.2 Forge support matrix
 
@@ -258,6 +283,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
+| **HCL (Terraform)** | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository, and the first-boot idle-stop script (`.tftpl`) rendered into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (23.13) |
 
 Go and Python leave the tree when their tools reach parity; nothing in foremAIn is written in them.
 
@@ -287,13 +313,14 @@ foremAIn/
                              assembled from the top-level trees at release)
     claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (release tags only)
     codex/                   hooks.json and AGENTS.md block templates
-    gemini/  cursor/  opencode/  pi/  hermes/  aider/
+    gemini/  antigravity/  cursor/  opencode/  pi/  hermes/  aider/
     git/                     hook list for the dispatcher
   web/                       phone page: index.html, style.css, glue.js (embedded in the binary)
   packs/                     card packs (embedded in the binary and in foremain.wasm)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
   practices/                 doctrine pages (section 16)
-  templates/                 AGENTS.team.md, settings examples per harness, ci/, foremain.yaml
+  templates/                 AGENTS.team.md, settings examples per harness, ci/, foremain.yaml,
+                             remote-workers/ (example Terraform for hosts; foremAIn never runs it)
   site/                      GitHub Pages explainer (after the launch phase)
   docs/                      design.md, languages.md, harnesses.md
   .claude-plugin/marketplace.json   lists foremAIn and foremain-lens
@@ -351,6 +378,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top` | Live view of every session of every harness on this and other computers; waiting-for-you first | `session-top` |
+| `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
 | `foremain sessions scan` | Find sessions whose process died | `session-recover scan` |
@@ -465,7 +493,7 @@ foremAIn's own implementation is the general path and works for every harness. W
 
 Resume stays as three mechanisms because they answer different situations: the handoff baton travels with the branch, the cold-start marker is this computer's start-up list for one repo, and `sessions open` restores many sessions at once.
 
-**What other harnesses get instead of lens.** lens is a Claude Code front end over core data: the session registry, asks, maps and packs. Every harness and every person gets the same data in a terminal: `foremain top` (live sessions), `foremain asks` (the needs-you queue, with answers delivered into the asking session's next turn by its `prompt.submit` hook), `foremain map` (work map), `foremain fun`, and the phone page (section 11). Model-written narration of each step stays lens-only, because it uses the Claude Code mod runtime's model calls outside the agent's context.
+**What other harnesses get instead of lens.** lens is a Claude Code front end over core data: the session registry, asks, maps and packs. Every harness and every person gets the same data in a terminal: `foremain lens` (a side pane in a tmux, WezTerm, iTerm or Orca split: live sessions, open asks, and each hook call of every adapted harness as it happens), `foremain top` (live sessions, across computers), `foremain asks` (the needs-you queue, with answers delivered into the asking session's next turn by its `prompt.submit` hook), `foremain map` (work map), `foremain fun`, and the phone page (section 11). Every hook call appends one redacted line to the session's activity stream (12), which `foremain lens` reads; `foremain top` stays the cross-computer view and `foremain lens` the one-computer, per-call view. Model-written narration in lens uses the Claude Code mod runtime's model calls outside the agent's context. `foremain lens --guide` gives other harnesses a short summary instead, from an Ollama-compatible endpoint the person names (`--ollama-addr`, loopback by default), sent only the last eight redacted activity lines; it is off by default (13.1).
 
 ## 11. Phone
 
@@ -541,6 +569,7 @@ Every file foremAIn writes carries `schema_version`. JSON Schemas generated from
 | Track record `<tracker_dir>/<name>.yaml` | Written by `work` | Yes | Yes. Unchanged records stay byte-identical; unknown fields kept; keyed by file stem; a record whose `name` is empty or differs from its file is reported, never deleted | `track-record.v1`; v2 adds `baseline`, `harness`, `party` (the owner's party) and `paths` claimed |
 | Repo marker | `.claude/agent-workflow.yaml` | Yes, until 1.0 | `.foremain.yaml` via `migrate` or `adopt` | `marker.v2` |
 | Session registry | New | Yes | `${XDG_STATE_HOME}/foremain/sessions/<harness>-<id>.json`; closed entries pruned after 7 days | `session.v1` (includes `party`, `owner`, `team`) |
+| Session activity stream | New | Yes (`foremain lens`) | `${XDG_STATE_HOME}/foremain/sessions/<harness>-<id>.events.jsonl`: one line per hook call (time, harness, session, core event, directory, branch, track, the command or path, and whether a guard refused it). Text is redacted (credential-named assignments and options, URL passwords, known token prefixes, private keys) and cut to 240 characters; capped at 256 KB; removed with its registry entry. In the activity stream `allow` means no guard refused, never that the harness approved | `lens-event.v1` |
 | Per-clone bus, version 1 | `~/.claude/state/session-bus-<12 hex>.jsonl` and cursors | For import and delivery during transition | No, after phase 4 | `bus-event.v1` |
 | Agent bus, version 2 | `${XDG_STATE_HOME}/agent-bus/buses/<bus>/<ns>.jsonl`, cursors | Yes | Yes, wire-compatible with today's `abus` and `abusd`; `provider` field carries the harness | `bus-event.v2` |
 | Bus config and keys | `${XDG_CONFIG_HOME}/agent-bus/{config.yaml,abusd.json,trust.json,machine.key,tls/}` | Yes | Same paths; legacy mode off by default | `abusd-config.v1` |
@@ -572,6 +601,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Any adapter's config writes | Dry run showing the diff | `foremain adapter install <h> --apply` |
 | `git` shim and global git hooks | Not installed | `foremain adapter install git --apply` |
 | lens narration (model calls) | `watch`, no calls | `/lens guide` |
+| `foremain lens` summary from a local model endpoint | Off; no network connection | `foremain lens --guide` or `g` in the pane |
 | lens overview reading other sessions' transcripts | At most 5 sessions, in sequence, count stated | Running `/lens overview` |
 | Overwatch supervising session | Off | `foremain sessions overwatch enable` |
 | Session keeper | Not installed | `foremain sessions keeper install` |
@@ -833,7 +863,7 @@ Each phase ports one group, proves parity against the tool it replaces, and swit
 | 9 | **pi and Hermes adapters**, one PR each | The harness check against the real pi and the real Hermes, each with a local model: every row of the pi/Hermes table in 5.1 passes or shows its stated fallback; the harness version tested is recorded in `docs/harnesses.md` | `foremain adapter install pi --apply`, then `hermes`, on host-a. Back: `uninstall` |
 | 10 | **Phone**: `foremain-serve`, `web/`, pairing, push | The phone-page CI tests pass; from a real Android phone and a real iPhone on iOS 16.4 or later, through the tailnet HTTPS route: install to the home screen, pair, receive a Web Push for a new ask, see the offline shell with last-known state, see sessions from host-a and host-b, answer an ask raised by a Claude Code, a Codex and a pi session and see each delivered on the next turn, post to the bus, start and stop a loop; a revoked device is refused | `foremain serve service install` on host-a. Back: `uninstall`, revoke the device |
 | 11 | Launch: README, site, marketplace entry, release | Section 18 checklist passes; a cold reader installs on a clean machine from the README alone with Claude Code, and again with Codex CLI | Repo made public |
-| 12 | Adapters for Gemini CLI, OpenCode, Cursor, Aider, in that order, one PR each, after launch | The harness check against each real harness | Per adapter, `install --apply` on host-a |
+| 12 | Adapters for OpenCode, Cursor, Aider, in that order, one PR each, after launch (Gemini CLI and Antigravity are built ahead of this phase) | The harness check against each real harness | Per adapter, `install --apply` on host-a |
 | T0 | **Team data model**, before launch, landing with the phase that ports each format: `party`, `owner`, `team` in the session registry (phase 2); `party` and `paths` in track records v2; `party`, `owner`, `route` in asks (phase 6); the team directory schema in `schemas/` (no code reads it yet) | Schemas exported and versioned; a record written today is read unchanged by the team phases; bus events already carry `party` and `owner` | Nothing to switch |
 | T1 | **Team mode over peer links**, after launch: `foremain team`, the directory in the team state repo (through P0's convergence), hot reload of trust in `abusd`, claims and conflict warnings, routed asks, `top --team` | Three people on three networks joined by one tailnet, two machines each, Claude Code, Codex and pi sessions: claims and conflicts appear on every machine; an ask routed to a teammate reaches their phone and the answer returns; removing a person stops their events on every daemon without a restart | `foremain team join` per person |
 | P0 | **Pull-based operations**, before launch, landing with phase 2: `desired-state.v1`, `foremain converge` (init, plan, apply, status, keeper) for adapters, skills, instruction blocks, policies and scan rules; signature verification | A fixture state repo with signed, unsigned and wrong-signer commits: only verified commits apply; drift on a managed entry is reported, not overwritten; revert of a commit converges back; offline keeps the last applied state | `foremain converge init` on host-a and host-b against one state repo. Back: remove the converge config |
@@ -890,7 +920,7 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Name | foremAIn; package, crate and command `foremain` |
 | License | `MIT OR Apache-2.0` (18.3) |
 | `fun` cards in the public release | Shipped inside lens and as `foremain fun`, `max_tier: unusual`, no shell-start card by default |
-| Adapters built before launch | Claude Code, Codex CLI, pi, Hermes and the git fallback (5.1); Gemini CLI, OpenCode, Cursor and Aider follow after launch (phase 12) |
+| Adapters built before launch | Claude Code, Codex CLI, pi, Hermes, Gemini CLI, Antigravity and the git fallback (5.1); OpenCode, Cursor and Aider follow after launch (phase 12) |
 | Phone before launch | `foremain serve` with pairing, asks, bus and loop start/stop, built before launch (phase 10); chat bridges and the Hermes chat path after launch |
 | Phone surface | A PWA (11.2); Web Push primary, ntfy as the fallback where Web Push is unavailable |
 | Phone access route | Primary: a tailnet's built-in HTTPS (for example `tailscale serve`) in front of `foremain serve` on loopback. Documented alternatives: a reverse proxy with a DNS-01 certificate for a private name, and a private CA installed on the phone. Plain HTTP is never offered |

@@ -96,6 +96,10 @@ fn schema_files() -> BTreeMap<&'static str, String> {
     add("doctor-report.v1.json", schemars::schema_for!(DoctorReport));
     add("session.v1.json", schemars::schema_for!(SessionRecord));
     add(
+        "lens-event.v1.json",
+        schemars::schema_for!(foremain_core::lens::LensEvent),
+    );
+    add(
         "closeout-report.v1.json",
         schemars::schema_for!(CloseoutReport),
     );

@@ -13,6 +13,7 @@ foremain-core.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 serde_norway.workspace = true
 
 [lints]

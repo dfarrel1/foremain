@@ -41,6 +41,18 @@ pub const TARGET_VERSION: &str = "0.167";
 /// with. It is how `uninstall` finds exactly its own entries.
 pub const COMMAND_PREFIX: &str = "foremain hook --harness codex ";
 
+/// The `PreToolUse` matcher in `.codex/hooks.json`. Codex reports its shell
+/// and unified-exec tools as `Bash` in hook input.
+pub const PRE_TOOL_MATCHER: &str = "^(Bash|apply_patch)$";
+
+/// The tool names this adapter turns into a shell command or a file write,
+/// as the matcher selects them. `shell`, `exec_command` and `local_shell`
+/// are also read, as older Codex versions named their shell tools, but the
+/// matcher does not pass them.
+pub fn parsed_tools() -> Vec<&'static str> {
+    vec!["Bash", "apply_patch"]
+}
+
 /// Codex's hook name for a core event.
 pub fn hook_name(kind: EventKind) -> &'static str {
     match kind {
@@ -237,7 +249,7 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind, u32)> {
         ("UserPromptSubmit", None, EventKind::PromptSubmit, 30),
         (
             "PreToolUse",
-            Some("^(Bash|apply_patch)$"),
+            Some(PRE_TOOL_MATCHER),
             EventKind::ToolBefore,
             30,
         ),

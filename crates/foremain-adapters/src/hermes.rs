@@ -55,6 +55,11 @@ const WAS: &str = "# foremain-was: ";
 /// The tools `pre_tool_call` is matched on.
 pub const TOOL_MATCHER: &str = "^(terminal|write_file|patch)$";
 
+/// The tool names this adapter turns into a shell command or a file write.
+pub fn parsed_tools() -> Vec<&'static str> {
+    vec!["terminal", "write_file", "patch"]
+}
+
 fn str_field(v: &Value, k: &str) -> Option<String> {
     v.get(k)
         .and_then(Value::as_str)

@@ -135,23 +135,19 @@ fn destructive_git_suite(harness: &'static str) {
     for (label, want, cmd) in marker_cases {
         t.check(label, want, f.bash(&f.repo, cmd, &e), cmd);
     }
-    // Non-Bash tool: no output, allowed.
-    let o = f.hook(
-        "tool.before",
-        &f.repo,
-        &json!({"tool_name": "Read", "tool_input": {"file_path": "/x"}, "cwd": f.repo}),
-        &e,
-    );
-    t.check(
-        "non-Bash tool produces no output",
-        "allow",
+    // Non-Bash tool: allowed (no output, for every harness).
+    let read_in = json!({"tool_name": "Read", "tool_input": {"file_path": "/x"}, "cwd": f.repo});
+    let non_bash = if harness == "antigravity" {
+        f.decide(&f.repo, &read_in, &e)
+    } else {
+        let o = f.hook("tool.before", &f.repo, &read_in, &e);
         if o.status.code() == Some(0) && o.stdout.is_empty() {
             "allow"
         } else {
             "deny"
-        },
-        "",
-    );
+        }
+    };
+    t.check("non-Bash tool produces no output", "allow", non_bash, "");
     // == REPO WITHOUT THE MARKER: stash is ordinary, the rest still refused ==
     let plain_cases: &[(&str, &str, &str)] = &[
         ("plain repo: git stash", "allow", "git stash"),
@@ -614,17 +610,17 @@ fn master_worktree_git_suite(harness: &'static str) {
             json!({"tool_name": "Edit", "tool_input": {"file_path": "/x", "old_string": "a", "new_string": "b"}, "cwd": f.repo}),
         ),
     ] {
-        let o = f.hook("tool.before", &f.repo, &input, &e);
-        t.check(
-            label,
-            "allow",
+        let allowed = if harness == "antigravity" {
+            f.decide(&f.repo, &input, &e)
+        } else {
+            let o = f.hook("tool.before", &f.repo, &input, &e);
             if o.status.code() == Some(0) && o.stdout.is_empty() {
                 "allow"
             } else {
                 "deny"
-            },
-            "",
-        );
+            }
+        };
+        t.check(label, "allow", allowed, "");
     }
     t.finish("master-worktree-git", 161);
 }
@@ -1349,6 +1345,12 @@ macro_rules! per_harness {
         }
         mod hermes {
             $( #[test] fn $suite() { super::$suite("hermes") } )*
+        }
+        mod gemini {
+            $( #[test] fn $suite() { super::$suite("gemini") } )*
+        }
+        mod antigravity {
+            $( #[test] fn $suite() { super::$suite("antigravity") } )*
         }
     };
 }

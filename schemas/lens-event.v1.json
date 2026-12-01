@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LensEvent",
+  "description": "One harness-neutral activity event recorded when a hook runs.",
+  "type": "object",
+  "properties": {
+    "branch": {
+      "description": "Current branch, when inside a repository.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cwd": {
+      "description": "Working directory of the event.",
+      "type": "string"
+    },
+    "decision": {
+      "description": "Guard/hook outcome (`allow`, `deny`, `send-back`, `info`).",
+      "type": "string"
+    },
+    "detail": {
+      "description": "Optional redacted detail (refusal reason, send-back reason, notice).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "description": "Harness name (`claude-code`, `codex`, `gemini`, `antigravity`, ...).",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Core event kind (`session.start`, `prompt.submit`, `tool.before`, ...).",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "On-disk schema version (`1`).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session_id": {
+      "description": "Harness session identifier.",
+      "type": "string"
+    },
+    "tool": {
+      "description": "Short redacted description of the tool call (for `tool.before`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "track": {
+      "description": "Active track name, when on `track/<name>`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts": {
+      "description": "Unix timestamp in seconds.",
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "schema_version",
+    "ts",
+    "harness",
+    "session_id",
+    "kind",
+    "decision"
+  ]
+}

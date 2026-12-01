@@ -1,0 +1,56 @@
+#cloud-config
+# Generic multi-GPU frontier open-weights study host with HARD 3-hour max-TTL
+# auto-shutdown fuse (instance_initiated_shutdown_behavior = stop).
+hostname: frontier-gpu-worker
+package_update: true
+packages:
+  - ubuntu-drivers-common
+  - python3-venv
+  - python3-pip
+  - curl
+  - jq
+  - git
+  - tmux
+write_files:
+  - path: /etc/systemd/system/hard-ttl-shutdown.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Hard 3-hour maximum runtime fuse for high-cost GPU study host
+      [Timer]
+      OnBootSec=175min
+      Unit=hard-ttl-shutdown.service
+      [Install]
+      WantedBy=timers.target
+  - path: /etc/systemd/system/hard-ttl-shutdown.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Power off host when 3-hour study TTL expires
+      [Service]
+      Type=oneshot
+      ExecStart=/sbin/poweroff
+  - path: /usr/local/bin/frontier-gpu-serve
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      MODEL="${1:-deepseek-ai/DeepSeek-V3.2}"
+      source /opt/vllm-venv/bin/activate
+      exec python -m vllm.entrypoints.openai.api_server \
+        --host 127.0.0.1 \
+        --port 8000 \
+        --tensor-parallel-size 8 \
+        --max-model-len 65536 \
+        --model "$MODEL"
+runcmd:
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, hard-ttl-shutdown.timer]
+  - [ubuntu-drivers, install, --gpgpu]
+  - [python3, -m, venv, /opt/vllm-venv]
+  - [/opt/vllm-venv/bin/pip, install, --no-cache-dir, vllm]
+power_state:
+  mode: reboot
+  message: "Rebooting once to load NVIDIA drivers; 3-hour TTL fuse armed"
+  timeout: 30
+  condition: "! nvidia-smi >/dev/null 2>&1"

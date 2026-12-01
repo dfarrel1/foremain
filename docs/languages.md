@@ -11,6 +11,7 @@ This page mirrors section 6 of [design.md](design.md). CI (`cargo xtask language
 | **Shell** | `.sh` | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | `.md`, `.mdc` | Skills, agents, practices, templates, docs; `.mdc` is Cursor's rules format | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | `.yaml`, `.yml`, `.json`, `.jsonl`, `.toml`, `.lock`, `.tsv` | Config, schemas, workflows, `Cargo.toml`, `Cargo.lock`, loop results, recorded harness transcripts (JSON Lines) as test fixtures | Data, not code |
+| **HCL (Terraform)** | `.tf`, `.tftpl`, `backend.hcl.example` | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository; the `.tftpl` is the first-boot idle-stop script Terraform renders into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (design 23.13) |
 | **Plain files** | `LICENSE-MIT`, `LICENSE-APACHE`, `.gitignore` | License texts and git configuration | Text, not code |
 
 Go and Python leave the tree when their tools reach parity; nothing in foremAIn is written in them.

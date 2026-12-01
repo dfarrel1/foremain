@@ -33,6 +33,16 @@ const WRITE_TOOLS: &[(&str, &str)] = &[
     ("NotebookEdit", "notebook_path"),
 ];
 
+/// The `PreToolUse` matcher in the plugin's `hooks/hooks.json`.
+pub const PRE_TOOL_MATCHER: &str = "Bash|Edit|Write|MultiEdit|NotebookEdit";
+
+/// The tool names this adapter turns into a shell command or a file write.
+pub fn parsed_tools() -> Vec<&'static str> {
+    std::iter::once("Bash")
+        .chain(WRITE_TOOLS.iter().map(|(t, _)| *t))
+        .collect()
+}
+
 /// Claude Code's hook name for a core event.
 pub fn hook_name(kind: EventKind) -> &'static str {
     match kind {
@@ -135,11 +145,7 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind)> {
     vec![
         ("SessionStart", None, EventKind::SessionStart),
         ("UserPromptSubmit", None, EventKind::PromptSubmit),
-        (
-            "PreToolUse",
-            Some("Bash|Edit|Write|MultiEdit|NotebookEdit"),
-            EventKind::ToolBefore,
-        ),
+        ("PreToolUse", Some(PRE_TOOL_MATCHER), EventKind::ToolBefore),
         ("Stop", None, EventKind::TurnEnd),
         ("PreCompact", None, EventKind::ContextCompact),
         ("SessionEnd", None, EventKind::SessionEnd),

@@ -28,6 +28,7 @@ const LAUNCH: &[(&str, &str)] = &[
     ("claude-code", "claude"),
     ("codex", "codex"),
     ("gemini", "gemini"),
+    ("antigravity", "agy"),
     ("opencode", "opencode"),
     ("pi", "pi"),
     ("aider", "aider"),
