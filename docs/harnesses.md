@@ -37,7 +37,7 @@ Today's bus extension (`agent-bus.ts`) delivers the same bus events; `install` p
 
 ## Hermes Agent
 
-`foremain adapter install hermes --apply` adds lines to the profile's `config.yaml` (`--hermes-home`, else `HERMES_HOME`, else `~/.hermes`), each ending in the comment `# foremain`, and writes the `AGENTS.md` managed block. `uninstall` removes exactly those lines.
+`foremain adapter install hermes --apply` adds lines to the profile's `config.yaml` (`--hermes-home`, else `HERMES_HOME`, else `~/.hermes`), each ending in the comment `# foremain:managed`, and writes the `AGENTS.md` managed block. `uninstall` removes exactly those lines.
 
 Hermes runs hooks, tools and MCP servers in a gateway process outside the project, which keeps the environment of the chat that started it. So:
 

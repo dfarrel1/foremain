@@ -46,7 +46,9 @@ pub const HARNESS: &str = "hermes";
 pub const TARGET_VERSION: &str = "0.22.5";
 
 /// The comment that ends every line foremAIn adds to `config.yaml`.
-pub const TAG: &str = "# foremain";
+/// Specific enough that a person's own comment ending in "# foremain" is
+/// never taken for one of foremAIn's lines.
+pub const TAG: &str = "# foremain:managed";
 
 /// A top-level key foremAIn turned from an empty inline value (`hooks: {}`)
 /// into a block; `uninstall` puts the value back.
@@ -704,8 +706,8 @@ mod tests {
         let m = merge_ours("model: {}\n", &p).unwrap();
         // The person adds their own hook under foremAIn's on_session_end key.
         let m = m.replacen(
-            "  on_session_end:  # foremain\n",
-            "  on_session_end:  # foremain\n    - command: \"mine\"\n",
+            "  on_session_end:  # foremain:managed\n",
+            "  on_session_end:  # foremain:managed\n    - command: \"mine\"\n",
             1,
         );
         let s = strip_ours(&m);
@@ -732,4 +734,115 @@ mod tests {
 
     /// The person's part of the shipped example.
     const EXAMPLE_HEAD: &str = "# Example: what `foremain adapter install hermes --bus my-bus --repo /path/to/repo`\n# adds to a profile's config.yaml. Lines ending in the foremain comment are\n# foremAIn's; `foremain adapter uninstall hermes --apply` removes exactly those.\nmodel:\n  default: \"your-model\"\n";
+
+    /// A small deterministic generator (no extra dependency): configs built
+    /// from the shapes a person's `config.yaml` really has: comments, blank
+    /// lines, scalars, an existing `hooks:` block with foreign entries at
+    /// either list indent, inline empty values, `mcp_servers` with a foreign
+    /// server, CRLF-free text with or without a final newline.
+    struct Gen(u64);
+
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 33
+        }
+        fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
+            xs[usize::try_from(self.next()).unwrap() % xs.len()]
+        }
+        fn chance(&mut self, n: u64) -> bool {
+            self.next().is_multiple_of(n)
+        }
+    }
+
+    fn config(g: &mut Gen) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let tops = [
+            "model:\n  default: \"m\"",
+            "# a comment of the person's",
+            "",
+            "display:\n  theme: dark  # trailing comment",
+            "toolsets: [terminal, file]",
+            "memory:\n  enabled: true\n  limit: 10",
+        ];
+        for _ in 0..(g.next() % 4) {
+            out.push(g.pick(&tops).to_owned());
+        }
+        match g.next() % 5 {
+            0 => {}
+            1 => out.push("hooks: {}".into()),
+            2 => out.push("hooks:".into()),
+            3 => {
+                let pad = g.pick(&["  ", "    "]);
+                let item = g.pick(&["", "  "]);
+                out.push(format!(
+                    "hooks:\n{pad}pre_llm_call:\n{pad}{item}- command: \"my-tool\"\n{pad}{item}  timeout: 5"
+                ));
+            }
+            _ => {
+                let pad = g.pick(&["  ", "    "]);
+                out.push(format!(
+                    "hooks:\n{pad}# my hooks\n{pad}on_session_end:\n{pad}  - command: \"bye\""
+                ));
+            }
+        }
+        if g.chance(2) {
+            out.push(g.pick(&tops).to_owned());
+        }
+        match g.next() % 4 {
+            0 => out.push("mcp_servers:\n  other:\n    command: \"other\"".into()),
+            1 => out.push("mcp_servers: {}".into()),
+            _ => {}
+        }
+        let mut s = out.join("\n");
+        if g.chance(3) || s.is_empty() {
+            s.push('\n');
+        }
+        s
+    }
+
+    /// The config-writing properties, over generated configs: merge never
+    /// panics; when it succeeds it is idempotent, reports current, keeps
+    /// every line of the person's, and uninstall gives back the original
+    /// (up to a final newline).
+    #[test]
+    fn merge_and_strip_properties_over_generated_configs() {
+        let mut g = Gen(0x5eed);
+        let mut merged_ok = 0;
+        for _ in 0..2_000 {
+            let text = config(&mut g);
+            let p = params(if g.chance(2) { Some("b") } else { None });
+            let Ok(m) = merge_ours(&text, &p) else {
+                continue;
+            };
+            merged_ok += 1;
+            assert_eq!(merge_ours(&m, &p).as_ref(), Ok(&m), "idempotent:\n{text}");
+            assert_eq!(state(&m, &p), Some(true), "current after merge:\n{text}");
+            for l in text.lines().filter(|l| !l.trim().is_empty()) {
+                let kept = m.lines().any(|n| {
+                    n == l || n.starts_with(l.trim_end()) || (n.contains(WAS) && l.ends_with("{}"))
+                });
+                assert!(kept, "person's line {l:?} lost:\n{text}\n---\n{m}");
+            }
+            let back = strip_ours(&m);
+            assert_eq!(
+                back.trim_end_matches('\n'),
+                text.trim_end_matches('\n'),
+                "strip(merge(x)) != x:\n{text}\n---\n{m}"
+            );
+            assert_eq!(state(&back, &p), None, "{back}");
+        }
+        assert!(merged_ok > 500, "only {merged_ok} configs merged");
+    }
+
+    #[test]
+    fn a_persons_own_foremain_comment_survives_uninstall() {
+        let text = "model:\n  default: \"m\"  # foremain\n";
+        let p = params(None);
+        let m = merge_ours(text, &p).unwrap();
+        assert_eq!(strip_ours(&m), text);
+    }
 }
