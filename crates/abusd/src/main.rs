@@ -12,9 +12,9 @@ mod tls;
 
 use crate::core::{
     DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine, Policy,
-    SHARED_PREFIX, Trust, check_wire_line, config_dir, format_ts, line_topic, load_daemon_config,
-    load_machine, load_or_create_key, load_trust, lock, now_secs, parse_line, parse_ts,
-    trust_entry, verify,
+    SHARED_PREFIX, Trust, check_not_writable_by_others, check_wire_line, config_dir, format_ts,
+    line_topic, load_daemon_config, load_machine, load_or_create_key, load_trust, lock, now_secs,
+    parse_line, parse_ts, trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -214,6 +214,13 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
     let env = core::env();
     let machine = load_machine(&env)?;
     let cdir = config_dir()?;
+    for f in [
+        cdir.join("trust.json"),
+        cdir.join("machine.key"),
+        config_path.to_path_buf(),
+    ] {
+        check_not_writable_by_others(&f)?;
+    }
     let key = load_or_create_key(&cdir)?;
     let trust = load_trust(&cdir.join("trust.json"))?;
     let cfg = load_daemon_config(config_path)?;
@@ -302,10 +309,25 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         trust,
     });
 
+    // Index every lane's file before any carrier starts: catch-up then finds
+    // every line already in the file held, including a remote line whose
+    // envelope a crash kept from the store, and never appends it again.
+    // What this first scan signs is published once the carriers run.
+    let mut first: Vec<Vec<Envelope>> = Vec::with_capacity(lanes.len());
+    for lc in &lanes {
+        first.push(lock(&lc.lane).scan_local(&shared.key, &shared.machine.party)?);
+    }
+
     let (died, mut deaths) = mpsc::unbounded_channel::<String>();
     for lc in &lanes {
         for (i, t) in lc.carriers.iter().enumerate() {
             start_carrier(lc.clone(), shared.clone(), i, t.clone(), &died).await?;
+        }
+    }
+
+    for (lc, envs) in lanes.iter().zip(first) {
+        for env in envs {
+            publish_all(lc, &env, None).await;
         }
     }
 

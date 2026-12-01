@@ -231,7 +231,7 @@ pub fn load_or_create_key(dir: &Path) -> Result<SigningKey> {
     }
     let mut seed = [0u8; 32];
     File::open("/dev/urandom")?.read_exact(&mut seed)?;
-    fs::create_dir_all(dir)?;
+    ensure_private_dir(dir)?;
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -335,6 +335,43 @@ pub fn day_of(ts: &str) -> Option<&str> {
     ts.get(..10)
 }
 
+// ---------- files ----------
+
+/// Open a file for appending, created 0600 when absent.
+fn open_private_append(p: &Path) -> std::io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(p)
+}
+
+/// Refuse a file that another user, or the user's group, can write: who can
+/// edit `trust.json` decides whose events are believed, and who can edit
+/// `abusd.json` or `machine.key` decides what is sent and as whom.
+pub fn check_not_writable_by_others(p: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = fs::metadata(p) {
+            let mode = m.permissions().mode() & 0o777;
+            if mode & 0o022 != 0 {
+                bail!(
+                    "{} is writable by group or others (mode {mode:o}); whoever can write it decides what abusd trusts or sends\n  fix: chmod 600 {}",
+                    p.display(),
+                    p.display()
+                );
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = p;
+    Ok(())
+}
+
 // ---------- lane: one namespace of one bus ----------
 
 struct Held {
@@ -397,10 +434,7 @@ impl Lane {
     }
 
     fn store(&mut self, env: &Envelope) -> Result<()> {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.env_path)?;
+        let mut f = open_private_append(&self.env_path)?;
         let mut line = serde_json::to_vec(env)?;
         line.push(b'\n');
         f.write_all(&line)?;
@@ -485,10 +519,11 @@ impl Lane {
         if self.ids.contains(&env.id) {
             return Ok(false);
         }
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.file)?;
+        // The line first, then the envelope. A crash between the two leaves
+        // a line in the file whose envelope is not stored; the start-up scan
+        // (run before any carrier, see `main::run`) indexes it, so catch-up
+        // never appends it a second time.
+        let mut f = open_private_append(&self.file)?;
         let mut line = env.line.clone().into_bytes();
         line.push(b'\n');
         f.write_all(&line)?;
@@ -730,6 +765,67 @@ mod tests {
         if !host.is_empty() {
             assert_ne!(m.machine, "machine");
         }
+    }
+
+    /// Regression: a remote line appended to the file, with the daemon
+    /// stopped before its envelope was stored, was appended a second time by
+    /// the next start's catch-up, which ran before the file was indexed.
+    /// The start-up scan now indexes the file first.
+    #[test]
+    fn a_line_in_the_file_is_not_appended_again() {
+        let d = tempfile::tempdir().unwrap();
+        let mut lane = test_lane(d.path());
+        let text = format!(
+            r#"{{"ts":"{}","level":"info","msg":"from another machine","owner":"o"}}"#,
+            format_ts(now_secs())
+        );
+        // The crash window: the text is in the file, its envelope is not.
+        fs::write(&lane.file, format!("{text}\n")).unwrap();
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        lane.scan_local(&key, "p").unwrap();
+        let view = parse_line(&text).unwrap();
+        let env = sign(&key, "p", INTERNAL, "b", &line_id(&text, &view), &text);
+        assert!(!lane.accept(env).unwrap(), "appended again");
+        assert_eq!(fs::read_to_string(&lane.file).unwrap().lines().count(), 1);
+    }
+
+    /// Regression: files abusd created took the umask's mode (0664 on a
+    /// host with umask 002), and a group-writable trust.json was accepted.
+    #[cfg(unix)]
+    #[test]
+    fn private_files_and_writable_config_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let mut lane = test_lane(d.path());
+        let text = format!(
+            r#"{{"ts":"{}","level":"info","msg":"m","owner":"o"}}"#,
+            format_ts(now_secs())
+        );
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let view = parse_line(&text).unwrap();
+        assert!(
+            lane.accept(sign(
+                &key,
+                "p",
+                INTERNAL,
+                "b",
+                &line_id(&text, &view),
+                &text
+            ))
+            .unwrap()
+        );
+        for p in [&lane.file, &lane.env_path] {
+            let mode = fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{}", p.display());
+        }
+        let t = d.path().join("trust.json");
+        fs::write(&t, "{}").unwrap();
+        fs::set_permissions(&t, fs::Permissions::from_mode(0o664)).unwrap();
+        let err = check_not_writable_by_others(&t).unwrap_err().to_string();
+        assert!(err.contains("chmod 600"), "{err}");
+        fs::set_permissions(&t, fs::Permissions::from_mode(0o600)).unwrap();
+        check_not_writable_by_others(&t).unwrap();
+        check_not_writable_by_others(&d.path().join("absent.json")).unwrap();
     }
 
     fn test_lane(d: &Path) -> Lane {

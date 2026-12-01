@@ -119,11 +119,10 @@ impl Node {
             .join("config")
             .join("agent-bus")
             .join("trust.json");
-        fs::write(
-            p,
-            serde_json::to_string(&serde_json::json!({ "keys": keys })).unwrap(),
-        )
-        .unwrap();
+        write_private(
+            &p,
+            &serde_json::to_string(&serde_json::json!({ "keys": keys })).unwrap(),
+        );
     }
 
     pub fn set_config(&self, cfg: &serde_json::Value) {
@@ -132,7 +131,7 @@ impl Node {
             .join("config")
             .join("agent-bus")
             .join("abusd.json");
-        fs::write(p, serde_json::to_string_pretty(cfg).unwrap()).unwrap();
+        write_private(&p, &serde_json::to_string_pretty(cfg).unwrap());
     }
 
     pub fn start(&mut self) {
@@ -487,4 +486,15 @@ impl RawPeer {
 /// Counts occurrences of a substring in a daemon log.
 pub fn occurrences(text: &str, needle: &str) -> usize {
     text.matches(needle).count()
+}
+
+/// Write a file abusd refuses unless only its owner can write it: 0600,
+/// whatever the umask of the computer running the tests.
+pub fn write_private(p: &std::path::Path, text: &str) {
+    fs::write(p, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(p, fs::Permissions::from_mode(0o600)).unwrap();
+    }
 }
