@@ -21,8 +21,11 @@ pub const CLAUDE_MODES: &[&str] = &[
     "plan",
 ];
 
-/// Codex approval policies (`--ask-for-approval`).
-pub const CODEX_APPROVALS: &[&str] = &["untrusted", "on-failure", "on-request", "never"];
+/// Codex approval policies `codex resume --ask-for-approval` accepts (Codex
+/// 0.172 lists only these). A rollout may record others (`untrusted`,
+/// `on-failure`); those are left off the command, so Codex uses its default
+/// rather than refusing to reopen the session.
+pub const CODEX_APPROVALS: &[&str] = &["on-request", "never"];
 
 /// Codex sandbox modes (`--sandbox`).
 pub const CODEX_SANDBOXES: &[&str] = &["read-only", "workspace-write", "danger-full-access"];
@@ -461,6 +464,22 @@ mod tests {
                 .contains("designed, not built")
         );
         assert!(resume_argv("codex", "--x", &perm, false).is_err());
+    }
+
+    #[test]
+    fn codex_approvals_resume_does_not_accept_are_left_off() {
+        for recorded in ["on-failure", "untrusted"] {
+            let perm = Permission {
+                approval: Some(recorded.into()),
+                sandbox: Some("workspace-write".into()),
+                ..Permission::default()
+            };
+            assert_eq!(
+                resume_argv("codex", "0193", &perm, false).unwrap(),
+                ["codex", "resume", "0193", "--sandbox", "workspace-write"],
+                "{recorded}"
+            );
+        }
     }
 
     #[test]
