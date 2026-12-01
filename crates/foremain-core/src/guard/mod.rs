@@ -236,6 +236,7 @@ pub(crate) fn shown(cmd: &SimpleCommand) -> String {
         .iter()
         .map(|(k, v)| format!("{k}={}", v.raw))
         .chain(cmd.argv.iter().map(|w| w.raw.clone()))
+        .chain(cmd.writes.iter().map(|w| format!("> {}", w.raw)))
         .collect();
     let line = words.join(" ");
     let line = line.replace('\n', "\\n");

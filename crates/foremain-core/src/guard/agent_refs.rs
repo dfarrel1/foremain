@@ -72,7 +72,7 @@ fn attached(args: &[Word], flags: &[&str]) -> Vec<String> {
 }
 
 fn base_dir(cmd: &SimpleCommand, ctx: &GuardContext, hops: &[&Word]) -> Option<String> {
-    let mut dir = match &cmd.cwd {
+    let mut dir = match &cmd.run_dir() {
         Cwd::Session => ctx.cwd.clone(),
         Cwd::Path(p) => ctx.resolve(&ctx.cwd, p)?,
         Cwd::Unknown => return None,

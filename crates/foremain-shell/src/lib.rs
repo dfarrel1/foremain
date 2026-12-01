@@ -19,7 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use brush_parser::ast::{
     self, AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList,
-    ExtendedTestExpr, IoFileRedirectTarget, IoRedirect, SeparatorOperator,
+    ExtendedTestExpr, IoFileRedirectKind, IoFileRedirectTarget, IoRedirect, SeparatorOperator,
 };
 use brush_parser::word::{self, WordPiece, WordPieceWithSource};
 use brush_parser::{Parser, ParserOptions};
@@ -226,13 +226,15 @@ impl Walker {
         match c {
             Command::Simple(sc) => self.simple(sc, st, origin),
             Command::Compound(cc, redirects) => {
+                let mut writes = Vec::new();
                 if let Some(r) = redirects {
                     for io in &r.0 {
                         let mut docs = Vec::new();
-                        self.redirect(io, st, &mut docs);
+                        self.redirect(io, st, &mut docs, &mut writes);
                     }
                 }
                 self.compound(cc, st, origin);
+                self.bare_writes(writes, st, origin);
             }
             Command::Function(f) => {
                 // The body may never run; walk it anyway, in its own state.
@@ -337,11 +339,55 @@ impl Walker {
         self.depth -= 1;
     }
 
-    fn redirect(&mut self, io: &IoRedirect, st: &State, docs: &mut Vec<(String, bool)>) {
+    /// Record a redirection with no command of its own to carry it (`> f`,
+    /// or one on a compound command).
+    fn bare_writes(&mut self, writes: Vec<Word>, st: &State, origin: Origin) {
+        if writes.is_empty() {
+            return;
+        }
+        self.out.push(SimpleCommand {
+            assignments: Vec::new(),
+            argv: Vec::new(),
+            cwd: st.cwd.clone(),
+            origin,
+            stdin_docs: Vec::new(),
+            scope: st.scope.clone(),
+            writes,
+        });
+    }
+
+    fn redirect(
+        &mut self,
+        io: &IoRedirect,
+        st: &State,
+        docs: &mut Vec<(String, bool)>,
+        writes: &mut Vec<Word>,
+    ) {
         match io {
-            IoRedirect::File(_, _, target) => match target {
-                IoFileRedirectTarget::Filename(w) | IoFileRedirectTarget::Duplicate(w) => {
-                    self.word(&w.value, &st.cwd);
+            IoRedirect::File(_, kind, target) => match target {
+                IoFileRedirectTarget::Filename(w) => {
+                    let w = self.word(&w.value, &st.cwd);
+                    if matches!(
+                        kind,
+                        IoFileRedirectKind::Write
+                            | IoFileRedirectKind::Append
+                            | IoFileRedirectKind::Clobber
+                            | IoFileRedirectKind::ReadAndWrite
+                    ) {
+                        writes.push(w);
+                    }
+                }
+                IoFileRedirectTarget::Duplicate(w) => {
+                    let w = self.word(&w.value, &st.cwd);
+                    // `>&2` and `>&-` name descriptors; `>& file` names a file.
+                    let t = w.text();
+                    if matches!(kind, IoFileRedirectKind::DuplicateOutput)
+                        && !t.is_empty()
+                        && t != "-"
+                        && !t.trim_end_matches('-').chars().all(|c| c.is_ascii_digit())
+                    {
+                        writes.push(w);
+                    }
                 }
                 IoFileRedirectTarget::ProcessSubstitution(_, sub) => {
                     self.compound_list(&sub.list, &mut st.clone(), Origin::Substitution);
@@ -356,7 +402,8 @@ impl Walker {
                 docs.push((w.text().to_owned(), false));
             }
             IoRedirect::OutputAndError(w, _) => {
-                self.word(&w.value, &st.cwd);
+                let w = self.word(&w.value, &st.cwd);
+                writes.push(w);
             }
         }
     }
@@ -368,10 +415,16 @@ impl Walker {
         &mut self,
         sc: &ast::SimpleCommand,
         st: &State,
-    ) -> (Vec<(String, Word)>, Vec<Word>, Vec<(String, bool)>) {
+    ) -> (
+        Vec<(String, Word)>,
+        Vec<Word>,
+        Vec<(String, bool)>,
+        Vec<Word>,
+    ) {
         let mut assignments = Vec::new();
         let mut argv = Vec::new();
         let mut docs: Vec<(String, bool)> = Vec::new();
+        let mut writes: Vec<Word> = Vec::new();
         for item in sc.prefix.iter().flat_map(|p| p.0.iter()) {
             match item {
                 CommandPrefixOrSuffixItem::AssignmentWord(a, _) => {
@@ -396,7 +449,9 @@ impl Walker {
                     };
                     assignments.push((name, value));
                 }
-                CommandPrefixOrSuffixItem::IoRedirect(io) => self.redirect(io, st, &mut docs),
+                CommandPrefixOrSuffixItem::IoRedirect(io) => {
+                    self.redirect(io, st, &mut docs, &mut writes);
+                }
                 CommandPrefixOrSuffixItem::Word(w) => argv.push(self.word(&w.value, &st.cwd)),
                 CommandPrefixOrSuffixItem::ProcessSubstitution(_, sub) => {
                     self.compound_list(&sub.list, &mut st.clone(), Origin::Substitution);
@@ -412,7 +467,9 @@ impl Walker {
                 CommandPrefixOrSuffixItem::AssignmentWord(_, w) => {
                     argv.push(self.word(&w.value, &st.cwd));
                 }
-                CommandPrefixOrSuffixItem::IoRedirect(io) => self.redirect(io, st, &mut docs),
+                CommandPrefixOrSuffixItem::IoRedirect(io) => {
+                    self.redirect(io, st, &mut docs, &mut writes);
+                }
                 CommandPrefixOrSuffixItem::ProcessSubstitution(_, sub) => {
                     argv.push(Word {
                         raw: "<(...)".into(),
@@ -422,14 +479,15 @@ impl Walker {
                 }
             }
         }
-        (assignments, argv, docs)
+        (assignments, argv, docs, writes)
     }
 
     fn simple(&mut self, sc: &ast::SimpleCommand, st: &mut State, origin: Origin) {
-        let (assignments, argv, docs) = self.parts(sc, st);
+        let (assignments, argv, docs, writes) = self.parts(sc, st);
         if argv.is_empty() {
             // A bare assignment sets a shell variable for later commands.
             st.scope.extend(assignments);
+            self.bare_writes(writes, st, origin);
             return;
         }
 
@@ -440,11 +498,10 @@ impl Walker {
             origin,
             stdin_docs: docs.iter().map(|(d, _)| d.clone()).collect(),
             scope: st.scope.clone(),
+            writes,
         };
         let name = cmd.name().map(str::to_owned);
         let eff: Vec<Word> = cmd.effective().1.to_vec();
-
-        let (shell_string, reads_stdin_as_script) = shell_input(name.as_deref(), &eff);
         if let Some("export" | "declare" | "typeset" | "local" | "readonly") = name.as_deref() {
             for w in &eff[1..] {
                 if let Some((k, v)) = split_assignment(w.text()) {
@@ -463,31 +520,62 @@ impl Walker {
             Some("popd") => Some(Cwd::Unknown),
             _ => None,
         };
-
-        let cwd = cmd.cwd.clone();
         let scope = st.scope.clone();
+        self.emit(cmd, &docs, &scope);
+        if let Some(c) = new_cwd {
+            st.cwd = c;
+        }
+    }
+
+    /// Record a command, then walk what it runs: its `-c` string, a
+    /// here-document fed to a shell or expanded, and `find -exec` bodies.
+    fn emit(&mut self, cmd: SimpleCommand, docs: &[(String, bool)], scope: &[(String, Word)]) {
+        let name = cmd.name().map(str::to_owned);
+        let eff: Vec<Word> = cmd.effective().1.to_vec();
+        let (shell_string, reads_stdin_as_script) = shell_input(name.as_deref(), &eff);
+        let dir = cmd.run_dir();
+        let execs = if name.as_deref() == Some("find") {
+            find_execs(&eff, &dir)
+        } else {
+            Vec::new()
+        };
+        let origin = cmd.origin;
         self.out.push(cmd);
 
         match shell_string {
             Some(w) if w.literal.is_some() => {
-                self.nested(w.text(), &cwd, Origin::ShellString, &scope);
+                self.nested(w.text(), &dir, Origin::ShellString, scope);
             }
-            Some(w) => self.fallback(&w.raw, &cwd, Origin::ShellString, &scope),
+            Some(w) => self.fallback(&w.raw, &dir, Origin::ShellString, scope),
             None => {}
         }
-        for (doc, expands) in &docs {
+        for (doc, expands) in docs {
             if reads_stdin_as_script {
-                self.nested(doc, &cwd, Origin::HeredocBody, &scope);
+                self.nested(doc, &dir, Origin::HeredocBody, scope);
             } else if *expands {
                 // An unquoted body undergoes expansion; it is scanned
                 // line by line, without quote tracking, so prose in it
                 // cannot hide the commands that follow.
-                self.fallback(doc, &cwd, Origin::HeredocBody, &scope);
+                self.fallback(doc, &dir, Origin::HeredocBody, scope);
             }
         }
-        if let Some(c) = new_cwd {
-            st.cwd = c;
+        if self.depth >= MAX_DEPTH {
+            return;
         }
+        self.depth += 1;
+        for (argv, cwd) in execs {
+            let sub = SimpleCommand {
+                assignments: Vec::new(),
+                argv,
+                cwd,
+                origin,
+                stdin_docs: Vec::new(),
+                scope: scope.to_vec(),
+                writes: Vec::new(),
+            };
+            self.emit(sub, &[], scope);
+        }
+        self.depth -= 1;
     }
 
     /// Token-level scan (design 13.3): split at command separators and
@@ -535,6 +623,7 @@ impl Walker {
                 origin,
                 stdin_docs: Vec::new(),
                 scope: scope.to_vec(),
+                writes: Vec::new(),
             });
         }
     }
@@ -545,18 +634,44 @@ impl Walker {
 fn shell_input(name: Option<&str>, eff: &[Word]) -> (Option<Word>, bool) {
     match name {
         Some(n) if SHELLS.contains(&n) => {
-            for (i, w) in eff.iter().enumerate().skip(1) {
+            // Options that take the next word as their value.
+            const VALUED: &[&str] = &["-o", "+o", "-O", "+O", "--rcfile", "--init-file"];
+            let mut command_string = false;
+            let mut i = 1;
+            while let Some(w) = eff.get(i) {
                 let t = w.text();
-                if t == "-c" || (t.starts_with('-') && !t.starts_with("--") && t.contains('c')) {
-                    return (eff.get(i + 1).cloned(), false);
+                if t == "--" || t == "-" {
+                    i += 1;
+                    break;
                 }
-                if t == "-s" || t == "--" {
-                    return (None, true);
+                if VALUED.contains(&t) {
+                    i += 2;
+                    continue;
                 }
-                if !t.starts_with('-') && !t.starts_with('+') {
-                    // A script file operand: its text is not in the command.
-                    return (None, false);
+                if t.starts_with("--") {
+                    i += 1;
+                    continue;
                 }
+                if (t.starts_with('-') || t.starts_with('+')) && t.len() > 1 {
+                    // A short cluster (`-euxc`, `-ec`): `c` makes the first
+                    // operand the command string; a trailing `o`/`O` takes
+                    // the next word as its value.
+                    command_string |= t.starts_with('-') && t[1..].contains('c');
+                    i += if t.ends_with('o') || t.ends_with('O') {
+                        2
+                    } else {
+                        1
+                    };
+                    continue;
+                }
+                break;
+            }
+            if command_string {
+                return (eff.get(i).cloned(), false);
+            }
+            if eff.get(i).is_some() && !eff[i - 1].is("-s") && !eff[i - 1].is("--") {
+                // A script file operand: its text is not in the command.
+                return (None, false);
             }
             (None, true)
         }
@@ -576,6 +691,34 @@ fn shell_input(name: Option<&str>, eff: &[Word]) -> (Option<Word>, bool) {
         }
         _ => (None, false),
     }
+}
+
+/// The commands `find` runs with `-exec`/`-execdir`/`-ok`/`-okdir`, each
+/// with the directory it runs in (`-execdir` runs in each file's directory,
+/// which the text does not say).
+fn find_execs(eff: &[Word], dir: &Cwd) -> Vec<(Vec<Word>, Cwd)> {
+    let mut out = Vec::new();
+    let mut i = 1;
+    while let Some(w) = eff.get(i) {
+        i += 1;
+        let cwd = match w.text() {
+            "-exec" | "-ok" => dir.clone(),
+            "-execdir" | "-okdir" => Cwd::Unknown,
+            _ => continue,
+        };
+        let mut body = Vec::new();
+        while let Some(b) = eff.get(i) {
+            i += 1;
+            if b.is(";") || b.is("+") {
+                break;
+            }
+            body.push(b.clone());
+        }
+        if !body.is_empty() {
+            out.push((body, cwd));
+        }
+    }
+    out
 }
 
 /// Pieces of text between command separators, for the token-level scan.

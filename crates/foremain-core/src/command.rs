@@ -81,6 +81,11 @@ pub struct SimpleCommand {
     /// Variables set earlier in the same shell by a bare assignment or
     /// `export`, in order.
     pub scope: Vec<(String, Word)>,
+    /// Files its output redirections write (`>`, `>>`, `>|`, `<>`, `&>`,
+    /// and `>&` to a file name). A redirection on a compound command
+    /// (`{ ...; } > f`) or with no command (`> f`) is recorded on a command
+    /// with an empty `argv`.
+    pub writes: Vec<Word>,
 }
 
 impl SimpleCommand {
@@ -93,79 +98,67 @@ impl SimpleCommand {
             origin: Origin::TopLevel,
             stdin_docs: Vec::new(),
             scope: Vec::new(),
+            writes: Vec::new(),
         }
     }
 
-    /// The argv with wrapper commands removed (`env`, `command`, `sudo`,
-    /// `nohup`, `time`, `nice`, `timeout`, `exec`, `xargs`, `doas`,
-    /// `stdbuf`), and every `NAME=value` the command will see in its
-    /// environment: its own prefix assignments plus those given to `env`.
+    /// The argv with wrapper commands removed (see [`WRAPPERS`] and `env`),
+    /// and every `NAME=value` the command will see in its environment: its
+    /// own prefix assignments plus those given to `env`.
     pub fn effective(&self) -> (Vec<(String, Word)>, &[Word]) {
+        let u = self.unwrap();
+        (u.env, u.argv)
+    }
+
+    /// The directory `env -C`/`--chdir` moves the command to, relative to
+    /// [`SimpleCommand::cwd`] when not absolute; `None` when no wrapper
+    /// changes it.
+    pub fn chdir(&self) -> Option<Word> {
+        self.unwrap().chdir
+    }
+
+    /// The directory the command itself runs in: [`SimpleCommand::cwd`] with
+    /// any `env -C` applied. Unlike a `cd`, `env -C` that fails does not run
+    /// the command, so the result is as trustworthy as `cwd`.
+    pub fn run_dir(&self) -> Cwd {
+        let Some(dir) = self.chdir() else {
+            return self.cwd.clone();
+        };
+        let Some(d) = dir.literal else {
+            return Cwd::Unknown;
+        };
+        if d.starts_with('/') || d.starts_with('~') {
+            return Cwd::Path(d);
+        }
+        match &self.cwd {
+            Cwd::Session => Cwd::Path(d),
+            Cwd::Path(p) => Cwd::Path(crate::path::join(p, &d)),
+            Cwd::Unknown => Cwd::Unknown,
+        }
+    }
+
+    fn unwrap(&self) -> Unwrapped<'_> {
         let mut env = self.assignments.clone();
+        let mut chdir: Option<Word> = None;
         let mut argv: &[Word] = &self.argv;
         while let Some(first) = argv.first().and_then(|w| w.literal.as_deref()) {
             let name = basename(first);
-            let skip = match name {
-                "command" | "builtin" | "exec" | "nohup" | "doas" | "stdbuf" => {
-                    skip_flags(argv, &[])
-                }
-                "time" => skip_flags(argv, &["-f", "-o"]),
-                "sudo" => skip_flags(
-                    argv,
-                    &["-u", "-g", "-h", "-p", "-C", "-D", "-U", "-r", "-t"],
-                ),
-                "nice" => skip_flags(argv, &["-n"]),
-                "xargs" => skip_flags(
-                    argv,
-                    &[
-                        "-I",
-                        "-L",
-                        "-n",
-                        "-P",
-                        "-s",
-                        "-d",
-                        "-E",
-                        "-a",
-                        "--max-args",
-                        "--max-procs",
-                    ],
-                ),
-                "timeout" => {
-                    // timeout [options] DURATION COMMAND...
-                    let n = skip_flags(argv, &["-s", "-k", "--signal", "--kill-after"]);
-                    if n < argv.len() { n + 1 } else { n }
-                }
-                "env" => {
-                    let mut i = 1;
-                    while let Some(w) = argv.get(i) {
-                        let t = w.text();
-                        if t == "-u" || t == "--unset" || t == "-C" || t == "--chdir" {
-                            i += 2;
-                        } else if t.starts_with('-') {
-                            i += 1;
-                        } else if let Some((k, v)) = split_assignment(t) {
-                            env.push((
-                                k.to_owned(),
-                                Word {
-                                    raw: v.to_owned(),
-                                    literal: w.literal.as_ref().map(|_| v.to_owned()),
-                                },
-                            ));
-                            i += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    i
-                }
-                _ => 0,
-            };
-            if skip == 0 || skip > argv.len() {
+            // An option whose value is missing (`env -u` at the end) can
+            // count past the last word: never skip more words than there are.
+            let skip = if name == "env" {
+                env_wrapper(argv, &mut env, &mut chdir)
+            } else if let Some(w) = WRAPPERS.iter().find(|w| w.names.contains(&name)) {
+                skip_flags(argv, w.value_flags) + w.positionals
+            } else {
+                0
+            }
+            .min(argv.len());
+            if skip == 0 {
                 break;
             }
             argv = &argv[skip..];
         }
-        (env, argv)
+        Unwrapped { env, argv, chdir }
     }
 
     /// The command name after wrappers, when known (its basename).
@@ -176,6 +169,269 @@ impl SimpleCommand {
             .and_then(|w| w.literal.as_deref())
             .map(basename)
     }
+
+    /// Files this command writes, as far as its words say: its output
+    /// redirections, plus the file operands of `tee`, `sed -i`, `cp`, `mv`,
+    /// `install`, `ln`, `rm`, `rmdir`, `touch`, `mkdir`, `truncate`,
+    /// `unlink` and `shred`.
+    pub fn write_targets(&self) -> Vec<&Word> {
+        let mut out: Vec<&Word> = self.writes.iter().collect();
+        let (_, argv) = self.effective();
+        let Some(name) = argv
+            .first()
+            .and_then(|w| w.literal.as_deref())
+            .map(basename)
+        else {
+            return out;
+        };
+        let rest = argv.get(1..).unwrap_or(&[]);
+        match name {
+            "sed" | "gsed" => out.extend(sed_in_place_files(rest)),
+            "cp" | "mv" | "install" | "ln" => {
+                let (ops, target) = operands(
+                    rest,
+                    &[
+                        "-t",
+                        "--target-directory",
+                        "-S",
+                        "--suffix",
+                        "-m",
+                        "-o",
+                        "-g",
+                    ],
+                );
+                let target = target.or_else(|| {
+                    rest.iter()
+                        .find_map(|w| w.text().strip_prefix("--target-directory=").map(|_| w))
+                });
+                match target {
+                    Some(t) => out.push(t),
+                    None if ops.len() >= 2 => out.push(ops[ops.len() - 1]),
+                    None => {}
+                }
+                if name == "mv" {
+                    let n = if target.is_some() {
+                        ops.len()
+                    } else {
+                        ops.len().saturating_sub(1)
+                    };
+                    out.extend(ops.iter().take(n).copied());
+                }
+            }
+            "tee" | "rm" | "rmdir" | "unlink" => out.extend(operands(rest, &[]).0),
+            "touch" => out.extend(operands(rest, &["-d", "-t", "-r", "--reference"]).0),
+            "mkdir" => out.extend(operands(rest, &["-m", "--mode"]).0),
+            "truncate" => out.extend(operands(rest, &["-s", "-r", "--size", "--reference"]).0),
+            "shred" => out.extend(operands(rest, &["-n", "-s", "--iterations", "--size"]).0),
+            _ => {}
+        }
+        out
+    }
+}
+
+/// [`SimpleCommand::unwrap`]'s result.
+struct Unwrapped<'a> {
+    env: Vec<(String, Word)>,
+    argv: &'a [Word],
+    chdir: Option<Word>,
+}
+
+/// A command that runs the command named after its own options.
+struct Wrapper {
+    /// Names it is called by.
+    names: &'static [&'static str],
+    /// Its options that take a separate value.
+    value_flags: &'static [&'static str],
+    /// Words after the options and before the command (`timeout`'s duration).
+    positionals: usize,
+}
+
+/// The wrapper commands removed before a guard reads a command (`env` is
+/// handled on its own: it also sets variables and the directory).
+const WRAPPERS: &[Wrapper] = &[
+    Wrapper {
+        names: &["command", "builtin", "nohup", "setsid"],
+        value_flags: &[],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["exec"],
+        value_flags: &["-a"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["doas"],
+        value_flags: &["-u", "-C"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["stdbuf"],
+        value_flags: &["-i", "-o", "-e"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["time"],
+        value_flags: &["-f", "-o"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["sudo"],
+        value_flags: &["-u", "-g", "-h", "-p", "-C", "-D", "-U", "-r", "-t"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["nice"],
+        value_flags: &["-n"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["ionice"],
+        value_flags: &["-c", "-n"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["caffeinate"],
+        value_flags: &["-t", "-w"],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["xargs"],
+        value_flags: &[
+            "-I",
+            "-L",
+            "-n",
+            "-P",
+            "-s",
+            "-d",
+            "-E",
+            "-a",
+            "--max-args",
+            "--max-procs",
+        ],
+        positionals: 0,
+    },
+    Wrapper {
+        names: &["timeout"],
+        value_flags: &["-s", "-k", "--signal", "--kill-after"],
+        positionals: 1,
+    },
+];
+
+/// Skip `env`'s options and assignments, collecting them; returns how many
+/// words to skip.
+fn env_wrapper(argv: &[Word], env: &mut Vec<(String, Word)>, chdir: &mut Option<Word>) -> usize {
+    let mut i = 1;
+    while let Some(w) = argv.get(i) {
+        let t = w.text();
+        if t == "-C" || t == "--chdir" {
+            if let Some(d) = argv.get(i + 1) {
+                set_chdir(chdir, d.clone());
+            }
+            i += 2;
+        } else if let Some(d) = t.strip_prefix("--chdir=") {
+            set_chdir(
+                chdir,
+                Word {
+                    raw: d.to_owned(),
+                    literal: w.literal.as_ref().map(|_| d.to_owned()),
+                },
+            );
+            i += 1;
+        } else if t == "-u" || t == "--unset" {
+            i += 2;
+        } else if t.starts_with('-') {
+            i += 1;
+        } else if let Some((k, v)) = split_assignment(t) {
+            env.push((
+                k.to_owned(),
+                Word {
+                    raw: v.to_owned(),
+                    literal: w.literal.as_ref().map(|_| v.to_owned()),
+                },
+            ));
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+/// Apply a later `env -C` on top of an earlier one.
+fn set_chdir(chdir: &mut Option<Word>, d: Word) {
+    let joined = match (chdir.take(), d.literal.as_deref()) {
+        (Some(prev), Some(v)) if !v.starts_with('/') && !v.starts_with('~') => {
+            match prev.literal.as_deref() {
+                Some(p) => Word::lit(&crate::path::join(p, v)),
+                None => Word {
+                    raw: format!("{}/{}", prev.raw, d.raw),
+                    literal: None,
+                },
+            }
+        }
+        _ => d,
+    };
+    *chdir = Some(joined);
+}
+
+/// The non-option words of `args` (after `--`, or not starting with `-`),
+/// skipping the values of `value_flags`; empty words are dropped. Also the
+/// value of the first of `value_flags` that is `-t`/`--target-directory`.
+fn operands<'a>(args: &'a [Word], value_flags: &[&str]) -> (Vec<&'a Word>, Option<&'a Word>) {
+    let mut out = Vec::new();
+    let mut target = None;
+    let mut after = false;
+    let mut i = 0;
+    while let Some(w) = args.get(i) {
+        let t = w.text();
+        i += 1;
+        if !after && t == "--" {
+            after = true;
+            continue;
+        }
+        if !after && t.starts_with('-') && t != "-" {
+            if value_flags.contains(&t) {
+                if (t == "-t" || t == "--target-directory") && target.is_none() {
+                    target = args.get(i);
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if !t.is_empty() {
+            out.push(w);
+        }
+    }
+    (out, target)
+}
+
+/// The files `sed` edits in place, or none without `-i`/`--in-place`.
+fn sed_in_place_files(args: &[Word]) -> Vec<&Word> {
+    let mut in_place = false;
+    let mut script_given = false;
+    for w in args {
+        let t = w.text();
+        if t == "--" {
+            break;
+        }
+        if t.starts_with("--in-place")
+            || (t.starts_with('-') && !t.starts_with("--") && t[1..].contains('i'))
+        {
+            in_place = true;
+        }
+        if matches!(t, "-e" | "-f" | "--expression" | "--file")
+            || t.starts_with("--expression=")
+            || t.starts_with("--file=")
+        {
+            script_given = true;
+        }
+    }
+    if !in_place {
+        return Vec::new();
+    }
+    let (ops, _) = operands(args, &["-e", "-f", "--expression", "--file", "-l"]);
+    let skip = usize::from(!script_given);
+    ops.into_iter().skip(skip).collect()
 }
 
 fn skip_flags(argv: &[Word], with_value: &[&str]) -> usize {
@@ -427,6 +683,78 @@ mod tests {
         assert_eq!(c.name(), Some("git"));
         c.argv = words("timeout -s KILL 10 git status");
         assert_eq!(c.name(), Some("git"));
+    }
+
+    #[test]
+    fn more_wrappers_and_env_chdir() {
+        let mut c = SimpleCommand::from_words(&[]);
+        for line in [
+            "exec -a name git status",
+            "doas -u root git status",
+            "stdbuf -o L git status",
+            "setsid git status",
+            "ionice -c 3 nice -n 5 git status",
+            "caffeinate -t 60 git status",
+        ] {
+            c.argv = words(line);
+            assert_eq!(c.name(), Some("git"), "{line}");
+        }
+        c.argv = words("env -C /a --chdir=b X=1 git status");
+        assert_eq!(c.name(), Some("git"));
+        assert_eq!(c.chdir().unwrap().text(), "/a/b");
+        assert_eq!(c.run_dir(), Cwd::Path("/a/b".into()));
+        c.cwd = Cwd::Path("/w".into());
+        c.argv = words("env -C sub git status");
+        assert_eq!(c.run_dir(), Cwd::Path("/w/sub".into()));
+        c.argv = words("git status");
+        assert_eq!(c.run_dir(), Cwd::Path("/w".into()));
+    }
+
+    #[test]
+    fn options_missing_their_value_do_not_panic() {
+        let mut c = SimpleCommand::from_words(&[]);
+        for line in [
+            "env -u",
+            "env -C",
+            "sudo -u",
+            "timeout",
+            "env A=1 -u",
+            "doas -u root env -u",
+        ] {
+            c.argv = words(line);
+            let _ = c.effective();
+            let _ = c.run_dir();
+            let _ = c.write_targets();
+        }
+    }
+
+    #[test]
+    fn write_targets_name_the_files_written() {
+        let targets = |line: &str| {
+            let mut c = SimpleCommand::from_words(&[]);
+            c.argv = words(line);
+            c.write_targets()
+                .iter()
+                .map(|w| w.text().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(targets("tee -a a b"), ["a", "b"]);
+        assert_eq!(targets("tee --help"), Vec::<String>::new());
+        assert_eq!(targets("sed -i s/a/b/ f g"), ["f", "g"]);
+        assert_eq!(targets("sed -i.bak -e s/a/b/ f"), ["f"]);
+        assert_eq!(targets("sed -Ei s/a/b/ f"), ["f"]);
+        assert_eq!(targets("sed -n p f"), Vec::<String>::new());
+        assert_eq!(targets("cp -r a b dest"), ["dest"]);
+        assert_eq!(targets("cp -t dest a b"), ["dest"]);
+        assert_eq!(targets("mv a b"), ["b", "a"]);
+        assert_eq!(targets("rm -rf x y"), ["x", "y"]);
+        assert_eq!(targets("touch -d now f"), ["f"]);
+        assert_eq!(targets("mkdir -m 700 d"), ["d"]);
+        assert_eq!(targets("sudo tee /etc/x"), ["/etc/x"]);
+        assert_eq!(targets("cat f"), Vec::<String>::new());
+        let mut c = SimpleCommand::from_words(&["echo", "hi"]);
+        c.writes.push(Word::lit("out"));
+        assert_eq!(c.write_targets()[0].text(), "out");
     }
 
     #[test]

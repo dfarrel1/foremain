@@ -156,6 +156,14 @@ fn deep_parentheses_go_to_the_token_scan_quickly() {
 }
 
 #[test]
+fn fuzz_found_wrapper_input_does_not_panic() {
+    // Found by the fuzz job: `env -u` with its value missing counted past
+    // the last word of the command.
+    let _ = parse("sudo -u root env A= -u ro A= -u) root ot env A=% \u{1}-t (ola&r)--hard");
+    let _ = parse("env A= -u");
+}
+
+#[test]
 fn fuzz_found_input_is_bounded() {
     let bytes: &[u8] = &[
         40, 40, 8, 40, 40, 40, 40, 40, 40, 95, 64, 0, 40, 40, 40, 124, 40, 40, 40, 40, 8, 40, 40,
@@ -164,4 +172,49 @@ fn fuzz_found_input_is_bounded() {
     let t = std::time::Instant::now();
     let _ = parse(std::str::from_utf8(bytes).unwrap());
     assert!(t.elapsed() < std::time::Duration::from_secs(2));
+}
+
+#[test]
+fn shell_options_with_values_do_not_hide_the_command_string() {
+    for line in [
+        "bash -euo pipefail -c 'git status'",
+        "bash -o pipefail -c 'git status'",
+        "sh -O extglob -c 'git status'",
+        "bash --rcfile /dev/null -c 'git status'",
+        "bash -xc 'git status'",
+    ] {
+        let p = parse(line);
+        assert_eq!(find(&p, "git").origin, Origin::ShellString, "{line}");
+    }
+    // A script file operand is not a command string.
+    let p = parse("bash -o pipefail script.sh 'git status'");
+    assert!(p.commands.iter().all(|c| c.origin != Origin::ShellString));
+}
+
+#[test]
+fn find_exec_bodies_are_commands() {
+    let p = parse(r"find . -name x -exec git status {} \; -execdir rm -f {} +");
+    let g = find(&p, "git");
+    assert_eq!(g.cwd, Cwd::Session);
+    assert_eq!(g.argv[2].text(), "{}");
+    assert_eq!(find(&p, "rm").cwd, Cwd::Unknown);
+    let p = parse(r"find . -exec sh -c 'git status' \;");
+    assert_eq!(find(&p, "git").origin, Origin::ShellString);
+}
+
+#[test]
+fn output_redirections_are_writes() {
+    let p = parse("echo a > x >> y 2>&1 >&2 <in &> z");
+    let w: Vec<&str> = p.commands[0].writes.iter().map(Word::text).collect();
+    assert_eq!(w, ["x", "y", "z"]);
+    let p = parse("{ echo a; } > list; > empty");
+    let bare: Vec<&str> = p
+        .commands
+        .iter()
+        .filter(|c| c.argv.is_empty())
+        .flat_map(|c| c.writes.iter().map(Word::text))
+        .collect();
+    assert_eq!(bare, ["list", "empty"]);
+    let p = parse("cat x >& out");
+    assert_eq!(p.commands[0].writes[0].text(), "out");
 }

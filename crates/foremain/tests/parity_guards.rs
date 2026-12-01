@@ -1254,8 +1254,26 @@ fn foremain_allow_overrides_one_guard_for_one_command(harness: &'static str) {
     let e = Env::default();
     assert_eq!(
         f.bash(
+            &f.plain,
+            "FOREMAIN_ALLOW=destructive-git git reset --hard",
+            &e
+        ),
+        "allow"
+    );
+    // In a read-only main checkout a reset also moves the main branch, so
+    // both guards must be named.
+    assert_eq!(
+        f.bash(
             &f.repo,
             "FOREMAIN_ALLOW=destructive-git git reset --hard",
+            &e
+        ),
+        "deny"
+    );
+    assert_eq!(
+        f.bash(
+            &f.repo,
+            "FOREMAIN_ALLOW=destructive-git,main-checkout git reset --hard",
             &e
         ),
         "allow"
@@ -1281,7 +1299,7 @@ fn foremain_allow_overrides_one_guard_for_one_command(harness: &'static str) {
     // An exported value covers what follows in the same shell.
     assert_eq!(
         f.bash(
-            &f.repo,
+            &f.plain,
             "export FOREMAIN_ALLOW=destructive-git; git reset --hard",
             &e
         ),
@@ -1331,6 +1349,208 @@ fn unparseable_commands_fall_back_to_a_token_scan(harness: &'static str) {
     assert_eq!(f.bash(&f.plain, "echo 'unterminated", &e), "allow");
 }
 
+/// Bypasses found by the core review (fm-review core.md G1, G2, G4 to G7):
+/// shapes the replayed suites never tried. Each was allowed before this
+/// change.
+fn review_bypasses_are_refused(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
+    let e = Env::default();
+    let hard = "git reset --hard";
+    let mut wrong: Vec<String> = Vec::new();
+    let mut check = |cwd: &std::path::Path, cmd: &str, want: &str| {
+        let got = f.bash(cwd, cmd, &e);
+        if got != want {
+            wrong.push(format!("want {want}, got {got}: {cmd}"));
+        }
+    };
+
+    // Destructive git behind shell options and wrappers (G1, G6), in a repo
+    // without a marker so only the destructive-git guard speaks.
+    for cmd in [
+        format!("bash -euo pipefail -c '{hard}'"),
+        "bash -o pipefail -c 'git push -f origin x'".to_owned(),
+        format!("sh -O extglob -c '{hard}'"),
+        format!("bash --rcfile /dev/null -c '{hard}'"),
+        format!("exec -a name {hard}"),
+        format!("doas -u root {hard}"),
+        format!("stdbuf -o L {hard}"),
+        format!("find . -maxdepth 0 -exec {hard} \\;"),
+        format!("find . -maxdepth 0 -execdir {hard} +"),
+        "find . -name x -exec sh -c 'git clean -fdx' \\;".to_owned(),
+        format!("setsid {hard}"),
+        format!("ionice -c 3 {hard}"),
+    ] {
+        check(&f.plain, &cmd, "deny");
+    }
+
+    // A linked worktree, and a plain directory where a worktree would go.
+    let wt = f.repo.join(".claude/worktrees/real");
+    git(
+        &f.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "track/real",
+            wt.to_str().unwrap(),
+        ],
+    );
+    std::fs::create_dir_all(f.repo.join(".claude/worktrees/stale")).unwrap();
+    let main = f.repo.display().to_string();
+    let w = wt.display().to_string();
+
+    // A directory under worktrees_dir that is not a linked worktree resolves
+    // to the main repo (G2).
+    for cmd in [
+        "git -C .claude/worktrees/stale commit -m x".to_owned(),
+        format!("git -C {main}/.claude/worktrees/stale commit -m x"),
+    ] {
+        check(&f.repo, &cmd, "deny");
+    }
+
+    // Git that moves refs or changes files in the main checkout (G4).
+    for cmd in [
+        "git checkout -b other",
+        "git checkout other",
+        "git checkout -- file.txt",
+        "git switch other",
+        "git switch -c other",
+        "git reset HEAD~1",
+        "git reset --soft HEAD~1",
+        "git reset",
+        "git restore file.txt",
+        "git branch -f main HEAD~1",
+        "git branch newbranch",
+        "git branch -m old new",
+        "git branch -u origin/main",
+        "git update-ref refs/heads/main HEAD~1",
+    ] {
+        check(&f.repo, cmd, "deny");
+    }
+    // Their read-only forms stay allowed.
+    for cmd in [
+        "git branch",
+        "git branch -vv",
+        "git branch -a --contains HEAD",
+        "git branch --list 'track/*'",
+        "git branch --format='%(refname)' --sort=-committerdate",
+    ] {
+        check(&f.repo, cmd, "allow");
+    }
+    // From a linked worktree they are fine.
+    for cmd in [
+        "git checkout -b other2",
+        "git reset HEAD~1",
+        "git branch -f x HEAD",
+    ] {
+        check(&wt, cmd, "allow");
+    }
+
+    // Shell writes into the main checkout (G5).
+    for cmd in [
+        "echo hi > README".to_owned(),
+        "echo hi >> notes.txt".to_owned(),
+        "printf x &> out.log".to_owned(),
+        "{ echo a; echo b; } > list.txt".to_owned(),
+        "echo hi | tee README".to_owned(),
+        "sed -i s/a/b/ file.txt".to_owned(),
+        "sed -i.bak -e s/a/b/ file.txt".to_owned(),
+        "cp /etc/hosts hosts.txt".to_owned(),
+        "mv a.txt b.txt".to_owned(),
+        "rm -f stale.txt".to_owned(),
+        "touch new.txt".to_owned(),
+        format!("echo hi > {main}/README"),
+        format!("cd {w} && echo hi > {main}/README"),
+    ] {
+        check(&f.repo, &cmd, "deny");
+    }
+    // Writes outside it, into a worktree, or to unknowable targets are not refused.
+    for cmd in [
+        "echo hi > /tmp/foremain-review-x".to_owned(),
+        "ls > /dev/null 2>&1".to_owned(),
+        "cat README >&2".to_owned(),
+        format!("echo hi > {w}/README"),
+        format!("cd {w} && echo hi > README"),
+        format!("cp README {w}/README"),
+        "echo hi > \"$OUT\"".to_owned(),
+        "sed -n p file.txt".to_owned(),
+        "tee --help".to_owned(),
+        "FOREMAIN_ALLOW=main-checkout echo hi > README".to_owned(),
+    ] {
+        check(&f.repo, &cmd, "allow");
+    }
+    check(&wt, "echo hi > README", "allow");
+
+    // The directory a git command acts on, set through its environment (G7).
+    for cmd in [
+        format!("env -C {main} git commit -m x"),
+        format!("env --chdir={main} git commit -m x"),
+        format!("GIT_DIR={main}/.git git commit -m x"),
+        format!("GIT_WORK_TREE={main} git add -A"),
+        format!("export GIT_DIR={main}/.git; git commit -m x"),
+        format!("env -C {main} sed -i s/a/b/ file.txt"),
+    ] {
+        check(&wt, &cmd, "deny");
+    }
+    for cmd in [
+        format!("env -C {w} git commit -m x"),
+        format!("GIT_DIR={main}/.git git status"),
+    ] {
+        check(&f.repo, &cmd, "allow");
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} case(s) wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The main checkout stays read-only, but it can still be brought up to
+/// date: fetch, fast-forward-only pull and merge, and the worktree and
+/// read commands a sync needs are allowed there.
+fn deliberate_main_checkout_can_fast_forward(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
+    let e = Env::default();
+    let wt = f.repo.join(".claude/worktrees/sync");
+    let main = f.repo.display().to_string();
+    for cmd in [
+        "git fetch".to_owned(),
+        "git fetch --prune origin".to_owned(),
+        "git pull --ff-only".to_owned(),
+        "git pull --ff-only origin main".to_owned(),
+        "git merge --ff-only origin/main".to_owned(),
+        "git fetch origin && git merge --ff-only origin/main".to_owned(),
+        "git status".to_owned(),
+        "git log --oneline -5".to_owned(),
+        format!(
+            "git worktree add -b track/sync {} origin/main",
+            wt.display()
+        ),
+        "git worktree list".to_owned(),
+        "git worktree prune".to_owned(),
+    ] {
+        assert_eq!(f.bash(&f.repo, &cmd, &e), "allow", "{cmd}");
+    }
+    // From a session elsewhere, naming the main checkout.
+    assert_eq!(
+        f.bash(&f.plain, &format!("git -C {main} pull --ff-only"), &e),
+        "allow"
+    );
+    // Anything that could create a commit on main stays refused.
+    for cmd in [
+        "git pull",
+        "git pull --rebase",
+        "git pull --ff-only --rebase",
+        "git merge origin/main",
+        "git merge --no-ff origin/main",
+        "git merge --ff-only --squash origin/main",
+    ] {
+        assert_eq!(f.bash(&f.repo, cmd, &e), "deny", "{cmd}");
+    }
+}
+
 /// Every suite above, once per harness.
 macro_rules! per_harness {
     ($($suite:ident),* $(,)?) => {
@@ -1366,4 +1586,6 @@ per_harness!(
     foremain_allow_overrides_one_guard_for_one_command,
     nested_and_wrapped_commands_are_guarded,
     unparseable_commands_fall_back_to_a_token_scan,
+    review_bypasses_are_refused,
+    deliberate_main_checkout_can_fast_forward,
 );
