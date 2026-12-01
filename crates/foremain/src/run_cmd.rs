@@ -19,18 +19,27 @@ use foremain_core::event::EventKind;
 
 use crate::hook::{facts, state};
 
-/// Each harness `run` knows and the program that starts it.
-pub const PROGRAMS: &[(&str, &str)] = &[
-    ("claude-code", "claude"),
-    ("codex", "codex"),
-    ("gemini", "gemini"),
-    ("antigravity", "agy"),
-    ("cursor", "cursor-agent"),
-    ("opencode", "opencode"),
-    ("pi", "pi"),
-    ("hermes", "hermes"),
-    ("aider", "aider"),
-];
+/// The program `run` starts for `harness`: a built adapter's, or a planned
+/// harness's (design 17).
+fn program_for(harness: &str) -> Option<&'static str> {
+    foremain_adapters::Harness::parse(harness)
+        .map(foremain_adapters::Harness::program)
+        .or_else(|| {
+            foremain_adapters::PLANNED
+                .iter()
+                .find(|(h, _)| *h == harness)
+                .map(|(_, p)| *p)
+        })
+}
+
+/// Every harness name `run` knows, built adapters first.
+fn known_harnesses() -> Vec<&'static str> {
+    foremain_adapters::Harness::ALL
+        .map(foremain_adapters::Harness::name)
+        .into_iter()
+        .chain(foremain_adapters::PLANNED.iter().map(|(h, _)| *h))
+        .collect()
+}
 
 /// The `run` command.
 pub fn command() -> Command {
@@ -137,20 +146,13 @@ fn identity(cwd: &Path) -> foremain_core::team::Attribution {
 /// Run `foremain run`.
 pub fn run(m: &ArgMatches) -> ExitCode {
     let harness = m.get_one::<String>("harness").map_or("", String::as_str);
-    let program = match (
-        m.get_one::<String>("program"),
-        PROGRAMS.iter().find(|(h, _)| *h == harness),
-    ) {
+    let program = match (m.get_one::<String>("program"), program_for(harness)) {
         (Some(p), _) => p.clone(),
-        (None, Some((_, p))) => (*p).to_owned(),
+        (None, Some(p)) => p.to_owned(),
         (None, None) => {
             eprintln!(
                 "foremain run: unknown harness '{harness}'\nwhy: known harnesses are {}\nfix: foremain run <harness> -- <args>, or name the program with --program <path>",
-                PROGRAMS
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                known_harnesses().join(", ")
             );
             return ExitCode::from(2);
         }

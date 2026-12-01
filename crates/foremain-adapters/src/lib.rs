@@ -10,9 +10,12 @@ pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
 pub mod gemini;
+pub mod harness;
 pub mod hermes;
 pub mod pi;
 pub mod transcripts;
+
+pub use harness::{Harness, PLANNED, TranscriptKind};
 
 /// What a hook prints and how it exits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,16 +27,3 @@ pub struct Rendered {
     /// Exit code.
     pub exit: u8,
 }
-
-/// The harnesses `foremain hook --harness <h>` accepts, and whether each has
-/// an adapter yet.
-pub const HARNESSES: &[(&str, bool)] = &[
-    ("claude-code", true),
-    ("codex", true),
-    ("gemini", true),
-    ("antigravity", true),
-    ("cursor", false),
-    ("opencode", false),
-    ("pi", true),
-    ("hermes", true),
-];

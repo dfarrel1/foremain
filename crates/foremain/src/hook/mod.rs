@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use foremain_adapters::{antigravity, claude_code, codex, gemini, hermes, pi};
+use foremain_adapters::{Harness, PLANNED};
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use foremain_core::guard::{self, AgentRefsMode, GuardContext, RepoFacts};
 use foremain_core::handlers::{self, names};
@@ -293,35 +293,25 @@ pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
         );
         return ExitCode::from(1);
     };
-    match foremain_adapters::HARNESSES
-        .iter()
-        .find(|(h, _)| *h == harness)
-    {
-        Some((_, true)) => {}
-        Some((_, false)) => {
+    if Harness::parse(harness).is_none() {
+        let built = Harness::ALL.map(Harness::name).join(", ");
+        if PLANNED.iter().any(|(h, _)| *h == harness) {
             eprintln!(
-                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: the built adapters are {}\nfix: use one of those, or the git fallback: foremain adapter install git",
+                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: the built adapters are {built}\nfix: use one of those, or the git fallback: foremain adapter install git",
                 foremain_core::NOT_BUILT,
-                foremain_adapters::HARNESSES
-                    .iter()
-                    .filter(|(_, b)| *b)
-                    .map(|(h, _)| *h)
-                    .collect::<Vec<_>>()
-                    .join(", ")
             );
-            return ExitCode::from(1);
-        }
-        None => {
+        } else {
+            let known: Vec<&str> = Harness::ALL
+                .map(Harness::name)
+                .into_iter()
+                .chain(PLANNED.iter().map(|(h, _)| *h))
+                .collect();
             eprintln!(
                 "foremain hook: unknown harness '{harness}'\nwhy: known harnesses are {}\nfix: foremain hook --harness claude-code <event>",
-                foremain_adapters::HARNESSES
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                known.join(", ")
             );
-            return ExitCode::from(1);
         }
+        return ExitCode::from(1);
     }
     let mut raw = Vec::new();
     let read = std::io::stdin()
@@ -375,28 +365,20 @@ fn input_text(raw: &[u8]) -> Result<&str, String> {
     std::str::from_utf8(raw).map_err(|e| format!("hook input is not UTF-8: {e}"))
 }
 
-/// Parse a harness's hook input.
+/// Parse a harness's hook input. A name with no built adapter is an error,
+/// never another harness's format.
 fn parse(harness: &str, kind: EventKind, input: &str) -> Result<Event, String> {
-    match harness {
-        codex::HARNESS => codex::parse_input(kind, input),
-        gemini::HARNESS => gemini::parse_input(kind, input),
-        antigravity::HARNESS => antigravity::parse_input(kind, input),
-        pi::HARNESS => pi::parse_input(kind, input),
-        hermes::HARNESS => hermes::parse_input(kind, input),
-        _ => claude_code::parse_input(kind, input),
-    }
+    Harness::parse(harness)
+        .ok_or_else(|| format!("no adapter for harness '{harness}'"))?
+        .parse_input(kind, input)
 }
 
-/// Render an outcome in a harness's format.
+/// Render an outcome in a harness's format; nothing for a name with no
+/// built adapter (`run` refuses those before any input is read).
 fn render(harness: &str, kind: EventKind, outcome: &Outcome) -> foremain_adapters::Rendered {
-    match harness {
-        codex::HARNESS => codex::render(kind, outcome),
-        gemini::HARNESS => gemini::render(kind, outcome),
-        antigravity::HARNESS => antigravity::render(kind, outcome),
-        pi::HARNESS => pi::render(kind, outcome),
-        hermes::HARNESS => hermes::render(kind, outcome),
-        _ => claude_code::render(kind, outcome),
-    }
+    Harness::parse(harness).map_or_else(foremain_adapters::Rendered::default, |h| {
+        h.render(kind, outcome)
+    })
 }
 
 /// `--repo`: a hook that runs outside the project (Hermes's gateway) reports

@@ -115,15 +115,21 @@ pub fn pi_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
     out
 }
 
-/// Read a transcript's tail with the harness's reader.
+/// Read a transcript's tail with the harness's reader; nothing for a
+/// harness foremAIn has no reader for (design 4.5), never another
+/// harness's reader.
 pub fn tail_of(harness: &str, p: &Path) -> Transcript {
+    use foremain_adapters::{Harness, TranscriptKind};
+    let Some(kind) = Harness::parse(harness).and_then(Harness::transcript) else {
+        return Transcript::default();
+    };
     let Some((text, partial)) = read_tail(p, TAIL_BYTES) else {
         return Transcript::default();
     };
-    match harness {
-        "codex" => transcripts::codex(&text),
-        "pi" => transcripts::pi(&text, partial),
-        _ => transcripts::claude(&text, partial),
+    match kind {
+        TranscriptKind::Codex => transcripts::codex(&text),
+        TranscriptKind::Pi => transcripts::pi(&text, partial),
+        TranscriptKind::Claude => transcripts::claude(&text, partial),
     }
 }
 
@@ -343,4 +349,26 @@ pub fn iso_secs(s: Option<&str>) -> i64 {
 /// File modification time, Unix seconds.
 pub fn file_mtime(p: &Path) -> Option<i64> {
     mtime(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A harness with no reader gets nothing, never another harness's
+    /// reading of its file.
+    #[test]
+    fn only_harnesses_with_a_reader_read_their_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("t.jsonl");
+        fs::write(
+            &p,
+            "{\"type\":\"user\",\"message\":{\"content\":\"hello there\"},\"cwd\":\"/w\"}\n",
+        )
+        .unwrap();
+        assert_eq!(tail_of("claude-code", &p).last_prompt, "hello there");
+        for h in ["gemini", "antigravity", "hermes", "cursor", "nonsense"] {
+            assert_eq!(tail_of(h, &p), Transcript::default(), "{h}");
+        }
+    }
 }
