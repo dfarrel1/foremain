@@ -245,6 +245,7 @@ fn post(env: &Env, m: &ArgMatches) -> Result<()> {
                 .cloned()
                 .collect(),
             force: m.get_flag("force"),
+            shared_ok: ops::shared_approved(env),
         },
     )?;
     println!("{}", ev.id);
@@ -367,6 +368,7 @@ fn ack(env: &Env, m: &ArgMatches) -> Result<()> {
         &ns_of(m)?,
         s(m, "id").unwrap_or_default(),
         s(m, "note").unwrap_or_default(),
+        ops::shared_approved(env),
     )?;
     println!("{}", ev.id);
     eprintln!(

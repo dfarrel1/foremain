@@ -380,3 +380,37 @@ fn config() {
         "invalid party accepted"
     );
 }
+
+/// The shared-namespace rule lives in `ops`, so every door that posts
+/// through it (CLI, MCP, commands foremAIn runs) inherits it.
+#[test]
+fn ops_refuses_shared_posts_without_approval() {
+    use foremain_bus::ops::{self, PostOpts};
+    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let b = bus(&sb.env, "rule");
+    let id = Identity {
+        owner: "o".into(),
+        session_id: "s1".into(),
+        party: "acme".into(),
+        ..Identity::default()
+    };
+    let mut o = PostOpts {
+        ns: "shared/x".into(),
+        msg: "m".into(),
+        ..PostOpts::default()
+    };
+    let err = ops::post(&b, &id, &o).unwrap_err().to_string();
+    assert!(err.contains("refused"), "{err}");
+    assert_eq!(b.size("shared/x").unwrap(), 0);
+    o.shared_ok = true;
+    let ev = ops::post(&b, &id, &o).unwrap();
+    assert!(ops::ack(&b, &id, "shared/x", &ev.id, "", false).is_err());
+    assert!(!ops::shared_approved(&foremain_bus::Env::from_pairs([(
+        "FOREMAIN_BUS_SHARED",
+        "0"
+    )])));
+    assert!(ops::shared_approved(&foremain_bus::Env::from_pairs([(
+        "FOREMAIN_BUS_MCP_SHARED",
+        "1"
+    )])));
+}

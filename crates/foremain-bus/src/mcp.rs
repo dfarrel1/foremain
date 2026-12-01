@@ -3,8 +3,9 @@
 //! speaks MCP. It reads and writes the same files as the CLI.
 //!
 //! Posting to a shared namespace (another party reads it) is refused unless
-//! `FOREMAIN_BUS_MCP_SHARED=1` (design 13.1): a model should not speak to
-//! other parties on its own.
+//! the person set `FOREMAIN_BUS_SHARED=1` (design 13.1): a model should not
+//! speak to other parties on its own. The rule is [`ops::check_shared`],
+//! the same for every door.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use crate::location::Config;
 use crate::ops::{self, EXTERNAL_NOTICE, PostOpts};
 
 /// The variable that allows `bus_post` to a shared namespace.
-pub const SHARED_VAR: &str = "FOREMAIN_BUS_MCP_SHARED";
+pub const SHARED_VAR: &str = ops::SHARED_VARS[0];
 
 /// The MCP server over one bus.
 #[derive(Clone, Debug)]
@@ -125,13 +126,6 @@ impl Server {
         }
         if !a.ns.is_empty() {
             validate_ns(&a.ns).map_err(|e| anyhow!(e))?;
-            if a.ns != INTERNAL && self.env.get(SHARED_VAR) != Some("1") {
-                bail!(
-                    "posting to {} is refused: a shared namespace is read by other parties, so the person decides; they can allow it with {SHARED_VAR}=1 in the MCP server's environment, or post themselves with foremain bus post --ns {}",
-                    a.ns,
-                    a.ns
-                );
-            }
         }
         let ev = ops::post(
             &self.bus,
@@ -143,6 +137,7 @@ impl Server {
                 reference: a.reference,
                 msg: a.msg,
                 to: a.to,
+                shared_ok: ops::shared_approved(&self.env),
                 ..PostOpts::default()
             },
         )?;

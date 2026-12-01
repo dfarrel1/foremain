@@ -618,3 +618,72 @@ fn read_is_bounded_and_paged() {
     assert!(out.contains("recent-050") && out.contains("recent-119"));
     assert_eq!(sb.ok(&repo, &me, &["bus", "read", "--json"]), "");
 }
+
+/// Regression: only the MCP server refused a post to a shared namespace, so
+/// a session with a shell reached other parties with `foremain bus post
+/// --ns shared/<space>`. Every door now needs the person's approval.
+#[test]
+fn shared_post_needs_the_persons_approval() {
+    let sb = sandbox();
+    let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: shr\n")]);
+    let me = [("FOREMAIN_SESSION_ID", "s1"), ("AGENT_BUS_PARTY", "acme")];
+    let file = sb.root.join("state/agent-bus/buses/shr/shared/x.jsonl");
+
+    let o = sb.run(
+        &repo,
+        &me,
+        &["bus", "post", "--ns", "shared/x", "info", "to the partner"],
+    );
+    assert!(
+        !o.status.success(),
+        "a shared post without approval was accepted"
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("refused") && err.contains("FOREMAIN_BUS_SHARED=1"),
+        "{err}"
+    );
+    assert!(!file.exists(), "the refused event was written");
+
+    // An approval value other than 1 is not approval.
+    let o = sb.run(
+        &repo,
+        &[me[0], me[1], ("FOREMAIN_BUS_SHARED", "yes")],
+        &["bus", "post", "--ns", "shared/x", "info", "to the partner"],
+    );
+    assert!(!o.status.success());
+
+    // Internal posts need nothing.
+    sb.ok(&repo, &me, &["bus", "post", "info", "inside"]);
+
+    // With the person's approval the post is written, and an ack there too.
+    let approved = [me[0], me[1], ("FOREMAIN_BUS_SHARED", "1")];
+    let id = sb.ok(
+        &repo,
+        &approved,
+        &["bus", "post", "--ns", "shared/x", "info", "to the partner"],
+    );
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("to the partner")
+    );
+    let o = sb.run(
+        &repo,
+        &[("FOREMAIN_SESSION_ID", "s2"), me[1]],
+        &["bus", "ack", "--ns", "shared/x", id.trim()],
+    );
+    assert!(
+        !o.status.success(),
+        "a shared ack without approval was accepted"
+    );
+    sb.ok(
+        &repo,
+        &[
+            ("FOREMAIN_SESSION_ID", "s2"),
+            me[1],
+            ("FOREMAIN_BUS_SHARED", "1"),
+        ],
+        &["bus", "ack", "--ns", "shared/x", id.trim()],
+    );
+}

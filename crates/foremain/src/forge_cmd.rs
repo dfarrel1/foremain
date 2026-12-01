@@ -441,8 +441,7 @@ fn post_review_request(repo: &Repo, rq: &foremain_forge::ReviewRequest) -> Resul
             reference: String::new(),
             track: String::new(),
             msg: rq.message(),
-            to: Vec::new(),
-            force: false,
+            ..PostOpts::default()
         },
     )
     .map_err(|e| format!("{e:#}"))?;
