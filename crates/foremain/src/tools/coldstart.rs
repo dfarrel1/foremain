@@ -10,7 +10,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::coldstart as core;
 use serde_json::json;
 
-use super::common::{Repo, now_secs, private_dir, refuse, state_dir, write_private};
+use super::common::{Repo, ensure_private_dir, now_secs, refuse, state_dir, write_private};
 
 /// Largest marker accepted on standard input.
 const MAX_MARKER_BYTES: u64 = 64 * 1024;
@@ -200,7 +200,7 @@ fn fire(p: &Paths) -> Fired {
         }
         return Fired::default();
     }
-    if private_dir(&p.consumed).is_err() {
+    if ensure_private_dir(&p.consumed).is_err() {
         return Fired::default();
     }
     let stamp = foremain_core::git_text::utc_stamp(now_secs());
@@ -301,7 +301,7 @@ fn clear(p: &Paths) -> ExitCode {
         "{}.cleared.md",
         foremain_core::git_text::utc_stamp(now_secs())
     ));
-    match private_dir(&p.consumed).and_then(|()| fs::rename(&p.marker, &dest)) {
+    match ensure_private_dir(&p.consumed).and_then(|()| fs::rename(&p.marker, &dest)) {
         Ok(()) => {
             println!("cold-start marker cleared; kept at {}", dest.display());
             ExitCode::SUCCESS

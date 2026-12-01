@@ -134,7 +134,7 @@ pub fn decide(
 
 fn audit(env: &[(String, String)], r: &guard::Refusal) {
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-    let Some(dir) = state::state_dir(get("XDG_STATE_HOME"), get("HOME")) else {
+    let Some(dir) = state::state_dir_in(|k| get(k).map(str::to_owned)) else {
         return;
     };
     let now = std::time::SystemTime::now()
@@ -150,7 +150,7 @@ fn audit(env: &[(String, String)], r: &guard::Refusal) {
         "guard": r.guard.id(),
         "what": r.what,
     });
-    let _ = state::append_capped(&dir.join("audit.jsonl"), &line.to_string());
+    let _ = state::append_log(&dir.join("audit.jsonl"), &line.to_string());
 }
 
 /// Run as `git`: guard, then hand over to the real git.

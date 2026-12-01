@@ -75,19 +75,16 @@ impl HookEnv {
         self.get("HOME")
     }
 
+    /// `${XDG_CONFIG_HOME:-~/.config}` (the base, without `foremain`).
     fn config_dir(&self) -> Option<PathBuf> {
-        match (
-            self.get("XDG_CONFIG_HOME").filter(|s| s.starts_with('/')),
-            self.home(),
-        ) {
-            (Some(x), _) => Some(PathBuf::from(x)),
-            (None, Some(h)) => Some(Path::new(h).join(".config")),
-            _ => None,
-        }
+        foremain_sys::paths::Paths::from_lookup(|k| self.get(k).map(str::to_owned))
+            .base(foremain_sys::paths::Base::Config)
+            .ok()
+            .map(Path::to_path_buf)
     }
 
     fn state_dir(&self) -> Option<PathBuf> {
-        state::state_dir(self.get("XDG_STATE_HOME"), self.home())
+        state::state_dir_in(|k| self.get(k).map(str::to_owned))
     }
 }
 
@@ -178,7 +175,7 @@ impl Run<'_> {
                 self.harness,
                 self.event.kind.name()
             );
-            let _ = state::append_capped(&dir.join("foremain.log"), &line);
+            let _ = state::append_log(&dir.join("foremain.log"), &line);
         }
     }
 
@@ -527,7 +524,7 @@ fn refuse_unread(
             "what": r.what,
         });
         let _ = contained(|| {
-            let _ = state::append_capped(&dir.join("audit.jsonl"), &line.to_string());
+            let _ = state::append_log(&dir.join("audit.jsonl"), &line.to_string());
         });
     }
     rendered
@@ -564,7 +561,7 @@ fn log_to(env: &HookEnv, harness: &str, kind: EventKind, handler: &str, msg: &st
             foremain_core::session::rfc3339(env.now),
             kind.name()
         );
-        let _ = state::append_capped(&dir.join("foremain.log"), &line);
+        let _ = state::append_log(&dir.join("foremain.log"), &line);
     }
 }
 
@@ -791,7 +788,7 @@ fn audit(run: &Run, r: &guard::Refusal) {
         "guard": r.guard.id(),
         "what": r.what,
     });
-    if let Err(e) = state::append_capped(&dir.join("audit.jsonl"), &line.to_string()) {
+    if let Err(e) = state::append_log(&dir.join("audit.jsonl"), &line.to_string()) {
         run.log("audit", &e.to_string());
     }
 }
@@ -837,7 +834,7 @@ fn turn_end_nudges(run: &Run, out: &mut Outcome) {
         if handlers::handoff_due(baton_age, nudge_age, window) {
             out.notices.push(handlers::stop_nudge(track, window));
             if let Some(s) = &stamp
-                && let Err(e) = state::write_atomic(s, b"")
+                && let Err(e) = state::write_volatile(s, b"")
             {
                 run.log(names::HANDOFF_NUDGE, &e.to_string());
             }

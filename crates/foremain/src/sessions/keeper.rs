@@ -217,13 +217,13 @@ pub fn enable(ctx: &Ctx, harness: &str, skip: bool) -> Result<(), String> {
     overwatch_argv(harness, skip)?;
     let _ = fs::remove_file(disabled_path(ctx));
     let rec = serde_json::json!({"harness": harness, "skip_permissions": skip, "at": foremain_core::session::rfc3339(ctx.now)});
-    state::write_atomic(&enabled_path(ctx), rec.to_string().as_bytes()).map_err(|e| e.to_string())
+    state::write_private(&enabled_path(ctx), rec.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Disable Overwatch; this always wins over an enable.
 pub fn disable(ctx: &Ctx) -> Result<(), String> {
     let _ = fs::remove_file(enabled_path(ctx));
-    state::write_atomic(
+    state::write_private(
         &disabled_path(ctx),
         foremain_core::session::rfc3339(ctx.now).as_bytes(),
     )
@@ -291,7 +291,7 @@ pub fn overwatch_open(ctx: &Ctx, term: &dyn Terminal) -> Result<bool, String> {
     let st = overwatch_state(ctx);
     let argv = overwatch_argv(&st.harness, st.skip_permissions)?;
     let script = ctx.launch_dir().join("overwatch.sh");
-    state::write_atomic(&script, overwatch_script(ctx, &argv).as_bytes())
+    state::write_private(&script, overwatch_script(ctx, &argv).as_bytes())
         .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {

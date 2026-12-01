@@ -82,7 +82,7 @@ impl Iterm {
             "Name": ITERM_PROFILE, "Guid": ITERM_PROFILE,
             "Allow Title Setting": false, "Title Components": 1, "Triggers": []
         }]});
-        crate::hook::state::write_atomic(
+        crate::hook::state::write_private(
             &self.profiles_dir.join("foremain-session.json"),
             serde_json::to_string_pretty(&profile)
                 .unwrap_or_default()

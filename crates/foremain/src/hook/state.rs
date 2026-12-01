@@ -1,93 +1,47 @@
 //! foremAIn's own state under `${XDG_STATE_HOME}/foremain/` (design 12):
 //! atomic writes, 0600 files in 0700 directories, logs capped at 256 KB.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use foremain_sys::fsx::{self, Durability, Mode};
+use foremain_sys::paths::Paths;
+
+pub use foremain_sys::fsx::ensure_private_dir;
 
 use foremain_core::session::{self, CLOSED_RETENTION_SECS, SessionRecord, SessionState};
 
 /// Log size cap (design 12).
 pub const LOG_CAP: u64 = 256 * 1024;
 
-/// `${XDG_STATE_HOME:-$HOME/.local/state}/foremain`, or `None` without
-/// either variable.
-pub fn state_dir(xdg_state: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    match (xdg_state.filter(|s| s.starts_with('/')), home) {
-        (Some(x), _) => Some(Path::new(x).join("foremain")),
-        (None, Some(h)) if !h.is_empty() => Some(Path::new(h).join(".local/state/foremain")),
-        _ => None,
-    }
+/// `${XDG_STATE_HOME:-$HOME/.local/state}/foremain` from a variable lookup;
+/// `None` when neither variable is an absolute path.
+pub fn state_dir_in(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    Paths::from_lookup(get).state().ok()
 }
 
-/// Create `dir` (and parents) with mode 0700 for the directories created.
-pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
-    }
+/// `${XDG_STATE_HOME:-$HOME/.local/state}/foremain` from this process's
+/// environment.
+pub fn state_dir() -> Result<PathBuf, String> {
+    Paths::from_process().state().map_err(|e| e.to_string())
 }
 
-fn open_private(path: &Path, append: bool) -> std::io::Result<fs::File> {
-    let mut o = OpenOptions::new();
-    o.create(true);
-    if append {
-        o.append(true);
-    } else {
-        o.write(true).truncate(true);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    o.open(path)
+/// Write a file of foremAIn's own state: 0600 in 0700 directories, flushed
+/// to disk before the rename.
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    fsx::write_atomic(path, data, Mode::Private, Durability::Durable)
 }
 
-/// Write `data` to `path` atomically: a temp file beside it, then rename.
-pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    ensure_dir(dir)?;
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("f"),
-        std::process::id()
-    ));
-    {
-        let mut f = open_private(&tmp, false)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, path)
+/// Write state that every hook rewrites (the session registry, throttle
+/// stamps): atomic for readers, not flushed, since losing the last write
+/// in a crash costs nothing and a flush costs 5 to 10 ms on macOS.
+pub fn write_volatile(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    fsx::write_atomic(path, data, Mode::Private, Durability::Atomic)
 }
 
-/// Append one line to a log, keeping it under [`LOG_CAP`] by dropping its
-/// older half when it grows past the cap.
-pub fn append_capped(path: &Path, line: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        ensure_dir(dir)?;
-    }
-    if fs::metadata(path).is_ok_and(|m| m.len() > LOG_CAP) {
-        // Bytes, not text: the half-way point may fall inside a character,
-        // and a log with invalid UTF-8 is trimmed rather than emptied.
-        let bytes = fs::read(path).unwrap_or_default();
-        let keep = bytes.len() / 2;
-        let cut = bytes[keep..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(bytes.len(), |i| keep + i + 1);
-        write_atomic(path, &bytes[cut..])?;
-    }
-    let mut f = open_private(path, true)?;
-    writeln!(f, "{}", line.replace('\n', " "))
+/// Append one line to a private log capped at [`LOG_CAP`].
+pub fn append_log(path: &Path, line: &str) -> std::io::Result<()> {
+    fsx::append_line(path, line, LOG_CAP)
 }
 
 /// Append one redacted harness-neutral lens activity event for this session.
@@ -98,7 +52,7 @@ pub fn record_lens_event(state: &Path, ev: &foremain_core::lens::LensEvent) -> s
     let stem = base.strip_suffix(".json").unwrap_or(&base);
     let path = state.join("sessions").join(format!("{stem}.events.jsonl"));
     let line = serde_json::to_string(ev).map_err(std::io::Error::other)?;
-    append_capped(&path, &line)
+    append_log(&path, &line)
 }
 
 /// Write this session's registry entry after an event (design 4.1).
@@ -138,7 +92,7 @@ pub fn heartbeat(
     }
     let mut text = serde_json::to_vec_pretty(&rec).map_err(std::io::Error::other)?;
     text.push(b'\n');
-    write_atomic(&path, &text)?;
+    write_volatile(&path, &text)?;
     if rec.state == SessionState::Closed {
         prune_closed(&dir, now);
     }
@@ -250,57 +204,5 @@ mod tests {
         )
         .unwrap();
         assert!(!t.path().join("x.json").exists());
-    }
-
-    #[test]
-    fn log_stays_under_cap() {
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("l.log");
-        let line = "x".repeat(1000);
-        for _ in 0..600 {
-            append_capped(&p, &line).unwrap();
-        }
-        assert!(fs::metadata(&p).unwrap().len() <= LOG_CAP + 2000);
-    }
-
-    #[test]
-    fn log_rotation_cuts_at_a_line_inside_multibyte_text() {
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("l.log");
-        // The half-way byte falls inside a two-byte character.
-        let mut text = String::from("a");
-        while text.len() <= usize::try_from(LOG_CAP).unwrap() {
-            text.push_str(&"\u{e9}".repeat(99));
-            text.push('\n');
-        }
-        while text.is_char_boundary(text.len() / 2) {
-            text.insert(0, 'a');
-        }
-        fs::write(&p, &text).unwrap();
-        append_capped(&p, "next \u{2026}").unwrap();
-        let after = fs::read_to_string(&p).unwrap();
-        assert!(after.len() < text.len());
-        assert!(after.ends_with("next \u{2026}\n"));
-        assert!(after.starts_with('\u{e9}'), "starts on a line boundary");
-
-        // Invalid UTF-8 is trimmed, not emptied.
-        let mut bytes = vec![0xff_u8; usize::try_from(LOG_CAP).unwrap()];
-        bytes.extend_from_slice(b"\nkept\n");
-        fs::write(&p, &bytes).unwrap();
-        append_capped(&p, "x").unwrap();
-        assert_eq!(fs::read(&p).unwrap(), b"kept\nx\n");
-    }
-
-    #[test]
-    fn state_dir_prefers_xdg() {
-        assert_eq!(
-            state_dir(Some("/s"), Some("/h")),
-            Some(PathBuf::from("/s/foremain"))
-        );
-        assert_eq!(
-            state_dir(None, Some("/h")),
-            Some(PathBuf::from("/h/.local/state/foremain"))
-        );
-        assert_eq!(state_dir(Some("relative"), None), None);
     }
 }

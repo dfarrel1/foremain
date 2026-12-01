@@ -89,14 +89,10 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
 
 /// The default needles file: `${XDG_CONFIG_HOME:-$HOME/.config}/foremain/needles`.
 pub fn default_needles_path(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let dir = foremain_core::doctor::resolve_base_dir(
-        "XDG_CONFIG_HOME",
-        env("XDG_CONFIG_HOME").as_deref(),
-        env("HOME").as_deref(),
-        ".config",
-    );
-    dir.path
-        .map(|p| PathBuf::from(p).join("foremain").join("needles"))
+    foremain_sys::paths::Paths::from_lookup(env)
+        .config()
+        .ok()
+        .map(|p| p.join("needles"))
 }
 
 /// Scan `root` with the given needles text.

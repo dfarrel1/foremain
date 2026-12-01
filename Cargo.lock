@@ -1017,6 +1017,7 @@ dependencies = [
  "foremain-forge",
  "foremain-git",
  "foremain-shell",
+ "foremain-sys",
  "gethostname",
  "ratatui",
  "rustix",

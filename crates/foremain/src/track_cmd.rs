@@ -12,7 +12,6 @@
 //! directory and replace files atomically.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -473,32 +472,16 @@ impl<'a> Store<'a> {
 }
 
 /// Write `data` to `path` through a temporary file in the same directory
-/// and a rename, so no reader ever sees half a record.
+/// and a rename, so no reader ever sees half a record. Records are 0644
+/// (committed) and flushed to disk.
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-    fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    let file_name = path
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{file_name}.tmp-{}", std::process::id()));
-    let result = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
-        }
-        fs::rename(&tmp, path)
-    })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("could not write {}: {e}", path.display()));
-    }
-    Ok(())
+    foremain_sys::fsx::write_atomic(
+        path,
+        data,
+        foremain_sys::fsx::Mode::Shared,
+        foremain_sys::fsx::Durability::Durable,
+    )
+    .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// `git add -- <path>`, best effort: the record is written either way.

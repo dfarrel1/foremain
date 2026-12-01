@@ -173,8 +173,8 @@ impl Ctx {
     pub fn from_process() -> Result<Ctx, String> {
         let env = Env::from_process();
         let home = env.home().map_err(|e| format!("{e}\nfix: set HOME"))?;
-        let state = state::state_dir(env.get("XDG_STATE_HOME"), env.get("HOME"))
-            .ok_or("no state directory: set HOME or XDG_STATE_HOME")?;
+        let state = state::state_dir_in(|k| env.get(k).map(str::to_owned))
+            .ok_or("no state directory: set HOME or XDG_STATE_HOME to an absolute path")?;
         let config_dir = env
             .get("XDG_CONFIG_HOME")
             .filter(|s| s.starts_with('/'))
@@ -264,7 +264,7 @@ impl Ctx {
         m.insert(sid.to_owned(), name.to_owned());
         let mut text = serde_json::to_vec_pretty(&m).map_err(std::io::Error::other)?;
         text.push(b'\n');
-        state::write_atomic(&p, &text)
+        state::write_private(&p, &text)
     }
 
     /// Session ids named on running command lines (`--resume <id>`,

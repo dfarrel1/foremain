@@ -350,7 +350,7 @@ pub fn execute(
         return Ok(());
     }
     if o.prompt_file.is_none() && planned.iter().any(|p| p.kick) {
-        state::write_atomic(
+        state::write_private(
             &ctx.launch_dir().join("kickoff.txt"),
             format!("{}\n", recover::KICK_PROMPT).as_bytes(),
         )
@@ -358,7 +358,7 @@ pub fn execute(
     }
     let mut tabs = Vec::new();
     for p in planned {
-        state::write_atomic(&p.script, p.text.as_bytes())
+        state::write_private(&p.script, p.text.as_bytes())
             .map_err(|e| format!("write {}: {e}", p.script.display()))?;
         #[cfg(unix)]
         {
@@ -418,7 +418,7 @@ pub fn publish_once(ctx: &Ctx, bus: &str, verbose: bool) -> Result<usize, String
         .collect();
     sent.retain(|k, _| keep.contains(k));
     let text = serde_json::to_vec(&sent).map_err(|e| e.to_string())?;
-    state::write_atomic(&path, &text).map_err(|e| e.to_string())?;
+    state::write_private(&path, &text).map_err(|e| e.to_string())?;
     Ok(n)
 }
 

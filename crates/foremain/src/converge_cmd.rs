@@ -3,13 +3,13 @@
 //! drift. The work is in `foremain-converge`; this module parses arguments
 //! and prints.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_converge::{Options, Paths, Refusal};
 
-use crate::tools::common::{now_secs, state_dir};
+use crate::tools::common::now_secs;
 
 fn json_flag() -> Arg {
     Arg::new("json")
@@ -95,24 +95,11 @@ pub fn command() -> Command {
         )
 }
 
-fn config_dir() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").ok();
-    let value = std::env::var("XDG_CONFIG_HOME").ok();
-    foremain_core::doctor::resolve_base_dir(
-        "XDG_CONFIG_HOME",
-        value.as_deref(),
-        home.as_deref(),
-        ".config",
-    )
-    .path
-    .map(|p| PathBuf::from(p).join("foremain"))
-    .ok_or_else(|| "neither XDG_CONFIG_HOME nor HOME is an absolute path".to_owned())
-}
-
 fn paths() -> Result<Paths, String> {
+    let p = foremain_sys::paths::Paths::from_process();
     Ok(Paths {
-        config: config_dir()?,
-        state: state_dir()?,
+        config: p.config().map_err(|e| e.to_string())?,
+        state: p.state().map_err(|e| e.to_string())?,
     })
 }
 

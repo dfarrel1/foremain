@@ -2,7 +2,6 @@
 //! directory, private file writes, and bounded `git` and `gh` calls.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -217,60 +216,7 @@ impl Repo {
     }
 }
 
-/// `${XDG_STATE_HOME:-~/.local/state}/foremain`.
-pub fn state_dir() -> Result<PathBuf, String> {
-    base_dir("XDG_STATE_HOME", ".local/state")
-}
-
-fn base_dir(var: &'static str, suffix: &str) -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").ok();
-    let value = std::env::var(var).ok();
-    foremain_core::doctor::resolve_base_dir(var, value.as_deref(), home.as_deref(), suffix)
-        .path
-        .map(|p| PathBuf::from(p).join("foremain"))
-        .ok_or_else(|| format!("neither {var} nor HOME is an absolute path"))
-}
-
-/// Create `dir` and its missing parents, the leaf with mode 0700.
-pub fn private_dir(dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-/// Write `bytes` to `path` atomically (temp file and rename), mode 0600, in
-/// a 0700 directory.
-pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("path has no parent"))?;
-    private_dir(dir)?;
-    let tmp = dir.join(format!(
-        ".{}.tmp.{}",
-        path.file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        std::process::id()
-    ));
-    {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })
-}
+pub use crate::hook::state::{ensure_private_dir, state_dir, write_private};
 
 /// Total bytes of regular files under `p`, not following symlinks.
 pub fn dir_size(p: &Path) -> u64 {

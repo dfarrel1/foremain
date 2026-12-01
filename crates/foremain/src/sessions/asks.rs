@@ -78,7 +78,7 @@ pub fn save(l: &Loaded, now: i64) -> Result<(), String> {
         }
         Format::Lens => ask::write_back_lens(&l.original, &l.ask, now * 1000)?,
     };
-    state::write_atomic(&l.path, text.as_bytes())
+    state::write_private(&l.path, text.as_bytes())
         .map_err(|e| format!("write {}: {e}", l.path.display()))
 }
 
@@ -148,7 +148,7 @@ pub fn raise(asks_dir: &Path, r: &Raise, now_ms: i64) -> Result<Ask, String> {
     .collect();
     let mut text = serde_json::to_string_pretty(&a).map_err(|e| e.to_string())?;
     text.push('\n');
-    state::write_atomic(&asks_dir.join(format!("{}.json", a.id)), text.as_bytes())
+    state::write_private(&asks_dir.join(format!("{}.json", a.id)), text.as_bytes())
         .map_err(|e| format!("write the ask: {e}"))?;
     for old in olds {
         if let Some(l) = existing.iter().find(|l| l.ask.id == old.id) {

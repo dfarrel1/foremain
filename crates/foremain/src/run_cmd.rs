@@ -65,10 +65,7 @@ fn now() -> i64 {
 }
 
 fn state_dir() -> Option<PathBuf> {
-    state::state_dir(
-        std::env::var("XDG_STATE_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    )
+    state::state_dir().ok()
 }
 
 /// The session id: `FOREMAIN_SESSION_ID` when set; for Hermes, the

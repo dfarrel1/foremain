@@ -237,10 +237,7 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
 /// work tree beyond their own entries.
 /// `${XDG_STATE_HOME}/foremain/backups/<12 hex of the file's path>/<name>.<unix time>`.
 fn backup_path(path: &Path) -> Option<PathBuf> {
-    let dir = crate::hook::state::state_dir(
-        std::env::var("XDG_STATE_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    )?;
+    let dir = crate::hook::state::state_dir().ok()?;
     let key = foremain_core::coldstart::marker_key(&path.display().to_string());
     let name = path.file_name()?.to_string_lossy().into_owned();
     let now = std::time::SystemTime::now()
@@ -261,7 +258,7 @@ fn apply_change(c: &FileChange) -> std::io::Result<Option<PathBuf>> {
                 "no state directory for the backup (HOME and XDG_STATE_HOME unset)",
             )
         })?;
-        crate::hook::state::write_atomic(&p, b.as_bytes())?;
+        crate::hook::state::write_private(&p, b.as_bytes())?;
         kept = Some(p);
     }
     if let Some(a) = &c.after {

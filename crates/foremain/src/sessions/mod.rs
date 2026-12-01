@@ -643,7 +643,7 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
                 );
                 return ExitCode::SUCCESS;
             }
-            if let Err(e) = crate::hook::state::write_atomic(&unit.path, unit.text.as_bytes()) {
+            if let Err(e) = crate::hook::state::write_private(&unit.path, unit.text.as_bytes()) {
                 return fail(
                     "sessions keeper install",
                     &format!("write {}: {e}", unit.path.display()),
