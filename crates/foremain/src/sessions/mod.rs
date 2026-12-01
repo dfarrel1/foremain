@@ -13,6 +13,7 @@ pub mod keeper;
 pub mod lens;
 pub mod maps;
 pub mod recover;
+pub mod refs;
 pub mod terminal;
 pub mod top;
 
@@ -42,6 +43,8 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "publish"],
     &["sessions", "keeper"],
     &["sessions", "overwatch"],
+    &["sessions", "resolve"],
+    &["sessions", "context"],
 ];
 
 /// True when this module builds `path`.
@@ -157,6 +160,19 @@ fn sessions_command() -> Command {
                 .arg(Arg::new("every").long("every").value_name("SECONDS").default_value("300").value_parser(clap::value_parser!(u64))),
         )
         .subcommand(
+            Command::new("resolve")
+                .about("Find one session by <harness>:<id>, an id prefix, a tab name or track:<name>")
+                .arg(Arg::new("ref").required(true).value_name("REF"))
+                .arg(flag("hosts", "Also search the computers in sessions.machines (over SSH)"))
+                .arg(json()),
+        )
+        .subcommand(
+            Command::new("context")
+                .about("A redacted, harness-neutral handoff packet for one session")
+                .arg(Arg::new("ref").required(true).value_name("REF"))
+                .arg(flag("hosts", "Also search the computers in sessions.machines (over SSH)")),
+        )
+        .subcommand(
             Command::new("keeper")
                 .about("The background keeper as a launchd agent or systemd user unit; dry run by default")
                 .subcommand_required(true)
@@ -264,7 +280,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     }
 }
 
-fn lens_asks(ctx: &Ctx) -> PathBuf {
+pub(crate) fn lens_asks(ctx: &Ctx) -> PathBuf {
     ctx.claude().join("lens/asks")
 }
 
@@ -564,6 +580,25 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         }
         "keeper" => keeper_cmd(ctx, m),
         "overwatch" => overwatch_cmd(ctx, m),
+        "resolve" | "context" => {
+            let mut all = refs::local(ctx);
+            if m.get_flag("hosts") {
+                all.extend(refs::remote(ctx));
+            }
+            let reference = s(m, "ref").unwrap_or("");
+            let e = match refs::resolve(&all, reference) {
+                Ok(e) => e,
+                Err(msg) => return fail(&format!("sessions {verb}"), &msg),
+            };
+            if verb == "context" {
+                print!("{}", refs::context(ctx, e));
+            } else if m.get_flag("json") {
+                println!("{}", serde_json::to_string_pretty(e).unwrap_or_default());
+            } else {
+                print!("{}", refs::describe(e));
+            }
+            ExitCode::SUCCESS
+        }
         _ => ExitCode::from(2),
     }
 }
