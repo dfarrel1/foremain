@@ -283,6 +283,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
+| **SQL and ClickHouse configuration** | `docs/observability/queries/` (the saved queries of 26.5); `templates/observability/clickhouse/` (the store recipe of 26.4) | ClickHouse reads SQL and its own XML configuration; foremAIn sends the SQL over HTTP and never parses either |
 | **HCL (Terraform)** | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository, and the first-boot idle-stop script (`.tftpl`) rendered into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (23.13) |
 
 Go and Python leave the tree when their tools reach parity; nothing in foremAIn is written in them.
@@ -1719,7 +1720,7 @@ The work share is work-class tokens over all tokens, weighted as in 24.5; `forem
 
 ## 26. Observability
 
-**Status:** designed, except where a row says otherwise.
+**Status:** written: the backfill export (B1), the store recipe and the saved queries (B3). Designed: the live path (B2) and B4. Rows below say which.
 
 foremAIn exports what it already records about agent work (model calls, tool calls, hook decisions, sessions, usage limits, bus health) as OpenTelemetry traces and metrics, so a person can see where the tokens and the hours go and whether a change to the method made things better. Only numbers, classes, identifiers and hashes leave the computer; prompt text, reply text, command text and file contents never do.
 
@@ -1731,12 +1732,12 @@ One trace per agent session. Its spans nest: the session holds its model calls, 
 
 | Level | Span or metric | Source on disk | Key attributes | Status |
 |---|---|---|---|---|
-| Session | span `session`, from the first to the last call | usage ledger (24.4); session registry (`sessions/<harness>-<id>.json`) for owner and party | `gen_ai.conversation.id`, `foremain.harness`, `host.name`, `vcs.repository.name`, `foremain.track`, `foremain.owner` | designed |
-| Turn | span `chat <model>`, kind client, one per model call | usage ledger line (`usage-call.v1`) | `gen_ai.operation.name` = `chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.id`, `gen_ai.usage.input_tokens` (all input, cached included), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.agent.name`, `foremain.activity`, `foremain.activity.group`, `foremain.tier`, `foremain.billing`, `foremain.tokens.weighted` | designed |
-| Tool call | span `execute_tool <tool>`, child of the turn that asked for it, from the tool request to its result | Claude Code transcript: `tool_use` block and its `tool_result` | `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `foremain.activity`, `foremain.command.program`, `foremain.command.hash`, `foremain.pr.number` (CI polls), `error.type` | designed |
-| Hook | span `hook <event>`, its duration the hook's own run time | live: the spool line the hook writes; backfill: the activity stream (`sessions/<harness>-<id>.events.jsonl`) and `audit.jsonl`, without durations | `foremain.hook.event`, `foremain.hook.decision` (`allow`, `deny`, `send-back`, `info`), `foremain.guard`, `foremain.activity`, `foremain.command.hash` | designed |
-| Usage limit | span `usage_limit.wait`, from the harness's limit notice to the next successful model call on that computer | Claude Code transcript notice (the text the accounts view reads) and the usage ledger | `foremain.limit.name`, `foremain.limit.open` (no call yet) | designed |
-| Coordination | CI waits: the tool-call spans of class `ci-poll` and `wait`, with `foremain.pr.number`; bus health: gauges `foremain.bus.peer.age` and `foremain.bus.daemon.age` (seconds) per bus and peer | transcripts; `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` | `foremain.bus`, `foremain.bus.peer`, `foremain.bus.drift` | designed |
+| Session | span `session`, from the first to the last call | usage ledger (24.4); session registry (`sessions/<harness>-<id>.json`) for owner and party | `gen_ai.conversation.id`, `foremain.harness`, `host.name`, `vcs.repository.name`, `foremain.track`, `foremain.owner` | written |
+| Turn | span `chat <model>`, kind client, one per model call | usage ledger line (`usage-call.v1`) | `gen_ai.operation.name` = `chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.id`, `gen_ai.usage.input_tokens` (all input, cached included), `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.agent.name`, `foremain.activity`, `foremain.activity.group`, `foremain.tier`, `foremain.billing`, `foremain.tokens.weighted` | written |
+| Tool call | span `execute_tool <tool>`, child of the turn that asked for it, from the tool request to its result | Claude Code transcript: `tool_use` block and its `tool_result` | `gen_ai.operation.name` = `execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `foremain.activity`, `foremain.command.program`, `foremain.command.hash`, `foremain.pr.number` (`gh pr` commands and pull-request URLs), `error.type` | written |
+| Hook | span `hook <event>`, its duration the hook's own run time | live: the spool line the hook writes; backfill: the activity stream (`sessions/<harness>-<id>.events.jsonl`), without durations | `foremain.hook.event`, `foremain.hook.decision` (`allow`, `deny`, `send-back`, `info`), `foremain.guard`, `foremain.activity`, `foremain.command.hash`, `foremain.hook.latency_us` | backfill written; live designed (B2) |
+| Usage limit | span `usage_limit.wait`, from the harness's limit notice to the same session's next model call (the lane resumed, under the same or another account) | Claude Code transcript notice (the text the accounts view reads) and the usage ledger | `foremain.limit.name`, `foremain.limit.open` (the session has not resumed) | written |
+| Coordination | CI waits: the tool-call spans of class `ci-poll` and `wait`, with `foremain.pr.number`; bus health: gauges `foremain.bus.peer.age` and `foremain.bus.daemon.age` (seconds) per bus and peer | transcripts; `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` | `foremain.bus`, `foremain.bus.peer`, `foremain.bus.drift` | written |
 | Work item | span per track or PR, from claim to merge | track records and the forge (21) | project, owner, outcome, wall time | designed, later step |
 | Model latency and finish reason | `gen_ai.response.finish_reasons` and a turn duration | the transcript's `stop_reason` and line times | | designed, later step; until then a turn span has zero duration |
 
@@ -1764,7 +1765,7 @@ A test builds spans from fixture records that contain marker strings in every te
 
 | Mode | What it does |
 |---|---|
-| `foremain otel export --backfill --since 30d` | Runs `foremain usage scan`, then exports the ledger lines, transcripts, activity streams, audit lines and bus health from the window. Re-running it sends the same ids again; the saved queries count each span id once |
+| `foremain otel export --backfill --since 30d` | Runs `foremain usage scan`, then exports the ledger lines, transcripts, activity streams and bus health from the window (`--out <file>` writes the requests instead). Re-running it sends the same ids again; the saved queries count each span id once. Written |
 | Live, from `foremain hook` | Every hook event appends one line to `${XDG_STATE_HOME}/foremain/otel/spool.jsonl` (event, decision, guard id, activity class, command hash, the hook's run time in microseconds). At `turn.end` and `session.end`, when the last flush is over 60 seconds old, the hook starts `foremain otel flush` as a detached process and returns without waiting |
 | `foremain otel flush` | Under a lock, scans usage, then sends what is new since its own cursors: ledger bytes, transcript bytes (stopping before a tool call whose result is not yet written), the spool, idle sessions' spans, and bus health. A cursor moves only after the collector accepts the batch |
 
@@ -1774,18 +1775,18 @@ The export is written directly against the OTLP JSON encoding with the HTTP clie
 
 ### 26.4 Store
 
-**Recommended for a small team:** one OpenTelemetry Collector (contrib distribution, `otlp` receiver, `clickhouse` exporter) and one ClickHouse server on one always-on machine, run with Docker Compose. The collector listens on the machine's private-network address and on localhost, never a public interface; ClickHouse listens on localhost only. Data lives in named volumes, and ClickHouse's memory is capped so the machine's other work keeps its share. The exporter writes the standard tables (`otel_traces`, `otel_metrics_gauge`), so any tool that reads them can be used beside foremAIn's queries.
+**Recommended for a small team:** one OpenTelemetry Collector (contrib distribution, `otlp` receiver, `clickhouse` exporter) and one ClickHouse server on one always-on machine, run with Docker Compose from `templates/observability/` (`PRIVATE_ADDR=<address> docker compose up -d`). Written. Both run with host networking so each binds only what its configuration names: the collector on `PRIVATE_ADDR:4318` and `127.0.0.1:4318`, never a public interface; ClickHouse on `127.0.0.1:18123` (HTTP) and `127.0.0.1:19000` (native) only. Data lives in named volumes. ClickHouse's server memory is capped at 7 GB inside an 8 GB container limit, and the collector at 1 GB, so the machine's other work keeps its share. The exporter writes the standard tables (`otel_traces`, `otel_metrics_gauge`), so any tool that reads them can be used beside foremAIn's queries.
 
 **Alternative:** any OTLP back end. Because the export is plain OTLP, a team that already runs a Grafana stack, Jaeger, or an LLM observability tool can point the endpoint at it; the saved queries in 26.5 are ClickHouse SQL and do not carry over.
 
 ### 26.5 Saved queries
 
-SQL files in `docs/observability/queries/`, run by `foremain otel report` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:8123`), printed as tables. Each counts a span id once.
+SQL files in `docs/observability/queries/`, run by `foremain otel report [--days 30] [--query <name>]` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:18123`, the store recipe's address), printed as tables. Each counts a span id once. Written.
 
 | Query | Answers |
 |---|---|
 | `work-overhead-split.sql` | Weighted tokens by activity group (work, overhead, other) per day, session and machine, against the 90 percent goal of section 25 |
-| `limit-idle-hours.sql` | Hours spent waiting at a usage limit, per day, machine and limit |
+| `limit-idle-hours.sql` | Session-hours spent waiting at a usage limit, per day, machine and limit; sessions that have not resumed are counted, not summed |
 | `repeated-long-commands.sql` | Commands that ran over 60 seconds and ran again with the same hash in the same session within 30 minutes (the inchworm rule) |
 | `context-over-200k.sql` | Sessions whose context (all input of one call) passed 200,000 tokens, with the largest context and the calls past the line |
 | `ci-wait-per-pr.sql` | Time spent inside model turns polling or waiting on CI, per PR number |
@@ -1794,8 +1795,8 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report` agains
 
 | Step | Built | Gate |
 |---|---|---|
-| B0 | This section | |
-| B1 | `foremain otel export --backfill`: span model, OTLP JSON encoder, sources (ledger, transcripts, activity streams, audit, registry, bus health) | Golden test of the encoded spans; privacy test with marker strings; a backfill accepted by a real collector |
+| B0 | This section (written) | |
+| B1 | `foremain otel export --backfill`: span model, OTLP JSON encoder, sources (ledger, transcripts, activity streams, registry, bus health) (written) | Golden test of the encoded spans; privacy test with marker strings; a backfill accepted by a real collector |
 | B2 | Live path: hook spool line, detached `foremain otel flush`, cursors, cap | The hook's run time unchanged within noise with the endpoint set and the collector down; a turn's spans arrive within two minutes |
-| B3 | Store recipe and `foremain otel report` with the five queries | Each query runs on a real backfill |
+| B3 | Store recipe and `foremain otel report` with the five queries (written) | Each query runs on a real backfill |
 | B4 | Work-item spans, turn latency and finish reason, the detectors of section 25 over the store | |

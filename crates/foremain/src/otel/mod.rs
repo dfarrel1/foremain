@@ -5,6 +5,7 @@
 //! and bus health to the OTLP endpoint as traces and gauges. Only numbers,
 //! classes, identifiers and hashes are sent (26.2).
 
+pub mod report;
 pub mod send;
 pub mod sources;
 pub mod span;
@@ -53,6 +54,32 @@ pub fn command() -> Command {
                         .long("json")
                         .action(ArgAction::SetTrue)
                         .help("Print the counts as JSON"),
+                ),
+        )
+        .subcommand(
+            Command::new("report")
+                .about("Run the saved queries against ClickHouse and print them as tables")
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_name("N")
+                        .default_value("30")
+                        .value_parser(clap::value_parser!(u32).range(1..))
+                        .help("Window in days"),
+                )
+                .arg(
+                    Arg::new("query")
+                        .long("query")
+                        .value_name("NAME")
+                        .value_parser(report::QUERIES.iter().map(|q| q.0).collect::<Vec<_>>())
+                        .help("Run only this query"),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .value_name("FORMAT")
+                        .default_value("PrettyCompactMonoBlock")
+                        .help("ClickHouse output format (TSVWithNames, JSON, ...)"),
                 ),
         )
 }
@@ -246,7 +273,39 @@ fn party() -> String {
 pub fn run(m: &ArgMatches) -> ExitCode {
     match m.subcommand() {
         Some(("export", em)) => export(em),
+        Some(("report", rm)) => report_cmd(rm),
         _ => ExitCode::from(2),
+    }
+}
+
+fn report_cmd(m: &ArgMatches) -> ExitCode {
+    let days = m.get_one::<u32>("days").copied().unwrap_or(30);
+    let only = m.get_one::<String>("query");
+    let format = m
+        .get_one::<String>("format")
+        .map_or("PrettyCompactMonoBlock", String::as_str);
+    let base = report::url(|k| std::env::var(k).ok());
+    let mut failed = false;
+    for (name, about, sql) in report::QUERIES {
+        if only.is_some_and(|o| o != name) {
+            continue;
+        }
+        println!("## {name}: {about} (last {days} days)");
+        match report::run_query(&base, sql, days, format) {
+            Ok(text) if text.trim().is_empty() => println!("(no rows)\n"),
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                failed = true;
+                eprintln!(
+                    "foremain otel report: {name}: {e}\nwhy: the queries read ClickHouse over HTTP at {base}\nfix: set FOREMAIN_CLICKHOUSE_URL to the store's HTTP address"
+                );
+            }
+        }
+    }
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

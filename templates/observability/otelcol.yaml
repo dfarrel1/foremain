@@ -1,0 +1,48 @@
+# OpenTelemetry Collector for the store of design 26.4: OTLP over HTTP on the
+# private address and localhost, batched into ClickHouse (database otel; the
+# exporter creates the standard otel_traces and otel_metrics_* tables).
+receivers:
+  otlp/tailnet:
+    protocols:
+      http:
+        endpoint: ${env:PRIVATE_ADDR}:4318
+  otlp/local:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 800
+    spike_limit_mib: 200
+  batch:
+    send_batch_size: 10000
+    timeout: 5s
+exporters:
+  clickhouse:
+    endpoint: tcp://127.0.0.1:19000?dial_timeout=10s
+    database: otel
+    create_schema: true
+    timeout: 30s
+    retry_on_failure:
+      enabled: true
+    sending_queue:
+      enabled: true
+      queue_size: 1000
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp/tailnet, otlp/local]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouse]
+    metrics:
+      receivers: [otlp/tailnet, otlp/local]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouse]

@@ -1,0 +1,38 @@
+# The observability store of design 26.4: an OpenTelemetry Collector that
+# receives OTLP over HTTP and writes to ClickHouse.
+#
+# Host networking, so each service binds only the addresses its own config
+# names: the collector on PRIVATE_ADDR (a private-network address such as the
+# machine's tailnet address) and on localhost; ClickHouse on localhost only.
+#
+#   PRIVATE_ADDR=<private address> docker compose up -d
+name: obs
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.77.6
+    network_mode: host
+    restart: unless-stopped
+    # The server itself is capped at 7 GB in clickhouse/config.d/obs.xml.
+    mem_limit: 8g
+    cpus: 4
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - ch-logs:/var/log/clickhouse-server
+      - ./clickhouse/config.d:/etc/clickhouse-server/config.d:ro
+      - ./clickhouse/users.d:/etc/clickhouse-server/users.d:ro
+  otelcol:
+    image: otel/opentelemetry-collector-contrib:0.165.0
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 1g
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      PRIVATE_ADDR: ${PRIVATE_ADDR:?set PRIVATE_ADDR to a private-network address, never a public one}
+    volumes:
+      - ./otelcol.yaml:/etc/otelcol/config.yaml:ro
+    depends_on: [clickhouse]
+volumes:
+  ch-data:
+  ch-logs:
