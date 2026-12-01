@@ -212,7 +212,24 @@ pub enum Source {
     V1,
     /// No marker: defaults.
     None,
+    /// No marker, but the version 1 tracker directory holds track records:
+    /// version 1 defaults, read without writing anything into the repo.
+    InferredV1,
 }
+
+/// Whether the file names of a version 1 tracker's `tracks/` or
+/// `recently_completed/` directory include a track record (`<name>.yaml`;
+/// sentinel and hidden files do not count). The caller lists the directory.
+pub fn holds_track_records<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    names.into_iter().any(|n| {
+        n.strip_suffix(".yaml")
+            .is_some_and(|stem| !stem.is_empty() && !stem.starts_with(['.', '_']))
+    })
+}
+
+/// The one line a command prints when it reads a repo as version 1 by
+/// inference.
+pub const INFERRED_V1_NOTICE: &str = "foremain: no repo marker; reading track records from docs/project/active-work as a version 1 repo. fix: `foremain config migrate` writes .foremain.yaml with these paths (optional)";
 
 /// The configuration foremAIn acts on.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -487,6 +504,16 @@ impl Effective {
         Self::from_v2(&known).map(|e| (e, unknown))
     }
 
+    /// The configuration of a repo with no marker whose version 1 tracker
+    /// directory holds track records ([`holds_track_records`]): the version 1
+    /// defaults, with no marker file.
+    pub fn inferred_v1() -> Self {
+        let mut e = Self::from_v1("").unwrap_or_else(|_| Self::defaults());
+        e.source = Source::InferredV1;
+        e.marker = None;
+        e
+    }
+
     /// Read a `.claude/agent-workflow.yaml`, with the defaults today's
     /// tools use for the keys it leaves out.
     pub fn from_v1(text: &str) -> Result<Self, MarkerError> {
@@ -595,7 +622,7 @@ impl Effective {
             "forge.token_env" => self.forge.token_env.clone().unwrap_or_default(),
             "marker" => self.marker.clone().unwrap_or_default(),
             "schema_version" => match self.source {
-                Source::V1 => "1".into(),
+                Source::V1 | Source::InferredV1 => "1".into(),
                 _ => "2".into(),
             },
             _ => {
@@ -792,6 +819,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_v1_tracker_with_records_is_inferred() {
+        assert!(holds_track_records(["_schema_version", "parser.yaml"]));
+        assert!(!holds_track_records([
+            "_schema_version",
+            ".x.yaml",
+            "notes.md"
+        ]));
+        assert!(!holds_track_records(std::iter::empty()));
+        let e = Effective::inferred_v1();
+        assert_eq!(e.source, Source::InferredV1);
+        assert_eq!(e.tracker_dir, v1_defaults::TRACKER_DIR);
+        assert_eq!(e.worktrees_dir, v1_defaults::WORKTREES_DIR);
+        assert_eq!(e.marker, None);
+        assert_eq!(e.get("schema_version").as_deref(), Some("1"));
+    }
 
     #[test]
     fn no_marker_means_v2_defaults() {
