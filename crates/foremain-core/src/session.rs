@@ -81,6 +81,10 @@ pub struct SessionRecord {
     /// Antigravity conversation title (design 4.5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub native: BTreeMap<String, String>,
+    /// The harness process's pid, so a command the session runs can find its
+    /// own session by walking its parent processes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_pid: Option<u32>,
 }
 
 impl SessionRecord {
@@ -113,6 +117,7 @@ impl SessionRecord {
             last_activity: now.to_owned(),
             transcript: prev.and_then(|p| p.transcript.clone()),
             native: prev.map_or_default(|p| p.native.clone()),
+            harness_pid: prev.and_then(|p| p.harness_pid),
         }
     }
 
@@ -122,6 +127,15 @@ impl SessionRecord {
     pub fn with_transcript(mut self, transcript: Option<String>) -> Self {
         if let Some(t) = transcript.filter(|t| !t.is_empty()) {
             self.transcript = Some(t);
+        }
+        self
+    }
+
+    /// The same record with the harness's pid, when known.
+    #[must_use]
+    pub fn with_harness_pid(mut self, pid: Option<u32>) -> Self {
+        if pid.is_some() {
+            self.harness_pid = pid;
         }
         self
     }
@@ -253,7 +267,8 @@ mod tests {
     fn transcript_and_native_names_carry_over() {
         let r = rec("antigravity", "c1")
             .with_transcript(Some("/t/c1.jsonl".into()))
-            .with_native("title", "Fix the parser");
+            .with_native("title", "Fix the parser")
+            .with_harness_pid(Some(4242));
         let next = SessionRecord::next(
             Some(&r),
             "antigravity",
@@ -267,10 +282,11 @@ mod tests {
         .with_transcript(None);
         assert_eq!(next.transcript.as_deref(), Some("/t/c1.jsonl"));
         assert_eq!(next.native["title"], "Fix the parser");
+        assert_eq!(next.harness_pid, Some(4242));
         // A record written before these fields existed still reads.
         let old = r#"{"schema_version":1,"harness":"codex","session_id":"x","state":"waiting","last_event":"session.start","started_at":"t","last_activity":"t"}"#;
         let o: SessionRecord = serde_json::from_str(old).unwrap();
-        assert!(o.transcript.is_none() && o.native.is_empty());
+        assert!(o.transcript.is_none() && o.native.is_empty() && o.harness_pid.is_none());
     }
 
     #[test]

@@ -8,6 +8,15 @@
       "description": "The harness (`claude-code`, `codex`, ...).",
       "type": "string"
     },
+    "harness_pid": {
+      "description": "The harness process's pid, so a command the session runs can find its\nown session by walking its parent processes.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
     "last_activity": {
       "description": "When the last event was seen (RFC 3339, UTC).",
       "type": "string"
