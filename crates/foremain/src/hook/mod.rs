@@ -8,7 +8,6 @@
 
 pub(crate) mod facts;
 pub(crate) mod state;
-mod stubs;
 mod wired;
 
 use std::collections::HashMap;
@@ -759,7 +758,6 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::TurnEnd => {
             heartbeat(run);
-            stubs::verify_check(run.event, &mut out);
             if run.in_budget(names::HANDOFF_NUDGE) {
                 turn_end_nudges(run, &mut out);
             }

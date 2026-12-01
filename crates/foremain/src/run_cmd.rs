@@ -67,12 +67,6 @@ pub fn command() -> Command {
         )
 }
 
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
-}
-
 fn state_dir() -> Option<PathBuf> {
     state::state_dir().ok()
 }
@@ -101,7 +95,11 @@ fn session_id(harness: &str) -> String {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.subsec_nanos());
-            format!("run-{}-{}-{nanos:08x}", std::process::id(), now())
+            format!(
+                "run-{}-{}-{nanos:08x}",
+                std::process::id(),
+                crate::sessions::ctx::unix_now()
+            )
         })
 }
 
@@ -210,7 +208,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             harness,
             &id,
             kind,
-            now(),
+            crate::sessions::ctx::unix_now(),
             tree.as_ref().map(|t| t.main.display().to_string()),
             tree.as_ref().map(|t| t.toplevel.display().to_string()),
             track,

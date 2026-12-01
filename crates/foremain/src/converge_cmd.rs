@@ -9,8 +9,6 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_converge::{Options, Paths, Refusal};
 
-use crate::tools::common::now_secs;
-
 fn json_flag() -> Arg {
     Arg::new("json")
         .long("json")
@@ -108,10 +106,6 @@ fn refused(r: &Refusal) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn now() -> i64 {
-    i64::try_from(now_secs()).unwrap_or(i64::MAX)
-}
-
 fn print_json<T: serde::Serialize>(v: &T) {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
 }
@@ -142,7 +136,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 &get("branch"),
                 &machine,
                 im.get_flag("replace"),
-                now(),
+                crate::sessions::ctx::unix_now(),
             ) {
                 Ok(msg) => {
                     println!("{msg}");
@@ -151,17 +145,19 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 Err(r) => refused(&r),
             }
         }
-        Some(("status", sm)) => match foremain_converge::status(&p, now()) {
-            Ok(s) if sm.get_flag("json") => {
-                print_json(&s);
-                ExitCode::SUCCESS
+        Some(("status", sm)) => {
+            match foremain_converge::status(&p, crate::sessions::ctx::unix_now()) {
+                Ok(s) if sm.get_flag("json") => {
+                    print_json(&s);
+                    ExitCode::SUCCESS
+                }
+                Ok(s) => {
+                    print!("{}", s.render());
+                    ExitCode::SUCCESS
+                }
+                Err(r) => refused(&r),
             }
-            Ok(s) => {
-                print!("{}", s.render());
-                ExitCode::SUCCESS
-            }
-            Err(r) => refused(&r),
-        },
+        }
         Some(("service", _)) => {
             eprintln!(
                 "foremain converge service: {} (design section 22.3: the keeper is off until built; run `foremain converge` by hand or from your own scheduler)",
@@ -174,7 +170,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 apply: m.get_flag("apply"),
                 fix_drift: m.get_flag("fix-drift"),
                 to: m.get_one::<String>("to").cloned(),
-                now: now(),
+                now: crate::sessions::ctx::unix_now(),
             };
             match foremain_converge::converge(&p, &opts) {
                 Ok(r) if m.get_flag("json") => {
