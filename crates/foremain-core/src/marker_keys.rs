@@ -3,7 +3,9 @@
 //! This reads only the flat keys the guards and nudges need, from either
 //! marker version: `.foremain.yaml` (version 2, design 8.2) or the version 1
 //! `.claude/agent-workflow.yaml`, read until 1.0, through the one marker
-//! reader in [`crate::marker`]. When a marker does not parse strictly the
+//! reader in [`crate::marker`]. A version 2 marker with keys this version
+//! does not know (written for a newer foremAIn) keeps the keys it knows and
+//! names the rest in `ignored_keys`. When a marker does not parse at all the
 //! repo still counts as marked and the guards keep their defaults, because a
 //! hook must answer; `foremain config show` reports the parse error.
 
@@ -37,6 +39,9 @@ pub struct MarkerKeys {
     /// Why the marker did not load, with its fix; the keys above are then
     /// the defaults.
     pub load_error: Option<String>,
+    /// Top-level keys of a version 2 marker this version does not know and
+    /// ignored; the other keys still apply.
+    pub ignored_keys: Vec<String>,
 }
 
 /// Which marker file a repo carries.
@@ -68,9 +73,12 @@ fn truthy(v: &str) -> bool {
 impl MarkerKeys {
     /// Read the keys from a marker's text.
     pub fn parse(text: &str, version: MarkerVersion) -> Self {
-        let strict = match version {
-            MarkerVersion::V2 => Effective::from_v2(text),
-            MarkerVersion::V1 => Effective::from_v1(text),
+        let (strict, ignored_keys) = match version {
+            MarkerVersion::V2 => match Effective::from_v2_lenient(text) {
+                Ok((e, ignored)) => (Ok(e), ignored),
+                Err(e) => (Err(e), Vec::new()),
+            },
+            MarkerVersion::V1 => (Effective::from_v1(text), Vec::new()),
         };
         // A marker that does not load still marks the repo: the guards keep
         // their defaults (main checkout read-only) and the error is shown.
@@ -94,6 +102,7 @@ impl MarkerKeys {
             agent_refs: policy("agent_refs"),
             tab_title: policy("tab_title").is_some_and(|v| truthy(&v)),
             load_error,
+            ignored_keys,
             trunk: eff.trunk.clone(),
             check: eff.check.clone(),
             check_timeout: eff.check_timeout.clone(),
@@ -140,8 +149,21 @@ mod tests {
         assert!(m.master_readonly);
         assert_eq!(m.worktrees_dir, ".claude/worktrees");
         assert!(m.load_error.is_some());
-        let m = MarkerKeys::parse("schema_version: 2\nbogus: 1\n", MarkerVersion::V2);
+        let m = MarkerKeys::parse("schema_version: 2\ntrunk: [\n", MarkerVersion::V2);
         assert!(m.master_readonly);
-        assert!(m.load_error.as_deref().unwrap_or("").contains("bogus"));
+        assert!(m.load_error.is_some());
+    }
+
+    #[test]
+    fn unknown_v2_keys_are_ignored_and_known_keys_kept() {
+        let m = MarkerKeys::parse(
+            "schema_version: 2\nmaster_readonly: false\nworktrees_dir: wt\npolicies:\n  agent_refs: strict\nbogus: 1\n",
+            MarkerVersion::V2,
+        );
+        assert!(m.load_error.is_none());
+        assert!(!m.master_readonly);
+        assert_eq!(m.worktrees_dir, "wt");
+        assert_eq!(m.agent_refs.as_deref(), Some("strict"));
+        assert_eq!(m.ignored_keys, ["bogus"]);
     }
 }

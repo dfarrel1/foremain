@@ -73,7 +73,7 @@ fn a_marker_that_does_not_load_keeps_the_guard_on_and_says_why() {
     std::fs::remove_file(f.repo.join(".claude/agent-workflow.yaml")).unwrap();
     std::fs::write(
         f.repo.join(".foremain.yaml"),
-        "schema_version: 2\nbogus_key: 1\n",
+        "schema_version: 2\ncheck_timeout: soon\n",
     )
     .unwrap();
     let e = Env::default();
@@ -86,7 +86,7 @@ fn a_marker_that_does_not_load_keeps_the_guard_on_and_says_why() {
     );
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
-        err.contains("did not load") && err.contains("bogus_key"),
+        err.contains("did not load") && err.contains("check_timeout"),
         "{err}"
     );
     let o = f.hook(
@@ -103,6 +103,21 @@ fn a_marker_that_does_not_load_keeps_the_guard_on_and_says_why() {
         msg.contains("did not load") && msg.contains("fix:"),
         "{msg}"
     );
+}
+
+#[test]
+fn a_newer_marker_keeps_the_keys_this_version_knows() {
+    let f = Fixture::new();
+    std::fs::remove_file(f.repo.join(".claude/agent-workflow.yaml")).unwrap();
+    std::fs::write(
+        f.repo.join(".foremain.yaml"),
+        "schema_version: 2\nmaster_readonly: false\npolicies:\n  container_vm: refuse\nkey_from_a_newer_version: 1\n",
+    )
+    .unwrap();
+    let e = Env::default();
+    // The opt-in still applies, and master_readonly: false still holds.
+    assert_eq!(f.bash(&f.repo, "colima start", &e), "deny");
+    assert_eq!(f.bash(&f.repo, "git commit -m x", &e), "allow");
 }
 
 #[test]

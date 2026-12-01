@@ -454,6 +454,39 @@ impl Effective {
         Ok(e)
     }
 
+    /// Read a `.foremain.yaml` for a hook. Top-level keys this version does
+    /// not know (a newer foremAIn added them) are dropped and returned, and
+    /// the keys it knows still apply; strict [`Effective::from_v2`] would
+    /// refuse the whole marker, and a hook would fall back to every default,
+    /// silently dropping the repo's opt-ins. Anything else that does not
+    /// parse is still an error.
+    pub fn from_v2_lenient(text: &str) -> Result<(Self, Vec<String>), MarkerError> {
+        let strict = match Self::from_v2(text) {
+            Ok(e) => return Ok((e, Vec::new())),
+            Err(e) => e,
+        };
+        let Ok(serde_norway::Value::Mapping(mut map)) =
+            serde_norway::from_str::<serde_norway::Value>(text)
+        else {
+            return Err(strict);
+        };
+        let unknown: Vec<String> = map
+            .keys()
+            .filter_map(serde_norway::Value::as_str)
+            .filter(|k| !V2_KEYS.contains(k))
+            .map(str::to_owned)
+            .collect();
+        if unknown.is_empty() {
+            return Err(strict);
+        }
+        for k in &unknown {
+            map.remove(k.as_str());
+        }
+        let known = serde_norway::to_string(&serde_norway::Value::Mapping(map))
+            .map_err(|_| strict.clone())?;
+        Self::from_v2(&known).map(|e| (e, unknown))
+    }
+
     /// Read a `.claude/agent-workflow.yaml`, with the defaults today's
     /// tools use for the keys it leaves out.
     pub fn from_v1(text: &str) -> Result<Self, MarkerError> {
@@ -577,6 +610,23 @@ impl Effective {
         })
     }
 }
+
+/// The top-level keys of `.foremain.yaml` (`marker.v2`) this version reads.
+pub const V2_KEYS: &[&str] = &[
+    "schema_version",
+    "trunk",
+    "tracker_dir",
+    "worktrees_dir",
+    "bus",
+    "check",
+    "check_timeout",
+    "master_readonly",
+    "records",
+    "autonomous_allowlist",
+    "policies",
+    "harnesses",
+    "forge",
+];
 
 /// The keys `config get` answers.
 pub const KEYS: &[&str] = &[
@@ -703,6 +753,44 @@ pub fn ignore_lines(e: &Effective) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn v2_keys_match_the_model() {
+        let schema = serde_json::to_value(schemars::schema_for!(MarkerV2)).unwrap();
+        let mut props: Vec<&str> = schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        props.sort_unstable();
+        let mut keys = V2_KEYS.to_vec();
+        keys.sort_unstable();
+        assert_eq!(props, keys);
+    }
+
+    #[test]
+    fn hooks_read_a_newer_marker_leniently() {
+        let text = "schema_version: 2\nmaster_readonly: false\npolicies:\n  container_vm: refuse\nfuture_key: 1\nanother: {a: b}\n";
+        assert!(Effective::from_v2(text).is_err(), "strict refuses");
+        let (e, ignored) = Effective::from_v2_lenient(text).unwrap();
+        assert!(!e.master_readonly);
+        assert_eq!(
+            e.policies.get("container_vm").map(String::as_str),
+            Some("refuse")
+        );
+        assert_eq!(ignored, ["future_key", "another"]);
+        // Errors in known keys, a newer version and duplicate keys still refuse.
+        assert!(
+            Effective::from_v2_lenient("schema_version: 2\nmaster_readonly: maybe\nx: 1\n")
+                .is_err()
+        );
+        assert!(Effective::from_v2_lenient("schema_version: 3\nx: 1\n").is_err());
+        assert!(Effective::from_v2_lenient("schema_version: 2\ntrunk: a\ntrunk: b\n").is_err());
+        // A marker that parses strictly ignores nothing.
+        let (_, ignored) = Effective::from_v2_lenient("schema_version: 2\n").unwrap();
+        assert_eq!(ignored, Vec::<String>::new());
+    }
+
     use super::*;
 
     #[test]
