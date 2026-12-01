@@ -96,34 +96,106 @@ fn load_sessions(dir: &Path, opt: &Options) -> Vec<SessionRecord> {
     out
 }
 
-fn load_events(dir: &Path, opt: &Options) -> Vec<LensEvent> {
+/// What has been read of one activity stream.
+#[derive(Debug, Default)]
+struct Stream {
+    /// File identity: its inode on Unix (a rotation replaces the file).
+    id: u64,
+    /// Bytes read so far.
+    offset: u64,
+    /// A trailing line not yet ended by a newline.
+    partial: Vec<u8>,
+    /// The last events read, at most the view's limit.
+    events: std::collections::VecDeque<LensEvent>,
+}
+
+/// The activity streams read so far, so a refresh reads only what was
+/// appended since the last one. A stream that shrank or was replaced (log
+/// rotation) is read again from the start.
+#[derive(Debug, Default)]
+pub struct EventCache {
+    streams: std::collections::HashMap<std::path::PathBuf, Stream>,
+}
+
+#[cfg(unix)]
+fn file_id(m: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    m.ino()
+}
+
+#[cfg(not(unix))]
+fn file_id(_m: &fs::Metadata) -> u64 {
+    0
+}
+
+impl EventCache {
+    fn read(&mut self, p: &Path, limit: usize) {
+        let Ok(meta) = fs::metadata(p) else {
+            self.streams.remove(p);
+            return;
+        };
+        let st = self.streams.entry(p.to_path_buf()).or_default();
+        let id = file_id(&meta);
+        if id != st.id || meta.len() < st.offset {
+            *st = Stream {
+                id,
+                ..Stream::default()
+            };
+        }
+        if meta.len() == st.offset {
+            return;
+        }
+        let Ok(mut f) = fs::File::open(p) else {
+            return;
+        };
+        let mut buf = std::mem::take(&mut st.partial);
+        let had = buf.len();
+        if io::Seek::seek(&mut f, io::SeekFrom::Start(st.offset)).is_err()
+            || f.read_to_end(&mut buf).is_err()
+        {
+            buf.truncate(had);
+            st.partial = buf;
+            return;
+        }
+        st.offset += (buf.len() - had) as u64;
+        let end = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        st.partial = buf.split_off(end);
+        for ev in lens::parse_events(&String::from_utf8_lossy(&buf)) {
+            st.events.push_back(ev);
+            if st.events.len() > limit {
+                st.events.pop_front();
+            }
+        }
+    }
+}
+
+fn load_events(dir: &Path, opt: &Options, cache: &mut EventCache) -> Vec<LensEvent> {
     let Ok(rd) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut events = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for entry in rd.flatten() {
         let p = entry.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if !name.ends_with(".events.jsonl") {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&p) else {
-            continue;
-        };
-        for ev in lens::parse_events(&text) {
-            if let Some(h) = &opt.harness
-                && ev.harness != *h
-            {
-                continue;
-            }
-            if let Some(s) = &opt.session
-                && !ev.session_id.starts_with(s.as_str())
-            {
-                continue;
-            }
-            events.push(ev);
-        }
+        cache.read(&p, opt.limit);
+        seen.insert(p);
     }
+    cache.streams.retain(|p, _| seen.contains(p));
+    let mut events: Vec<LensEvent> = cache
+        .streams
+        .values()
+        .flat_map(|s| s.events.iter())
+        .filter(|ev| opt.harness.as_deref().is_none_or(|h| ev.harness == h))
+        .filter(|ev| {
+            opt.session
+                .as_deref()
+                .is_none_or(|s| ev.session_id.starts_with(s))
+        })
+        .cloned()
+        .collect();
     events.sort_by_key(|a| a.ts);
     if events.len() > opt.limit {
         events.drain(..events.len() - opt.limit);
@@ -133,9 +205,14 @@ fn load_events(dir: &Path, opt: &Options) -> Vec<LensEvent> {
 
 /// Gather a complete harness-neutral [`LensSnapshot`] from local state.
 pub fn snapshot(ctx: &Ctx, opt: &Options) -> LensSnapshot {
+    snapshot_with(ctx, opt, &mut EventCache::default())
+}
+
+/// [`snapshot`], reading the activity streams through `cache`.
+pub fn snapshot_with(ctx: &Ctx, opt: &Options, cache: &mut EventCache) -> LensSnapshot {
     let sessions_dir = ctx.state.join("sessions");
     let sessions = load_sessions(&sessions_dir, opt);
-    let events = load_events(&sessions_dir, opt);
+    let events = load_events(&sessions_dir, opt, cache);
     let mut skipped = Vec::new();
     let lens_asks = ctx.claude().join("lens/asks");
     let mut open_asks: Vec<_> = asks::load_all(&ctx.asks(), &lens_asks, &mut skipped)
@@ -262,6 +339,7 @@ fn tui_loop(
     let mut last_guide_ts: i64 = 0;
     let mut cached_narration: Option<String> = None;
     let mut last_refresh: Option<Instant> = None;
+    let mut cache = EventCache::default();
     let mut snap = LensSnapshot {
         now: 0,
         sessions: Vec::new(),
@@ -274,7 +352,7 @@ fn tui_loop(
         if last_refresh.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
             if let Ok(ctx) = Ctx::from_process() {
                 opt.guide = false;
-                snap = snapshot(&ctx, &opt);
+                snap = snapshot_with(&ctx, &opt, &mut cache);
                 if guide {
                     let latest = snap.events.last().map_or(0, |e| e.ts);
                     if latest != last_guide_ts || cached_narration.is_none() {
@@ -437,4 +515,88 @@ fn draw(f: &mut ratatui::Frame, snap: &LensSnapshot, guide: bool, scroll: usize)
     ))
     .style(Style::default().fg(Color::DarkGray));
     f.render_widget(footer, chunks[idx]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(ts: i64, sid: &str) -> String {
+        format!(
+            "{{\"schema_version\":1,\"ts\":{ts},\"harness\":\"codex\",\"session_id\":\"{sid}\",\"kind\":\"tool.before\",\"decision\":\"allow\"}}\n"
+        )
+    }
+
+    fn opts(limit: usize) -> Options {
+        Options {
+            harness: None,
+            session: None,
+            limit,
+            once: true,
+            json: false,
+            guide: false,
+            ollama_addr: String::new(),
+            ollama_model: String::new(),
+        }
+    }
+
+    fn append(p: &Path, s: &str) {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .unwrap()
+            .write_all(s.as_bytes())
+            .unwrap();
+    }
+
+    #[test]
+    #[allow(clippy::many_single_char_names)]
+    fn refreshes_read_only_what_was_appended() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = &tmp;
+        let p = t.path().join("codex-a.events.jsonl");
+        append(&p, &(line(1, "a") + &line(2, "a")));
+        let mut cache = EventCache::default();
+        let c = &mut cache;
+        let o = opts(100);
+        assert_eq!(load_events(t.path(), &o, c).len(), 2);
+        let off = c.streams[&p].offset;
+
+        // A half-written line waits for its newline.
+        let next = line(3, "a");
+        let (head, tail) = next.split_at(20);
+        append(&p, head);
+        assert_eq!(load_events(t.path(), &o, c).len(), 2);
+        append(&p, tail);
+        let ev = load_events(t.path(), &o, c);
+        assert_eq!(ev.iter().map(|e| e.ts).collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(c.streams[&p].offset > off);
+
+        // A rotation replaces the file: it is read again from the start.
+        let q = t.path().join("new");
+        fs::write(&q, line(2, "a") + &line(3, "a") + &line(4, "a")).unwrap();
+        fs::rename(&q, &p).unwrap();
+        let ev = load_events(t.path(), &o, c);
+        assert_eq!(ev.iter().map(|e| e.ts).collect::<Vec<_>>(), [2, 3, 4]);
+
+        // A removed stream drops out.
+        fs::remove_file(&p).unwrap();
+        assert_eq!(load_events(t.path(), &o, c).len(), 0);
+        assert!(c.streams.is_empty());
+    }
+
+    #[test]
+    fn the_limit_holds_per_stream_and_overall() {
+        let t = tempfile::tempdir().unwrap();
+        for sid in ["a", "b"] {
+            let text: String = (0..10).map(|i| line(i, sid)).collect();
+            fs::write(t.path().join(format!("codex-{sid}.events.jsonl")), text).unwrap();
+        }
+        let mut c = EventCache::default();
+        let ev = load_events(t.path(), &opts(4), &mut c);
+        assert_eq!(ev.len(), 4);
+        assert!(ev.iter().all(|e| e.ts >= 8));
+        assert!(c.streams.values().all(|s| s.events.len() <= 4));
+    }
 }
