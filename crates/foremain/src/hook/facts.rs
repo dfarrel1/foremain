@@ -174,6 +174,17 @@ pub fn find_marker(dirs: &[&Path]) -> Option<(PathBuf, MarkerVersion, MarkerKeys
             }
         }
     }
+    // No marker, but version 1 track records: the version 1 defaults apply,
+    // guards included (main checkout read-only), exactly as an empty
+    // version 1 marker would give.
+    for d in dirs {
+        if crate::repo::infers_v1(d) {
+            let mut keys = MarkerKeys::parse("", MarkerVersion::V1);
+            keys.inferred = true;
+            let p = d.join(foremain_core::marker::v1_defaults::TRACKER_DIR);
+            return Some((p, MarkerVersion::V1, keys));
+        }
+    }
     None
 }
 

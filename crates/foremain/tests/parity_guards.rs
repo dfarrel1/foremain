@@ -1552,6 +1552,42 @@ fn deliberate_main_checkout_can_fast_forward(harness: &'static str) {
     }
 }
 
+/// A repo with no marker that keeps version 1 track records gets the version
+/// 1 guard defaults, as an empty version 1 marker would: its main checkout is
+/// read-only. Without records, a marker-free repo stays unguarded.
+fn inferred_v1_repo_gets_the_v1_guard_defaults(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
+    let e = Env::default();
+    assert_eq!(f.bash(&f.plain, "git commit -m x", &e), "allow");
+    let tracks = f.plain.join("docs/project/active-work/tracks");
+    std::fs::create_dir_all(&tracks).unwrap();
+    std::fs::write(
+        tracks.join("demo.yaml"),
+        "name: demo\nowner: o\nstatus: active\n",
+    )
+    .unwrap();
+    assert_eq!(f.bash(&f.plain, "git commit -m x", &e), "deny");
+    assert_eq!(f.bash(&f.plain, "echo hi > README", &e), "deny");
+    assert_eq!(f.bash(&f.plain, "git pull --ff-only", &e), "allow");
+    let wt = f.plain.join(".claude/worktrees/real");
+    git(
+        &f.plain,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "track/real",
+            wt.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(f.bash(&wt, "git commit -m x", &e), "allow");
+    assert_eq!(
+        f.bash(&f.plain, "FOREMAIN_ALLOW=main-checkout git commit -m x", &e),
+        "allow"
+    );
+}
+
 /// Every suite above, once per harness.
 macro_rules! per_harness {
     ($($suite:ident),* $(,)?) => {
@@ -1588,5 +1624,6 @@ per_harness!(
     nested_and_wrapped_commands_are_guarded,
     unparseable_commands_fall_back_to_a_token_scan,
     review_bypasses_are_refused,
+    inferred_v1_repo_gets_the_v1_guard_defaults,
     deliberate_main_checkout_can_fast_forward,
 );

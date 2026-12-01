@@ -42,6 +42,9 @@ pub struct MarkerKeys {
     /// Top-level keys of a version 2 marker this version does not know and
     /// ignored; the other keys still apply.
     pub ignored_keys: Vec<String>,
+    /// No marker file: the version 1 defaults were inferred from the repo's
+    /// version 1 track records. Set by the caller that infers it.
+    pub inferred: bool,
 }
 
 /// Which marker file a repo carries.
@@ -103,6 +106,7 @@ impl MarkerKeys {
             tab_title: policy("tab_title").is_some_and(|v| truthy(&v)),
             load_error,
             ignored_keys,
+            inferred: false,
             trunk: eff.trunk.clone(),
             check: eff.check.clone(),
             check_timeout: eff.check_timeout.clone(),
