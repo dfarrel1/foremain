@@ -10,6 +10,7 @@ pub mod bus;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;
+pub mod converge;
 pub mod doctor;
 pub mod event;
 pub mod gates;

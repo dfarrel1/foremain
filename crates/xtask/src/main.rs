@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use foremain_core::closeout::CloseoutReport;
+use foremain_core::converge::{ConvergeConfig, ConvergeState, MachineFile, StateFile};
 use foremain_core::doctor::DoctorReport;
 use foremain_core::marker::MarkerV2;
 use foremain_core::personal::Finding;
@@ -103,6 +104,19 @@ fn schema_files() -> BTreeMap<&'static str, String> {
         schemars::schema_for!(Finding),
     );
     add("marker.v2.json", schemars::schema_for!(MarkerV2));
+    add("desired-state.v1.json", schemars::schema_for!(StateFile));
+    add(
+        "desired-state-machine.v1.json",
+        schemars::schema_for!(MachineFile),
+    );
+    add(
+        "converge-config.v1.json",
+        schemars::schema_for!(ConvergeConfig),
+    );
+    add(
+        "converge-state.v1.json",
+        schemars::schema_for!(ConvergeState),
+    );
     add("track-record.v2.json", schemars::schema_for!(Track));
     add(
         "team-directory.v1.json",

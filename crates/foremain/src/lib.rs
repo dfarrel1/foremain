@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 pub mod adapter_cmd;
 pub mod bus;
 pub mod config_cmd;
+pub mod converge_cmd;
 pub mod doctor;
 pub mod git_hook;
 pub mod hook;
@@ -195,6 +196,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "converge",
+        about: "Pull this machine's desired state from a signed git repo and converge",
+        verbs: &["init", "status", "service"],
+    },
+    Group {
         name: "prompt-line",
         about: "One short line for a shell prompt",
         verbs: &[],
@@ -280,8 +286,9 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook"]
+        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge"]
         | ["adapter" | "bus", _]
+        | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
@@ -311,6 +318,7 @@ pub fn command() -> Command {
             "config" => sub = config_cmd::command(),
             "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
+            "converge" => sub = converge_cmd::command(),
             "hook" => sub = hook_args(sub),
             "adapter" => sub = adapter_cmd::command(),
             "run" => sub = run_cmd::command(),
@@ -514,6 +522,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
             gm.get_flag("from-plugin"),
         ),
         ("bus", _) => bus::run(gm),
+        ("converge", _) => converge_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

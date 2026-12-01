@@ -16,6 +16,7 @@ path = "src/main.rs"
 clap.workspace = true
 foremain-adapters.workspace = true
 foremain-core.workspace = true
+foremain-converge.workspace = true
 foremain-bus.workspace = true
 anyhow.workspace = true
 foremain-git.workspace = true

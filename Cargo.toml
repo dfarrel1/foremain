@@ -15,6 +15,7 @@ foremain-core = { path = "crates/foremain-core" }
 foremain-git = { path = "crates/foremain-git" }
 foremain-shell = { path = "crates/foremain-shell" }
 foremain-adapters = { path = "crates/foremain-adapters" }
+foremain-converge = { path = "crates/foremain-converge" }
 clap = { version = "4", features = ["std", "help", "usage", "error-context", "suggestions"], default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

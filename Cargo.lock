@@ -1012,6 +1012,7 @@ dependencies = [
  "clap",
  "foremain-adapters",
  "foremain-bus",
+ "foremain-converge",
  "foremain-core",
  "foremain-git",
  "foremain-shell",
@@ -1046,6 +1047,17 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "foremain-converge"
+version = "0.0.0"
+dependencies = [
+ "foremain-core",
+ "foremain-git",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
