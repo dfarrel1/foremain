@@ -295,8 +295,16 @@ pub fn watch_for(root: &Path, session: &str, project: &str, lim: WatchLimits) ->
 /// A one-line report of finished sessions' temp dirs that `scratch sweep
 /// --apply` would remove; `None` when there are none. Removes nothing.
 pub fn stale_report(root: &Path, except: Option<&str>) -> Option<String> {
+    let dirs = sessions(root);
+    // A live session only keeps a directory, so when none would go even with
+    // no session live, the process table is not read (a `ps` of every
+    // process costs tens of milliseconds at session start).
+    let none_live = core::decide_sweep(&dirs, &BTreeSet::new(), except, core::DEFAULT_STALE_HOURS);
+    if !none_live.iter().any(|r| r.action == SweepAction::Remove) {
+        return None;
+    }
     let live = live_sessions().unwrap_or_default();
-    let rows = core::decide_sweep(&sessions(root), &live, except, core::DEFAULT_STALE_HOURS);
+    let rows = core::decide_sweep(&dirs, &live, except, core::DEFAULT_STALE_HOURS);
     rows.iter()
         .any(|r| r.action == SweepAction::Remove)
         .then(|| {

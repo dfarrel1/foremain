@@ -431,3 +431,45 @@ fn session_start_fires_the_cold_start_marker_once() {
     );
     assert_eq!(o.stdout, b"");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_tool_call_runs_git_once() {
+    // Regression: tool.before ran `git rev-parse` and then `git symbolic-ref`
+    // twice (registry and activity stream each asked for the branch); the
+    // branch now comes from HEAD in the git directory the first call names.
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let bin = f.root.join("logging-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let log = f.root.join("git-calls.log");
+    let shim = bin.join("git");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let env = Env::default().var("PATH", &path);
+    assert_eq!(f.bash(&f.repo, "ls -la", &env), "allow");
+    let calls = std::fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(calls.lines().count(), 1, "{calls}");
+    assert!(calls.starts_with("rev-parse"), "{calls}");
+}

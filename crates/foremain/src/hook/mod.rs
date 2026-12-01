@@ -148,6 +148,8 @@ struct Run<'a> {
     git_missing: bool,
     /// The bus named on the command line (`--bus`).
     bus: Option<&'a str>,
+    /// The current branch, read once.
+    branch: std::cell::OnceCell<Option<String>>,
 }
 
 impl Run<'_> {
@@ -187,10 +189,11 @@ impl Run<'_> {
         })
     }
 
+    /// The current branch, read once per hook run.
     fn branch(&self) -> Option<String> {
-        self.repo
-            .as_ref()
-            .and_then(|r| facts::branch(&r.tree.toplevel))
+        self.branch
+            .get_or_init(|| self.repo.as_ref().and_then(|r| r.tree.branch()))
+            .clone()
     }
 
     fn guard_context(&self) -> GuardContext {
@@ -452,11 +455,8 @@ pub fn handle(
         .filter(|p| p.is_absolute())
         .or_else(|| env.process_cwd.clone())
         .unwrap_or_else(|| PathBuf::from("/"));
-    let git_missing = event.kind == EventKind::SessionStart
-        && matches!(
-            foremain_git::git(["--version"], None, facts::GIT_TIMEOUT),
-            foremain_git::Outcome::NotFound
-        );
+    let git_missing =
+        event.kind == EventKind::SessionStart && !facts::on_path("git", env.get("PATH"));
     let repo = facts::tree_of(&cwd).map(|tree| {
         let mut dirs: Vec<&Path> = vec![&tree.toplevel, &tree.main];
         let project = env.get("CLAUDE_PROJECT_DIR").map(PathBuf::from);
@@ -476,6 +476,7 @@ pub fn handle(
         from_plugin,
         git_missing,
         bus: opts.bus.as_deref().filter(|b| !b.is_empty()),
+        branch: std::cell::OnceCell::new(),
     };
     if run.deferred(&[]) {
         // The repo wires foremAIn itself; the plugin copy stays silent.

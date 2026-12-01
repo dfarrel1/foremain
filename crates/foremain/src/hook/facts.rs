@@ -38,6 +38,52 @@ pub struct Tree {
     pub toplevel: PathBuf,
     /// The main worktree: the parent of the common git directory.
     pub main: PathBuf,
+    /// This work tree's own git directory (`git rev-parse --git-dir`).
+    pub git_dir: PathBuf,
+}
+
+impl Tree {
+    /// The current branch's short name, `None` when detached or unknown.
+    /// Read from `HEAD` in the git directory; git is asked only when the
+    /// file does not say (a reftable repository).
+    pub fn branch(&self) -> Option<String> {
+        match head(&self.git_dir) {
+            Head::Branch(b) => Some(b),
+            Head::Detached => None,
+            Head::Unknown => branch(&self.toplevel),
+        }
+    }
+}
+
+/// What `<git_dir>/HEAD` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Head {
+    /// On this branch.
+    Branch(String),
+    /// Detached at a commit.
+    Detached,
+    /// The file does not say (missing, or a reftable placeholder).
+    Unknown,
+}
+
+/// Read `<git_dir>/HEAD`.
+pub fn head(git_dir: &Path) -> Head {
+    let Ok(text) = std::fs::read_to_string(git_dir.join("HEAD")) else {
+        return Head::Unknown;
+    };
+    let text = text.trim();
+    if let Some(r) = text.strip_prefix("ref: ") {
+        return match r.strip_prefix("refs/heads/") {
+            // A reftable repository keeps a placeholder here.
+            Some(b) if !b.is_empty() && b != ".invalid" => Head::Branch(b.to_owned()),
+            _ => Head::Unknown,
+        };
+    }
+    if (text.len() == 40 || text.len() == 64) && text.bytes().all(|c| c.is_ascii_hexdigit()) {
+        Head::Detached
+    } else {
+        Head::Unknown
+    }
 }
 
 /// The work tree `dir` is in, or `None` (not a repo, git missing, timeout).
@@ -59,11 +105,13 @@ pub fn tree_of_with(program: &str, dir: &Path) -> Option<Tree> {
             "--path-format=absolute",
             "--show-toplevel",
             "--git-common-dir",
+            "--git-dir",
         ],
     )?;
     let mut lines = out.lines();
     let top = PathBuf::from(lines.next()?.trim());
     let common = canonical(Path::new(lines.next()?.trim()));
+    let git_dir = PathBuf::from(lines.next()?.trim());
     let main = if common.file_name().is_some_and(|n| n == ".git") {
         common
             .parent()
@@ -76,6 +124,7 @@ pub fn tree_of_with(program: &str, dir: &Path) -> Option<Tree> {
     Some(Tree {
         toplevel: canonical(&top),
         main: canonical(&main),
+        git_dir,
     })
 }
 
@@ -144,4 +193,60 @@ pub fn last_baton(dir: &Path, track: &str) -> Option<i64> {
     let grep = format!("wip({track}): handoff baton");
     git_out(dir, &["log", "-1", "--format=%ct", "-F", "--grep", &grep])
         .and_then(|s| s.trim().parse().ok())
+}
+
+/// True when `program` is an executable file in one of `path`'s
+/// directories: a file check, not a process.
+pub fn on_path(program: &str, path: Option<&str>) -> bool {
+    std::env::split_paths(path.unwrap_or_default()).any(|d| {
+        std::fs::metadata(d.join(program)).is_ok_and(|m| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                m.is_file() && m.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                m.is_file()
+            }
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn head_says_branch_detached_or_cannot_tell() {
+        let t = tempfile::tempdir().unwrap();
+        let read = |s: &str| {
+            std::fs::write(t.path().join("HEAD"), s).unwrap();
+            head(t.path())
+        };
+        assert_eq!(
+            read("ref: refs/heads/track/x\n"),
+            Head::Branch("track/x".into())
+        );
+        assert_eq!(read(&format!("{}\n", "a".repeat(40))), Head::Detached);
+        assert_eq!(read("ref: refs/heads/.invalid\n"), Head::Unknown);
+        assert_eq!(read("ref: refs/remotes/origin/main\n"), Head::Unknown);
+        assert_eq!(read("garbage"), Head::Unknown);
+        assert_eq!(head(&t.path().join("missing")), Head::Unknown);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn on_path_finds_executables_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("tool");
+        std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        let path = format!("/nonexistent:{}", t.path().display());
+        assert!(!on_path("tool", Some(&path)), "not executable");
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(on_path("tool", Some(&path)));
+        assert!(!on_path("other", Some(&path)));
+        assert!(!on_path("tool", None));
+    }
 }
