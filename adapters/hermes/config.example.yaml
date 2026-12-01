@@ -1,0 +1,25 @@
+# Example: what `foremain adapter install hermes --bus my-bus --repo /path/to/repo`
+# adds to a profile's config.yaml. Lines ending in the foremain comment are
+# foremAIn's; `foremain adapter uninstall hermes --apply` removes exactly those.
+model:
+  default: "your-model"
+# hooks: added by foremain adapter install hermes  # foremain
+hooks:  # foremain
+  pre_llm_call:  # foremain
+    - command: "foremain hook --harness hermes --session profile-hermes-0123abcd --repo /path/to/repo --bus my-bus prompt.submit"  # foremain
+      timeout: 30  # foremain
+  pre_tool_call:  # foremain
+    - matcher: "^(terminal|write_file|patch)$"  # foremain
+      command: "foremain hook --harness hermes --session profile-hermes-0123abcd --repo /path/to/repo --bus my-bus tool.before"  # foremain
+      timeout: 30  # foremain
+  on_session_end:  # foremain
+    - command: "foremain hook --harness hermes --session profile-hermes-0123abcd --repo /path/to/repo --bus my-bus session.end"  # foremain
+      timeout: 10  # foremain
+# mcp_servers: added by foremain adapter install hermes  # foremain
+mcp_servers:  # foremain
+  foremain:  # foremain
+    command: "foremain"  # foremain
+    args: ["bus", "mcp", "--bus", "my-bus"]  # foremain
+    env:  # foremain
+      FOREMAIN_HARNESS: "hermes"  # foremain
+      FOREMAIN_SESSION_ID: "profile-hermes-0123abcd"  # foremain

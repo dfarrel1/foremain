@@ -57,8 +57,8 @@ pub struct Fixture {
     pub plain: PathBuf,
     pub home: PathBuf,
     pub state: PathBuf,
-    /// The harness whose hook input the fixture sends (`claude-code` or
-    /// `codex`).
+    /// The harness whose hook input the fixture sends (`claude-code`,
+    /// `codex`, `pi` or `hermes`).
     pub harness: &'static str,
 }
 
@@ -115,8 +115,11 @@ impl Fixture {
     /// becomes an `apply_patch` call updating that file (Codex's only file
     /// writing tool), and the fields Codex adds to every hook input are set.
     pub fn harness_input(&self, input: &Value) -> Value {
-        if self.harness != "codex" {
-            return input.clone();
+        match self.harness {
+            "pi" => return pi_input(input),
+            "hermes" => return hermes_input(input),
+            "codex" => {}
+            _ => return input.clone(),
         }
         let mut v = input.clone();
         let Some(obj) = v.as_object_mut() else {
@@ -223,6 +226,79 @@ impl Fixture {
         });
         self.decide(cwd, &input, env)
     }
+}
+
+/// The file a Claude Code edit tool call writes, if it is one.
+fn edit_target(obj: &serde_json::Map<String, Value>) -> Option<(String, String)> {
+    let tool = obj.get("tool_name").and_then(Value::as_str)?;
+    if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+        return None;
+    }
+    let path = obj["tool_input"]
+        .get("file_path")
+        .or_else(|| obj["tool_input"].get("notebook_path"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    Some((tool.to_owned(), path))
+}
+
+/// A Claude Code tool call as the pi extension forwards pi's own call:
+/// `bash` with `command`; `write` (for Write) or `edit` (for the other edit
+/// tools) with `path`.
+fn pi_input(input: &Value) -> Value {
+    let mut v = input.clone();
+    let Some(obj) = v.as_object_mut() else {
+        return v;
+    };
+    if let Some((tool, path)) = edit_target(obj) {
+        let name = if tool == "Write" { "write" } else { "edit" };
+        obj.insert("tool_name".into(), json!(name));
+        obj.insert(
+            "tool_input".into(),
+            json!({"path": path, "edits": [{"oldText": "a", "newText": "b"}]}),
+        );
+    } else if obj.get("tool_name").and_then(Value::as_str) == Some("Bash") {
+        let cmd = obj["tool_input"]["command"].clone();
+        obj.insert("tool_name".into(), json!("bash"));
+        obj.insert("tool_input".into(), json!({ "command": cmd }));
+    }
+    if obj.contains_key("tool_name") {
+        obj.insert("hook_event_name".into(), json!("tool_call"));
+    }
+    v
+}
+
+/// A Claude Code tool call as Hermes sends it to a `pre_tool_call` shell
+/// hook: `terminal` with `command`; `write_file` (for Write) with `path` and
+/// `content`; `patch` in replace mode (for the other edit tools) with `path`.
+fn hermes_input(input: &Value) -> Value {
+    let mut v = input.clone();
+    let Some(obj) = v.as_object_mut() else {
+        return v;
+    };
+    if let Some((tool, path)) = edit_target(obj) {
+        if tool == "Write" {
+            obj.insert("tool_name".into(), json!("write_file"));
+            obj.insert("tool_input".into(), json!({"path": path, "content": "b"}));
+        } else {
+            obj.insert("tool_name".into(), json!("patch"));
+            obj.insert(
+                "tool_input".into(),
+                json!({"mode": "replace", "path": path, "old_string": "a", "new_string": "b"}),
+            );
+        }
+    } else if obj.get("tool_name").and_then(Value::as_str) == Some("Bash") {
+        let cmd = obj["tool_input"]["command"].clone();
+        obj.insert("tool_name".into(), json!("terminal"));
+        obj.insert("tool_input".into(), json!({ "command": cmd }));
+    }
+    if obj.contains_key("tool_name") {
+        obj.insert("hook_event_name".into(), json!("pre_tool_call"));
+    }
+    obj.entry("profile").or_insert(json!("default"));
+    obj.entry("extra").or_insert(json!({}));
+    v
 }
 
 /// Collects case results and fails once at the end with every mismatch.

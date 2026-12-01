@@ -70,10 +70,26 @@ fn state_dir() -> Option<PathBuf> {
     )
 }
 
-fn session_id() -> String {
+/// The session id: `FOREMAIN_SESSION_ID` when set; for Hermes, the
+/// profile's id, which its hooks and MCP server use too (one Hermes profile
+/// shares one gateway environment, so the profile is the session); else a
+/// new one.
+fn session_id(harness: &str) -> String {
+    let hermes = || {
+        (harness == foremain_adapters::hermes::HARNESS)
+            .then(|| {
+                foremain_adapters::hermes::profile_dir(
+                    std::env::var("HERMES_HOME").ok().as_deref(),
+                    std::env::var("HOME").ok().as_deref(),
+                )
+            })
+            .flatten()
+            .map(|d| foremain_adapters::hermes::profile_session_id(&d))
+    };
     std::env::var("FOREMAIN_SESSION_ID")
         .ok()
         .filter(|s| foremain_core::session::file_name("x", s).is_some())
+        .or_else(hermes)
         .unwrap_or_else(|| {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -155,7 +171,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let keys = tree
         .as_ref()
         .and_then(|t| facts::find_marker(&[&t.toplevel, &t.main]).map(|(_, _, k)| k));
-    let id = session_id();
+    let id = session_id(harness);
     let beat = |kind: EventKind| {
         let Some(dir) = state_dir() else { return };
         let track = tree

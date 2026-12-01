@@ -1,14 +1,16 @@
-//! Phase 2 and phase 3 parity gates (design 17): every case of the guard
+//! Phase 2, 3 and 9 parity gates (design 17): every case of the guard
 //! test suites of the tool foremAIn replaces (the `agent-workflow` hook
 //! suites `destructive-git-guard-tests.sh`,
 //! `master-worktree-git-guard-tests.sh`,
 //! `master-worktree-write-guard-tests.sh`, `docker-desktop-guard-tests.sh`
 //! and `agent-reference-guard-tests.sh`), replayed through the Claude Code
-//! hook input (phase 2) and through the Codex CLI hook input (phase 3) to
-//! the built `foremain` binary, must get the same allow or refuse. Each
-//! suite runs once per harness: `claude_code::<suite>` and `codex::<suite>`.
-//! For Codex, an edit tool's write is sent as the `apply_patch` call Codex
-//! makes for it (see `Fixture::harness_input`).
+//! hook input (phase 2), through the Codex CLI hook input (phase 3), and
+//! through the pi extension's and Hermes's `pre_tool_call` input (phase 9)
+//! to the built `foremain` binary, must get the same allow or refuse. Each
+//! suite runs once per harness: `claude_code::<suite>`, `codex::<suite>`,
+//! `pi::<suite>` and `hermes::<suite>`. An edit tool's write is sent as the
+//! call that harness makes for it: Codex `apply_patch`, pi `write`/`edit`,
+//! Hermes `write_file`/`patch` (see `Fixture::harness_input`).
 //!
 //! Transcription notes: absolute example paths under a home directory are
 //! written under `/srv/x/` instead (the guards read them by text, so the
@@ -1341,6 +1343,12 @@ macro_rules! per_harness {
         }
         mod codex {
             $( #[test] fn $suite() { super::$suite("codex") } )*
+        }
+        mod pi {
+            $( #[test] fn $suite() { super::$suite("pi") } )*
+        }
+        mod hermes {
+            $( #[test] fn $suite() { super::$suite("hermes") } )*
         }
     };
 }

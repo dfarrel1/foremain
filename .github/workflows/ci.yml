@@ -75,6 +75,21 @@ jobs:
       - run: cargo build -p foremain-wasm --target wasm32-unknown-unknown --release --locked
       - run: cargo xtask wasm-check target/wasm32-unknown-unknown/release/foremain_wasm.wasm
 
+  typescript:
+    name: type-check the pi extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Node; exact versions of the compiler and Node's types.
+      - run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/ts" typescript@5.8.3 @types/node@22.15.0
+      - run: >-
+          "$RUNNER_TEMP/ts/node_modules/.bin/tsc" --noEmit --strict --target es2022
+          --module nodenext --moduleResolution nodenext --types node
+          --typeRoots "$RUNNER_TEMP/ts/node_modules/@types" adapters/pi/foremain.ts
+
   deny:
     runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 10

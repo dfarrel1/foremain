@@ -90,6 +90,31 @@ pub fn codex_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
     out
 }
 
+/// pi session files by session id, under pi's agent directory
+/// (`PI_CODING_AGENT_DIR`, else `~/.pi/agent`) `sessions/<slug>/`.
+pub fn pi_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
+    let mut out = BTreeMap::new();
+    let Ok(slugs) = fs::read_dir(ctx.pi().join("sessions")) else {
+        return out;
+    };
+    for d in slugs.flatten() {
+        let Ok(rd) = fs::read_dir(d.path()) else {
+            continue;
+        };
+        for f in rd.flatten() {
+            let p = f.path();
+            if let Some(id) = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(transcripts::pi_id_from_name)
+            {
+                out.insert(id.to_owned(), p.clone());
+            }
+        }
+    }
+    out
+}
+
 /// Read a transcript's tail with the harness's reader.
 pub fn tail_of(harness: &str, p: &Path) -> Transcript {
     let Some((text, partial)) = read_tail(p, TAIL_BYTES) else {
@@ -97,6 +122,7 @@ pub fn tail_of(harness: &str, p: &Path) -> Transcript {
     };
     match harness {
         "codex" => transcripts::codex(&text),
+        "pi" => transcripts::pi(&text, partial),
         _ => transcripts::claude(&text, partial),
     }
 }
@@ -252,10 +278,12 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
         });
     }
     let codex_tx = codex_transcripts(ctx);
+    let pi_tx = pi_transcripts(ctx);
     for rec in registry_live(ctx) {
         let last = foremain_core::session::parse_rfc3339(&rec.last_activity).unwrap_or(0);
         let path = match rec.harness.as_str() {
             "codex" => codex_tx.get(&rec.session_id),
+            "pi" => pi_tx.get(&rec.session_id),
             _ => None,
         };
         let t = path.map_or_default(|p| tail_of(&rec.harness, p));

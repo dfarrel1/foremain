@@ -197,7 +197,15 @@ impl Ctx {
         self.home.join(".claude")
     }
 
-    /// `~/.codex`, or `CODEX_HOME`.
+    /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
+    pub fn pi(&self) -> PathBuf {
+        self.env
+            .get("PI_CODING_AGENT_DIR")
+            .filter(|s| s.starts_with('/'))
+            .map_or_else(|| self.home.join(".pi/agent"), PathBuf::from)
+    }
+
+    /// Codex's home: `CODEX_HOME`, else `~/.codex`.
     pub fn codex(&self) -> PathBuf {
         self.env
             .get("CODEX_HOME")

@@ -3,10 +3,12 @@
 //! [`Outcome`](foremain_core::event::Outcome) in, that harness's output and
 //! exit code out. Adapters translate; they decide no policy.
 //!
-//! Built: Claude Code and Codex CLI. The others follow (design 17).
+//! Built: Claude Code, Codex CLI, pi and Hermes. The others follow (design 17).
 
 pub mod claude_code;
 pub mod codex;
+pub mod hermes;
+pub mod pi;
 pub mod transcripts;
 
 /// What a hook prints and how it exits.
@@ -28,6 +30,6 @@ pub const HARNESSES: &[(&str, bool)] = &[
     ("gemini", false),
     ("cursor", false),
     ("opencode", false),
-    ("pi", false),
-    ("hermes", false),
+    ("pi", true),
+    ("hermes", true),
 ];

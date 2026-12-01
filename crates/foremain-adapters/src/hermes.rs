@@ -1,0 +1,730 @@
+//! The Hermes adapter (design 4.3, 5.1): shell hooks in a Hermes profile's
+//! `config.yaml` call `foremain hook --harness hermes ... <event>` with
+//! Hermes's hook JSON on standard input.
+//!
+//! Target: Hermes Agent [`TARGET_VERSION`] and its shell-hook format.
+//!
+//! | Hermes hook | Core event | Notes |
+//! |---|---|---|
+//! | `pre_llm_call` with `extra.is_first_turn` | `session.start` | the context goes into the first turn; cold start runs here |
+//! | `pre_llm_call` | `prompt.submit` | |
+//! | `pre_tool_call` | `tool.before` | `terminal` (`command`, `workdir`), `write_file` and `patch` (`path`, or a patch envelope) |
+//! | `on_session_end` | `session.end` | |
+//!
+//! Hermes has no end-of-turn hook foremAIn uses; verification falls back to
+//! `pre-push` and `foremain run` (design 5.1). A Hermes version without
+//! `pre_tool_call` skips that entry with a warning, and the `git` shim and
+//! git hooks (`foremain adapter install git`) remain the guard.
+//!
+//! Hooks, tools and MCP servers run in a gateway process that outlives one
+//! chat and keeps the environment of the chat that started it, outside the
+//! project directory. So every command names the repository (`--repo`), the
+//! bus (`--bus`) and the session (`--session`) explicitly, and the session is
+//! the profile: one entry per profile in the registry, and one profile
+//! (`HERMES_HOME`) per concurrent session.
+//!
+//! Input: `hook_event_name`, `tool_name`, `tool_input`, `session_id`, `cwd`,
+//! `profile`, `extra`. Output: `{"context": ...}` adds text to the turn;
+//! a refusal is `{"action": "block", "message": ...}` on standard output,
+//! the text on standard error, and exit 2.
+//!
+//! Config writes (design 12, 13.5): every line foremAIn adds to
+//! `config.yaml` ends with the comment [`TAG`], so `uninstall` removes
+//! exactly those lines, and a mapping key foremAIn created stays when the
+//! person has since put entries of their own under it.
+
+use foremain_core::event::{Event, EventKind, Outcome, Tool};
+use serde_json::{Value, json};
+
+use crate::Rendered;
+use crate::codex::{patch_paths, shell_quote};
+
+/// The harness name on the command line.
+pub const HARNESS: &str = "hermes";
+
+/// The Hermes Agent version whose hook format this adapter targets.
+pub const TARGET_VERSION: &str = "0.22.5";
+
+/// The comment that ends every line foremAIn adds to `config.yaml`.
+pub const TAG: &str = "# foremain";
+
+/// A top-level key foremAIn turned from an empty inline value (`hooks: {}`)
+/// into a block; `uninstall` puts the value back.
+const WAS: &str = "# foremain-was: ";
+
+/// The tools `pre_tool_call` is matched on.
+pub const TOOL_MATCHER: &str = "^(terminal|write_file|patch)$";
+
+fn str_field(v: &Value, k: &str) -> Option<String> {
+    v.get(k)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// Parse Hermes's hook JSON for `kind`. The first `pre_llm_call` of a
+/// session (`extra.is_first_turn`) is `session.start`. Unknown fields are
+/// ignored; empty input is an event with nothing known.
+pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
+    let mut ev = Event::new(kind);
+    if input.trim().is_empty() {
+        return Ok(ev);
+    }
+    let v: Value =
+        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
+    if !v.is_object() {
+        return Err("hook input is not a JSON object".into());
+    }
+    let first = v["extra"]["is_first_turn"].as_bool().unwrap_or(false)
+        || v["hook_event_name"].as_str() == Some("on_session_start");
+    if kind == EventKind::PromptSubmit && first {
+        ev.kind = EventKind::SessionStart;
+    }
+    ev.session_id = str_field(&v, "session_id");
+    ev.cwd = str_field(&v, "cwd");
+    if kind == EventKind::ToolBefore {
+        let name = str_field(&v, "tool_name").unwrap_or_default();
+        let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+        if let Some(dir) = str_field(&input, "workdir") {
+            ev.cwd = Some(match &ev.cwd {
+                Some(base) if !dir.starts_with('/') => {
+                    format!("{}/{dir}", base.trim_end_matches('/'))
+                }
+                _ => dir,
+            });
+        }
+        ev.tool = Some(match name.as_str() {
+            "terminal" => Tool::Shell {
+                command: str_field(&input, "command").unwrap_or_default(),
+            },
+            "write_file" | "patch" => {
+                let mut paths: Vec<String> = str_field(&input, "path").into_iter().collect();
+                if let Some(p) = str_field(&input, "patch") {
+                    for q in patch_paths(&p) {
+                        if !paths.contains(&q) {
+                            paths.push(q);
+                        }
+                    }
+                }
+                match paths.len() {
+                    0 => Tool::Other { name },
+                    1 => Tool::Write {
+                        tool: name,
+                        path: paths.remove(0),
+                    },
+                    _ => Tool::Writes { tool: name, paths },
+                }
+            }
+            _ => Tool::Other { name },
+        });
+    }
+    Ok(ev)
+}
+
+/// Render an outcome as Hermes reads it for `kind` (the event as parsed:
+/// a first `pre_llm_call` is `session.start`).
+pub fn render(kind: EventKind, outcome: &Outcome) -> Rendered {
+    if let Some(r) = &outcome.refusal {
+        return Rendered {
+            stdout: format!("{}\n", json!({"action": "block", "message": r.text})),
+            stderr: format!("{}\n", r.text),
+            exit: 2,
+        };
+    }
+    // `pre_llm_call` is the only hook whose output reaches the turn. Hermes
+    // has no separate channel to the person, so notices go in with the
+    // context, labelled.
+    if !matches!(kind, EventKind::SessionStart | EventKind::PromptSubmit) {
+        return Rendered::default();
+    }
+    let mut parts = outcome.context.clone();
+    parts.extend(
+        outcome
+            .notices
+            .iter()
+            .map(|n| format!("foremAIn notice for the person:\n{n}")),
+    );
+    if parts.is_empty() {
+        return Rendered::default();
+    }
+    Rendered {
+        stdout: format!("{}\n", json!({"context": parts.join("\n\n")})),
+        stderr: String::new(),
+        exit: 0,
+    }
+}
+
+/// The session id of a Hermes profile: every chat of a profile shares one
+/// gateway environment, so the profile is the session. Readable, and unique
+/// per profile directory.
+pub fn profile_session_id(hermes_home: &str) -> String {
+    let home = hermes_home.trim_end_matches('/');
+    let base: String = home
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let base = base.trim_matches('-');
+    let base = if base.is_empty() { "hermes" } else { base };
+    let key = foremain_core::coldstart::marker_key(home);
+    format!("profile-{base}-{}", &key[..8])
+}
+
+/// The profile directory: `HERMES_HOME`, else `~/.hermes`.
+pub fn profile_dir(hermes_home: Option<&str>, home: Option<&str>) -> Option<String> {
+    hermes_home
+        .filter(|h| !h.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            home.filter(|h| !h.is_empty())
+                .map(|h| format!("{}/.hermes", h.trim_end_matches('/')))
+        })
+}
+
+/// What the `config.yaml` entries name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Params {
+    /// The repository the profile's sessions work in.
+    pub repo: String,
+    /// The profile's session id ([`profile_session_id`]).
+    pub session: String,
+    /// The bus, when the repository declares one or the person named one.
+    pub bus: Option<String>,
+}
+
+/// The Hermes hook each core event is wired to, its matcher, and its time
+/// limit in seconds.
+pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind, u32)> {
+    vec![
+        ("pre_llm_call", None, EventKind::PromptSubmit, 30),
+        (
+            "pre_tool_call",
+            Some(TOOL_MATCHER),
+            EventKind::ToolBefore,
+            30,
+        ),
+        ("on_session_end", None, EventKind::SessionEnd, 10),
+    ]
+}
+
+/// The command a wired event runs (split by Hermes with `shlex`, no shell).
+pub fn command_for(kind: EventKind, p: &Params) -> String {
+    let mut w = vec![
+        "foremain".to_owned(),
+        "hook".into(),
+        "--harness".into(),
+        HARNESS.into(),
+        "--session".into(),
+        shell_quote(&p.session),
+        "--repo".into(),
+        shell_quote(&p.repo),
+    ];
+    if let Some(b) = &p.bus {
+        w.push("--bus".into());
+        w.push(shell_quote(b));
+    }
+    w.push(kind.name().into());
+    w.join(" ")
+}
+
+/// A YAML double-quoted scalar (JSON string syntax is valid YAML).
+fn q(s: &str) -> String {
+    Value::String(s.to_owned()).to_string()
+}
+
+/// foremAIn's entries: top-level key, then each child key with its lines
+/// (indented relative to the child's own items).
+type Section = (&'static str, Vec<(&'static str, Vec<String>)>);
+
+fn sections(p: &Params) -> Vec<Section> {
+    let mut hooks = Vec::new();
+    for (hook, matcher, kind, timeout) in wiring() {
+        let mut lines = Vec::new();
+        match matcher {
+            Some(m) => {
+                lines.push(format!("- matcher: {}", q(m)));
+                lines.push(format!("  command: {}", q(&command_for(kind, p))));
+            }
+            None => lines.push(format!("- command: {}", q(&command_for(kind, p)))),
+        }
+        lines.push(format!("  timeout: {timeout}"));
+        hooks.push((hook, lines));
+    }
+    let mut out = vec![("hooks", hooks)];
+    // The MCP server runs in the gateway too, outside the project: it is
+    // written only when the bus can be named.
+    if let Some(b) = &p.bus {
+        out.push((
+            "mcp_servers",
+            vec![(
+                "foremain",
+                vec![
+                    format!("command: {}", q("foremain")),
+                    format!(
+                        "args: [{}, {}, {}, {}]",
+                        q("bus"),
+                        q("mcp"),
+                        q("--bus"),
+                        q(b)
+                    ),
+                    "env:".into(),
+                    format!("  FOREMAIN_HARNESS: {}", q(HARNESS)),
+                    format!("  FOREMAIN_SESSION_ID: {}", q(&p.session)),
+                ],
+            )],
+        ));
+    }
+    out
+}
+
+fn indent(l: &str) -> usize {
+    l.len() - l.trim_start_matches(' ').len()
+}
+
+fn blank(l: &str) -> bool {
+    l.trim().is_empty()
+}
+
+fn is_tagged(l: &str) -> bool {
+    l.trim_end().ends_with(TAG)
+}
+
+fn tag(l: &str) -> String {
+    format!("{l}  {TAG}")
+}
+
+/// The value after `key:` on a line that is exactly that key at `ind`
+/// spaces, comments dropped; `None` when the line is not that key.
+fn key_value(l: &str, ind: usize, key: &str) -> Option<String> {
+    if indent(l) != ind {
+        return None;
+    }
+    let rest = l[ind..].strip_prefix(key)?.strip_prefix(':')?;
+    if !(rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t')) {
+        return None;
+    }
+    let v = rest.split(" #").next().unwrap_or("").trim();
+    Some(if v.starts_with('#') {
+        String::new()
+    } else {
+        v.to_owned()
+    })
+}
+
+/// The end (exclusive) of the block under the line at `at`: every
+/// following line that is blank, more indented, or (for a sequence written
+/// at the key's own indent) a `- ` item at `ind`; trailing blank lines are
+/// left out.
+fn block_end(lines: &[String], at: usize, ind: usize, items_at_key: bool) -> usize {
+    let mut end = at + 1;
+    let mut last = at + 1;
+    while end < lines.len() {
+        let l = &lines[end];
+        if blank(l) {
+            end += 1;
+            continue;
+        }
+        let i = indent(l);
+        let inside = i > ind || (items_at_key && i == ind && l[i..].starts_with("- "));
+        if !inside {
+            break;
+        }
+        end += 1;
+        last = end;
+    }
+    last
+}
+
+/// `config.yaml` with foremAIn's entries added (after removing any earlier
+/// copy). Refuses a file whose `hooks` or `mcp_servers` foremAIn cannot
+/// extend line by line, and an MCP server named `foremain` it did not write.
+pub fn merge_ours(text: &str, p: &Params) -> Result<String, String> {
+    let stripped = strip_ours(text);
+    let mut lines: Vec<String> = stripped.lines().map(str::to_owned).collect();
+    for (top, children) in sections(p) {
+        let at = lines.iter().position(|l| key_value(l, 0, top).is_some());
+        let Some(at) = at else {
+            lines.push(tag(&format!(
+                "# {top}: added by foremain adapter install hermes"
+            )));
+            lines.push(tag(&format!("{top}:")));
+            for (child, body) in &children {
+                lines.push(tag(&format!("  {child}:")));
+                for b in body {
+                    lines.push(tag(&format!("    {b}")));
+                }
+            }
+            continue;
+        };
+        let v = key_value(&lines[at], 0, top).unwrap_or_default();
+        match v.as_str() {
+            "" => {}
+            "{}" | "null" | "~" if lines[at].trim_end() == format!("{top}: {v}") => {
+                lines[at] = format!("{top}:  {WAS}{v}");
+            }
+            _ => {
+                return Err(format!(
+                    "its top-level `{top}:` is written inline ({v}); write it as an indented block so foremAIn can add its entries line by line"
+                ));
+            }
+        }
+        let end = block_end(&lines, at, 0, false);
+        let ci = lines[at + 1..end]
+            .iter()
+            .find(|l| !blank(l) && !l.trim_start().starts_with('#'))
+            .map_or(2, |l| indent(l));
+        let mut insert_at_end: Vec<String> = Vec::new();
+        // Insert into existing children from the bottom up, so indexes hold.
+        // New children go at the very end of the block: their insert is
+        // applied first, so a last existing child's items land before them.
+        let mut inserts: Vec<(usize, Vec<String>)> = vec![(end, Vec::new())];
+        for (child, body) in &children {
+            let found = (at + 1..end).find(|&i| key_value(&lines[i], ci, child).is_some());
+            if let Some(i) = found {
+                let cv = key_value(&lines[i], ci, child).unwrap_or_default();
+                if top == "mcp_servers" {
+                    return Err(format!(
+                        "it already has an MCP server named `{child}` that foremAIn did not write"
+                    ));
+                }
+                if !cv.is_empty() {
+                    return Err(format!(
+                        "its `{top}.{child}:` is written inline ({cv}); write it as an indented list so foremAIn can add its entries line by line"
+                    ));
+                }
+                let cend = block_end(&lines, i, ci, true);
+                let ii = lines[i + 1..cend]
+                    .iter()
+                    .find(|l| !blank(l) && !l.trim_start().starts_with('#'))
+                    .map_or(ci + 2, |l| indent(l));
+                let pad = " ".repeat(ii);
+                inserts.push((
+                    cend,
+                    body.iter().map(|b| tag(&format!("{pad}{b}"))).collect(),
+                ));
+            } else {
+                let pad = " ".repeat(ci);
+                insert_at_end.push(tag(&format!("{pad}{child}:")));
+                let pad = " ".repeat(ci + 2);
+                for b in body {
+                    insert_at_end.push(tag(&format!("{pad}{b}")));
+                }
+            }
+        }
+        inserts[0].1 = insert_at_end;
+        inserts.sort_by_key(|(i, _)| std::cmp::Reverse(*i));
+        for (i, add) in inserts {
+            lines.splice(i..i, add);
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Ok(out)
+}
+
+/// `config.yaml` without foremAIn's lines. A key line foremAIn added stays
+/// (untagged) when lines of the person's remain under it; an inline value
+/// foremAIn opened up is put back.
+pub fn strip_ours(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if let Some((head, was)) = l.split_once(WAS) {
+            out.push(format!("{} {}", head.trim_end(), was.trim()));
+            continue;
+        }
+        if !is_tagged(l) {
+            out.push((*l).to_owned());
+            continue;
+        }
+        let body = l.trim_end().strip_suffix(TAG).unwrap_or(l).trim_end();
+        if body.trim_start().starts_with('#') || !body.ends_with(':') {
+            continue;
+        }
+        let ind = indent(body);
+        let keeps_children = lines[i + 1..]
+            .iter()
+            .filter(|n| !blank(n))
+            .take_while(|n| indent(n) > ind || (indent(n) == ind && n[ind..].starts_with("- ")))
+            .any(|n| !is_tagged(n));
+        if keeps_children {
+            out.push(body.to_owned());
+        }
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+/// Whether foremAIn's entries in `text` are current for `p`: `Some(true)`
+/// current, `Some(false)` present but different, `None` absent.
+pub fn state(text: &str, p: &Params) -> Option<bool> {
+    if !text.lines().any(is_tagged) {
+        return None;
+    }
+    Some(merge_ours(text, p).is_ok_and(|m| m == text))
+}
+
+/// True when the profile also runs today's bus hook (`abus deliver`), which
+/// would deliver every bus event a second time.
+pub fn has_legacy_bus_hook(text: &str) -> bool {
+    text.lines()
+        .any(|l| !is_tagged(l) && l.contains("abus deliver"))
+}
+
+#[cfg(test)]
+mod tests {
+    use foremain_core::guard::{GuardId, Refusal};
+
+    use super::*;
+
+    fn params(bus: Option<&str>) -> Params {
+        Params {
+            repo: "/w/repo dir".into(),
+            session: "profile-a-01234567".into(),
+            bus: bus.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn first_pre_llm_call_is_session_start() {
+        let e = parse_input(
+            EventKind::PromptSubmit,
+            r#"{"hook_event_name":"pre_llm_call","tool_name":null,"tool_input":null,"session_id":"h1","cwd":"/gw","profile":"default","extra":{"is_first_turn":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.kind, EventKind::SessionStart);
+        assert_eq!(e.session_id.as_deref(), Some("h1"));
+        assert_eq!(e.cwd.as_deref(), Some("/gw"));
+        let e = parse_input(
+            EventKind::PromptSubmit,
+            r#"{"hook_event_name":"pre_llm_call","extra":{"is_first_turn":false}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.kind, EventKind::PromptSubmit);
+        assert!(parse_input(EventKind::PromptSubmit, "{").is_err());
+        assert!(parse_input(EventKind::PromptSubmit, "[]").is_err());
+        assert!(parse_input(EventKind::PromptSubmit, "").is_ok());
+    }
+
+    #[test]
+    fn terminal_write_file_and_patch_become_core_tools() {
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"hook_event_name":"pre_tool_call","tool_name":"terminal","tool_input":{"command":"git status","workdir":"sub"},"cwd":"/w"}"#,
+        )
+        .unwrap();
+        assert_eq!(e.cwd.as_deref(), Some("/w/sub"));
+        assert_eq!(
+            e.tool,
+            Some(Tool::Shell {
+                command: "git status".into()
+            })
+        );
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"write_file","tool_input":{"path":"/w/a.txt","content":"x"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(e.tool, Some(Tool::Write { ref path, .. }) if path == "/w/a.txt"));
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"patch","tool_input":{"mode":"replace","path":"b.rs","old_string":"a","new_string":"b"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(e.tool, Some(Tool::Write { ref path, .. }) if path == "b.rs"));
+        let envelope = "*** Begin Patch\n*** Update File: c.rs\n@@\n-a\n+b\n*** Add File: d.rs\n+x\n*** End Patch\n";
+        let e = parse_input(
+            EventKind::ToolBefore,
+            &json!({"tool_name": "patch", "tool_input": {"mode": "patch", "patch": envelope}})
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            e.tool,
+            Some(Tool::Writes {
+                tool: "patch".into(),
+                paths: vec!["c.rs".into(), "d.rs".into()]
+            })
+        );
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"web_search","tool_input":{"query":"x"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(e.tool, Some(Tool::Other { .. })));
+    }
+
+    #[test]
+    fn render_block_context_and_silence() {
+        let o = Outcome {
+            refusal: Some(Refusal {
+                guard: GuardId::DestructiveGit,
+                what: "x".into(),
+                text: "Refused: x".into(),
+            }),
+            ..Outcome::default()
+        };
+        let r = render(EventKind::ToolBefore, &o);
+        assert_eq!(r.exit, 2);
+        assert_eq!(r.stderr, "Refused: x\n");
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        assert_eq!(v, json!({"action": "block", "message": "Refused: x"}));
+        let o = Outcome {
+            context: vec!["a".into()],
+            notices: vec!["n".into()],
+            ..Outcome::default()
+        };
+        let v: Value = serde_json::from_str(&render(EventKind::SessionStart, &o).stdout).unwrap();
+        assert_eq!(
+            v,
+            json!({"context": "a\n\nforemAIn notice for the person:\nn"})
+        );
+        assert_eq!(render(EventKind::SessionEnd, &o), Rendered::default());
+        assert_eq!(
+            render(EventKind::PromptSubmit, &Outcome::default()),
+            Rendered::default()
+        );
+    }
+
+    #[test]
+    fn profile_ids_are_stable_readable_and_valid() {
+        let a = profile_session_id("/h/.hermes");
+        assert_eq!(a, profile_session_id("/h/.hermes/"));
+        assert!(a.starts_with("profile-hermes-"), "{a}");
+        assert_ne!(a, profile_session_id("/other/.hermes"));
+        assert!(profile_session_id("/p/work one").starts_with("profile-work-one-"));
+        assert!(foremain_core::session::file_name(HARNESS, &a).is_some());
+    }
+
+    fn yaml(text: &str) -> Value {
+        serde_norway::from_str(text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    #[test]
+    fn merge_into_an_empty_file_and_strip_back() {
+        let p = params(Some("team"));
+        let m = merge_ours("", &p).unwrap();
+        let v = yaml(&m);
+        assert_eq!(
+            v["hooks"]["pre_llm_call"][0]["command"],
+            "foremain hook --harness hermes --session profile-a-01234567 --repo '/w/repo dir' --bus team prompt.submit"
+        );
+        assert_eq!(v["hooks"]["pre_tool_call"][0]["matcher"], TOOL_MATCHER);
+        assert_eq!(v["hooks"]["on_session_end"][0]["timeout"], 10);
+        assert_eq!(
+            v["mcp_servers"]["foremain"]["args"],
+            json!(["bus", "mcp", "--bus", "team"])
+        );
+        assert_eq!(
+            v["mcp_servers"]["foremain"]["env"]["FOREMAIN_SESSION_ID"],
+            "profile-a-01234567"
+        );
+        assert!(m.lines().all(|l| l.ends_with(TAG)));
+        assert_eq!(strip_ours(&m), "");
+        assert_eq!(state(&m, &p), Some(true));
+        assert_eq!(state(&m, &params(None)), Some(false));
+        assert_eq!(state("model:\n  default: x\n", &p), None);
+        // Without a bus, no MCP server and no --bus.
+        let m = merge_ours("", &params(None)).unwrap();
+        assert!(!m.contains("mcp_servers") && !m.contains("--bus"));
+    }
+
+    #[test]
+    fn merge_keeps_the_persons_entries_and_strip_restores_byte_for_byte() {
+        // The last child of `hooks` is one foremAIn extends.
+        let last = "hooks:\n  pre_llm_call:\n    - command: \"abus deliver\"\n";
+        let m = merge_ours(last, &params(None)).unwrap();
+        let v = yaml(&m);
+        assert_eq!(v["hooks"]["pre_llm_call"][0]["command"], "abus deliver");
+        assert!(v["hooks"]["pre_llm_call"][1]["command"].is_string(), "{m}");
+        assert_eq!(strip_ours(&m), last);
+        let mine = "_config_version: 51\nmodel:\n  default: \"m\"   # local\nhooks:\n  pre_llm_call:\n  - command: \"abus deliver --hook hermes --bus b\"\n    timeout: 30\n  post_tool_call:\n    - command: \"log-it\"\n\nmcp_servers:\n  other:\n    command: \"x\"\nterminal:\n  backend: local\n";
+        let p = params(Some("b"));
+        let m = merge_ours(mine, &p).unwrap();
+        let v = yaml(&m);
+        // The person's hook first, foremAIn's after it, in the same list.
+        assert_eq!(
+            v["hooks"]["pre_llm_call"][0]["command"],
+            "abus deliver --hook hermes --bus b"
+        );
+        assert!(
+            v["hooks"]["pre_llm_call"][1]["command"]
+                .as_str()
+                .unwrap()
+                .ends_with("prompt.submit")
+        );
+        assert_eq!(v["hooks"]["post_tool_call"][0]["command"], "log-it");
+        assert!(v["hooks"]["pre_tool_call"][0]["command"].is_string());
+        assert_eq!(v["mcp_servers"]["other"]["command"], "x");
+        assert_eq!(v["mcp_servers"]["foremain"]["command"], "foremain");
+        assert_eq!(v["terminal"]["backend"], "local");
+        assert_eq!(v["model"]["default"], "m");
+        assert_eq!(strip_ours(&m), mine);
+        assert_eq!(merge_ours(&m, &p).unwrap(), m, "merge is idempotent");
+        assert!(has_legacy_bus_hook(&m));
+        assert!(!has_legacy_bus_hook(&merge_ours("", &p).unwrap()));
+    }
+
+    #[test]
+    fn inline_empty_values_are_opened_and_restored() {
+        let mine = "hooks: {}\nmcp_servers: null\n";
+        let p = params(Some("b"));
+        let m = merge_ours(mine, &p).unwrap();
+        let v = yaml(&m);
+        assert!(v["hooks"]["pre_llm_call"][0]["command"].is_string());
+        assert!(v["mcp_servers"]["foremain"].is_object());
+        assert_eq!(strip_ours(&m), mine);
+        assert!(merge_ours("hooks: {pre_llm_call: []}\n", &p).is_err());
+        assert!(merge_ours("hooks:\n  pre_llm_call: []\n", &p).is_err());
+        assert!(merge_ours("mcp_servers:\n  foremain:\n    command: y\n", &p).is_err());
+    }
+
+    #[test]
+    fn a_key_foremain_created_stays_when_the_person_added_under_it() {
+        let p = params(None);
+        let m = merge_ours("model: {}\n", &p).unwrap();
+        // The person adds their own hook under foremAIn's on_session_end key.
+        let m = m.replacen(
+            "  on_session_end:  # foremain\n",
+            "  on_session_end:  # foremain\n    - command: \"mine\"\n",
+            1,
+        );
+        let s = strip_ours(&m);
+        let v = yaml(&s);
+        assert_eq!(v["hooks"]["on_session_end"][0]["command"], "mine");
+        assert!(v["hooks"].get("pre_llm_call").is_none());
+        assert!(!s.contains(TAG));
+    }
+
+    #[test]
+    fn shipped_example_matches_the_render() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../adapters/hermes/config.example.yaml"
+        );
+        let shipped = std::fs::read_to_string(path).unwrap();
+        let p = Params {
+            repo: "/path/to/repo".into(),
+            session: "profile-hermes-0123abcd".into(),
+            bus: Some("my-bus".into()),
+        };
+        assert_eq!(shipped, merge_ours(EXAMPLE_HEAD, &p).unwrap());
+    }
+
+    /// The person's part of the shipped example.
+    const EXAMPLE_HEAD: &str = "# Example: what `foremain adapter install hermes --bus my-bus --repo /path/to/repo`\n# adds to a profile's config.yaml. Lines ending in the foremain comment are\n# foremAIn's; `foremain adapter uninstall hermes --apply` removes exactly those.\nmodel:\n  default: \"your-model\"\n";
+}

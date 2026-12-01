@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use foremain_adapters::{claude_code, codex};
+use foremain_adapters::{claude_code, codex, hermes, pi};
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use foremain_core::guard::{self, AgentRefsMode, GuardContext, RepoFacts};
 use foremain_core::handlers::{self, names};
@@ -147,6 +147,8 @@ struct Run<'a> {
     repo: Option<RepoView>,
     from_plugin: bool,
     git_missing: bool,
+    /// The bus named on the command line (`--bus`).
+    bus: Option<&'a str>,
 }
 
 impl Run<'_> {
@@ -267,8 +269,21 @@ impl Run<'_> {
     }
 }
 
-/// Run one hook. `from_plugin` is set by the Claude Code plugin's wiring.
-pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
+/// Options from the `foremain hook` command line.
+#[derive(Debug, Clone, Default)]
+pub struct Opts {
+    /// Set by the Claude Code plugin's wiring.
+    pub from_plugin: bool,
+    /// `--bus`: the bus to deliver from.
+    pub bus: Option<String>,
+    /// `--repo`: the repository, for hooks that run outside it.
+    pub repo: Option<String>,
+    /// `--session`: the session id, in place of the hook input's.
+    pub session: Option<String>,
+}
+
+/// Run one hook.
+pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
     let Some(kind) = EventKind::parse(event_name) else {
         eprintln!(
             "foremain hook: unknown event '{event_name}'\nwhy: the core events are {}\nfix: foremain hook --harness <harness> <event>",
@@ -283,8 +298,14 @@ pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
         Some((_, true)) => {}
         Some((_, false)) => {
             eprintln!(
-                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: the built adapters are claude-code and codex\nfix: use one of those, or the git fallback: foremain adapter install git",
-                foremain_core::NOT_BUILT
+                "foremain hook: the {harness} adapter is {} (design 17)\nwhy: the built adapters are {}\nfix: use one of those, or the git fallback: foremain adapter install git",
+                foremain_core::NOT_BUILT,
+                foremain_adapters::HARNESSES
+                    .iter()
+                    .filter(|(_, b)| *b)
+                    .map(|(h, _)| *h)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
             return ExitCode::from(1);
         }
@@ -303,7 +324,7 @@ pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
     let mut input = String::new();
     let _ = std::io::stdin().take(MAX_INPUT).read_to_string(&mut input);
     let env = HookEnv::from_process();
-    let rendered = handle(harness, kind, &input, &env, from_plugin);
+    let rendered = handle(harness, kind, &input, &env, opts);
     if !rendered.stdout.is_empty() {
         print!("{}", rendered.stdout);
     }
@@ -313,20 +334,62 @@ pub fn run(harness: &str, event_name: &str, from_plugin: bool) -> ExitCode {
     ExitCode::from(rendered.exit)
 }
 
+/// Parse a harness's hook input.
+fn parse(harness: &str, kind: EventKind, input: &str) -> Result<Event, String> {
+    match harness {
+        codex::HARNESS => codex::parse_input(kind, input),
+        pi::HARNESS => pi::parse_input(kind, input),
+        hermes::HARNESS => hermes::parse_input(kind, input),
+        _ => claude_code::parse_input(kind, input),
+    }
+}
+
+/// Render an outcome in a harness's format.
+fn render(harness: &str, kind: EventKind, outcome: &Outcome) -> foremain_adapters::Rendered {
+    match harness {
+        codex::HARNESS => codex::render(kind, outcome),
+        pi::HARNESS => pi::render(kind, outcome),
+        hermes::HARNESS => hermes::render(kind, outcome),
+        _ => claude_code::render(kind, outcome),
+    }
+}
+
+/// `--repo`: a hook that runs outside the project (Hermes's gateway) reports
+/// the gateway's directory. The named repository replaces it, unless the
+/// event's directory is inside the same repository (a worktree of it).
+fn apply_repo(event: &mut Event, repo: &str) {
+    let named = PathBuf::from(repo);
+    let same = event
+        .cwd
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .and_then(|p| facts::tree_of(&p))
+        .zip(facts::tree_of(&named))
+        .is_some_and(|(a, b)| a.main == b.main);
+    if !same {
+        event.cwd = Some(named.display().to_string());
+    }
+}
+
 /// Handle one hook input and render the harness's output.
 pub fn handle(
     harness: &str,
     kind: EventKind,
     input: &str,
     env: &HookEnv,
-    from_plugin: bool,
+    opts: &Opts,
 ) -> foremain_adapters::Rendered {
-    let parsed = if harness == codex::HARNESS {
-        codex::parse_input(kind, input)
-    } else {
-        claude_code::parse_input(kind, input)
-    };
-    let event = match parsed {
+    let from_plugin = opts.from_plugin;
+    let event = match parse(harness, kind, input).map(|mut e| {
+        if let Some(s) = opts.session.as_deref().filter(|s| !s.is_empty()) {
+            e.session_id = Some(s.to_owned());
+        }
+        if let Some(r) = opts.repo.as_deref().filter(|r| !r.is_empty()) {
+            apply_repo(&mut e, r);
+        }
+        e
+    }) {
         Ok(e) => e,
         Err(e) => {
             if let Some(dir) = env.state_dir() {
@@ -349,7 +412,7 @@ pub fn handle(
         .filter(|p| p.is_absolute())
         .or_else(|| env.process_cwd.clone())
         .unwrap_or_else(|| PathBuf::from("/"));
-    let git_missing = kind == EventKind::SessionStart
+    let git_missing = event.kind == EventKind::SessionStart
         && matches!(
             foremain_git::git(["--version"], None, facts::GIT_TIMEOUT),
             foremain_git::Outcome::NotFound
@@ -372,17 +435,15 @@ pub fn handle(
         repo,
         from_plugin,
         git_missing,
+        bus: opts.bus.as_deref().filter(|b| !b.is_empty()),
     };
     if run.deferred(&[]) {
         // The repo wires foremAIn itself; the plugin copy stays silent.
         return foremain_adapters::Rendered::default();
     }
     let outcome = dispatch(&run);
-    if harness == codex::HARNESS {
-        codex::render(kind, &outcome)
-    } else {
-        claude_code::render(kind, &outcome)
-    }
+    // The event as parsed: a Hermes first turn is a session start.
+    render(harness, event.kind, &outcome)
 }
 
 /// Owner and party for the registry (design 20.1), looked up once, at

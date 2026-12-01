@@ -3,6 +3,9 @@
 //!
 //! - Claude Code: `~/.claude/projects/<dir>/<session-id>.jsonl`.
 //! - Codex CLI: `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+//! - pi: `~/.pi/agent/sessions/<directory slug>/<time>_<id>.jsonl`: a
+//!   `session` header line (`id`, `cwd`), then `message` lines whose
+//!   `message` has a `role` and a `content` array of `text` parts.
 //!
 //! The person's prompts exclude meta lines, sidechains (subagents), text that
 //! starts with `<` (harness-injected context) and the "session is being
@@ -226,6 +229,71 @@ pub fn codex(text: &str) -> Transcript {
     t
 }
 
+/// Read a pi session file.
+pub fn pi(text: &str, partial: bool) -> Transcript {
+    let mut t = Transcript::default();
+    for (i, line) in text.lines().enumerate() {
+        if partial && i == 0 {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if let Some(x) = v.get("timestamp").and_then(Value::as_str) {
+            t.last_ts = Some(x.to_owned());
+        }
+        let field = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        match v.get("type").and_then(Value::as_str).unwrap_or("") {
+            "session" => {
+                t.session_id = field("id").or(t.session_id);
+                if t.first_cwd.is_none() {
+                    t.first_cwd = field("cwd");
+                }
+            }
+            "message" => {
+                let m = v.get("message").unwrap_or(&Value::Null);
+                let content = m.get("content").unwrap_or(&Value::Null);
+                let at = ts(&v);
+                match m.get("role").and_then(Value::as_str) {
+                    Some("user") => {
+                        if let Some(x) = person_text(&text_parts(content, "text")) {
+                            t.last_prompt = x;
+                            t.prompts += 1;
+                            if at != 0 {
+                                t.spoke = at;
+                            }
+                        }
+                    }
+                    Some("assistant") => {
+                        let x = text_parts(content, "text");
+                        if !x.trim().is_empty() {
+                            x.trim().clone_into(&mut t.last_said);
+                            if at != 0 {
+                                t.spoke = at;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    t
+}
+
+/// The session id in a pi session file name (`<time>_<id>.jsonl`).
+pub fn pi_id_from_name(name: &str) -> Option<&str> {
+    let stem = name.strip_suffix(".jsonl")?;
+    let id = stem.rsplit_once('_')?.1;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then_some(id)
+}
+
 /// The session id in a Codex rollout file name
 /// (`rollout-2026-11-12T10-00-00-<uuid>.jsonl`).
 pub fn codex_id_from_name(name: &str) -> Option<&str> {
@@ -238,6 +306,35 @@ pub fn codex_id_from_name(name: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pi_reads_header_prompts_and_replies() {
+        let text = [
+            r#"{"type":"session","version":3,"id":"0198abcd-1111-2222","timestamp":"2026-11-12T10:00:00.000Z","cwd":"/w/repo"}"#,
+            r#"{"type":"model_change","id":"a1","parentId":null,"timestamp":"2026-11-12T10:00:01.000Z","provider":"ollama","modelId":"m"}"#,
+            r#"{"type":"message","id":"a2","parentId":"a1","timestamp":"2026-11-12T10:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"fix   the build"}],"timestamp":1}}"#,
+            r#"{"type":"message","id":"a3","parentId":"a2","timestamp":"2026-11-12T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"x"},{"type":"text","text":" Done. "},{"type":"toolCall","id":"t","name":"bash","arguments":{}}]}}"#,
+            r#"{"type":"message","id":"a4","parentId":"a3","timestamp":"2026-11-12T10:00:06.000Z","message":{"role":"toolResult","toolCallId":"t","content":[{"type":"text","text":"ok"}]}}"#,
+            "not json",
+            r#"{"type":"message","id":"a5","parentId":"a4","timestamp":"2026-11-12T10:00:07.000Z","message":{"role":"custom","customType":"foremain","content":"bus"}}"#,
+        ]
+        .join("\n");
+        let t = pi(&text, false);
+        assert_eq!(t.session_id.as_deref(), Some("0198abcd-1111-2222"));
+        assert_eq!(t.first_cwd.as_deref(), Some("/w/repo"));
+        assert_eq!((t.prompts, t.last_prompt.as_str()), (1, "fix the build"));
+        assert_eq!(t.last_said, "Done.");
+        assert_eq!(t.last_ts.as_deref(), Some("2026-11-12T10:00:07.000Z"));
+        assert!(t.spoke > 0);
+        // A tail that starts mid-line drops its first, cut line.
+        let tail = &text[text.find("\"message\"").unwrap()..];
+        assert_eq!(pi(tail, true).session_id, None);
+        assert_eq!(
+            pi_id_from_name("2026-11-12T10-00-00-000Z_0198abcd-1111-2222.jsonl"),
+            Some("0198abcd-1111-2222")
+        );
+        assert_eq!(pi_id_from_name("x.json"), None);
+    }
 
     #[test]
     fn claude_reads_prompts_replies_and_mode() {

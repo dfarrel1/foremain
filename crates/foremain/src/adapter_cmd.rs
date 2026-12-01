@@ -11,6 +11,8 @@
 //! |---|---|
 //! | `codex` | `.codex/hooks.json` matcher groups calling `foremain hook --harness codex <event>`; the `AGENTS.md` managed block |
 //! | `git` | `${XDG_DATA_HOME}/foremain/shim/git` (a link to this binary), `${XDG_DATA_HOME}/foremain/git-hooks/<name>` files, and the global `core.hooksPath` pointing at them |
+//! | `pi` | `<pi agent dir>/extensions/foremain.ts` (the shipped extension; pi's agent dir is `PI_CODING_AGENT_DIR`, else `~/.pi/agent`); the `AGENTS.md` managed block when run in a repository |
+//! | `hermes` | Tagged lines in the profile's `config.yaml` (`HERMES_HOME`, else `~/.hermes`): `pre_llm_call`, `pre_tool_call` and `on_session_end` hooks naming `--repo`, `--session` and `--bus`, and a `foremain bus mcp` server when the bus is known; the `AGENTS.md` managed block |
 //! | `claude-code` | Nothing: it is the plugin; this prints how to enable it |
 
 use std::path::{Path, PathBuf};
@@ -25,7 +27,7 @@ use crate::instructions;
 use crate::shim;
 
 /// The harnesses `adapter` takes.
-pub const ADAPTERS: &[&str] = &["claude-code", "codex", "git"];
+pub const ADAPTERS: &[&str] = &["claude-code", "codex", "pi", "hermes", "git"];
 
 fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
     let mut c = Command::new(name)
@@ -35,13 +37,25 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .required(true)
                 .value_name("HARNESS")
                 .value_parser(clap::builder::PossibleValuesParser::new(ADAPTERS))
-                .help("claude-code, codex or git"),
+                .help("claude-code, codex, pi, hermes or git"),
         )
         .arg(
             Arg::new("repo")
                 .long("repo")
                 .value_name("DIR")
                 .help("The repository for project-level files (default: the current directory's)"),
+        )
+        .arg(
+            Arg::new("bus")
+                .long("bus")
+                .value_name("NAME")
+                .help("hermes: the bus its hooks and MCP server use (default: the bus the repository declares)"),
+        )
+        .arg(
+            Arg::new("hermes-home")
+                .long("hermes-home")
+                .value_name("DIR")
+                .help("hermes: the profile directory (default: $HERMES_HOME, else ~/.hermes); one profile per concurrent session"),
         );
     if apply {
         c = c.arg(
@@ -296,33 +310,14 @@ fn codex_changes(root: &Path, install: bool) -> Result<Vec<FileChange>, String> 
         _ if !install && empty => None,
         _ => Some(pretty(&doc)),
     };
-    let mut changes = vec![FileChange {
-        path: hooks_path,
-        before,
-        after,
-    }];
-    let agents = root.join(AGENTS_MD);
-    let before = read_opt(&agents)?;
-    let text = before.clone().unwrap_or_default();
-    let after = if install {
-        Some(
-            instructions::upsert(&text, &instructions::block("codex"))
-                .map_err(|e| format!("{}: {e}", agents.display()))?,
-        )
-    } else {
-        let r = instructions::remove(&text).map_err(|e| format!("{}: {e}", agents.display()))?;
-        match &before {
-            None => None,
-            Some(_) if r.trim().is_empty() => None,
-            Some(_) => Some(r),
-        }
-    };
-    changes.push(FileChange {
-        path: agents,
-        before,
-        after,
-    });
-    Ok(changes)
+    Ok(vec![
+        FileChange {
+            path: hooks_path,
+            before,
+            after,
+        },
+        agents_change(root, "codex", install)?,
+    ])
 }
 
 fn codex_status(root: &Path) -> ExitCode {
@@ -359,19 +354,7 @@ fn codex_status(root: &Path) -> ExitCode {
             ok = false;
         }
     }
-    let agents = root.join(AGENTS_MD);
-    let want = instructions::block("codex");
-    let text = read_opt(&agents).ok().flatten();
-    let line = match text.as_deref().map(instructions::current) {
-        Some(Some(b)) if b == want => "managed block current",
-        Some(Some(_)) => {
-            "managed block out of date (re-run: foremain adapter install codex --apply)"
-        }
-        Some(None) => "no managed block",
-        None => "absent",
-    };
-    ok &= line == "managed block current";
-    println!("{}: {line}", agents.display());
+    ok &= agents_status(root, "codex");
     println!(
         "codex: hook format targeted: Codex {}; project hooks run only after you trust them in Codex (/hooks)",
         foremain_adapters::codex::TARGET_VERSION
@@ -420,6 +403,393 @@ fn run_changes(
     }
     println!("done.{after_note}");
     ExitCode::SUCCESS
+}
+
+// ------------------------------------------------------- AGENTS.md block ---
+
+/// The `AGENTS.md` managed block change for `harness` in `root`.
+fn agents_change(root: &Path, harness: &str, install: bool) -> Result<FileChange, String> {
+    let agents = root.join(AGENTS_MD);
+    let before = read_opt(&agents)?;
+    let text = before.clone().unwrap_or_default();
+    let after = if install {
+        Some(
+            instructions::upsert(&text, &instructions::block(harness))
+                .map_err(|e| format!("{}: {e}", agents.display()))?,
+        )
+    } else {
+        let r = instructions::remove(&text).map_err(|e| format!("{}: {e}", agents.display()))?;
+        match &before {
+            None => None,
+            Some(_) if r.trim().is_empty() => None,
+            Some(_) => Some(r),
+        }
+    };
+    Ok(FileChange {
+        path: agents,
+        before,
+        after,
+    })
+}
+
+/// One status line for the `AGENTS.md` block; true when current.
+fn agents_status(root: &Path, harness: &str) -> bool {
+    let agents = root.join(AGENTS_MD);
+    let want = instructions::block(harness);
+    let text = read_opt(&agents).ok().flatten();
+    let up_to_date =
+        format!("managed block out of date (re-run: foremain adapter install {harness} --apply)");
+    let line = match text.as_deref().map(instructions::current) {
+        Some(Some(b)) if b == want => "managed block current",
+        Some(Some(_)) => up_to_date.as_str(),
+        Some(None) => "no managed block",
+        None => "absent",
+    };
+    println!("{}: {line}", agents.display());
+    line == "managed block current"
+}
+
+// ------------------------------------------------------------------- pi ---
+
+/// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
+fn pi_agent_dir() -> Option<PathBuf> {
+    std::env::var("PI_CODING_AGENT_DIR")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .filter(|h| !h.is_empty())
+                .map(|h| Path::new(&h).join(".pi/agent"))
+        })
+}
+
+fn pi_changes(
+    ext_dir: &Path,
+    root: Option<&Path>,
+    install: bool,
+) -> Result<Vec<FileChange>, String> {
+    use foremain_adapters::pi;
+    let ext = ext_dir.join(pi::EXTENSION_FILE);
+    let before = read_opt(&ext)?;
+    if let Some(b) = &before
+        && !pi::is_ours(b)
+    {
+        return Err(format!(
+            "{} exists and is not foremAIn's extension (its first line is not `{}`)",
+            ext.display(),
+            pi::EXTENSION_MARKER
+        ));
+    }
+    let after = install.then(|| pi::EXTENSION.to_owned());
+    let mut changes = vec![FileChange {
+        path: ext,
+        before,
+        after,
+    }];
+    if let Some(r) = root {
+        changes.push(agents_change(r, "pi", install)?);
+    }
+    Ok(changes)
+}
+
+/// Today's bus extension, which also delivers the bus into pi.
+fn pi_legacy_note(ext_dir: &Path) -> String {
+    let old = ext_dir.join("agent-bus.ts");
+    if old.is_file() {
+        format!(
+            "\nnote: {} (the agent-bus extension) is also installed; it delivers the same bus events, so each would show twice. Move it out of the extensions directory once foremAIn's is in place.",
+            old.display()
+        )
+    } else {
+        String::new()
+    }
+}
+
+fn pi_status(ext_dir: &Path, root: Option<&Path>) -> ExitCode {
+    use foremain_adapters::pi;
+    let ext = ext_dir.join(pi::EXTENSION_FILE);
+    let mut ok = match read_opt(&ext) {
+        Ok(Some(t)) if t == pi::EXTENSION => {
+            println!("{}: current", ext.display());
+            true
+        }
+        Ok(Some(t)) if pi::is_ours(&t) => {
+            println!(
+                "{}: out of date (re-run: foremain adapter install pi --apply)",
+                ext.display()
+            );
+            false
+        }
+        Ok(Some(_)) => {
+            println!("{}: not foremAIn's extension", ext.display());
+            false
+        }
+        Ok(None) => {
+            println!("{}: absent", ext.display());
+            false
+        }
+        Err(e) => {
+            println!("{e}");
+            false
+        }
+    };
+    match root {
+        Some(r) => ok &= agents_status(r, "pi"),
+        None => println!("AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)"),
+    }
+    print!("{}", pi_legacy_note(ext_dir).trim_start_matches('\n'));
+    if !pi_legacy_note(ext_dir).is_empty() {
+        println!();
+    }
+    println!(
+        "pi: extension API targeted: pi {}; the git shim covers git run outside pi's bash tool (foremain adapter install git)",
+        pi::TARGET_VERSION
+    );
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn pi_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
+    let Some(agent_dir) = pi_agent_dir() else {
+        return refuse(
+            verb,
+            "no pi agent directory",
+            "neither PI_CODING_AGENT_DIR nor HOME is set",
+            "set HOME (or PI_CODING_AGENT_DIR), then re-run",
+        );
+    };
+    let ext_dir = agent_dir.join("extensions");
+    // The extension is per person; the AGENTS.md block is per repository.
+    let root = match repo_root(vm) {
+        Ok(r) => Some(r),
+        Err(_) if vm.get_one::<String>("repo").is_none() => None,
+        Err(e) => {
+            return refuse(
+                verb,
+                &e,
+                "AGENTS.md lives at a repository's root",
+                "pass --repo <dir> naming a git work tree",
+            );
+        }
+    };
+    if verb == "status" {
+        return pi_status(&ext_dir, root.as_deref());
+    }
+    let install = verb == "install";
+    match pi_changes(&ext_dir, root.as_deref(), install) {
+        Ok(ch) => {
+            if root.is_none() {
+                println!(
+                    "not in a repository: AGENTS.md (the skills index) is left alone; run this inside each repository pi works in, or pass --repo <dir>"
+                );
+            }
+            let note = if install {
+                format!(
+                    "\npi loads extensions when it starts: restart pi (or /reload) to use it.{}",
+                    pi_legacy_note(&ext_dir)
+                )
+            } else {
+                String::new()
+            };
+            run_changes(verb, "pi", &ch, apply, &note)
+        }
+        Err(e) => refuse(
+            verb,
+            &e,
+            "foremAIn writes only its own files, and never replaces one",
+            "move that file away, then re-run",
+        ),
+    }
+}
+
+// --------------------------------------------------------------- hermes ---
+
+/// Everything `adapter <verb> hermes` works from.
+struct HermesPlan {
+    config: PathBuf,
+    params: foremain_adapters::hermes::Params,
+    profile: String,
+}
+
+fn hermes_plan(vm: &ArgMatches, root: &Path) -> Result<HermesPlan, (String, String, String)> {
+    use foremain_adapters::hermes;
+    let profile = vm
+        .get_one::<String>("hermes-home")
+        .cloned()
+        .or_else(|| {
+            hermes::profile_dir(
+                std::env::var("HERMES_HOME").ok().as_deref(),
+                std::env::var("HOME").ok().as_deref(),
+            )
+        })
+        .ok_or_else(|| {
+            (
+                "no Hermes profile directory".to_owned(),
+                "neither --hermes-home, HERMES_HOME nor HOME is set".to_owned(),
+                "pass --hermes-home <dir>".to_owned(),
+            )
+        })?;
+    let profile = std::fs::canonicalize(&profile).map_or(profile, |p| p.display().to_string());
+    let bus = vm.get_one::<String>("bus").cloned().or_else(|| {
+        let env = foremain_bus::env::Env::from_process();
+        foremain_bus::location::resolve_bus(&env, root, None)
+            .ok()
+            .filter(|(_, src)| src.declared())
+            .map(|(name, _)| name)
+    });
+    Ok(HermesPlan {
+        config: Path::new(&profile).join("config.yaml"),
+        params: hermes::Params {
+            repo: root.display().to_string(),
+            session: hermes::profile_session_id(&profile),
+            bus,
+        },
+        profile,
+    })
+}
+
+fn hermes_changes(p: &HermesPlan, root: &Path, install: bool) -> Result<Vec<FileChange>, String> {
+    use foremain_adapters::hermes;
+    let before = read_opt(&p.config)?;
+    let text = before.clone().unwrap_or_default();
+    let after = if install {
+        Some(
+            hermes::merge_ours(&text, &p.params)
+                .map_err(|e| format!("{}: {e}", p.config.display()))?,
+        )
+    } else {
+        let s = hermes::strip_ours(&text);
+        match &before {
+            None => None,
+            Some(_) if s.trim().is_empty() => None,
+            Some(_) => Some(s),
+        }
+    };
+    Ok(vec![
+        FileChange {
+            path: p.config.clone(),
+            before,
+            after,
+        },
+        agents_change(root, "hermes", install)?,
+    ])
+}
+
+fn hermes_notes(p: &HermesPlan, text: &str) -> String {
+    let mut n = String::new();
+    if p.params.bus.is_none() {
+        n.push_str("\nnote: no bus is named (--bus) or declared by the repository, so the hooks deliver no bus events and no MCP server is written. Re-run with --bus <name> to add them.");
+    }
+    if foremain_adapters::hermes::has_legacy_bus_hook(text) {
+        n.push_str(&format!("\nnote: {} also runs today's bus hook (abus deliver); with both, each bus event shows twice. Remove that hook entry once foremAIn's is in place.", p.config.display()));
+    }
+    n
+}
+
+fn hermes_status(p: &HermesPlan, root: &Path) -> ExitCode {
+    use foremain_adapters::hermes;
+    let text = read_opt(&p.config);
+    let mut ok = match &text {
+        Ok(Some(t)) => match hermes::state(t, &p.params) {
+            Some(true) => {
+                println!("{}: foremAIn's entries current", p.config.display());
+                true
+            }
+            Some(false) => {
+                println!(
+                    "{}: foremAIn's entries out of date or for another repo, bus or session (re-run: foremain adapter install hermes --apply)",
+                    p.config.display()
+                );
+                false
+            }
+            None => {
+                println!("{}: no foremAIn entries", p.config.display());
+                false
+            }
+        },
+        Ok(None) => {
+            println!("{}: absent", p.config.display());
+            false
+        }
+        Err(e) => {
+            println!("{e}");
+            false
+        }
+    };
+    ok &= agents_status(root, "hermes");
+    println!(
+        "hermes: profile {} is session {}; bus: {}",
+        p.profile,
+        p.params.session,
+        p.params.bus.as_deref().unwrap_or("none")
+    );
+    print!(
+        "{}",
+        hermes_notes(p, text.ok().flatten().as_deref().unwrap_or("")).trim_start_matches('\n')
+    );
+    println!(
+        "\nhermes: hook format targeted: Hermes Agent {}; a version without pre_tool_call skips it, and the git shim and git hooks guard instead (foremain adapter install git)",
+        hermes::TARGET_VERSION
+    );
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn hermes_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
+    let root = match repo_root(vm) {
+        Ok(r) => r,
+        Err(e) => {
+            return refuse(
+                verb,
+                &e,
+                "Hermes hooks run outside the project, so each names the repository its sessions work in",
+                "run inside the repository, or pass --repo <dir>",
+            );
+        }
+    };
+    let p = match hermes_plan(vm, &root) {
+        Ok(p) => p,
+        Err((what, why, fix)) => return refuse(verb, &what, &why, &fix),
+    };
+    if verb == "status" {
+        return hermes_status(&p, &root);
+    }
+    let install = verb == "install";
+    match hermes_changes(&p, &root, install) {
+        Ok(ch) => {
+            let text = ch[0].before.clone().unwrap_or_default();
+            let note = if install {
+                format!(
+                    "{}\nHermes asks you to approve new hooks the first time they run; approve them there (foremAIn never sets hooks_auto_accept). Then restart this profile's gateway so it reads them: HERMES_HOME={} hermes gateway stop\nStart this profile's sessions with: HERMES_HOME={} foremain run hermes -- chat (so foremain commands from the terminal tool run as session {}). Give each concurrent session its own profile. If this Hermes version has no pre_tool_call hook, the git fallback guards instead: foremain adapter install git --apply",
+                    hermes_notes(&p, &text),
+                    shell_quote(&p.profile),
+                    shell_quote(&p.profile),
+                    p.params.session
+                )
+            } else {
+                String::new()
+            };
+            run_changes(verb, "hermes", &ch, apply, &note)
+        }
+        Err(e) => refuse(
+            verb,
+            &e,
+            "foremAIn changes only files it can extend line by line, and never replaces one",
+            "fix or move the file, then re-run",
+        ),
+    }
+}
+
+fn shell_quote(s: &str) -> String {
+    foremain_adapters::codex::shell_quote(s)
 }
 
 // ------------------------------------------------------------------ git ---
@@ -801,6 +1171,8 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             "uninstall" => git_uninstall(apply),
             _ => git_status(),
         },
+        "pi" => pi_run(verb, vm, apply),
+        "hermes" => hermes_run(verb, vm, apply),
         "codex" => {
             let root = match repo_root(vm) {
                 Ok(r) => r,

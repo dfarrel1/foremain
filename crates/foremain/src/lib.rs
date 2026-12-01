@@ -257,8 +257,17 @@ fn hook_args(sub: Command) -> Command {
             .long("harness")
             .value_name("HARNESS")
             .required(true)
-            .help("The harness whose hook input arrives on stdin (claude-code, codex)"),
+            .help("The harness whose hook input arrives on stdin (claude-code, codex, pi, hermes)"),
     )
+    .arg(Arg::new("bus").long("bus").value_name("NAME").help(
+        "The bus to deliver from, for hooks that run outside the project (Hermes's gateway)",
+    ))
+    .arg(Arg::new("repo").long("repo").value_name("DIR").help(
+        "The repository the session works in, for hooks that run outside it (Hermes's gateway); a working directory inside the same repository still wins",
+    ))
+    .arg(Arg::new("session").long("session").value_name("ID").help(
+        "The session id to record and deliver for, in place of the hook input's (one Hermes profile is one session)",
+    ))
     .arg(
         Arg::new("from-plugin")
             .long("from-plugin")
@@ -529,7 +538,12 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("hook", _) => hook::run(
             gm.get_one::<String>("harness").map_or("", String::as_str),
             gm.get_one::<String>("event").map_or("", String::as_str),
-            gm.get_flag("from-plugin"),
+            &hook::Opts {
+                from_plugin: gm.get_flag("from-plugin"),
+                bus: gm.get_one::<String>("bus").cloned(),
+                repo: gm.get_one::<String>("repo").cloned(),
+                session: gm.get_one::<String>("session").cloned(),
+            },
         ),
         ("bus", _) => bus::run(gm),
         ("converge", _) => converge_cmd::run(gm),
