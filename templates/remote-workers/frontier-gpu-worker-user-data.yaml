@@ -46,9 +46,17 @@ write_files:
 runcmd:
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, hard-ttl-shutdown.timer]
-  - [ubuntu-drivers, install, --gpgpu]
+  # The driver, then the nvidia-smi package for that driver's branch
+  # (ubuntu-drivers installs the driver alone).
+  - - bash
+    - -c
+    - >-
+      ubuntu-drivers install --gpgpu &&
+      v=$(dpkg-query -W -f='${Package}\n' 'nvidia-driver-*-server' 2>/dev/null | grep -oE '[0-9]+' | head -1) &&
+      [ -n "$v" ] && apt-get install -y "nvidia-utils-$v-server"
   - [python3, -m, venv, /opt/vllm-venv]
-  - [/opt/vllm-venv/bin/pip, install, --no-cache-dir, vllm]
+  # Pinned; bump deliberately.
+  - [/opt/vllm-venv/bin/pip, install, --no-cache-dir, "vllm==0.34.0"]
 power_state:
   mode: reboot
   message: "Rebooting once to load NVIDIA drivers; 3-hour TTL fuse armed"

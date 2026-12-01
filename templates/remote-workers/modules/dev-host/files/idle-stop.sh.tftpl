@@ -35,6 +35,9 @@ young ssm-session-worker "$MAX_SESSION_HOURS" && used="$${used:-an SSM session}"
 if command -v nvidia-smi >/dev/null 2>&1; then
   gpu="$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -1 | tr -d ' ')"
   [ -n "$gpu" ] && [ "$gpu" -gt 10 ] && used="$${used:-a GPU at $gpu percent}"
+elif grep -qs 0x10de /sys/bus/pci/devices/*/vendor; then
+  # An NVIDIA device with no nvidia-smi: GPU use cannot be seen, so say so.
+  logger -t dev-host-idle-stop "GPU host without nvidia-smi: GPU use is not seen by the idle stop; install nvidia-utils for the driver"
 fi
 [ -f "$HOLD" ] && [ $(( $(date +%s) - $(stat -c %Y "$HOLD") )) -lt $(( HOLD_MAX_HOURS * 3600 )) ] && used="$${used:-the hold file}"
 if [ -n "$used" ]; then touch "$STAMP"; exit 0; fi

@@ -55,8 +55,16 @@ write_files:
       ss -tlnp 2>/dev/null | grep -q '127\.0\.0\.1:11434' && row ok "loopback 127.0.0.1:11434" || row FAIL "not listening on loopback"
       exit $rc
 runcmd:
-  - [ubuntu-drivers, install, --gpgpu]
-  - [bash, -c, "curl -fsSL https://ollama.com/install.sh | sh"] # no-personal: allow
+  # The driver, then the nvidia-smi package for that driver's branch
+  # (ubuntu-drivers installs the driver alone).
+  - - bash
+    - -c
+    - >-
+      ubuntu-drivers install --gpgpu &&
+      v=$(dpkg-query -W -f='${Package}\n' 'nvidia-driver-*-server' 2>/dev/null | grep -oE '[0-9]+' | head -1) &&
+      [ -n "$v" ] && apt-get install -y "nvidia-utils-$v-server"
+  # Pinned; bump deliberately.
+  - [bash, -c, "curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.40.19 sh"] # no-personal: allow
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, ollama.service]
   - [systemctl, enable, gpu-worker-pull.service]

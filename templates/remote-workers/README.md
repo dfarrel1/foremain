@@ -42,6 +42,6 @@ aws ssm start-session \
 
 ## Instance quotas
 
-The GPU user data installs the driver with `ubuntu-drivers install --gpgpu`, which does not install `nvidia-smi`; install `nvidia-utils` for your driver, or start from a GPU image that carries it, before relying on the `gpu-worker-check` GPU row or the idle stop's GPU test. p5e and p5en instances are offered in fewer regions than p5; check your region.
+The GPU user data installs the driver with `ubuntu-drivers install --gpgpu` and then `nvidia-utils-<branch>-server` for that driver, so `nvidia-smi` is there for the `gpu-worker-check` GPU row and the idle stop's GPU test; on a GPU host without it, the idle stop logs that it cannot see GPU use. Ollama (0.40.19) and vLLM (0.34.0) are pinned in the user data; bump them deliberately. p5e and p5en instances are offered in fewer regions than p5; check your region.
 
 New AWS accounts often have a quota of 0 vCPUs for G and VT instances (quota code `L-DB2E81BA`) and for P instances (`L-417A185B`). Check the quota in your region before enabling a GPU host. A managed model service that bills per token is the alternative when an hourly GPU host does not pay for itself.
