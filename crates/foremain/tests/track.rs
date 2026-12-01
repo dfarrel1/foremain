@@ -343,3 +343,32 @@ fn the_work_alias_takes_only_work_verbs() {
         assert!(e.contains(why), "{verb}: {e}");
     }
 }
+
+#[test]
+fn release_with_no_merge_proof_needs_a_reason() {
+    // Regression: when the merge check could not run (no such branch here,
+    // no remote) the release went through and recorded the work as done.
+    let f = Fixture::new();
+    f.write(&active("demo"), RECORD);
+    let r = f.run(&["track", "release", "demo"]);
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.err.contains("the merge check could not run"), "{}", r.err);
+    assert!(r.err.contains("--allow-unmerged"), "{}", r.err);
+    assert_eq!(f.read(&active("demo")), RECORD, "nothing changed");
+    assert!(!f.exists(&done("demo")));
+    let r = f.run(&[
+        "track",
+        "release",
+        "demo",
+        "--allow-unmerged",
+        "landed by hand",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err
+            .contains("released with --allow-unmerged: landed by hand"),
+        "{}",
+        r.err
+    );
+    assert!(f.exists(&done("demo")));
+}

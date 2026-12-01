@@ -824,45 +824,7 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
     } else {
         t.branch.clone()
     };
-    let trunk = &repo.config.trunk;
-    let verdict = match merge_check(repo, &branch) {
-        MergeCheck::Skipped(why) => {
-            say!(io.err, "  merge check: skipped ({why})");
-            None
-        }
-        MergeCheck::Ran { unmerged, remote } => {
-            let pr = !unmerged.is_empty() && merged_via_pr(repo, &branch);
-            let v = rules::merge_verdict(unmerged.len(), pr, &allow);
-            match v {
-                MergeVerdict::Pass if unmerged.is_empty() => say!(
-                    io.err,
-                    "  merge check: PASS, branch {branch} is reachable from {remote}/{trunk}"
-                ),
-                MergeVerdict::Pass => say!(
-                    io.err,
-                    "  merge check: PASS, branch {branch} has a merged PR; {} commit(s) not matched by patch id (squash merge)",
-                    unmerged.len()
-                ),
-                MergeVerdict::Refuse => {
-                    return Err(format!(
-                        "refused: branch {branch:?} has {} commit(s) on no remote's {trunk} and no merged PR was found:\n{}\n  why: releasing marks the work done; unmerged work would be recorded as finished\n  fix: push the branch and merge it, then re-run `foremain track release {name}`;\n       if the work was abandoned on purpose: `foremain track release {name} --allow-unmerged \"<reason>\"`",
-                        unmerged.len(),
-                        unmerged
-                            .iter()
-                            .map(|l| format!("    {l}"))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    ));
-                }
-                MergeVerdict::AllowUnmerged => say!(
-                    io.err,
-                    "  merge check: ALLOW-UNMERGED, {} commit(s) on {branch} are on no remote's {trunk}; reason: {allow}",
-                    unmerged.len()
-                ),
-            }
-            Some((v, unmerged.len()))
-        }
-    };
+    let verdict = release_verdict(repo, &name, &branch, &allow, io)?;
     let c = rules::released(
         &t,
         ctx.now,
@@ -902,6 +864,73 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
         }
     }
     Ok(0)
+}
+
+/// The merge check's verdict for a release: `None` when the check could not
+/// run and a reason or a merged PR stands in; `Err` when the release is refused.
+fn release_verdict(
+    repo: &Repo,
+    name: &str,
+    branch: &str,
+    allow: &str,
+    io: &mut Io<'_>,
+) -> Result<Option<(MergeVerdict, usize)>, String> {
+    let trunk = &repo.config.trunk;
+    let verdict = match merge_check(repo, branch) {
+        MergeCheck::Skipped(why) if !allow.is_empty() => {
+            say!(
+                io.err,
+                "  merge check: skipped ({why}); released with --allow-unmerged: {allow}"
+            );
+            None
+        }
+        MergeCheck::Skipped(why) => {
+            // Nothing proves the work merged; a forge's merged PR still can.
+            if !merged_via_pr(repo, branch) {
+                return Err(format!(
+                    "refused: the merge check could not run ({why}) and no merged PR was found for {branch:?}\n  why: releasing marks the work done, and nothing shows it reached {trunk}\n  fix: fetch or check out {branch:?} so the check can run, then re-run `foremain track release {name}`;\n       if the work was abandoned or landed another way: `foremain track release {name} --allow-unmerged \"<reason>\"`"
+                ));
+            }
+            say!(
+                io.err,
+                "  merge check: skipped ({why}); PASS, branch {branch} has a merged PR"
+            );
+            None
+        }
+        MergeCheck::Ran { unmerged, remote } => {
+            let pr = !unmerged.is_empty() && merged_via_pr(repo, branch);
+            let v = rules::merge_verdict(unmerged.len(), pr, allow);
+            match v {
+                MergeVerdict::Pass if unmerged.is_empty() => say!(
+                    io.err,
+                    "  merge check: PASS, branch {branch} is reachable from {remote}/{trunk}"
+                ),
+                MergeVerdict::Pass => say!(
+                    io.err,
+                    "  merge check: PASS, branch {branch} has a merged PR; {} commit(s) not matched by patch id (squash merge)",
+                    unmerged.len()
+                ),
+                MergeVerdict::Refuse => {
+                    return Err(format!(
+                        "refused: branch {branch:?} has {} commit(s) on no remote's {trunk} and no merged PR was found:\n{}\n  why: releasing marks the work done; unmerged work would be recorded as finished\n  fix: push the branch and merge it, then re-run `foremain track release {name}`;\n       if the work was abandoned on purpose: `foremain track release {name} --allow-unmerged \"<reason>\"`",
+                        unmerged.len(),
+                        unmerged
+                            .iter()
+                            .map(|l| format!("    {l}"))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    ));
+                }
+                MergeVerdict::AllowUnmerged => say!(
+                    io.err,
+                    "  merge check: ALLOW-UNMERGED, {} commit(s) on {branch} are on no remote's {trunk}; reason: {allow}",
+                    unmerged.len()
+                ),
+            }
+            Some((v, unmerged.len()))
+        }
+    };
+    Ok(verdict)
 }
 
 /// Remove a released track's worktree with `git worktree remove` (never
