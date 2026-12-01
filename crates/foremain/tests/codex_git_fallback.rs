@@ -1094,6 +1094,84 @@ fn run_registers_passes_identity_and_checks_after_exit() {
     assert!(out(&o).contains("fix:"));
 }
 
+/// Wait up to ten seconds for `p` to exist.
+#[cfg(unix)]
+fn wait_for(p: &Path) {
+    let start = std::time::Instant::now();
+    while !p.exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{} never appeared",
+            p.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn run_outlives_ctrl_c_closes_the_session_and_checks() {
+    // Regression: Ctrl-C reaches the whole foreground process group. foremAIn
+    // died of it while the agent, which takes Ctrl-C to interrupt a turn, ran
+    // on orphaned; the session stayed open and the check never ran.
+    use std::os::unix::process::CommandExt;
+    let sb = Sandbox::new();
+    let r = sb.newrepo("sigrepo");
+    std::fs::write(
+        r.join(".foremain.yaml"),
+        "schema_version: 2\ncheck: \"true\"\n",
+    )
+    .unwrap();
+    let (ready, release, done) = (
+        sb.root.join("ready"),
+        sb.root.join("release"),
+        sb.root.join("done"),
+    );
+    let agent = sb.root.join("bin/interruptible-agent");
+    write_exe(
+        &agent,
+        &format!(
+            "#!/bin/sh\ntrap 'echo interrupted' INT\necho \"$FOREMAIN_SESSION_ID\" > '{ready}'\nwhile [ ! -e '{release}' ]; do sleep 0.05; done\necho finished > '{done}'\n",
+            ready = ready.display(),
+            release = release.display(),
+            done = done.display()
+        ),
+    );
+    let child = sb
+        .cmd(BIN, &sys_path())
+        .args(["run", "codex", "--program", agent.to_str().unwrap()])
+        .current_dir(&r)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    wait_for(&ready);
+    // What a terminal does on Ctrl-C: SIGINT to every process in the group.
+    let k = Command::new("kill")
+        .args(["-INT", "--", &format!("-{}", child.id())])
+        .status()
+        .unwrap();
+    assert!(k.success());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    std::fs::write(&release, "").unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "foremain survived: {}", out(&o));
+    assert!(done.exists(), "the agent ran to its end");
+    assert!(out(&o).contains("check passed"), "{}", out(&o));
+    let id = std::fs::read_to_string(&ready).unwrap();
+    let reg = sb
+        .state()
+        .join(format!("foremain/sessions/codex-{}.json", id.trim()));
+    let rec: Value = serde_json::from_slice(&std::fs::read(&reg).unwrap()).unwrap();
+    assert_eq!(rec["state"], "closed");
+
+    // An agent that Ctrl-C ends: foremAIn exits 128 + SIGINT.
+    write_exe(&agent, "#!/bin/sh\nkill -INT $$\nsleep 5\n");
+    let o = sb.foremain(&r, &["run", "codex", "--program", agent.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(130), "{}", out(&o));
+}
+
 /// Every file under `dir`, recursively.
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();

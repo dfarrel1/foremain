@@ -143,6 +143,33 @@ fn identity(cwd: &Path) -> foremain_core::team::Attribution {
     foremain_core::team::Attribution::new(&owner, &party)
 }
 
+/// Keep this process alive through SIGINT and SIGQUIT. A caught signal's
+/// handler is reset to the default at `exec`, so the agent still gets them.
+fn survive_terminal_signals() {
+    #[cfg(unix)]
+    {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGQUIT] {
+            if let Err(e) = signal_hook::flag::register(sig, Arc::new(AtomicBool::new(false))) {
+                eprintln!("foremain run: could not set a handler for signal {sig}: {e}");
+            }
+        }
+    }
+}
+
+/// The agent's exit code, or 128 plus the signal that ended it.
+fn exit_code(s: std::process::ExitStatus) -> u8 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = s.signal() {
+            return u8::try_from(128 + sig).unwrap_or(255);
+        }
+    }
+    s.code().map_or(1, |c| u8::try_from(c).unwrap_or(1))
+}
+
 /// Run `foremain run`.
 pub fn run(m: &ArgMatches) -> ExitCode {
     let harness = m.get_one::<String>("harness").map_or("", String::as_str);
@@ -198,6 +225,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             p.display()
         );
     }
+    // Ctrl-C and Ctrl-\ go to the whole foreground process group. The agent
+    // decides what they mean (most interrupt a turn); foremAIn outlives them
+    // so it can close the session and run the check after the agent exits.
+    survive_terminal_signals();
     let status = std::process::Command::new(&program)
         .args(&args)
         .env("FOREMAIN_HARNESS", harness)
@@ -207,7 +238,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         .status();
     beat(EventKind::SessionEnd);
     let code = match status {
-        Ok(s) => s.code().map_or(1, |c| u8::try_from(c).unwrap_or(1)),
+        Ok(s) => exit_code(s),
         Err(e) => {
             eprintln!(
                 "foremain run: could not start {program}: {e}\nwhy: {harness} runs as `{program}` on PATH\nfix: install it, or name the program with --program <path>"
