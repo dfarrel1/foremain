@@ -125,6 +125,7 @@ impl Fx {
             .env("XDG_STATE_HOME", &self.state)
             .env("XDG_CONFIG_HOME", &self.config)
             .env("TMPDIR", &self.tmp)
+            .env("CLAUDE_CODE_TMPDIR", &self.tmp)
             .env("LANG", "C")
             .env("FOREMAIN_NET_TIMEOUT", "20");
         // The fixtures' remotes are local bare repositories; a test that

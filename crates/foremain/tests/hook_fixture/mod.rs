@@ -249,6 +249,9 @@ impl Fixture {
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", env.home.as_ref().unwrap_or(&self.home))
             .env("XDG_STATE_HOME", &self.state)
+            // Session temp space under the fixture, never the host's
+            // /tmp/claude-<uid>, whose leftovers would show in the output.
+            .env("CLAUDE_CODE_TMPDIR", self.root.join("tmp"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::piped())

@@ -72,6 +72,7 @@ impl Sandbox {
             .env("XDG_STATE_HOME", self.state())
             .env("XDG_DATA_HOME", self.data())
             .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env("CLAUDE_CODE_TMPDIR", self.root.join("tmp"))
             .env("GIT_CONFIG_GLOBAL", &self.gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::null());
