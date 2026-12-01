@@ -473,3 +473,41 @@ fn a_tool_call_runs_git_once() {
     assert_eq!(calls.lines().count(), 1, "{calls}");
     assert!(calls.starts_with("rev-parse"), "{calls}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_slow_git_cannot_hold_a_hook_past_its_budget() {
+    // Regression: each git call had its own 3 s limit and nothing bounded
+    // the whole run, so a hung git held session start for tens of seconds.
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let bin = f.root.join("slow-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let git = bin.join("git");
+    std::fs::write(&git, "#!/bin/sh\nexec sleep 5\n").unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let env = Env::default()
+        .var("PATH", &path)
+        .var("FOREMAIN_HOOK_BUDGET_MS", "700");
+    let start = std::time::Instant::now();
+    let o = f.hook(
+        "session.start",
+        &f.repo,
+        &input(&f.repo, "SessionStart"),
+        &env,
+    );
+    let took = start.elapsed();
+    assert_eq!(o.status.code(), Some(0));
+    assert!(took < std::time::Duration::from_secs(4), "{took:?}");
+    let log = std::fs::read_to_string(f.state.join("foremain/foremain.log")).unwrap_or_default();
+    assert!(log.contains("over the hook budget"), "{log}");
+    // The guard still decides without git.
+    let start = std::time::Instant::now();
+    assert_eq!(f.bash(&f.repo, "git reset --hard", &env), "deny");
+    assert!(start.elapsed() < std::time::Duration::from_secs(4));
+}

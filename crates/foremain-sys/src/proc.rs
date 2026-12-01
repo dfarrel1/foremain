@@ -64,6 +64,27 @@ pub struct Output {
     pub stderr: String,
 }
 
+/// A deadline for every child this process starts, once set (a hook sets
+/// its budget here): a run's timeout is cut to it, and after it no child
+/// starts.
+static DEADLINE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+/// Bound every later run in this process by `at`. The first call wins.
+pub fn set_deadline(at: Instant) {
+    let _ = DEADLINE.set(at);
+}
+
+/// `timeout`, cut to the process deadline; `None` once it has passed.
+fn bounded(timeout: Duration) -> Option<Duration> {
+    match DEADLINE.get() {
+        None => Some(timeout),
+        Some(d) => {
+            let left = d.saturating_duration_since(Instant::now());
+            (!left.is_zero()).then(|| left.min(timeout))
+        }
+    }
+}
+
 /// How long the output drains may run on after the child has exited.
 pub const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
@@ -145,7 +166,11 @@ impl Cmd {
     }
 
     /// Run it.
-    pub fn run(self) -> Outcome {
+    pub fn run(mut self) -> Outcome {
+        let Some(timeout) = bounded(self.timeout) else {
+            return Outcome::TimedOut(Duration::ZERO);
+        };
+        self.timeout = timeout;
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args)
             .envs(self.envs.iter().map(|(k, v)| (k, v)));

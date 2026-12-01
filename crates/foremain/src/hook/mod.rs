@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use foremain_adapters::{Harness, PLANNED};
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
@@ -33,6 +34,10 @@ const MAX_INPUT: u64 = 64 * 1024 * 1024;
 /// Claude Code's project settings files, under `.claude/`.
 const CLAUDE_SETTINGS: [&str; 2] = ["settings.json", "settings.local.json"]; // no-personal: allow
 
+/// How long one hook run may take before optional handlers are skipped and
+/// git calls are cut short. The guard decision always runs.
+const DEFAULT_BUDGET: Duration = Duration::from_millis(2000);
+
 /// Default handoff-nudge window, in minutes.
 const HANDOFF_WINDOW_MIN: u64 = 30;
 
@@ -44,6 +49,8 @@ pub struct HookEnv {
     pub now: i64,
     /// The process's working directory.
     pub process_cwd: Option<PathBuf>,
+    /// When this hook run's budget ends.
+    pub deadline: std::time::Instant,
 }
 
 impl HookEnv {
@@ -52,11 +59,24 @@ impl HookEnv {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        let vars: HashMap<String, String> = std::env::vars().collect();
+        let budget = vars
+            .get("FOREMAIN_HOOK_BUDGET_MS")
+            .and_then(|v| v.parse::<u64>().ok())
+            .map_or(DEFAULT_BUDGET, Duration::from_millis);
         Self {
-            vars: std::env::vars().collect(),
+            vars,
             now,
             process_cwd: std::env::current_dir().ok(),
+            deadline: std::time::Instant::now() + budget,
         }
+    }
+
+    /// Time left of this hook's budget (`FOREMAIN_HOOK_BUDGET_MS`, default
+    /// 2000 ms, counted from the start of the process's hook run).
+    fn left(&self) -> Duration {
+        self.deadline
+            .saturating_duration_since(std::time::Instant::now())
     }
 
     fn get(&self, k: &str) -> Option<&str> {
@@ -187,6 +207,20 @@ impl Run<'_> {
                 .first(&["FOREMAIN_SESSION_ID", "AGENT_SESSION_ID"])
                 .map(str::to_owned)
         })
+    }
+
+    /// True when `handler` may still run; past the budget it is skipped
+    /// and the skip is logged.
+    fn in_budget(&self, handler: &str) -> bool {
+        if self.env.left().is_zero() {
+            self.log(
+                handler,
+                "skipped: over the hook budget (FOREMAIN_HOOK_BUDGET_MS)",
+            );
+            false
+        } else {
+            true
+        }
     }
 
     /// The current branch, read once per hook run.
@@ -320,6 +354,8 @@ pub fn run(harness: &str, event_name: &str, opts: &Opts) -> ExitCode {
         .map_err(|e| format!("reading hook input failed: {e}"));
     let input = read.and_then(|_| input_text(&raw));
     let env = HookEnv::from_process();
+    // Every child this hook starts (git, bus, ps) ends by the budget.
+    foremain_sys::proc::set_deadline(env.deadline);
     // A panic is reported in foremain.log, never on standard error, which a
     // harness may hand to the agent beside a refusal (design 13.3).
     std::panic::set_hook(Box::new(|_| {}));
@@ -619,7 +655,7 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
-            if !run.deferred(&["session-bus-tail.sh"]) {
+            if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
             if let Some(k) = run.marker()
@@ -627,12 +663,12 @@ fn dispatch(run: &Run) -> Outcome {
             {
                 out.context.push(handlers::track_context(&k.tracker_dir));
             }
-            if !run.deferred(&["session-start-coldstart.sh"]) {
+            if !run.deferred(&["session-start-coldstart.sh"]) && run.in_budget("coldstart.fire") {
                 let fired = crate::tools::coldstart::fire_for(&run.cwd);
                 out.notices.extend(fired.notice);
                 out.context.extend(fired.context);
             }
-            if !run.deferred(&["scratch-sweep-hook.sh"]) {
+            if !run.deferred(&["scratch-sweep-hook.sh"]) && run.in_budget("scratch.stale") {
                 wired::scratch_stale(run, &mut out);
             }
             if let Some(k) = run.marker().filter(|k| k.load_error.is_none())
@@ -661,11 +697,13 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::PromptSubmit => {
             heartbeat(run);
-            if !run.deferred(&["session-bus-tail.sh"]) {
+            if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
-            asks_deliver(run, &mut out);
-            if !run.deferred(&["scratch-sweep-hook.sh"]) {
+            if run.in_budget(names::ASKS_DELIVER) {
+                asks_deliver(run, &mut out);
+            }
+            if !run.deferred(&["scratch-sweep-hook.sh"]) && run.in_budget("scratch.watch") {
                 wired::scratch_watch(run, &mut out);
             }
         }
@@ -676,7 +714,9 @@ fn dispatch(run: &Run) -> Outcome {
         EventKind::TurnEnd => {
             heartbeat(run);
             stubs::verify_check(run.event, &mut out);
-            turn_end_nudges(run, &mut out);
+            if run.in_budget(names::HANDOFF_NUDGE) {
+                turn_end_nudges(run, &mut out);
+            }
         }
         EventKind::ContextCompact => {
             heartbeat(run);
