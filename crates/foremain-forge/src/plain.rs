@@ -466,16 +466,6 @@ impl PlainGit {
     }
 }
 
-trait IsSuccess {
-    fn is_success(&self) -> bool;
-}
-
-impl IsSuccess for Outcome {
-    fn is_success(&self) -> bool {
-        matches!(self, Outcome::Success(_))
-    }
-}
-
 /// The latest record per (signer, name), so a later result replaces an
 /// earlier one from the same signer.
 fn latest(recs: Vec<(NoteRecord, bool)>) -> Vec<(NoteRecord, bool)> {

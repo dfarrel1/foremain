@@ -133,8 +133,6 @@ fn legacy_tracked(repo: &Path) -> bool {
     .is_success()
 }
 
-use super::common::OutcomeExt;
-
 fn spawn_run(run: &str, cwd: &Path, log: &Path) -> Result<(), String> {
     let out = fs::File::create(log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;

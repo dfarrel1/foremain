@@ -1093,6 +1093,7 @@ dependencies = [
 name = "foremain-git"
 version = "0.0.0"
 dependencies = [
+ "foremain-sys",
  "tempfile",
 ]
 
@@ -1102,6 +1103,14 @@ version = "0.0.0"
 dependencies = [
  "brush-parser",
  "foremain-core",
+]
+
+[[package]]
+name = "foremain-sys"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]

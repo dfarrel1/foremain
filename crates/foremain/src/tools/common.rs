@@ -217,18 +217,6 @@ impl Repo {
     }
 }
 
-/// Extension for the runner's outcome.
-pub trait OutcomeExt {
-    /// Exit status 0.
-    fn is_success(&self) -> bool;
-}
-
-impl OutcomeExt for Outcome {
-    fn is_success(&self) -> bool {
-        matches!(self, Outcome::Success(_))
-    }
-}
-
 /// `${XDG_STATE_HOME:-~/.local/state}/foremain`.
 pub fn state_dir() -> Result<PathBuf, String> {
     base_dir("XDG_STATE_HOME", ".local/state")
