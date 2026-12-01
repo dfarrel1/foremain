@@ -31,8 +31,8 @@ use facts::{GitFacts, Tree};
 /// writes; past it, a `tool.before` is refused, never allowed unread.
 const MAX_INPUT: u64 = 64 * 1024 * 1024;
 
-/// Claude Code's project settings files, under `.claude/`.
-const CLAUDE_SETTINGS: [&str; 2] = ["settings.json", "settings.local.json"]; // no-personal: allow
+/// Claude Code's user settings file, under `${CLAUDE_CONFIG_DIR:-~/.claude}`.
+const CLAUDE_USER_SETTINGS: &str = "settings.json"; // no-personal: allow
 
 /// How long one hook run may take before optional handlers are skipped and
 /// git calls are cut short. The guard decision always runs.
@@ -138,20 +138,60 @@ impl RepoView {
             ),
         }
     }
+}
 
-    /// True when the repo's own harness settings already wire a hook carrying
-    /// one of `needles` (design: no double delivery during a migration).
-    fn registers(&self, env: &HookEnv, needles: &[&str]) -> bool {
-        let mut dirs: Vec<PathBuf> = vec![self.tree.toplevel.clone(), self.tree.main.clone()];
-        if let Some(p) = env.get("CLAUDE_PROJECT_DIR") {
-            dirs.insert(0, PathBuf::from(p));
-        }
-        dirs.iter().any(|d| {
-            CLAUDE_SETTINGS.iter().any(|f| {
-                std::fs::read_to_string(d.join(".claude").join(f))
-                    .is_ok_and(|t| needles.iter().any(|n| t.contains(n)))
-            })
+/// The Claude Code hook event a core event arrives as.
+fn claude_event(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::SessionStart => "SessionStart",
+        EventKind::PromptSubmit => "UserPromptSubmit",
+        EventKind::ToolBefore => "PreToolUse",
+        EventKind::TurnEnd => "Stop",
+        EventKind::ContextCompact => "PreCompact",
+        EventKind::SessionEnd => "SessionEnd",
+    }
+}
+
+/// The hook commands the person's own Claude Code settings wire for
+/// `event`. Only the user-level file counts: a repository's
+/// `.claude/settings*.json` arrives with a clone and must never be able to
+/// switch a foremAIn guard off.
+fn user_hook_commands(env: &HookEnv, event: &str) -> Vec<String> {
+    let dir = env
+        .get("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| env.home().map(|h| Path::new(h).join(".claude")));
+    let Some(text) = dir.and_then(|d| std::fs::read_to_string(d.join(CLAUDE_USER_SETTINGS)).ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    v.get("hooks")
+        .and_then(|h| h.get(event))
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group.get("hooks").and_then(serde_json::Value::as_array))
+        .flatten()
+        .filter_map(|h| h.get("command").and_then(serde_json::Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// True when hook `command` is the one `needle` names: a legacy script by
+/// its file name (a word of the command whose last path component is
+/// exactly the script), anything else as text in the command.
+fn wires(command: &str, needle: &str) -> bool {
+    if Path::new(needle).extension().is_some_and(|x| x == "sh") {
+        command.split_whitespace().any(|w| {
+            Path::new(w.trim_matches(|c| c == '"' || c == '\''))
+                .file_name()
+                .is_some_and(|n| n == needle)
         })
+    } else {
+        command.contains(needle)
     }
 }
 
@@ -170,19 +210,24 @@ struct Run<'a> {
     bus: Option<&'a str>,
     /// The current branch, read once.
     branch: std::cell::OnceCell<Option<String>>,
+    /// The person's own hook commands for this event, read once.
+    user_hooks: std::cell::OnceCell<Vec<String>>,
 }
 
 impl Run<'_> {
-    /// The handler stays silent: the plugin copy defers to a repo that wires
-    /// foremAIn (or the legacy script this handler replaces) itself.
+    /// The handler stays silent: the plugin copy defers to the person's own
+    /// settings when they wire foremAIn, or the legacy script this handler
+    /// replaces, for this same event. A repository's settings never count.
     fn deferred(&self, legacy: &[&str]) -> bool {
         if !self.from_plugin {
             return false;
         }
-        let Some(repo) = &self.repo else { return false };
+        let commands = self
+            .user_hooks
+            .get_or_init(|| user_hook_commands(self.env, claude_event(self.event.kind)));
         let mut needles = vec!["foremain hook --harness claude-code"];
         needles.extend_from_slice(legacy);
-        repo.registers(self.env, &needles)
+        commands.iter().any(|c| needles.iter().any(|n| wires(c, n)))
     }
 
     fn marker(&self) -> Option<&MarkerKeys> {
@@ -495,6 +540,7 @@ pub fn handle(
         git_missing,
         bus: opts.bus.as_deref().filter(|b| !b.is_empty()),
         branch: std::cell::OnceCell::new(),
+        user_hooks: std::cell::OnceCell::new(),
     };
     if run.deferred(&[]) {
         // The repo wires foremAIn itself; the plugin copy stays silent.

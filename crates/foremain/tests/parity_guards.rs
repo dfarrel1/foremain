@@ -166,10 +166,11 @@ fn destructive_git_suite(harness: &'static str) {
     for (label, want, cmd) in plain_cases {
         t.check(label, want, f.bash(&f.plain, cmd, &e), cmd);
     }
-    // == REPO-WIRED COPY WINS (no double delivery) ==
-    std::fs::create_dir_all(f.plain.join(".claude")).unwrap();
+    // == THE PERSON'S OWN WIRED COPY WINS (no double delivery) ==
+    // Only user-level settings count; a repo's settings never silence a guard.
+    std::fs::create_dir_all(f.home.join(".claude")).unwrap();
     std::fs::write(
-        f.plain.join(".claude/settings.json"),
+        f.home.join(".claude/settings.json"),
         r#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"x/pretooluse-destructive-git-guard.sh"}]}]}}"#,
     )
     .unwrap();
@@ -178,7 +179,7 @@ fn destructive_git_suite(harness: &'static str) {
         ..Env::default()
     };
     t.check(
-        "repo wires its own copy -> plugin copy silent",
+        "person wires their own copy -> plugin copy silent",
         "allow",
         f.bash(&f.plain, "git reset --hard", &plugin),
         "",
