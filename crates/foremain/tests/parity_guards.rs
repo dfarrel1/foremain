@@ -1248,6 +1248,32 @@ fn deliberate_agent_refs_read_message_text_only(harness: &'static str) {
     );
 }
 
+/// Message text in forms the replayed suite never tried: clustered short
+/// options (`-am`, `-sm`), `gh`'s global `-R`, and the other `gh pr`
+/// commands that write pull-request or merge-commit text.
+fn agent_refs_read_clusters_and_every_gh_pr_text(harness: &'static str) {
+    let f = Fixture::for_harness(harness);
+    let on = Env::default().var("AGENT_REFERENCE_GUARD", "on");
+    for cmd in [
+        format!("git commit -am \"see {LINK}\""),
+        format!("git commit -sm \"see {LINK}\""),
+        format!("git commit -asm\"see {LINK}\""),
+        format!("gh -R o/r pr create --title t --body \"{LINK}\""),
+        format!("gh pr merge 7 --squash --body \"{LINK}\""),
+        format!("gh pr merge 7 --subject \"{LINK}\""),
+        format!("gh pr comment 7 -b \"{LINK}\""),
+    ] {
+        assert_eq!(f.bash(&f.plain, &cmd, &on), "deny", "{cmd}");
+    }
+    for cmd in [
+        "git commit -am ok".to_owned(),
+        format!("git commit -C HEAD -m ok && echo {LINK}"),
+        "gh pr merge 7 --squash".to_owned(),
+    ] {
+        assert_eq!(f.bash(&f.plain, &cmd, &on), "allow", "{cmd}");
+    }
+}
+
 /// The one-shot override is `FOREMAIN_ALLOW=<guard-id>`; the legacy names
 /// above keep working until 1.0.
 fn foremain_allow_overrides_one_guard_for_one_command(harness: &'static str) {
@@ -1589,4 +1615,5 @@ per_harness!(
     unparseable_commands_fall_back_to_a_token_scan,
     review_bypasses_are_refused,
     deliberate_main_checkout_can_fast_forward,
+    agent_refs_read_clusters_and_every_gh_pr_text,
 );

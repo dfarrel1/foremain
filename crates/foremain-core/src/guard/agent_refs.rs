@@ -28,47 +28,108 @@ struct Text {
     from: String,
 }
 
-/// Values of `flags` among `args`: `-m X`, `-mX`, `--message X`,
-/// `--message=X`.
-fn values<'a>(args: &'a [Word], flags: &[&str]) -> Vec<&'a Word> {
+/// One option value: its text, and whether that text is known without
+/// running anything (a file name must be literal to be read).
+struct OptValue {
+    text: String,
+    literal: bool,
+}
+
+/// The values of `flags` among `args`, before `--`: `-m X`, `-mX`,
+/// `--message X`, `--message=X`, and a short cluster ending in or holding a
+/// flag letter (`-am X`, `-sm X`, `-amX`). `value_letters` are the short
+/// options of the program that take a value; in a cluster the first of them
+/// takes the rest of the cluster, or the next word. `attached_letters` take
+/// an optional value only when attached (`-S<keyid>`), so the cluster ends
+/// there without taking the next word.
+fn option_values(
+    args: &[Word],
+    flags: &[&str],
+    value_letters: &str,
+    attached_letters: &str,
+) -> Vec<OptValue> {
     let mut out = Vec::new();
     let mut i = 0;
-    while i < args.len() {
-        let t = args[i].text();
+    while let Some(w) = args.get(i) {
+        let t = w.text();
+        i += 1;
         if t == "--" {
             break;
         }
-        if flags.contains(&t) {
-            if let Some(v) = args.get(i + 1) {
-                out.push(v);
-            }
-            i += 2;
+        if let Some((k, v)) = t.split_once('=')
+            && k.starts_with("--")
+            && flags.contains(&k)
+        {
+            out.push(OptValue {
+                text: v.to_owned(),
+                literal: w.literal.is_some(),
+            });
             continue;
         }
-        i += 1;
+        if flags.contains(&t) {
+            if let Some(v) = args.get(i) {
+                out.push(OptValue {
+                    text: v.text().to_owned(),
+                    literal: v.literal.is_some(),
+                });
+            }
+            i += 1;
+            continue;
+        }
+        if !t.starts_with('-') || t.starts_with("--") || t.len() < 2 {
+            continue;
+        }
+        // A short cluster: walk its letters until one takes a value.
+        for (pos, c) in t.char_indices().skip(1) {
+            if attached_letters.contains(c) {
+                break;
+            }
+            if !value_letters.contains(c) {
+                continue;
+            }
+            let rest = &t[pos + c.len_utf8()..];
+            let ours = flags.iter().any(|f| f.len() == 2 && f.ends_with(c));
+            if rest.is_empty() {
+                if ours && let Some(v) = args.get(i) {
+                    out.push(OptValue {
+                        text: v.text().to_owned(),
+                        literal: v.literal.is_some(),
+                    });
+                }
+                i += 1;
+            } else if ours {
+                out.push(OptValue {
+                    text: rest.to_owned(),
+                    literal: w.literal.is_some(),
+                });
+            }
+            break;
+        }
     }
     out
 }
 
-/// Attached forms (`-mX`, `--message=X`) as plain strings.
-fn attached(args: &[Word], flags: &[&str]) -> Vec<String> {
-    let mut out = Vec::new();
-    for w in args {
+/// The `gh` subcommands whose options carry pull-request text, after `gh`'s
+/// global options (`-R`/`--repo`).
+fn gh_pr_args(argv: &[Word]) -> Option<&[Word]> {
+    let mut i = 1;
+    while let Some(w) = argv.get(i) {
         let t = w.text();
-        if t == "--" {
+        if t == "-R" || t == "--repo" {
+            i += 2;
+        } else if t.starts_with("--repo=") || (t.starts_with("-R") && t.len() > 2) {
+            i += 1;
+        } else {
             break;
         }
-        for f in flags {
-            if f.starts_with("--") {
-                if let Some(v) = t.strip_prefix(&format!("{f}=")) {
-                    out.push(v.to_owned());
-                }
-            } else if t.len() > f.len() && t.starts_with(f) && !t.starts_with("--") {
-                out.push(t[f.len()..].to_owned());
-            }
-        }
     }
-    out
+    let is_pr = argv.get(i).is_some_and(|w| w.is("pr"));
+    let verb = argv.get(i + 1)?;
+    (is_pr
+        && ["create", "edit", "comment", "review", "merge"]
+            .iter()
+            .any(|v| verb.is(v)))
+    .then(|| argv.get(i + 2..).unwrap_or(&[]))
 }
 
 fn base_dir(cmd: &SimpleCommand, ctx: &GuardContext, hops: &[&Word]) -> Option<String> {
@@ -93,53 +154,59 @@ fn texts(
         .first()
         .and_then(|w| w.literal.as_deref())
         .map(basename)?;
-    let (rest, hops, text_flags, file_flags, subject): (&[Word], Vec<&Word>, &[&str], &[&str], _) =
-        if program == "git" {
-            let git = GitInvocation::parse(argv)?;
-            if !matches!(git.sub_name()?, "commit" | "merge" | "tag") {
-                return None;
-            }
-            (
-                git.args,
-                git.c_hops.clone(),
-                &["-m", "--message"],
-                &["-F", "--file", "-t", "--template"],
-                "a git commit",
-            )
-        } else if program == "gh"
-            && argv.get(1).is_some_and(|w| w.is("pr"))
-            && argv.get(2).is_some_and(|w| w.is("create") || w.is("edit"))
-        {
-            (
-                &argv[3..],
-                Vec::new(),
-                &["-t", "--title", "-b", "--body"],
-                &["-F", "--body-file"],
-                "a pull-request description",
-            )
-        } else {
+    #[allow(clippy::type_complexity)]
+    let (rest, hops, text_flags, file_flags, value_letters, attached, subject): (
+        &[Word],
+        Vec<&Word>,
+        &[&str],
+        &[&str],
+        &str,
+        &str,
+        _,
+    ) = if program == "git" {
+        let git = GitInvocation::parse(argv)?;
+        if !matches!(git.sub_name()?, "commit" | "merge" | "tag") {
             return None;
-        };
+        }
+        (
+            git.args,
+            git.c_hops.clone(),
+            &["-m", "--message"],
+            &["-F", "--file", "-t", "--template"],
+            // Short options of commit, merge and tag that take a value.
+            "mFtcC",
+            "Su",
+            "a git commit",
+        )
+    } else if program == "gh"
+        && let Some(rest) = gh_pr_args(argv)
+    {
+        (
+            rest,
+            Vec::new(),
+            &["-t", "--title", "-b", "--body", "--subject"],
+            &["-F", "--body-file"],
+            "tbFBHaAlmMprRwTj",
+            "",
+            "a pull-request description",
+        )
+    } else {
+        return None;
+    };
     let mut out = Vec::new();
-    for w in values(rest, text_flags) {
+    for v in option_values(rest, text_flags, value_letters, attached) {
         // A value that depends on an expansion ("$(cat <<EOF ...)") is
         // checked as written: the message text is in it.
         out.push(Text {
-            text: w.text().to_owned(),
+            text: v.text,
             from: "the command line".into(),
         });
     }
-    for v in attached(rest, text_flags) {
-        out.push(Text {
-            text: v,
-            from: "the command line".into(),
-        });
-    }
-    let mut files: Vec<String> = values(rest, file_flags)
+    let files: Vec<String> = option_values(rest, file_flags, value_letters, attached)
         .into_iter()
-        .filter_map(|w| w.literal.clone())
+        .filter(|v| v.literal)
+        .map(|v| v.text)
         .collect();
-    files.extend(attached(rest, file_flags));
     let base = base_dir(cmd, ctx, &hops);
     for f in files {
         if f == "-" {
@@ -224,4 +291,43 @@ takes the one-shot override, with the person's agreement:\n  FOREMAIN_ALLOW={} <
         what: format!("agent reference in {subject}"),
         text,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(s: &str) -> Vec<Word> {
+        s.split_whitespace().map(Word::lit).collect()
+    }
+
+    fn vals(s: &str) -> Vec<String> {
+        option_values(&w(s), &["-m", "--message"], "mFtcC", "Su")
+            .into_iter()
+            .map(|v| v.text)
+            .collect()
+    }
+
+    #[test]
+    fn clustered_and_attached_message_flags_are_read() {
+        assert_eq!(vals("-m a"), ["a"]);
+        assert_eq!(vals("-am a"), ["a"]);
+        assert_eq!(vals("-sam a"), ["a"]);
+        assert_eq!(vals("-amx"), ["x"]);
+        assert_eq!(vals("--message=a --message b"), ["a", "b"]);
+        // A value letter before m takes the rest: -Cm reuses commit "m".
+        assert_eq!(vals("-Cm a"), Vec::<String>::new());
+        // -S takes only an attached key id, so -S -m still reads -m.
+        assert_eq!(vals("-S -m a"), ["a"]);
+        assert_eq!(vals("-- -m a"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn gh_global_repo_option_is_skipped() {
+        assert!(gh_pr_args(&w("gh -R o/r pr create -b x")).is_some());
+        assert!(gh_pr_args(&w("gh --repo=o/r pr edit 1")).is_some());
+        assert!(gh_pr_args(&w("gh pr merge 1 --body x")).is_some());
+        assert!(gh_pr_args(&w("gh pr list")).is_none());
+        assert!(gh_pr_args(&w("gh issue create")).is_none());
+    }
 }
