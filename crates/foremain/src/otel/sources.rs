@@ -346,6 +346,7 @@ pub struct Transcript {
     /// Limit notices.
     pub notices: Vec<Notice>,
     offset: usize,
+    last_ts: u64,
 }
 
 impl Transcript {
@@ -358,14 +359,20 @@ impl Transcript {
             tools: Vec::new(),
             notices: Vec::new(),
             offset: 0,
+            last_ts: 0,
         }
     }
 
     /// Bytes read so far up to which every tool call has its result: a
     /// reader that starts again there misses nothing.
+    ///
+    /// A tool call still without a result an hour after the newest line read
+    /// (its session ended mid-call) no longer holds the reader back.
     pub fn resolved_to(&self) -> usize {
+        let horizon = self.last_ts.saturating_sub(3_600 * 1_000_000_000);
         self.pending
             .values()
+            .filter(|p| p.ts_ns >= horizon)
             .map(|p| p.line_start)
             .min()
             .unwrap_or(self.offset)
@@ -385,6 +392,7 @@ impl Transcript {
         };
         let s = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
         let ts = parse_ns(&s(&rec, "timestamp")).unwrap_or(0);
+        self.last_ts = self.last_ts.max(ts);
         let Some(msg) = rec.get("message") else {
             return;
         };

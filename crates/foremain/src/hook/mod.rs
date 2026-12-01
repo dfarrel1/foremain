@@ -488,6 +488,8 @@ pub fn handle(
     env: &HookEnv,
     opts: &Opts,
 ) -> foremain_adapters::Rendered {
+    let started = std::time::Instant::now();
+    let started_at = std::time::SystemTime::now();
     let from_plugin = opts.from_plugin;
     let parsed = input.map_err(str::to_owned).and_then(|input| {
         parse(harness, kind, input).map(|mut e| {
@@ -554,7 +556,60 @@ pub fn handle(
     if let Some(r) = &outcome.refusal {
         contain(&run, "audit", || audit(&run, r));
     }
+    let latency = started.elapsed();
+    contain(&run, "otel.spool", || {
+        otel_spool(&run, &outcome, started_at, latency);
+    });
     rendered
+}
+
+/// The live path of design 26.3: one spool line per event when an OTLP
+/// endpoint is set, and a detached flush at most once a minute at turn end
+/// and session end. Fails open: errors go to the log, never to the decision.
+fn otel_spool(run: &Run, outcome: &Outcome, started_at: std::time::SystemTime, latency: Duration) {
+    let (Some(state), Some(id)) = (run.env.state_dir(), run.session_id()) else {
+        return;
+    };
+    let config = run.env.config_dir().map(|c| c.join("foremain"));
+    if crate::otel::send::endpoint(|k| run.env.get(k).map(str::to_owned), config.as_deref())
+        .is_none()
+    {
+        return;
+    }
+    let dir = crate::otel::live::dir(&state);
+    let (decision, guard) = if let Some(r) = &outcome.refusal {
+        ("deny", r.guard.id().to_owned())
+    } else if outcome.send_back.is_some() {
+        ("send-back", String::new())
+    } else if run.event.kind == EventKind::ToolBefore {
+        ("allow", String::new())
+    } else {
+        ("info", String::new())
+    };
+    let mut line = crate::otel::live::SpoolLine {
+        ts_ns: started_at
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(0)),
+        machine: crate::usage::machine(),
+        harness: run.harness.to_owned(),
+        session: id,
+        kind: run.event.kind.name().to_owned(),
+        decision: decision.to_owned(),
+        guard,
+        latency_us: u64::try_from(latency.as_micros()).unwrap_or(u64::MAX),
+        ..Default::default()
+    };
+    if let Some(t) = &run.event.tool {
+        line.tool(t);
+    }
+    if let Err(e) = crate::otel::live::spool(&dir, &line) {
+        run.log("otel.spool", &e.to_string());
+    }
+    if matches!(run.event.kind, EventKind::TurnEnd | EventKind::SessionEnd)
+        && let Err(e) = crate::otel::live::maybe_flush(&dir, run.env.now)
+    {
+        run.log("otel.flush", &e.to_string());
+    }
 }
 
 /// A tool call whose input could not be read or parsed is refused: the

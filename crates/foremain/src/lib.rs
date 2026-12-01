@@ -234,7 +234,7 @@ pub const SURFACE: &[Group] = &[
     Group {
         name: "otel",
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
-        verbs: &["export", "report"],
+        verbs: &["export", "flush", "report"],
     },
     Group {
         name: "doctor",
@@ -329,7 +329,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
-        | ["otel", "export" | "report"]
+        | ["otel", "export" | "flush" | "report"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),

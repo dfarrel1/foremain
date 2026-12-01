@@ -5,6 +5,7 @@
 //! and bus health to the OTLP endpoint as traces and gauges. Only numbers,
 //! classes, identifiers and hashes are sent (26.2).
 
+pub mod live;
 pub mod report;
 pub mod send;
 pub mod sources;
@@ -55,6 +56,10 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Print the counts as JSON"),
                 ),
+        )
+        .subcommand(
+            Command::new("flush")
+                .about("Send what is new since the last flush (started by the hook; fails open)"),
         )
         .subcommand(
             Command::new("report")
@@ -274,7 +279,30 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     match m.subcommand() {
         Some(("export", em)) => export(em),
         Some(("report", rm)) => report_cmd(rm),
+        Some(("flush", _)) => flush_cmd(),
         _ => ExitCode::from(2),
+    }
+}
+
+fn flush_cmd() -> ExitCode {
+    let paths = foremain_sys::paths::Paths::from_process();
+    let Some(base) = send::endpoint(|k| std::env::var(k).ok(), paths.config().ok().as_deref())
+    else {
+        return ExitCode::SUCCESS;
+    };
+    let Ok(state) = paths.state() else {
+        return ExitCode::SUCCESS;
+    };
+    let now = crate::sessions::ctx::unix_now();
+    match live::flush(&state, &base, &party(), now) {
+        Ok(m) => {
+            println!("{m}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("foremain otel flush: {e}");
+            ExitCode::from(1)
+        }
     }
 }
 
