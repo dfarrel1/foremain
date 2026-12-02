@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
 pub mod bus;
+pub mod bus_watch;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
@@ -98,6 +99,7 @@ pub const SURFACE: &[Group] = &[
             "mcp",
             "import-legacy",
             "service",
+            "watch",
         ],
     },
     Group {
