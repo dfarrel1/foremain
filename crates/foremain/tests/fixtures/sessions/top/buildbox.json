@@ -1,0 +1,112 @@
+{
+ "schema_version": 1,
+ "machine": "buildbox",
+ "sessions": [
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "integ",
+   "label": "integration-suite",
+   "state": "busy",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets/.claude/worktrees/integration-suite",
+   "active": 1799999960,
+   "spoke": 1799999960,
+   "last_prompt": "",
+   "last_said": "Suite 3 of 5 running: 41 of 60 cases green.",
+   "cpu": 0.0,
+   "rss": 0,
+   "account": "default"
+  },
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "w1",
+   "label": "Widget fuzzing",
+   "state": "idle",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets",
+   "active": 1799998800,
+   "spoke": 1799998800,
+   "last_prompt": "",
+   "last_said": "Fuzzed 10k inputs, no crash.",
+   "cpu": 0.0,
+   "rss": 0,
+   "account": "team"
+  },
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "w2",
+   "label": "Docs sweep",
+   "state": "idle",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets",
+   "active": 1799998500,
+   "spoke": 1799998500,
+   "last_prompt": "",
+   "last_said": "Swept the docs.",
+   "cpu": 0.0,
+   "rss": 0,
+   "account": "team"
+  },
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "from-newer",
+   "label": "Benchmarks",
+   "state": "compacting",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets",
+   "active": 1799999900,
+   "spoke": 1799999900,
+   "last_prompt": "",
+   "last_said": "...",
+   "cpu": 0.0,
+   "rss": 0,
+   "account": "default"
+  }
+ ],
+ "accounts": {
+  "schema": "accounts.v1",
+  "machine": "buildbox",
+  "collected_at": 1799999760,
+  "accounts": [
+   {
+    "harness": "claude-code",
+    "account": "build@example.com",
+    "home": "/work/ci/.claude",
+    "sessions": [],
+    "name": "default",
+    "usage_at": 1799999760,
+    "limits": [
+     {
+      "name": "week",
+      "used_percent": 0.0,
+      "maxed": false,
+      "resets": "Dec 8, 11:59pm (UTC)",
+      "seen_at": 1799999760
+     }
+    ]
+   },
+   {
+    "harness": "claude-code",
+    "account": "team@example.com",
+    "home": "/work/ci/.claude-acct-team",
+    "sessions": [],
+    "name": "team",
+    "usage_at": 1799999760,
+    "limits": [
+     {
+      "name": "week",
+      "used_percent": 100.0,
+      "maxed": true,
+      "resets": "Dec 4, 3:59am (UTC)",
+      "seen_at": 1799999760
+     }
+    ]
+   }
+  ]
+ },
+ "buses": []
+}

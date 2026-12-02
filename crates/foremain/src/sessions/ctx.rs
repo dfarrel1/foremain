@@ -76,8 +76,19 @@ pub struct SessionsConfig {
     /// Extra Claude Code config directories (one per account) the accounts
     /// view reads, besides `~/.claude` and `CLAUDE_CONFIG_DIR`.
     pub claude_config_dirs: Vec<String>,
-    /// The command run on another computer; `foremain top --json` when unset.
-    pub remote_cmd: Option<String>,
+    /// The command run on another computer: one string for every computer
+    /// or a map from computer to command; `foremain top --json` when unset.
+    /// Any command that prints a `top --json` snapshot is a row source, so a
+    /// host with no sessions (a cloud job runner) shows its jobs through
+    /// `foremain top --json --queue <dir> --machine <name>` run elsewhere.
+    pub remote_cmd: Option<RemoteCmd>,
+    /// SSH names per computer, tried in order, the last one that worked
+    /// first: `{workhorse: [workhorse, workhorse-ts]}`. A computer with no
+    /// entry is reached by its own name.
+    pub routes: BTreeMap<String, Vec<String>>,
+    /// Read account usage (`claude -p /usage` per account, at most every 10
+    /// minutes, in the background). Off with `false` or `FOREMAIN_ACCOUNTS=off`.
+    pub accounts: Option<bool>,
     /// `iterm`, `wezterm` or `tmux`.
     pub terminal: Option<String>,
     /// The bus `sessions publish` posts to and `top` reads other computers from.
@@ -90,6 +101,42 @@ pub struct SessionsConfig {
     pub overwatch_harness: Option<String>,
     /// Overwatch's working directory.
     pub overwatch_dir: Option<String>,
+}
+
+/// `sessions.remote_cmd`: one command, or one per computer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum RemoteCmd {
+    /// The same command everywhere.
+    One(String),
+    /// A command per computer; a computer not listed gets the default.
+    PerHost(BTreeMap<String, String>),
+}
+
+/// What `top` runs on another computer when nothing is configured.
+pub const DEFAULT_REMOTE_CMD: &str = "foremain top --json";
+
+impl SessionsConfig {
+    /// The command whose output lists `host`'s rows.
+    pub fn remote_cmd_for(&self, host: &str) -> String {
+        match &self.remote_cmd {
+            Some(RemoteCmd::One(c)) if !c.trim().is_empty() => c.clone(),
+            Some(RemoteCmd::PerHost(m)) => m
+                .get(host)
+                .filter(|c| !c.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_REMOTE_CMD.into()),
+            _ => DEFAULT_REMOTE_CMD.into(),
+        }
+    }
+
+    /// The SSH names for `host`, in order.
+    pub fn routes_for(&self, host: &str) -> Vec<String> {
+        match self.routes.get(host).filter(|r| !r.is_empty()) {
+            Some(r) => r.clone(),
+            None => vec![host.to_owned()],
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -136,7 +183,8 @@ pub fn unix_now() -> i64 {
 }
 
 /// Load the user config, then fill gaps from today's lens config
-/// (`~/.claude/lens/config.json`: `machines`, `remote_cmd`, `bus`).
+/// (`~/.claude/lens/config.json`: `machines`, `remote_cmd`, `routes`, `bus`,
+/// `accounts`).
 pub fn load_config(config_dir: &Path, home: &Path) -> Result<SessionsConfig, String> {
     let p = config_dir.join("foremain/config.yaml");
     let mut c = match std::fs::read_to_string(&p) {
@@ -161,8 +209,15 @@ pub fn load_config(config_dir: &Path, home: &Path) -> Result<SessionsConfig, Str
         if c.remote_cmd.is_none() {
             c.remote_cmd = v
                 .get("remote_cmd")
-                .and_then(|x| x.as_str())
-                .map(str::to_owned);
+                .and_then(|x| serde_json::from_value::<RemoteCmd>(x.clone()).ok());
+        }
+        if c.routes.is_empty()
+            && let Some(r) = v.get("routes")
+        {
+            c.routes = serde_json::from_value(r.clone()).unwrap_or_default();
+        }
+        if c.accounts.is_none() {
+            c.accounts = v.get("accounts").and_then(serde_json::Value::as_bool);
         }
         if c.bus.is_none() {
             c.bus = v.get("bus").and_then(|x| x.as_str()).map(str::to_owned);
@@ -198,6 +253,63 @@ impl Ctx {
     /// `~/.claude`.
     pub fn claude(&self) -> PathBuf {
         self.home.join(".claude")
+    }
+
+    /// Every Claude Code config directory with its account name: `~/.claude`
+    /// (`default`), each `~/.claude-acct-<name>` (`<name>`), then
+    /// `CLAUDE_CONFIG_DIR` and `sessions.claude_config_dirs` (named by their
+    /// folder). One entry per real directory.
+    pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
+        let mut v = vec![("default".to_owned(), self.claude())];
+        if let Ok(rd) = std::fs::read_dir(&self.home) {
+            let mut acct: Vec<(String, PathBuf)> = rd
+                .flatten()
+                .filter_map(|e| {
+                    let n = e
+                        .file_name()
+                        .to_str()?
+                        .strip_prefix(".claude-acct-")?
+                        .to_owned();
+                    (!n.is_empty() && e.path().is_dir()).then(|| (n, e.path()))
+                })
+                .collect();
+            acct.sort();
+            v.extend(acct);
+        }
+        let extra = self
+            .env
+            .get("CLAUDE_CONFIG_DIR")
+            .map(str::to_owned)
+            .into_iter()
+            .chain(self.config.claude_config_dirs.iter().cloned());
+        for d in extra {
+            let p = PathBuf::from(&d);
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map_or_else(String::new, |n| {
+                    n.strip_prefix(".claude-acct-").unwrap_or(n).to_owned()
+                });
+            v.push((name, p));
+        }
+        let mut seen = BTreeSet::new();
+        v.retain(|(_, p)| {
+            p.is_dir() && seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        });
+        v
+    }
+
+    /// Account usage is read: `sessions.accounts` is not `false` and
+    /// `FOREMAIN_ACCOUNTS` is not `off`.
+    pub fn accounts_on(&self) -> bool {
+        self.config.accounts != Some(false)
+            && !matches!(
+                self.env
+                    .get("FOREMAIN_ACCOUNTS")
+                    .map(str::to_ascii_lowercase)
+                    .as_deref(),
+                Some("off" | "0" | "false" | "no")
+            )
     }
 
     /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.

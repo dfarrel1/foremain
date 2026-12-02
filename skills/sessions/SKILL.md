@@ -87,10 +87,14 @@ and why.
 
 ## Live view
 
-`foremain top` shows every session of every harness on this computer and on the
-other computers named in `sessions.machines` in the user config: state (working,
-waiting for you, stopped at a usage limit), time since last activity, the latest
-reply. Sessions waiting for a person come first. It makes no model calls.
+`foremain top` shows every session and job on this computer and on the
+other computers named in `sessions.machines` in the user config, grouped as
+needs you, working, stuck or stopped, and waiting, one aligned line each:
+computer, project, a short name, what it is doing, time since its last
+exchange. Below them, each account's usage limits and each bus's health.
+Stopped means the session's account has a used-up limit now, read from the
+account itself. `foremain top --once` prints one frame as text. It makes no
+model calls.
 `foremain asks` is the queue of questions sessions raised for a person: a
 session raises one with `foremain asks raise "<question>" -o "*<recommended>" -o "<other>"`,
 the person answers with `foremain asks answer <id> <number or text>`, and the

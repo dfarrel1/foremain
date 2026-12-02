@@ -13,8 +13,10 @@ pub mod ctx;
 pub mod keeper;
 pub mod lens;
 pub mod maps;
+pub mod queue;
 pub mod recover;
 pub mod refs;
+pub mod remote;
 pub mod terminal;
 pub mod top;
 
@@ -71,7 +73,11 @@ pub fn command(group: &str) -> Option<Command> {
         "top" => Command::new("top")
             .about("Live view of every session of every harness on this and other computers; waiting-for-you first")
             .arg(flag("json", "Print this computer's sessions once, as JSON (what other computers read)"))
-            .arg(Arg::new("hosts").long("hosts").value_name("A,B").help("Other computers to read over SSH [default: sessions.machines in the foremain config]")),
+            .arg(Arg::new("hosts").long("hosts").value_name("A,B").help("Other computers to read over SSH [default: sessions.machines in the foremain config]"))
+            .arg(flag("once", "Print one frame as plain text and exit"))
+            .arg(Arg::new("width").long("width").value_name("COLUMNS").default_value("140").value_parser(clap::value_parser!(u16)).help("With --once: the frame's width"))
+            .arg(Arg::new("queue").long("queue").value_name("DIR").requires("json").help("With --json: print a job queue folder's jobs as rows instead of sessions (the row source for a computer that runs jobs)"))
+            .arg(Arg::new("machine").long("machine").value_name("NAME").requires("queue").help("With --queue: the computer the jobs run on [default: this computer]")),
         "lens" => Command::new("lens")
             .about("Live side-pane view of any harness's actions, asks and optional local Ollama guide")
             .arg(Arg::new("harness").long("harness").value_name("HARNESS").help("Filter to one harness (claude-code, antigravity, gemini, codex, ...)"))
@@ -260,19 +266,44 @@ fn lens_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
 }
 
 fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    if let Some(dir) = s(m, "queue") {
+        let machine = s(m, "machine").unwrap_or(&ctx.machine).to_owned();
+        let dir = dir
+            .strip_prefix("~/")
+            .map_or_else(|| PathBuf::from(dir), |rest| ctx.home.join(rest));
+        if !dir.is_dir() {
+            return fail("top", &format!("{}: not a folder", dir.display()));
+        }
+        let snap = Snapshot {
+            schema_version: session_view::SCHEMA_VERSION,
+            machine: machine.clone(),
+            sessions: queue::rows(&dir, &machine, ctx.now),
+        };
+        println!("{}", serde_json::to_string(&snap).unwrap_or_default());
+        return ExitCode::SUCCESS;
+    }
     if m.get_flag("json") {
+        if ctx.accounts_on() {
+            accounts::refresh_in_background(ctx);
+        }
+        let cache = accounts::read(ctx);
         let snap = Snapshot {
             schema_version: session_view::SCHEMA_VERSION,
             machine: ctx.machine.clone(),
-            sessions: collect::snapshot(ctx),
+            sessions: top::local_rows(ctx, cache.as_ref()),
         };
-        // The accounts ride along for `top --hosts` on another computer.
+        // The accounts and bus health ride along for `top` on another computer.
         let mut v = serde_json::to_value(&snap).unwrap_or_default();
-        accounts::refresh_in_background(ctx);
-        if let (Some(o), Some(c)) = (v.as_object_mut(), accounts::read(ctx)) {
+        if let Some(o) = v.as_object_mut() {
+            if let Some(c) = cache {
+                o.insert(
+                    "accounts".into(),
+                    serde_json::to_value(c).unwrap_or_default(),
+                );
+            }
             o.insert(
-                "accounts".into(),
-                serde_json::to_value(c).unwrap_or_default(),
+                "buses".into(),
+                serde_json::to_value(accounts::bus_lines(ctx)).unwrap_or_default(),
             );
         }
         println!("{v}");
@@ -286,12 +317,17 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             .collect(),
         None => ctx.config.machines.clone(),
     };
-    let cmd = ctx
-        .config
-        .remote_cmd
-        .clone()
-        .unwrap_or_else(|| "foremain top --json".into());
-    match top::run(&hosts, &cmd) {
+    if m.get_flag("once") {
+        let w = m.get_one::<u16>("width").copied().unwrap_or(140).max(40);
+        return match top::once(ctx, &hosts, w) {
+            Ok(t) => {
+                println!("{t}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail("top", &e),
+        };
+    }
+    match top::run(ctx, &hosts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail("top", &e),
     }

@@ -382,7 +382,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus import-legacy` | Add a version 1 per-clone file to the daemon's import list | `abus legacy-path`, `abus legacy-add` |
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
-| `foremain top` | Live view of every session of every harness on this and other computers; waiting-for-you first | `session-top` |
+| `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, `cloudhorse-rows` |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
@@ -1801,3 +1801,99 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | B2 | Live path: hook spool line, detached `foremain otel flush`, cursors, cap (written) | The hook's run time unchanged within noise with the endpoint set and the collector down; a turn's spans arrive within two minutes |
 | B3 | Store recipe and `foremain otel report` with the five queries (written) | Each query runs on a real backfill |
 | B4 | Work-item spans, turn latency and finish reason, the detectors of section 25 over the store | |
+
+## 27. `foremain top`
+
+`foremain top` is one terminal screen that answers "what needs me, what is moving, what is stuck" across every computer: every agent session, every job a job runner holds, each harness account's usage, and the health of each bus. It replaces the Python `session-top`, `claude-accounts` and `cloudhorse-rows` scripts in the owner's dotfiles (27.7). Status: written (code and tests on recorded input; read against the live laptop, workhorse and cloud runner).
+
+### 27.1 The screen
+
+The screen reads top to bottom in order of importance, one line per item, in aligned columns.
+
+```
+ foremain top  12:58:31 UTC   ◆ 1 need you   ● 4 working   ⏸ 3 stopped   ○ 4 waiting
+ ▌laptop 6 · live (this computer)   ▌buildbox 4 · 4s ago   ▌runner 2 · 4s ago
+ SUMMARY  2 min ago   v hides
+   needs you  release prep: approve the push
+
+ ◆ NEEDS YOU  1
+  ◆ laptop    widgets  release prep              asks: Shall I push release/1.4 to origin?     5m
+ ● WORKING  4
+  ● laptop    widgets  Parser rewrite for the …  Tokenizer done; the grammar tests pass.      20s  ▁▁████
+  ● runner    queue    job build-17              running: 12:04 start widget image             1m
+ ⏸ STUCK OR STOPPED  3
+  ⏸ buildbox  2 sessions on account team: week 100% · resets Dec 4 3:59am UTC   Widget fuzzing, Docs sweep
+  ? buildbox  widgets  Benchmarks                state not readable by this version of foremain
+ ○ WAITING FOR YOUR NEXT MESSAGE  4
+  ○ laptop    gadgets  Fix the login redirect    Fixed the redirect loop in auth.rs.         15m
+    + 2 quiet (no question or reply for 30 min): widgets 2   a shows them
+
+ ACCOUNTS   read laptop 3m ago · buildbox 4m ago   u hides
+    laptop    default  5h 2% · week 64%                  4 sessions
+    buildbox  team     ⏸ week 100% · resets Dec 4 3:59am UTC   2 sessions
+ BUSES   team-bus: last from buildbox 1m
+```
+
+| Part | What it shows |
+|---|---|
+| Header | Clock, then the count in each group across every computer |
+| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count and how fresh its rows are; an SSH failure shows here in red |
+| Summary | The digest the lens writes (`overview.json`): one line per category, item names shortened the same way as session names (27.3) |
+| Groups | Needs you (longest waiting first), working (latest first), stuck or stopped, waiting for your next message (latest first). Every computer's rows share one list per group |
+| Session line | Mark, computer, project, name, account (only when a computer has more than one), what it is doing, time since its last real exchange, the last ten minutes of activity (`█` working, `▁` idle). Narrow screens drop the activity strip, then the project, then shorten the name; rows never wrap |
+| Folding | An unnamed session waiting with no question or reply for 30 minutes folds into one count per group, by project. Stopped sessions on one account for one reason fold into one line naming the account, the limit and its reset |
+| Accounts | One table: each account on each computer, its limits, the sessions using it; a used-up limit in red with its reset time |
+| Buses | One line: each bus's freshest peer and how long ago, red on a warning |
+
+Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps, folder, harness, account, tab, session id), `o` brings the selected session's terminal tab forward, `a` shows folded sessions, `m` one computer at a time, `v` summary, `u` accounts, `q` quit. `foremain top --once [--width N]` prints one frame as text.
+
+### 27.2 Rows: where they come from
+
+Every row comes from a row source: a command that prints a `top --json` document (`schemas/top-snapshot.v1.json`), on this computer or over SSH.
+
+- **This computer.** `foremain top --json`: each Claude Code config directory's session registry (`~/.claude` is account `default`, each `~/.claude-acct-<name>` is account `<name>`), the transcript tail of each live session, and foremAIn's session registry for the other harnesses (4). The document also carries the account cache (`accounts`) and the bus health lines (`buses`).
+- **Another computer.** `sessions.machines` lists them; each is read every 10 seconds over SSH with `sessions.remote_cmd` (one command, or a map from computer to command; default `foremain top --json`). `sessions.routes` gives each computer's SSH names in order (`{workhorse: [workhorse, workhorse-ts]}`); the last one that connected is tried first, and an SSH exit 255 or a timeout moves to the next.
+- **A job runner.** `foremain top --json --queue <dir> --machine <name>` turns a job queue folder into rows: the relay (up while `STATUS` is younger than 60 seconds), each job in `running/` and `queue/` with the last line of its `run.log`, and each job finished in the last 30 minutes with its exit code. A runner that holds no sessions of its own is shown by running this on the machine that holds its queue, set as that runner's `remote_cmd`.
+- **The bus.** Summaries a computer publishes to `sessions.bus` fill in for a computer that SSH cannot reach.
+
+`sessions.remote_cmd` and `sessions.routes` fall back to `~/.claude/lens/config.json`, which `session-top` reads today, so one file serves both while the dotfiles tools are retired. A `session-top --json` list is still read, its prompt-derived names shortened (27.3).
+
+### 27.3 Names
+
+A session's name is short and plain: never a raw prompt. First match wins (`session_view::label`):
+
+1. the tab name a person or `foremain sessions name` recorded;
+2. a harness name a person set;
+3. the track: the worktree the session runs in;
+4. the harness's own title (Claude Code writes `custom-title` after `/rename` and `ai-title` on its own; a person's title wins);
+5. a harness name that is not an automatic `<repo>-<2 hex>` name;
+6. a title from the last prompt: leading boilerplate removed (`The operator's words, verbatim:`, `TO session <id>:`, `LEAD to <name>:`), the first clause, cut at a word boundary;
+7. the folder.
+
+Names are at most 36 characters. The project column carries the repository, so names do not repeat it.
+
+### 27.4 States and limits
+
+A row's state is one of working, needs you, waiting, stopped, or unknown. Working, needs you and waiting follow the harness's status and the transcript (`session_view::classify`, unchanged from `session-top`).
+
+Stopped comes from the account, not from transcript text. Each Claude Code account's current usage is read with `claude -p /usage` (run in an empty folder with that account's `CLAUDE_CONFIG_DIR`, no API key), at most every 10 minutes, in the background, under a lock (`${XDG_STATE_HOME}/foremain/accounts.lock`), into `accounts.json`; Codex limits come from its rollout files. When an account's usage is younger than 30 minutes, a session on it is stopped exactly when a limit is used up (unless it is working), and a stop read from an old transcript line is cleared. Only a session whose account usage is not known keeps the transcript's word (`session_view::reconcile_limits`). Off with `sessions.accounts: false` or `FOREMAIN_ACCOUNTS=off`.
+
+A state value this version does not know (a newer computer sent it) is read as unknown and shown with the stuck and stopped rows; it never fails the computer's rows or the view.
+
+### 27.5 Going to a session
+
+`o` brings a session on this computer forward: by its recorded tab name, otherwise by its process's terminal device (`ps -o tty=`, matched against each iTerm2 session's `tty`). A session on another computer gets a footer line saying `o` works on this computer only. Focus runs only on the key press; nothing polls the terminal.
+
+### 27.6 Tests
+
+`crates/foremain/tests/fixtures/sessions/top/` holds three computers' `top --json` documents (a laptop, a build machine with a used-up account and a state from a newer version, a job runner). The tests in `crates/foremain/src/sessions/top.rs` render them in a test terminal and check group order, column alignment, names, folding, the accounts table, the limit reconciliation, narrow screens and every key. `session_view` tests cover naming, layout, reconciliation and column widths; `queue.rs` tests a queue folder; `accounts.rs` tests the usage parser.
+
+### 27.7 Cut-over
+
+| Step | Status |
+|---|---|
+| `foremain top` at parity with `session-top`, `claude-accounts` and `cloudhorse-rows` | written |
+| Every computer in `sessions.machines` runs a `foremain` with this `top --json`; each computer's `remote_cmd` points at it (the runner's at `--queue`) | designed |
+| The iTerm2 `TOP` tab and any keeper run `foremain top` | designed |
+| The dotfiles' `session-top`, `claude-accounts` and the build machine's `cloudhorse-rows` are deleted once every computer has run `foremain top --json` for a full day with no row missing against `session-top --json` | designed |
+

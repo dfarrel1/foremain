@@ -71,6 +71,17 @@ pub struct Account {
     pub sessions: Vec<String>,
     /// Limits, newest first; empty when the harness reports none.
     pub limits: Vec<Limit>,
+    /// The short name sessions refer to it by: `default` for `~/.claude`,
+    /// `<name>` for `~/.claude-acct-<name>`.
+    #[serde(default)]
+    pub name: String,
+    /// When its current usage was last read (Unix seconds); 0 when the
+    /// limits come only from transcript notices.
+    #[serde(default)]
+    pub usage_at: i64,
+    /// Why reading the current usage failed, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_error: Option<String>,
 }
 
 impl Account {
@@ -200,7 +211,7 @@ fn claude_account_name(dir: &Path) -> Option<String> {
     None
 }
 
-fn claude_account(dir: &Path, now: i64) -> Option<Account> {
+fn claude_account(dir: &Path, name: &str, now: i64) -> Option<Account> {
     let projects = fs::read_dir(dir.join("projects")).ok()?;
     let mut limits: Vec<Limit> = Vec::new();
     let mut last_call = 0;
@@ -250,7 +261,22 @@ fn claude_account(dir: &Path, now: i64) -> Option<Account> {
         home,
         sessions,
         limits,
+        name: name.to_owned(),
+        usage_at: 0,
+        usage_error: None,
     })
+}
+
+/// A limit window as people say it: 300 min → `5h`, 10080 → `week`,
+/// 43200 → `month`, other whole days → `<n>d`.
+pub fn window_name(minutes: u64) -> String {
+    match minutes {
+        10_080 => "week".into(),
+        43_200 => "month".into(),
+        m if m > 0 && m % 1440 == 0 => format!("{}d", m / 1440),
+        m if m > 0 && m % 60 == 0 => format!("{}h", m / 60),
+        m => format!("{m} min"),
+    }
 }
 
 fn codex_limits(v: &Value, ts: i64) -> Vec<Limit> {
@@ -275,7 +301,7 @@ fn codex_limits(v: &Value, ts: i64) -> Vec<Limit> {
             })
             .unwrap_or_default();
         out.push(Limit {
-            name: window.map_or_else(|| name.to_owned(), |w| format!("{name} ({w} min)")),
+            name: window.map_or_else(|| name.to_owned(), window_name),
             used_percent: used,
             maxed: used.is_some_and(|u| u >= 100.0),
             resets,
@@ -336,26 +362,154 @@ fn codex_account(home: &Path, now: i64) -> Option<Account> {
         home: h,
         sessions,
         limits,
+        name: "codex".into(),
+        usage_at: 0,
+        usage_error: None,
     })
 }
 
-fn claude_dirs(ctx: &Ctx) -> Vec<PathBuf> {
-    let mut v = vec![ctx.home.join(".claude")];
-    if let Some(d) = ctx.env.get("CLAUDE_CONFIG_DIR") {
-        v.push(PathBuf::from(d));
+/// How long one `claude -p /usage` may take.
+const USAGE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The short name of a Claude Code usage line: `Current session` → `5h`,
+/// `Current week (all models)` → `week`, `Current week (X)` → `week X`.
+pub fn short_limit(label: &str) -> String {
+    let l = label.trim();
+    let lower = l.to_ascii_lowercase();
+    if lower.starts_with("current session") {
+        return "5h".into();
     }
-    v.extend(ctx.config.claude_config_dirs.iter().map(PathBuf::from));
-    v.sort();
-    v.dedup();
-    v
+    if lower.starts_with("current week")
+        && let (Some(i), Some(j)) = (l.find('('), l.rfind(')'))
+        && i < j
+    {
+        let inner = l[i + 1..j].trim();
+        return if inner.eq_ignore_ascii_case("all models") {
+            "week".into()
+        } else {
+            format!("week {inner}")
+        };
+    }
+    l.strip_prefix("Current ").unwrap_or(l).to_owned()
 }
 
-/// Collect every account now.
+/// The limits in `claude -p /usage` output: lines like
+/// `Current week (all models): 64% used · resets Dec 8 at 6:59am (Europe/Berlin)`.
+pub fn parse_usage(text: &str, now: i64) -> Vec<Limit> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if !t.to_ascii_lowercase().starts_with("current ") {
+            continue;
+        }
+        let Some((label, rest)) = t.split_once(':') else {
+            continue;
+        };
+        let Some(pct_end) = rest.find('%') else {
+            continue;
+        };
+        let Ok(pct) = rest[..pct_end].trim().parse::<f64>() else {
+            continue;
+        };
+        let after = &rest[pct_end + 1..];
+        if !after.trim_start().to_ascii_lowercase().starts_with("used") {
+            continue;
+        }
+        let resets = after.find("resets").map_or_else(String::new, |i| {
+            after[i + "resets".len()..].trim().to_owned()
+        });
+        out.push(Limit {
+            name: short_limit(label),
+            used_percent: Some(pct),
+            maxed: pct >= 100.0,
+            resets,
+            seen_at: now,
+        });
+    }
+    out
+}
+
+fn claude_bin(ctx: &Ctx) -> String {
+    if let Some(b) = ctx.env.get("CLAUDE_BIN").filter(|b| !b.is_empty()) {
+        return b.to_owned();
+    }
+    // A command run over SSH gets a bare PATH; look where installs put it.
+    for c in [
+        ctx.home.join(".local/bin/claude"),
+        ctx.home.join(".claude/local/claude"),
+        PathBuf::from("/opt/homebrew/bin/claude"),
+        PathBuf::from("/usr/local/bin/claude"),
+    ] {
+        if c.is_file() {
+            return c.display().to_string();
+        }
+    }
+    "claude".into()
+}
+
+/// The account's current usage, from `claude -p /usage` run with that
+/// account's config directory, in an empty folder, with no API key (which
+/// would report API usage instead of the subscription's).
+fn claude_usage(ctx: &Ctx, name: &str, dir: &Path) -> Result<Vec<Limit>, String> {
+    let work = ctx.state.join("accounts-probe");
+    foremain_sys::fsx::ensure_private_dir(&work).map_err(|e| e.to_string())?;
+    let mut cmd = foremain_sys::proc::Cmd::new(claude_bin(ctx))
+        .args([
+            "-p",
+            "/usage",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "project",
+        ])
+        .dir(Some(&work))
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("CLAUDECODE")
+        .timeout(USAGE_TIMEOUT);
+    cmd = if name == "default" {
+        cmd.env_remove("CLAUDE_CONFIG_DIR")
+    } else {
+        cmd.env("CLAUDE_CONFIG_DIR", dir)
+    };
+    let o = cmd.run();
+    let text = match &o {
+        foremain_git::Outcome::Success(out) | foremain_git::Outcome::Failed(out) => {
+            format!("{}\n{}", out.stdout, out.stderr)
+        }
+        other => return Err(crate::tools::common::describe("claude -p /usage", other)),
+    };
+    let limits = parse_usage(&text, ctx.now);
+    if limits.is_empty() {
+        let last = text
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no usage lines");
+        return Err(short(last.trim(), 100));
+    }
+    Ok(limits)
+}
+
+/// Collect every account now; with `usage`, also read each Claude Code
+/// account's current usage (seconds per account).
 pub fn collect(ctx: &Ctx) -> Cache {
-    let mut accounts: Vec<Account> = claude_dirs(ctx)
-        .iter()
-        .filter_map(|d| claude_account(d, ctx.now))
-        .collect();
+    let usage = ctx.accounts_on();
+    let mut accounts: Vec<Account> = Vec::new();
+    for (name, dir) in ctx.claude_dirs() {
+        let Some(mut a) = claude_account(&dir, &name, ctx.now) else {
+            continue;
+        };
+        if usage {
+            match claude_usage(ctx, &name, &dir) {
+                Ok(l) => {
+                    a.limits = l;
+                    a.usage_at = ctx.now;
+                }
+                Err(e) => a.usage_error = Some(e),
+            }
+        }
+        accounts.push(a);
+    }
     let codex_home = ctx
         .env
         .get("CODEX_HOME")
@@ -445,12 +599,16 @@ pub fn lines(c: &Cache, now: i64) -> Vec<String> {
         .iter()
         .map(|a| {
             let mut s = format!(
-                "{} {}  {}  {} session(s)",
+                "{} {} {}  {}  {} session(s)",
                 if a.maxed() { "MAXED" } else { "  ok " },
                 a.harness,
+                if a.name.is_empty() { "?" } else { &a.name },
                 short(&a.account, 32),
                 a.sessions.len()
             );
+            if let Some(e) = &a.usage_error {
+                s.push_str(&format!("  usage unreadable: {e}"));
+            }
             if a.limits.is_empty() {
                 s.push_str("  limits: unknown");
             }
@@ -558,6 +716,73 @@ pub fn bus_line(v: &Value, now: i64) -> String {
     }
 }
 
+/// Current usage older than this is no longer trusted (seconds).
+pub const USAGE_STALE_SECS: i64 = 30 * 60;
+
+/// A reset time as short as it reads: `Dec 8 at 6:59am (Europe/Berlin)` →
+/// `Dec 8 6:59am Berlin`.
+pub fn short_reset(s: &str) -> String {
+    let mut t = s.replace(" at ", " ").replace(", ", " ");
+    if let (Some(i), Some(j)) = (t.find('('), t.rfind(')'))
+        && i < j
+    {
+        let zone = t[i + 1..j]
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .replace('_', " ");
+        t = format!("{}{zone}", &t[..i]);
+    }
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// One limit as `top` shows it: `week 64%`, `week 100% · resets Dec 4 3:59am UTC`.
+pub fn limit_text(l: &Limit, with_reset: bool) -> String {
+    let mut s = l.name.clone();
+    if let Some(u) = l.used_percent {
+        s.push_str(&format!(" {u:.0}%"));
+    } else if l.maxed {
+        s.push_str(" used up");
+    }
+    if with_reset && !l.resets.is_empty() {
+        s.push_str(&format!(" · resets {}", short_reset(&l.resets)));
+    }
+    s
+}
+
+/// The used-up limit that stops an account, with its reset.
+pub fn maxed_reason(a: &Account) -> Option<String> {
+    a.limits
+        .iter()
+        .find(|l| l.maxed)
+        .map(|l| limit_text(l, true))
+}
+
+/// Each account's limit state, keyed by (`machine`, account name), for
+/// [`foremain_core::session_view::reconcile_limits`]: known when its usage
+/// was read in the last [`USAGE_STALE_SECS`].
+pub fn states(
+    caches: &[Cache],
+    now: i64,
+) -> std::collections::BTreeMap<(String, String), foremain_core::session_view::AccountState> {
+    let mut out = std::collections::BTreeMap::new();
+    for c in caches {
+        for a in &c.accounts {
+            if a.name.is_empty() {
+                continue;
+            }
+            out.insert(
+                (c.machine.clone(), a.name.clone()),
+                foremain_core::session_view::AccountState {
+                    known: a.usage_at > 0 && now - a.usage_at < USAGE_STALE_SECS,
+                    maxed: maxed_reason(a),
+                },
+            );
+        }
+    }
+    out
+}
+
 /// How old a cache is, for a view's header.
 pub fn age(c: &Cache, now: i64) -> Duration {
     Duration::from_secs(u64::try_from(now - c.collected_at).unwrap_or(0))
@@ -633,7 +858,7 @@ mod tests {
             + &line("2026-12-01T10:05:00.000Z", "<synthetic>", notice, false);
         fs::write(proj.join("s1.jsonl"), &text).unwrap();
         let now = mtime(&proj.join("s1.jsonl")).unwrap();
-        let a = claude_account(&dir, now).unwrap();
+        let a = claude_account(&dir, "default", now).unwrap();
         assert_eq!(a.account, "alice@example.com");
         assert_eq!(a.sessions, ["s1"]);
         assert!(a.maxed());
@@ -648,7 +873,7 @@ mod tests {
             now,
         );
         assert!(
-            l[0].starts_with("MAXED claude-code  alice@example.com  1 session(s)"),
+            l[0].starts_with("MAXED claude-code default  alice@example.com  1 session(s)"),
             "{}",
             l[0]
         );
@@ -659,7 +884,7 @@ mod tests {
             text + &line("2026-12-01T15:31:00.000Z", "m", "back", true),
         )
         .unwrap();
-        let a = claude_account(&dir, now).unwrap();
+        let a = claude_account(&dir, "default", now).unwrap();
         assert!(!a.maxed());
     }
 
@@ -674,8 +899,46 @@ mod tests {
         let a = codex_account(t.path(), now).unwrap();
         assert_eq!(a.limits.len(), 2);
         assert!(a.limits[0].maxed && !a.limits[1].maxed);
-        assert_eq!(a.limits[0].name, "primary (300 min)");
+        assert_eq!(a.limits[0].name, "5h");
+        assert_eq!(a.limits[1].name, "week");
         assert_ne!(a.limits[0].resets, "");
         assert_eq!(a.limits[1].used_percent, Some(40.0));
+    }
+
+    #[test]
+    fn usage_output_parses_into_limits() {
+        let text = "\n Current session: 2% used · resets Dec 2 at 5:59pm (Europe/Berlin)\nCurrent week (all models): 100% used · resets Dec 4, 3:59am (UTC)\n  Current week (Fable): 15% used\nPermission allow rule ignored\n";
+        let l = parse_usage(text, 7);
+        let got: Vec<(String, Option<f64>, bool, String)> = l
+            .iter()
+            .map(|x| (x.name.clone(), x.used_percent, x.maxed, x.resets.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "5h".into(),
+                    Some(2.0),
+                    false,
+                    "Dec 2 at 5:59pm (Europe/Berlin)".into()
+                ),
+                (
+                    "week".into(),
+                    Some(100.0),
+                    true,
+                    "Dec 4, 3:59am (UTC)".into()
+                ),
+                ("week Fable".into(), Some(15.0), false, String::new()),
+            ]
+        );
+        assert_eq!(
+            short_reset("Dec 2 at 5:59pm (Europe/Berlin)"),
+            "Dec 2 5:59pm Berlin"
+        );
+        assert_eq!(
+            limit_text(&l[1], true),
+            "week 100% · resets Dec 4 3:59am UTC"
+        );
+        assert_eq!(parse_usage("Error: not logged in", 7), Vec::<Limit>::new());
     }
 }

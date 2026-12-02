@@ -1,0 +1,36 @@
+{
+ "schema_version": 1,
+ "machine": "runner",
+ "sessions": [
+  {
+   "machine": "runner",
+   "harness": "job",
+   "session_id": "runner-relay",
+   "label": "queue relay",
+   "state": "busy",
+   "named": true,
+   "cwd": "/srv/inbox/cloud-queue",
+   "active": 1799999995,
+   "spoke": 1799999995,
+   "last_prompt": "",
+   "last_said": "relay up \u00b7 up running=1/6 queued=0",
+   "cpu": 0.0,
+   "rss": 0
+  },
+  {
+   "machine": "runner",
+   "harness": "job",
+   "session_id": "runner-build-17",
+   "label": "job build-17",
+   "state": "busy",
+   "named": true,
+   "cwd": "/srv/inbox/cloud-queue",
+   "active": 1799999940,
+   "spoke": 1799999940,
+   "last_prompt": "",
+   "last_said": "running: 12:04 start widget image",
+   "cpu": 0.0,
+   "rss": 0
+  }
+ ]
+}

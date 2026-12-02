@@ -31,6 +31,14 @@ pub trait Terminal {
     fn focus(&self, _name: &str) -> Result<(), String> {
         Err(format!("{} cannot focus a tab by name", self.name()))
     }
+    /// Bring the tab whose terminal device is `tty` (`/dev/ttys003`) to the
+    /// front: for a session whose tab nobody named.
+    fn focus_tty(&self, _tty: &str) -> Result<(), String> {
+        Err(format!(
+            "{} cannot focus a tab by its terminal",
+            self.name()
+        ))
+    }
     /// Whether a tab with this name exists, when the terminal can tell.
     fn has_tab(&self, _name: &str) -> Option<bool> {
         None
@@ -193,6 +201,14 @@ impl Terminal for Iterm {
         let script = format!(
             "tell application \"iTerm2\"\nactivate\nrepeat with w in windows\nrepeat with t in tabs of w\nif name of current session of t is {} then\nselect w\nselect t\nreturn\nend if\nend repeat\nend repeat\nend tell",
             osa_str(name)
+        );
+        run("osascript", &["-e", &script]).map(|_| ())
+    }
+
+    fn focus_tty(&self, tty: &str) -> Result<(), String> {
+        let script = format!(
+            "tell application \"iTerm2\"\nactivate\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is {} then\nselect w\nselect t\nselect s\nreturn\nend if\nend repeat\nend repeat\nend repeat\nend tell",
+            osa_str(tty)
         );
         run("osascript", &["-e", &script]).map(|_| ())
     }

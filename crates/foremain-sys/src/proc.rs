@@ -96,6 +96,7 @@ pub struct Cmd {
     args: Vec<OsString>,
     dir: Option<PathBuf>,
     envs: Vec<(OsString, OsString)>,
+    removed: Vec<OsString>,
     input: Option<Vec<u8>>,
     attached: bool,
     timeout: Duration,
@@ -110,6 +111,7 @@ impl Cmd {
             args: Vec::new(),
             dir: None,
             envs: Vec::new(),
+            removed: Vec::new(),
             input: None,
             attached: false,
             timeout: Duration::from_secs(30),
@@ -143,6 +145,14 @@ impl Cmd {
         self
     }
 
+    /// Leave an inherited environment variable out of the child's
+    /// environment.
+    #[must_use]
+    pub fn env_remove(mut self, k: impl AsRef<OsStr>) -> Self {
+        self.removed.push(k.as_ref().to_owned());
+        self
+    }
+
     /// Write `input` to the child's stdin (otherwise stdin is closed).
     #[must_use]
     pub fn input(mut self, input: &[u8]) -> Self {
@@ -172,6 +182,9 @@ impl Cmd {
         };
         self.timeout = timeout;
         let mut cmd = Command::new(&self.program);
+        for k in &self.removed {
+            cmd.env_remove(k);
+        }
         cmd.args(&self.args)
             .envs(self.envs.iter().map(|(k, v)| (k, v)));
         if let Some(d) = &self.dir {

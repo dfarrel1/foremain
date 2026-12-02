@@ -354,6 +354,9 @@ pub fn row_of(s: &Summary) -> super::session_view::Row {
         cpu: 0.0,
         rss: 0,
         waiting_for: None,
+        account: None,
+        tab: None,
+        note: None,
     }
 }
 
