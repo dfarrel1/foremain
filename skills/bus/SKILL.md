@@ -72,6 +72,15 @@ session keeps a byte cursor. The caps are `FOREMAIN_BUS_INFO_CAP`,
 A directed message is flagged as addressed to the reader, and its sender waits
 for `foremain bus ack <id>` or a reply `--to session:<their id>`.
 
+Deliver to another session only through the bus (or its asks queue), never by
+typing into its terminal: keystrokes sent into a tmux pane or a tab can sit
+unsent in its input box while the sender believes they arrived. When the
+sender must know a message landed, it checks the acknowledgement:
+`foremain bus post warn "<msg>" --to session:<id> --kind request --wait-ack 300`
+prints who acknowledged it, or exits 3 after 300 seconds with none, and the
+sender then treats it as not delivered. `foremain bus watch` lists every
+addressed request still waiting for one.
+
 ## Requests and decisions, not status
 
 The bus carries requests (someone must act, and acknowledges) and decisions

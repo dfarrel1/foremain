@@ -1945,6 +1945,8 @@ A topic of `request`, `decision`, `status` or `ack` is taken as written, so a se
 
 A request is answered when any later message on the same bus names it, by `ref_id` or by `ref` (its time). The pinned list holds requests that are unanswered, from the last 24 hours, and addressed to someone: a recipient, or the operator by name in the text. A request to everyone (a merge queue's requeue line) is answered by what happens next, not by an acknowledgement, so it stays in the stream without being pinned.
 
+A sender checks delivery the same way: `foremain bus post ... --to <recipient> --wait-ack <seconds>` waits for a message naming its id (`ref_id`) or time (`ref`), prints who acknowledged it, or exits 3. Sessions deliver to each other only through the bus or the asks queue, never by keystrokes into another session's terminal (#97 row 5).
+
 ### 28.5 Tests
 
 `crates/foremain/tests/fixtures/bus-watch/team/internal.jsonl` is a bus file in the wire format (version 2 lines, as `abus` writes them) with a request and its acknowledgement, a request nobody answered, a decision, status lines, a JSON payload and a request to the operator. The tests in `crates/foremain/src/bus_watch.rs` read it through the same reader as a live bus (incremental offsets, per-clone buses skipped) and check the pinned list, answered requests, kinds, recipients, every filter key and the detail view. `bus_view` tests cover kinds, the `TO ...:` prefix, ack linking by id and by time, the 24-hour window, and filters.

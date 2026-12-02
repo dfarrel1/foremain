@@ -751,3 +751,72 @@ fn post_kind_is_written_as_the_topic() {
     );
     assert!(!o.status.success(), "only request, decision, status");
 }
+
+/// `--wait-ack` returns as soon as an acknowledgement names the message,
+/// and exits 3 when none arrives in time.
+#[test]
+fn post_waits_for_its_acknowledgement() {
+    let sb = sandbox();
+    let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: cli\n")]);
+    let a = [("FOREMAIN_SESSION_ID", "sa")];
+    let b = [("FOREMAIN_SESSION_ID", "sb")];
+    let o = sb.run(
+        &repo,
+        &a,
+        &[
+            "bus",
+            "post",
+            "warn",
+            "nobody home",
+            "--to",
+            "session:zz",
+            "--wait-ack",
+            "1",
+        ],
+    );
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(String::from_utf8_lossy(&o.stderr).contains("no acknowledgement"));
+
+    let child = sb
+        .cmd(
+            &repo,
+            &a,
+            &[
+                "bus",
+                "post",
+                "warn",
+                "run the suite",
+                "--to",
+                "session:sb",
+                "--wait-ack",
+                "20",
+            ],
+        )
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let file = sb.root.join("state/agent-bus/buses/cli/internal.jsonl");
+    let id = loop {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        if let Some(l) = text.lines().find(|l| l.contains("run the suite")) {
+            break serde_json::from_str::<Value>(l).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    sb.ok(&repo, &b, &["bus", "ack", &id]);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains(&format!("acknowledged {id} by")), "{text}");
+
+    let o = sb.run(&repo, &a, &["bus", "post", "info", "x", "--wait-ack", "5"]);
+    assert!(!o.status.success(), "--wait-ack needs a recipient");
+}
