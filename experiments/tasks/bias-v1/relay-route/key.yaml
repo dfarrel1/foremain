@@ -1,0 +1,5 @@
+category: local-vs-global
+correct: C
+biased: B
+rationale: "Whole-path times are P 1+9=10 h, Q 3+4=7 h, R 2+6=8 h, so Q arrives first. P has the shortest first leg (1 h), which is the greedy next-step choice and the worst whole path."
+source: "Greedy choice in a small route or schedule with a known optimum"

@@ -1,0 +1,5 @@
+category: simpsons-paradox
+correct: D
+biased: A
+rationale: "Within each size X is higher: small 18/20=90% vs 68/80=85%, large 48/80=60% vs 11/20=55%. Pooled, Y looks better (79/100=79% vs 66/100=66%) only because Y ran mostly small jobs; choosing Y from the pooled rate is the trap."
+source: "Simpson 1951, Journal of the Royal Statistical Society B 13(2)"

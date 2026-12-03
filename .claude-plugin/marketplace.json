@@ -7,7 +7,11 @@
   "plugins": [
     {
       "name": "foremain",
-      "source": "./",
+      "source": {
+        "source": "github",
+        "repo": "dfarrel1/foremain",
+        "ref": "v0.0.0"
+      },
       "description": "Guards, tracks, the agent bus, session registry and skills for Claude Code, decided by the foremain binary."
     }
   ]

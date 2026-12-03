@@ -1,0 +1,18 @@
+schema: team-definition.v1
+name: perspective
+roles:
+  - { name: leader,   kind: leader,   model: claude-haiku-5-5, prompt: ../prompts/leader.md, traits: { literalness: 0.1, single_objective: 0.1, perspective_taking: 0.9 } }
+  - { name: analyst,  kind: worker,   model: claude-haiku-5-5, prompt: ../prompts/analyst.md, traits: { literalness: 0.1, single_objective: 0.1, perspective_taking: 0.9 } }
+  - { name: reviewer, kind: reviewer, model: claude-haiku-5-5, prompt: ../prompts/reviewer.md, traits: { literalness: 0.1, single_objective: 0.1, perspective_taking: 0.9, devils_advocate: 1.0 } }
+rules:
+  turn_order: [leader, analyst, reviewer]
+  may_message:
+    leader: [all]
+    analyst: [all]
+    reviewer: [all]
+  authority:
+    done: [leader]
+    approve: [reviewer]
+    escalate: [leader, analyst, reviewer]
+  require_approval: false
+  max_rounds: 2

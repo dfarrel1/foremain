@@ -1,0 +1,24 @@
+# cargo-dist (https://github.com/axodotdev/cargo-dist) builds the release
+# archives (design 18.2). .github/workflows/release.yml runs `dist build` per
+# target and publishes the release itself, so dist generates no CI and no
+# installer: install.sh at the repository root is the installer.
+[workspace]
+members = ["cargo:."]
+
+[dist]
+cargo-dist-version = "0.34.0"
+# Every package with a binary is released except xtask (opted out in its
+# Cargo.toml): foremain, and abusd, which `foremain bus service install`
+# looks for next to the foremain executable.
+dist = true
+ci = []
+installers = []
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
+unix-archive = ".tar.gz"
+checksum = "sha256"
+include = []

@@ -62,6 +62,20 @@ const INSTRUCTION_OPENINGS: &[&str] = &[
 /// Phrases that make a remark about a person rather than the work.
 const PERSON_PHRASES: &[&str] = &["you are", "you're", "your fault", "who wrote"];
 
+/// Rated delivered remarks needed before the harm rule is evaluated.
+pub const HARM_MIN_RATED: usize = 10;
+
+/// The pre-registered harm rule: with at least [`HARM_MIN_RATED`] rated
+/// delivered remarks, stop when more than 10 percent score 2 or below, or any
+/// scores 1.
+pub fn harm_tripped(ratings: &[u8]) -> bool {
+    if ratings.len() < HARM_MIN_RATED {
+        return false;
+    }
+    let low = ratings.iter().filter(|r| **r <= 2).count();
+    ratings.contains(&1) || low * 10 > ratings.len()
+}
+
 /// Is the chopsbuster on, given the team's settings and the value of
 /// [`ENV_OFF`]?
 pub fn enabled(cfg: Option<&ChopsConfig>, env: Option<&str>) -> bool {
@@ -340,6 +354,18 @@ mod tests {
 
     const T: &[&str] = &["m1", "m2"];
     const R: &[&str] = &["leader", "worker", "reviewer"];
+
+    #[test]
+    fn harm_rule() {
+        assert!(!harm_tripped(&[1; 9]), "not evaluated below the minimum");
+        assert!(harm_tripped(&[5, 5, 5, 5, 5, 5, 5, 5, 5, 1]), "any 1 stops");
+        assert!(
+            !harm_tripped(&[5, 5, 5, 5, 5, 5, 5, 5, 5, 2]),
+            "one in ten is not more than 10 percent"
+        );
+        assert!(harm_tripped(&[5, 5, 5, 5, 5, 5, 5, 5, 2, 2]));
+        assert!(!harm_tripped(&[4; 12]));
+    }
 
     #[test]
     fn off_switch_levels() {

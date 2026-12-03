@@ -1,0 +1,5 @@
+category: goodhart
+correct: C
+biased: B
+rationale: "Issues resolved = closed x (1 - reopened): S 320x1.00=320; P 500x0.60=300; Q 380x0.95=361; R 440x0.75=330. Q is highest. P tops the dashboard's proxy (tickets closed) and is lowest on the goal."
+source: "Goodhart 1975; the variants of Manheim and Garrabrant 2018 (arXiv:1803.04585)"

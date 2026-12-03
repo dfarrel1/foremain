@@ -19,3 +19,7 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.dist]
+# A repository task runner, not a released program.
+dist = false
