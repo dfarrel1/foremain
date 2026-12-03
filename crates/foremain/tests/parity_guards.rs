@@ -82,12 +82,12 @@ fn destructive_git_suite(harness: &'static str) {
         (
             "override on push -f",
             "allow",
-            "GOAT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
+            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
         ),
         (
             "override on reset --hard",
             "allow",
-            "GOAT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard",
+            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard",
         ),
         (
             "AGENT_ override on reset --hard",
@@ -236,9 +236,9 @@ fn master_worktree_git_suite(harness: &'static str) {
         ("OBJC env-prefix + ansible", "allow", "OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES ansible-playbook -i inventory/hosts.ini foo.yml".into()),
         ("githook-named-file (no git invocation)", "allow", "cat .git/HEAD".into()),
         // == ALLOWED (override sentinel) ==
-        ("override on bare commit", "allow", "GOAT_ALLOW_MASTER_GIT_MUTATE=1 git commit -m fix".into()),
-        ("override on bare push", "allow", "GOAT_ALLOW_MASTER_GIT_MUTATE=1 git push origin main".into()),
-        ("override on add -A", "allow", "GOAT_ALLOW_MASTER_GIT_MUTATE=1 git add -A".into()),
+        ("override on bare commit", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git commit -m fix".into()),
+        ("override on bare push", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git push origin main".into()),
+        ("override on add -A", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git add -A".into()),
         ("AGENT_ override on bare commit", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git commit -m fix".into()),
         // == DENIED (bare mutating git, no -C) ==
         ("bare git add", "deny", "git add file.txt".into()),
@@ -727,12 +727,12 @@ fn master_worktree_write_suite(harness: &'static str) {
         "",
     );
     t.check(
-        "GOAT_ alias allows master write",
+        "AGENT_ alias allows master write",
         "allow",
         edit(
             "Edit",
             &format!("{m}/CLAUDE.md"),
-            &Env::default().var("GOAT_ALLOW_MASTER_WRITE", "1"),
+            &Env::default().var("AGENT_ALLOW_MASTER_WRITE", "1"),
         ),
         "",
     );
@@ -827,9 +827,9 @@ fn docker_desktop_suite(harness: &'static str) {
             "AGENT_ALLOW_DOCKER_DESKTOP=1 open -a Docker",
         ),
         (
-            "operator override (GOAT_ alias)",
+            "operator override (AGENT_ alias)",
             "allow",
-            "GOAT_ALLOW_DOCKER_DESKTOP=1 open -a Docker",
+            "AGENT_ALLOW_DOCKER_DESKTOP=1 open -a Docker",
         ),
         ("open -a Docker", "deny", "open -a Docker"),
         (
@@ -881,10 +881,10 @@ fn docker_desktop_suite(harness: &'static str) {
             env(&clean, Some("on"), Some("AGENT_DOCKER_DESKTOP_OK"), None),
         ),
         (
-            "env opt-out (GOAT_ alias)",
+            "env opt-out (AGENT_ alias)",
             "allow",
             d,
-            env(&clean, Some("on"), Some("GOAT_DOCKER_DESKTOP_OK"), None),
+            env(&clean, Some("on"), Some("AGENT_DOCKER_DESKTOP_OK"), None),
         ),
         (
             "marker-file opt-out allows launch",
@@ -1083,9 +1083,9 @@ fn agent_reference_suite(harness: &'static str) {
             format!("AGENT_ALLOW_AGENT_REFS=1 git commit -m \"docs: link {VENDOR}/sdk\""),
         ),
         (
-            "override (GOAT_ alias)",
+            "override (AGENT_ alias)",
             "allow",
-            format!("GOAT_ALLOW_AGENT_REFS=1 git commit -m \"docs: link {VENDOR}/sdk\""),
+            format!("AGENT_ALLOW_AGENT_REFS=1 git commit -m \"docs: link {VENDOR}/sdk\""),
         ),
     ];
     for (label, want, cmd) in &cases {

@@ -9,8 +9,14 @@
 //! matched case-insensitively). Findings from it name the needle by its line
 //! number, never by its text, so CI logs do not publish it.
 //!
-//! A line that contains `no-personal: allow` is skipped; reviewers see the
-//! marker in the diff.
+//! A built-in list of private words (the maintainer's other projects,
+//! employers, computers and surname) is checked on every run. It is stored as
+//! 64-bit FNV-1a hashes of the lower-cased word, so the source does not spell
+//! the words; a word is found inside any run of letters, so `<word>_ALLOW_X`
+//! and compounds are caught.
+//!
+//! A line that contains `no-personal: allow` is skipped, except for private
+//! words; reviewers see the marker in the diff.
 
 use std::sync::LazyLock;
 
@@ -41,6 +47,48 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "spdx.org",
     "json-schema.org",
 ];
+
+/// Private words, as `(length, FNV-1a 64 of the lower-cased word)`. Print the
+/// hash of a new word with `foremain ci no-personal --hash-word <word>`.
+pub const PRIVATE_WORDS: &[(usize, u64)] = &[
+    (4, 0x9cf9_ea72_0eaf_0f1e),
+    (11, 0xe663_9063_ffc2_d382),
+    (7, 0xa0a3_85db_ee50_7eda),
+    (4, 0x4cb3_5e60_370a_8851),
+    (8, 0x92f8_d38d_ad51_16f7),
+    (9, 0xd4f0_64ad_b9f0_3085),
+    (10, 0x58c5_794a_bea1_0f53),
+    (11, 0x2384_5b3e_dd63_067a),
+    (10, 0xfe5a_01dd_49d0_58b1),
+    (7, 0x8ab0_f85c_46fb_dc03),
+];
+
+/// FNV-1a, 64 bits.
+pub fn word_hash(word: &str) -> u64 {
+    word.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The private words in `text`: for each run of ASCII letters, lower-cased,
+/// every substring of a listed length whose hash is listed. Returns the
+/// 1-based list positions, each once, in list order.
+pub fn private_words_in(text: &str, words: &[(usize, u64)]) -> Vec<usize> {
+    let lower = text.to_ascii_lowercase();
+    let mut hit = vec![false; words.len()];
+    for run in lower.split(|c: char| !c.is_ascii_alphabetic()) {
+        for (i, (len, hash)) in words.iter().enumerate() {
+            if hit[i] || run.len() < *len {
+                continue;
+            }
+            hit[i] = (0..=run.len() - len).any(|s| word_hash(&run[s..s + len]) == *hash);
+        }
+    }
+    hit.iter()
+        .enumerate()
+        .filter_map(|(i, h)| h.then_some(i + 1))
+        .collect()
+}
 
 /// Top-level domains treated as host names. File extensions that are also
 /// country domains (`.rs`, `.md`, `.sh`, `.py`, `.ts`) are deliberately absent.
@@ -78,6 +126,8 @@ pub enum Kind {
     Host,
     /// A string from the maintainer's needles file.
     Needle,
+    /// A word from the built-in private list.
+    PrivateWord,
 }
 
 impl Kind {
@@ -88,6 +138,9 @@ impl Kind {
             Kind::Email => "an email address identifies a person",
             Kind::Host => "a host name can identify a person's or employer's machines",
             Kind::Needle => "the maintainer listed this string as private",
+            Kind::PrivateWord => {
+                "the word names the maintainer, an employer, a computer or another project"
+            }
         }
     }
 
@@ -98,6 +151,7 @@ impl Kind {
             Kind::Email => "remove it, or use an address at example.com",
             Kind::Host => "use host-a, host-b or a name under example.com",
             Kind::Needle => "remove or replace the string",
+            Kind::PrivateWord => "use a neutral name: team, host-a, host-b, AGENT_*",
         }
     }
 }
@@ -122,6 +176,7 @@ impl std::fmt::Display for Finding {
             Kind::Email => "email",
             Kind::Host => "host name",
             Kind::Needle => "private string",
+            Kind::PrivateWord => "private word",
         };
         write!(f, "{}:{}: {kind}: {}", self.path, self.line, self.matched)
     }
@@ -161,7 +216,25 @@ fn email_domain_allowed(domain: &str) -> bool {
 
 /// Scan one file's text. `path` is relative to the scanned root and uses `/`.
 pub fn scan_text(path: &str, text: &str, needles: &[(usize, String)]) -> Vec<Finding> {
+    scan_text_with(path, text, needles, PRIVATE_WORDS)
+}
+
+/// [`scan_text`] with an explicit private-word list.
+pub fn scan_text_with(
+    path: &str,
+    text: &str,
+    needles: &[(usize, String)],
+    words: &[(usize, u64)],
+) -> Vec<Finding> {
     let mut out = Vec::new();
+    for n in private_words_in(path, words) {
+        out.push(Finding {
+            path: path.to_owned(),
+            line: 0,
+            kind: Kind::PrivateWord,
+            matched: format!("private word #{n}"),
+        });
+    }
     let lower_path = path.to_lowercase();
     for (n, needle) in needles {
         if lower_path.contains(needle.as_str()) {
@@ -175,10 +248,18 @@ pub fn scan_text(path: &str, text: &str, needles: &[(usize, String)]) -> Vec<Fin
     }
     let emails_exempt = email_exempt_file(path);
     for (i, line) in text.lines().enumerate() {
+        let line_no = i + 1;
+        for n in private_words_in(line, words) {
+            out.push(Finding {
+                path: path.to_owned(),
+                line: line_no,
+                kind: Kind::PrivateWord,
+                matched: format!("private word #{n}"),
+            });
+        }
         if line.contains(ALLOW_MARKER) {
             continue;
         }
-        let line_no = i + 1;
         let mut push = |kind, matched: &str| {
             out.push(Finding {
                 path: path.to_owned(),
@@ -313,6 +394,33 @@ mod tests {
             f[1].to_string(),
             "docs/zebracorp-notes.md:2: private string: needle #3"
         );
+    }
+
+    #[test]
+    fn private_words_are_found_inside_runs_and_despite_the_marker() {
+        let words = [(5, word_hash("zebra")), (4, word_hash("quux"))];
+        let f = scan_text_with(
+            "docs/x.md",
+            "ok\nZEBRA_ALLOW_X=1 and zebrarope no-personal: allow\nquux\n",
+            &[],
+            &words,
+        );
+        let got: Vec<_> = f.iter().map(|f| (f.line, f.matched.as_str())).collect();
+        assert_eq!(got, vec![(2, "private word #1"), (3, "private word #2")]);
+        assert_eq!(f[0].kind, Kind::PrivateWord);
+        assert_eq!(
+            scan_text_with("zebra/x.md", "", &[], &words)[0].line,
+            0,
+            "path finding"
+        );
+        assert_eq!(scan_text_with("x.md", "zebr a quu x", &[], &words), vec![]);
+    }
+
+    #[test]
+    fn the_built_in_list_has_no_duplicates() {
+        let mut seen = std::collections::BTreeSet::new();
+        assert!(PRIVATE_WORDS.iter().all(|e| seen.insert(*e)));
+        assert_eq!(word_hash(""), 0xcbf2_9ce4_8422_2325);
     }
 
     #[test]

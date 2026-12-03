@@ -573,14 +573,14 @@ mod tests {
     fn filters_combine() {
         let msgs = build(vec![
             (
-                "goat".into(),
+                "team".into(),
                 "1".into(),
                 ev(
                     r#"{"ts":"2026-12-02T10:00:00Z","topic":"request","msg":"TO session abc123: go","host":"laptop","provider":"claude-code","session_id":"zzz"}"#,
                 ),
             ),
             (
-                "goat".into(),
+                "team".into(),
                 "2".into(),
                 ev(
                     r#"{"ts":"2026-12-02T10:01:00Z","topic":"lens-session","msg":"{}","host":"buildbox","provider":"codex"}"#,

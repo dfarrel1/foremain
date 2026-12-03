@@ -275,6 +275,12 @@ fn no_personal_command() -> Command {
         .arg(Arg::new("needles").long("needles").value_name("FILE").help(
             "Private strings, one per line [default: $XDG_CONFIG_HOME/foremain/needles if present]",
         ))
+        .arg(
+            Arg::new("hash-word")
+                .long("hash-word")
+                .value_name("WORD")
+                .help("Print the built-in private-word list entry for WORD, scan nothing"),
+        )
         .arg(json_flag())
 }
 
@@ -602,6 +608,19 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
             git_hook::run(name, &args)
         }
         ("ci", Some(("no-personal", nm))) => {
+            if let Some(w) = nm.get_one::<String>("hash-word") {
+                let w = w.to_ascii_lowercase();
+                let h = format!("{:016x}", foremain_core::personal::word_hash(&w));
+                println!(
+                    "    ({}, 0x{}_{}_{}_{}),",
+                    w.len(),
+                    &h[0..4],
+                    &h[4..8],
+                    &h[8..12],
+                    &h[12..16]
+                );
+                return ExitCode::SUCCESS;
+            }
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);
             no_personal::run_cli(
                 root,

@@ -281,11 +281,7 @@ impl Run<'_> {
         ctx.container_vm = self.container_vm_on();
         ctx.agent_refs = self
             .env
-            .first(&[
-                "FOREMAIN_AGENT_REFS",
-                "AGENT_REFERENCE_GUARD",
-                "GOAT_REFERENCE_GUARD",
-            ])
+            .first(&["FOREMAIN_AGENT_REFS", "AGENT_REFERENCE_GUARD"])
             .map(str::to_owned)
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
@@ -300,11 +296,7 @@ impl Run<'_> {
     fn container_vm_on(&self) -> bool {
         let env = self.env;
         let cfg = env.config_dir();
-        let on = match env.first(&[
-            "FOREMAIN_CONTAINER_VM_GUARD",
-            "AGENT_DOCKER_DESKTOP_GUARD",
-            "GOAT_DOCKER_DESKTOP_GUARD",
-        ]) {
+        let on = match env.first(&["FOREMAIN_CONTAINER_VM_GUARD", "AGENT_DOCKER_DESKTOP_GUARD"]) {
             Some(v) => truthy(v),
             None => {
                 cfg.as_ref()
@@ -316,11 +308,7 @@ impl Run<'_> {
             return false;
         }
         if env
-            .first(&[
-                "FOREMAIN_CONTAINER_VM_OK",
-                "AGENT_DOCKER_DESKTOP_OK",
-                "GOAT_DOCKER_DESKTOP_OK",
-            ])
+            .first(&["FOREMAIN_CONTAINER_VM_OK", "AGENT_DOCKER_DESKTOP_OK"])
             .is_some_and(|v| v == "1")
         {
             return false;
