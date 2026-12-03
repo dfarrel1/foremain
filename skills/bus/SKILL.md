@@ -19,6 +19,8 @@ foremain bus post warn   "<msg>"                       # something others must n
 foremain bus post urgent "<msg>"                       # a person should look now
 foremain bus post warn   "<msg>" --to track:<name>     # aimed at one track
 foremain bus post warn   "<msg>" --to session:<id>     # aimed at one session
+foremain bus post warn   "<msg>" --to session:<id> --kind request   # someone must act
+foremain bus post info   "<msg>" --kind decision       # a decision others follow
 foremain bus ack <id>                                  # tell the sender it landed
 ```
 
@@ -69,6 +71,19 @@ session keeps a byte cursor. The caps are `FOREMAIN_BUS_INFO_CAP`,
 `track/<name>` branch. `--to session:<id>` takes the id from a delivered event.
 A directed message is flagged as addressed to the reader, and its sender waits
 for `foremain bus ack <id>` or a reply `--to session:<their id>`.
+
+## Requests and decisions, not status
+
+The bus carries requests (someone must act, and acknowledges) and decisions
+(others follow them). Status (progress, "still running", a repeated summary)
+goes to a view: `foremain top` reads every session's state directly and
+`foremain sessions publish` posts summaries only when they change. A lead
+does not post the same status to a person every few minutes; that buries the
+requests the person must see.
+
+Mark what a message is for with `--kind request|decision|status`; it is
+written as the topic, and `foremain bus watch` sorts and counts by it and
+pins requests nobody acknowledged.
 
 ## What to post
 

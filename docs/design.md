@@ -1939,7 +1939,7 @@ A bus line has no kind field, so the kind is read from what is on the wire (`for
 | Request | Topic `request`, `question`, `ask`, `review`, `approve`; or text starting `REQUEST`, `REQUEUE`, `PLEASE`, `NEED`, `TODO`, `BLOCKED`; or a question mark or a request phrase (`can you`, `for the operator`, `your call`) in the first 300 characters; or level `urgent` |
 | Status | Topic `status`, `lens-session`, `heartbeat`, `bus-check`, `progress`; a JSON payload; and everything else, addressed or not |
 
-A topic of `request`, `decision`, `status` or `ack` is taken as written, so a sender that sets it is never second-guessed.
+A topic of `request`, `decision`, `status` or `ack` is taken as written, so a sender that sets it is never second-guessed. `foremain bus post --kind request|decision|status` writes the kind as the topic. The rule senders follow (skills `bus` and `team-lead`): the bus carries requests and decisions; status goes to a view (`foremain top`, `foremain sessions publish`), never the same status on a timer (#97 row 7).
 
 ### 28.4 Open requests
 

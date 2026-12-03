@@ -51,7 +51,8 @@ fn post_command() -> Command {
                         .help("info, warn or urgent"),
                 )
                 .arg(Arg::new("msg").required(true).num_args(1..).help("Message text"))
-                .arg(Arg::new("topic").long("topic").help("sync, update, issue, claim, ask, answer, ack, or another lowercase name"))
+                .arg(Arg::new("topic").long("topic").conflicts_with("kind").help("sync, update, issue, claim, ask, answer, ack, or another lowercase name"))
+                .arg(Arg::new("kind").long("kind").value_parser(["request", "decision", "status"]).help("What the message is for, written as its topic: request (someone must act; expects an ack), decision, or status (better left to foremain top and sessions publish)"))
                 .arg(ns_arg())
                 .arg(
                     Arg::new("to")
@@ -248,7 +249,10 @@ fn post(env: &Env, m: &ArgMatches) -> Result<()> {
         &o.identity,
         &PostOpts {
             level: s(m, "level").unwrap_or("info").into(),
-            topic: s(m, "topic").unwrap_or_default().into(),
+            topic: s(m, "topic")
+                .or_else(|| s(m, "kind"))
+                .unwrap_or_default()
+                .into(),
             ns: ns_of(m)?,
             reference: s(m, "ref").unwrap_or_default().into(),
             track: s(m, "track").unwrap_or_default().into(),

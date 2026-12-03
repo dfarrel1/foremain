@@ -60,6 +60,10 @@ independent.
 - The team has written instructions for working without the lead: where the
   proof is, how to claim an item (`foremain bus post warn "claiming <item>"`),
   how to report, and what to do when blocked.
+- Status goes to a view, not to the person on the bus: `foremain top` shows
+  every agent's state. The lead posts to the person only requests
+  (`--kind request`, which the person acknowledges) and decisions
+  (`--kind decision`); never the same status on a timer.
 
 ## Briefing an agent
 

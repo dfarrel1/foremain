@@ -687,3 +687,67 @@ fn shared_post_needs_the_persons_approval() {
         &["bus", "ack", "--ns", "shared/x", id.trim()],
     );
 }
+
+/// `--kind` writes what a message is for as its topic, so `bus watch`
+/// takes it as written; it cannot be combined with `--topic`.
+#[test]
+fn post_kind_is_written_as_the_topic() {
+    let sb = sandbox();
+    let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: cli\n")]);
+    let a = [("FOREMAIN_SESSION_ID", "sa")];
+    sb.ok(
+        &repo,
+        &a,
+        &[
+            "bus",
+            "post",
+            "warn",
+            "run the suite",
+            "--to",
+            "session:sb",
+            "--kind",
+            "request",
+        ],
+    );
+    sb.ok(
+        &repo,
+        &a,
+        &[
+            "bus",
+            "post",
+            "info",
+            "ship on Friday",
+            "--kind",
+            "decision",
+        ],
+    );
+    let file = sb.root.join("state/agent-bus/buses/cli/internal.jsonl");
+    let topics: Vec<String> = fs::read_to_string(&file)
+        .unwrap()
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["topic"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(topics, ["request", "decision"]);
+    let o = sb.run(
+        &repo,
+        &a,
+        &[
+            "bus", "post", "info", "x", "--kind", "status", "--topic", "claim",
+        ],
+    );
+    assert!(
+        !o.status.success(),
+        "--kind and --topic together are refused"
+    );
+    let o = sb.run(
+        &repo,
+        &a,
+        &["bus", "post", "info", "x", "--kind", "chatter"],
+    );
+    assert!(!o.status.success(), "only request, decision, status");
+}
