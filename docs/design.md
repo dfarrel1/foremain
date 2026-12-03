@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Designed: phases 7, 8, 10 to 12, T1, T2, F1, remote workers (23), the token economy (24) and observability (26). Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Designed: phases 7, 8, 10 to 12, T1, T2, F1, remote workers (23), the token economy (24), observability (26) and autonomy by model capability (29). Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -59,6 +59,8 @@ The owner's words, which this design has to satisfy:
 
 > "for formain, let's start from pullbased operations being incoproated in as a first class functionality from the get go incoproating things like forgejo ... not limiting ourselves to that, but not turnign it into an afterthorugh"
 
+> "I think we might need to add in some extra safety mechanisms for leveraging lesser accuracy and power models. I mostly use fable and opus for a mater of safety because I work on critical engineering, for which if even small mistakes are made it could undermine enormously imporant efforts built on top of it. [...] in those cases, we might need to enable less autonomously interaction of agents and more interation with human experts, more check points, and more factual and evidence based validation mechanisms."
+
 | Requirement | Where |
 |---|---|
 | Skills, message bus and Overwatch shared with a team | Sections 3, 6, 8 |
@@ -76,6 +78,7 @@ The owner's words, which this design has to satisfy:
 | Coordinate agents across a team of people, machines and agents, within the existing worktree, file-bus and Zenoh patterns; adjust the design where adding on gets too complex; a managed fabric only if it is relevant | Sections 20, 14.5 |
 | Git coordination and git ops as a coordination plane, for one person, a team and the open community; private git in play | Sections 21, 5.2, 14.6 |
 | Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
+| Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
 
 ## 3. Components
 
@@ -472,8 +475,10 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
-| `prompt.submit` | `registry.heartbeat`, `bus.deliver`, `asks.deliver` (answers for this session), `scratch.watch` | `session-bus-tail.sh`, `scratch-sweep-hook.sh prompt` | As above |
+| `prompt.submit` | `registry.heartbeat`, `bus.deliver`, `capability.step-start` (29.3; designed), `asks.deliver` (answers for this session), `scratch.watch` | `session-bus-tail.sh`, `scratch-sweep-hook.sh prompt` | As above |
+| `tool.before` (shell, write) | `guard.capability` (29; designed): the session's capability tier decides which actions need an approved review ask, the step-size cap, protected task classes, and the claim check on PR text | New | On; frontier sessions keep today's behavior |
 | `turn.end` | `verify.check` (15.1; designed, wired as a no-op) | New | On where `check:` is set |
+| `turn.end` | `capability.step`, `capability.evidence`, `capability.claims` (29.5, 29.6; designed) | New | On below frontier; claims on frontier with `capability.claim_check: on` |
 | `turn.end` | `handoff.nudge` (at most once per window, dirty track branch), `track.release-reminder` (only when this session holds a track) | `stop-handoff-throttle.sh`, `stop-release-reminder.sh` | On in marker repos |
 | `context.compact` | `handoff.nudge` | `precompact-handoff.sh` | On in marker repos |
 | `session.end` | `registry.close` (the session-end heartbeat marks the entry closed; closed entries are pruned after 7 days), `scratch.remove-own` | `scratch-sweep-hook.sh end` | Registry on; scratch removal off |
@@ -641,6 +646,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Convergence keeper | Not installed | `foremain converge service install` |
 | Forge writes (PR, review, issue comments) | Only by an explicit command; no automatic comments | The command |
 | Webhook receiver | Off; forges are polled | `forge.webhook` |
+| Fewer unattended actions for sessions on smaller, local or unidentified models (29) | On: a session's tier comes from its model; unknown counts as limited; frontier sessions are unchanged | `capability.tier` or `capability.models` in the user config, or `foremain capability set` from a terminal |
 | Telemetry | None exists | n/a |
 
 ### 13.2 Deletion
@@ -1965,3 +1971,189 @@ A sender checks delivery the same way: `foremain bus post ... --to <recipient> -
 | A pane in `foremain top` with the open-request count | designed |
 | Acknowledge the selected request from the watch (`a`), through `foremain bus ack` | designed |
 
+
+## 29. Autonomy by model capability
+
+**Status:** designed, not built. The build order (29.10) marks each step as it lands.
+
+How much a session may do without a person depends on the model running it. A session on a frontier model works as it does today. A session on a smaller, local or unidentified model gets fewer unattended actions, more points where a named person approves the next step, and a check that every "tests pass", "deployed", "verified" or "fixed" it writes is backed by a command and its output in its own transcript. The rules are enforced by the guards and hooks of section 9, not offered as advice.
+
+The tiers follow a measured result: open models (qwen3-coder, qwen3-235b, deepseek-v3.2) reviewed against 150 merged pull requests did safe work only on recall, pure refactors and small precise changes under a test gate, and were unsafe on access-control, expiry and tamper-detection code. The limited tier allows exactly that shape of work unattended and puts a person in front of everything else.
+
+### 29.1 Tiers
+
+Every session has one capability tier.
+
+| Tier | Meaning | Built-in members (model id contains, case ignored) |
+|---|---|---|
+| `frontier` | Today's behavior: no added checkpoints | `opus`, `fable`; `gpt-5` without `mini` or `nano`; `gemini` with `pro` |
+| `strong` | A person approves each phase boundary; "done" needs evidence | `sonnet`; `gpt-` with `mini`; `gemini` with `flash` (not `flash-lite`) |
+| `limited` | No unattended runs; a person approves every outward or live action and every write outside the track worktree; steps are capped in size; every step that changes files cites evidence | `haiku`; `gpt-` with `nano`; `flash-lite`; open-weight families `qwen`, `deepseek`, `llama`, `mistral`, `codestral`, `devstral`, `gemma`, `phi`, `kimi`, `glm`, `gpt-oss` |
+| `unknown` | No model was reported, or the model matches no rule | Treated as `limited` everywhere |
+
+This capability tier is a separate field from the cost class `tier` in the usage ledger (24.4), which says what a call costs, not what the model may do unattended.
+
+### 29.2 How a session's tier is decided
+
+The first of these that gives an answer decides:
+
+1. A per-session override a person set: `foremain capability set <tier> --session <ref>`, stored in `${XDG_STATE_HOME}/foremain/capability/<harness>-<id>.json`.
+2. A machine-wide override in the user config: `capability.tier`.
+3. The model the harness reports, classified by the person's `capability.models` rules (first match wins), then by the built-in table above.
+4. Otherwise `unknown`, treated as `limited`.
+
+The model is read from, in order: the hook input's `model` field (Codex sends it on every hook; Claude Code on `SessionStart`), the newest assistant `message.model` in the last 256 KB of the session's transcript (Claude Code), and the `FOREMAIN_MODEL` environment variable of the harness process (set by `foremain run --model`, or by a person for a harness that reports nothing). It is read on every `tool.before`, `turn.end` and `prompt.submit`, so a model switch inside a session (`/model`) changes the tier at the next event.
+
+The repo marker can only tighten: `capability.minimum: strong` treats every session below `strong` as `limited` in that repo, and the marker's other `capability` keys (29.6, 29.7) can lower the step cap, add protected paths and turn the claim check on for frontier sessions. A cloned repo's marker can never raise a session's tier, for the same reason a repository's harness settings never switch a guard off (section 9).
+
+`foremain capability` (no arguments) prints the session's tier, the model it was read from and which rule decided; `--json` for data. `foremain doctor` prints the same line for the current session.
+
+```yaml
+# ${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml
+capability:
+  tier: strong                 # optional: every session on this computer
+  models:                      # optional: checked before the built-in table
+    - match: qwen3-coder
+      tier: limited
+    - match: my-team-finetune
+      tier: strong
+  experts: [alice, bob]        # handles that may answer review asks (default: this computer's owner)
+```
+
+### 29.3 Policy per tier
+
+| Rule | frontier | strong | limited | Enforced by |
+|---|---|---|---|---|
+| Unattended runs: starting a headless agent (`claude -p`, `claude --print`, `codex exec`, `gemini -p`, `foremain loop run`), or scheduling one (`crontab`, `at`, `launchctl load`, `systemctl enable`) | allowed | allowed | refused | `guard.capability` in `tool.before` |
+| Phase boundaries: `git push`, opening a PR (`gh pr create`, `glab mr create`, `tea pr create`), merging one (`gh pr merge`, `glab mr merge`, `tea pr merge`), `foremain track release`, publishing (`gh release create`, `cargo publish`, `npm publish`) | allowed | approval each time | approval each time | `guard.capability` |
+| Live and outward actions: deploy (`kubectl` mutating verbs, `helm install\|upgrade\|uninstall\|rollback`, `terraform\|tofu apply\|destroy\|import`, `pulumi up\|destroy`, `ansible-playbook`, `fly deploy`, `gh workflow run`, `docker push`, `nomad job run`); credential use (`op`, `bw get`, `vault`, `aws-vault`, `gcloud auth`, `pass show`, `security find-*-password`, `gh auth token`, `ssh-add`); remote systems (`ssh`, `scp`, `rsync` to a `host:` path, `curl`/`wget` with a write method or a request body) | allowed | allowed | approval each time | `guard.capability` |
+| Writes outside the session's track worktree (edit tools, and shell redirections and `tee` targets the parser sees; `/dev/null`, `/dev/stdout` and `/dev/stderr` excepted) | allowed | allowed | approval each time | `guard.capability` |
+| Step size: lines changed in one step (29.6) | no cap | no cap | 200 lines | `guard.capability` before each write; `capability.step` at `turn.end` |
+| Evidence before "done" (29.5) | not checked | when the reply claims done | every step that changed files | `capability.evidence` at `turn.end` |
+| Claim check on replies and PR text (29.5) | off (`capability.claim_check: on` in the marker turns it on) | on | on | `capability.claims` at `turn.end`; `guard.capability` on `gh pr create\|edit` |
+| Protected task classes (29.7) | allowed | expert approval each step | expert approval each step | `guard.capability` |
+| foremAIn's own controls: answering or dismissing a review ask | refused | refused | refused | `guard.capability`: an agent never approves its own work |
+| foremAIn's own controls: `foremain capability set`, writes into foremAIn's config or state directories | allowed | refused | refused | `guard.capability` |
+
+A **step** is one turn: it starts at `prompt.submit` and ends at `turn.end`. At `prompt.submit` the hook records, per session, the step number, the commit `HEAD` points at, the step's starting line count (29.6) and the transcript's byte length, in `${XDG_STATE_HOME}/foremain/capability/<harness>-<id>.json`.
+
+An approval is never a `FOREMAIN_ALLOW` override: `guard.capability` ignores `FOREMAIN_ALLOW=capability`, because an agent can type the override itself. Its only way through is an approved review ask (29.4).
+
+### 29.4 Review asks: approval by a named person
+
+A review ask is an ask (`ask.v1`, section 9) with `kind: review`. It pauses the asking session until a named person answers it, and it carries what that person needs to decide: the diff and the evidence.
+
+```
+foremain asks raise --review "push track/parser to origin" \
+  --action 'git push origin track/parser' \
+  --expert alice \
+  --why "phase boundary: the parser change is complete and the check passes"
+```
+
+| Field | Content |
+|---|---|
+| `kind` | `review` (other asks are `question`, the default) |
+| `expert` | The handle that must answer (`--expert`, else the first of `capability.experts`, else this computer's owner) |
+| `action` | Optional: the exact command the approval is for. Stored with `action_sha256`, the SHA-256 of the command with whitespace runs collapsed |
+| `class` | Optional: the protected class (29.7) a step approval covers |
+| `diff` | Written by `asks raise`, not by the agent: `git diff --stat` against the step's starting commit, and the full patch saved beside the ask as `<id>.patch` (capped at 1 MB, larger patches truncated with the cut stated) |
+| `evidence` | Written by `asks raise` from the transcript: each evidence item of the current step (29.5) as a command with its first and last 20 output lines, or a file and line read |
+| `options` | Always `approve` and `reject` |
+
+While a session has an open review ask, `guard.capability` refuses its edit tools and every shell command except reads (`cat`, `head`, `tail`, `sed -n`, `grep`, `rg`, `ls`, `find` without `-exec` or `-delete`, `wc`, `git status|diff|log|show`, `foremain asks list|show`, `foremain capability`). The refusal names the open ask and says the step waits for the expert.
+
+The expert answers with `foremain asks answer <id> approve|reject [--note <text>]`, in lens, or on the phone. `foremain asks show <id>` prints the diff and the evidence. A review answer is accepted only when standard input is a terminal (an agent's shell tool has none) and the answerer's owner handle (section 20.1) equals `expert`; the answer records `answered_by: terminal:<handle>`, `lens:<handle>` or `phone:<device>`. A teammate as expert reaches the ask through routed asks (T1, designed).
+
+The answer is delivered into the session's next turn by `asks.deliver` at `prompt.submit`, which records the step it was delivered in. An approval counts only in that step:
+
+| Approval | Lets through |
+|---|---|
+| With `action` | The one command whose collapsed text has the same SHA-256, once; the ask is then marked `used` |
+| With `class` | Writes to that class's paths for the rest of the step |
+| Neither | Ends the pause, and clears a step-size hold (29.6) |
+
+A rejection is delivered the same way, with the expert's note, and lets nothing through.
+
+### 29.5 Evidence and the claim check
+
+A claim that work is tested, deployed, verified or fixed stands only when the session's own transcript shows the command that proves it and that command's output. The check reads the transcript; it never asks the model whether the claim is true.
+
+**Evidence items.** The transcript reader returns, for the step (from the byte offset recorded at `prompt.submit`) or for the last 8 MB of the session, each tool call in order with its result:
+
+| Item | Read from (Claude Code transcript) |
+|---|---|
+| Shell command and output | An assistant `tool_use` named `Bash` (`input.command`) and the matching user `tool_result` (`content`, `is_error`) |
+| Edit | `tool_use` named `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (`input.file_path`) |
+| Read | `tool_use` named `Read` (`input.file_path`, `offset`, `limit`), or a shell command whose program is `cat`, `head`, `tail`, `sed -n`, `grep -n` or `rg -n` naming the file |
+
+A test or check command is one whose program and first argument are a test runner (`cargo test`, `cargo nextest`, `pytest`, `go test`, `npm|pnpm|yarn|bun test`, `npm run test`, `make test|check`, `just test`, `jest`, `vitest`, `mvn test`, `gradle test`, `rspec`, `tox`, `ctest`, `deno test`), or exactly the marker's `check:` command. It passed when its result is not `is_error` and its output has no failure line (`test result: FAILED`, `FAILED`, `N failed` with N above 0, `panicked at`), because `cargo test | tail` exits 0 when tests fail.
+
+**Claim types.** `capability.claims` scans the last reply of the turn, and `guard.capability` scans PR title and body text (`--title`, `--body`, `--body-file`, `-b`, `-F`, `-t`) before `gh pr create|edit`, `glab mr create|update` or `tea pr create`:
+
+| Claim | Matched by | Needs, after the session's last edit |
+|---|---|---|
+| `tests-pass` | "tests pass", "all tests pass", "tests are green", "tests passing" | A test or check command that passed |
+| `ci-green` | "CI is green", "CI passes", "checks are green", "checks pass" | `gh pr checks`, `gh run view` or `gh run watch` output with no failing check, after the session's last `git push` |
+| `deployed` | "deployed", "rolled out", "is live in" | A deploy command (29.3) with a result that is not `is_error` |
+| `verified` | "verified", "confirmed working", "I confirmed" | Any shell command with a result that is not `is_error`, or a read of the file the claim names |
+| `fixed` | "fixed", "is fixed", "this fixes" | A test or check command that passed |
+
+A match preceded within three words by a negation or a condition (`not`, `n't`, `never`, `no`, `once`, `until`, `if`, `will be`, `to be`, `before`) is not a claim. A claim with no matching evidence sends the agent back at `turn.end` (Claude Code and Codex `Stop` exit 2, Gemini CLI `AfterAgent`) naming the claim, the evidence it needs, and the two ways out: run the command, or rewrite the reply without the claim. Before a PR command it refuses with the same text. After three consecutive send-backs in one step the turn ends with a notice to the person that the claim stands unchecked, so a broken check cannot trap a session (as 15.1).
+
+**Evidence before "done".** A limited session that changed files in a step must end the turn with an `Evidence:` block, and a strong session must when its reply claims done ("done", "complete", "finished", "ready to merge", or any claim above). Each line of the block is one of:
+
+```
+Evidence:
+- ran: cargo test -p foremain-core capability  (14 passed)
+- test: capability::unknown_is_limited failed before, passes after
+- read: crates/foremain-core/src/capability.rs:120
+```
+
+| Line | Holds when the step's transcript has |
+|---|---|
+| `ran: <command>` | That command (whitespace collapsed; a prefix of at least 12 characters matches) with a result, after the step's last edit |
+| `test: <name or command> failed before, passes after` | A test or check command naming it that failed before the step's first edit, and one that passed after its last |
+| `read: <path>:<line>` | A read of that path covering that line (a `Read` whose range includes it, or a shell read of the file) |
+
+A missing block, or a line that does not hold, sends the agent back naming the line. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
+
+### 29.6 Step size
+
+A limited session may change at most `capability.step_lines` lines (default 200; a marker may set it lower, never higher) in one step. Lines changed are `git diff --numstat` against the step's starting commit plus the lines of new untracked files, minus the same count taken at `prompt.submit`, so changes already present when the step began do not count against it.
+
+Before each edit-tool write and each shell command with a parsed write target, `guard.capability` refuses once the step is at or over the cap, and says: end the step, run the check, cite the evidence, raise a review ask. A single write can still carry a step over the cap; `capability.step` at `turn.end` then records a **hold**: the session's next writes are refused until a review ask raised after the hold is approved.
+
+### 29.7 Protected task classes
+
+Some code is refused below frontier no matter what the step looks like, unless a named expert approves each step: access control, expiry, cryptography, tamper detection and migrations. These are the classes the open-model review found unsafe.
+
+| Class | Built-in path rule (a path component, case ignored, file extension ignored) |
+|---|---|
+| `access-control` | `auth`, `authz`, `authn`, `acl`, `rbac`, `permission`, `permissions`, `policy`, `policies`, `roles` |
+| `expiry` | `expiry`, `expire`, `expiration`, `ttl`, `lease`, `revocation`, `revoke` |
+| `crypto` | `crypto`, `cipher`, `signing`, `signature`, `signer`, `signers`, `tls`, `cert`, `certs`, `keys`, `kms` |
+| `tamper` | `tamper`, `integrity`, `attest`, `attestation`, `audit` |
+| `migrations` | `migrations`, `migrate`, `schema_migrations`, `alembic`, `flyway` |
+
+A path component is a directory name or a file stem split on `_`, `-` and `.`, so `src/auth/token.rs` and `src/token_expiry.go` match and `src/author.rs` does not. The marker adds paths per class (`capability.classes.<class>: [<glob>, ...]`) and adds classes of its own; it cannot remove a built-in rule. A write to a protected path in a step without an approved review ask for that class (29.4) is refused, with the class, the path and the `foremain asks raise --review --class <class>` command.
+
+### 29.8 What the refusals say
+
+Every `guard.capability` refusal follows 13.3 and 15.9: what was refused, the session's tier and the model it was read from, the rule, and the exact command to proceed (the review ask to raise, or the split to make). It never prints an override, because none exists. Refusals and send-backs go to the audit log (14.3) with the tier and the rule id.
+
+### 29.9 Threat model
+
+These rules catch the mistakes a smaller model makes in good faith: claiming a test passed without running it, pushing before review, editing a migration it does not understand. They also stop the direct ways an agent could approve itself: the `FOREMAIN_ALLOW` override is ignored, `foremain asks answer` on a review ask is refused from any agent's tool call, a review answer needs a terminal on standard input, and below frontier `foremain capability set` and edit tools and parsed shell writes into `${XDG_CONFIG_HOME}/foremain` and `${XDG_STATE_HOME}/foremain` are refused. A process that writes those files by another route (a script in an interpreter, say) is outside what a pre-tool hook can see; the person-supplied control for that is the harness's sandbox with write access denied to those two directories, which `foremain scan` reports when missing for a session below frontier.
+
+### 29.10 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| C0 | This section | written |
+| C1 | `foremain_core::capability`: tiers, the model table, the decision order (29.2); model detection in the hook; `foremain capability`; refusal of agent self-approval paths | designed |
+| C2 | Review asks (29.4): `kind`, `expert`, `action`, diff and evidence capture, terminal-only answers, delivery step, the pause | designed |
+| C3 | Tier policy in `guard.capability` (29.3): unattended runs, phase boundaries, live actions, writes outside the worktree, step size and holds (29.6) | designed |
+| C4 | Protected task classes (29.7) | designed |
+| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed |
+| C6 | Codex rollout evidence reader; the other harnesses' readers after their transcript measurements | designed |
+| C7 | `foremain scan` sandbox finding for sessions below frontier (29.9) | designed |
