@@ -146,6 +146,7 @@ fn run_experiment(kind: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         "scripted",
         "--script",
         root.join("script.json").to_str().unwrap(),
+        "--no-export",
         "--parallel",
         "2",
     ]);
@@ -169,7 +170,7 @@ fn runs(dir: &Path) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn coding_experiment_scores_hidden_tests() {
+fn coding_experiment_scores_hidden_tests_and_keeps_text_out_of_traces() {
     let (_tmp, dir) = run_experiment("coding");
     let runs = runs(&dir);
     assert_eq!(runs.len(), 2);
@@ -184,6 +185,28 @@ fn coding_experiment_scores_hidden_tests() {
         let delivered = r["record"]["remarks"][0]["delivered"].as_bool().unwrap();
         assert_eq!(delivered, r["plan"]["arm"] == "treatment");
     }
+    let traces = fs::read_to_string(dir.join("traces.otlp.jsonl")).unwrap();
+    assert_eq!(traces.lines().count(), 2);
+    assert!(
+        !traces.contains("MARKER"),
+        "message text leaked into the trace export"
+    );
+    for name in [
+        "lab.run",
+        "lab.turn leader",
+        "lab.agent worker",
+        "lab.remark",
+        "lab.ci",
+        "lab.grade",
+        "lab.tact",
+    ] {
+        assert!(
+            traces.contains(&format!("\"{name}\"")),
+            "missing span {name}"
+        );
+    }
+    assert!(traces.contains("foremain.lab.fitness.individual"));
+    assert!(traces.contains("foremain.lab.traits.literalness"));
     // The transcript keeps the text for re-analysis.
     let any_run = fs::read_dir(dir.join("runs"))
         .unwrap()
@@ -201,6 +224,12 @@ fn coding_experiment_scores_hidden_tests() {
     assert_eq!(manifest["complete"], true);
     assert!(dir.join("human-sample.md").is_file());
     assert!(dir.join("config/teams/chops.yaml").is_file());
+    // The report reads the traces back.
+    let o = foremain(&["lab", "report", dir.to_str().unwrap(), "--iters", "200"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("treatment vs control"), "{text}");
+    assert!(text.contains("tests_passed_frac"));
 }
 
 #[test]
@@ -211,6 +240,11 @@ fn probe_experiment_scores_the_answer_against_the_key() {
         assert_eq!(r["metrics"]["biased"], 0.0);
         assert!(r["metrics"].get("tests_passed_frac").is_none());
     }
+    let traces = fs::read_to_string(dir.join("traces.otlp.jsonl")).unwrap();
+    assert!(
+        traces.contains("anchoring"),
+        "the probe category is on the run span"
+    );
 }
 
 #[test]
