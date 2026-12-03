@@ -53,17 +53,10 @@ impl GuardId {
     /// (design 8.2). Each counts when set to `1`.
     pub fn legacy_overrides(self) -> &'static [&'static str] {
         match self {
-            GuardId::DestructiveGit => {
-                &["AGENT_ALLOW_DESTRUCTIVE_GIT", "GOAT_ALLOW_DESTRUCTIVE_GIT"]
-            }
-            GuardId::MainCheckout => &[
-                "AGENT_ALLOW_MASTER_GIT_MUTATE",
-                "GOAT_ALLOW_MASTER_GIT_MUTATE",
-                "AGENT_ALLOW_MASTER_WRITE",
-                "GOAT_ALLOW_MASTER_WRITE",
-            ],
-            GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP", "GOAT_ALLOW_DOCKER_DESKTOP"],
-            GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS", "GOAT_ALLOW_AGENT_REFS"],
+            GuardId::DestructiveGit => &["AGENT_ALLOW_DESTRUCTIVE_GIT"],
+            GuardId::MainCheckout => &["AGENT_ALLOW_MASTER_GIT_MUTATE", "AGENT_ALLOW_MASTER_WRITE"],
+            GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP"],
+            GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
             GuardId::HookInput => &[],
         }
     }
@@ -300,7 +293,7 @@ mod tests {
             vec![GuardId::DestructiveGit, GuardId::AgentRefs]
         );
         assert_eq!(
-            overrides_in([("GOAT_ALLOW_MASTER_WRITE", "1")]),
+            overrides_in([("AGENT_ALLOW_MASTER_WRITE", "1")]),
             vec![GuardId::MainCheckout]
         );
         assert_eq!(overrides_in([("AGENT_ALLOW_DESTRUCTIVE_GIT", "0")]), vec![]);

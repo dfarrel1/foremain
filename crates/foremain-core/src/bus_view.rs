@@ -807,14 +807,14 @@ mod tests {
     fn filters_combine() {
         let msgs = build(vec![
             (
-                "goat".into(),
+                "team".into(),
                 "1".into(),
                 ev(
                     r#"{"ts":"2026-12-02T10:00:00Z","topic":"request","msg":"TO session abc123: go","host":"laptop","provider":"claude-code","session_id":"zzz"}"#,
                 ),
             ),
             (
-                "goat".into(),
+                "team".into(),
                 "2".into(),
                 ev(
                     r#"{"ts":"2026-12-02T10:01:00Z","topic":"lens-session","msg":"{}","host":"buildbox","provider":"codex"}"#,
@@ -923,11 +923,11 @@ mod tests {
 
     fn line(id: &str, ts: &str, session: &str, msg: &str) -> (String, String, Event) {
         (
-            "goat".into(),
+            "team".into(),
             id.into(),
             ev(&serde_json::json!({
                 "ts": ts, "topic": "update", "msg": msg,
-                "host": "workhorse", "session_id": session,
+                "host": "host-b", "session_id": session,
             })
             .to_string()),
         )

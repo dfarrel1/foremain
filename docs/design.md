@@ -386,7 +386,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
 | `foremain bus watch [--bus <name>]... [--all] [--machine\|--program\|--session\|--kind ...] [--once]` | Live read-only view of every bus message: who sent what to whom, requests, decisions, status, acks; unacknowledged requests first (28) | New |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
-| `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, `cloudhorse-rows` |
+| `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, the job-runner rows script |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
@@ -1552,7 +1552,7 @@ These are for the owner. Each has a recommendation; settled ones move to section
 
 | Idea | Source | What is new here |
 |---|---|---|
-| One declaration file per machine; `validate`, install, `check`; `check` exits 0 on a match and 3 on a difference, with 2 for a refusal that changed nothing; no default for a value that matters; a key made on the machine that never leaves it, with only public halves exchanged; a check that repeats while the thing runs | [goatrope](https://github.com/USAREUR-AF/goatrope), an Apache-2.0 tool that builds a network tap and relay from one declaration | Applied to a compute worker; the check looks for credentials, not link state |
+| One declaration file per machine; `validate`, install, `check`; `check` exits 0 on a match and 3 on a difference, with 2 for a refusal that changed nothing; no default for a value that matters; a key made on the machine that never leaves it, with only public halves exchanged; a check that repeats while the thing runs | An earlier Apache-2.0 tool of the maintainer's that builds a network tap and relay from one declaration | Applied to a compute worker; the check looks for credentials, not link state |
 | Provenance as a statement about subjects by digest, in a signed envelope | in-toto attestations, DSSE, SLSA provenance | Written by the controller about a machine it does not trust, and labelled as evidence |
 | Verification by independent rebuild | The Reproducible Builds project; SLSA "verified reproducible" | A second worker as the independent builder, compared by the tool |
 | Evidence, verifier and relying party as separate roles; a nonce for freshness | IETF RATS architecture (RFC 9334) | The evidence-item list and the send gate of 23.14 take that shape from the first build step |
@@ -1811,7 +1811,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 
 ## 27. `foremain top`
 
-`foremain top` is one terminal screen that answers "what needs me, what is moving, what is stuck" across every computer: every agent session, every job a job runner holds, each harness account's usage, and the health of each bus. It replaces the Python `session-top`, `claude-accounts` and `cloudhorse-rows` scripts in the owner's dotfiles (27.7). Status: written (code and tests on recorded input; read against the live laptop, workhorse and cloud runner).
+`foremain top` is one terminal screen that answers "what needs me, what is moving, what is stuck" across every computer: every agent session, every job a job runner holds, each harness account's usage, and the health of each bus. It replaces the Python `session-top`, `claude-accounts` and job-runner rows scripts in the owner's dotfiles (27.7). Status: written (code and tests on recorded input; read against two live computers and a cloud job runner).
 
 ### 27.1 The screen
 
@@ -1859,7 +1859,7 @@ Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps,
 Every row comes from a row source: a command that prints a `top --json` document (`schemas/top-snapshot.v1.json`), on this computer or over SSH.
 
 - **This computer.** `foremain top --json`: each Claude Code config directory's session registry (`~/.claude` is account `default`, each `~/.claude-acct-<name>` is account `<name>`), the transcript tail of each live session, and foremAIn's session registry for the other harnesses (4). The document also carries the account cache (`accounts`) and the bus health lines (`buses`).
-- **Another computer.** `sessions.machines` lists them; each is read every 10 seconds over SSH with `sessions.remote_cmd` (one command, or a map from computer to command; default `foremain top --json`). `sessions.routes` gives each computer's SSH names in order (`{workhorse: [workhorse, workhorse-ts]}`); the last one that connected is tried first, and an SSH exit 255 or a timeout moves to the next.
+- **Another computer.** `sessions.machines` lists them; each is read every 10 seconds over SSH with `sessions.remote_cmd` (one command, or a map from computer to command; default `foremain top --json`). `sessions.routes` gives each computer's SSH names in order (`{host-b: [host-b, host-b-vpn]}`); the last one that connected is tried first, and an SSH exit 255 or a timeout moves to the next.
 - **A job runner.** `foremain top --json --queue <dir> --machine <name>` turns a job queue folder into rows: the relay (up while `STATUS` is younger than 60 seconds), each job in `running/` and `queue/` with the last line of its `run.log`, and each job finished in the last 30 minutes with its exit code. A runner that holds no sessions of its own is shown by running this on the machine that holds its queue, set as that runner's `remote_cmd`.
 - **The bus.** Summaries a computer publishes to `sessions.bus` fill in for a computer that SSH cannot reach.
 
@@ -1899,14 +1899,14 @@ A state value this version does not know (a newer computer sent it) is read as u
 
 | Step | Status |
 |---|---|
-| `foremain top` at parity with `session-top`, `claude-accounts` and `cloudhorse-rows` | written |
+| `foremain top` at parity with `session-top`, `claude-accounts` and the job-runner rows script | written |
 | Every computer in `sessions.machines` runs a `foremain` with this `top --json`; each computer's `remote_cmd` points at it (the runner's at `--queue`) | designed |
 | The iTerm2 `TOP` tab and any keeper run `foremain top` | designed |
-| The dotfiles' `session-top`, `claude-accounts` and the build machine's `cloudhorse-rows` are deleted once every computer has run `foremain top --json` for a full day with no row missing against `session-top --json` | designed |
+| The dotfiles' `session-top`, `claude-accounts` and the build machine's job-runner rows script are deleted once every computer has run `foremain top --json` for a full day with no row missing against `session-top --json` | designed |
 
 ## 28. `foremain bus watch`
 
-`foremain bus watch` is a live terminal view of the messages moving between agents, people and computers on the buses: who sent what to whom, whether it asks for something, decides something or only reports, and which requests nobody has acknowledged. It is read-only: it posts and acknowledges nothing. Status: written (code and tests on a recorded bus file; read against the live `goat` and `lens` buses).
+`foremain bus watch` is a live terminal view of the messages moving between agents, people and computers on the buses: who sent what to whom, whether it asks for something, decides something or only reports, and which requests nobody has acknowledged. It is read-only: it posts and acknowledges nothing. Status: written (code and tests on a recorded bus file; read against two live buses).
 
 ### 28.1 The screen
 
