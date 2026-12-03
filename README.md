@@ -16,4 +16,47 @@ A toolkit for running any coding agent on serious engineering work with a person
 
 Every other command prints "designed, not built" and exits 2.
 
+## Install
+
+Release archives exist for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built.
+
+**1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
+```
+
+The script checks each archive against the release's `SHA256SUMS` and stops on a mismatch. When the GitHub CLI (`gh`) is installed it also checks each archive's build attestation with `gh attestation verify`. It never uses `sudo`, never edits your shell startup files and wires no harness. Two settings, as environment variables before `sh`:
+
+| Variable | Use |
+|---|---|
+| `FOREMAIN_VERSION=v0.1.0` | Install that release instead of the latest |
+| `FOREMAIN_BASE_URL=<url>` | Download from a mirror or a local directory (`https://`, `http://` or `file://`) holding the archives and `SHA256SUMS` |
+
+**2. Put `~/.local/bin` on your PATH** if the script says it is not, by adding this line to your shell's startup file and opening a new shell:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+**3. Check the install:**
+
+```sh
+foremain --version
+foremain doctor
+```
+
+**4. Wire foremAIn into your harness.** The script prints the line for each harness it found on your PATH. `adapter install` shows the change and writes nothing until you add `--apply`:
+
+| Harness | Command |
+|---|---|
+| Claude Code | In Claude Code: `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` |
+| Codex CLI | `foremain adapter install codex`, then the same with `--apply` |
+| Gemini CLI, Antigravity, pi, Hermes | `foremain adapter install gemini` (or `antigravity`, `pi`, `hermes`), then with `--apply` |
+| Any other agent, plain git | `foremain adapter install git`, then with `--apply` |
+
+`foremain adapter status` shows what is wired in the current repository.
+
+**From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
+
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
