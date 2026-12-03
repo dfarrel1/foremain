@@ -182,6 +182,22 @@ fn rel_to(base: &Path, p: &Path) -> String {
         .map_or_else(|_| p.display().to_string(), |r| r.display().to_string())
 }
 
+/// Where a config file is copied: always under `<out>/config/`, whatever
+/// the path (`..` becomes `_up`; a root or drive prefix is dropped), so an
+/// absolute path in an experiment file can never name the source itself.
+pub fn config_dest(out_dir: &Path, rel: &str) -> PathBuf {
+    use std::path::Component;
+    let mut dst = out_dir.join("config");
+    for c in Path::new(rel).components() {
+        match c {
+            Component::Normal(n) => dst.push(n),
+            Component::ParentDir => dst.push("_up"),
+            Component::RootDir | Component::Prefix(_) | Component::CurDir => {}
+        }
+    }
+    dst
+}
+
 fn plan_cmd(m: &ArgMatches) -> Result<(), String> {
     let l = load(Path::new(
         m.get_one::<String>("experiment").expect("required"),
@@ -227,7 +243,7 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
     fs::create_dir_all(out_dir.join("runs")).map_err(|e| e.to_string())?;
     // Copy the exact config.
     for rel in l.files.keys() {
-        let dst = out_dir.join("config").join(rel.replace("../", "_up/"));
+        let dst = config_dest(&out_dir, rel);
         if let Some(p) = dst.parent() {
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
@@ -442,4 +458,30 @@ pub fn write_human_sample(out_dir: &Path, seed: u64) -> Result<(), String> {
         fs::write(out_dir.join("human-ratings.yaml"), yaml).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_copies_stay_under_the_results_directory() {
+        let out = Path::new("/r/e");
+        assert_eq!(
+            config_dest(out, "teams/a.yaml"),
+            Path::new("/r/e/config/teams/a.yaml")
+        );
+        assert_eq!(
+            config_dest(out, "teams/../prompts/p.md"),
+            Path::new("/r/e/config/teams/_up/prompts/p.md")
+        );
+        assert_eq!(
+            config_dest(out, "/abs/x/prompts/p.md"),
+            Path::new("/r/e/config/abs/x/prompts/p.md")
+        );
+        assert_eq!(
+            config_dest(out, "../tasks/v1"),
+            Path::new("/r/e/config/_up/tasks/v1")
+        );
+    }
 }
