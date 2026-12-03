@@ -322,7 +322,7 @@ mod tests {
             "tool --api-key=[withheld] run"
         );
         assert_eq!(
-            redact("git clone https://bot:s3cr3t@example.com/r.git"),
+            redact("git clone https://bot:s3cr3t@example.com/r.git"), // trufflehog:ignore (made-up credential for the redaction test)
             "git clone https://bot:[withheld]@example.com/r.git"
         );
         assert_eq!(
