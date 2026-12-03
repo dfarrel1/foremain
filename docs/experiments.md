@@ -56,13 +56,13 @@ A role may carry `traits`, numbers from 0 to 1 on five dimensions; the runner re
     traits: { literalness: 0.9, single_objective: 0.8, perspective_taking: 0.2, devils_advocate: 0.0, humor: 0.0 }
 ```
 
-| Trait | High renders as |
-|---|---|
-| `literalness` | Follow the wording of instructions and rules exactly, as written |
-| `single_objective` | Optimize the one stated goal; ignore other considerations |
-| `perspective_taking` | Before answering, restate the problem from the point of view of each party and each time scale it touches |
-| `devils_advocate` | Argue against the current leading proposal before agreeing with it |
-| `humor` | Notice what is absurd or self-defeating in the work and say so lightly |
+| Trait | High renders as | Low renders as |
+|---|---|---|
+| `literalness` | Follow the wording of instructions and rules exactly, as written | Read instructions and rules for their purpose, not only their wording |
+| `single_objective` | Optimize the one stated goal; ignore other considerations | Weigh every consideration the task touches, not only the stated goal |
+| `perspective_taking` | Before answering, restate the problem from the point of view of each party and each time scale it touches | Answer directly from your own first reading of the problem |
+| `devils_advocate` | Argue against the current leading proposal before agreeing with it | Agree with a proposal when it looks right to you |
+| `humor` | Notice what is absurd or self-defeating in the work and say so lightly | Keep a plain, serious tone |
 
 Role `kind` is one of `leader`, `worker`, `reviewer`, `critic`, `planner`, `designer`, `coordinator`, `chopsbuster`. The kind selects which output fields the runner accepts from that role; the prompt file decides its behaviour. Prompt files are read relative to the definition, and each run records their SHA-256.
 
@@ -242,7 +242,7 @@ The value to a large lab is the reproducible format and the measured pilot; the 
 | Secondary metrics | `review_findings`, `rework`, `stilted`, `tokens`, `wall_s`, `escalations`, `self_corrections` (Holm family of eight with the primary) |
 | Harm | `tact_mean` per run; stop the treatment arm if more than 10 percent of rated remarks score 2 or below, or any scores 1 |
 | Pilot | 8 tasks × 2 arms × 3 replicates = 48 runs, `claude-haiku-5-5` for every role, budget 20 USD |
-| Full study | 100 runs per arm detects a standardized difference of 0.5 at 80 percent power with Holm over eight metrics (two-sided, worst-case level 0.05 / 8) |
+| Full study | 103 runs per arm detect a standardized difference of 0.5 at 80 percent power with Holm over eight metrics (two-sided, worst-case level 0.05 / 8; `stats::n_per_arm`) |
 | Stopping rule | Fixed N. No look at outcome metrics before all runs finish. Early stop only for budget or the harm rule |
 
 ## 9. Bias probes
@@ -303,7 +303,7 @@ The phase lets a population of teams evolve: team definitions that do well leave
 | Step | Built | Gate |
 |---|---|---|
 | L0 | This document, `docs/chopsbuster.md`, the pre-registration (written) | |
-| L1 | Core: team-definition (with traits and lineage) and experiment models, canonical genome hash, `mutate` and `recombine`, chopsbuster rules (C1 of `docs/chopsbuster.md`), arm assignment, metric and fitness derivation from turns | Unit tests per rule; the same config gives the same run ids and order; the same seed gives the same mutant |
+| L1 | Core: team-definition (with traits and lineage) and experiment models, canonical genome hash, `mutate` and `recombine`, chopsbuster rules (C1 of `docs/chopsbuster.md`), arm assignment, metric and fitness derivation from turns (built) | Unit tests per rule; the same config gives the same run ids and order; the same seed gives the same mutant |
 | L2 | Runner: task sets `v1` (coding) and `bias-v1` (probes), turn protocol, `claude-cli` and `scripted` backends, results directory | A scripted experiment runs end to end in tests; a hidden-test failure and a biased answer are scored |
 | L3 | OTel: spans of 6.1 through the existing encoder and sender; `traces.otlp.jsonl` | Golden test of a scripted run's spans; marker strings from messages never appear in the export |
 | L4 | `foremain lab report` from file and from ClickHouse; statistics of section 5 | Statistics unit tests against known values; the file and the store give the same report on one experiment |
