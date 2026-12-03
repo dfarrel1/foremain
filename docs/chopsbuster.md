@@ -103,6 +103,6 @@ or `{"remark": null}`.
 | Step | Built | Gate |
 |---|---|---|
 | C0 | This document and `docs/experiments.md` (written) | |
-| C1 | Role in `foremain-core::lab::chopsbuster`: prompt loading, the turn-counted bucket, triggers, quiet threads, off switch, remark validation | Unit tests for each rule: no target, wrong kind, over length, refusal word, urgent thread, bucket exhaustion, env off |
+| C1 | Rules in `foremain-core::lab::chopsbuster`: the turn-counted bucket, triggers, quiet threads, off switch, remark validation (built); prompt loading is in the runner (L2) | Unit tests for each rule: no target, wrong kind, over length, refusal word, urgent thread, bucket exhaustion, env off |
 | C2 | Runner use: shadow and deliver modes | A scripted run gives identical trigger points and remarks in both modes, delivered only in one |
 | C3 | Live bus participant (designed) | After the experiment's result |

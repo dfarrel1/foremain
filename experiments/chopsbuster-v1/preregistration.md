@@ -46,7 +46,7 @@ Fixed N. Outcome metrics are not looked at until every run has finished. Early s
 
 ## Full study (after the pilot)
 
-100 runs per arm detects a standardized difference of 0.5 with 80 percent power at a worst-case Holm level of 0.05 / 8, two-sided. The pilot's measured cost and wall time per run give its cost.
+103 runs per arm detect a standardized difference of 0.5 with 80 percent power at a worst-case Holm level of 0.05 / 8, two-sided. The pilot's measured cost and wall time per run give its cost.
 
 ## What the pilot reports
 
