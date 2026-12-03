@@ -1942,20 +1942,26 @@ A bus line has no kind field, so the kind is read from what is on the wire (`for
 |---|---|
 | Acknowledgement | Topic `ack`, or text starting `ACK` |
 | Decision | Topic `decision`, `ruling`, `owner-ruling`, `approved`, `verdict`; or text starting `DECISION`, `DECIDED`, `RULING`, `APPROVED`, `REJECTED` |
-| Request | Topic `request`, `question`, `ask`, `review`, `approve`; or text starting `REQUEST`, `REQUEUE`, `PLEASE`, `NEED`, `TODO`, `BLOCKED`; or a question mark or a request phrase (`can you`, `for the operator`, `your call`) in the first 300 characters; or level `urgent` |
+| Request | Topic `request`, `question`, `ask`, `review`, `approve`; or a message that asks for something, in its first 300 characters: `ASK`, `REQUEST` or `QUESTION` in capitals, a question (a `?` followed by a space, a bracket, a quote or the end, so not one inside a link), or a phrase that asks for an answer or a decision (`may I`, `can you`, `waiting on your GO`, `need your call`, `your pick`, `decision needed`, `for the operator:`). A line reporting a pushed sha, a merged PR or a `REQUEUE`, and an `urgent` level on its own, are status: the reader acts on them without answering |
 | Status | Topic `status`, `lens-session`, `heartbeat`, `bus-check`, `progress`; a JSON payload; and everything else, addressed or not |
 
 A topic of `request`, `decision`, `status` or `ack` is taken as written, so a sender that sets it is never second-guessed. `foremain bus post --kind request|decision|status` writes the kind as the topic. The rule senders follow (skills `bus` and `team-lead`): the bus carries requests and decisions; status goes to a view (`foremain top`, `foremain sessions publish`), never the same status on a timer (#97 row 7).
 
 ### 28.4 Open requests
 
-A request is answered when any later message on the same bus names it, by `ref_id` or by `ref` (its time). The pinned list holds requests that are unanswered, from the last 24 hours, and addressed to someone: a recipient, or the operator by name in the text. A request to everyone (a merge queue's requeue line) is answered by what happens next, not by an acknowledgement, so it stays in the stream without being pinned.
+A request closes when:
+
+- any later message names it, by `ref_id` or by `ref` (its time): an acknowledgement or a reply;
+- its recipient later writes a message that names its id, one of its PR numbers (`#1719`) or one of its shas (a short sha matches a long one), whoever that message is addressed to;
+- its recipient was replaced. A handover line names a successor (`<new> replaces <old>`, `took over from <old>`, `new lead session <new> (was <old>)`, `lead is now session <new> ... <old> retired`, or a resend that says `was to <old>` or `first sent to <old>`), and the old session writes nothing after it. The request moves to the successor, following a chain of handovers, and the successor's later word closes it the same way. Only ids that are sessions on the bus count, so a sha in the same words is not taken for a session. The recipient column shows `session <new> (moved from <old>)`.
+
+A request still open after these shows its age; a closed one shows `✓ answered`. The pinned list holds requests that are still open, from the last 24 hours, and addressed to someone: a recipient, or the operator by name in the text. A request to everyone is answered by what happens next, not by an acknowledgement, so it stays in the stream without being pinned (`bus_view::follow_ups`).
 
 A sender checks delivery the same way: `foremain bus post ... --to <recipient> --wait-ack <seconds>` waits for a message naming its id (`ref_id`) or time (`ref`), prints who acknowledged it, or exits 3. Sessions deliver to each other only through the bus or the asks queue, never by keystrokes into another session's terminal (#97 row 5).
 
 ### 28.5 Tests
 
-`crates/foremain/tests/fixtures/bus-watch/team/internal.jsonl` is a bus file in the wire format (version 2 lines, as `abus` writes them) with a request and its acknowledgement, a request nobody answered, a decision, status lines, a JSON payload and a request to the operator. The tests in `crates/foremain/src/bus_watch.rs` read it through the same reader as a live bus (incremental offsets, per-clone buses skipped) and check the pinned list, answered requests, kinds, recipients, every filter key and the detail view. `bus_view` tests cover kinds, the `TO ...:` prefix, ack linking by id and by time, the 24-hour window, and filters.
+`crates/foremain/tests/fixtures/bus-watch/team/internal.jsonl` is a bus file in the wire format (version 2 lines, as `abus` writes them) with a request and its acknowledgement, a requeue line (status), a decision, status lines, a JSON payload, a request to the operator, a request the lead answers by naming its PR, and a request to a lead that a successor then replaces. The tests in `crates/foremain/src/bus_watch.rs` read it through the same reader as a live bus (incremental offsets, per-clone buses skipped) and check the pinned list, answered requests, kinds, recipients, every filter key and the detail view. `bus_view` tests cover kinds (with lane-to-lead lines from a live bus: reports are status, asks are requests), the `TO ...:` prefix, ack linking by id and by time, closing on the recipient's later word on the same PR or sha, every handover phrasing, a replaced session that keeps writing (not moved), the 24-hour window, and filters.
 
 ### 28.6 Build order
 
