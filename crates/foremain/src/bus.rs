@@ -64,6 +64,7 @@ fn post_command() -> Command {
                 .arg(Arg::new("ref").long("ref").value_name("ID|TS").help("The event this one answers"))
                 .arg(Arg::new("track").long("track").help("Track to record [default: from a track/<name> branch]"))
                 .arg(flag("force", "Write even an identical event posted within the last minute"))
+                .arg(Arg::new("wait-ack").long("wait-ack").value_name("SECONDS").requires("to").value_parser(clap::value_parser!(u64).range(1..=3600)).help("Wait this long for an acknowledgement or reply to this message; exit 3 when none arrives"))
                 .arg(bus_arg())
 }
 
@@ -272,7 +273,55 @@ fn post(env: &Env, m: &ArgMatches) -> Result<()> {
         "bus[{}] ns={} topic={} track={} session={}: {}",
         ev.level, ev.ns, ev.topic, ev.track, ev.session_id, ev.msg
     );
+    if let Some(secs) = m.get_one::<u64>("wait-ack").copied() {
+        let Some(a) = wait_ack(&o.bus, &ev, Duration::from_secs(secs))? else {
+            eprintln!(
+                "no acknowledgement of {} in {secs} s: the recipient reads it at its next prompt; check again with foremain bus watch",
+                ev.id
+            );
+            std::process::exit(3);
+        };
+        println!(
+            "acknowledged {} by {} {} at {}: {}",
+            ev.id,
+            if a.host.is_empty() { "?" } else { &a.host },
+            foremain_core::session_view::clip(&a.session_id, 8),
+            a.ts,
+            foremain_core::session_view::clip(&a.msg, 200)
+        );
+    }
     Ok(())
+}
+
+/// Wait up to `limit` for an event that answers `ev` (its `ref_id` is
+/// `ev`'s id, or its `ref` is `ev`'s time), reading the namespace file
+/// from where `ev` was written.
+fn wait_ack(
+    bus: &foremain_bus::file::Bus,
+    ev: &foremain_core::bus::Event,
+    limit: Duration,
+) -> Result<Option<foremain_core::bus::Event>> {
+    let ns = if ev.ns.is_empty() {
+        INTERNAL
+    } else {
+        ev.ns.as_str()
+    };
+    let start = std::time::Instant::now();
+    let mut since = 0;
+    loop {
+        let (recs, end) = bus.read(ns, since)?;
+        since = end;
+        if let Some(r) = recs.into_iter().find(|r| {
+            r.event.ref_id == ev.id
+                || (!ev.ts.is_empty() && r.event.reference == ev.ts && r.event.id != ev.id)
+        }) {
+            return Ok(Some(r.event));
+        }
+        if start.elapsed() >= limit {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(500).min(limit.saturating_sub(start.elapsed())));
+    }
 }
 
 fn print_json(recs: &[Record], ns: &str) -> Result<()> {
