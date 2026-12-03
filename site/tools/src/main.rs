@@ -1,0 +1,140 @@
+//! The landing page's tools (`site/`).
+//!
+//! ```text
+//! cargo run --manifest-path site/tools/Cargo.toml -- check            # numbers, captures, placeholders; then Chrome
+//! cargo run --manifest-path site/tools/Cargo.toml -- measure [--write] # the four numbers; --write puts them on the page
+//! cargo run --manifest-path site/tools/Cargo.toml -- capture [--bin P] # rebuild foremain, rerun the captures (needs tmux)
+//! ```
+
+mod ansi;
+mod browser;
+mod capture;
+mod measure;
+mod page;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// The repository root: two levels above this crate.
+pub fn root() -> PathBuf {
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    here.parent()
+        .and_then(|p| p.parent())
+        .map_or(here.clone(), std::path::Path::to_path_buf)
+}
+
+const FIX_NUMBERS: &str = "cargo run --manifest-path site/tools/Cargo.toml -- measure --write";
+
+/// The checks that need no browser.
+fn check_text() -> Result<(), String> {
+    let html = page::read()?;
+    let mut bad = Vec::new();
+    let stated = page::stated(&html);
+    let measured = measure::all()?;
+    for (key, value) in &measured {
+        let on_page: Vec<&String> = stated
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v)
+            .collect();
+        if on_page.is_empty() {
+            bad.push(format!("site/index.html: no data-measure=\"{key}\""));
+        }
+        for v in on_page {
+            if v != value {
+                bad.push(format!(
+                    "site/index.html: {key} says {v}, the tree gives {value}"
+                ));
+            }
+        }
+    }
+    for (key, _) in &stated {
+        if !measured.iter().any(|(k, _)| k == key) {
+            bad.push(format!(
+                "site/index.html: data-measure=\"{key}\" is not measured by site/tools"
+            ));
+        }
+    }
+    for name in ["top", "watch"] {
+        match page::between(&html, &format!("capture:{name}")) {
+            Some(body) if body.contains("<span") => {}
+            _ => bad.push(format!(
+                "site/index.html: the {name} capture is missing; run: cargo run --manifest-path site/tools/Cargo.toml -- capture"
+            )),
+        }
+    }
+    let site = root().join("site");
+    let mut served = vec![site.join("index.html")];
+    if let Ok(rd) = std::fs::read_dir(site.join("assets")) {
+        served.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));
+    }
+    for p in served {
+        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        for (n, line) in text.lines().enumerate() {
+            if line.contains("REPLACE") || line.contains("{{") {
+                bad.push(format!(
+                    "{}:{}: placeholder left",
+                    p.strip_prefix(root()).unwrap_or(&p).display(),
+                    n + 1
+                ));
+            }
+        }
+    }
+    if bad.is_empty() {
+        let list: Vec<String> = measured.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        println!("site: numbers match the tree: {}", list.join(", "));
+        Ok(())
+    } else {
+        if bad
+            .iter()
+            .any(|b| b.contains("the tree gives") || b.contains("no data-measure"))
+        {
+            bad.push(format!("fix: {FIX_NUMBERS}"));
+        }
+        Err(bad.join("\n"))
+    }
+}
+
+fn measure(write: bool) -> Result<(), String> {
+    let measured = measure::all()?;
+    for (k, v) in &measured {
+        println!("{k}\t{v}");
+    }
+    if write {
+        let mut html = page::read()?;
+        for (k, v) in &measured {
+            html = page::set_measure(&html, k, v);
+        }
+        page::write(&html)?;
+        println!("measure: wrote the numbers into site/index.html");
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("check") => check_text().and_then(|()| browser::check(&root().join("site"))),
+        Some("check-text") => check_text(),
+        Some("measure") => measure(args.iter().any(|a| a == "--write")),
+        Some("capture") => {
+            let bin = args
+                .iter()
+                .position(|a| a == "--bin")
+                .and_then(|i| args.get(i + 1))
+                .map(PathBuf::from);
+            capture::run(bin)
+        }
+        _ => Err(
+            "usage: foremain-site check | check-text | measure [--write] | capture [--bin PATH]"
+                .into(),
+        ),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
