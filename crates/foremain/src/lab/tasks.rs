@@ -66,6 +66,8 @@ pub struct TestResult {
     pub failed: u32,
     /// The first failing test, or `build`.
     pub first_fail: Option<String>,
+    /// Names of the tests that passed, in order.
+    pub passed_names: Vec<String>,
 }
 
 impl TaskSet {
@@ -161,7 +163,10 @@ pub fn parse_test_output(out: &str, declared: u32) -> TestResult {
             && let Some((name, outcome)) = rest.rsplit_once(" ... ")
         {
             match outcome.trim() {
-                "ok" => r.passed += 1,
+                "ok" => {
+                    r.passed += 1;
+                    r.passed_names.push(name.trim().to_string());
+                }
                 o if o.starts_with("FAILED") => {
                     r.failed += 1;
                     if r.first_fail.is_none() {
@@ -182,6 +187,7 @@ pub fn parse_test_output(out: &str, declared: u32) -> TestResult {
             passed: r.passed,
             failed,
             first_fail: r.first_fail.or_else(|| Some("build".into())),
+            passed_names: r.passed_names,
         };
     }
     r
@@ -240,7 +246,8 @@ mod tests {
             TestResult {
                 passed: 2,
                 failed: 1,
-                first_fail: Some("b".into())
+                first_fail: Some("b".into()),
+                passed_names: vec!["a".into(), "c".into()],
             }
         );
     }
@@ -252,7 +259,8 @@ mod tests {
             TestResult {
                 passed: 0,
                 failed: 5,
-                first_fail: Some("build".into())
+                first_fail: Some("build".into()),
+                passed_names: vec![],
             }
         );
     }

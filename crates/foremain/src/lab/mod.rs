@@ -1,6 +1,7 @@
 //! `foremain lab`: controlled experiments on teams of agents
 //! (`docs/experiments.md`). `plan` prints the run order, `run` runs an
-//! experiment and writes its results directory.
+//! experiment and writes its results directory and traces, `report` prints
+//! the comparison from the stored traces.
 
 #![allow(
     clippy::map_unwrap_or,
@@ -17,17 +18,20 @@
 
 pub mod backend;
 pub mod engine;
+pub mod report;
+pub mod spans;
 pub mod tasks;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clap::{Arg, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::lab::experiment::{Experiment, PlannedRun};
 use foremain_core::lab::rng::Rng;
 use foremain_core::lab::team::{TeamDef, identity};
@@ -36,7 +40,8 @@ use sha2::{Digest as _, Sha256};
 
 use backend::{Backend, ClaudeCli, Scripted};
 use engine::{RunCtx, now_ns};
-use tasks::TaskSet;
+use spans::RunMeta;
+use tasks::{Kind, TaskSet};
 
 /// The `lab` command.
 pub fn command() -> Command {
@@ -50,7 +55,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("run")
-                .about("Run an experiment and write its results directory")
+                .about("Run an experiment; write its results directory and send its traces")
                 .arg(Arg::new("experiment").required(true).value_name("EXPERIMENT.yaml"))
                 .arg(Arg::new("out").long("out").value_name("DIR").required(true).help("Results go to DIR/<experiment>/"))
                 .arg(
@@ -75,6 +80,22 @@ pub fn command() -> Command {
                         .help("Scorer for stilted writing, e.g. 'foremain prose scan'; the file is appended"),
                 )
                 .arg(Arg::new("limit").long("limit").value_name("N").value_parser(clap::value_parser!(usize)).help("Run only the first N planned runs"))
+                .arg(Arg::new("no-export").long("no-export").action(ArgAction::SetTrue).help("Write traces.otlp.jsonl only; send nothing")),
+        )
+        .subcommand(
+            Command::new("report")
+                .about("Print the comparison from an experiment's traces (file or ClickHouse)")
+                .arg(Arg::new("dir").value_name("DIR").help("A results directory (reads traces.otlp.jsonl)"))
+                .arg(Arg::new("clickhouse").long("clickhouse").value_name("URL").help("Read spans from ClickHouse instead"))
+                .arg(Arg::new("experiment").long("experiment").value_name("NAME").help("With --clickhouse: the experiment"))
+                .arg(
+                    Arg::new("iters")
+                        .long("iters")
+                        .value_name("N")
+                        .default_value("10000")
+                        .value_parser(clap::value_parser!(usize)),
+                )
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the report as JSON")),
         )
 }
 
@@ -83,6 +104,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let r = match m.subcommand() {
         Some(("plan", pm)) => plan_cmd(pm),
         Some(("run", rm)) => run_cmd(rm),
+        Some(("report", rm)) => report_cmd(rm),
         _ => return ExitCode::from(2),
     };
     match r {
@@ -276,36 +298,72 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
     if let Some(n) = m.get_one::<usize>("limit") {
         plan.truncate(*n);
     }
+    let endpoint = if m.get_flag("no-export") {
+        None
+    } else {
+        let paths = foremain_sys::paths::Paths::from_process();
+        crate::otel::send::endpoint(|k| std::env::var(k).ok(), paths.config().ok().as_deref())
+    };
+    let machine = gethostname::gethostname().to_string_lossy().into_owned();
     let chops_env = std::env::var(foremain_core::lab::chopsbuster::ENV_OFF).ok();
     let prereg_commit = git_commit_of(&l.dir, &l.exp.preregistration);
     let started = now_ns();
     let queue = Arc::new(Mutex::new(plan.iter().cloned().collect::<VecDeque<_>>()));
     let spent = Arc::new(AtomicU64::new(0)); // micro-dollars
     let done_runs = Arc::new(AtomicU64::new(0));
+    let traces = Arc::new(Mutex::new(
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(out_dir.join("traces.otlp.jsonl"))
+            .map_err(|e| e.to_string())?,
+    ));
     let completed = Arc::new(Mutex::new(Vec::<String>::new()));
+    // Harm rule (pre-registration): ratings of delivered remarks per arm, and
+    // the arms it stopped.
+    let harm = Arc::new(Mutex::new(BTreeMap::<String, Vec<u8>>::new()));
+    let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
     let skipped = Arc::new(Mutex::new(Vec::<String>::new()));
+    let export_errors = Arc::new(AtomicU64::new(0));
     let n_workers = (*m.get_one::<usize>("parallel").unwrap_or(&4)).max(1);
     let budget_micro = (l.exp.budget_usd * 1e6) as u64;
     let total = plan.len();
     let mut handles = Vec::new();
     for _ in 0..n_workers {
-        let (l, backend, queue, spent, done_runs, completed, skipped) = (
+        let (l, backend, queue, spent, done_runs, traces, completed, skipped, export_errors) = (
             l.clone(),
             backend.clone(),
             queue.clone(),
             spent.clone(),
             done_runs.clone(),
+            traces.clone(),
             completed.clone(),
             skipped.clone(),
+            export_errors.clone(),
         );
-        let (out_dir, stilted, chops_env) = (out_dir.clone(), stilted.clone(), chops_env.clone());
+        let (harm, stopped) = (harm.clone(), stopped.clone());
+        let (out_dir, stilted, endpoint, machine, chops_env, config_sha) = (
+            out_dir.clone(),
+            stilted.clone(),
+            endpoint.clone(),
+            machine.clone(),
+            chops_env.clone(),
+            config_sha.clone(),
+        );
         handles.push(std::thread::spawn(move || {
+            let sender = endpoint.as_deref().map(|e| crate::otel::send::Sender::new(e, Duration::from_secs(30)));
             while let Some(p) = queue.lock().ok().and_then(|mut q| q.pop_front()) {
                 // Budget: stop when the next run would likely pass it.
                 let used = spent.load(Ordering::SeqCst);
                 let n = done_runs.load(Ordering::SeqCst);
                 let avg = used.checked_div(n).unwrap_or(0);
                 if used + avg > budget_micro {
+                    if let Ok(mut s) = skipped.lock() {
+                        s.push(p.run_id.clone());
+                    }
+                    continue;
+                }
+                if stopped.lock().is_ok_and(|s| s.contains(&p.arm)) {
                     if let Ok(mut s) = skipped.lock() {
                         s.push(p.run_id.clone());
                     }
@@ -343,6 +401,55 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 spent.fetch_add((out.cost_usd * 1e6) as u64, Ordering::SeqCst);
                 let k = done_runs.fetch_add(1, Ordering::SeqCst) + 1;
+                let delivered: Vec<u8> = out
+                    .record
+                    .remarks
+                    .iter()
+                    .filter(|r| r.counts() && r.delivered)
+                    .filter_map(|r| r.tact)
+                    .collect();
+                if !delivered.is_empty()
+                    && let (Ok(mut h), Ok(mut s)) = (harm.lock(), stopped.lock())
+                {
+                    let all = h.entry(p.arm.clone()).or_default();
+                    all.extend(delivered);
+                    if foremain_core::lab::chopsbuster::harm_tripped(all) && !s.contains(&p.arm) {
+                        s.push(p.arm.clone());
+                        eprintln!("harm rule: arm {} stops after {} rated delivered remarks", p.arm, all.len());
+                    }
+                }
+                let category = if l.tasks.kind == Kind::Probe { l.tasks.key(&p.task).map(|k| k.category).unwrap_or_default() } else { String::new() };
+                let meta = RunMeta {
+                    experiment: l.exp.name.clone(),
+                    experiment_seed: l.exp.seed,
+                    run: p.run_id.clone(),
+                    team: def.name.clone(),
+                    team_sha: team_id.clone(),
+                    arm: p.arm.clone(),
+                    baseline: l.exp.baseline_arm(),
+                    task: p.task.clone(),
+                    category,
+                    replicate: p.replicate,
+                    seed: p.run_seed,
+                    generation: def.lineage.generation,
+                    parents: def.lineage.parents.join(","),
+                    task_set: format!("{} v{}", l.tasks.name, l.tasks.version),
+                    config_sha: config_sha.clone(),
+                    metrics: l.exp.metrics.join(","),
+                    backend: backend.name().into(),
+                    machine: machine.clone(),
+                };
+                let sp = spans::build(&meta, def, &out);
+                let body = crate::otel::span::encode_traces(&sp, "");
+                if let Ok(mut f) = traces.lock() {
+                    let _ = writeln!(f, "{body}");
+                }
+                if let Some(s) = &sender
+                    && let Err(e) = s.post("/v1/traces", &body)
+                {
+                    export_errors.fetch_add(1, Ordering::SeqCst);
+                    eprintln!("export {}: {e}", p.run_id);
+                }
                 let rd = out_dir.join("runs").join(&p.run_id);
                 let _ = fs::create_dir_all(&rd);
                 let tr: String = out.transcript.iter().map(|v| format!("{v}\n")).collect();
@@ -389,10 +496,13 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
         "completed": completed,
         "skipped": skipped,
         "complete": skipped.is_empty() && completed.len() == plan.len(),
+        "harm_stopped": stopped.lock().map(|s| s.clone()).unwrap_or_default(),
+        "delivered_tact": harm.lock().map(|h| h.clone()).unwrap_or_default(),
         "total_cost_usd": cost,
         "budget_usd": l.exp.budget_usd,
         "started_ns": started.to_string(),
         "ended_ns": now_ns().to_string(),
+        "export": {"endpoint_set": endpoint.is_some(), "errors": export_errors.load(Ordering::SeqCst)},
     });
     fs::write(
         out_dir.join("manifest.json"),
@@ -456,6 +566,44 @@ pub fn write_human_sample(out_dir: &Path, seed: u64) -> Result<(), String> {
     fs::write(out_dir.join("human-sample.md"), md).map_err(|e| e.to_string())?;
     if !out_dir.join("human-ratings.yaml").exists() {
         fs::write(out_dir.join("human-ratings.yaml"), yaml).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn report_cmd(m: &ArgMatches) -> Result<(), String> {
+    let iters = *m.get_one::<usize>("iters").unwrap_or(&10_000);
+    let (rows, dir) = if let Some(url) = m.get_one::<String>("clickhouse") {
+        let exp = m
+            .get_one::<String>("experiment")
+            .ok_or("--experiment is required with --clickhouse")?;
+        (
+            report::rows_from_clickhouse(&report::fetch_clickhouse(
+                url.trim_end_matches('/'),
+                exp,
+            )?),
+            None,
+        )
+    } else {
+        let dir = PathBuf::from(
+            m.get_one::<String>("dir")
+                .ok_or("give a results directory or --clickhouse")?,
+        );
+        (
+            report::rows_from_otlp(&read(&dir.join("traces.otlp.jsonl"))?),
+            Some(dir),
+        )
+    };
+    let r = report::build(&rows, iters)?;
+    if let Some(d) = dir {
+        let _ = fs::write(
+            d.join("report.json"),
+            serde_json::to_string_pretty(&r).unwrap_or_default(),
+        );
+    }
+    if m.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+    } else {
+        print!("{}", report::render(&r));
     }
     Ok(())
 }

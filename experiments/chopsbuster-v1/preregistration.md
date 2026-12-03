@@ -51,3 +51,10 @@ Fixed N. Outcome metrics are not looked at until every run has finished. Early s
 ## What the pilot reports
 
 Effect sizes with intervals, per metric. It is a pilot: it reports whether differences are measurable at this N and what a full study would need, and makes no claim beyond the data.
+
+## Amendment 1 (before any registered run)
+
+Committed after one smoke run outside the experiment (one control run, `--limit 1`, not part of the data), whose two shadow remarks the tact critic rated 2. Two changes:
+
+1. `prompts/chopsbuster.md` adds a warmth rule: laugh with the team, never at it; no put-downs. The tact critic's prompt is unchanged.
+2. The harm rule is evaluated once the treatment arm has at least 10 rated delivered remarks: from then on, the arm stops starting runs if more than 10 percent of its rated delivered remarks score 2 or below, or any scores 1. `foremain lab run` enforces it and records the stop in the manifest.

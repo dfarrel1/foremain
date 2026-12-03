@@ -32,3 +32,7 @@ Fixed N; early stop only at the budget cap.
 ## Full study
 
 Detecting a 20-point difference in bias rate (0.4 against 0.2) with 80 percent power at level 0.05 / 6, two-sided, needs about 120 runs per definition.
+
+## Amendment 1 (before any registered run)
+
+The `humor` arm uses the amended chopsbuster prompt of chopsbuster-v1 Amendment 1 (warmth rule), and the same harm rule: after at least 10 rated delivered remarks, the arm stops if more than 10 percent score 2 or below, or any scores 1.

@@ -543,10 +543,16 @@ impl Run<'_> {
                 r.failed
             ),
             Some(f) => format!(
-                "visible tests: {} passed, {} failed; first failing: {f}",
-                r.passed, r.failed
+                "visible tests: {} passed ({}), {} failed; first failing: {f}",
+                r.passed,
+                r.passed_names.join(", "),
+                r.failed
             ),
-            None => format!("visible tests: {} passed, 0 failed", r.passed),
+            None => format!(
+                "visible tests: {} passed ({}), 0 failed",
+                r.passed,
+                r.passed_names.join(", ")
+            ),
         };
         self.post("ci", vec!["all".into()], text);
         self.out.record.ci.push(CiRecord {

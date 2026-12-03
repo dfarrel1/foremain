@@ -242,7 +242,7 @@ pub const SURFACE: &[Group] = &[
     Group {
         name: "lab",
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
-        verbs: &["plan", "run"],
+        verbs: &["plan", "run", "report"],
     },
     Group {
         name: "doctor",
@@ -344,7 +344,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
-        | ["lab", "plan" | "run"]
+        | ["lab", "plan" | "run" | "report"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
