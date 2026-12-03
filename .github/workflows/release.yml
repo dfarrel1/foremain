@@ -33,9 +33,9 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # One macOS runner builds both Apple targets (rustup adds the other one).
+          # One macOS (arm64) runner builds both Apple targets (rustup adds the other one).
           - name: macos (aarch64, x86_64)
-            runner: macos-14
+            runner: macos-15
             targets: aarch64-apple-darwin x86_64-apple-darwin
             dist_asset: cargo-dist-aarch64-apple-darwin.tar.xz
             dist_sha256: d1eec30e63eed23e5a5bd48fe96eae314799811bffca254ec1d2264638ba1890
