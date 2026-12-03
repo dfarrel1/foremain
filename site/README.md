@@ -1,0 +1,60 @@
+# site
+
+The landing page, published to GitHub Pages by `.github/workflows/pages.yml` once the
+repository is public. One static page: no framework, no external requests, no web fonts,
+light and dark through `prefers-color-scheme`.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | the page, with the two terminal captures written into it |
+| `assets/site.css` | its styles, light and dark, and the sixteen terminal colours for each |
+| `assets/site.js` | the copy buttons |
+| `assets/icon.svg` | the page icon |
+| `tools/` | a standalone Rust crate (standard library only, its own workspace): the captures, the numbers and the checks |
+
+## Commands
+
+```sh
+cargo run --manifest-path site/tools/Cargo.toml -- check             # numbers, captures, placeholders, then Chrome
+cargo run --manifest-path site/tools/Cargo.toml -- measure --write   # put the measured numbers on the page
+cargo run --manifest-path site/tools/Cargo.toml -- capture           # rebuild foremain and rerun both captures (needs tmux)
+python3 -m http.server 8000 --directory site                          # preview at http://127.0.0.1:8000/
+```
+
+`check` loads the page in headless Chrome (`$CHROME`, else Chrome on `PATH` or the macOS
+application) in the light and the dark scheme, at 1440 and 390 px, and fails when the page
+scrolls sideways, a command box is cut off, an output box is cut off at 1440 px, a `<pre>`
+carries no `data-box` mark, or any visible text has less than 4.5:1 contrast (3:1 for large
+text). It also fails when either run is not in the scheme it asked for.
+
+## Where each number comes from
+
+Every number is in an element with `data-measure="<key>"`; `check` measures the key from the
+tree and fails if the page says anything else. The fix is `measure --write`.
+
+| Key | On the page | Measured as |
+|---|---|---|
+| `adapters` | harness adapters | the entries of `ADAPTERS` in `crates/foremain/src/adapter_cmd.rs`, the harnesses `foremain adapter install` accepts |
+| `guard-cases` | guard cases through every hook | the sum of the case minimums in `t.finish(<suite>, <n>)` in `crates/foremain/tests/parity_guards.rs`; each suite replays through every harness's hook input and fails when fewer cases run |
+| `tests` | tests | the `#[test]` functions under `crates/`, rounded down to a multiple of 50 and written `<n>+`, so an added test does not move the page |
+| `skills` | skills | the directories under `skills/` that hold a `SKILL.md` |
+
+## The captures
+
+`capture` builds `foremain` from this tree, writes a fixture home directory in a temporary
+folder, runs `foremain top` (96 x 23) and `foremain bus watch` (132 x 16) in a detached tmux
+pane, copies each pane with its colours (`tmux capture-pane -e`), and writes them into
+`index.html` between the `capture:top` and `capture:watch` markers as HTML spans. The
+fixture (`tools/src/capture.rs`):
+
+- three computers, `host-a` (the one running `top`), `host-b` and `host-c`;
+- on `host-a`, a Codex CLI session in foremAIn's session registry, with its rollout file;
+- `host-b` and `host-c` as the `top --json` documents those computers print, read through an
+  `ssh` stand-in on `PATH` that runs the configured command locally;
+- one bus, `team`, in the bus wire format: requests, an acknowledgement, a decision and status lines.
+
+Times are written relative to the moment of the capture. Repositories are `acme/widgets`
+and `acme/gadgets` under `example.com`. The same run writes the start of
+`adapters/claude-code/plugin/hooks/hooks.json` faint behind the first screen.

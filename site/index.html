@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn</title>
+<meta name="description" content="Guards, tracks and an agent bus for coding agents, with a person in charge. One Rust binary for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<div class="wrap wide">
+  <header class="top">
+    <a class="brand" href="#top"><img src="assets/icon.svg" width="28" height="28" alt=""><span>fore<span class="ai">m<b>AI</b>n</span></span></a>
+    <nav aria-label="Sections">
+      <a href="#what">What it is</a><a href="#differs">How it differs</a><a href="#install">Install</a>
+      <a class="gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+    </nav>
+  </header>
+</div>
+
+<main id="top">
+<section class="hero" aria-labelledby="name">
+<pre class="bgcode" aria-hidden="true"><!-- bgcode:start -->{
+  "description": "foremAIn: every event calls the foremain binary once; it runs every handler for that event (design 9).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "foremain hook --harness claude-code --from-plugin session.start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "foremain hook --harness claude-code --from-plugin prompt.submit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "foremain hook --harness claude-code --from-plugin tool.before",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "foremain hook --harness claude-code --from-plugin turn.end",
+            "timeout": 10<!-- bgcode:end --></pre>
+  <div class="wrap wide hero-grid">
+    <div class="hero-text">
+      <p class="prompt">&gt;_ foremain top<span class="cur" aria-hidden="true"></span></p>
+      <h1 class="wordmark" id="name">fore<span class="ai">m<b>AI</b>n</span></h1>
+      <p class="tagline">Guards, tracks and a bus for coding agents, with a person in charge.</p>
+      <p class="lede">One Rust binary that wires into Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and shows every session on every computer, the ones waiting for a person first.</p>
+      <div class="buttons">
+        <a class="btn star" href="https://github.com/dfarrel1/foremain"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"/></svg>Star on GitHub</a>
+        <a class="btn" href="#install">Install</a>
+        <a class="btn" href="https://github.com/dfarrel1/foremain#readme">README</a>
+        <a class="btn" href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">Design</a>
+      </div>
+      <div class="cmd"><pre data-box="command"><span class="ln"><span class="dollar">$ </span><code id="c-install">curl -fsSL <span class="w">https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh</span> | sh</code></span></pre><button class="copy" type="button" data-copy="c-install">Copy</button></div>
+    </div>
+
+    <figure class="stage" aria-label="A capture of foremain top in a terminal. Eight sessions on three computers, host-a, host-b and host-c, in four groups. Needs you: a Claude Code session on host-b asks whether to push the release 1.4 track. Working: a Codex CLI session on host-a rewriting the tokenizer, a pi session on host-c rewriting docs, and an integration suite on host-b. Stuck or stopped: two sessions on host-b whose account reached its weekly limit, with the reset time. Waiting for the next message: a Hermes session with benchmarks done and a Claude Code session that fixed a login redirect. Below, each account's limits.">
+      <div class="stage-head"><span><b>foremain top</b> &middot; host-a, host-b, host-c</span><span class="size">96 &times; 23 terminal</span></div>
+      <div class="term" data-box="output"><pre class="term-lines" aria-hidden="true" data-contrast><!-- capture:top:start --><!-- foremain 0.0.0, 96x23 pane, 2026-12-03T20:45:48Z; regenerate: cargo run --manifest-path site/tools/Cargo.toml -- capture --><span class="bo"> foremain top  20:45:50 UTC   </span><span class="f5 bo">◆ 1 need you   </span><span class="f2 bo">● 3 working   </span><span class="f1 bo">⏸ 2 stopped   </span><span class="f3 bo">○ 2 waiting   </span>
+<span class="di"> </span><span class="f6 bo">▌host-a</span><span class="di"> 1 · live (this computer)   </span><span class="f5 bo">▌host-b</span><span class="di"> 5 · 1s ago   </span><span class="f4 bo">▌host-c</span><span class="di"> 2 · 1s ago   </span>
+
+<span class="f5 bo"> ◆ NEEDS YOU</span><span class="di">  1</span>
+<span class="rf rb">  </span><span class="rf b5 bo">◆ </span><span class="rf b5">host-b</span><span class="rf rb">  </span><span class="rf b6">widgets</span><span class="rf rb">  </span><span class="rf rb bo">release 1.4       </span><span class="rf rb">  </span><span class="rf rb di">default</span><span class="rf rb">  </span><span class="rf b5">asks: Shall I push track/release-1.4?  </span><span class="rf rb">  </span><span class="rf rb di">   5m</span>
+
+<span class="f2 bo"> ● WORKING</span><span class="di">  3</span>
+  <span class="f2 bo">● </span><span class="f6">host-a</span>  <span class="f6">widgets</span>  <span class="bo">parser            </span>  <span class="di">codex  </span>  Tokenizer rewritten; 48 of 52 grammar t  <span class="di">  17s</span>
+  <span class="f2 bo">● </span><span class="f4">host-c</span>  <span class="f6">gadgets</span>  <span class="bo">docs-sweep        </span>  <span class="di">       </span>  Rewrote 6 of 9 pages; links checked.     <span class="di">  27s</span>
+  <span class="f2 bo">● </span><span class="f5">host-b</span>  <span class="f6">widgets</span>  <span class="bo">integration-suite </span>  <span class="di">default</span>  Suite 3 of 5 running: 41 of 60 cases gr  <span class="di">  42s</span>
+
+<span class="f1 bo"> ⏸ STUCK OR STOPPED</span><span class="di">  2</span>
+  <span class="f1 bo">⏸ </span><span class="f5">host-b</span>  <span class="f6">widgets</span>  <span class="bo">Widget fuzzing    </span>  <span class="di">team   </span>  <span class="f1">account team: week 100% · resets Dec 4 </span>  <span class="di">  20m</span>
+  <span class="f1 bo">⏸ </span><span class="f5">host-b</span>  <span class="f6">widgets</span>  <span class="bo">Schema review     </span>  <span class="di">team   </span>  <span class="f1">account team: week 100% · resets Dec 4 </span>  <span class="di">  25m</span>
+
+<span class="f3 bo"> ○ WAITING FOR YOUR NEXT MESSAGE</span><span class="di">  2</span>
+  <span class="f3 bo">○ </span><span class="f4">host-c</span>  <span class="f6">widgets</span>  <span class="bo">benchmarks        </span>  <span class="di">       </span>  Benchmarks done: parse 1.8x faster than  <span class="di">  10m</span>
+  <span class="f3 bo">○ </span><span class="f5">host-b</span>  <span class="f6">gadgets</span>  <span class="bo">fix-login-redirect</span>  <span class="di">default</span>  Fixed the redirect loop in auth.rs; 212  <span class="di">  15m</span>
+
+<span class="bo"> ACCOUNTS</span><span class="di">   read host-b 2s ago   u hides</span>
+    <span class="f5">host-b</span>  <span class="bo">default</span>  week 31%                               <span class="di">3 sessions</span>
+    <span class="f5">host-b</span>  <span class="bo">team   </span>  <span class="f1 bo">⏸ week 100% · resets Dec 4 3:59am UTC</span>  <span class="di">2 sessions</span>
+<span class="rf rb"> ↑↓ select   enter details   o go to its tab   a quiet   m one computer   v summary   u accounts</span><!-- capture:top:end --></pre></div>
+      <figcaption class="stage-foot">The real <code>foremain top</code>, built from this tree and run in a terminal against fixture sessions on three computers. <code>site/tools</code> regenerates it.</figcaption>
+    </figure>
+  </div>
+
+  <div class="wrap wide">
+    <div class="numbers">
+      <div><span class="n" data-measure="adapters">7</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
+      <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
+      <div><span class="n" data-measure="tests">600+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
+      <div><span class="n" data-measure="skills">14</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="what">
+  <div class="wrap">
+    <h2>What it is</h2>
+    <p class="sub">foremAIn runs coding agents on engineering work that matters, with a person in charge of it. A harness-neutral core decides; a thin adapter per agent wires the core into that agent's hooks, session store and instruction files. Every agent gets the same guards, the same tracks and the same bus.</p>
+    <div class="cards">
+      <div class="card"><h3>Guards refuse destructive git before it runs</h3><p><code>git reset <span class="nw">--hard</span></code>, <code>git push <span class="nw">--force</span></code>, <code>git worktree remove <span class="nw">--force</span></code> and writes to the shared main checkout are refused in the agent's pre-tool hook, and again by git hooks and a <code>git</code> shim that cover every agent and every person. Each refusal names the safe alternative and the one-shot override <code>FOREMAIN_ALLOW=&lt;guard-id&gt;</code>.</p></div>
+      <div class="card"><h3>Work happens on tracks, in worktrees</h3><p><code>foremain track start</code> records the piece of work in the repository and gives it a <code>track/&lt;name&gt;</code> branch in its own worktree. The main checkout stays on trunk. <code>track release</code> refuses until the branch is merged.</p></div>
+      <div class="card"><h3>Sessions talk over the bus</h3><p>Sessions of any harness post and read short messages: requests, decisions, status and acknowledgements. <code>abusd</code> carries them between computers over TLS, signed. <code>foremain bus post <span class="nw">--wait-ack</span></code> waits until the recipient acknowledges.</p></div>
+      <div class="card"><h3>Every session on one screen</h3><p><code>foremain top</code> reads every harness's sessions on this computer and, over SSH, on the others. It sorts them into needs you, working, stopped and waiting, and shows each account's limits and reset time.</p></div>
+      <div class="card"><h3>A person stays in charge</h3><p>Agents raise questions with <code>foremain asks</code>; a person answers. Nothing that spends, connects, deletes or rewrites config is on until the person turns it on: an adapter install is a dry run until <code><span class="nw">--apply</span></code>, <code>worktree reap</code> is a dry run, and the bus daemon runs only once installed.</p></div>
+      <div class="card"><h3>Close-out is checked</h3><p><code>foremain closeout check</code> reports whether a session left worktrees, uncommitted files or open pull requests behind. A check that could not run is never a pass. <code>foremain coldstart leave</code> writes a marker that restarts unfinished work in the next session.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="differs">
+  <div class="wrap">
+    <h2>Built as platform engineering</h2>
+    <p class="sub">An agent that writes code fast is only useful when its work can be trusted. foremAIn applies the rules a careful engineering team already keeps, and makes the tools enforce them for every agent.</p>
+    <div class="scroll">
+    <table class="rules">
+      <thead><tr><th scope="col">Rule</th><th scope="col">What enforces it</th></tr></thead>
+      <tbody>
+        <tr><td>Refuse the damage, do not clean up after it</td><td>Guards run before the tool call, in each harness's own hook. The same <span data-measure="guard-cases">285</span> cases replay through the Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes hook inputs in CI.</td></tr>
+        <tr><td>Every change goes through its own branch</td><td>Tracks put each piece of work on its own branch and worktree. The main checkout refuses writes and mutating git.</td></tr>
+        <tr><td>Merged means proven</td><td><code>track release</code> and <code>worktree reap</code> act only on a branch whose merge they can prove: a merged pull request through <code>gh</code>, or a patch-id match against trunk. An unknown state holds.</td></tr>
+        <tr><td>Nothing is deleted on a guess</td><td>A worktree with any change, tracked or not, is held and its files listed. Branches go with <code>git branch -d</code>. No cleanup command pushes or skips hooks.</td></tr>
+        <tr><td>The person turns things on</td><td>Config writes show a diff first and keep a backup; <code>uninstall</code> removes exactly foremAIn's own entries. Permission-skipping flags are never added. No telemetry exists.</td></tr>
+        <tr><td>Any agent, not one vendor's</td><td>One core in Rust decides; adapters only translate. A person typing in a terminal gets the same guards through the <code>git</code> shim.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="bus">
+  <div class="wrap">
+    <h2>A request stays open until someone answers it</h2>
+    <p class="sub"><code>foremain bus watch</code> shows the messages moving between sessions, people and computers, and pins every request nobody has acknowledged or answered. It reads the bus files <code>abusd</code> keeps in step across computers, and posts nothing.</p>
+    <div class="term wide-term" data-box="output" role="img" aria-label="A capture of foremain bus watch on the bus team. Two open requests are pinned: a requeue request from host-b to another session, 30 minutes old, and a request to the operator to pick a release day, 5 minutes old. Below, every message newest first: status lines, a decision from host-a to keep the version 1 schema readable until 2.0, an acknowledgement, and an answered request to run the integration suite."><pre class="term-lines" aria-hidden="true" data-contrast><!-- capture:watch:start --><!-- foremain 0.0.0, 132x16 pane, 2026-12-03T20:45:48Z; regenerate: cargo run --manifest-path site/tools/Cargo.toml -- capture --><span class="bo"> foremain bus watch  20:45:54 UTC   </span><span class="f1 bo">2 open requests   </span><span class="f5 bo">▶ 3 requests  </span><span class="f6 bo">◆ 1 decisions  </span><span class="di">· 3 status  </span><span class="f2">✓ 1 acks  </span>
+<span class="di"> buses team</span><span class="f3">   showing everything</span>
+
+<span class="f1 bo"> ▶ OPEN REQUESTS</span><span class="di">  2   last 24 h, nobody has acknowledged or answered them</span>
+<span class="rf rb">  </span><span class="rf rb di">20:15</span><span class="rf rb">  </span><span class="rf b4">team</span><span class="rf rb">  </span><span class="rf b5 bo">▶ request </span><span class="rf b3">host-b · bbbbbbbb  </span><span class="rf rb di"> → </span><span class="rf b3">session cccccccc</span><span class="rf rb">  REQUEUE #412 after the rebase                          </span><span class="rf b1 bo">open 30m</span>
+  <span class="di">20:40</span>  <span class="f4">team</span>  <span class="f1 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">everyone        </span>  release 1.4, for the operator: pick Friday or Monday   <span class="f1 bo">open 5m</span>
+
+<span class="bo"> MESSAGES</span><span class="di">  newest first</span>
+  <span class="di">20:40</span>  <span class="f4">team</span>  <span class="f1 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">everyone        </span>  release 1.4, for the operator: pick Friday or Monday   <span class="f1 bo">open 5m</span>
+  <span class="di">20:35</span>  <span class="f4">team</span>  <span class="di">· status  </span><span class="f3">host-c · docs-sweep</span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  <span class="di">docs build is green on track/docs-sweep              </span>
+  <span class="di">20:21</span>  <span class="f4">team</span>  <span class="di">· status  </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  <span class="di">suite 3 of 5 green                                   </span>
+  <span class="di">20:20</span>  <span class="f4">team</span>  <span class="f6 bo">◆ decision</span><span class="f3">host-a · parser    </span><span class="di"> → </span><span class="f3">everyone        </span>  keep the version 1 schema readable until 2.0
+  <span class="di">20:15</span>  <span class="f4">team</span>  <span class="f5 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session cccccccc</span>  REQUEUE #412 after the rebase                          <span class="f1 bo">open 30m</span>
+  <span class="di">19:56</span>  <span class="f4">team</span>  <span class="f2">✓ ack     </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  ACK 2026-12-03T19:55:48Z
+  <span class="di">19:55</span>  <span class="f4">team</span>  <span class="f5 bo">▶ request </span><span class="f3">host-a · parser    </span><span class="di"> → </span><span class="f3">session bbbbbbbb</span>  can you run the integration suite on host-b?           <span class="f2">✓ answered</span>
+<span class="rf rb"> ↑↓ select   enter details   k kind   t status   m computer   p program   s session   b bus   q quit</span><!-- capture:watch:end --></pre></div>
+    <p class="note">The real <code>foremain bus watch</code> on a fixture bus in a 132-column terminal. On a narrow screen it scrolls sideways inside its box.</p>
+  </div>
+</section>
+
+<section class="band" id="install">
+  <div class="wrap">
+    <h2>Install the binary, then wire each harness</h2>
+    <p class="sub">The install script puts <code>foremain</code> on your <code>PATH</code>. From a clone, Cargo builds the same binary.</p>
+    <pre class="block" data-box="command"><span class="ln">curl -fsSL <span class="w">https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh</span> | sh
+</span><span class="ln">cargo install <span class="w">--path</span> <span class="w">crates/foremain</span> <span class="w">--locked</span></span></pre>
+    <p class="sub">Each adapter prints the change it would make and changes nothing until you add <code><span class="nw">--apply</span></code>. Project-level files come first; only foremAIn's own tagged entries are added, and <code>foremain adapter uninstall &lt;harness&gt;</code> removes exactly those.</p>
+    <div class="scroll">
+    <table class="harness">
+      <thead><tr><th scope="col">Harness</th><th scope="col">Command</th><th scope="col">What it wires</th></tr></thead>
+      <tbody>
+        <tr><td>Claude Code</td><td><code>/plugin marketplace add dfarrel1/foremain</code><br><code>/plugin install foremain@foremain</code></td><td>The repository is the plugin: its hooks call <code>foremain hook <span class="nw">--harness</span> claude-code</code>, and its skills load in place.</td></tr>
+        <tr><td>Codex CLI</td><td><code>foremain adapter install codex <span class="nw">--apply</span></code></td><td><code>.codex/hooks.json</code> hook groups, the <code>AGENTS.md</code> managed block, and the skills.</td></tr>
+        <tr><td>Gemini CLI</td><td><code>foremain adapter install gemini <span class="nw">--apply</span></code></td><td><code>.gemini/settings.json</code> hooks, the <code>GEMINI.md</code> managed block, and the skills.</td></tr>
+        <tr><td>Antigravity</td><td><code>foremain adapter install antigravity <span class="nw">--apply</span></code></td><td>Antigravity's hooks file and its MCP config for the bus, and the skills.</td></tr>
+        <tr><td>pi</td><td><code>foremain adapter install pi <span class="nw">--apply</span></code></td><td>The <code>foremain.ts</code> extension in pi's agent directory, and the <code>AGENTS.md</code> managed block.</td></tr>
+        <tr><td>Hermes</td><td><code>foremain adapter install hermes <span class="nw">--apply</span></code></td><td>Tagged <code>pre_llm_call</code>, <code>pre_tool_call</code> and <code>on_session_end</code> hooks in the profile's <code>config.yaml</code>, the bus MCP server, and the <code>AGENTS.md</code> managed block.</td></tr>
+        <tr><td>Any agent or person</td><td><code>foremain adapter install git <span class="nw">--apply</span></code></td><td>A <code>git</code> shim and global git hooks: the guards for agents with no hooks of their own, for scripts, and for people.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="sub after"><code>foremain adapter status &lt;harness&gt;</code> shows what is wired. <code>foremain doctor</code> checks the install.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/dfarrel1/foremain">Repository</a><a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">Design</a><a href="https://github.com/dfarrel1/foremain/blob/main/LICENSE-APACHE">Apache License 2.0</a><a href="https://github.com/dfarrel1/foremain/blob/main/LICENSE-MIT">MIT License</a></p>
+    <p>foremAIn is licensed under either the Apache License 2.0 or the MIT License, at your option.</p>
+  </div>
+</footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>
