@@ -162,6 +162,19 @@ pub fn command() -> Command {
                 .arg(Arg::new("config").long("config").value_name("FILE").help("abusd.json [default: in the bus configuration directory]"))
                 .arg(bus_arg()),
         )
+        .subcommand(
+            Command::new("watch")
+                .about("Live read-only view of every message on the buses: who sent what to whom, requests, decisions, status and acks; open requests first")
+                .arg(Arg::new("bus").long("bus").value_name("NAME").action(ArgAction::Append).help("A bus to watch (repeat) [default: every bus with a file, per-clone buses only with --all]"))
+                .arg(flag("all", "Also watch per-clone buses (named by a 12-character hash)"))
+                .arg(Arg::new("machine").long("machine").value_name("NAME").help("Only messages from this computer"))
+                .arg(Arg::new("program").long("program").value_name("NAME").help("Only messages from this program (claude-code, codex, ...)"))
+                .arg(Arg::new("session").long("session").value_name("ID").help("Only messages from or to this session (an id prefix)"))
+                .arg(Arg::new("kind").long("kind").value_parser(["request", "decision", "status", "ack"]).help("Only this kind of message"))
+                .arg(flag("hide-status", "Hide status messages"))
+                .arg(flag("once", "Print one frame as plain text and exit"))
+                .arg(Arg::new("width").long("width").value_name("COLUMNS").default_value("160").value_parser(clap::value_parser!(u16)).help("With --once: the frame's width")),
+        )
         .subcommand(service_command())
         .subcommand(
             Command::new("deliver")
@@ -205,6 +218,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "post" => post(&env, vm),
         "read" => read(&env, vm),
         "tail" => tail(&env, vm),
+        "watch" => watch(&env, vm),
         "ack" => ack(&env, vm),
         "cursor" => cursor(&env, vm),
         "mcp" => run_mcp(&env, vm),
@@ -359,6 +373,28 @@ fn tail(env: &Env, m: &ArgMatches) -> Result<()> {
         o.bus.store_cursor(&ns, sid, end)?;
     }
     Ok(())
+}
+
+fn watch(env: &Env, m: &ArgMatches) -> Result<()> {
+    use foremain_core::bus_view::{Filter, Kind};
+    let kind = s(m, "kind").and_then(|k| Kind::ALL.into_iter().find(|x| x.word() == k));
+    let o = crate::bus_watch::Options {
+        buses: m
+            .get_many::<String>("bus")
+            .map_or_else(Vec::new, |v| v.cloned().collect()),
+        all: m.get_flag("all"),
+        filter: Filter {
+            bus: None,
+            machine: s(m, "machine").map(str::to_owned),
+            program: s(m, "program").map(str::to_owned),
+            session: s(m, "session").map(str::to_owned),
+            kind,
+            hide_status: m.get_flag("hide-status"),
+        },
+        once: m.get_flag("once"),
+        width: m.get_one::<u16>("width").copied().unwrap_or(160),
+    };
+    crate::bus_watch::run(env, &o)
 }
 
 fn ack(env: &Env, m: &ArgMatches) -> Result<()> {

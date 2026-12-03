@@ -381,6 +381,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus mcp` | MCP server with `bus_post` and `bus_read`, for any MCP-capable harness | `abus mcp` |
 | `foremain bus import-legacy` | Add a version 1 per-clone file to the daemon's import list | `abus legacy-path`, `abus legacy-add` |
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
+| `foremain bus watch [--bus <name>]... [--all] [--machine\|--program\|--session\|--kind ...] [--once]` | Live read-only view of every bus message: who sent what to whom, requests, decisions, status, acks; unacknowledged requests first (28) | New |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, `cloudhorse-rows` |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
@@ -1896,4 +1897,63 @@ A state value this version does not know (a newer computer sent it) is read as u
 | Every computer in `sessions.machines` runs a `foremain` with this `top --json`; each computer's `remote_cmd` points at it (the runner's at `--queue`) | designed |
 | The iTerm2 `TOP` tab and any keeper run `foremain top` | designed |
 | The dotfiles' `session-top`, `claude-accounts` and the build machine's `cloudhorse-rows` are deleted once every computer has run `foremain top --json` for a full day with no row missing against `session-top --json` | designed |
+
+## 28. `foremain bus watch`
+
+`foremain bus watch` is a live terminal view of the messages moving between agents, people and computers on the buses: who sent what to whom, whether it asks for something, decides something or only reports, and which requests nobody has acknowledged. It is read-only: it posts and acknowledges nothing. Status: written (code and tests on a recorded bus file; read against the live `goat` and `lens` buses).
+
+### 28.1 The screen
+
+```
+ foremain bus watch  10:00:00 UTC   2 open requests   ▶ 3 requests  ◆ 1 decisions  · 3 status  ✓ 1 acks
+ buses team   showing everything
+
+ ▶ OPEN REQUESTS  2   last 24 h, nobody has acknowledged or answered them
+  09:20  team  ▶ request buildbox · bbbbbbbb  → session cccccccc  REQUEUE #412 after the rebase            open 40m
+  09:45  team  ▶ request laptop · parser      → everyone          release 1.4, for the operator: pick ...  open 15m
+
+ MESSAGES  newest first
+  09:45  team  ▶ request laptop · parser      → everyone          release 1.4, for the operator: pick ...  open 15m
+  09:31  team  · status  buildbox · bbbbbbbb  → session aaaaaaaa  suite 3 of 5 green
+  09:30  team  ◆ decision laptop · parser     → everyone          keep the version 1 schema readable ...
+  09:06  team  ✓ ack     buildbox · bbbbbbbb  → session aaaaaaaa  ACK 2027-01-15T09:05:00Z
+  09:05  team  ▶ request laptop · parser      → session bbbbbbbb  can you run the integration suite?       ✓ answered
+```
+
+Each line: time, bus, kind, sender (computer and track, else the first eight characters of the session), recipient (`to`, else a leading `TO session <id>:` in the text, which is moved out of the text; `everyone` when neither), the text, and for a request whether it is open (with its age) or answered. `enter` opens a message: the full text, its id, time, topic, namespace, program, session, what it answers, and each acknowledgement or reply it received.
+
+Keys: `k` cycles the kind filter (requests, decisions, status, acks, all), `t` hides status, `m` cycles the sending computer, `p` the program (`claude-code`, `codex`, ...), `s` narrows to the selected message's session (as sender or recipient) and clears it again, `b` cycles the bus, `q` quits. The same filters are flags (`--machine`, `--program`, `--session`, `--kind`, `--hide-status`); `--once` prints one frame.
+
+### 28.2 Which buses
+
+Every bus with a directory under `${XDG_STATE_HOME}/agent-bus/buses/` on this computer, every namespace of each (`internal` and each `shared/<space>`). Per-clone buses (named by a 12-character hash) only with `--all`; `--bus` (repeatable) names buses instead. `abusd` already copies each synced bus's lines from every computer into these files, so one computer's watch shows every computer's messages. At start the last 4 MiB of each file is read; then each refresh reads from where the last ended. At most 20,000 messages are kept.
+
+### 28.3 Kinds
+
+A bus line has no kind field, so the kind is read from what is on the wire (`foremain_core::bus_view::kind_of`):
+
+| Kind | Read from |
+|---|---|
+| Acknowledgement | Topic `ack`, or text starting `ACK` |
+| Decision | Topic `decision`, `ruling`, `owner-ruling`, `approved`, `verdict`; or text starting `DECISION`, `DECIDED`, `RULING`, `APPROVED`, `REJECTED` |
+| Request | Topic `request`, `question`, `ask`, `review`, `approve`; or text starting `REQUEST`, `REQUEUE`, `PLEASE`, `NEED`, `TODO`, `BLOCKED`; or a question mark or a request phrase (`can you`, `for the operator`, `your call`) in the first 300 characters; or level `urgent` |
+| Status | Topic `status`, `lens-session`, `heartbeat`, `bus-check`, `progress`; a JSON payload; and everything else, addressed or not |
+
+A topic of `request`, `decision`, `status` or `ack` is taken as written, so a sender that sets it is never second-guessed.
+
+### 28.4 Open requests
+
+A request is answered when any later message on the same bus names it, by `ref_id` or by `ref` (its time). The pinned list holds requests that are unanswered, from the last 24 hours, and addressed to someone: a recipient, or the operator by name in the text. A request to everyone (a merge queue's requeue line) is answered by what happens next, not by an acknowledgement, so it stays in the stream without being pinned.
+
+### 28.5 Tests
+
+`crates/foremain/tests/fixtures/bus-watch/team/internal.jsonl` is a bus file in the wire format (version 2 lines, as `abus` writes them) with a request and its acknowledgement, a request nobody answered, a decision, status lines, a JSON payload and a request to the operator. The tests in `crates/foremain/src/bus_watch.rs` read it through the same reader as a live bus (incremental offsets, per-clone buses skipped) and check the pinned list, answered requests, kinds, recipients, every filter key and the detail view. `bus_view` tests cover kinds, the `TO ...:` prefix, ack linking by id and by time, the 24-hour window, and filters.
+
+### 28.6 Build order
+
+| Step | Status |
+|---|---|
+| Read-only watch over every local bus file | written |
+| A pane in `foremain top` with the open-request count | designed |
+| Acknowledge the selected request from the watch (`a`), through `foremain bus ack` | designed |
 
