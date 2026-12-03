@@ -923,11 +923,11 @@ mod tests {
 
     fn line(id: &str, ts: &str, session: &str, msg: &str) -> (String, String, Event) {
         (
-            "goat".into(),
+            "team".into(),
             id.into(),
             ev(&serde_json::json!({
                 "ts": ts, "topic": "update", "msg": msg,
-                "host": "workhorse", "session_id": session,
+                "host": "host-b", "session_id": session,
             })
             .to_string()),
         )
