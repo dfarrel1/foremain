@@ -18,7 +18,7 @@ Every other command prints "designed, not built" and exits 2.
 
 ## Install
 
-Release archives exist for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built.
+Release archives exist for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. You need `curl` (or `wget`) and `git` 2.25 or newer.
 
 **1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
 
@@ -39,14 +39,14 @@ The script checks each archive against the release's `SHA256SUMS` and stops on a
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-**3. Check the install:**
+**3. Check the install.** `foremain doctor` prints one line per check and a fix for each one that fails:
 
 ```sh
 foremain --version
 foremain doctor
 ```
 
-**4. Wire foremAIn into your harness.** The script prints the line for each harness it found on your PATH. `adapter install` shows the change and writes nothing until you add `--apply`:
+**4. Wire foremAIn into your harness.** The script prints the line for each harness it found on your PATH. Run `adapter install` inside the repository you work in (or pass `--user` for user-level config, where the harness has one). It shows the change and writes nothing until you add `--apply`:
 
 | Harness | Command |
 |---|---|
@@ -55,7 +55,7 @@ foremain doctor
 | Gemini CLI, Antigravity, pi, Hermes | `foremain adapter install gemini` (or `antigravity`, `pi`, `hermes`), then with `--apply` |
 | Any other agent, plain git | `foremain adapter install git`, then with `--apply` |
 
-`foremain adapter status` shows what is wired in the current repository.
+`foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
 
 **From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
 
