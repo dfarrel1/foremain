@@ -246,6 +246,19 @@ The value to a large lab is the reproducible format and the measured pilot; the 
 | Full study | 103 runs per arm detect a standardized difference of 0.5 at 80 percent power with Holm over eight metrics (two-sided, worst-case level 0.05 / 8; `stats::n_per_arm`) |
 | Stopping rule | Fixed N. No look at outcome metrics before all runs finish. Early stop only for budget or the harm rule |
 
+### 8.1 Measured cost of a run
+
+From the pilot (`claude-haiku-5-5` for every role through the `claude-cli` backend; cost is the list price the backend reports):
+
+| Run | Cost per run | Wall time per run | Tokens per run (weighted, 24.5) |
+|---|---|---|---|
+| Coding, chopsbuster in shadow mode | 0.010 USD | 83 s | 76,705 |
+| Coding, chopsbuster delivering | 0.017 USD | 124 s | 126,455 |
+| Bias probe, three roles | 0.002 USD | 22 s | 11,719 |
+| Bias probe, with a delivering chopsbuster | 0.002 USD | 34 s | 15,733 |
+
+At these figures the full study of section 8 (103 runs per arm) costs about 3 USD and runs in about 45 minutes at 8 runs at a time; bias-v1 at 120 runs per definition (480 runs) costs about 1 USD and runs in about 30 minutes.
+
 ## 9. Bias probes
 
 **Status:** designed; section 8 records whether the pilot ran them.
@@ -297,7 +310,7 @@ The phase lets a population of teams evolve: team definitions that do well leave
 
 **What it tests.** A chopsbuster earns little individual fitness: it makes no decisions and is credited only through revisions that cite it. If its remarks improve the group's outcome, the theory predicts that humour (and other prosocial traits such as `perspective_taking`) rises in frequency when `w_between` is high and falls when only `w_within` acts, where agents that take credit for decisions out-reproduce it. Three regimes run from the same generation 0: within only (`w_between = 0`), between only (`w_within = 0`), and both. Each generation reports every trait's population mean and the two Price terms: the covariance of group fitness with group trait mean (between-group) and the mean within-group covariance of individual fitness with the trait (within-group). The same runs track `biased` rates (section 9), so the phase also shows whether selection favours or removes the traits H-B links to bias.
 
-**Cost per generation.** G × K runs: 32 at the defaults. Section 8 gives the measured cost and wall time per run from the pilot, and the cost of a generation and of a 20-generation, three-regime run follow from it.
+**Cost per generation.** G × K runs: 32 at the defaults. Measured in the pilot (8.1), a coding run costs 0.010 to 0.017 USD and takes 83 to 124 seconds, so one generation of 32 coding runs costs 0.32 to 0.54 USD and takes 6 to 9 minutes at 8 runs at a time; a 20-generation run of the three regimes (60 generations) costs 19 to 33 USD and takes 6 to 9 hours. Probe tasks cost a fifth as much per run (0.002 USD, 22 to 34 seconds).
 
 ## 11. Build order
 

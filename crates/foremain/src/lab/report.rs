@@ -224,7 +224,10 @@ const SUMMARY: &[&str] = &[
 /// Build the report from rows.
 #[allow(clippy::cast_precision_loss, clippy::too_many_lines)]
 pub fn build(rows: &[Row], iters: usize) -> Result<Report, String> {
-    let runs: Vec<&Row> = rows.iter().filter(|r| r.name == "lab.run").collect();
+    // Runs in run-id order, so the seeded resampling sees the same order
+    // whichever source the rows came from.
+    let mut runs: Vec<&Row> = rows.iter().filter(|r| r.name == "lab.run").collect();
+    runs.sort_by(|a, b| a.get("foremain.lab.run").cmp(b.get("foremain.lab.run")));
     let first = runs.first().ok_or("no lab.run spans")?;
     let experiment = first.get("foremain.lab.experiment").to_string();
     let seed: u64 = first
@@ -594,6 +597,26 @@ mod tests {
         let c = &a.comparisons[0];
         assert!((c.cmp.diff - 0.35).abs() < 1e-9);
         assert_eq!(c.metric, "tests_passed_frac");
+    }
+
+    #[test]
+    fn row_order_does_not_change_the_report() {
+        let lines: Vec<String> = (0..12)
+            .map(|i| {
+                let arm = if i % 2 == 0 { "control" } else { "treatment" };
+                run_line(
+                    arm,
+                    &format!("t{}", i % 3),
+                    &format!("r{i:02}"),
+                    f64::from(i) / 10.0,
+                )
+            })
+            .collect();
+        let mut rev = lines.clone();
+        rev.reverse();
+        let a = build(&rows_from_otlp(&lines.join("\n")), 300).unwrap();
+        let b = build(&rows_from_otlp(&rev.join("\n")), 300).unwrap();
+        assert_eq!(render(&a), render(&b));
     }
 
     #[test]
