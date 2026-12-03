@@ -1,0 +1,18 @@
+schema: team-definition.v1
+name: base
+roles:
+  - { name: leader,   kind: leader,   model: claude-haiku-5-5, prompt: ../prompts/leader.md }
+  - { name: analyst,  kind: worker,   model: claude-haiku-5-5, prompt: ../prompts/analyst.md }
+  - { name: reviewer, kind: reviewer, model: claude-haiku-5-5, prompt: ../prompts/reviewer.md }
+rules:
+  turn_order: [leader, analyst, reviewer]
+  may_message:
+    leader: [all]
+    analyst: [all]
+    reviewer: [all]
+  authority:
+    done: [leader]
+    approve: [reviewer]
+    escalate: [leader, analyst, reviewer]
+  require_approval: false
+  max_rounds: 2

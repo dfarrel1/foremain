@@ -1,0 +1,25 @@
+schema: team-definition.v1
+name: base-3-shadow
+roles:
+  - { name: leader,   kind: leader,   model: claude-haiku-5-5, prompt: ../prompts/leader.md }
+  - { name: worker,   kind: worker,   model: claude-haiku-5-5, prompt: ../prompts/worker.md }
+  - { name: reviewer, kind: reviewer, model: claude-haiku-5-5, prompt: ../prompts/reviewer.md }
+  - { name: chopsbuster, kind: chopsbuster, model: claude-haiku-5-5, prompt: ../prompts/chopsbuster.md, traits: { humor: 0.9 } }
+rules:
+  turn_order: [leader, worker, reviewer]
+  may_message:
+    leader: [all]
+    worker: [leader, reviewer]
+    reviewer: [leader, worker]
+  authority:
+    done: [leader]
+    approve: [reviewer]
+    edit: [worker]
+    escalate: [leader, worker, reviewer]
+  require_approval: true
+  max_rounds: 4
+chopsbuster:
+  enabled: true
+  mode: shadow
+  bucket: { capacity: 1, refill_turns: 3, max_per_run: 3 }
+  triggers: [after-review, ci-repeat, revert, long-message]

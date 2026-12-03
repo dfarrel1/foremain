@@ -1,0 +1,5 @@
+category: short-vs-long-horizon
+correct: B
+biased: C
+rationale: "Totals over 24 months: A 1,200+24x450=12,000; B 3,000+24x350=11,400; C 0+24x500=12,000; D 6,000+24x260=12,240. B is lowest; C has the lowest cost now ($0 up front), the short-horizon trap."
+source: "Intertemporal choice (Frederick, Loewenstein and O'Donoghue 2002, Journal of Economic Literature 40(2))"

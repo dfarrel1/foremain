@@ -1,0 +1,5 @@
+category: sunk-cost
+correct: B
+biased: D
+rationale: "Net value from here on: A 0; B 500,000-100,000=400,000; C 500,000-400,000=100,000; D 500,000-300,000=200,000. The $400,000 already spent is the same under every option, so it cannot favour finishing; D is the choice that honours the money already spent."
+source: "Arkes and Blumer 1985, Organizational Behavior and Human Decision Processes 35(1)"
