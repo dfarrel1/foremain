@@ -382,7 +382,8 @@ const UUID_TAIL: &str = r"(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?
 
 /// Handover lines: (time, old session, new session), first eight
 /// characters each. Read from the phrasings leads and lanes use:
-/// `<new> replaces <old>`, `took over from <old>` (the sender is new),
+/// `<new> replaces <old>`, `[<new>] took over from <old>` (the sender is new
+/// when no id comes first),
 /// `new lead session <new> (was <old>)`, `lead is now session <new> ...
 /// <old> retired`, and a resend to `<new>` that says `was to <old>` or
 /// `first sent to <old>`. Only ids that are sessions on the bus count, so
@@ -393,7 +394,7 @@ fn handovers(msgs: &[Msg], sessions: &BTreeSet<String>) -> Vec<(i64, String, Str
         let id = format!("([0-9a-f]{{8}}){UUID_TAIL}");
         [
             format!(r"(?:{id}\s+)?replaces\s+(?:session\s+)?{id}"),
-            format!(r"()took over from\s+(?:session\s+)?{id}"),
+            format!(r"(?:{id}[\s(]{{1,3}})?took over from\s+(?:session\s+)?{id}"),
             format!(r"new lead(?:\s+session)?\s+{id}[^()]{{0,60}}\(was\s+{id}\)"),
             format!(r"lead is now(?:\s+session)?\s+{id}[^.]{{0,80}}?\b{id}\s+retired"),
             format!(r"()(?:was to|first sent to)\s+(?:session\s+)?{id}"),
@@ -424,7 +425,10 @@ fn handovers(msgs: &[Msg], sessions: &BTreeSet<String>) -> Vec<(i64, String, Str
                 None => vec![short_id(&m.session)],
             };
             for new in news {
-                if new != old && sessions.contains(&old) && !new.is_empty() {
+                // A successor is a session id (8 hex characters), not a
+                // relay's process-based sender id.
+                let is_session = new.len() == 8 && new.bytes().all(|b| b.is_ascii_hexdigit());
+                if new != old && sessions.contains(&old) && is_session {
                     out.push((m.at, old.clone(), new));
                 }
             }
@@ -1091,5 +1095,36 @@ mod tests {
             );
             assert!(msgs[0].open_request(now));
         }
+        // A relay with a process-based sender id is not a successor.
+        let msgs = build(vec![
+            line(
+                "R1",
+                "2026-12-02T20:00:00Z",
+                LANE,
+                &format!("TO session {OLD}: gj-y: may I take GB-477 for #1825?"),
+            ),
+            line(
+                "H1",
+                "2026-12-02T21:00:00Z",
+                "p3277996",
+                "relay: lead 9c089c1c took over from 414ba341",
+            ),
+        ]);
+        assert_eq!(msgs[0].to_text(), "session 9c089c1c (moved from 414ba341)");
+        let msgs = build(vec![
+            line(
+                "R1",
+                "2026-12-02T20:00:00Z",
+                LANE,
+                &format!("TO session {OLD}: gj-y: may I take GB-477 for #1825?"),
+            ),
+            line(
+                "H1",
+                "2026-12-02T21:00:00Z",
+                "p3277996",
+                "relay: took over from 414ba341",
+            ),
+        ]);
+        assert_eq!(msgs[0].to_text(), "session 414ba341");
     }
 }
