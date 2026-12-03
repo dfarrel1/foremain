@@ -1,16 +1,19 @@
-//! `foremain top`: the live session view (design 8.1), a `ratatui` front end
-//! over the layout `foremain_core::session_view` decides.
+//! `foremain top`: the live view of every session on every computer
+//! (design 27), a `ratatui` front end over the layout
+//! `foremain_core::session_view` decides.
 //!
-//! One colour per computer, on its header chip, its heading bar and the
-//! gutter of every row it owns; the heading of the computer whose rows are
-//! on screen stays pinned at the top while they scroll.
+//! One screen, most important first: a header with the counts per group and
+//! each computer's freshness, the summary digest, then the sessions grouped
+//! as needs you, working, stuck or stopped, waiting, one aligned line each,
+//! then one table of accounts and one line of bus health.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use foremain_core::session_view::{
-    self, DetailKind, Line as VLine, Overview, Progress, QUIET_NOTE, Row, View, ViewOpts,
+    self, Columns, DetailKind, Group, Line as VLine, Overview, Progress, QUIET_NOTE, Row, View,
+    ViewOpts,
 };
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -18,7 +21,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::ctx::Ctx;
+use super::accounts::{self, Cache};
+use super::ctx::{Ctx, SessionsConfig};
 
 /// The palette, one colour per computer in display order.
 pub const PALETTE: [Color; 5] = [
@@ -29,12 +33,12 @@ pub const PALETTE: [Color; 5] = [
     Color::Yellow,
 ];
 
-fn view_color(v: View) -> Color {
-    match v {
-        View::Busy => Color::Green,
-        View::Ask => Color::Magenta,
-        View::Idle => Color::Yellow,
-        View::Limit => Color::Red,
+fn group_color(g: Group) -> Color {
+    match g {
+        Group::NeedsYou => Color::Magenta,
+        Group::Working => Color::Green,
+        Group::Stopped => Color::Red,
+        Group::Waiting => Color::Yellow,
     }
 }
 
@@ -47,6 +51,8 @@ pub struct TopState {
     pub me: String,
     /// Toggles.
     pub opts: ViewOpts,
+    /// Hide the accounts table.
+    pub hide_accounts: bool,
     /// Selected session index.
     pub sel: usize,
     /// Freshness text per computer.
@@ -62,26 +68,35 @@ pub struct TopState {
     /// Activity per minute, by `machine/session_id`: one cell per minute,
     /// oldest first, `Some(true)` working.
     pub history: BTreeMap<String, Vec<Option<bool>>>,
-    /// One line per harness account, every computer.
-    pub accounts: Vec<String>,
+    /// Account caches, every computer.
+    pub accounts: Vec<Cache>,
+    /// Bus health lines: (computer, line).
+    pub buses: Vec<(String, String)>,
+    /// A one-line message for the footer (the result of the last key).
+    pub flash: String,
 }
 
 impl TopState {
-    fn colors(&self) -> BTreeMap<String, Color> {
-        let all = session_view::machine_order(
+    fn machines(&self) -> Vec<String> {
+        session_view::machine_order(
             self.rows
                 .iter()
                 .map(|r| r.machine.clone())
-                .chain(self.hosts.iter().cloned()),
+                .chain(self.hosts.iter().cloned())
+                .chain(self.accounts.iter().map(|c| c.machine.clone())),
             &self.me,
-        );
-        all.into_iter()
+        )
+    }
+
+    fn colors(&self) -> BTreeMap<String, Color> {
+        self.machines()
+            .into_iter()
             .enumerate()
             .map(|(i, m)| (m, PALETTE[i % PALETTE.len()]))
             .collect()
     }
 
-    /// Lines of the body: the digest (when shown) and the session list.
+    /// Lines of the session list.
     pub fn lines(&self, width: usize) -> Vec<VLine> {
         let mut v = if self.opts.show_summary {
             session_view::digest_lines(&self.overview, self.now)
@@ -90,10 +105,8 @@ impl TopState {
         };
         v.extend(session_view::layout(
             &self.rows,
-            &self.me,
             &self.opts,
             self.now,
-            &self.fresh,
             &self.progress,
             width,
         ));
@@ -117,7 +130,7 @@ impl TopState {
             let h = self
                 .history
                 .entry(format!("{}/{}", r.machine, r.session_id))
-                .or_insert_with(|| vec![None; 10]);
+                .or_insert_with(|| vec![None; session_view::SPARK_W]);
             if minute_changed {
                 h.remove(0);
                 h.push(None);
@@ -135,8 +148,13 @@ pub enum Action {
     None,
     /// Leave.
     Quit,
-    /// Bring this session's tab to the front.
-    Focus(String),
+    /// Bring this session's tab to the front: its tab name, or its process.
+    Focus {
+        /// The recorded tab name.
+        tab: Option<String>,
+        /// The session's process.
+        pid: Option<i64>,
+    },
 }
 
 /// Apply one key.
@@ -147,6 +165,7 @@ pub fn key(st: &mut TopState, code: KeyCode, width: usize) -> Action {
         .get(st.sel.min(n.saturating_sub(1)))
         .map(|i| st.rows[*i].clone());
     let k = |r: &Row| format!("{}/{}", r.machine, r.session_id);
+    st.flash.clear();
     match code {
         KeyCode::Char('q') | KeyCode::Esc => return Action::Quit,
         KeyCode::Down | KeyCode::Char('j') => st.sel = (st.sel + 1).min(n.saturating_sub(1)),
@@ -166,6 +185,7 @@ pub fn key(st: &mut TopState, code: KeyCode, width: usize) -> Action {
         }
         KeyCode::Char('a') => st.opts.show_all = !st.opts.show_all,
         KeyCode::Char('v') => st.opts.show_summary = !st.opts.show_summary,
+        KeyCode::Char('u') => st.hide_accounts = !st.hide_accounts,
         KeyCode::Char('m') => {
             let mut opts: Vec<Option<String>> = vec![None];
             opts.extend(
@@ -176,34 +196,248 @@ pub fn key(st: &mut TopState, code: KeyCode, width: usize) -> Action {
             );
             let i = opts.iter().position(|o| *o == st.opts.only).unwrap_or(0);
             st.opts.only = opts[(i + 1) % opts.len()].clone();
+            st.sel = 0;
         }
-        KeyCode::Char('o') => {
-            if let Some(r) = current
-                && r.machine == st.me
-            {
-                return Action::Focus(r.label);
+        KeyCode::Char('o') => match current {
+            Some(r) if r.machine == st.me => {
+                return Action::Focus {
+                    tab: r.tab.clone(),
+                    pid: r.pid,
+                };
             }
-        }
+            Some(r) => {
+                st.flash = format!(
+                    "{} runs on {}: o brings forward tabs on this computer only",
+                    r.label, r.machine
+                );
+            }
+            None => {}
+        },
         _ => {}
     }
     Action::None
 }
 
-fn tally_text(t: &[(View, usize)], words: bool) -> String {
-    t.iter()
-        .map(|(v, c)| {
-            if words {
-                format!("{} {c} {}", v.mark(), v.word())
-            } else {
-                format!("{}{c}", v.mark())
-            }
+fn pad(s: &str, w: usize) -> String {
+    let c = session_view::clip(s, w);
+    format!("{c}{}", " ".repeat(w.saturating_sub(c.chars().count())))
+}
+
+fn rpad(s: &str, w: usize) -> String {
+    let c = session_view::clip(s, w);
+    format!("{}{c}", " ".repeat(w.saturating_sub(c.chars().count())))
+}
+
+fn dim() -> Style {
+    Style::new().add_modifier(Modifier::DIM)
+}
+
+/// One session's line.
+fn session_line(
+    st: &TopState,
+    r: &Row,
+    what: &str,
+    progress: &str,
+    c: &Columns,
+    colors: &BTreeMap<String, Color>,
+    selected: bool,
+) -> Line<'static> {
+    let g = r.state.group();
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled(
+            format!("{} ", r.state.mark()),
+            Style::new().fg(group_color(g)).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            pad(&r.machine, c.machine),
+            Style::new().fg(colors.get(&r.machine).copied().unwrap_or(Color::Cyan)),
+        ),
+        Span::raw("  "),
+    ];
+    if c.project > 0 {
+        spans.push(Span::styled(
+            pad(&session_view::project(&r.cwd, r.repo.as_deref()), c.project),
+            Style::new().fg(Color::Cyan),
+        ));
+        spans.push(Span::raw("  "));
+    }
+    spans.push(Span::styled(
+        pad(&r.label, c.name),
+        Style::new().add_modifier(Modifier::BOLD),
+    ));
+    spans.push(Span::raw("  "));
+    if c.account > 0 {
+        spans.push(Span::styled(
+            pad(r.account.as_deref().unwrap_or(""), c.account),
+            dim(),
+        ));
+        spans.push(Span::raw("  "));
+    }
+    let what = if progress.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{progress}  {what}")
+    };
+    let what_style = match g {
+        Group::NeedsYou => Style::new().fg(Color::Magenta),
+        Group::Stopped => Style::new().fg(Color::Red),
+        _ => Style::new(),
+    };
+    spans.push(Span::styled(pad(&what, c.what), what_style));
+    spans.push(Span::raw("  "));
+    let spoke = if r.spoke > 0 { r.spoke } else { r.active };
+    spans.push(Span::styled(
+        rpad(&session_view::ago(st.now, spoke), session_view::AGE_W),
+        dim(),
+    ));
+    if c.spark {
+        let spark: String = st
+            .history
+            .get(&format!("{}/{}", r.machine, r.session_id))
+            .map_or_else(
+                || " ".repeat(session_view::SPARK_W),
+                |h| {
+                    h.iter()
+                        .map(|c| match c {
+                            None => ' ',
+                            Some(true) => '█',
+                            Some(false) => '▁',
+                        })
+                        .collect()
+                },
+            );
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(spark, Style::new().fg(Color::Green)));
+    }
+    if selected {
+        for s in &mut spans {
+            s.style = s.style.add_modifier(Modifier::REVERSED);
+        }
+    }
+    Line::from(spans)
+}
+
+/// The accounts table: one line per account, every computer, sessions
+/// counted from the rows on screen; a used-up limit in red with its reset.
+#[allow(clippy::too_many_lines)]
+fn account_lines(st: &TopState, colors: &BTreeMap<String, Color>, w: usize) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let mut caches: Vec<&Cache> = st.accounts.iter().collect();
+    let order = st.machines();
+    caches.sort_by_key(|c| order.iter().position(|m| *m == c.machine).unwrap_or(99));
+    let ages: Vec<String> = caches
+        .iter()
+        .map(|c| {
+            format!(
+                "{} {} ago",
+                c.machine,
+                session_view::ago(st.now, c.collected_at)
+            )
         })
-        .collect::<Vec<_>>()
-        .join(if words { "   " } else { " " })
+        .collect();
+    out.push(Line::from(vec![
+        Span::styled(" ACCOUNTS", Style::new().add_modifier(Modifier::BOLD)),
+        Span::styled(format!("   read {}   u hides", ages.join(" · ")), dim()),
+    ]));
+    let mw = caches
+        .iter()
+        .map(|c| c.machine.chars().count())
+        .max()
+        .unwrap_or(4)
+        .min(12);
+    let nw = caches
+        .iter()
+        .flat_map(|c| c.accounts.iter().map(|a| a.name.chars().count()))
+        .max()
+        .unwrap_or(4)
+        .clamp(4, 14);
+    let usage_of = |a: &accounts::Account| -> String {
+        if let Some(m) = accounts::maxed_reason(a) {
+            format!("⏸ {m}")
+        } else if a.limits.is_empty() {
+            a.usage_error.as_ref().map_or_else(
+                || "usage not read".to_owned(),
+                |e| format!("usage unreadable: {e}"),
+            )
+        } else {
+            a.limits
+                .iter()
+                .map(|l| accounts::limit_text(l, false))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }
+    };
+    let usage_w = caches
+        .iter()
+        .flat_map(|c| c.accounts.iter().map(|a| usage_of(a).chars().count()))
+        .max()
+        .unwrap_or(10);
+    for c in caches {
+        if c.accounts.is_empty() {
+            out.push(Line::from(vec![
+                Span::raw("    "),
+                Span::styled(
+                    pad(&c.machine, mw),
+                    Style::new().fg(colors.get(&c.machine).copied().unwrap_or(Color::Cyan)),
+                ),
+                Span::styled("  no accounts", dim()),
+            ]));
+            continue;
+        }
+        for a in &c.accounts {
+            let n = st
+                .rows
+                .iter()
+                .filter(|r| r.machine == c.machine && r.account.as_deref() == Some(a.name.as_str()))
+                .count();
+            let maxed = accounts::maxed_reason(a);
+            let usage = usage_of(a);
+            let sessions = match n {
+                0 => "no sessions".to_owned(),
+                1 => "1 session".to_owned(),
+                n => format!("{n} sessions"),
+            };
+            let uw = usage_w
+                .min(w.saturating_sub(4 + mw + 2 + nw + 2 + 2 + 12))
+                .max(10);
+            let style = if maxed.is_some() {
+                Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
+            } else if n == 0 {
+                dim()
+            } else {
+                Style::new()
+            };
+            out.push(Line::from(vec![
+                Span::raw("    "),
+                Span::styled(
+                    pad(&c.machine, mw),
+                    Style::new().fg(colors.get(&c.machine).copied().unwrap_or(Color::Cyan)),
+                ),
+                Span::raw("  "),
+                Span::styled(
+                    pad(
+                        if a.name.is_empty() {
+                            &a.harness
+                        } else {
+                            &a.name
+                        },
+                        nw,
+                    ),
+                    Style::new().add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("  "),
+                Span::styled(pad(&usage, uw), style),
+                Span::raw("  "),
+                Span::styled(sessions, dim()),
+            ]));
+        }
+    }
+    out
 }
 
 /// Render one frame.
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+#[allow(clippy::too_many_lines)]
 pub fn render(f: &mut Frame, st: &TopState) {
     let area = f.area();
     let w = area.width as usize;
@@ -212,264 +446,233 @@ pub fn render(f: &mut Frame, st: &TopState) {
     let bold = Modifier::BOLD;
     let mut out: Vec<Line> = Vec::new();
 
-    // Header: counts across every computer.
-    let count = |v: View| st.rows.iter().filter(|r| r.state == v).count();
+    // Header: the counts per group across every computer.
     let clock = foremain_core::session::rfc3339(st.now);
     let mut head = vec![Span::styled(
-        format!(" sessions  {} UTC  ", &clock[11..19]),
+        format!(" foremain top  {} UTC   ", &clock[11..19]),
         Style::new().add_modifier(bold),
     )];
-    for v in View::ALL {
+    for (g, n) in session_view::tally(&st.rows) {
+        let style = if n == 0 {
+            dim()
+        } else {
+            Style::new().fg(group_color(g)).add_modifier(bold)
+        };
         head.push(Span::styled(
-            format!("{} {} {}  ", v.mark(), count(v), v.word()),
-            Style::new().fg(view_color(v)).add_modifier(bold),
+            format!("{} {n} {}   ", g.mark(), g.word()),
+            style,
         ));
     }
     out.push(Line::from(head));
 
-    // One chip per computer.
-    let mut chips = Vec::new();
+    // Each computer: its colour, session count and freshness.
+    let mut chips = vec![Span::styled(" ", dim())];
     for (m, c) in &colors {
-        let mine: Vec<&Row> = st.rows.iter().filter(|r| &r.machine == m).collect();
-        let t: Vec<(View, usize)> = View::ALL
-            .iter()
-            .map(|v| (*v, mine.iter().filter(|r| r.state == *v).count()))
-            .filter(|(_, n)| *n > 0)
-            .collect();
+        let n = st.rows.iter().filter(|r| &r.machine == m).count();
+        let fresh = st.fresh.get(m).map_or("", String::as_str);
+        chips.push(Span::styled(
+            format!("▌{m}"),
+            Style::new().fg(*c).add_modifier(bold),
+        ));
         chips.push(Span::styled(
             format!(
-                " ▌{m}{}  {}  {}   ",
-                if *m == st.me { " (this computer)" } else { "" },
-                tally_text(&t, false),
-                st.fresh.get(m).map_or("", String::as_str)
+                " {n} · {fresh}{}   ",
+                if *m == st.me { " (this computer)" } else { "" }
             ),
-            Style::new().fg(*c).add_modifier(bold),
+            if fresh.contains("exit") || fresh.contains("no route") || fresh.contains("timed out") {
+                Style::new().fg(Color::Red)
+            } else {
+                dim()
+            },
         ));
     }
     if let Some(only) = &st.opts.only {
         chips.push(Span::styled(
-            format!("showing only {only}"),
-            Style::new().add_modifier(Modifier::DIM),
+            format!("showing only {only} (m)"),
+            Style::new().fg(Color::Yellow),
         ));
     }
     out.push(Line::from(chips));
-    // One line per harness account.
-    for a in &st.accounts {
-        let style = if a.starts_with("MAXED") || a.starts_with("WARN") {
-            Style::new().add_modifier(bold)
-        } else {
-            Style::new().add_modifier(Modifier::DIM)
-        };
-        out.push(Line::from(Span::styled(format!(" {a}"), style)));
-    }
 
     // Body.
     let lines = st.lines(w);
-    let mut body: Vec<(Line, Option<String>, bool)> = Vec::new(); // line, owning machine, is heading
-    let mut headings: BTreeMap<String, usize> = BTreeMap::new();
+    let shown: Vec<usize> = lines
+        .iter()
+        .filter_map(|l| match l {
+            VLine::Session { row, .. } => Some(*row),
+            _ => None,
+        })
+        .collect();
+    let cols = session_view::columns(&st.rows, &shown, w);
+    let mut body: Vec<Line> = Vec::new();
     let mut sel_line = 0;
     for l in &lines {
         match l {
-            VLine::Blank => body.push((Line::from(""), None, false)),
-            VLine::SummaryHead { age_min, stale } => body.push((
-                Line::styled(
-                    format!(
-                        " SUMMARY  {age_min} min ago{}   v hides",
-                        if *stale {
-                            "  (stale: no session has refreshed it)"
-                        } else {
-                            ""
-                        }
-                    ),
-                    Style::new().add_modifier(if *stale { bold | Modifier::DIM } else { bold }),
+            VLine::Blank => body.push(Line::from("")),
+            VLine::SummaryHead { age_min, stale } => body.push(Line::styled(
+                format!(
+                    " SUMMARY  {age_min} min ago{}   v hides",
+                    if *stale {
+                        "  (stale: no session has refreshed it)"
+                    } else {
+                        ""
+                    }
                 ),
-                None,
-                false,
+                Style::new().add_modifier(if *stale { bold | Modifier::DIM } else { bold }),
             )),
             VLine::Digest { label, body: text } => {
                 let c = match *label {
                     "needs you" => Color::Magenta,
                     "moving" => Color::Green,
-                    "stuck" => Color::Yellow,
+                    "stuck" => Color::Red,
                     _ => Color::Cyan,
                 };
-                let s = format!("  {label:<11}{text}");
-                body.push((
-                    Line::styled(
-                        session_view::clip(&s, w.saturating_sub(2)).to_owned(),
-                        Style::new().fg(c),
+                body.push(Line::from(vec![
+                    Span::styled(
+                        format!("   {label:<11}"),
+                        Style::new().fg(c).add_modifier(bold),
                     ),
-                    None,
-                    false,
-                ));
+                    Span::raw(session_view::clip(text, w.saturating_sub(15)).to_owned()),
+                ]));
             }
-            VLine::SummaryText(t) => body.push((
-                Line::from(format!("  {}", session_view::clip(t, w.saturating_sub(4)))),
-                None,
-                false,
-            )),
-            VLine::Machine {
-                name,
-                me,
-                tally,
-                fresh,
-            } => {
-                let c = colors.get(name).copied().unwrap_or(Color::Cyan);
-                headings.insert(name.clone(), body.len());
-                let text = format!(
-                    " {}{}   {}   ({fresh})",
-                    name.to_uppercase(),
-                    if *me { "  · this computer" } else { "" },
-                    tally_text(tally, true)
-                );
-                body.push((
-                    Line::styled(
-                        format!("{text:<w$}"),
-                        Style::new().fg(c).add_modifier(bold | Modifier::REVERSED),
-                    ),
-                    Some(name.clone()),
-                    true,
-                ));
-            }
-            VLine::Project {
-                machine,
-                name,
-                tally,
-                quiet,
-            } => body.push((
-                Line::styled(
-                    format!(
-                        "  {name}  {}{}",
-                        tally_text(tally, false),
-                        if *quiet > 0 {
-                            format!("   + {quiet} quiet")
-                        } else {
-                            String::new()
-                        }
-                    ),
-                    Style::new().fg(Color::Cyan).add_modifier(bold),
+            VLine::SummaryText(t) => body.push(Line::from(format!(
+                "   {}",
+                session_view::clip(t, w.saturating_sub(4))
+            ))),
+            VLine::Group { group, count } => body.push(Line::from(vec![
+                Span::styled(
+                    format!(" {} {}", group.mark(), group.title()),
+                    Style::new().fg(group_color(*group)).add_modifier(bold),
                 ),
-                Some(machine.clone()),
-                false,
-            )),
+                Span::styled(format!("  {count}"), dim()),
+            ])),
             VLine::Session {
                 row,
                 index,
+                what,
                 progress,
             } => {
-                let r = &st.rows[*row];
                 let selected = *index == st.sel;
                 if selected {
                     sel_line = body.len();
                 }
-                let spark: String = st
-                    .history
-                    .get(&format!("{}/{}", r.machine, r.session_id))
-                    .map_or_default(|h| {
-                        h.iter()
-                            .map(|c| match c {
-                                None => ' ',
-                                Some(true) => '█',
-                                Some(false) => '▁',
-                            })
-                            .collect()
-                    });
-                let spoke = if r.spoke > 0 { r.spoke } else { r.active };
-                let right = format!(
-                    "{}{} ago  {spark}",
-                    if progress.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{progress}  ")
-                    },
-                    session_view::ago(st.now, spoke)
-                );
-                let room = w.saturating_sub(right.chars().count() + 10).max(10);
-                let name = session_view::clip(&r.label, room);
-                let pad = room.saturating_sub(name.chars().count());
-                let mut style = Style::new().fg(view_color(r.state)).add_modifier(bold);
-                if selected {
-                    style = style.add_modifier(Modifier::REVERSED);
-                }
-                let text = format!("    {} {name}{}  {right}", r.state.mark(), " ".repeat(pad));
-                body.push((
-                    Line::styled(
-                        if selected {
-                            format!("{text:<w$}")
-                        } else {
-                            text
-                        },
-                        style,
-                    ),
-                    Some(r.machine.clone()),
-                    false,
+                body.push(session_line(
+                    st,
+                    &st.rows[*row],
+                    what,
+                    progress,
+                    &cols,
+                    &colors,
+                    selected,
                 ));
             }
-            VLine::Detail {
+            VLine::Batch {
                 machine,
-                kind,
-                text,
+                account,
+                note,
+                names,
             } => {
-                let style = match kind {
-                    DetailKind::Second | DetailKind::Where => {
-                        Style::new().add_modifier(Modifier::DIM)
+                let text = match account {
+                    Some(a) if !note.contains(&format!("account {a}")) => {
+                        format!("{} sessions on account {a}: {note}", names.len())
                     }
+                    _ => format!("{} sessions: {note}", names.len()),
+                };
+                body.push(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("⏸ ", Style::new().fg(Color::Red).add_modifier(bold)),
+                    Span::styled(
+                        pad(machine, cols.machine),
+                        Style::new().fg(colors.get(machine).copied().unwrap_or(Color::Cyan)),
+                    ),
+                    Span::raw("  "),
+                    Span::styled(text.clone(), Style::new().fg(Color::Red)),
+                    Span::styled(
+                        format!(
+                            "   {}",
+                            session_view::clip(
+                                &names.join(", "),
+                                w.saturating_sub(text.chars().count() + cols.machine + 10)
+                            )
+                        ),
+                        dim(),
+                    ),
+                ]));
+            }
+            VLine::Detail { kind, text } => {
+                let style = match kind {
+                    DetailKind::Where => dim(),
                     DetailKind::Steps => Style::new().fg(Color::Cyan),
                     DetailKind::Asked => Style::new().fg(Color::Blue),
                     DetailKind::Replied => Style::new(),
                 };
-                let t = format!("        {text}");
-                body.push((
-                    Line::styled(
-                        session_view::clip(&t, w.saturating_sub(2)).to_owned(),
-                        style,
-                    ),
-                    Some(machine.clone()),
-                    false,
+                body.push(Line::styled(
+                    session_view::clip(&format!("        {text}"), w.saturating_sub(1)).to_owned(),
+                    style,
                 ));
             }
-            VLine::QuietNote => body.push((
-                Line::styled(
-                    format!("   {QUIET_NOTE}"),
-                    Style::new().add_modifier(Modifier::DIM),
-                ),
-                None,
-                false,
-            )),
+            VLine::Quiet { count, projects } => {
+                let list = projects
+                    .iter()
+                    .map(|(p, n)| format!("{p} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                body.push(Line::styled(
+                    session_view::clip(
+                        &format!("    + {count} quiet ({QUIET_NOTE}): {list}   a shows them"),
+                        w.saturating_sub(1),
+                    )
+                    .to_owned(),
+                    dim(),
+                ));
+            }
         }
     }
+    if st.rows.is_empty() {
+        body.push(Line::from(""));
+        body.push(Line::styled("   no sessions found yet", dim()));
+    }
+    if !st.hide_accounts && !st.accounts.is_empty() {
+        body.push(Line::from(""));
+        body.extend(account_lines(st, &colors, w));
+    }
+    if !st.buses.is_empty() {
+        body.push(Line::from(""));
+        let mut spans = vec![Span::styled(" BUSES ", Style::new().add_modifier(bold))];
+        for (m, b) in &st.buses {
+            let warn = b.starts_with("WARN");
+            let text = b.strip_prefix("WARN ").unwrap_or(b);
+            let text = text.strip_prefix("bus ").unwrap_or(text);
+            let who = if *m == st.me {
+                String::new()
+            } else {
+                format!("{m}: ")
+            };
+            spans.push(Span::styled(
+                format!("  {who}{text}"),
+                if warn {
+                    Style::new().fg(Color::Red)
+                } else {
+                    dim()
+                },
+            ));
+        }
+        body.push(Line::from(spans));
+    }
+
     let room = h.saturating_sub(3);
     let top = sel_line
         .saturating_sub(room / 3)
         .min(body.len().saturating_sub(room));
-    let mut view: Vec<(Line, Option<String>, bool)> =
-        body.iter().skip(top).take(room).cloned().collect();
-    // Pin the heading of the computer whose rows are on screen.
-    if let Some(first) = view.iter().find_map(|(_, m, _)| m.clone())
-        && let Some(&hi) = headings.get(&first)
-        && hi < top
-    {
-        view.insert(0, body[hi].clone());
-        view.truncate(room);
-    }
-    for (line, mach, heading) in view {
-        match mach {
-            Some(m) if !heading => {
-                let c = colors.get(&m).copied().unwrap_or(Color::Cyan);
-                let mut spans = vec![Span::styled("▌", Style::new().fg(c).add_modifier(bold))];
-                let style = line.style;
-                for s in line.spans {
-                    spans.push(Span::styled(s.content, style.patch(s.style)));
-                }
-                out.push(Line::from(spans));
-            }
-            _ => out.push(line),
-        }
-    }
+    out.extend(body.into_iter().skip(top).take(room));
     while out.len() < h.saturating_sub(1) {
         out.push(Line::from(""));
     }
-    let foot = " ↑↓ select   space open/close   o open its tab   a all/recent   v summary   m computer   q quit ";
+    let foot = if st.flash.is_empty() {
+        " ↑↓ select   enter details   o go to its tab   a quiet   m one computer   v summary   u accounts   q quit".to_owned()
+    } else {
+        format!(" {}", st.flash)
+    };
     out.truncate(h.saturating_sub(1));
     out.push(Line::styled(
         format!("{foot:<w$}"),
@@ -478,60 +681,62 @@ pub fn render(f: &mut Frame, st: &TopState) {
     f.render_widget(Paragraph::new(out), area);
 }
 
-/// One other computer's sessions, refreshed in the background over SSH.
+/// One other computer's rows, refreshed in the background over SSH.
 #[derive(Debug, Default)]
 pub struct Remote {
     rows: Vec<Row>,
-    accounts: Vec<String>,
+    accounts: Option<Cache>,
+    buses: Vec<String>,
     at: i64,
     err: String,
 }
 
-fn spawn_remote(host: String, cmd: String, every: Duration) -> Arc<Mutex<Remote>> {
+/// What one `top --json` document carries: rows, the account cache, bus lines.
+pub type RemoteDoc = (Vec<Row>, Option<Cache>, Vec<String>);
+
+/// Read one `top --json` document: the rows, the accounts and bus lines
+/// that ride along. Rows with no computer take `host`'s name.
+pub fn read_remote(host: &str, text: &str, now: i64) -> Result<RemoteDoc, String> {
+    let rows = session_view::parse_remote(text, now)?
+        .into_iter()
+        .map(|mut x| {
+            if x.machine.is_empty() {
+                host.clone_into(&mut x.machine);
+            }
+            x
+        })
+        .collect();
+    let v = serde_json::from_str::<serde_json::Value>(text).ok();
+    let accounts = v
+        .as_ref()
+        .and_then(|v| v.get("accounts").cloned())
+        .and_then(|a| serde_json::from_value::<Cache>(a).ok());
+    let buses = v
+        .as_ref()
+        .and_then(|v| v.get("buses").cloned())
+        .and_then(|b| serde_json::from_value::<Vec<String>>(b).ok())
+        .unwrap_or_default();
+    Ok((rows, accounts, buses))
+}
+
+fn spawn_remote(config: SessionsConfig, host: String, every: Duration) -> Arc<Mutex<Remote>> {
     let shared = Arc::new(Mutex::new(Remote::default()));
     let s = Arc::clone(&shared);
     std::thread::spawn(move || {
+        let mut good = None;
         loop {
-            let o = foremain_git::run(
-                "ssh",
-                ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", &host, &cmd],
-                None,
-                Duration::from_secs(25),
-            );
+            let o = super::remote::rows_of(&config, &host, &mut good);
             let now = super::ctx::unix_now();
             let mut r = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            match o {
-                foremain_git::Outcome::Success(out) => {
-                    match session_view::parse_remote(&out.stdout, now) {
-                        Ok(rows) => {
-                            r.rows = rows
-                                .into_iter()
-                                .map(|mut x| {
-                                    if x.machine.is_empty() {
-                                        x.machine.clone_from(&host);
-                                    }
-                                    x
-                                })
-                                .collect();
-                            r.accounts = serde_json::from_str::<serde_json::Value>(&out.stdout)
-                                .ok()
-                                .and_then(|v| v.get("accounts").cloned())
-                                .and_then(|a| {
-                                    serde_json::from_value::<super::accounts::Cache>(a).ok()
-                                })
-                                .map_or_else(Vec::new, |c| super::accounts::lines(&c, now));
-                            r.at = now;
-                            r.err.clear();
-                        }
-                        Err(e) => {
-                            r.err = format!("unreadable output: {}", session_view::clip(&e, 50));
-                        }
-                    }
+            match o.and_then(|text| read_remote(&host, &text, now)) {
+                Ok((rows, accounts, buses)) => {
+                    r.rows = rows;
+                    r.accounts = accounts;
+                    r.buses = buses;
+                    r.at = now;
+                    r.err.clear();
                 }
-                other => {
-                    session_view::clip(&crate::tools::common::describe("ssh", &other), 60)
-                        .clone_into(&mut r.err);
-                }
+                Err(e) => session_view::clip(&e, 60).clone_into(&mut r.err),
             }
             drop(r);
             std::thread::sleep(every);
@@ -540,20 +745,40 @@ fn spawn_remote(host: String, cmd: String, every: Duration) -> Arc<Mutex<Remote>
     shared
 }
 
-/// Gather a full state: local sessions, remote ones, the bus, maps and the
-/// digest.
-pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote>>)]) {
+/// This computer's rows with their limit state reconciled against the
+/// account cache, as `top --json` prints them.
+pub fn local_rows(ctx: &Ctx, cache: Option<&Cache>) -> Vec<Row> {
     let mut rows = super::collect::snapshot(ctx);
-    super::accounts::refresh_in_background(ctx);
-    st.accounts =
-        super::accounts::read(ctx).map_or_else(Vec::new, |c| super::accounts::lines(&c, ctx.now));
-    st.accounts.extend(super::accounts::bus_lines(ctx));
+    if let Some(c) = cache {
+        session_view::reconcile_limits(
+            &mut rows,
+            &accounts::states(std::slice::from_ref(c), ctx.now),
+        );
+    }
+    rows
+}
+
+/// Gather a full state: local sessions, remote ones, accounts, buses, maps
+/// and the digest.
+pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote>>)]) {
+    if ctx.accounts_on() {
+        accounts::refresh_in_background(ctx);
+    }
+    let local = accounts::read(ctx);
+    let mut rows = local_rows(ctx, local.as_ref());
+    st.accounts = local.into_iter().collect();
+    st.buses = accounts::bus_lines(ctx)
+        .into_iter()
+        .map(|b| (ctx.machine.clone(), b))
+        .collect();
     st.fresh.clear();
     st.fresh.insert(ctx.machine.clone(), "live".into());
     for (host, r) in remotes {
         let r = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         rows.extend(r.rows.iter().cloned());
         st.accounts.extend(r.accounts.iter().cloned());
+        st.buses
+            .extend(r.buses.iter().map(|b| (host.clone(), b.clone())));
         let mut f = if r.at > 0 {
             format!("{} ago", session_view::ago(ctx.now, r.at))
         } else {
@@ -575,6 +800,10 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
             }
         }
     }
+    session_view::reconcile_limits(&mut rows, &accounts::states(&st.accounts, ctx.now));
+    // Accounts of computers that answered with none (a job runner) are noise.
+    st.accounts
+        .retain(|c| !c.accounts.is_empty() || c.machine == ctx.machine);
     st.rows = rows;
     st.me.clone_from(&ctx.machine);
     st.now = ctx.now;
@@ -582,14 +811,105 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
     st.overview = super::maps::overview(ctx);
 }
 
+/// The terminal device of a process (`/dev/ttys003`), from `ps`.
+fn tty_of(pid: i64) -> Option<String> {
+    let o = foremain_git::run(
+        "ps",
+        ["-o", "tty=", "-p", &pid.to_string()],
+        None,
+        Duration::from_secs(3),
+    );
+    let t = o.stdout()?.trim().to_owned();
+    (!t.is_empty() && t != "??").then(|| format!("/dev/{t}"))
+}
+
+/// One frame as plain text, `width` columns wide, every line of it: for
+/// scripts, logs and a quick look. Other computers are read once, in
+/// parallel.
+pub fn once(ctx: &Ctx, hosts: &[String], width: u16) -> Result<String, String> {
+    let config = &ctx.config;
+    let fetched: Vec<(String, Remote)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = hosts
+            .iter()
+            .map(|h| {
+                sc.spawn(move || {
+                    let mut good = None;
+                    let now = super::ctx::unix_now();
+                    let mut r = Remote::default();
+                    match super::remote::rows_of(config, h, &mut good)
+                        .and_then(|t| read_remote(h, &t, now))
+                    {
+                        Ok((rows, accounts, buses)) => {
+                            r.rows = rows;
+                            r.accounts = accounts;
+                            r.buses = buses;
+                            r.at = now;
+                        }
+                        Err(e) => session_view::clip(&e, 60).clone_into(&mut r.err),
+                    }
+                    (h.clone(), r)
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    let remotes: Vec<(String, Arc<Mutex<Remote>>)> = fetched
+        .into_iter()
+        .map(|(h, r)| (h, Arc::new(Mutex::new(r))))
+        .collect();
+    let mut st = TopState {
+        hosts: hosts.to_vec(),
+        opts: ViewOpts {
+            show_summary: true,
+            ..ViewOpts::default()
+        },
+        sel: usize::MAX,
+        ..TopState::default()
+    };
+    if ctx.accounts_on() {
+        // One frame: read usage now when the cache is stale, rather than
+        // leave it to a background thread this process will not wait for.
+        let _ = accounts::refresh(ctx, false);
+    }
+    gather(ctx, &mut st, &remotes);
+    // Tall enough for every line; trailing blank lines dropped.
+    let h = u16::try_from(
+        st.lines(width.into()).len()
+            + st.accounts
+                .iter()
+                .map(|c| c.accounts.len() + 1)
+                .sum::<usize>()
+            + 12,
+    )
+    .unwrap_or(u16::MAX);
+    let Ok(mut t) = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, h));
+    let Ok(_) = t.draw(|f| render(f, &st));
+    let buf = t.backend().buffer().clone();
+    let mut lines: Vec<String> = (0..h)
+        .map(|y| {
+            (0..width)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect();
+    let foot = lines.pop().unwrap_or_default();
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    let _ = foot;
+    Ok(lines.join("\n"))
+}
+
 /// Run the live view until the person quits.
-pub fn run(hosts: &[String], remote_cmd: &str) -> Result<(), String> {
+pub fn run(ctx: &Ctx, hosts: &[String]) -> Result<(), String> {
     let remotes: Vec<(String, Arc<Mutex<Remote>>)> = hosts
         .iter()
         .map(|h| {
             (
                 h.clone(),
-                spawn_remote(h.clone(), remote_cmd.to_owned(), Duration::from_secs(10)),
+                spawn_remote(ctx.config.clone(), h.clone(), Duration::from_secs(10)),
             )
         })
         .collect();
@@ -601,15 +921,9 @@ pub fn run(hosts: &[String], remote_cmd: &str) -> Result<(), String> {
         },
         ..TopState::default()
     };
-    let term_ctx = Ctx::from_process()?;
-    let in_tmux = term_ctx.env.get("TMUX").is_some();
-    let terminal_opener = super::terminal::pick(
-        None,
-        term_ctx.config.terminal.as_deref(),
-        &term_ctx.home,
-        in_tmux,
-    )
-    .ok();
+    let in_tmux = ctx.env.get("TMUX").is_some();
+    let terminal_opener =
+        super::terminal::pick(None, ctx.config.terminal.as_deref(), &ctx.home, in_tmux).ok();
     let mut terminal = ratatui::init();
     let mut last_minute = -1;
     let result = (|| -> Result<(), String> {
@@ -631,9 +945,23 @@ pub fn run(hosts: &[String], remote_cmd: &str) -> Result<(), String> {
             {
                 match key(&mut st, k.code, width) {
                     Action::Quit => return Ok(()),
-                    Action::Focus(name) => {
-                        if let Some(t) = &terminal_opener {
-                            let _ = t.focus(&name);
+                    Action::Focus { tab, pid } => {
+                        let Some(t) = &terminal_opener else {
+                            st.flash = "no terminal to focus: set sessions.terminal".into();
+                            continue;
+                        };
+                        let r = match (&tab, pid.and_then(tty_of)) {
+                            (Some(name), _) => t.focus(name),
+                            (None, Some(tty)) => t.focus_tty(&tty),
+                            (None, None) => {
+                                Err("its tab has no name and its process has no terminal".into())
+                            }
+                        };
+                        if let Err(e) = r {
+                            st.flash = format!(
+                                "could not bring its tab forward: {}",
+                                session_view::clip(&e, 80)
+                            );
                         }
                     }
                     Action::None => {}
@@ -652,51 +980,45 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     const NOW: i64 = 1_800_000_000;
+    const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sessions/top");
 
-    fn row(m: &str, id: &str, state: View, ago: i64, named: bool, cwd: &str) -> Row {
-        Row {
-            machine: m.into(),
-            harness: "claude-code".into(),
-            session_id: id.into(),
-            label: id.into(),
-            state,
-            named,
-            cwd: cwd.into(),
-            repo: None,
-            active: NOW - ago,
-            spoke: NOW - ago,
-            last_prompt: format!("prompt of {id}"),
-            last_said: format!("reply of {id}"),
-            pid: None,
-            cpu: 0.0,
-            rss: 0,
-            waiting_for: None,
-        }
-    }
-
-    fn state() -> TopState {
-        let w = "/srv/src/example.com/acme/widgets";
-        let mut fresh = BTreeMap::new();
-        fresh.insert("host-a".into(), "live".into());
-        fresh.insert("host-b".into(), "12s ago".into());
-        TopState {
-            rows: vec![
-                row("host-a", "api-refactor", View::Busy, 30, true, w),
-                row("host-a", "needs-perm", View::Ask, 400, false, w),
-                row("host-a", "old-idle", View::Idle, 9000, false, w),
-                row("host-b", "gadget-tests", View::Idle, 300, false, "/opt/gadgets"),
-            ],
-            me: "host-a".into(),
-            opts: ViewOpts { show_summary: true, ..ViewOpts::default() },
-            fresh,
+    /// The recorded fixture: three computers' `top --json` documents, as the
+    /// view reads them over SSH.
+    fn fixture() -> TopState {
+        let mut st = TopState {
+            me: "laptop".into(),
             now: NOW,
-            overview: serde_json::from_str(&format!(
-                r#"{{"at":{},"digest":{{"needs":[{{"session":"needs-perm","what":"approve the push"}}],"moving":[{{"session":"api-refactor","what":"tests green"}}]}}}}"#,
-                (NOW - 120) * 1000
-            ))
-            .unwrap(),
+            opts: ViewOpts {
+                show_summary: true,
+                ..ViewOpts::default()
+            },
+            hosts: vec!["buildbox".into(), "runner".into()],
             ..TopState::default()
+        };
+        for m in ["laptop", "buildbox", "runner"] {
+            let text = std::fs::read_to_string(format!("{FIX}/{m}.json")).unwrap();
+            let (rows, acc, buses) = read_remote(m, &text, NOW).unwrap();
+            st.rows.extend(rows);
+            st.accounts.extend(acc);
+            st.buses
+                .extend(buses.into_iter().map(|b| (m.to_owned(), b)));
+            st.fresh.insert(
+                m.into(),
+                if m == "laptop" {
+                    "live".into()
+                } else {
+                    "4s ago".into()
+                },
+            );
         }
+        session_view::reconcile_limits(&mut st.rows, &accounts::states(&st.accounts, NOW));
+        st.accounts.retain(|c| !c.accounts.is_empty());
+        st.overview = serde_json::from_str(&format!(
+            r#"{{"at":{},"digest":{{"needs":[{{"session":"release prep","what":"approve the push"}}],"moving":[{{"session":"Parser rewrite","what":"tests green"}}]}}}}"#,
+            (NOW - 120) * 1000
+        ))
+        .unwrap();
+        st
     }
 
     fn screen(st: &TopState, w: u16, h: u16) -> Vec<String> {
@@ -714,92 +1036,191 @@ mod tests {
             .collect()
     }
 
+    fn pos(s: &[String], needle: &str) -> usize {
+        s.iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} not on screen:\n{}", s.join("\n")))
+    }
+
     #[test]
-    fn snapshot_groups_digest_and_fold() {
-        let s = screen(&state(), 110, 24);
+    fn first_screen_reads_most_important_first() {
+        let s = screen(&fixture(), 132, 44);
         let text = s.join("\n");
         assert!(
-            s[0].starts_with(" sessions  ")
-                && s[0].contains("◆ 1 need you")
-                && s[0].contains("● 1 working")
+            s[0].starts_with(" foremain top  ") && s[0].contains("◆ 1 need you"),
+            "{}",
+            s[0]
         );
-        assert!(s[1].contains("▌host-a (this computer)") && s[1].contains("▌host-b"));
-        assert!(text.contains(" SUMMARY  2 min ago   v hides"), "{text}");
-        let digest: Vec<&String> = s
-            .iter()
-            .filter(|l| l.starts_with("  needs you") || l.starts_with("  moving"))
-            .collect();
-        assert_eq!(digest.len(), 2, "one line per category:\n{text}");
-        assert!(text.contains(" HOST-A  · this computer"));
-        // needs-perm (asking) sorts before api-refactor (working).
-        let ask = s.iter().position(|l| l.contains("◆ needs-perm")).unwrap();
-        let busy = s.iter().position(|l| l.contains("● api-refactor")).unwrap();
-        assert!(ask < busy);
         assert!(
-            s[ask + 1].contains("reply of needs-perm"),
-            "two lines for an active session"
+            s[0].contains("● 4 working") && s[0].contains("⏸ 3 stopped"),
+            "{}",
+            s[0]
         );
-        assert!(!text.contains("old-idle"), "quiet unnamed session folds");
-        assert!(text.contains("+ 1 quiet"));
-        assert!(text.contains("quiet = an unnamed session"));
-        assert!(text.contains(" HOST-B"));
-        assert!(s.last().unwrap().contains("space open/close"));
-        // Gutter in the computer's colour on owned rows.
-        assert!(s[ask].starts_with('▌'));
-    }
-
-    #[test]
-    fn keys_open_fold_and_filter() {
-        let mut st = state();
-        assert_eq!(key(&mut st, KeyCode::Char(' '), 110), Action::None);
-        let s = screen(&st, 110, 30).join("\n");
+        assert!(s[1].contains("▌laptop") && s[1].contains("▌buildbox") && s[1].contains("▌runner"));
+        // Groups in order: needs you, working, stuck or stopped, waiting.
+        let order = [
+            pos(&s, "◆ NEEDS YOU"),
+            pos(&s, "● WORKING"),
+            pos(&s, "⏸ STUCK OR STOPPED"),
+            pos(&s, "○ WAITING FOR YOUR NEXT MESSAGE"),
+            pos(&s, " ACCOUNTS"),
+            pos(&s, " BUSES"),
+        ];
+        assert!(order.windows(2).all(|p| p[0] < p[1]), "{text}");
+        // Names are short and plain; never a raw prompt.
+        assert!(text.contains("release prep"));
+        assert!(text.contains("Parser rewrite for the widget DSL"));
+        assert!(!text.contains("verbatim"), "{text}");
         assert!(
-            s.contains("asked:   prompt of needs-perm"),
-            "space opens the selected session:\n{s}"
+            !text.contains("widgets-3f"),
+            "no automatic <repo>-<hex> names"
         );
-        assert!(s.contains("replied: reply of needs-perm"));
-        key(&mut st, KeyCode::Char(' '), 110);
-        assert!(
-            !screen(&st, 110, 30).join("\n").contains("asked:"),
-            "space closes it"
+        // A job runner's rows come through its row source.
+        assert!(text.contains("queue relay") && text.contains("job build-17"));
+        // Stopped sessions on one used-up account: one line, with the reset.
+        let batch = pos(
+            &s,
+            "2 sessions: account team: week 100% · resets Dec 4 3:59am UTC",
         );
-        key(&mut st, KeyCode::Char('a'), 110);
-        assert!(
-            screen(&st, 110, 30).join("\n").contains("old-idle"),
-            "a shows quiet sessions"
-        );
-        key(&mut st, KeyCode::Char('v'), 110);
-        assert!(!screen(&st, 110, 30).join("\n").contains("SUMMARY"));
-        key(&mut st, KeyCode::Char('m'), 110);
-        let s = screen(&st, 110, 30).join("\n");
-        assert!(s.contains("showing only host-a") && !s.contains("gadget-tests"));
+        assert!(s[batch].contains("buildbox"));
+        // One accounts table, one line per account, no repeats.
+        assert_eq!(s.iter().filter(|l| l.contains(" ACCOUNTS")).count(), 1);
         assert_eq!(
-            key(&mut st, KeyCode::Char('o'), 110),
-            Action::Focus("needs-perm".into())
+            s.iter()
+                .filter(|l| l.contains("default") && l.contains("week 64%"))
+                .count(),
+            1
         );
-        assert_eq!(key(&mut st, KeyCode::Char('q'), 110), Action::Quit);
+        assert!(text.contains("⏸ week 100% · resets Dec 4 3:59am UTC"));
+        // Quiet sessions fold into one line per group.
+        assert!(
+            text.contains("+ 2 quiet (no question or reply for 30 min): widgets 2"),
+            "{text}"
+        );
+        assert!(s.last().unwrap().contains("o go to its tab"));
     }
 
     #[test]
-    fn heading_stays_pinned_when_scrolled() {
-        let mut st = state();
-        for i in 0..30 {
-            st.rows.push(row(
-                "host-a",
-                &format!("busy-{i:02}"),
-                View::Busy,
-                10 + i,
-                false,
-                "/srv/src/example.com/acme/widgets",
-            ));
-        }
-        st.opts.show_summary = false;
-        st.sel = 25;
-        let s = screen(&st, 100, 14);
+    fn columns_line_up() {
+        let s = screen(&fixture(), 132, 44);
+        let rows: Vec<&String> = s
+            .iter()
+            .filter(|l| {
+                ["  ◆ ", "  ● ", "  ○ ", "  ? "]
+                    .iter()
+                    .any(|m| l.starts_with(m))
+            })
+            .collect();
+        assert!(rows.len() >= 5, "{}", s.join("\n"));
+        // The name column starts at the same place on every session line.
+        let starts: Vec<usize> = rows
+            .iter()
+            .map(|l| {
+                let chars: Vec<char> = l.chars().collect();
+                // After mark, machine and project columns: find the third run of two spaces.
+                let mut runs = 0;
+                let mut i = 4;
+                while i + 1 < chars.len() {
+                    if chars[i] != ' ' && chars[i + 1] == ' ' && chars.get(i + 2) == Some(&' ') {
+                        runs += 1;
+                        i += 2;
+                        while i < chars.len() && chars[i] == ' ' {
+                            i += 1;
+                        }
+                        if runs == 2 {
+                            return i;
+                        }
+                        continue;
+                    }
+                    i += 1;
+                }
+                0
+            })
+            .collect();
         assert!(
-            s[2].contains("HOST-A"),
-            "heading pinned on top of the body:\n{}",
+            starts.windows(2).all(|p| p[0] == p[1]),
+            "{starts:?}\n{}",
             s.join("\n")
         );
+    }
+
+    #[test]
+    fn limits_come_from_current_usage_not_old_transcript_lines() {
+        let st = fixture();
+        let old = st
+            .rows
+            .iter()
+            .find(|r| r.session_id == "old-notice")
+            .unwrap();
+        assert_eq!(old.state, View::Idle, "its account has room again");
+        let unknown = st
+            .rows
+            .iter()
+            .find(|r| r.session_id == "from-newer")
+            .unwrap();
+        assert_eq!(unknown.state, View::Unknown);
+        let s = screen(&st, 132, 44).join("\n");
+        assert!(
+            s.contains("state not readable by this version of foremain"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn keys_open_fold_filter_and_focus() {
+        let mut st = fixture();
+        assert_eq!(key(&mut st, KeyCode::Enter, 132), Action::None);
+        let s = screen(&st, 132, 50).join("\n");
+        assert!(
+            s.contains("asked:   "),
+            "enter opens the selected session:\n{s}"
+        );
+        assert!(s.contains("tab \"release prep\""));
+        key(&mut st, KeyCode::Enter, 132);
+        assert!(
+            !screen(&st, 132, 50).join("\n").contains("asked:"),
+            "enter closes it"
+        );
+        key(&mut st, KeyCode::Char('a'), 132);
+        assert!(
+            !screen(&st, 132, 50).join("\n").contains("+ 2 quiet"),
+            "a shows quiet sessions"
+        );
+        key(&mut st, KeyCode::Char('u'), 132);
+        assert!(!screen(&st, 132, 50).join("\n").contains(" ACCOUNTS"));
+        key(&mut st, KeyCode::Char('v'), 132);
+        assert!(!screen(&st, 132, 50).join("\n").contains("SUMMARY"));
+        // o on this computer's session asks for its tab.
+        assert_eq!(
+            key(&mut st, KeyCode::Char('o'), 132),
+            Action::Focus {
+                tab: Some("release prep".into()),
+                pid: Some(4242)
+            }
+        );
+        // o on another computer's session says why not.
+        key(&mut st, KeyCode::Down, 132);
+        assert_eq!(key(&mut st, KeyCode::Char('o'), 132), Action::None);
+        assert!(
+            st.flash
+                .contains("o brings forward tabs on this computer only"),
+            "{}",
+            st.flash
+        );
+        key(&mut st, KeyCode::Char('m'), 132);
+        let s = screen(&st, 132, 50).join("\n");
+        assert!(s.contains("showing only laptop") && !s.contains("job build-17"));
+        assert_eq!(key(&mut st, KeyCode::Char('q'), 132), Action::Quit);
+    }
+
+    #[test]
+    fn narrow_screens_drop_columns_not_rows() {
+        let s = screen(&fixture(), 80, 44);
+        let text = s.join("\n");
+        assert!(
+            text.contains("release prep") && text.contains("job build-17"),
+            "{text}"
+        );
+        assert!(s.iter().all(|l| l.chars().count() <= 80));
     }
 }

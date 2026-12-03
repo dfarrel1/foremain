@@ -1,0 +1,143 @@
+{
+ "schema_version": 1,
+ "machine": "laptop",
+ "sessions": [
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "release-prep",
+   "label": "release prep",
+   "state": "ask",
+   "named": true,
+   "cwd": "/work/src/example.com/acme/widgets",
+   "active": 1799999700,
+   "spoke": 1799999700,
+   "last_prompt": "cut the 1.4 release",
+   "last_said": "Shall I push release/1.4 to origin? Two commits, both signed.",
+   "cpu": 0.0,
+   "rss": 0,
+   "tab": "release prep",
+   "pid": 4242,
+   "account": "default"
+  },
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "parser",
+   "label": "Parser rewrite for the widget DSL",
+   "state": "busy",
+   "named": false,
+   "cwd": "/work/src/example.com/acme/widgets/sub",
+   "active": 1799999980,
+   "spoke": 1799999980,
+   "last_prompt": "rewrite the parser",
+   "last_said": "Tokenizer done; the grammar tests pass. Now wiring the error spans.",
+   "cpu": 0.0,
+   "rss": 0,
+   "pid": 4243,
+   "account": "default"
+  },
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "login",
+   "label": "Fix the login redirect",
+   "state": "idle",
+   "named": false,
+   "cwd": "/work/src/example.com/acme/gadgets",
+   "active": 1799999100,
+   "spoke": 1799999100,
+   "last_prompt": "The operator's words, verbatim: fix the login redirect. Then run the tests.",
+   "last_said": "Fixed the redirect loop in auth.rs; all 212 tests pass.",
+   "cpu": 0.0,
+   "rss": 0,
+   "pid": 4244,
+   "account": "default"
+  },
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "old-notice",
+   "label": "Changelog draft",
+   "state": "limit",
+   "named": false,
+   "cwd": "/work/src/example.com/acme/gadgets",
+   "active": 1799999400,
+   "spoke": 1799999400,
+   "last_prompt": "draft the changelog",
+   "last_said": "You've hit your 5-hour limit \u00b7 resets 5pm",
+   "cpu": 0.0,
+   "rss": 0,
+   "pid": 4245,
+   "account": "default"
+  },
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "quiet-1",
+   "label": "Rename the config keys",
+   "state": "idle",
+   "named": false,
+   "cwd": "/work/src/example.com/acme/widgets",
+   "active": 1799992800,
+   "spoke": 1799992800,
+   "last_prompt": "",
+   "last_said": "Renamed.",
+   "cpu": 0.0,
+   "rss": 0,
+   "pid": 4246,
+   "account": "default"
+  },
+  {
+   "machine": "laptop",
+   "harness": "claude-code",
+   "session_id": "quiet-2",
+   "label": "Bump the lockfile",
+   "state": "idle",
+   "named": false,
+   "cwd": "/work/src/example.com/acme/widgets",
+   "active": 1799991000,
+   "spoke": 1799991000,
+   "last_prompt": "",
+   "last_said": "Bumped.",
+   "cpu": 0.0,
+   "rss": 0,
+   "pid": 4247,
+   "account": "default"
+  }
+ ],
+ "accounts": {
+  "schema": "accounts.v1",
+  "machine": "laptop",
+  "collected_at": 1799999820,
+  "accounts": [
+   {
+    "harness": "claude-code",
+    "account": "dev@example.com",
+    "home": "/work/.claude",
+    "sessions": [],
+    "name": "default",
+    "usage_at": 1799999820,
+    "limits": [
+     {
+      "name": "5h",
+      "used_percent": 2.0,
+      "maxed": false,
+      "resets": "Dec 2 at 5:59pm (Europe/Berlin)",
+      "seen_at": 1799999820
+     },
+     {
+      "name": "week",
+      "used_percent": 64.0,
+      "maxed": false,
+      "resets": "Dec 8 at 6:59am (Europe/Berlin)",
+      "seen_at": 1799999820
+     }
+    ]
+   }
+  ]
+ },
+ "buses": [
+  "bus team-bus: last from buildbox 1m"
+ ]
+}

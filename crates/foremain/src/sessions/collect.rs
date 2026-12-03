@@ -46,22 +46,25 @@ pub fn read_tail(p: &Path, max: u64) -> Option<(String, bool)> {
     Some((String::from_utf8_lossy(&buf).into_owned(), start > 0))
 }
 
-/// Claude Code transcripts by session id: `~/.claude/projects/*/<id>.jsonl`.
+/// Claude Code transcripts by session id: `<config dir>/projects/*/<id>.jsonl`
+/// in every account's config directory ([`Ctx::claude_dirs`]).
 pub fn claude_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
     let mut out = BTreeMap::new();
-    let Ok(dirs) = fs::read_dir(ctx.claude().join("projects")) else {
-        return out;
-    };
-    for d in dirs.flatten() {
-        let Ok(files) = fs::read_dir(d.path()) else {
+    for (_, dir) in ctx.claude_dirs() {
+        let Ok(dirs) = fs::read_dir(dir.join("projects")) else {
             continue;
         };
-        for f in files.flatten() {
-            let p = f.path();
-            if p.extension().is_some_and(|x| x == "jsonl")
-                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
-            {
-                out.entry(stem.to_owned()).or_insert(p);
+        for d in dirs.flatten() {
+            let Ok(files) = fs::read_dir(d.path()) else {
+                continue;
+            };
+            for f in files.flatten() {
+                let p = f.path();
+                if p.extension().is_some_and(|x| x == "jsonl")
+                    && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                {
+                    out.entry(stem.to_owned()).or_insert(p);
+                }
             }
         }
     }
@@ -152,6 +155,8 @@ pub struct ClaudeEntry {
     pub waiting_for: Option<String>,
     /// Last update, Unix milliseconds.
     pub updated_at: i64,
+    /// The account whose config directory registered it.
+    pub account: Option<String>,
 }
 
 fn entry_of(d: &Value) -> Option<ClaudeEntry> {
@@ -165,13 +170,17 @@ fn entry_of(d: &Value) -> Option<ClaudeEntry> {
         status: s("status"),
         waiting_for: s("waitingFor"),
         updated_at: d.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+        account: None,
     })
 }
 
 /// Live entries of Claude Code's registry (and `claude agents --json`).
 pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
     let mut out = BTreeMap::new();
-    if let Ok(rd) = fs::read_dir(ctx.claude().join("sessions")) {
+    for (account, dir) in ctx.claude_dirs() {
+        let Ok(rd) = fs::read_dir(dir.join("sessions")) else {
+            continue;
+        };
         let mut files: Vec<PathBuf> = rd
             .flatten()
             .map(|e| e.path())
@@ -179,7 +188,7 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
             .collect();
         files.sort();
         for p in files {
-            let Some(e) = fs::read_to_string(&p)
+            let Some(mut e) = fs::read_to_string(&p)
                 .ok()
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                 .as_ref()
@@ -187,7 +196,8 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
             else {
                 continue;
             };
-            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) {
+            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) && !out.contains_key(&e.session_id) {
+                e.account = Some(account.clone());
                 out.insert(e.session_id.clone(), e);
             }
         }
@@ -238,7 +248,7 @@ pub fn registry_live(ctx: &Ctx) -> Vec<SessionRecord> {
 }
 
 /// Every session on this computer, as `top` shows them.
-#[allow(clippy::similar_names)]
+#[allow(clippy::similar_names, clippy::too_many_lines)]
 pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
     let names = ctx.tab_names();
     let stats = ctx.probe.stats();
@@ -250,10 +260,12 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
         let active = path
             .and_then(|p| mtime(p))
             .unwrap_or_else(|| e.updated_at.div_euclid(1000));
+        let tab = names.get(&sid).cloned();
         let (label, named) = session_view::label(&LabelFacts {
-            tab_name: names.get(&sid).map(String::as_str),
+            tab_name: tab.as_deref(),
             name: e.name.as_deref(),
             name_from_user: e.name_source.as_deref() == Some("user"),
+            title: t.title.as_deref(),
             cwd: &e.cwd,
             last_prompt: &t.last_prompt,
         });
@@ -281,6 +293,9 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             cpu,
             rss,
             waiting_for: e.waiting_for,
+            account: e.account,
+            tab,
+            note: None,
         });
     }
     let codex_tx = codex_transcripts(ctx);
@@ -304,10 +319,12 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             .or_else(|| rec.repo.clone())
             .or_else(|| t.first_cwd.clone())
             .unwrap_or_default();
+        let tab = names.get(&rec.session_id).cloned();
         let (label, named) = session_view::label(&LabelFacts {
-            tab_name: names.get(&rec.session_id).map(String::as_str),
+            tab_name: tab.as_deref(),
             name: rec.track.as_deref(),
             name_from_user: false,
+            title: t.title.as_deref(),
             cwd: &cwd,
             last_prompt: &t.last_prompt,
         });
@@ -329,6 +346,10 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             cpu: 0.0,
             rss: 0,
             waiting_for: None,
+            // Codex has one account per CODEX_HOME; its name in the accounts view.
+            account: (rec.harness == "codex").then(|| "codex".to_owned()),
+            tab,
+            note: None,
         });
     }
     rows

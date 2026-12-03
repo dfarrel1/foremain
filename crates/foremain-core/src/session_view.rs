@@ -53,6 +53,10 @@ pub enum View {
     Idle,
     /// Stopped at a usage limit.
     Limit,
+    /// A state this version does not know (a newer computer sent it). Shown
+    /// as such with the stuck and stopped sessions; never fails the view.
+    #[serde(other)]
+    Unknown,
 }
 
 impl View {
@@ -63,6 +67,7 @@ impl View {
             View::Busy => "●",
             View::Idle => "○",
             View::Limit => "⏸",
+            View::Unknown => "?",
         }
     }
 
@@ -73,18 +78,79 @@ impl View {
             View::Busy => "working",
             View::Idle => "waiting",
             View::Limit => "stopped",
+            View::Unknown => "unknown",
         }
     }
 
     /// Every view in display order.
-    pub const ALL: [View; 4] = [View::Ask, View::Busy, View::Idle, View::Limit];
+    pub const ALL: [View; 5] = [
+        View::Ask,
+        View::Busy,
+        View::Limit,
+        View::Unknown,
+        View::Idle,
+    ];
 
-    fn rank(self) -> u8 {
+    /// The group it is shown in.
+    pub fn group(self) -> Group {
         match self {
-            View::Ask => 0,
-            View::Busy => 1,
-            View::Idle => 2,
-            View::Limit => 3,
+            View::Ask => Group::NeedsYou,
+            View::Busy => Group::Working,
+            View::Limit | View::Unknown => Group::Stopped,
+            View::Idle => Group::Waiting,
+        }
+    }
+}
+
+/// The four groups of `top`, most important first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    /// Waiting on a question or a permission.
+    NeedsYou,
+    /// The model is working.
+    Working,
+    /// Stopped at a usage limit, or in a state this version cannot read.
+    Stopped,
+    /// Waiting for the person's next message.
+    Waiting,
+}
+
+impl Group {
+    /// Every group in display order.
+    pub const ALL: [Group; 4] = [
+        Group::NeedsYou,
+        Group::Working,
+        Group::Stopped,
+        Group::Waiting,
+    ];
+
+    /// The heading.
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::NeedsYou => "NEEDS YOU",
+            Group::Working => "WORKING",
+            Group::Stopped => "STUCK OR STOPPED",
+            Group::Waiting => "WAITING FOR YOUR NEXT MESSAGE",
+        }
+    }
+
+    /// The mark shown in tallies.
+    pub fn mark(self) -> &'static str {
+        match self {
+            Group::NeedsYou => "◆",
+            Group::Working => "●",
+            Group::Stopped => "⏸",
+            Group::Waiting => "○",
+        }
+    }
+
+    /// The word used in tallies.
+    pub fn word(self) -> &'static str {
+        match self {
+            Group::NeedsYou => "need you",
+            Group::Working => "working",
+            Group::Stopped => "stopped",
+            Group::Waiting => "waiting",
         }
     }
 }
@@ -131,6 +197,16 @@ pub struct Row {
     /// What it waits for, when the harness says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// The harness account it runs under (the config directory's name:
+    /// `default`, or `<name>` for `~/.claude-acct-<name>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Its terminal tab's name, when foremAIn or a person named the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+    /// Why it is stopped, when known: the account limit and its reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// The `top --json` document.
@@ -207,6 +283,9 @@ pub struct LabelFacts<'a> {
     pub name: Option<&'a str>,
     /// The harness says a person set that name.
     pub name_from_user: bool,
+    /// The harness's title for the session (Claude Code's `custom-title`,
+    /// then its `ai-title`).
+    pub title: Option<&'a str>,
     /// Working directory.
     pub cwd: &'a str,
     /// The person's last prompt.
@@ -228,25 +307,125 @@ pub fn worktree_of(cwd: &str) -> Option<&str> {
     None
 }
 
-/// The display name, and whether a person chose it: a tab name, then a
-/// harness name a person set (or one that is not an automatic
-/// `<word>-<2 hex>` name), then the worktree, then the last prompt, then the
-/// folder.
-pub fn label(f: &LabelFacts) -> (String, bool) {
-    if let Some(t) = f.tab_name.filter(|t| !t.is_empty()) {
-        return (t.to_owned(), true);
+/// The longest display name `top` shows (characters).
+pub const NAME_MAX: usize = 36;
+
+fn boilerplate_re() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(concat!(
+            r#"(?i)^[\s"'“”‘’`*>#-]*(?:"#,
+            // "The operator's words, verbatim:", "User instruction:"
+            r"(?:the\s+)?(?:operator|user|human|person)(?:['’]s)?\s+(?:own\s+)?(?:words|instructions?|request|message|prompt|ask)[^:]{0,24}:",
+            // "Verbatim:", "Instruction:", "Task:"
+            r"|(?:verbatim|instructions?|task|prompt|request|context)\s*:",
+            // "TO session 9d2b...:", "From laptop session 6866 to the ...:"
+            r"|(?:to|from)\s+(?:\w+\s+)?session\b[^:]{0,80}:",
+            // "LEAD to gj-rerun:"
+            r"|[A-Z][A-Z-]{1,12}\s+to\s+[\w.-]+\s*:",
+            r#")[\s"'“”‘’`*]*"#
+        ))
+        .expect("static regex")
+    })
+}
+
+/// A short title from a prompt: leading boilerplate ("The operator's words,
+/// verbatim:", "TO session ...:") and quotes removed, then the first words up
+/// to [`NAME_MAX`] characters, cut at a word boundary. Empty when nothing
+/// readable is left.
+pub fn title_from_prompt(prompt: &str) -> String {
+    let mut t = one_line(prompt);
+    // Tags (`<command-name>`, `<system-reminder>`) are not the person's words.
+    if t.starts_with('<') {
+        return String::new();
     }
-    if let Some(n) = f.name.filter(|n| !n.is_empty())
-        && (f.name_from_user || !derived_name_re().is_match(n))
+    for _ in 0..3 {
+        let next = boilerplate_re().replace(&t, "").into_owned();
+        if next == t {
+            break;
+        }
+        t = next;
+    }
+    let t = t.trim_matches(|c: char| c.is_whitespace() || "\"'“”‘’`*".contains(c));
+    // The first clause reads as a title; a whole paragraph does not.
+    let first = t
+        .split(['.', '?', '!', ';', '\n'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let mut out = String::new();
+    for w in first.split_whitespace() {
+        let need = out.chars().count() + usize::from(!out.is_empty()) + w.chars().count();
+        if need > NAME_MAX {
+            if out.is_empty() {
+                clip(w, NAME_MAX - 1).clone_into(&mut out);
+                out.push('…');
+            } else {
+                out.push('…');
+            }
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    let out = out.trim_end_matches([',', ':', ' ', '-', '—']).to_owned();
+    let mut c = out.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => out,
+    }
+}
+
+fn shorten(s: &str) -> String {
+    let s = one_line(s);
+    if s.chars().count() <= NAME_MAX {
+        s
+    } else {
+        format!("{}…", clip(&s, NAME_MAX - 1).trim_end())
+    }
+}
+
+/// The display name, and whether a person chose it. First match wins:
+///
+/// 1. the recorded tab name (a person chose it);
+/// 2. a harness name a person set;
+/// 3. the track: the worktree the session runs in;
+/// 4. the harness's own title for the session;
+/// 5. a harness name that is not an automatic `<word>-<2 hex>` name;
+/// 6. a title derived from the last prompt ([`title_from_prompt`]);
+/// 7. the folder.
+///
+/// Never a raw prompt: a long prompt becomes its first clause, boilerplate
+/// removed, cut at [`NAME_MAX`].
+pub fn label(f: &LabelFacts) -> (String, bool) {
+    if let Some(t) = f.tab_name.filter(|t| !t.trim().is_empty()) {
+        return (shorten(t), true);
+    }
+    let auto_name = f
+        .name
+        .filter(|n| !n.is_empty() && derived_name_re().is_match(n));
+    if f.name_from_user
+        && let Some(n) = f.name.filter(|n| !n.trim().is_empty())
     {
-        return (n.to_owned(), f.name_from_user);
+        return (shorten(n), true);
     }
     if let Some(w) = worktree_of(f.cwd) {
-        return (w.to_owned(), false);
+        return (shorten(w), false);
     }
-    let p = clip(f.last_prompt, 60);
+    if let Some(t) = f.title.filter(|t| !t.trim().is_empty()) {
+        return (shorten(t), false);
+    }
+    if let Some(n) = f
+        .name
+        .filter(|n| !n.trim().is_empty() && auto_name.is_none())
+    {
+        return (shorten(n), false);
+    }
+    let p = title_from_prompt(f.last_prompt);
     if !p.is_empty() {
-        return (p.to_owned(), false);
+        return (p, false);
     }
     let base = f.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     (if base.is_empty() { "?" } else { base }.to_owned(), false)
@@ -352,67 +531,66 @@ pub enum Line {
     },
     /// An older free-text summary line.
     SummaryText(String),
-    /// A computer heading.
-    Machine {
-        /// Name.
-        name: String,
-        /// This computer.
-        me: bool,
-        /// Counts per view.
-        tally: Vec<(View, usize)>,
-        /// `live`, `12s ago`, `connecting…`, with any error.
-        fresh: String,
+    /// A group heading with its count.
+    Group {
+        /// Which group.
+        group: Group,
+        /// Sessions in it (folded ones included).
+        count: usize,
     },
-    /// A project heading.
-    Project {
-        /// Computer.
-        machine: String,
-        /// Project name.
-        name: String,
-        /// Counts per view.
-        tally: Vec<(View, usize)>,
-        /// Folded sessions.
-        quiet: usize,
-    },
-    /// A session's first line.
+    /// One session.
     Session {
         /// Index into the rows.
         row: usize,
         /// Position among selectable sessions.
         index: usize,
+        /// What it is doing or asking, one line.
+        what: String,
         /// Progress text from the work map.
         progress: String,
     },
-    /// A session's second line or detail line.
-    Detail {
-        /// Computer the session belongs to.
+    /// Several stopped sessions on one account, folded into one line.
+    Batch {
+        /// Computer.
         machine: String,
+        /// The account, when known.
+        account: Option<String>,
+        /// Why they stopped.
+        note: String,
+        /// Their names.
+        names: Vec<String>,
+    },
+    /// A detail line under an opened session.
+    Detail {
         /// Kind of detail.
         kind: DetailKind,
         /// Text.
         text: String,
     },
-    /// The note under folded sessions.
-    QuietNote,
+    /// The folded quiet sessions, counted per project.
+    Quiet {
+        /// How many.
+        count: usize,
+        /// Project and count, largest first.
+        projects: Vec<(String, usize)>,
+    },
 }
 
 /// Kinds of detail lines, for styling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailKind {
-    /// The dim second line.
-    Second,
     /// Work map steps and ETA.
     Steps,
     /// The last prompt.
     Asked,
     /// The last reply.
     Replied,
-    /// Directory and id.
+    /// Directory, harness, account and id.
     Where,
 }
 
-/// The note shown under folded sessions.
-pub const QUIET_NOTE: &str = "quiet = an unnamed session with no question or reply for 30 min, or stopped at a usage limit   (a shows them)";
+/// What "quiet" means, shown beside the folded count.
+pub const QUIET_NOTE: &str = "no question or reply for 30 min";
 
 /// The overview digest (lens `overview.json`): one line per category.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -426,6 +604,45 @@ pub struct Overview {
     /// Categories of `{session, what}` items.
     #[serde(default)]
     pub digest: Option<serde_json::Value>,
+}
+
+/// A digest item's session name, short: `project · <prompt…>` keeps the
+/// project and a title from the prompt part; anything else is shortened.
+pub fn digest_name(s: &str) -> String {
+    let s = s.trim().trim_end_matches('…').trim();
+    let out = match s.split_once(" · ") {
+        Some((p, rest)) => {
+            let lower = rest.to_ascii_lowercase();
+            let hex = rest.len() >= 6 && rest.chars().all(|c| c.is_ascii_hexdigit());
+            // A cut-off "The operator's words, verba…" or a bare session id
+            // says nothing: the project alone.
+            let boiler = [
+                "the operator",
+                "operator's",
+                "the user",
+                "user's",
+                "verbatim",
+            ]
+            .iter()
+            .any(|b| lower.starts_with(b));
+            let t = if hex || boiler {
+                String::new()
+            } else {
+                title_from_prompt(rest)
+            };
+            if t.is_empty() {
+                p.to_owned()
+            } else {
+                format!("{p} · {t}")
+            }
+        }
+        None => s.to_owned(),
+    };
+    if out.chars().count() > 28 {
+        format!("{}…", clip(&out, 27).trim_end())
+    } else {
+        out
+    }
 }
 
 /// Lay out the summary digest: a header with its age and a stale flag, then
@@ -457,7 +674,7 @@ pub fn digest_lines(ov: &Overview, now: i64) -> Vec<Line> {
                 .iter()
                 .map(|i| {
                     let f = |k: &str| i.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
-                    format!("{}: {}", f("session"), f("what"))
+                    format!("{}: {}", digest_name(f("session")), f("what"))
                 })
                 .collect::<Vec<_>>()
                 .join("  ·  ");
@@ -485,163 +702,333 @@ fn spoke_of(r: &Row) -> i64 {
     if r.spoke > 0 { r.spoke } else { r.active }
 }
 
-/// True when `r` folds unless the person shows everything.
+/// True when `r` folds into the quiet count unless the person shows
+/// everything: an unnamed session waiting for a message with no question or
+/// reply for [`QUIET_FOLD_SECS`].
 pub fn folds(r: &Row, now: i64) -> bool {
-    let stale = !r.named
-        && matches!(r.state, View::Idle | View::Limit)
-        && now - spoke_of(r) > QUIET_FOLD_SECS;
-    stale || (r.state == View::Limit && !r.named)
+    !r.named && r.state == View::Idle && now - spoke_of(r) > QUIET_FOLD_SECS
 }
 
-fn tally<'a>(rows: &(impl Iterator<Item = &'a Row> + Clone)) -> Vec<(View, usize)> {
-    View::ALL
-        .iter()
-        .map(|v| (*v, rows.clone().filter(|r| r.state == *v).count()))
-        .filter(|(_, n)| *n > 0)
-        .collect()
+/// The first sentence of `s`, whitespace collapsed.
+pub fn first_sentence(s: &str) -> String {
+    let t = one_line(s);
+    let t = t.trim_start_matches(|c: char| c == '#' || c == '*' || c == '-' || c.is_whitespace());
+    let mut end = t.len();
+    for (i, c) in t.char_indices() {
+        if matches!(c, '.' | '?' | '!') && t[i + c.len_utf8()..].starts_with(' ') && i > 12 {
+            end = i + c.len_utf8();
+            break;
+        }
+    }
+    t[..end].replace("**", "").replace('`', "")
 }
 
-/// Lay out every line of the session list. `fresh` maps a computer to its
-/// freshness text; `progress` maps `machine/session_id` to work-map progress.
+/// What a session is doing or asking, as one line: the question it waits on,
+/// its current work-map step or latest reply, or why it stopped.
+pub fn what_of(r: &Row, progress: Option<&Progress>) -> String {
+    let said = first_sentence(&r.last_said);
+    match r.state {
+        View::Ask => match r.waiting_for.as_deref().filter(|w| !w.trim().is_empty()) {
+            Some(w) => format!("asks: {}", one_line(w)),
+            None if !said.is_empty() => format!("asks: {said}"),
+            None => "asks for a decision or a permission".into(),
+        },
+        View::Busy => match progress.and_then(|p| p.current.as_ref()) {
+            Some(c) => format!("step {c}"),
+            None if !said.is_empty() => said,
+            None => format!("working on: {}", title_from_prompt(&r.last_prompt)),
+        },
+        View::Limit => r
+            .note
+            .clone()
+            .unwrap_or_else(|| "stopped at a usage limit".into()),
+        View::Unknown => "state not readable by this version of foremain".into(),
+        View::Idle if said.is_empty() => "no reply yet".into(),
+        View::Idle => said,
+    }
+}
+
+/// Column widths for the session lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Columns {
+    /// Computer.
+    pub machine: usize,
+    /// Project; 0 hides it.
+    pub project: usize,
+    /// Name.
+    pub name: usize,
+    /// Account; 0 hides it.
+    pub account: usize,
+    /// What it is doing.
+    pub what: usize,
+    /// The ten-minute activity strip is shown.
+    pub spark: bool,
+}
+
+/// Width of the age column.
+pub const AGE_W: usize = 5;
+/// Width of the activity strip.
+pub const SPARK_W: usize = 10;
+
+/// Column widths that fit `width`: computer and project sized to the
+/// longest shown value (capped), the name to the longest (capped at
+/// [`NAME_MAX`]), what the session is doing takes the rest. Narrow screens
+/// drop the activity strip, then the project, then shrink the name.
+pub fn columns(rows: &[Row], shown: &[usize], width: usize) -> Columns {
+    let len = |f: &dyn Fn(&Row) -> usize, cap: usize, min: usize| {
+        shown
+            .iter()
+            .map(|i| f(&rows[*i]))
+            .max()
+            .unwrap_or(min)
+            .clamp(min, cap)
+    };
+    let machine = len(&|r| r.machine.chars().count(), 12, 4);
+    let mut project = len(
+        &|r| project(&r.cwd, r.repo.as_deref()).chars().count(),
+        16,
+        4,
+    );
+    let mut name = len(&|r| r.label.chars().count(), NAME_MAX, 8);
+    // An account column only when one computer has more than one account.
+    let mut per: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for i in shown {
+        if let Some(a) = rows[*i].account.as_deref() {
+            per.entry(rows[*i].machine.as_str()).or_default().insert(a);
+        }
+    }
+    let account = if per.values().any(|s| s.len() > 1) {
+        len(
+            &|r| r.account.as_deref().map_or(0, |a| a.chars().count()),
+            12,
+            4,
+        )
+    } else {
+        0
+    };
+    let mut spark = width >= 120;
+    let fixed = |project: usize, name: usize, spark: bool| {
+        4 + machine
+            + 2
+            + if project > 0 { project + 2 } else { 0 }
+            + name
+            + 2
+            + if account > 0 { account + 2 } else { 0 }
+            + 2
+            + AGE_W
+            + if spark { SPARK_W + 2 } else { 0 }
+    };
+    if width.saturating_sub(fixed(project, name, spark)) < 24 {
+        spark = false;
+    }
+    if width.saturating_sub(fixed(project, name, spark)) < 24 {
+        project = 0;
+    }
+    while width.saturating_sub(fixed(project, name, spark)) < 24 && name > 16 {
+        name -= 1;
+    }
+    Columns {
+        machine,
+        project,
+        name,
+        account,
+        what: width.saturating_sub(fixed(project, name, spark)).max(10),
+        spark,
+    }
+}
+
+/// Lay out every line of the session list: one heading per non-empty group
+/// in [`Group::ALL`] order, its sessions one line each, opened sessions with
+/// their detail. Unnamed quiet sessions fold into one count; stopped
+/// sessions sharing an account and reason fold into one line. `progress`
+/// maps `machine/session_id` to work-map progress.
 #[allow(clippy::too_many_lines)]
 pub fn layout(
     rows: &[Row],
-    me: &str,
     opts: &ViewOpts,
     now: i64,
-    fresh: &BTreeMap<String, String>,
     progress: &BTreeMap<String, Progress>,
     width: usize,
 ) -> Vec<Line> {
     let pool: Vec<usize> = (0..rows.len())
         .filter(|i| opts.only.as_ref().is_none_or(|m| &rows[*i].machine == m))
         .collect();
-    let shown = |i: usize| opts.show_all || !folds(&rows[i], now);
     let mut out = Vec::new();
     let mut index = 0;
-    let machines = machine_order(pool.iter().map(|i| rows[*i].machine.clone()), me);
-    for mach in machines {
-        let mine: Vec<usize> = pool
+    let room = width.saturating_sub(16).max(20);
+    for g in Group::ALL {
+        let mut xs: Vec<usize> = pool
             .iter()
             .copied()
-            .filter(|i| rows[*i].machine == mach)
+            .filter(|i| rows[*i].state.group() == g)
             .collect();
-        if mine.is_empty() {
+        if xs.is_empty() {
             continue;
         }
-        out.push(Line::Blank);
-        out.push(Line::Machine {
-            name: mach.clone(),
-            me: mach == me,
-            tally: tally(&mine.iter().map(|i| &rows[*i])),
-            fresh: fresh.get(&mach).cloned().unwrap_or_default(),
-        });
-        let mut projs: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for i in &mine {
-            projs
-                .entry(project(&rows[*i].cwd, rows[*i].repo.as_deref()))
-                .or_default()
-                .push(*i);
-        }
-        let mut projs: Vec<(String, Vec<usize>)> = projs.into_iter().collect();
-        // Hottest project first: its best state, then its latest exchange.
-        projs.sort_by_key(|(name, xs)| {
-            let best = xs.iter().map(|i| rows[*i].state.rank()).min().unwrap_or(9);
-            let latest = xs.iter().map(|i| spoke_of(&rows[*i])).max().unwrap_or(0);
-            (best, -latest, name.clone())
-        });
-        for (name, xs) in projs {
-            let mut vis: Vec<usize> = xs.iter().copied().filter(|i| shown(*i)).collect();
-            vis.sort_by_key(|i| {
+        match g {
+            // Longest waiting first.
+            Group::NeedsYou => xs.sort_by_key(|i| (spoke_of(&rows[*i]), key(&rows[*i]))),
+            Group::Stopped => xs.sort_by_key(|i| {
+                let r = &rows[*i];
                 (
-                    rows[*i].state.rank(),
-                    -spoke_of(&rows[*i]),
-                    rows[*i].session_id.clone(),
+                    r.machine.clone(),
+                    r.account.clone(),
+                    r.note.clone(),
+                    -spoke_of(r),
                 )
-            });
-            out.push(Line::Project {
-                machine: mach.clone(),
-                name,
-                tally: tally(&xs.iter().map(|i| &rows[*i])),
-                quiet: xs.len() - vis.len(),
-            });
-            for i in vis {
-                let r = &rows[i];
-                let k = key(r);
-                let prog = progress.get(&k);
-                out.push(Line::Session {
-                    row: i,
-                    index,
-                    progress: prog.map_or_else(String::new, |p| p.bar.clone()),
-                });
-                index += 1;
-                let said = if r.last_said.trim().is_empty() {
-                    if r.last_prompt.trim().is_empty() {
-                        "(no reply yet)".to_owned()
-                    } else {
-                        format!("asked: {}", one_line(&r.last_prompt))
-                    }
-                } else {
-                    one_line(&r.last_said)
-                };
-                let room = width.saturating_sub(19).max(10);
-                let d = |kind, text: String| Line::Detail {
-                    machine: mach.clone(),
-                    kind,
-                    text,
-                };
-                if opts.opened.contains(&k) {
-                    if let Some(p) = prog {
-                        for (n, l) in wrap(&p.steps.join("   "), room)
-                            .into_iter()
-                            .take(2)
-                            .enumerate()
-                        {
-                            out.push(d(
-                                DetailKind::Steps,
-                                format!("{}{l}", if n == 0 { "steps:   " } else { "         " }),
-                            ));
-                        }
-                        if let Some(eta) = &p.eta {
-                            out.push(d(DetailKind::Steps, format!("ETA:     {eta}")));
-                        }
-                    }
-                    out.push(d(
-                        DetailKind::Asked,
-                        format!("asked:   {}", clip(&one_line(&r.last_prompt), room)),
-                    ));
-                    let reply = if r.last_said.trim().is_empty() {
-                        "(no reply yet)"
-                    } else {
-                        &r.last_said
-                    };
-                    for (n, l) in wrap(reply, room).into_iter().take(4).enumerate() {
-                        out.push(d(
-                            DetailKind::Replied,
-                            format!("{}{l}", if n == 0 { "replied: " } else { "         " }),
-                        ));
-                    }
-                    out.push(d(
-                        DetailKind::Where,
-                        format!("{}  ·  {}  ·  {}", r.cwd, r.harness, r.session_id),
-                    ));
-                } else if matches!(r.state, View::Busy | View::Ask)
-                    || now - spoke_of(r) < SECOND_LINE_SECS
-                {
-                    let now_txt = match prog.and_then(|p| p.current.as_ref()) {
-                        Some(c) => format!("now: {c}  ·  {said}"),
-                        None => said,
-                    };
-                    out.push(d(DetailKind::Second, now_txt));
+            }),
+            _ => xs.sort_by_key(|i| (-spoke_of(&rows[*i]), key(&rows[*i]))),
+        }
+        out.push(Line::Blank);
+        out.push(Line::Group {
+            group: g,
+            count: xs.len(),
+        });
+        // Stopped sessions on one account with one reason: one line.
+        let mut batched: BTreeSet<usize> = BTreeSet::new();
+        if g == Group::Stopped && !opts.show_all {
+            let mut by: BTreeMap<(String, Option<String>, String), Vec<usize>> = BTreeMap::new();
+            for i in &xs {
+                let r = &rows[*i];
+                if r.state == View::Limit && !r.named {
+                    by.entry((r.machine.clone(), r.account.clone(), what_of(r, None)))
+                        .or_default()
+                        .push(*i);
+                }
+            }
+            for ((machine, account, note), v) in by {
+                if v.len() > 1 {
+                    batched.extend(v.iter().copied());
+                    out.push(Line::Batch {
+                        machine,
+                        account,
+                        note,
+                        names: v.iter().map(|i| rows[*i].label.clone()).collect(),
+                    });
                 }
             }
         }
-    }
-    if !opts.show_all && pool.iter().any(|i| !shown(*i)) {
-        out.push(Line::Blank);
-        out.push(Line::QuietNote);
+        let mut quiet: BTreeMap<String, usize> = BTreeMap::new();
+        for i in xs {
+            let r = &rows[i];
+            if batched.contains(&i) {
+                continue;
+            }
+            if !opts.show_all && folds(r, now) {
+                *quiet.entry(project(&r.cwd, r.repo.as_deref())).or_default() += 1;
+                continue;
+            }
+            let k = key(r);
+            let prog = progress.get(&k);
+            out.push(Line::Session {
+                row: i,
+                index,
+                what: what_of(r, prog),
+                progress: prog.map_or_else(String::new, |p| p.bar.clone()),
+            });
+            index += 1;
+            if opts.opened.contains(&k) {
+                let d = |kind, text: String| Line::Detail { kind, text };
+                if let Some(p) = prog {
+                    for (n, l) in wrap(&p.steps.join("   "), room)
+                        .into_iter()
+                        .take(2)
+                        .enumerate()
+                    {
+                        out.push(d(
+                            DetailKind::Steps,
+                            format!("{}{l}", if n == 0 { "steps:   " } else { "         " }),
+                        ));
+                    }
+                    if let Some(eta) = &p.eta {
+                        out.push(d(DetailKind::Steps, format!("ETA:     {eta}")));
+                    }
+                }
+                out.push(d(
+                    DetailKind::Asked,
+                    format!("asked:   {}", clip(&one_line(&r.last_prompt), room)),
+                ));
+                let reply = if r.last_said.trim().is_empty() {
+                    "(no reply yet)"
+                } else {
+                    &r.last_said
+                };
+                for (n, l) in wrap(reply, room).into_iter().take(4).enumerate() {
+                    out.push(d(
+                        DetailKind::Replied,
+                        format!("{}{l}", if n == 0 { "replied: " } else { "         " }),
+                    ));
+                }
+                let mut wh = format!("{}  ·  {}", r.cwd, r.harness);
+                if let Some(a) = &r.account {
+                    wh.push_str(&format!("  ·  account {a}"));
+                }
+                if let Some(t) = &r.tab {
+                    wh.push_str(&format!("  ·  tab \"{t}\""));
+                }
+                wh.push_str(&format!("  ·  {}", r.session_id));
+                out.push(d(DetailKind::Where, wh));
+            }
+        }
+        if !quiet.is_empty() {
+            let mut projects: Vec<(String, usize)> = quiet.into_iter().collect();
+            projects.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            out.push(Line::Quiet {
+                count: projects.iter().map(|p| p.1).sum(),
+                projects,
+            });
+        }
     }
     out
+}
+
+/// One harness account's limit state, as `top` reconciles sessions with it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AccountState {
+    /// The account's current usage was read recently.
+    pub known: bool,
+    /// The limit that is used up, with its reset: `week 100% · resets ...`.
+    pub maxed: Option<String>,
+}
+
+/// Limit state comes from the account's current usage, not from transcript
+/// text (#97 row 8). For each session whose account's usage is known: a used
+/// up limit stops it (unless it is working); no used up limit clears a stop
+/// read from an old transcript line. `accounts` is keyed by
+/// (`machine`, `account`).
+pub fn reconcile_limits(rows: &mut [Row], accounts: &BTreeMap<(String, String), AccountState>) {
+    for r in rows {
+        let Some(a) = r
+            .account
+            .as_ref()
+            .and_then(|a| accounts.get(&(r.machine.clone(), a.clone())))
+            .filter(|a| a.known)
+        else {
+            continue;
+        };
+        match &a.maxed {
+            Some(why) if r.state != View::Busy => {
+                r.state = View::Limit;
+                r.note = Some(format!(
+                    "account {}: {why}",
+                    r.account.as_deref().unwrap_or("?")
+                ));
+            }
+            None if r.state == View::Limit => {
+                r.state = View::Idle;
+                r.note = None;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Counts per group, every group present, in display order.
+pub fn tally(rows: &[Row]) -> Vec<(Group, usize)> {
+    Group::ALL
+        .iter()
+        .map(|g| (*g, rows.iter().filter(|r| r.state.group() == *g).count()))
+        .collect()
 }
 
 /// Word-wrap `s` (whitespace collapsed) to `w` columns.
@@ -742,18 +1129,29 @@ pub fn parse_remote(text: &str, now: i64) -> Result<Vec<Row>, String> {
             "busy" => View::Busy,
             "ask" => View::Ask,
             "limit" => View::Limit,
-            _ => View::Idle,
+            "idle" | "" => View::Idle,
+            _ => View::Unknown,
         };
         let sid = s("sessionId");
         if sid.is_empty() {
             continue;
         }
         let _ = now;
+        // session-top named an unnamed session after its prompt's first 60
+        // characters; derive a short title instead.
+        let mut label = s("session");
+        let prompt = s("lastPrompt");
+        if !prompt.is_empty() && prompt.starts_with(label.trim_end()) {
+            let t = title_from_prompt(&prompt);
+            if !t.is_empty() {
+                label = t;
+            }
+        }
         out.push(Row {
             machine: s("machine"),
             harness: "claude-code".into(),
             session_id: sid,
-            label: s("session"),
+            label,
             state,
             named: x
                 .get("named")
@@ -775,6 +1173,9 @@ pub fn parse_remote(text: &str, now: i64) -> Result<Vec<Row>, String> {
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(0),
             waiting_for: None,
+            account: Some(s("account")).filter(|a| !a.is_empty() && a != "-"),
+            tab: None,
+            note: None,
         });
     }
     Ok(out)
@@ -804,6 +1205,9 @@ mod tests {
             cpu: 0.0,
             rss: 0,
             waiting_for: None,
+            account: None,
+            tab: None,
+            note: None,
         }
     }
 
@@ -850,10 +1254,11 @@ mod tests {
             tab_name: None,
             name: Some("widgets-3f"),
             name_from_user: false,
+            title: None,
             cwd: "/srv/src/example.com/acme/widgets/.claude/worktrees/fix-login",
             last_prompt: "",
         };
-        assert_eq!(label(&f), ("fix-login".into(), false));
+        assert_eq!(label(&f), ("fix-login".into(), false), "the track");
         assert_eq!(
             label(&LabelFacts {
                 tab_name: Some("api"),
@@ -863,26 +1268,93 @@ mod tests {
         );
         assert_eq!(
             label(&LabelFacts {
-                name: Some("release prep"),
-                ..f
-            }),
-            ("release prep".into(), false)
-        );
-        assert_eq!(
-            label(&LabelFacts {
                 name_from_user: true,
                 ..f
             }),
             ("widgets-3f".into(), true)
         );
+        let plain = LabelFacts {
+            cwd: "/srv/x/gadgets",
+            ..f
+        };
         assert_eq!(
             label(&LabelFacts {
-                cwd: "/srv/x/gadgets",
+                title: Some("Parser rewrite for the widget DSL"),
                 last_prompt: "fix the build",
-                ..f
+                ..plain
             }),
-            ("fix the build".into(), false)
+            ("Parser rewrite for the widget DSL".into(), false),
+            "the harness title before the prompt"
         );
+        assert_eq!(
+            label(&LabelFacts {
+                name: Some("release prep"),
+                ..plain
+            }),
+            ("release prep".into(), false)
+        );
+        assert_eq!(
+            label(&LabelFacts {
+                last_prompt: "fix the build",
+                ..plain
+            }),
+            ("Fix the build".into(), false),
+            "the automatic <repo>-<hex> name is never shown"
+        );
+        assert_eq!(label(&plain), ("gadgets".into(), false));
+    }
+
+    #[test]
+    fn titles_from_prompts_drop_boilerplate_and_stay_short() {
+        let cases = [
+            (
+                "The operator's words, verbatim: \"top is looking better but it needs some love ... the formatting could be better\"",
+                "Top is looking better but it needs…",
+            ),
+            (
+                "The operator's instruction, verbatim: fix the login redirect. Then run the tests.",
+                "Fix the login redirect",
+            ),
+            (
+                "TO session 9d2b377b-c172-4453-8a3b-e012beb42534: REQUEUE the widget build",
+                "REQUEUE the widget build",
+            ),
+            (
+                "LEAD to gj-rerun: right, the driver was silent",
+                "Right, the driver was silent",
+            ),
+            ("<command-name>/clear</command-name>", ""),
+            ("   ", ""),
+        ];
+        for (prompt, want) in cases {
+            let got = title_from_prompt(prompt);
+            assert_eq!(got, want, "{prompt}");
+            assert!(got.chars().count() <= NAME_MAX, "{got}");
+        }
+        let long = "x".repeat(80);
+        assert_eq!(title_from_prompt(&long).chars().count(), NAME_MAX);
+        assert_eq!(
+            label(&LabelFacts {
+                tab_name: Some(&"t".repeat(60)),
+                ..LabelFacts::default()
+            })
+            .0
+            .chars()
+            .count(),
+            NAME_MAX
+        );
+    }
+
+    #[test]
+    fn unknown_states_degrade_instead_of_failing() {
+        let snap = r#"{"schema_version":1,"machine":"host-b","sessions":[{"machine":"host-b","harness":"claude-code","session_id":"s1","label":"a","state":"compacting","named":false,"cwd":"/x","active":1,"spoke":1}]}"#;
+        let rows = parse_remote(snap, NOW).unwrap();
+        assert_eq!(rows[0].state, View::Unknown);
+        assert_eq!(rows[0].state.group(), Group::Stopped);
+        let legacy = r#"[{"sessionId":"s2","session":"b","state":"thinking","machine":"host-b","account":"-"}]"#;
+        let rows = parse_remote(legacy, NOW).unwrap();
+        assert_eq!(rows[0].state, View::Unknown);
+        assert_eq!(rows[0].account, None, "a dash is no account");
     }
 
     #[test]
@@ -910,11 +1382,22 @@ mod tests {
         assert_eq!(ago(NOW, NOW - 2 * 86_400 - 4 * 3600), "2d4h");
     }
 
+    fn sessions_of(lines: &[Line], rows: &[Row]) -> Vec<String> {
+        lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Session { row, .. } => Some(rows[*row].session_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn layout_groups_folds_and_two_lines() {
+    fn layout_groups_by_state_across_computers() {
         let mut rows = vec![
             row("idle-old", View::Idle, 7200, false),
-            row("asking", View::Ask, 5000, false),
+            row("asking-new", View::Ask, 60, false),
+            row("asking-old", View::Ask, 5000, false),
             row("named-old", View::Idle, 7200, true),
             row("busy", View::Busy, 5, false),
             row("recent", View::Idle, 600, false),
@@ -923,73 +1406,41 @@ mod tests {
         b.machine = "host-b".into();
         b.cwd = "/opt/gadgets".into();
         rows.push(b);
-        let lines = layout(
-            &rows,
-            "host-a",
-            &ViewOpts::default(),
-            NOW,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            100,
-        );
-        let sessions: Vec<&str> = lines
-            .iter()
-            .filter_map(|l| match l {
-                Line::Session { row, .. } => Some(rows[*row].session_id.as_str()),
-                _ => None,
-            })
-            .collect();
+        let lines = layout(&rows, &ViewOpts::default(), NOW, &BTreeMap::new(), 120);
         assert_eq!(
-            sessions,
-            ["asking", "busy", "recent", "named-old", "remote"]
+            sessions_of(&lines, &rows),
+            [
+                "asking-old",
+                "asking-new",
+                "remote",
+                "busy",
+                "recent",
+                "named-old"
+            ],
+            "needs you (longest waiting first), working, waiting; computers mixed"
         );
-        let machines: Vec<&str> = lines
+        let groups: Vec<Group> = lines
             .iter()
             .filter_map(|l| match l {
-                Line::Machine { name, .. } => Some(name.as_str()),
+                Line::Group { group, .. } => Some(*group),
                 _ => None,
             })
             .collect();
-        assert_eq!(machines, ["host-a", "host-b"], "this computer first");
+        assert_eq!(groups, [Group::NeedsYou, Group::Working, Group::Waiting]);
+        assert!(lines.contains(&Line::Quiet {
+            count: 1,
+            projects: vec![("widgets".into(), 1)]
+        }));
         assert!(
-            lines
-                .iter()
-                .any(|l| matches!(l, Line::Project { quiet: 1, .. }))
+            !lines.iter().any(|l| matches!(l, Line::Detail { .. })),
+            "one line per session until opened"
         );
-        assert_eq!(lines.last(), Some(&Line::QuietNote));
-        // named-old is idle for 2 h: one line only.
-        let pos = lines
-            .iter()
-            .position(|l| matches!(l, Line::Session { row: 2, .. }))
-            .unwrap();
-        assert!(!matches!(lines[pos + 1], Line::Detail { .. }));
-        // busy has a second line.
-        let pos = lines
-            .iter()
-            .position(|l| matches!(l, Line::Session { row: 3, .. }))
-            .unwrap();
-        assert!(matches!(
-            lines[pos + 1],
-            Line::Detail {
-                kind: DetailKind::Second,
-                ..
-            }
-        ));
-        // show_all unfolds; opening adds the detail block.
         let mut o = ViewOpts {
             show_all: true,
             ..ViewOpts::default()
         };
         o.opened.insert("host-a/idle-old".into());
-        let lines = layout(
-            &rows,
-            "host-a",
-            &o,
-            NOW,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            100,
-        );
+        let lines = layout(&rows, &o, NOW, &BTreeMap::new(), 120);
         assert!(lines.iter().any(|l| matches!(
             l,
             Line::Detail {
@@ -997,7 +1448,119 @@ mod tests {
                 ..
             }
         )));
-        assert!(!lines.contains(&Line::QuietNote));
+        assert!(!lines.iter().any(|l| matches!(l, Line::Quiet { .. })));
+        let o = ViewOpts {
+            only: Some("host-b".into()),
+            ..ViewOpts::default()
+        };
+        assert_eq!(
+            sessions_of(&layout(&rows, &o, NOW, &BTreeMap::new(), 120), &rows),
+            ["remote"]
+        );
+    }
+
+    #[test]
+    fn stopped_sessions_on_one_account_fold_into_one_line() {
+        let mut rows: Vec<Row> = (0..3)
+            .map(|i| {
+                let mut r = row(&format!("w{i}"), View::Limit, 900, false);
+                r.account = Some("team".into());
+                r.note = Some("account team: week 100% · resets Dec 4".into());
+                r
+            })
+            .collect();
+        let mut odd = row("other", View::Unknown, 30, false);
+        odd.machine = "host-b".into();
+        rows.push(odd);
+        let lines = layout(&rows, &ViewOpts::default(), NOW, &BTreeMap::new(), 120);
+        assert!(lines.contains(&Line::Batch {
+            machine: "host-a".into(),
+            account: Some("team".into()),
+            note: "account team: week 100% · resets Dec 4".into(),
+            names: vec!["w0".into(), "w1".into(), "w2".into()],
+        }));
+        assert_eq!(sessions_of(&lines, &rows), ["other"]);
+    }
+
+    #[test]
+    fn limits_follow_current_account_usage() {
+        let mut rows = vec![
+            row("old-notice", View::Limit, 9000, false),
+            row("idle", View::Idle, 60, false),
+            row("busy", View::Busy, 5, false),
+            row("no-account", View::Limit, 60, false),
+        ];
+        for r in &mut rows[..3] {
+            r.account = Some("team".into());
+        }
+        let mut acc = BTreeMap::new();
+        acc.insert(
+            ("host-a".into(), "team".into()),
+            AccountState {
+                known: true,
+                maxed: None,
+            },
+        );
+        reconcile_limits(&mut rows, &acc);
+        assert_eq!(
+            rows[0].state,
+            View::Idle,
+            "an old notice no longer stops it"
+        );
+        assert_eq!(
+            rows[3].state,
+            View::Limit,
+            "unknown account: transcript stands"
+        );
+        acc.insert(
+            ("host-a".into(), "team".into()),
+            AccountState {
+                known: true,
+                maxed: Some("week 100% · resets Dec 4".into()),
+            },
+        );
+        reconcile_limits(&mut rows, &acc);
+        assert_eq!(rows[1].state, View::Limit);
+        assert_eq!(
+            rows[1].note.as_deref(),
+            Some("account team: week 100% · resets Dec 4")
+        );
+        assert_eq!(rows[2].state, View::Busy, "a working session is working");
+    }
+
+    #[test]
+    fn columns_fit_the_width() {
+        let mut rows = vec![
+            row("a", View::Busy, 5, false),
+            row("b", View::Idle, 5, false),
+        ];
+        rows[0].label = "A fairly long session name here".into();
+        let shown = [0, 1];
+        let c = columns(&rows, &shown, 140);
+        assert!(c.spark && c.project > 0 && c.account == 0);
+        assert_eq!(c.name, rows[0].label.chars().count());
+        let c = columns(&rows, &shown, 70);
+        assert!(!c.spark && c.what >= 10);
+        rows[1].account = Some("x".into());
+        rows[0].account = Some("y".into());
+        assert!(columns(&rows, &shown, 140).account > 0);
+    }
+
+    #[test]
+    fn what_a_session_is_doing() {
+        let mut r = row("a", View::Ask, 5, false);
+        r.last_said = "Shall I push the branch? It has two commits.".into();
+        assert_eq!(what_of(&r, None), "asks: Shall I push the branch?");
+        r.waiting_for = Some("approve Bash: git push".into());
+        assert_eq!(what_of(&r, None), "asks: approve Bash: git push");
+        r.state = View::Busy;
+        let p = Progress {
+            current: Some("● write tests".into()),
+            ..Progress::default()
+        };
+        assert_eq!(what_of(&r, Some(&p)), "step ● write tests");
+        r.state = View::Limit;
+        assert_eq!(what_of(&r, None), "stopped at a usage limit");
     }
 
     #[test]

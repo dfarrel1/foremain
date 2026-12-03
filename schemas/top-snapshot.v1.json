@@ -32,6 +32,13 @@
       "description": "One session as `top` shows it.",
       "type": "object",
       "properties": {
+        "account": {
+          "description": "The harness account it runs under (the config directory's name:\n`default`, or `<name>` for `~/.claude-acct-<name>`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "active": {
           "description": "Last file activity (Unix seconds).",
           "type": "integer",
@@ -73,6 +80,13 @@
           "description": "A person named it (tab name or a user-set name): it never folds.",
           "type": "boolean"
         },
+        "note": {
+          "description": "Why it is stopped, when known: the account limit and its reset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "pid": {
           "description": "Process id, when local and known.",
           "type": [
@@ -107,6 +121,13 @@
         "state": {
           "description": "What it is doing.",
           "$ref": "#/$defs/View"
+        },
+        "tab": {
+          "description": "Its terminal tab's name, when foremAIn or a person named the tab.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "waiting_for": {
           "description": "What it waits for, when the harness says.",
@@ -150,6 +171,11 @@
           "description": "Stopped at a usage limit.",
           "type": "string",
           "const": "limit"
+        },
+        {
+          "description": "A state this version does not know (a newer computer sent it). Shown\nas such with the stuck and stopped sessions; never fails the view.",
+          "type": "string",
+          "const": "unknown"
         }
       ]
     }

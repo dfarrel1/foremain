@@ -118,11 +118,12 @@ fn view_word(v: View) -> &'static str {
         View::Busy => "busy",
         View::Idle => "idle",
         View::Limit => "limit",
+        View::Unknown => "unknown",
     }
 }
 
 /// `session-top --json` over the fixture: every live Claude Code session
-/// with the same label, state (busy / ask / idle / limit, "shell" not
+/// with the same label (prompt-derived names as titles), state (busy / ask / idle / limit, "shell" not
 /// working), named flag, last prompt and reply, activity times; dead pids
 /// and the unparseable registry file left out. Codex appears too.
 #[test]
@@ -145,7 +146,17 @@ fn top_lists_the_same_sessions_as_session_top_plus_codex() {
     for g in want {
         let id = g["sessionId"].as_str().unwrap();
         let r = claude.get(id).unwrap_or_else(|| panic!("{id} missing"));
-        assert_eq!(r.label, g["session"].as_str().unwrap(), "{id} label");
+        // session-top named an unnamed session after its raw prompt; foremAIn
+        // shows a title derived from it (design 27.3). Every other name is
+        // the same.
+        let want_label = g["session"].as_str().unwrap();
+        let prompt = g["lastPrompt"].as_str().unwrap();
+        let want_label = if want_label == prompt {
+            foremain_core::session_view::title_from_prompt(prompt)
+        } else {
+            want_label.to_owned()
+        };
+        assert_eq!(r.label, want_label, "{id} label");
         assert_eq!(
             view_word(r.state),
             g["state"].as_str().unwrap(),

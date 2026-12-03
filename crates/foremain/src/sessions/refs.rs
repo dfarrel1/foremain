@@ -104,30 +104,13 @@ pub fn local(ctx: &Ctx) -> Vec<Entry> {
 
 /// Sessions other computers report (`foremain top --json` over SSH).
 pub fn remote(ctx: &Ctx) -> Vec<Entry> {
-    let cmd = ctx
-        .config
-        .remote_cmd
-        .clone()
-        .unwrap_or_else(|| "foremain top --json".into());
     let mut out = Vec::new();
     for host in &ctx.config.machines {
-        let o = foremain_git::run(
-            "ssh",
-            [
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=5",
-                host.as_str(),
-                cmd.as_str(),
-            ],
-            None,
-            Duration::from_secs(20),
-        );
-        let foremain_git::Outcome::Success(o) = o else {
+        let mut good = None;
+        let Ok(stdout) = super::remote::rows_of(&ctx.config, host, &mut good) else {
             continue;
         };
-        let Ok(rows) = foremain_core::session_view::parse_remote(&o.stdout, ctx.now) else {
+        let Ok(rows) = foremain_core::session_view::parse_remote(&stdout, ctx.now) else {
             continue;
         };
         out.extend(rows.into_iter().map(|r| Entry {

@@ -93,6 +93,11 @@
           "description": "Stopped at a usage limit.",
           "type": "string",
           "const": "limit"
+        },
+        {
+          "description": "A state this version does not know (a newer computer sent it). Shown\nas such with the stuck and stopped sessions; never fails the view.",
+          "type": "string",
+          "const": "unknown"
         }
       ]
     }

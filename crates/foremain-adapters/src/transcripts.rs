@@ -73,6 +73,7 @@ fn text_parts(c: &Value, kind: &str) -> String {
 /// `text` starts mid-file, so the first, cut line is dropped).
 pub fn claude(text: &str, partial: bool) -> Transcript {
     let mut t = Transcript::default();
+    let mut custom = false;
     for (n, line) in text.lines().enumerate() {
         if partial && n == 0 {
             continue;
@@ -83,10 +84,11 @@ pub fn claude(text: &str, partial: bool) -> Transcript {
         let kind = d.get("type").and_then(Value::as_str).unwrap_or("");
         if matches!(kind, "summary" | "custom-title" | "ai-title") {
             let s = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_owned);
-            if let Some(x) = s("customTitle")
-                .or_else(|| s("aiTitle"))
-                .or_else(|| s("summary"))
-            {
+            // A title a person set (`/rename`) wins over any later automatic one.
+            if let Some(x) = s("customTitle") {
+                custom = true;
+                t.title = Some(x);
+            } else if !custom && let Some(x) = s("aiTitle").or_else(|| s("summary")) {
                 t.title = Some(x);
             }
         }
@@ -361,6 +363,13 @@ not json
         assert_eq!(
             claude(text, true).permission.mode.as_deref(),
             Some("acceptEdits")
+        );
+        let renamed = r#"{"type":"custom-title","customTitle":"release prep","sessionId":"s"}
+{"type":"ai-title","aiTitle":"Changelog and version bump","sessionId":"s"}"#;
+        assert_eq!(
+            claude(renamed, false).title.as_deref(),
+            Some("release prep"),
+            "a title a person set wins over a later automatic one"
         );
     }
 
