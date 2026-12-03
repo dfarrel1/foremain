@@ -1,6 +1,8 @@
 # foremAIn
 
-A toolkit for running any coding agent on serious engineering work with a person in charge: guards, verification, tracks, worktree isolation and an agent bus, built as careful platform engineering rather than faster vibe coding.
+A toolkit for running coding agents on engineering work with a person in charge: guards that refuse destructive git before it runs, tracks that put each piece of work on its own branch and worktree, a bus between sessions and computers, and one view of every session. One Rust binary serves Claude Code, Codex CLI, Gemini CLI, Antigravity, pi, Hermes and plain git.
+
+The project page is in [site/](site/index.html); it is served on GitHub Pages once the repository is public.
 
 **Status: partly built.** The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
 
@@ -14,11 +16,13 @@ A toolkit for running any coding agent on serious engineering work with a person
 | Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
 
-Every other command prints "designed, not built" and exits 2.
+| Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
+
+Every other command prints "designed, not built" and exits 2. No release has been published yet; the release workflow has run end to end on a private test tag.
 
 ## Install
 
-Release archives exist for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. You need `curl` (or `wget`) and `git` 2.25 or newer.
+Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. No release has been published yet, so until the first one, install from source (below). You need `curl` (or `wget`) and `git` 2.25 or newer.
 
 **1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
 
