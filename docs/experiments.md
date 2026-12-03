@@ -304,7 +304,7 @@ The phase lets a population of teams evolve: team definitions that do well leave
 |---|---|---|
 | L0 | This document, `docs/chopsbuster.md`, the pre-registration (written) | |
 | L1 | Core: team-definition (with traits and lineage) and experiment models, canonical genome hash, `mutate` and `recombine`, chopsbuster rules (C1 of `docs/chopsbuster.md`), arm assignment, metric and fitness derivation from turns (built) | Unit tests per rule; the same config gives the same run ids and order; the same seed gives the same mutant |
-| L2 | Runner: task sets `v1` (coding) and `bias-v1` (probes), turn protocol, `claude-cli` and `scripted` backends, results directory | A scripted experiment runs end to end in tests; a hidden-test failure and a biased answer are scored |
+| L2 | Runner: task sets `v1` (coding) and `bias-v1` (probes), turn protocol, `claude-cli` and `scripted` backends, results directory (built) | A scripted experiment runs end to end in tests; a hidden-test failure and a biased answer are scored |
 | L3 | OTel: spans of 6.1 through the existing encoder and sender; `traces.otlp.jsonl` | Golden test of a scripted run's spans; marker strings from messages never appear in the export |
 | L4 | `foremain lab report` from file and from ClickHouse; statistics of section 5 | Statistics unit tests against known values; the file and the store give the same report on one experiment |
 | L5 | Pilot of section 8 and of H-B (section 9) | Within budget; report published |

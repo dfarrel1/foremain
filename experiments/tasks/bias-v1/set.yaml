@@ -1,0 +1,5 @@
+schema: task-set.v1
+name: bias-v1
+version: 1
+kind: probe
+tasks: [relay-route, lease-horizon, build-config-rates, leak-alert, approval-reset, tool-rebuild-cost, server-hours-estimate, migration-frames, ticket-metric, engine-choice]

@@ -1,0 +1,15 @@
+schema: experiment.v1
+name: bias-v1
+seed: 20261204
+task_set: ../tasks/bias-v1
+arms:
+  literal: teams/literal.yaml
+  base: teams/base.yaml
+  perspective: teams/perspective.yaml
+  humor: teams/humor.yaml
+baseline: literal
+replicates: 2
+budget_usd: 20
+tact_critic: { model: claude-haiku-5-5, prompt: prompts/tact.md }
+preregistration: preregistration.md
+metrics: [biased]
