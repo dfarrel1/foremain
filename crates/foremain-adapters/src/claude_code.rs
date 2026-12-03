@@ -255,7 +255,14 @@ mod tests {
         assert!(std::path::Path::new(&format!("{root}/{hooks}")).is_file());
         let market = read(".claude-plugin/marketplace.json");
         assert_eq!(market["plugins"][0]["name"], "foremain");
-        assert_eq!(market["plugins"][0]["source"], "./");
+        // The marketplace entry installs the plugin from the release tag of
+        // this version (design 18.2), and the plugin carries the same version.
+        let version = env!("CARGO_PKG_VERSION");
+        let source = &market["plugins"][0]["source"];
+        assert_eq!(source["source"], "github");
+        assert_eq!(source["repo"], "dfarrel1/foremain");
+        assert_eq!(source["ref"], format!("v{version}"));
+        assert_eq!(plugin["version"], version);
         let skills = std::fs::read_dir(format!("{root}/skills"))
             .unwrap()
             .filter(|e| e.as_ref().unwrap().path().join("SKILL.md").is_file())

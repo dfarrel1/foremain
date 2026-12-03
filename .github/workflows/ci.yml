@@ -241,3 +241,89 @@ jobs:
           printf '[user]\n\tname = foremain test\n\temail = test@example.com\n' > "$RUNNER_TEMP/gitconfig"
           export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
           cargo test --locked -p foremain --test forge_github_live -- --nocapture
+
+  install-paths:
+    name: install paths (install.sh and cargo install, in clean containers)
+    # GitHub-hosted: needs docker and apt for musl-gcc.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ALPINE_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+      DEBIAN_IMAGE: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+      RUST_IMAGE: rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
+      DIST_ASSET: cargo-dist-x86_64-unknown-linux-musl.tar.xz
+      DIST_SHA256: f274b9889e93333a52cdcab86b93ab04b875b8ef4eebc7f8589514e0aff827e6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck install.sh
+        run: shellcheck --shell=sh install.sh
+      - name: build the x86_64 musl release archives with dist (as release.yml does)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+          mkdir -p "$RUNNER_TEMP/dist-bin"
+          curl -fsSL -o "$RUNNER_TEMP/$DIST_ASSET" "https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/$DIST_ASSET"
+          echo "$DIST_SHA256  $RUNNER_TEMP/$DIST_ASSET" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$DIST_ASSET" --strip-components=1 -C "$RUNNER_TEMP/dist-bin"
+          "$RUNNER_TEMP/dist-bin/dist" build --artifacts=local --target x86_64-unknown-linux-musl
+          mkdir -p "$RUNNER_TEMP/rel" "$RUNNER_TEMP/bad"
+          cp target/distrib/*.tar.gz "$RUNNER_TEMP/rel/"
+          (cd "$RUNNER_TEMP/rel" && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          # A copy whose SHA256SUMS does not match: install.sh must refuse it.
+          cp "$RUNNER_TEMP/rel/"* "$RUNNER_TEMP/bad/"
+          awk 'NR == 1 { c = substr($0, 1, 1); $0 = (c == "0" ? "1" : "0") substr($0, 2) } { print }' \
+            "$RUNNER_TEMP/rel/SHA256SUMS" > "$RUNNER_TEMP/bad/SHA256SUMS"
+          if cmp -s "$RUNNER_TEMP/rel/SHA256SUMS" "$RUNNER_TEMP/bad/SHA256SUMS"; then exit 1; fi
+      - name: serve the archives on loopback
+        run: |
+          (cd "$RUNNER_TEMP" && nohup python3 -m http.server 8000 --bind 127.0.0.1 > http.log 2>&1 &)
+          for _ in $(seq 1 20); do curl -sf http://127.0.0.1:8000/rel/SHA256SUMS >/dev/null && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8000/rel/SHA256SUMS
+      - name: install.sh in a clean Alpine container (busybox wget, sha256sum)
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel "$ALPINE_IMAGE" sh -euc '
+              export HOME=/tmp/home && mkdir -p "$HOME"
+              sh /install.sh | tee /tmp/out
+              test -x "$HOME/.local/bin/foremain" && test -x "$HOME/.local/bin/abusd"
+              "$HOME/.local/bin/foremain" --version
+              "$HOME/.local/bin/abusd" 2>&1 | grep -q "abusd: usage"
+              grep -q "SHA-256 matches SHA256SUMS" /tmp/out
+              grep -q "skipping attestation check: gh" /tmp/out
+              grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
+              # Nothing but ~/.local/bin was written in HOME: no startup file edited.
+              test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
+            '
+      - name: install.sh refuses a checksum mismatch (Alpine)
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/bad "$ALPINE_IMAGE" sh -uc '
+              if sh /install.sh > /tmp/out 2>&1; then cat /tmp/out; echo "install.sh accepted a bad checksum"; exit 1; fi
+              cat /tmp/out
+              grep -q "SHA256SUMS says" /tmp/out
+              test ! -e "$HOME/.local/bin/foremain"
+            '
+      - name: install.sh in a clean Debian container (curl, sha256sum), a harness on PATH, PATH already set
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel "$DEBIAN_IMAGE" bash -euc '
+              apt-get update -qq && apt-get install -y -qq curl > /dev/null
+              mkdir -p /opt/fake && printf "#!/bin/sh\n" > /opt/fake/codex && chmod +x /opt/fake/codex
+              export PATH="$HOME/.local/bin:/opt/fake:$PATH"
+              sh /install.sh | tee /tmp/out
+              foremain --version
+              grep -q "foremain adapter install codex" /tmp/out
+              if grep -q "export PATH" /tmp/out; then echo "printed a PATH line with ~/.local/bin on PATH"; exit 1; fi
+            '
+      - name: cargo install --path crates/foremain --locked in a clean Rust container
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -e CARGO_TARGET_DIR=/tmp/target "$RUST_IMAGE" bash -euc '
+            cd /src
+            cargo install --path crates/foremain --locked --root /tmp/inst
+            /tmp/inst/bin/foremain --version
+          '
