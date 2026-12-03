@@ -604,7 +604,7 @@ mod tests {
         let text = s.join("\n");
         assert!(s[0].contains("2 open requests"), "{}", s[0]);
         assert!(
-            s[0].contains("▶ 3 requests")
+            s[0].contains("▶ 4 requests")
                 && s[0].contains("◆ 1 decisions")
                 && s[0].contains("✓ 1 acks"),
             "{}",
@@ -617,11 +617,23 @@ mod tests {
         let all = s.iter().position(|l| l.contains(" MESSAGES")).unwrap();
         let pinned: Vec<&String> = s[open + 1..all - 1].iter().collect();
         assert_eq!(pinned.len(), 2, "{text}");
+        assert!(pinned[0].contains("for the operator") && pinned[0].contains("→ everyone"));
+        // The lead was replaced: the ask moved to its successor, still open.
         assert!(
-            pinned[0].contains("REQUEUE #412") && pinned[0].contains("→ session cccccccc"),
+            pinned[1].contains("may I take code GB-12")
+                && pinned[1].contains("→ session eeeeeeee")
+                && pinned[1].contains("open 7m"),
             "{text}"
         );
-        assert!(pinned[1].contains("for the operator") && pinned[1].contains("→ everyone"));
+        // A requeue line is status, and the ask the lead answered by naming
+        // its PR is closed: neither shows an age.
+        let requeue = s.iter().find(|l| l.contains("REQUEUE #412")).unwrap();
+        assert!(
+            requeue.contains("· status") && !requeue.contains("open "),
+            "{requeue}"
+        );
+        let go = s.iter().find(|l| l.contains("waiting on your GO")).unwrap();
+        assert!(go.contains("✓ answered") && !go.contains("open "), "{go}");
         // The acknowledged request shows as answered in the stream.
         let asked = s
             .iter()
@@ -635,7 +647,7 @@ mod tests {
         );
         // Newest first below; the TO prefix moves into the recipient column.
         let first = s[all + 1].clone();
-        assert!(first.contains("for the operator"), "{first}");
+        assert!(first.contains("replaces cccccccc"), "{first}");
         assert!(!text.contains("TO session"), "{text}");
         assert!(text.contains("◆ decision") && text.contains("keep the version 1 schema"));
     }
@@ -676,7 +688,7 @@ mod tests {
         key(&mut st, KeyCode::Char('s'));
         assert_eq!(
             st.filter.session.as_deref(),
-            Some("bbbbbbbb-2222-4222-8222-222222222222")
+            Some("aaaaaaaa-1111-4111-8111-111111111111")
         );
         key(&mut st, KeyCode::Char('s'));
         assert_eq!(st.filter.session, None);

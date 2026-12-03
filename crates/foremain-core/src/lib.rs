@@ -18,6 +18,7 @@ pub mod gates;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;
+pub mod lab;
 pub mod lens;
 pub mod map;
 pub mod marker;

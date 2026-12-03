@@ -833,14 +833,14 @@ mod tests {
 
     #[test]
     fn bus_health_lines_warn_when_quiet_drifting_or_stale() {
-        let v = serde_json::json!({"bus": "goat", "updated": 1000, "stale_after": 900,
-            "peers": {"laptop": {"last_canary": 990, "last_event": null, "drift": null}}});
-        assert_eq!(bus_line(&v, 1100), "bus goat: last from laptop 1m");
+        let v = serde_json::json!({"bus": "team", "updated": 1000, "stale_after": 900,
+            "peers": {"host-a": {"last_canary": 990, "last_event": null, "drift": null}}});
+        assert_eq!(bus_line(&v, 1100), "bus team: last from host-a 1m");
         let mut shared = v.clone();
         shared["ns"] = serde_json::json!("shared/ops");
-        assert_eq!(bus_line(&shared, 1100), "bus goat@ops: last from laptop 1m");
+        assert_eq!(bus_line(&shared, 1100), "bus team@ops: last from host-a 1m");
         assert!(
-            bus_line(&v, 2000).starts_with("WARN bus goat"),
+            bus_line(&v, 2000).starts_with("WARN bus team"),
             "{}",
             bus_line(&v, 2000)
         );

@@ -83,7 +83,7 @@ pub struct SessionsConfig {
     /// `foremain top --json --queue <dir> --machine <name>` run elsewhere.
     pub remote_cmd: Option<RemoteCmd>,
     /// SSH names per computer, tried in order, the last one that worked
-    /// first: `{workhorse: [workhorse, workhorse-ts]}`. A computer with no
+    /// first: `{host-b: [host-b, host-b-vpn]}`. A computer with no
     /// entry is reached by its own name.
     pub routes: BTreeMap<String, Vec<String>>,
     /// Read account usage (`claude -p /usage` per account, at most every 10

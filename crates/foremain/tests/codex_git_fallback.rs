@@ -610,7 +610,10 @@ fn shim_refuses_the_destructive_corpus_from_a_plain_shell() {
         ("allow", "git rebase --abort"),
         ("allow", "git rebase --continue"),
         ("allow", "git branch -d feature/merged"),
-        ("allow", "GOAT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x"),
+        (
+            "allow",
+            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
+        ),
         ("allow", "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard"),
         ("allow", "FOREMAIN_ALLOW=destructive-git git reset --hard"),
         ("deny", "git reset --hard origin/main"),

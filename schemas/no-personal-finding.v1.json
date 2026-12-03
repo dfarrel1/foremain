@@ -52,6 +52,11 @@
           "description": "A string from the maintainer's needles file.",
           "type": "string",
           "const": "needle"
+        },
+        {
+          "description": "A word from the built-in private list.",
+          "type": "string",
+          "const": "private-word"
         }
       ]
     }

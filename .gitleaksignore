@@ -1,0 +1,21 @@
+# gitleaks findings that are test fixtures, not secrets. One fingerprint per
+# line (commit:path:rule:line); a comment above each says what it is.
+
+# lens.rs redaction tests: a made-up bearer token ("secret123") that the test
+# feeds in to prove `curl -H 'Authorization: ...'` is redacted.
+f96d15c9f814ac191f7cc3f269a7befad00cda24:crates/foremain-core/src/lens.rs:curl-auth-header:309
+09a341245b5f65aa667a546a97744de04c527d0e:crates/foremain-core/src/lens.rs:curl-auth-header:277
+5179665b8123825f47fca13602e903e3d12e7cbf:crates/foremain-core/src/lens.rs:curl-auth-header:277
+
+# closeout.rs tests: the PEM header string alone ("-----BEGIN PRIVATE KEY-----"
+# with no key body), used to prove the close-out check flags key material.
+c946d2671a4762217d42ed98555057a12add6c94:crates/foremain/src/tools/closeout.rs:private-key:543
+1f556d080361c1ec35e05d5268509f180cc5bba4:crates/foremain/src/tools/closeout.rs:private-key:543
+
+# The same two fixtures in the working tree, for `gitleaks dir`.
+crates/foremain-core/src/lens.rs:curl-auth-header:309
+crates/foremain/src/tools/closeout.rs:private-key:538
+
+# trufflehog reports one more fixture in the same lens.rs tests: the made-up
+# URL credential "bot:s3cr3t@example.com" (unverified, commits f96d15c9 and
+# 3a5ff2ac). The line in the tree carries `trufflehog:ignore`.
