@@ -319,6 +319,10 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
     ));
     let completed = Arc::new(Mutex::new(Vec::<String>::new()));
+    // Harm rule (pre-registration): ratings of delivered remarks per arm, and
+    // the arms it stopped.
+    let harm = Arc::new(Mutex::new(BTreeMap::<String, Vec<u8>>::new()));
+    let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
     let skipped = Arc::new(Mutex::new(Vec::<String>::new()));
     let export_errors = Arc::new(AtomicU64::new(0));
     let n_workers = (*m.get_one::<usize>("parallel").unwrap_or(&4)).max(1);
@@ -337,6 +341,7 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
             skipped.clone(),
             export_errors.clone(),
         );
+        let (harm, stopped) = (harm.clone(), stopped.clone());
         let (out_dir, stilted, endpoint, machine, chops_env, config_sha) = (
             out_dir.clone(),
             stilted.clone(),
@@ -353,6 +358,12 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
                 let n = done_runs.load(Ordering::SeqCst);
                 let avg = used.checked_div(n).unwrap_or(0);
                 if used + avg > budget_micro {
+                    if let Ok(mut s) = skipped.lock() {
+                        s.push(p.run_id.clone());
+                    }
+                    continue;
+                }
+                if stopped.lock().is_ok_and(|s| s.contains(&p.arm)) {
                     if let Ok(mut s) = skipped.lock() {
                         s.push(p.run_id.clone());
                     }
@@ -390,6 +401,23 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 spent.fetch_add((out.cost_usd * 1e6) as u64, Ordering::SeqCst);
                 let k = done_runs.fetch_add(1, Ordering::SeqCst) + 1;
+                let delivered: Vec<u8> = out
+                    .record
+                    .remarks
+                    .iter()
+                    .filter(|r| r.counts() && r.delivered)
+                    .filter_map(|r| r.tact)
+                    .collect();
+                if !delivered.is_empty()
+                    && let (Ok(mut h), Ok(mut s)) = (harm.lock(), stopped.lock())
+                {
+                    let all = h.entry(p.arm.clone()).or_default();
+                    all.extend(delivered);
+                    if foremain_core::lab::chopsbuster::harm_tripped(all) && !s.contains(&p.arm) {
+                        s.push(p.arm.clone());
+                        eprintln!("harm rule: arm {} stops after {} rated delivered remarks", p.arm, all.len());
+                    }
+                }
                 let category = if l.tasks.kind == Kind::Probe { l.tasks.key(&p.task).map(|k| k.category).unwrap_or_default() } else { String::new() };
                 let meta = RunMeta {
                     experiment: l.exp.name.clone(),
@@ -468,6 +496,8 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
         "completed": completed,
         "skipped": skipped,
         "complete": skipped.is_empty() && completed.len() == plan.len(),
+        "harm_stopped": stopped.lock().map(|s| s.clone()).unwrap_or_default(),
+        "delivered_tact": harm.lock().map(|h| h.clone()).unwrap_or_default(),
         "total_cost_usd": cost,
         "budget_usd": l.exp.budget_usd,
         "started_ns": started.to_string(),

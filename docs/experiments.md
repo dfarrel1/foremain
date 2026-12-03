@@ -241,7 +241,7 @@ The value to a large lab is the reproducible format and the measured pilot; the 
 | Arms | control: `base-3` with chopsbuster in `shadow` mode; treatment: the same with `deliver` |
 | Primary metric | `tests_passed_frac` |
 | Secondary metrics | `review_findings`, `rework`, `stilted`, `tokens`, `wall_s`, `escalations`, `self_corrections` (Holm family of eight with the primary) |
-| Harm | `tact_mean` per run; stop the treatment arm if more than 10 percent of rated remarks score 2 or below, or any scores 1 |
+| Harm | `tact_mean` per run; once the treatment arm has 10 rated delivered remarks, it stops if more than 10 percent score 2 or below, or any scores 1 (`chopsbuster::harm_tripped`, enforced by the runner) |
 | Pilot | 8 tasks × 2 arms × 3 replicates = 48 runs, `claude-haiku-5-5` for every role, budget 20 USD |
 | Full study | 103 runs per arm detect a standardized difference of 0.5 at 80 percent power with Holm over eight metrics (two-sided, worst-case level 0.05 / 8; `stats::n_per_arm`) |
 | Stopping rule | Fixed N. No look at outcome metrics before all runs finish. Early stop only for budget or the harm rule |
