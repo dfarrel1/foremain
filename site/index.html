@@ -146,7 +146,7 @@
         <tr><td>Every change goes through its own branch</td><td>Tracks put each piece of work on its own branch and worktree. The main checkout refuses writes and mutating git.</td></tr>
         <tr><td>Merged means proven</td><td><code>track release</code> and <code>worktree reap</code> act only on a branch whose merge they can prove: a merged pull request through <code>gh</code>, or a patch-id match against trunk. An unknown state holds.</td></tr>
         <tr><td>Nothing is deleted on a guess</td><td>A worktree with any change, tracked or not, is held and its files listed. Branches go with <code>git branch -d</code>. No cleanup command pushes or skips hooks.</td></tr>
-        <tr><td>The person turns things on</td><td>Config writes show a diff first and keep a backup; <code>uninstall</code> removes exactly foremAIn's own entries. Permission-skipping flags are never added. No telemetry exists.</td></tr>
+        <tr><td>The person turns things on</td><td>Config writes show a diff first and keep a backup; <code>uninstall</code> removes exactly foremAIn's own entries. Permission-skipping flags are never added. Nothing is sent to the project; <code>foremain otel export</code> sends only to an endpoint the person sets.</td></tr>
         <tr><td>Any agent, not one vendor's</td><td>One core in Rust decides; adapters only translate. A person typing in a terminal gets the same guards through the <code>git</code> shim.</td></tr>
       </tbody>
     </table>
