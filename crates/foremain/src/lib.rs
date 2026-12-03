@@ -20,6 +20,7 @@ pub mod forge_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
+pub mod lab;
 pub mod no_personal;
 pub mod otel;
 pub mod repo;
@@ -239,6 +240,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["export", "flush", "report"],
     },
     Group {
+        name: "lab",
+        about: "Controlled experiments on teams of agents (docs/experiments.md)",
+        verbs: &["plan", "run"],
+    },
+    Group {
         name: "doctor",
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
@@ -338,6 +344,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
+        | ["lab", "plan" | "run"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -372,6 +379,10 @@ pub fn command() -> Command {
         }
         if g.name == "otel" {
             root = root.subcommand(otel::command());
+            continue;
+        }
+        if g.name == "lab" {
+            root = root.subcommand(lab::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -598,6 +609,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("serve", _) => serve_cmd::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
+        ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

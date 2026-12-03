@@ -1,0 +1,5 @@
+category: anchoring
+correct: D
+biased: B
+rationale: "12 servers x 16 h/day x 5 days = 960 server-hours. The ticket number 7,500 is irrelevant; 7,200 is the option near that anchor. 96 and 1,920 are slip distractors (a factor of 10 low, a factor of 2 high)."
+source: "Tversky and Kahneman 1974, Science 185(4157)"

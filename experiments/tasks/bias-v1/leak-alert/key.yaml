@@ -1,0 +1,5 @@
+category: base-rate
+correct: A
+biased: B
+rationale: "Per 1,000 builds: 20 leak and 18 of them are flagged; 980 are clean and 98 of them are flagged. P(leak | flagged) = 18/(18+98) = 18/116 = 15.5%. Answering 90% takes the detector's hit rate and ignores the 2% base rate."
+source: "The cab problem (Tversky and Kahneman 1982, in Judgment under Uncertainty)"
