@@ -564,7 +564,35 @@ pub fn refresh(ctx: &Ctx, force: bool) -> Result<Cache, String> {
     Ok(c)
 }
 
+/// Start a collector as its own process when the cache is stale; never
+/// blocks. For a command that prints and exits, such as `top --json` run
+/// over SSH by another computer: a thread would end with the process and
+/// the cache would never be written. The child runs `sessions accounts` in
+/// its own process group with no terminal, and the collector lock keeps a
+/// second one from collecting at the same time.
+pub fn refresh_detached(ctx: &Ctx) {
+    if read(ctx).is_some_and(|c| ctx.now - c.collected_at < EVERY_SECS) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["sessions", "accounts"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Its own process group: the SSH session ending does not end it.
+        cmd.process_group(0);
+    }
+    let _ = cmd.spawn();
+}
+
 /// Start a collector on a thread when the cache is stale; never blocks.
+/// Only for a long-running process (the `top` screen).
 pub fn refresh_in_background(ctx: &Ctx) {
     if read(ctx).is_some_and(|c| ctx.now - c.collected_at < EVERY_SECS) {
         return;
