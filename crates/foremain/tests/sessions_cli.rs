@@ -365,7 +365,20 @@ fn lens_asks_are_answered_in_place() {
 #[test]
 fn top_json_scan_and_open_dry_run() {
     let w = W::new(true);
-    let t = w.run(&["top", "--json"]);
+    // A `claude` that takes a moment to report usage, as the real one does.
+    let fake = w.bin.join("slow-claude");
+    fs::write(
+        &fake,
+        "#!/bin/sh\nsleep 1\necho 'Current session: 5% used'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let t = w.run_env(
+        &["top", "--json"],
+        "",
+        &[("CLAUDE_BIN", fake.to_str().unwrap())],
+        None,
+    );
     assert_eq!(t.code, 0, "{}", t.err);
     let v: Value = serde_json::from_str(&t.out).unwrap();
     assert_eq!(v["schema_version"], 1);
@@ -373,6 +386,14 @@ fn top_json_scan_and_open_dry_run() {
     // The fixture's pids are not running here, so only the Codex session shows.
     assert_eq!(sessions.len(), 1, "{sessions:?}");
     assert_eq!(sessions[0]["harness"], "codex");
+    // `top --json` exits after printing (another computer runs it over SSH),
+    // so the account collector it starts must outlive it and write the cache.
+    let cache = w.home.join("state/foremain/accounts.json");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !cache.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(cache.exists(), "top --json left no account cache");
 
     let s = w.run(&["sessions", "scan", "--json"]);
     let rows: Value = serde_json::from_str(&s.out).unwrap();

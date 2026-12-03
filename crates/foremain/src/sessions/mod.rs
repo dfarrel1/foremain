@@ -284,7 +284,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     }
     if m.get_flag("json") {
         if ctx.accounts_on() {
-            accounts::refresh_in_background(ctx);
+            accounts::refresh_detached(ctx);
         }
         let cache = accounts::read(ctx);
         let snap = Snapshot {
