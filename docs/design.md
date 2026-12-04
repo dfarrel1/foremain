@@ -2511,7 +2511,7 @@ Where the rest goes, each in an existing place:
 
 Capacity awareness is the counterpart of the token economy (24). Efficiency spends less per task; capacity awareness makes sure the allocation a person already has is used when there is parallel work waiting, and that a session stopped at a usage limit goes on without a person pressing keys. On 4 Dec 2026 38 sessions on one machine sat on one Claude account at 90% of its week while three accounts on the same machine were at 0%, Codex had used 3% of its month, and a VM runner was idle while gate runs waited; the same morning four laptop sessions stopped at Claude Code's limit menu until a person signed in to another account and sent each one "continue".
 
-Status: limit detection, the recovery plan, the key safety check (`foremain_core::capacity`) and the keeper's limit recovery (`sessions/limits.rs`) are written; `top` no longer shows a stale limit after a re-login (written). The capacity planner, its inputs beyond accounts, the OpenTelemetry signals and the `top` headroom view are designed. Rows below say which.
+Status: limit detection, the recovery plan, the key safety check (`foremain_core::capacity`) the keeper's limit recovery (`sessions/limits.rs`) with its transcript fallback, and the stop and resume spans are written; `top` no longer shows a stale limit after a re-login (written). The capacity planner, its inputs beyond accounts and machine resources (30.8), the capacity gauges and the `top` account headroom view are designed. Rows below say which.
 
 ### 31.1 Rules
 
@@ -2529,7 +2529,7 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 |---|---|---|
 | Each account's usage per limit window and its reset | `accounts.json` per computer (27.4): `claude -p /usage` per config directory; Codex rollout files | written (27.4) |
 | The sign-in an account directory holds | `oauthAccount.emailAddress` in the directory's `.claude.json`; a change since the usage read drops that usage (31.6) | written |
-| Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript's last notice where no pane is readable | written (panes); designed (transcript fallback) |
+| Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript where no pane shows the session: its last assistant record is the harness's limit notice (a `<synthetic>` message) with no model call after it; such a session is reported once per reset on the bus (`capacity` topic) with the command to resume it by hand, since the keeper cannot type into its terminal | written |
 | Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; the job host's disk and memory come from 30.8 (`top --json --queue` carries them) | designed (slots); written (disk and memory, 30.8) |
 | Machine CPU, memory and disk | The resource model of 30.8, in each computer's `top --json` and fingerprint | written (30.8) |
 | Backlog | Open track records (status, `blocked_on`), gate rows, queued asks, with what each waits for | designed |
@@ -2567,7 +2567,7 @@ An account directory's usage belongs to the account signed in when it was read. 
 
 | Signal | What it carries | Status |
 |---|---|---|
-| Span events `foremain.capacity.limit.stop` and `foremain.capacity.limit.resume` | Session, machine, account from and to, limit, reset, the action taken; the existing `usage_limit.wait` span (26.1) measures the time lost | designed |
+| Spans `capacity.limit.stop` and `capacity.limit.resume` | Zero-length spans on the session's own trace, children of its session span, beside the `usage_limit.wait` span (26.1) that measures the time lost; spans and not span events because the span model (26.1) has no events. Attributes: `session.id`, `foremain.account` (stop), `foremain.account.from` and `.to` (resume), `foremain.capacity.action` (`continue`, `resume`, `ask`, `wait`, `failed`, `none`), `foremain.limit.name`, `.resets`, `.source` (`pane`, `transcript`), `.menu`. Sent from each keeper pass that acted or reported, when an OTLP endpoint is set | written |
 | Gauges `foremain.capacity.used` and `foremain.capacity.available` | Per account, provider and runner, at each keeper pass | designed |
 | Idle capacity while unblocked backlog exists | A gauge, and one bus line when it lasts 30 minutes | designed |
 | Review reports | Utilization, the named bottleneck and time lost to limits, in the 24-hour and 1-week reports beside token use (24) and drift (30.5) | designed |
@@ -2581,7 +2581,7 @@ An account directory's usage belongs to the account signed in when it was read. 
 | CA0 | This section | written |
 | CA1 | `foremain_core::capacity`: limit detection, the recovery plan per sign-in kind, the pre-emptive move, keys and `keys_are_free`; the re-login fix in `accounts` | written |
 | CA2 | The keeper's limit recovery: pane reading (tmux, iTerm2), key sending through `keys_are_free`, resume under another config directory, the sign-in ask, bus lines | written |
-| CA2b | OpenTelemetry stop and resume events; the transcript fallback where no pane is readable | designed |
+| CA2b | OpenTelemetry stop and resume spans; the transcript fallback where no pane shows a session | written |
 | CA3 | Inputs: runner status and the backlog with dependencies (CPU, memory and disk are 30.8, written) | designed |
 | CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
 | CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
