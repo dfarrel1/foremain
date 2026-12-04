@@ -103,7 +103,12 @@ impl Person {
     fn command(&self, session: &str, cwd: &str, argv: &[&str], detach: bool) -> Command {
         let env = self.env(session);
         let docker_args = |container: &str| -> Vec<String> {
-            let mut v: Vec<String> = vec!["exec".into(), if detach { "-d" } else { "-i" }.into(), "-w".into(), cwd.into()];
+            let mut v: Vec<String> = vec![
+                "exec".into(),
+                if detach { "-d" } else { "-i" }.into(),
+                "-w".into(),
+                cwd.into(),
+            ];
             for (k, val) in &env {
                 v.push("-e".into());
                 v.push(format!("{k}={val}"));
@@ -318,11 +323,20 @@ impl Person {
         // The pid file lets `stop` end exactly this daemon.
         let line = format!("echo $$ > {h}/abusd.pid; exec abusd run >>{h}/abusd.log 2>&1");
         let st = match &self.place {
-            Place::Docker(_) | Place::SshDocker(..) => self
-                .command("", &h, &["sh", "-c", &line], true)
-                .status(),
+            Place::Docker(_) | Place::SshDocker(..) => {
+                self.command("", &h, &["sh", "-c", &line], true).status()
+            }
             Place::Local | Place::Ssh(_) => self
-                .command("", &h, &["sh", "-c", &format!("nohup sh -c {} >/dev/null 2>&1 &", shq(&line))], false)
+                .command(
+                    "",
+                    &h,
+                    &[
+                        "sh",
+                        "-c",
+                        &format!("nohup sh -c {} >/dev/null 2>&1 &", shq(&line)),
+                    ],
+                    false,
+                )
                 .status(),
         }
         .map_err(|e| e.to_string())?;
@@ -340,7 +354,16 @@ impl Person {
     fn stop(&self) {
         let pid = format!("{}/abusd.pid", self.home());
         let _ = self
-            .command("", "/", &["sh", "-c", &format!("kill $(cat {}) 2>/dev/null; true", shq(&pid))], false)
+            .command(
+                "",
+                "/",
+                &[
+                    "sh",
+                    "-c",
+                    &format!("kill $(cat {}) 2>/dev/null; true", shq(&pid)),
+                ],
+                false,
+            )
             .status();
     }
 
@@ -416,24 +439,23 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     }
     let run = std::process::id();
     let network = format!("fm-e2e-{run}");
-    let mk =
-        |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| {
-            let container = format!("fm-e2e-{run}-{p}");
-            Person {
-                place: Place::Docker(container.clone()),
-                endpoint: format!("tls/{container}:{TEAM_PORT}"),
-                machine: container,
-                root: format!("/home/{h}"),
-                bin: "/opt/fm".into(),
-                path: "/usr/local/bin:/usr/bin:/bin".into(),
-                listen: format!("tls/0.0.0.0:{TEAM_PORT}"),
-                party: p,
-                handle: h,
-                harness,
-                model,
-                extra: vec![],
-            }
-        };
+    let mk = |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| {
+        let container = format!("fm-e2e-{run}-{p}");
+        Person {
+            place: Place::Docker(container.clone()),
+            endpoint: format!("tls/{container}:{TEAM_PORT}"),
+            machine: container,
+            root: format!("/home/{h}"),
+            bin: "/opt/fm".into(),
+            path: "/usr/local/bin:/usr/bin:/bin".into(),
+            listen: format!("tls/0.0.0.0:{TEAM_PORT}"),
+            party: p,
+            handle: h,
+            harness,
+            model,
+            extra: vec![],
+        }
+    };
     let people = [
         mk("party-a", "admin-a", "codex", "openai-gpt"),
         mk("party-b", "teammate-b", "claude-code", "anthropic-claude"),
@@ -683,7 +705,8 @@ impl LivePerson {
 /// A collector for the live tier: keeps every OTLP/HTTP JSON body.
 fn live_collector(listen: &str) -> Result<std::sync::Arc<std::sync::Mutex<Vec<Value>>>, String> {
     use std::io::{BufRead, BufReader, Read, Write as _};
-    let l = std::net::TcpListener::bind(listen).map_err(|e| format!("collector on {listen}: {e}"))?;
+    let l =
+        std::net::TcpListener::bind(listen).map_err(|e| format!("collector on {listen}: {e}"))?;
     let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let keep = bodies.clone();
     std::thread::spawn(move || {
@@ -711,7 +734,10 @@ fn live_collector(listen: &str) -> Result<std::sync::Arc<std::sync::Mutex<Vec<Va
             }
             if gzip {
                 let mut out = Vec::new();
-                if flate2::read::GzDecoder::new(&body[..]).read_to_end(&mut out).is_err() {
+                if flate2::read::GzDecoder::new(&body[..])
+                    .read_to_end(&mut out)
+                    .is_err()
+                {
                     continue;
                 }
                 body = out;
@@ -722,7 +748,8 @@ fn live_collector(listen: &str) -> Result<std::sync::Arc<std::sync::Mutex<Vec<Va
                 k.push(v);
             }
             let mut w = s;
-            let _ = w.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
+            let _ =
+                w.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
         }
     });
     Ok(bodies)
@@ -779,7 +806,10 @@ fn turn(p: &Person, s: &LiveSession, session_id: &str, prompt: &str) -> Result<S
     let argv: Vec<String> = s
         .argv
         .iter()
-        .map(|a| a.replace("{prompt}", prompt).replace("{settings}", &settings))
+        .map(|a| {
+            a.replace("{prompt}", prompt)
+                .replace("{settings}", &settings)
+        })
         .collect();
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let mut env_person = Person {
@@ -796,7 +826,9 @@ fn turn(p: &Person, s: &LiveSession, session_id: &str, prompt: &str) -> Result<S
         handle: p.handle,
         extra: p.extra.clone(),
     };
-    env_person.extra.push(("CLAUDE_CODE_SESSION_ID".into(), session_id.into()));
+    env_person
+        .extra
+        .push(("CLAUDE_CODE_SESSION_ID".into(), session_id.into()));
     env_person.ok_in(&p.repo(), session_id, &refs, Some(""))
 }
 
@@ -823,15 +855,25 @@ pub fn live(config: &str) -> Result<String, String> {
     for (lp, p) in cfg.people.iter().zip(&people) {
         if let Place::SshDocker(host, c) = &p.place {
             let mut args = vec![
-                "docker".to_owned(), "run".into(), "-d".into(), "--name".into(), c.clone(),
-                "--hostname".into(), c.clone(), "-v".into(), format!("{}:{}:ro", lp.bin, p.bin),
+                "docker".to_owned(),
+                "run".into(),
+                "-d".into(),
+                "--name".into(),
+                c.clone(),
+                "--hostname".into(),
+                c.clone(),
+                "-v".into(),
+                format!("{}:{}:ro", lp.bin, p.bin),
             ];
             if !lp.publish.is_empty() {
                 args.extend(["-p".into(), lp.publish.clone()]);
             }
             args.extend([cfg.image.clone(), "sleep".into(), "infinity".into()]);
             let line = args.iter().map(|a| shq(a)).collect::<Vec<_>>().join(" ");
-            let st = Command::new("ssh").args([host.as_str(), "--", &line]).status().map_err(|e| e.to_string())?;
+            let st = Command::new("ssh")
+                .args([host.as_str(), "--", &line])
+                .status()
+                .map_err(|e| e.to_string())?;
             if !st.success() {
                 return Err(format!("could not start container {c} on {host}"));
             }
@@ -843,7 +885,9 @@ pub fn live(config: &str) -> Result<String, String> {
             p.stop();
         }
         for (host, c) in &made {
-            let _ = Command::new("ssh").args([host.as_str(), "--", &format!("docker rm -f {}", shq(c))]).status();
+            let _ = Command::new("ssh")
+                .args([host.as_str(), "--", &format!("docker rm -f {}", shq(c))])
+                .status();
         }
     };
     let result = live_scenarios(&cfg, &people, &bodies);
@@ -860,10 +904,16 @@ fn live_scenarios(
     for p in people {
         p.setup()?;
     }
-    let members: Vec<(Value, Value)> = people.iter().map(Person::member).collect::<Result<_, _>>()?;
+    let members: Vec<(Value, Value)> = people
+        .iter()
+        .map(Person::member)
+        .collect::<Result<_, _>>()?;
     let all = directory(&members.iter().collect::<Vec<_>>());
     for p in people {
-        p.write(&p.directory_path(), &serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?)?;
+        p.write(
+            &p.directory_path(),
+            &serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?,
+        )?;
         p.start()?;
         p.ok("", &["foremain", "otel", "flush"])?;
     }
@@ -896,138 +946,287 @@ fn live_scenarios(
     let token = format!("LIVE-{}", std::process::id());
     let mut first_id = String::new();
 
-    record("1. a message from party A's Codex session on machine 1 reaches party B's Claude session on machine 2 and is acked", (|| {
-        let sa = la.sessions.first().ok_or("party A has no session")?;
-        let sb = lb.sessions.first().ok_or("party B has no session")?;
-        turn(a, sa, "a-live", &format!(
-            "Run exactly this shell command and nothing else, then reply DONE: foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b"
-        ))?;
-        let id = a
-            .team_file()
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-            .find(|v| v["msg"].as_str().is_some_and(|m| m.contains(&token)))
-            .and_then(|v| v["id"].as_str().map(String::from))
-            .ok_or("A's Codex session did not post the message")?;
-        first_id.clone_from(&id);
-        wait("the message on B", || b.team_file().contains(&id), logs)?;
-        let reply = turn(b, sb, "b-live", &format!(
-            "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: foremain bus ack <its id> --ns {NS}"
-        ))?;
-        if !reply.contains(&token) {
-            return Err(format!("B's Claude session did not see the message: {reply}"));
-        }
-        wait("the ack on A", || a.team_file().lines().any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id)), logs)?;
-        Ok(format!("{} and {}", sa.harness, sb.harness))
-    })());
-
-    record("1b. party B's second session on a local model posts, and party A and C receive it", (|| {
-        let Some(s2) = lb.sessions.get(1) else { return Ok("not configured".into()) };
-        let t2 = format!("{token}-local");
-        turn(b, s2, "b-local", &format!("Use your bash tool to run exactly this command, then reply DONE: foremain bus post info '{t2}' --ns {NS}"))?;
-        for p in [a, c] {
-            wait("the local model's message", || p.team_file().contains(&t2), logs)?;
-        }
-        Ok(format!("{} on {}", s2.harness, s2.model))
-    })());
-
-    record("2. an ask routed to the owning human of the target arrives on that person's surface, not the sender's", (|| {
-        let out = a.ok("a-live", &["foremain", "asks", "raise", "Merge the live change?", "--route", "person:teammate-b", "-o", "*yes", "-o", "no", "--json"])?;
-        let id = serde_json::from_str::<Value>(&out).map_err(|e| e.to_string())?["id"].as_str().unwrap_or("").to_owned();
-        for p in [b, c] {
-            wait("the ask", || p.team_file().contains(&id), logs)?;
-        }
-        if !b.ok("", &["foremain", "asks", "list"])?.contains("Merge the live change?") {
-            return Err("not on B's queue".into());
-        }
-        if a.ok("", &["foremain", "asks", "list"])?.contains("Merge the live change?") || c.ok("", &["foremain", "asks", "list"])?.contains("Merge the live change?") {
-            return Err("on the sender's or a third party's queue".into());
-        }
-        b.ok("", &["foremain", "asks", "answer", &id, "1"])?;
-        wait("the answer on A", || a.ok("", &["foremain", "asks", "list", "--all", "--json"]).is_ok_and(|o| o.contains("\"answered_by\":\"teammate-b\"")), logs)?;
-        Ok(String::new())
-    })());
-
-    record("3. claims and conflict warnings across parties", (|| {
-        a.ok("a-live", &["foremain", "track", "pickup", "live-link", "--scope", "crates/abusd"])?;
-        wait("the claim on B", || b.team_file().contains("track:live-link"), logs)?;
-        let o = b.exec("b-live", &b.repo(), &["foremain", "track", "pickup", "live-link"], None)?;
-        if o.status.success() || !String::from_utf8_lossy(&o.stderr).contains("claimed by admin-a") {
-            return Err(format!("B's pickup was not refused naming A: {}", String::from_utf8_lossy(&o.stderr)));
-        }
-        let o = c.exec("", &c.repo(), &["foremain", "track", "pickup", "live-tls", "--scope", "crates/abusd/src"], None)?;
-        if !String::from_utf8_lossy(&o.stderr).contains("held by admin-a") {
-            return Err(format!("no overlap warning on C: {}", String::from_utf8_lossy(&o.stderr)));
-        }
-        Ok(String::new())
-    })());
-
-    record("5. delivery holds across a partition and catches up after it", (|| {
-        let Place::SshDocker(host, cont) = &c.place else { return Ok("needs a container machine".into()) };
-        let net = |verb: &str| Command::new("ssh").args([host.as_str(), "--", &format!("docker network {verb} bridge {}", shq(cont))]).status();
-        net("disconnect").map_err(|e| e.to_string())?;
-        let from_a = a.post("a-live", "a during the partition", "")?;
-        let from_c = c.post("", "c during the partition", "")?;
-        wait("A's event on B", || b.team_file().contains(&from_a), logs)?;
-        std::thread::sleep(Duration::from_secs(5));
-        if c.team_file().contains(&from_a) || a.team_file().contains(&from_c) {
-            let _ = net("connect");
-            return Err("an event crossed the partition".into());
-        }
-        net("connect").map_err(|e| e.to_string())?;
-        for p in [a, b, c] {
-            wait("catch-up", || p.team_file().contains(&from_a) && p.team_file().contains(&from_c), logs)?;
-        }
-        Ok(String::new())
-    })());
-
-    record("4. a removed teammate's events are refused on every daemon without a restart", (|| {
-        let without_c = directory(&[&members[0], &members[1]]);
-        let text = serde_json::to_string_pretty(&without_c).map_err(|e| e.to_string())?;
-        for p in [a, b] {
-            p.write(&p.directory_path(), &text)?;
-        }
-        for p in [a, b] {
-            wait("the removal", || p.log().contains("removed party-c"), logs)?;
-        }
-        let late = c.post("", "after the removal", "")?;
-        let after = b.post("b-live", "b after the removal", "")?;
-        wait("B's event on A", || a.team_file().contains(&after), logs)?;
-        std::thread::sleep(Duration::from_secs(5));
-        for p in [a, b] {
-            if p.team_file().contains(&late) {
-                return Err(format!("{} accepted a removed party's event", p.party));
+    record(
+        "1. a message from party A's Codex session on machine 1 reaches party B's Claude session on machine 2 and is acked",
+        (|| {
+            let sa = la.sessions.first().ok_or("party A has no session")?;
+            let sb = lb.sessions.first().ok_or("party B has no session")?;
+            turn(
+                a,
+                sa,
+                "a-live",
+                &format!(
+                    "Run exactly this shell command and nothing else, then reply DONE: foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b"
+                ),
+            )?;
+            let id = a
+                .team_file()
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .find(|v| v["msg"].as_str().is_some_and(|m| m.contains(&token)))
+                .and_then(|v| v["id"].as_str().map(String::from))
+                .ok_or("A's Codex session did not post the message")?;
+            first_id.clone_from(&id);
+            wait("the message on B", || b.team_file().contains(&id), logs)?;
+            let reply = turn(
+                b,
+                sb,
+                "b-live",
+                &format!(
+                    "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: foremain bus ack <its id> --ns {NS}"
+                ),
+            )?;
+            if !reply.contains(&token) {
+                return Err(format!(
+                    "B's Claude session did not see the message: {reply}"
+                ));
             }
-            if p.log().matches("abusd: ready").count() != 1 {
-                return Err(format!("{}'s daemon restarted", p.party));
-            }
-        }
-        Ok(String::new())
-    })());
+            wait(
+                "the ack on A",
+                || {
+                    a.team_file()
+                        .lines()
+                        .any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id))
+                },
+                logs,
+            )?;
+            Ok(format!("{} and {}", sa.harness, sb.harness))
+        })(),
+    );
 
-    record("6. observability shows every hop with its party and owner", (|| {
-        for p in people {
-            p.ok("", &["foremain", "otel", "flush"])?;
-        }
-        let got = bodies.lock().map_err(|e| e.to_string())?.clone();
-        let hops = hop_spans(&got);
-        let trace = hops
-            .iter()
-            .find(|h| h.3 == first_id && h.0 == "post")
-            .map(|h| h.5.clone())
-            .ok_or("no post span for the first message")?;
-        let of: Vec<_> = hops.iter().filter(|h| h.5 == trace).collect();
-        for want in [("post", "party-a"), ("relay", "party-b"), ("relay", "party-c"), ("deliver", "party-b"), ("ack", "party-b"), ("relay", "party-a")] {
-            if !of.iter().any(|h| (h.0.as_str(), h.1.as_str()) == want && !h.2.is_empty()) {
-                return Err(format!("no {want:?} hop with an owner in {of:?}"));
+    record(
+        "1b. party B's second session on a local model posts, and party A and C receive it",
+        (|| {
+            let Some(s2) = lb.sessions.get(1) else {
+                return Ok("not configured".into());
+            };
+            let t2 = format!("{token}-local");
+            turn(
+                b,
+                s2,
+                "b-local",
+                &format!(
+                    "Use your bash tool to run exactly this command, then reply DONE: foremain bus post info '{t2}' --ns {NS}"
+                ),
+            )?;
+            for p in [a, c] {
+                wait(
+                    "the local model's message",
+                    || p.team_file().contains(&t2),
+                    logs,
+                )?;
             }
-        }
-        let text = serde_json::to_string(&got).map_err(|e| e.to_string())?;
-        if text.contains(&token) {
-            return Err("message text was exported".into());
-        }
-        Ok(format!("{} hop spans in the message's trace", of.len()))
-    })());
+            Ok(format!("{} on {}", s2.harness, s2.model))
+        })(),
+    );
+
+    record(
+        "2. an ask routed to the owning human of the target arrives on that person's surface, not the sender's",
+        (|| {
+            let out = a.ok(
+                "a-live",
+                &[
+                    "foremain",
+                    "asks",
+                    "raise",
+                    "Merge the live change?",
+                    "--route",
+                    "person:teammate-b",
+                    "-o",
+                    "*yes",
+                    "-o",
+                    "no",
+                    "--json",
+                ],
+            )?;
+            let id = serde_json::from_str::<Value>(&out).map_err(|e| e.to_string())?["id"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            for p in [b, c] {
+                wait("the ask", || p.team_file().contains(&id), logs)?;
+            }
+            if !b
+                .ok("", &["foremain", "asks", "list"])?
+                .contains("Merge the live change?")
+            {
+                return Err("not on B's queue".into());
+            }
+            if a.ok("", &["foremain", "asks", "list"])?
+                .contains("Merge the live change?")
+                || c.ok("", &["foremain", "asks", "list"])?
+                    .contains("Merge the live change?")
+            {
+                return Err("on the sender's or a third party's queue".into());
+            }
+            b.ok("", &["foremain", "asks", "answer", &id, "1"])?;
+            wait(
+                "the answer on A",
+                || {
+                    a.ok("", &["foremain", "asks", "list", "--all", "--json"])
+                        .is_ok_and(|o| o.contains("\"answered_by\":\"teammate-b\""))
+                },
+                logs,
+            )?;
+            Ok(String::new())
+        })(),
+    );
+
+    record(
+        "3. claims and conflict warnings across parties",
+        (|| {
+            a.ok(
+                "a-live",
+                &[
+                    "foremain",
+                    "track",
+                    "pickup",
+                    "live-link",
+                    "--scope",
+                    "crates/abusd",
+                ],
+            )?;
+            wait(
+                "the claim on B",
+                || b.team_file().contains("track:live-link"),
+                logs,
+            )?;
+            let o = b.exec(
+                "b-live",
+                &b.repo(),
+                &["foremain", "track", "pickup", "live-link"],
+                None,
+            )?;
+            if o.status.success()
+                || !String::from_utf8_lossy(&o.stderr).contains("claimed by admin-a")
+            {
+                return Err(format!(
+                    "B's pickup was not refused naming A: {}",
+                    String::from_utf8_lossy(&o.stderr)
+                ));
+            }
+            let o = c.exec(
+                "",
+                &c.repo(),
+                &[
+                    "foremain",
+                    "track",
+                    "pickup",
+                    "live-tls",
+                    "--scope",
+                    "crates/abusd/src",
+                ],
+                None,
+            )?;
+            if !String::from_utf8_lossy(&o.stderr).contains("held by admin-a") {
+                return Err(format!(
+                    "no overlap warning on C: {}",
+                    String::from_utf8_lossy(&o.stderr)
+                ));
+            }
+            Ok(String::new())
+        })(),
+    );
+
+    record(
+        "5. delivery holds across a partition and catches up after it",
+        (|| {
+            let Place::SshDocker(host, cont) = &c.place else {
+                return Ok("needs a container machine".into());
+            };
+            let net = |verb: &str| {
+                Command::new("ssh")
+                    .args([
+                        host.as_str(),
+                        "--",
+                        &format!("docker network {verb} bridge {}", shq(cont)),
+                    ])
+                    .status()
+            };
+            net("disconnect").map_err(|e| e.to_string())?;
+            let from_a = a.post("a-live", "a during the partition", "")?;
+            let from_c = c.post("", "c during the partition", "")?;
+            wait("A's event on B", || b.team_file().contains(&from_a), logs)?;
+            std::thread::sleep(Duration::from_secs(5));
+            if c.team_file().contains(&from_a) || a.team_file().contains(&from_c) {
+                let _ = net("connect");
+                return Err("an event crossed the partition".into());
+            }
+            net("connect").map_err(|e| e.to_string())?;
+            for p in [a, b, c] {
+                wait(
+                    "catch-up",
+                    || p.team_file().contains(&from_a) && p.team_file().contains(&from_c),
+                    logs,
+                )?;
+            }
+            Ok(String::new())
+        })(),
+    );
+
+    record(
+        "4. a removed teammate's events are refused on every daemon without a restart",
+        (|| {
+            let without_c = directory(&[&members[0], &members[1]]);
+            let text = serde_json::to_string_pretty(&without_c).map_err(|e| e.to_string())?;
+            for p in [a, b] {
+                p.write(&p.directory_path(), &text)?;
+            }
+            for p in [a, b] {
+                wait("the removal", || p.log().contains("removed party-c"), logs)?;
+            }
+            let late = c.post("", "after the removal", "")?;
+            let after = b.post("b-live", "b after the removal", "")?;
+            wait("B's event on A", || a.team_file().contains(&after), logs)?;
+            std::thread::sleep(Duration::from_secs(5));
+            for p in [a, b] {
+                if p.team_file().contains(&late) {
+                    return Err(format!("{} accepted a removed party's event", p.party));
+                }
+                if p.log().matches("abusd: ready").count() != 1 {
+                    return Err(format!("{}'s daemon restarted", p.party));
+                }
+            }
+            Ok(String::new())
+        })(),
+    );
+
+    record(
+        "6. observability shows every hop with its party and owner",
+        (|| {
+            for p in people {
+                p.ok("", &["foremain", "otel", "flush"])?;
+            }
+            let got = bodies.lock().map_err(|e| e.to_string())?.clone();
+            let hops = hop_spans(&got);
+            let trace = hops
+                .iter()
+                .find(|h| h.3 == first_id && h.0 == "post")
+                .map(|h| h.5.clone())
+                .ok_or("no post span for the first message")?;
+            let of: Vec<_> = hops.iter().filter(|h| h.5 == trace).collect();
+            for want in [
+                ("post", "party-a"),
+                ("relay", "party-b"),
+                ("relay", "party-c"),
+                ("deliver", "party-b"),
+                ("ack", "party-b"),
+                ("relay", "party-a"),
+            ] {
+                if !of
+                    .iter()
+                    .any(|h| (h.0.as_str(), h.1.as_str()) == want && !h.2.is_empty())
+                {
+                    return Err(format!("no {want:?} hop with an owner in {of:?}"));
+                }
+            }
+            let text = serde_json::to_string(&got).map_err(|e| e.to_string())?;
+            if text.contains(&token) {
+                return Err("message text was exported".into());
+            }
+            Ok(format!("{} hop spans in the message's trace", of.len()))
+        })(),
+    );
 
     if failed {
         eprintln!("{}", logs());

@@ -5019,9 +5019,11 @@ dependencies = [
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "foremain-core",
  "foremain-shell",
  "schemars 1.2.3",
+ "serde",
  "serde_json",
  "tempfile",
 ]
