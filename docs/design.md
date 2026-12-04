@@ -2492,10 +2492,10 @@ The image is the receipt, drawn: an SVG built from the receipt's numbers and ren
 
 | Path | Command | What stays on the computer |
 |---|---|---|
-| npm | `npx foremain audit` | npm's package cache (`~/.npm/_npx`); the package is cargo-dist's npm installer, which downloads the release archive for the platform and checks its SHA-256 |
+| npm | `npx foremain audit` | npm's cache of the `foremain` package (`npm/foremain/`): one script, no dependencies, no install script. The script downloads the release archive for the platform and `SHA256SUMS` into a temporary directory, checks the archive's SHA-256, runs `foremain` with the arguments, and removes the directory. The release workflow publishes the package at the tag's version when an `NPM_TOKEN` secret is set |
 | shell | `curl -fsSL <install.sh URL> \| sh -s -- --audit` | nothing: `install.sh --audit` downloads `foremain` into a temporary directory, checks its SHA-256 (and its build attestation when `gh` is installed), runs `foremain audit` with the remaining arguments, and removes the directory |
 
-The gate is a measured cold start under 30 seconds from the command to the printed receipt, on a computer with no foremAIn and an empty npm cache, with a week of real logs.
+The gate is a measured cold start under 30 seconds from the command to the printed receipt, on a computer with no foremAIn and an empty npm cache, with a week of real logs. Measured on the build machine on 4 December 2026, over 3.9 GB of logs with the archive served from a local directory: `npx` 22.2 s and 20.5 s, `install.sh --audit` 29.2 s and 26.0 s.
 
 ### 35.11 Build order
 
@@ -2504,5 +2504,5 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | AU0 | This section | |
 | AU1 | Readers for Claude Code, Codex, pi and Gemini; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
-| AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
+| AU3 (written) | `install.sh --audit`, the npm runner package and its publish step in the release | Cold start under 30 seconds, measured on the build machine; the CI install job runs both paths in a clean container and checks nothing stays |
 | AU4 | Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
