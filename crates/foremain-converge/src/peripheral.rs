@@ -140,6 +140,74 @@ fn kind_word(k: Kind) -> &'static str {
     }
 }
 
+/// Rebuild each memory set's index from the union of local and wanted
+/// files.
+fn memory_indexes(w: &Wanted, apply: bool, r: &mut PeripheralReport) -> Result<(), Refusal> {
+    for (dir, set) in &w.memory {
+        let path = Path::new(dir).join(model::INDEX);
+        let local = fs::read_to_string(&path).ok();
+        let new = model::rebuild_index(local.as_deref(), set);
+        let action = match &local {
+            None => Action::Add,
+            Some(l) if *l == new => Action::Unchanged,
+            Some(_) => Action::Change,
+        };
+        if apply && action != Action::Unchanged {
+            write_keeping_mode(&path, new.as_bytes())?;
+        }
+        r.steps.push(PeripheralStep {
+            kind: "memory-index".into(),
+            path: path.display().to_string(),
+            source: None,
+            action,
+            held: None,
+            detail: model::index_past_cap(&new).then(|| {
+                "past the 200-line or 25,000-byte cap Claude Code loads; run `foremain memory budget`".into()
+            }),
+        });
+    }
+    Ok(())
+}
+
+/// Add the wanted plugins and marketplaces to each settings file.
+fn plugin_settings(w: &Wanted, apply: bool, r: &mut PeripheralReport) -> Result<(), Refusal> {
+    for s in &w.settings {
+        let path = Path::new(s);
+        let text = fs::read_to_string(path).ok();
+        match model::merge_settings(text.as_deref(), &w.plugins) {
+            Ok((None, _)) => r.steps.push(PeripheralStep {
+                kind: "plugins".into(),
+                path: s.clone(),
+                source: None,
+                action: Action::Unchanged,
+                held: None,
+                detail: None,
+            }),
+            Ok((Some(new), added)) => {
+                if apply {
+                    write_keeping_mode(path, new.as_bytes())?;
+                }
+                r.steps.push(PeripheralStep {
+                    kind: "plugins".into(),
+                    path: s.clone(),
+                    source: None,
+                    action: if text.is_some() {
+                        Action::Change
+                    } else {
+                        Action::Add
+                    },
+                    held: None,
+                    detail: Some(format!("adds {}", added.join(", "))),
+                });
+            }
+            Err(e) => r
+                .notes
+                .push(format!("{s}: {e}; plugin list not applied there")),
+        }
+    }
+    Ok(())
+}
+
 /// Plan, and with `apply` write, the peripheral entries in `files` (the
 /// commit's peripheral files). `machine_file` is `machines/<machine>.yaml`.
 pub fn run(
@@ -208,63 +276,8 @@ pub fn run(
             detail: None,
         });
     }
-    for (dir, set) in &w.memory {
-        let path = Path::new(dir).join(model::INDEX);
-        let local = fs::read_to_string(&path).ok();
-        let new = model::rebuild_index(local.as_deref(), set);
-        let action = match &local {
-            None => Action::Add,
-            Some(l) if *l == new => Action::Unchanged,
-            Some(_) => Action::Change,
-        };
-        if apply && action != Action::Unchanged {
-            write_keeping_mode(&path, new.as_bytes())?;
-        }
-        r.steps.push(PeripheralStep {
-            kind: "memory-index".into(),
-            path: path.display().to_string(),
-            source: None,
-            action,
-            held: None,
-            detail: model::index_past_cap(&new).then(|| {
-                "past the 200-line or 25,000-byte cap Claude Code loads; run `foremain memory budget`".into()
-            }),
-        });
-    }
-    for s in &w.settings {
-        let path = Path::new(s);
-        let text = fs::read_to_string(path).ok();
-        match model::merge_settings(text.as_deref(), &w.plugins) {
-            Ok((None, _)) => r.steps.push(PeripheralStep {
-                kind: "plugins".into(),
-                path: s.clone(),
-                source: None,
-                action: Action::Unchanged,
-                held: None,
-                detail: None,
-            }),
-            Ok((Some(new), added)) => {
-                if apply {
-                    write_keeping_mode(path, new.as_bytes())?;
-                }
-                r.steps.push(PeripheralStep {
-                    kind: "plugins".into(),
-                    path: s.clone(),
-                    source: None,
-                    action: if text.is_some() {
-                        Action::Change
-                    } else {
-                        Action::Add
-                    },
-                    held: None,
-                    detail: Some(format!("adds {}", added.join(", "))),
-                });
-            }
-            Err(e) => r
-                .notes
-                .push(format!("{s}: {e}; plugin list not applied there")),
-        }
-    }
+    memory_indexes(&w, apply, &mut r)?;
+    plugin_settings(&w, apply, &mut r)?;
     if apply && record != before {
         write_record(p, &record)?;
     }

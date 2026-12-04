@@ -812,6 +812,10 @@ pub struct Options {
 }
 
 /// `foremain converge [--apply] [--to <commit>]`.
+///
+/// One sequence (verify, plan, apply, record) kept in one place so the
+/// order of its refusals reads top to bottom.
+#[allow(clippy::too_many_lines)]
 pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
     let now = opts.now;
     if opts.fix_drift && !opts.apply {
