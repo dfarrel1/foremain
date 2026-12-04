@@ -290,6 +290,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
+| **Fonts** | `crates/foremain/assets/fonts/`: two subsets of JetBrains Mono NL (SIL Open Font License, `LICENSE-OFL` beside them) compiled into the binary for the `foremain audit` share image (35.9) | The image must look the same on every computer with nothing fetched or installed; a font file is data the renderer reads |
 | **SQL and ClickHouse configuration** | `docs/observability/queries/` (the saved queries of 26.5); `templates/observability/clickhouse/` (the store recipe of 26.4) | ClickHouse reads SQL and its own XML configuration; foremAIn sends the SQL over HTTP and never parses either |
 | **HCL (Terraform)** | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository, and the first-boot idle-stop script (`.tftpl`) rendered into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (23.13) |
 

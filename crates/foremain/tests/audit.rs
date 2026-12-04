@@ -443,6 +443,44 @@ fn second_run_compares_with_the_history() {
     );
 }
 
+fn png_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[1..4], b"PNG");
+    let be = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    (be(16), be(20))
+}
+
+#[test]
+fn share_images_carry_numbers_only_in_both_sizes() {
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
+    for (size, dims) in [("landscape", (1200, 630)), ("portrait", (1080, 1350))] {
+        let png = d.path().join(format!("{size}.png"));
+        let svg = d.path().join(format!("{size}.svg"));
+        for f in [&png, &svg] {
+            let o = audit(
+                d.path(),
+                &["--no-save", "--size", size, "--image", f.to_str().unwrap()],
+                None,
+            );
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        }
+        let png = std::fs::read(&png).unwrap();
+        assert_eq!(png_size(&png), dims);
+        let svg = std::fs::read_to_string(&svg).unwrap();
+        assert!(
+            svg.contains("npx foremain audit"),
+            "the image ends with the command"
+        );
+        for m in MARKERS {
+            assert!(!svg.contains(m), "{m} leaked into the {size} image");
+            assert!(
+                !png.windows(m.len()).any(|w| w == m.as_bytes()),
+                "{m} in the PNG bytes"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_narrow_terminal_gets_a_receipt_that_fits() {
     let d = tempfile::tempdir().unwrap();
