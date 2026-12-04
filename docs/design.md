@@ -1207,6 +1207,7 @@ The owner's words, which this section has to satisfy:
 | Declare a worker in one file and check it: validate, prepare, check | 23.4, 23.7, 23.8 |
 | Reusable: not tied to one provider, one repo or one person | 23.4 (declaration), 23.5 (transport adapters), 23.3 (jobs declared per repo) |
 | A foundation that later levels (attested workers, sealed inputs, verified results) build on without a rewrite | 23.14 |
+| A failed job is not sent again unchanged; a failure that repeats reaches a person once | 23.18 |
 
 ### 23.1 Terms
 
@@ -1594,6 +1595,20 @@ These are for the owner. Each has a recommendation; settled ones move to section
 | Verification by independent rebuild | The Reproducible Builds project; SLSA "verified reproducible" | A second worker as the independent builder, compared by the tool |
 | Evidence, verifier and relying party as separate roles; a nonce for freshness | IETF RATS architecture (RFC 9334) | The evidence-item list and the send gate of 23.14 take that shape from the first build step |
 | Keys released only to an attested workload | The Confidential Containers key broker protocol; cloud key services that release to an attested enclave | The controller as its own verifier and broker, with no third service |
+
+### 23.18 Failed jobs
+
+A failed job is fixed before it runs again, and a failure that keeps coming back reaches a person once instead of filling a queue.
+
+| Rule | Mechanism | Status |
+|---|---|---|
+| Fingerprint | When a job ends with an exit other than 0 or a cancel, the runner keeps its failure tail (the failing lines, with hex ids, times, paths and numbers normalized) and a fingerprint of the tail. Each failing line has its own fingerprint too | designed |
+| No identical resubmission | `job run` refuses a job whose script, commit and arguments match a job that failed, and names that job. A rerun goes through only with a reason (`--rerun-because "<why>"`), which is recorded with the job; a rerun whose reason was given and that fails the same way is refused again until something changes | designed |
+| Commit on the remote | `job run` refuses a commit that is not on the remote, and prints the push command that would put it there; a worker never fetches a commit that exists only on the controller | designed |
+| Repeated failure | A failing line found in failed jobs with two different scripts is one repeat: the runner posts one `warn` bus event to the session that submitted the job and to the lead, once per repeat, with the line, the jobs and their count | designed |
+| Seen in `foremain top` | Failed jobs that failed the same way show as one row, `same failure x<N> · <the failure line> · jobs <a, b, …>`, from the queue's repeat records and from jobs with the same failure fingerprint; the summary's stuck list carries each such row | built |
+
+The job runner of this section is not built. The rules above run today in a queue relay in another repository of the maintainer's, which hands jobs to cloud build hosts: it fingerprints failed jobs, refuses an identical resubmission without a reason and an unpushed commit, and warns the submitter and the lead once per repeated failure. `foremain top --queue` reads its folders (`done/<job>/failure-fingerprint`, `failure-tail`, `repeats/<fingerprint>/`), so the grouping above is built against it. The runner takes the same rules, and the same file names, when it is built.
 
 ## 24. Token economy
 

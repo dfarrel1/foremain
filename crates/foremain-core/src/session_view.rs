@@ -645,6 +645,67 @@ pub fn digest_name(s: &str) -> String {
     }
 }
 
+/// A job row that stands for failed jobs that failed the same way (design
+/// 23.18) says, first: `same failure x<N> · <the failure line> · jobs <a, b>`.
+pub const SAME_FAILURE: &str = "same failure x";
+
+/// The summary's stuck items for job rows that stand for failed jobs that
+/// failed the same way: `(name, what)`, one per such row.
+pub fn repeat_failures(rows: &[Row]) -> Vec<(String, String)> {
+    rows.iter()
+        .filter(|r| r.harness == "job" && r.last_said.starts_with(SAME_FAILURE))
+        .map(|r| {
+            (
+                format!("{} {}", r.machine, r.label),
+                clip(&r.last_said, 160).to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// [`digest_lines`], with `extra` (name, what) items added to the stuck line:
+/// the stuck list carries what the rows themselves show stuck, such as jobs
+/// that keep failing the same way, also when there is no summary.
+pub fn digest_lines_with(ov: &Overview, now: i64, extra: &[(String, String)]) -> Vec<Line> {
+    let mut out = digest_lines(ov, now);
+    if extra.is_empty() {
+        return out;
+    }
+    let more = extra
+        .iter()
+        .map(|(n, w)| format!("{n}: {w}"))
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    if let Some(Line::Digest { body, .. }) = out
+        .iter_mut()
+        .find(|l| matches!(l, Line::Digest { label: "stuck", .. }))
+    {
+        body.push_str("  ·  ");
+        body.push_str(&more);
+        return out;
+    }
+    let at = out
+        .iter()
+        .position(|l| {
+            matches!(
+                l,
+                Line::Digest {
+                    label: "duplicated",
+                    ..
+                }
+            )
+        })
+        .unwrap_or(out.len());
+    out.insert(
+        at,
+        Line::Digest {
+            label: "stuck",
+            body: more,
+        },
+    );
+    out
+}
+
 /// Lay out the summary digest: a header with its age and a stale flag, then
 /// one line per non-empty category, or the first sentence of each line of an
 /// older free-text summary.
@@ -1642,6 +1703,69 @@ mod tests {
         );
         assert_eq!(l[1], Line::SummaryText("One".into()));
         assert_eq!(digest_lines(&Overview::default(), NOW), vec![]);
+    }
+
+    #[test]
+    fn stuck_list_carries_jobs_that_fail_the_same_way() {
+        let job = |label: &str, said: &str| Row {
+            machine: "runner".into(),
+            harness: "job".into(),
+            label: label.into(),
+            last_said: said.into(),
+            ..row("x", View::Idle, 0, true)
+        };
+        let rows = [
+            job(
+                "job a +1",
+                "same failure x2 · test t ... FAILED · jobs a, b",
+            ),
+            job("job c", "FAILED exit 1 · boom"),
+        ];
+        let extra = repeat_failures(&rows);
+        assert_eq!(
+            extra,
+            [(
+                "runner job a +1".to_owned(),
+                "same failure x2 · test t ... FAILED · jobs a, b".to_owned()
+            )]
+        );
+        // Added to the stuck line the summary has.
+        let ov: Overview = serde_json::from_str(
+            r#"{"at":1799996400000,"digest":{"stuck":[{"session":"c","what":"z"}],"dupes":[{"session":"d","what":"e"}]}}"#,
+        )
+        .unwrap();
+        let l = digest_lines_with(&ov, NOW, &extra);
+        assert_eq!(
+            l[1],
+            Line::Digest {
+                label: "stuck",
+                body: "c: z  ·  runner job a +1: same failure x2 · test t ... FAILED · jobs a, b"
+                    .into()
+            }
+        );
+        // A summary with no stuck line gets one, before duplicated.
+        let ov: Overview = serde_json::from_str(
+            r#"{"at":1799996400000,"digest":{"moving":[{"session":"a","what":"x"}],"dupes":[{"session":"d","what":"e"}]}}"#,
+        )
+        .unwrap();
+        let l = digest_lines_with(&ov, NOW, &extra);
+        assert!(matches!(l[2], Line::Digest { label: "stuck", .. }), "{l:?}");
+        assert!(
+            matches!(
+                l[3],
+                Line::Digest {
+                    label: "duplicated",
+                    ..
+                }
+            ),
+            "{l:?}"
+        );
+        // No summary at all: the stuck line alone.
+        let l = digest_lines_with(&Overview::default(), NOW, &extra);
+        assert_eq!(l.len(), 1);
+        assert!(matches!(l[0], Line::Digest { label: "stuck", .. }));
+        // Nothing to add: the summary as it was.
+        assert_eq!(digest_lines_with(&Overview::default(), NOW, &[]), vec![]);
     }
 
     #[test]

@@ -99,7 +99,11 @@ impl TopState {
     /// Lines of the session list.
     pub fn lines(&self, width: usize) -> Vec<VLine> {
         let mut v = if self.opts.show_summary {
-            session_view::digest_lines(&self.overview, self.now)
+            session_view::digest_lines_with(
+                &self.overview,
+                self.now,
+                &session_view::repeat_failures(&self.rows),
+            )
         } else {
             Vec::new()
         };

@@ -6,11 +6,18 @@
 //! `queue/<job>/`, `running/<job>/` and `done/<job>/`; a job folder may
 //! hold `run.log` and, once finished, `exit` (the exit code). Read with
 //! `foremain top --json --queue <dir> --machine <name>`.
+//!
+//! Failed jobs that failed the same way show as one row (design 23.18):
+//! `same failure x<N> · <the failure line> · jobs <a, b, …>`. The groups
+//! are the relay's `repeats/<fingerprint>/` (`line`, `jobs`: a failure line
+//! found in failed jobs with different scripts) and failed jobs whose
+//! `done/<job>/failure-fingerprint` is the same.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use foremain_core::session_view::{Row, View};
+use foremain_core::session_view::{Row, SAME_FAILURE, View};
 
 /// The relay counts as up while `STATUS` is younger than this (seconds).
 pub const RELAY_FRESH_SECS: i64 = 60;
@@ -63,6 +70,68 @@ fn job_row(
         tab: None,
         note: None,
     }
+}
+
+/// One group of failed jobs that failed the same way: its fingerprint, the
+/// failure line, every job in it (oldest first, shown or not).
+#[derive(Debug, Clone, PartialEq)]
+struct Failure {
+    fp: String,
+    line: String,
+    jobs: Vec<String>,
+}
+
+fn first_line(p: &Path) -> String {
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|t| t.lines().find(|l| !l.trim().is_empty()).map(str::to_owned))
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+/// The groups of two or more failed jobs: the relay's repeats, then jobs
+/// with the same failure fingerprint.
+fn failures(dir: &Path) -> Vec<Failure> {
+    let mut out = Vec::new();
+    let rep = dir.join("repeats");
+    for fp in jobs(&rep) {
+        let jobs: Vec<String> = fs::read_to_string(rep.join(&fp).join("jobs"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if jobs.len() >= 2 {
+            out.push(Failure {
+                line: first_line(&rep.join(&fp).join("line")),
+                fp,
+                jobs,
+            });
+        }
+    }
+    let done = dir.join("done");
+    let mut by_fp: BTreeMap<String, Vec<(i64, String)>> = BTreeMap::new();
+    for job in jobs(&done) {
+        let fp = first_line(&done.join(&job).join("failure-fingerprint"));
+        if fp.is_empty() || fp == "none" {
+            continue;
+        }
+        let at = mtime(&done.join(&job).join("exit")).unwrap_or(0);
+        by_fp.entry(fp).or_default().push((at, job));
+    }
+    for (fp, mut v) in by_fp {
+        if v.len() >= 2 {
+            v.sort();
+            out.push(Failure {
+                line: first_line(&done.join(&v[v.len() - 1].1).join("failure-tail")),
+                fp,
+                jobs: v.into_iter().map(|(_, j)| j).collect(),
+            });
+        }
+    }
+    out
 }
 
 fn jobs(dir: &Path) -> Vec<String> {
@@ -125,6 +194,16 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
         }
     }
     let done = dir.join("done");
+    let groups = failures(dir);
+    // A shown failed job in a group goes into the group's one row: the group
+    // with the most jobs, when it is in several.
+    let group_of = |job: &str| {
+        groups
+            .iter()
+            .filter(|g| g.jobs.iter().any(|j| j == job))
+            .max_by(|a, b| a.jobs.len().cmp(&b.jobs.len()).then(b.fp.cmp(&a.fp)))
+    };
+    let mut grouped: BTreeMap<String, (usize, i64, Vec<String>)> = BTreeMap::new();
     for job in jobs(&done) {
         let jd = done.join(&job);
         let at = mtime(&jd.join("exit")).or_else(|| mtime(&jd)).unwrap_or(0);
@@ -133,6 +212,16 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
         }
         let code = fs::read_to_string(jd.join("exit"))
             .map_or_else(|_| String::new(), |t| t.trim().to_owned());
+        if !matches!(code.as_str(), "0" | "")
+            && let Some(g) = group_of(&job)
+        {
+            let e = grouped
+                .entry(g.fp.clone())
+                .or_insert_with(|| (out.len(), 0, Vec::new()));
+            e.1 = e.1.max(at);
+            e.2.push(job);
+            continue;
+        }
         let tail = last_line(&jd.join("run.log"));
         let what = match code.as_str() {
             "0" => format!("finished · {tail}"),
@@ -140,6 +229,29 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
             c => format!("FAILED exit {c} · {tail}"),
         };
         out.push(job_row(machine, dir, &job, View::Idle, what, at, false));
+    }
+    // Each group's row goes where its first shown job would have been; the
+    // later ones first, so the earlier places do not move.
+    let mut rows: Vec<(usize, Row)> = grouped
+        .into_iter()
+        .filter_map(|(fp, (pos, at, shown))| {
+            let g = groups.iter().find(|g| g.fp == fp)?;
+            let newest = g.jobs.iter().rev().find(|j| shown.contains(j))?;
+            let what = format!(
+                "{SAME_FAILURE}{} · {} · jobs {}",
+                g.jobs.len(),
+                g.line,
+                g.jobs.join(", ")
+            );
+            let mut r = job_row(machine, dir, newest, View::Idle, what, at, true);
+            r.session_id = format!("{machine}-failure-{fp}");
+            r.label = format!("job {newest} +{}", g.jobs.len() - 1);
+            Some((pos, r))
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    for (pos, r) in rows {
+        out.insert(pos, r);
     }
     out
 }
@@ -211,5 +323,79 @@ mod tests {
             "{}",
             r.last_said
         );
+    }
+
+    #[test]
+    fn failed_jobs_that_fail_the_same_way_are_one_row() {
+        let d = tempfile::tempdir().unwrap();
+        let q = d.path();
+        touch(&q.join("STATUS"), "up running=0/6 queued=0 repeats=1\n", 5);
+        // Three jobs with different scripts share a failure line (the relay's
+        // repeat record); one of them is older than the window.
+        for (job, ago) in [("gj-a-1", 9000), ("gj-a-2", 600), ("gj-b-1", 300)] {
+            touch(
+                &q.join(format!("done/{job}/run.log")),
+                "test t ... FAILED\nstep: done\n",
+                ago,
+            );
+            touch(&q.join(format!("done/{job}/exit")), "1\n", ago);
+        }
+        touch(
+            &q.join("repeats/aad1700121de/line"),
+            "test t ... FAILED\n",
+            300,
+        );
+        touch(
+            &q.join("repeats/aad1700121de/jobs"),
+            "gj-a-1\ngj-a-2\ngj-b-1\n",
+            300,
+        );
+        // Two more with the same failure fingerprint and no repeat record.
+        for (job, ago) in [("x-1", 500), ("x-2", 200)] {
+            touch(&q.join(format!("done/{job}/exit")), "101\n", ago);
+            touch(
+                &q.join(format!("done/{job}/failure-fingerprint")),
+                "0123456789ab\n",
+                ago,
+            );
+            touch(
+                &q.join(format!("done/{job}/failure-tail")),
+                "error: pathspec '<hex>' did not match\n",
+                ago,
+            );
+        }
+        // A failure of its own, and a job that passed.
+        touch(&q.join("done/lone/run.log"), "boom\n", 100);
+        touch(&q.join("done/lone/exit"), "2\n", 100);
+        touch(&q.join("done/fine/exit"), "0\n", 100);
+        let now = super::super::ctx::unix_now();
+        let rows = rows(q, "runner", now);
+        let got: Vec<(&str, &str)> = rows
+            .iter()
+            .skip(1)
+            .map(|r| (r.label.as_str(), r.last_said.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("job fine", "finished · "),
+                (
+                    "job gj-b-1 +2",
+                    "same failure x3 · test t ... FAILED · jobs gj-a-1, gj-a-2, gj-b-1"
+                ),
+                ("job lone", "FAILED exit 2 · boom"),
+                (
+                    "job x-2 +1",
+                    "same failure x2 · error: pathspec '<hex>' did not match · jobs x-1, x-2"
+                ),
+            ]
+        );
+        let g = &rows[2];
+        assert!(g.named, "a group row never folds");
+        assert_eq!(g.session_id, "runner-failure-aad1700121de");
+        // The summary's stuck list carries both groups.
+        let stuck = foremain_core::session_view::repeat_failures(&rows);
+        assert_eq!(stuck.len(), 2);
+        assert_eq!(stuck[0].0, "runner job gj-b-1 +2");
     }
 }
