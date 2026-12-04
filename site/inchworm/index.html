@@ -71,9 +71,9 @@
       <thead><tr><th>Part</th><th>What it does</th><th>Status</th></tr></thead>
       <tbody>
         <tr><td><code>skills/inchworm</code></td><td>The skill every coding agent loads: answer or effect, the fast moves, cheap loop first, the metric loop and the checklist before anything runs unattended</td><td><span class="tag built">built</span></td></tr>
-        <tr><td>The inchworm gate</td><td>A guard in the pre-tool hook: a long run in an area with a record of slow failures is refused until the session's probe record names the run and its seams, each probe passed</td><td><span class="tag written">being built</span></td></tr>
-        <tr><td>The repeat-failure refusal</td><td>A job whose script is identical to one in the failure ledger is refused; a rerun must say what changed and show the probe of the failing step</td><td><span class="tag written">being built</span></td></tr>
-        <tr><td>The daily review</td><td>Reads the past day's sessions for the tell (a long command run again to learn one more fact, waiting inside a turn) and names an owner for each fix</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td><code>guard.inchworm</code></td><td>A guard in the pre-tool hook: a long run in an area with a record of slow failures is refused until the session's probe record names the run and its seams, each probe passed</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td>The identical-resubmission rule</td><td>Part of <code>guard.inchworm</code>: a job whose script is identical to one in the failure ledger is refused; a rerun must say what changed and show the probe of the failing step</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td><code>foremain review inchworm</code></td><td>The daily review: reads the past day's sessions for the tell (a long command run again to learn one more fact, waiting inside a turn) and names an owner for each fix</td><td><span class="tag written">being built</span></td></tr>
         <tr><td><code>repeated-long-commands.sql</code></td><td>A saved query: commands over a minute run again unchanged in the same session within half an hour</td><td><span class="tag designed">designed</span></td></tr>
         <tr><td><code>foremain loop run</code></td><td>The keep/discard loop run unattended: one change per iteration, measured, kept only when it beats the best score</td><td><span class="tag designed">designed</span></td></tr>
       </tbody>
