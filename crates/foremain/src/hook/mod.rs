@@ -856,7 +856,8 @@ fn claim_warnings(run: &Run, tracker_dir: &str, out: &mut Outcome) {
         return;
     };
     let paths = if t.paths.is_empty() { t.scope } else { t.paths };
-    let env = foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env =
+        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     for w in crate::claims::context_warnings(&env, &run.cwd, &paths) {
         out.context.push(format!("Claim overlap: {w}"));
     }
@@ -871,7 +872,8 @@ fn asks_deliver(run: &Run, out: &mut Outcome) {
     // An answer given on another machine (the phone page, the person's
     // other computer, the teammate the ask was routed to) is recorded here
     // first, so it is delivered like a local one.
-    let env = foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env =
+        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     if let Some(opened) = crate::sessions::ask_sync::open(&env, &run.cwd) {
         let team = crate::sessions::ask_sync::team(&env);
         let events = crate::sessions::ask_sync::events(

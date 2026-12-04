@@ -54,8 +54,7 @@ pub fn reader(opened: &Opened, team: Option<&Team>) -> Reader {
     let party = opened.config.party.clone();
     let roles = team
         .and_then(|t| t.directory.person(&handle))
-        .map(|p| p.roles.clone())
-        .unwrap_or_default();
+        .map_or_default(|p| p.roles.clone());
     Reader {
         handle,
         party,
@@ -169,7 +168,7 @@ fn post_with_ref(opened: &Opened, o: &PostOpts, ask_id: &str) -> Result<(), Stri
     ev.ns.clone_from(&o.ns);
     ev.topic.clone_from(&o.topic);
     ev.msg.clone_from(&o.msg);
-    ev.ref_id = ask_id.to_owned();
+    ask_id.clone_into(&mut ev.ref_id);
     if ev.ns != INTERNAL {
         ev.host.clear();
         ev.cwd.clear();

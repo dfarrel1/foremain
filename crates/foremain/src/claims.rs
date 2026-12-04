@@ -19,6 +19,7 @@ use foremain_core::claim::{self, Claim, Held, Overlap};
 use crate::sessions::ask_sync;
 
 /// The bus claims travel on for one repository.
+#[derive(Debug)]
 pub struct ClaimBus {
     opened: Opened,
     team_ns: Option<String>,
@@ -99,6 +100,5 @@ pub fn context_warnings(env: &Env, dir: &Path, paths: &[String]) -> Vec<String> 
         return vec![];
     }
     ClaimBus::open(env, dir)
-        .map(|b| b.overlaps(paths).iter().map(Overlap::warning).collect())
-        .unwrap_or_default()
+        .map_or_default(|b| b.overlaps(paths).iter().map(Overlap::warning).collect())
 }

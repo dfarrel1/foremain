@@ -339,61 +339,62 @@ pub(crate) fn lens_asks(ctx: &Ctx) -> PathBuf {
     ctx.claude().join("lens/asks")
 }
 
+/// `asks list`: this machine's asks that need this person, then open asks
+/// from other machines on the bus that need them.
+fn asks_list(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let mut skipped = Vec::new();
+    asks::prune(&ctx.asks(), ctx.now);
+    let remote = RemoteAsks::read(ctx);
+    let mut all: Vec<asks::Loaded> = asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
+    all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
+    // An ask routed to someone else is theirs to answer: it is on
+    // their queue, not the asker's, unless --all asks for everything.
+    let shown: Vec<&asks::Loaded> = all
+        .iter()
+        .filter(|l| {
+            m.get_flag("all")
+                || (l.ask.status == AskStatus::Open
+                    && l.ask.route == foremain_core::team::Route::Own)
+        })
+        .collect();
+    let local_ids: Vec<String> = all.iter().map(|l| l.ask.id.clone()).collect();
+    let others: Vec<foremain_core::ask::Ask> = remote.as_ref().map_or_default(|r| {
+        ask_sync::remote_open(&r.folded, &local_ids, &r.me)
+            .into_iter()
+            .map(|f| f.ask.to_ask())
+            .collect()
+    });
+    for sk in &skipped {
+        eprintln!("skipped {sk}");
+    }
+    if m.get_flag("json") {
+        let mut v: Vec<&foremain_core::ask::Ask> = shown.iter().map(|l| &l.ask).collect();
+        v.extend(others.iter());
+        println!("{}", serde_json::to_string(&v).unwrap_or_default());
+    } else if shown.is_empty() && others.is_empty() {
+        println!("Nothing needs you right now.");
+    } else {
+        for l in shown {
+            println!("{}", asks::list_line(&l.ask, ctx.now));
+        }
+        for a in &others {
+            println!(
+                "{}\n             from {} on the bus",
+                asks::list_line(a, ctx.now),
+                a.attribution.display()
+            );
+        }
+        println!(
+            "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
     let mut skipped = Vec::new();
     match verb {
-        "list" => {
-            asks::prune(&ctx.asks(), ctx.now);
-            let remote = RemoteAsks::read(ctx);
-            let mut all: Vec<asks::Loaded> =
-                asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
-            all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
-            // An ask routed to someone else is theirs to answer: it is on
-            // their queue, not the asker's, unless --all asks for everything.
-            let shown: Vec<&asks::Loaded> = all
-                .iter()
-                .filter(|l| {
-                    m.get_flag("all")
-                        || (l.ask.status == AskStatus::Open
-                            && l.ask.route == foremain_core::team::Route::Own)
-                })
-                .collect();
-            let local_ids: Vec<String> = all.iter().map(|l| l.ask.id.clone()).collect();
-            let others: Vec<foremain_core::ask::Ask> = remote
-                .as_ref()
-                .map(|r| {
-                    ask_sync::remote_open(&r.folded, &local_ids, &r.me)
-                        .into_iter()
-                        .map(|f| f.ask.to_ask())
-                        .collect()
-                })
-                .unwrap_or_default();
-            for sk in &skipped {
-                eprintln!("skipped {sk}");
-            }
-            if m.get_flag("json") {
-                let mut v: Vec<&foremain_core::ask::Ask> = shown.iter().map(|l| &l.ask).collect();
-                v.extend(others.iter());
-                println!("{}", serde_json::to_string(&v).unwrap_or_default());
-            } else if shown.is_empty() && others.is_empty() {
-                println!("Nothing needs you right now.");
-            } else {
-                for l in shown {
-                    println!("{}", asks::list_line(&l.ask, ctx.now));
-                }
-                for a in &others {
-                    println!(
-                        "{}\n             from {} on the bus",
-                        asks::list_line(a, ctx.now),
-                        a.attribution.display()
-                    );
-                }
-                println!(
-                    "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
-                );
-            }
-            ExitCode::SUCCESS
-        }
+        "list" => asks_list(ctx, m),
         "answer" | "dismiss" => {
             let Some(id) = s(m, "id") else {
                 return ExitCode::from(2);
@@ -647,7 +648,11 @@ fn resolve_remote(
             &format!(
                 "ask {} is already {} by {} ({})\nfix: foremain asks list --all shows each ask's state",
                 f.ask.id,
-                if done.kind == Kind::Answer { "answered" } else { "dismissed" },
+                if done.kind == Kind::Answer {
+                    "answered"
+                } else {
+                    "dismissed"
+                },
                 done.by,
                 done.text
             ),
@@ -684,7 +689,11 @@ fn resolve_remote(
     }
     println!(
         "{} {}: {text}; posted on {} for {} to apply and deliver with its next prompt",
-        if kind == Kind::Answer { "answered" } else { "dismissed" },
+        if kind == Kind::Answer {
+            "answered"
+        } else {
+            "dismissed"
+        },
         f.ask.id,
         f.ns,
         f.ask.to_ask().attribution.display()
