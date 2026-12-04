@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inchworm · foremAIn</title>
+<meta name="description" content="The inchworm doctrine in foremAIn: before a slow step, ask whether you want an answer or an effect; find the seconds-long probe first, and let the slow run codify what the probe proved.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="inchworm.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="6" class="fp" style="stroke:var(--rule);stroke-width:2"/><path d="M7 16h18" style="stroke:var(--accent);stroke-width:3;fill:none"/><path d="M11 16v-6h6M17 16v6h6" style="stroke:var(--ink);stroke-width:2;fill:none"/></svg><span>fore<span class="ai">m<b>AI</b>n</span></span></a>
+    <nav aria-label="Sections">
+      <a href="#doctrine">Doctrine</a><a href="#machinery">Machinery</a><a href="../index.html">foremAIn</a>
+      <a class="gh" href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm/SKILL.md">The skill</a>
+    </nav>
+  </header>
+</div>
+
+<main id="top">
+<section class="hero worm-hero" aria-labelledby="name">
+  <div class="wrap">
+    <p class="prompt">&gt;_ answer or effect?<span class="cur" aria-hidden="true"></span></p>
+    <h1 class="wordmark" id="name">inchworm</h1>
+    <p class="tagline">Fix the small things that keep the work slow, one at a time, where they sit. Then the whole flow runs.</p>
+    <figure aria-label="Animated explainer" class="worm-figure">
+      <div class="stage">
+        <div class="stage-head"><span><b>Four inches, then the run</b> · illustrative scene</span><span class="size">drag the timeline to scrub</span></div>
+        <svg id="worm-stage" viewBox="0 0 800 452" role="img" aria-label="An inchworm crawls through a codebase. In four files it pinches over a defect: a test that sleeps and hopes, a value read from the wrong place, a name built in eight copies, a failed job resubmitted unchanged. Each defect is struck and repaired and the worm moves a short way. With the defects fixed it races through CI, the tests, the deployment, development and management, each stage turning green as it passes."></svg>
+      </div>
+      <div class="player"></div>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="doctrine">
+  <div class="wrap">
+    <p class="kicker">The doctrine</p>
+    <h2>Before a slow step, ask whether you want an answer or an effect</h2>
+    <p class="sub">A deploy, a release or a build you need is an effect: run it. A long run started to find something out is a question, and a question has a faster answer. Find the probe that takes seconds and gives a definite yes or no. The slow run comes afterwards, to codify and confirm what the probe proved.</p>
+    <div class="split">
+      <div class="prose">
+        <h3>Two motions, never one</h3>
+        <p>The fast move is the narrowest probe that answers one question: one test file instead of the suite, the compiler's check mode instead of a build, <code>curl</code> instead of an end-to-end run, the rendered template instead of a deploy. Throwaway quality is fine; speed is the point.</p>
+        <p>The slow move turns what the probe proved into something lasting: a test, a check, a guard, a fix, a decision record, written so the next person reads it instead of finding it out again.</p>
+        <p class="q">The tell is the same slow command run three or more times, each run showing one new fact. One probe at every seam would have shown all of them at once.</p>
+      </div>
+      <table class="mech pairs">
+        <thead><tr><th>Instead of</th><th>Ask the narrow question directly</th></tr></thead>
+        <tbody>
+          <tr><td>The whole test suite, to see whether one change broke something</td><td>The one test file, or the filter that covers the changed function</td></tr>
+          <tr><td>A CI round trip for each missing environment variable</td><td>Grep the code for every variable it reads and diff against the CI config, once</td></tr>
+          <tr><td>A deploy, to see whether a config renders</td><td>Render the template locally and read it</td></tr>
+          <tr><td>A full build, for one type error</td><td>The compiler's check mode on one crate</td></tr>
+          <tr><td>Running again, to see what is running</td><td>Read the object itself: the process list, the file on disk, the container's state</td></tr>
+          <tr><td>Submitting a failed job again, unchanged</td><td>Change what failed, or say why it will pass this time</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="machinery">
+  <div class="wrap">
+    <p class="kicker">The machinery</p>
+    <h2>The doctrine is enforced where agents work, not left as advice</h2>
+    <p class="sub">An agent reads the skill before a slow step. The gate refuses a long run that has no fresh probe behind it, and the same rule refuses a failed job sent again unchanged. A daily review reads the past day's sessions for the habit's tell and names who owns each fix.</p>
+    <table class="mech">
+      <thead><tr><th>Part</th><th>What it does</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><code>skills/inchworm</code></td><td>The skill every coding agent loads: answer or effect, the fast moves, cheap loop first, the metric loop and the checklist before anything runs unattended</td><td><span class="tag built">built</span></td></tr>
+        <tr><td>The inchworm gate</td><td>A guard in the pre-tool hook: a long run in an area with a record of slow failures is refused until the session's probe record names the run and its seams, each probe passed</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td>The repeat-failure refusal</td><td>A job whose script is identical to one in the failure ledger is refused; a rerun must say what changed and show the probe of the failing step</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td>The daily review</td><td>Reads the past day's sessions for the tell (a long command run again to learn one more fact, waiting inside a turn) and names an owner for each fix</td><td><span class="tag written">being built</span></td></tr>
+        <tr><td><code>repeated-long-commands.sql</code></td><td>A saved query: commands over a minute run again unchanged in the same session within half an hour</td><td><span class="tag designed">designed</span></td></tr>
+        <tr><td><code>foremain loop run</code></td><td>The keep/discard loop run unattended: one change per iteration, measured, kept only when it beats the best score</td><td><span class="tag designed">designed</span></td></tr>
+      </tbody>
+    </table>
+    <p class="hint">Statuses as in <code>docs/design.md</code>: built, being built (code written, not yet merged or measured), designed.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="../index.html">foremAIn</a><a href="https://github.com/dfarrel1/foremain">Repository</a><a href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm/SKILL.md">The inchworm skill</a>
+    <p>The animation is an illustration. The code in it shows the kind of defect each inch fixes; it is not a diff from this repository.</p>
+  </div>
+</footer>
+<script src="../assets/viz.js"></script>
+<script src="inchworm.js"></script>
+</body>
+</html>
