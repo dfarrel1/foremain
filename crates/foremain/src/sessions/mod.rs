@@ -308,6 +308,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             schema_version: session_view::SCHEMA_VERSION,
             machine: machine.clone(),
             sessions: queue::rows(&dir, &machine, ctx.now),
+            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
         };
         println!("{}", serde_json::to_string(&snap).unwrap_or_default());
         return ExitCode::SUCCESS;
@@ -321,6 +322,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             schema_version: session_view::SCHEMA_VERSION,
             machine: ctx.machine.clone(),
             sessions: top::local_rows(ctx, cache.as_ref()),
+            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
         };
         // The accounts and bus health ride along for `top` on another computer.
         let mut v = serde_json::to_value(&snap).unwrap_or_default();

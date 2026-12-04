@@ -218,6 +218,9 @@ pub struct Snapshot {
     pub machine: String,
     /// Its sessions.
     pub sessions: Vec<Row>,
+    /// Its CPU, memory and disk headroom, with each disk's forecast (30.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<crate::peripheral_resources::Resources>,
 }
 
 fn limit_re() -> &'static Regex {
@@ -1777,6 +1780,7 @@ mod tests {
             schema_version: 1,
             machine: "host-b".into(),
             sessions: r.clone(),
+            resources: None,
         };
         assert_eq!(
             parse_remote(&serde_json::to_string(&snap).unwrap(), NOW).unwrap(),
