@@ -1,0 +1,499 @@
+//! `foremain team`: create a team, invite and admit a person, remove one,
+//! and show the team this machine has applied (design 20.3).
+//!
+//! The directory lives in the team's desired-state repo as
+//! `team/directory.json`; `create`, `admit` and `remove` change it in a
+//! checkout of that repo and commit the change signed (`git commit -S`, with
+//! the person's own signing configuration), and every member's machine
+//! applies it through `foremain converge`, which verifies the signature.
+//! Key material comes from `abusd` (`keygen` and `tls`), so foremAIn never
+//! handles a private key.
+//!
+//! Joining is two steps. The teammate runs `foremain team join <invite>`,
+//! which makes their keys and authority when absent, follows the team's
+//! state repo, and writes a join request of public material only. An admin
+//! runs `foremain team admit <request>` and pushes.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command as Proc, ExitCode};
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::team::{Invite, JoinRequest, Machine, Person, TeamDirectory};
+use serde_json::Value;
+
+/// The verbs that are built.
+pub const BUILT: &[&str] = &["create", "invite", "join", "admit", "remove", "status"];
+
+/// Where a state repo keeps the directory.
+const DIRECTORY: &str = "team/directory.json";
+
+fn state_arg() -> Arg {
+    Arg::new("state")
+        .long("state")
+        .value_name("DIR")
+        .required(true)
+        .help("A checkout of the team's desired-state repo")
+}
+
+fn endpoint_arg() -> Arg {
+    Arg::new("endpoint")
+        .long("endpoint")
+        .value_name("ENDPOINT")
+        .action(ArgAction::Append)
+        .help("Where this machine's team link listens, as teammates reach it (tls/<address>:<port>); repeat for more")
+}
+
+/// The `team` command tree.
+pub fn command() -> Command {
+    Command::new("team")
+        .about("A team of people, each with their own party, machines and agents (design 20)")
+        .subcommand_required(true)
+        .subcommand(
+            Command::new("create")
+                .about("Write the first team directory, with you as its admin, and commit it signed")
+                .arg(Arg::new("name").required(true).value_name("NAME"))
+                .arg(state_arg())
+                .arg(endpoint_arg()),
+        )
+        .subcommand(
+            Command::new("invite")
+                .about("Write an invite for a person: the team, its state repo and its allowed signers")
+                .arg(Arg::new("handle").required(true).value_name("HANDLE"))
+                .arg(state_arg())
+                .arg(Arg::new("out").long("out").value_name("FILE").help("Write it here [default: standard output]")),
+        )
+        .subcommand(
+            Command::new("join")
+                .about("Join from an invite: make your keys when absent, follow the team's state repo, write a join request")
+                .arg(Arg::new("invite").required(true).value_name("INVITE"))
+                .arg(endpoint_arg())
+                .arg(Arg::new("out").long("out").value_name("FILE").help("Write the request here [default: team-join-<handle>.json]"))
+                .arg(
+                    Arg::new("no-converge")
+                        .long("no-converge")
+                        .action(ArgAction::SetTrue)
+                        .help("Do not set up foremain converge for the team's state repo"),
+                ),
+        )
+        .subcommand(
+            Command::new("admit")
+                .about("Add the person and machine of a join request to the directory and commit it signed")
+                .arg(Arg::new("request").required(true).value_name("REQUEST"))
+                .arg(state_arg()),
+        )
+        .subcommand(
+            Command::new("remove")
+                .about("Remove a person and their machines from the directory and commit it signed")
+                .arg(Arg::new("handle").required(true).value_name("HANDLE"))
+                .arg(state_arg()),
+        )
+        .subcommand(
+            Command::new("status")
+                .about("The team this machine has applied: members, machines, and whether this party is one")
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
+        )
+}
+
+fn fail(verb: &str, msg: &str) -> ExitCode {
+    eprintln!("foremain team {verb}: {msg}");
+    ExitCode::from(1)
+}
+
+fn s<'a>(m: &'a ArgMatches, k: &str) -> &'a str {
+    m.get_one::<String>(k).map_or("", String::as_str)
+}
+
+/// Run `foremain team`.
+pub fn run(m: &ArgMatches) -> ExitCode {
+    let Some((verb, vm)) = m.subcommand() else {
+        return ExitCode::from(2);
+    };
+    let r = match verb {
+        "create" => create(vm),
+        "invite" => invite(vm),
+        "join" => join(vm),
+        "admit" => admit(vm),
+        "remove" => remove(vm),
+        "status" => status(vm),
+        _ => return ExitCode::from(2),
+    };
+    match r {
+        Ok(out) => {
+            print!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(verb, &e),
+    }
+}
+
+// ---------- this machine ----------
+
+/// The `abusd` next to this `foremain`, else the one on PATH.
+fn abusd() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .map(|e| e.with_file_name("abusd"))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from("abusd"))
+}
+
+fn abusd_run(args: &[&str]) -> Result<String, String> {
+    let o = Proc::new(abusd())
+        .args(args)
+        .output()
+        .map_err(|e| format!("run abusd {args:?}: {e}\n  fix: install abusd beside foremain or on PATH"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "abusd {args:?} failed: {}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+fn bus_config_dir() -> Result<PathBuf, String> {
+    foremain_bus::Env::from_process()
+        .config_dir()
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// This person and this machine as directory entries, from `abusd keygen`
+/// (the machine's signing key) and this party's authority certificate. With
+/// `make`, keys, authority and certificate are created when absent.
+fn me(endpoints: Vec<String>, make: bool) -> Result<(Person, Machine), String> {
+    let env = foremain_bus::Env::from_process();
+    let cfg = foremain_bus::location::load_config(&env).map_err(|e| format!("{e:#}"))?;
+    if !foremain_core::team::valid_party(&cfg.party) {
+        return Err(format!(
+            "party {:?} is not set or not valid\n  fix: set party: <name> in {}",
+            cfg.party,
+            bus_config_dir()?.join("config.yaml").display()
+        ));
+    }
+    let tls = bus_config_dir()?.join("tls");
+    if make {
+        if !tls.join("ca.crt").exists() {
+            abusd_run(&["tls", "ca"])?;
+        }
+        if !tls.join("machine.crt").exists() {
+            abusd_run(&["tls", "request"])?;
+            let signed = tls.join("machine-signed.crt");
+            abusd_run(&[
+                "tls",
+                "sign",
+                &tls.join("machine.csr").display().to_string(),
+                "--out",
+                &signed.display().to_string(),
+            ])?;
+            abusd_run(&["tls", "install", &signed.display().to_string()])?;
+        }
+    }
+    let entry: Value = serde_json::from_str(&abusd_run(&["keygen"])?)
+        .map_err(|e| format!("abusd keygen printed no trust entry: {e}"))?;
+    let (kid, e) = entry
+        .as_object()
+        .and_then(|o| o.iter().next())
+        .ok_or("abusd keygen printed no trust entry")?;
+    let pem = std::fs::read_to_string(tls.join("ca.crt")).map_err(|err| {
+        format!(
+            "{}: {err}\n  fix: abusd tls ca (or foremain team join, which makes it)",
+            tls.join("ca.crt").display()
+        )
+    })?;
+    let fingerprint = foremain_core::team::pem_fingerprint(&pem)
+        .ok_or_else(|| format!("{} holds no certificate", tls.join("ca.crt").display()))?;
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let handle = foremain_bus::identity::owner(&env, &cwd);
+    if !foremain_core::team::valid_handle(&handle) {
+        return Err(format!(
+            "your handle {handle:?} is not a valid handle\n  fix: set FOREMAIN_OWNER to your handle (letters, digits, '.', '_', '-')"
+        ));
+    }
+    let machine = e["machine"].as_str().unwrap_or_default();
+    Ok((
+        Person {
+            handle,
+            party: cfg.party.clone(),
+            authority_fingerprint: fingerprint,
+            authority_certificate: Some(pem),
+            ..Person::default()
+        },
+        Machine {
+            party: cfg.party.clone(),
+            key_id: kid.clone(),
+            certificate_name: format!("{}.{machine}", cfg.party),
+            endpoints,
+            public: e["public"].as_str().map(String::from),
+        },
+    ))
+}
+
+fn endpoints(m: &ArgMatches) -> Vec<String> {
+    m.get_many::<String>("endpoint")
+        .map_or_else(Vec::new, |v| v.cloned().collect())
+}
+
+// ---------- the state repo ----------
+
+fn read_directory(state: &Path) -> Result<TeamDirectory, String> {
+    let p = state.join(DIRECTORY);
+    let text = std::fs::read_to_string(&p)
+        .map_err(|e| format!("{}: {e}\n  fix: foremain team create <name> --state {}", p.display(), state.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn git(state: &Path, args: &[&str]) -> Result<String, String> {
+    let o = Proc::new("git")
+        .arg("-C")
+        .arg(state)
+        .args(args)
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+/// Write the directory and commit it signed. The commit is what every
+/// member's convergence verifies, so an unsigned commit is refused here.
+fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> {
+    let problems = d.problems();
+    if !problems.is_empty() {
+        return Err(format!("the directory would have problems: {}", problems.join("; ")));
+    }
+    let p = state.join(DIRECTORY);
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut text = serde_json::to_string_pretty(d).map_err(|e| e.to_string())?;
+    text.push('\n');
+    std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
+    git(state, &["add", DIRECTORY])?;
+    git(state, &["commit", "-q", "-S", "-m", msg]).map_err(|e| {
+        format!(
+            "{e}\n  why: members apply the directory only from a signed commit (design 22.4)\n  fix: configure commit signing (git config gpg.format ssh; git config user.signingkey <key>) with a key in the repo's allowed signers, then re-run"
+        )
+    })?;
+    Ok(git(state, &["rev-parse", "--short", "HEAD"])?)
+}
+
+fn state_dir(m: &ArgMatches) -> PathBuf {
+    PathBuf::from(s(m, "state"))
+}
+
+// ---------- verbs ----------
+
+fn create(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    if state.join(DIRECTORY).exists() {
+        return Err(format!(
+            "{} already exists; a team has one directory\n  fix: foremain team admit/remove change it",
+            state.join(DIRECTORY).display()
+        ));
+    }
+    let (person, machine) = me(endpoints(m), true)?;
+    let handle = person.handle.clone();
+    let d = TeamDirectory::create(s(m, "name"), person, machine);
+    let c = commit(&state, &d, &format!("team {}: create, admin {handle}", d.team))?;
+    Ok(format!(
+        "created team {} with admin {handle} in {} (commit {c})\n  next: push it, then foremain team invite <handle> --state {}\n",
+        d.team,
+        state.display(),
+        state.display()
+    ))
+}
+
+fn invite(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    let d = read_directory(&state)?;
+    let handle = s(m, "handle");
+    if !foremain_core::team::valid_handle(handle) {
+        return Err(format!("{handle:?} is not a handle"));
+    }
+    let url = git(&state, &["remote", "get-url", "origin"]).unwrap_or_else(|_| {
+        std::fs::canonicalize(&state)
+            .unwrap_or_else(|_| state.clone())
+            .display()
+            .to_string()
+    });
+    let state_yaml = std::fs::read_to_string(state.join(foremain_core::converge::STATE_FILE)).ok();
+    let signers_file = foremain_core::converge::signers_path(state_yaml.as_deref())?;
+    let signers = std::fs::read_to_string(state.join(&signers_file))
+        .map_err(|e| format!("{}: {e}", state.join(&signers_file).display()))?;
+    let inv = Invite {
+        schema_version: 1,
+        team: d.team,
+        handle: handle.to_owned(),
+        state: url,
+        signers,
+    };
+    let text = serde_json::to_string_pretty(&inv).map_err(|e| e.to_string())? + "\n";
+    match m.get_one::<String>("out") {
+        Some(out) => {
+            std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
+            Ok(format!("wrote the invite for {handle} to {out}; send it to them\n"))
+        }
+        None => Ok(text),
+    }
+}
+
+fn join(m: &ArgMatches) -> Result<String, String> {
+    let path = s(m, "invite");
+    let inv: Invite = serde_json::from_str(
+        &std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+    )
+    .map_err(|e| format!("{path} is not a team invite: {e}"))?;
+    let (person, machine) = me(endpoints(m), true)?;
+    if person.handle != inv.handle {
+        return Err(format!(
+            "the invite is for {}, and you are {}\n  fix: run it as {} (FOREMAIN_OWNER={}), or ask for an invite for {}",
+            inv.handle, person.handle, inv.handle, inv.handle, person.handle
+        ));
+    }
+    let mut out = String::new();
+    if !m.get_flag("no-converge") {
+        let paths = foremain_sys::paths::Paths::from_process();
+        let cfg = paths.config().map_err(|e| e.to_string())?;
+        let signers = cfg.join("foremain/team").join(format!("{}.allowed_signers", inv.team));
+        if let Some(d) = signers.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&signers, &inv.signers).map_err(|e| format!("{}: {e}", signers.display()))?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let o = Proc::new(exe)
+            .args(["converge", "init", &inv.state, "--signers"])
+            .arg(&signers)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !o.status.success() {
+            return Err(format!(
+                "foremain converge init {} failed: {}",
+                inv.state,
+                String::from_utf8_lossy(&o.stderr).trim()
+            ));
+        }
+        out.push_str(&format!("following the team's state repo {}\n", inv.state));
+    }
+    let req = JoinRequest {
+        schema_version: 1,
+        team: inv.team.clone(),
+        person,
+        machine,
+    };
+    let file = m
+        .get_one::<String>("out")
+        .cloned()
+        .unwrap_or_else(|| format!("team-join-{}.json", inv.handle));
+    let text = serde_json::to_string_pretty(&req).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(&file, text).map_err(|e| format!("{file}: {e}"))?;
+    let directory = foremain_sys::paths::Paths::from_process()
+        .config()
+        .map_err(|e| e.to_string())?
+        .join("foremain/converged/team/directory.json");
+    out.push_str(&format!(
+        "wrote the join request {file} (public keys and certificates only); send it to a team admin\n\
+         add to {}:\n  \"team\": {{\"name\": \"{}\", \"directory\": \"{}\", \"buses\": [\"<bus>\"], \"listen\": {}}}\n\
+         once admitted: foremain converge --apply, and abusd applies the directory without a restart\n",
+        bus_config_dir()?.join("abusd.json").display(),
+        inv.team,
+        directory.display(),
+        serde_json::to_string(&req.machine.endpoints).unwrap_or_default()
+    ));
+    Ok(out)
+}
+
+fn admit(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    let mut d = read_directory(&state)?;
+    let path = s(m, "request");
+    let req: JoinRequest = serde_json::from_str(
+        &std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+    )
+    .map_err(|e| format!("{path} is not a join request: {e}"))?;
+    d.admit(&req)?;
+    let c = commit(
+        &state,
+        &d,
+        &format!(
+            "team {}: admit {} (party {}, machine {})",
+            d.team, req.person.handle, req.person.party, req.machine.certificate_name
+        ),
+    )?;
+    Ok(format!(
+        "admitted {} (party {}) to team {} (commit {c})\n  next: push the state repo; every member converges to it\n",
+        req.person.handle, req.person.party, d.team
+    ))
+}
+
+fn remove(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    let mut d = read_directory(&state)?;
+    let gone = d.remove(s(m, "handle"))?;
+    let c = commit(
+        &state,
+        &d,
+        &format!("team {}: remove {} (party {})", d.team, gone.handle, gone.party),
+    )?;
+    Ok(format!(
+        "removed {} (party {}) from team {} (commit {c})\n  next: push the state repo; each daemon refuses {}'s events once it converges, without a restart\n",
+        gone.handle, gone.party, d.team, gone.handle
+    ))
+}
+
+fn status(m: &ArgMatches) -> Result<String, String> {
+    let paths = foremain_sys::paths::Paths::from_process();
+    let p = paths
+        .config()
+        .map_err(|e| e.to_string())?
+        .join("foremain/converged/team/directory.json");
+    let text = std::fs::read_to_string(&p).map_err(|e| {
+        format!(
+            "no team directory applied at {}: {e}\n  fix: foremain team join <invite>, then foremain converge --apply once admitted",
+            p.display()
+        )
+    })?;
+    let d: TeamDirectory = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let env = foremain_bus::Env::from_process();
+    let party = foremain_bus::location::load_config(&env)
+        .map(|c| c.party)
+        .unwrap_or_default();
+    let v = d.view(&party);
+    if m.get_flag("json") {
+        return Ok(serde_json::json!({
+            "team": d.team, "space": v.space, "member": v.member, "party": party,
+            "members": v.people.iter().map(|(h, p)| serde_json::json!({"handle": h, "party": p})).collect::<Vec<_>>(),
+            "machines": d.machines.iter().map(|m| &m.certificate_name).collect::<Vec<_>>(),
+            "problems": d.problems(),
+        })
+        .to_string()
+            + "\n");
+    }
+    let mut out = format!(
+        "team {} (space shared/{}); this party {party} is {}\n",
+        d.team,
+        v.space,
+        if v.member { "a member" } else { "not a member" }
+    );
+    for (h, p) in &v.people {
+        let machines: Vec<&str> = d
+            .machines
+            .iter()
+            .filter(|m| &m.party == p)
+            .map(|m| m.certificate_name.as_str())
+            .collect();
+        out.push_str(&format!(
+            "  {h}@{p}{}  {}\n",
+            if d.admins.contains(h) { " (admin)" } else { "" },
+            machines.join(" ")
+        ));
+    }
+    for problem in d.problems() {
+        out.push_str(&format!("  PROBLEM {problem}\n"));
+    }
+    Ok(out)
+}
