@@ -104,13 +104,21 @@ impl Paint {
 /// The words for one direction. `from` reads "from <peer>", `to` "to <peer>".
 pub fn dir_words(d: &Dir, peer: &str, me: &str, to: bool, now: i64) -> (String, bool) {
     match d {
-        Dir::Ok { last } if to => (format!("arriving; {peer} heard {me} {} ago", ago(now, *last)), false),
+        Dir::Ok { last } if to => (
+            format!("arriving; {peer} heard {me} {} ago", ago(now, *last)),
+            false,
+        ),
         Dir::Ok { last } => (format!("delivering; last {} ago", ago(now, *last)), false),
         Dir::Late { since, .. } if to => (
-            format!("NOT ARRIVING for {} ({peer}'s own report)", ago(now, *since)),
+            format!(
+                "NOT ARRIVING for {} ({peer}'s own report)",
+                ago(now, *since)
+            ),
             true,
         ),
-        Dir::Late { last: None, since } => (format!("NOTHING received for {}", ago(now, *since)), true),
+        Dir::Late { last: None, since } => {
+            (format!("NOTHING received for {}", ago(now, *since)), true)
+        }
         Dir::Late { since, .. } => (format!("NOT ARRIVING for {}", ago(now, *since)), true),
         Dir::Unknown(why) => (format!("unknown: {why}"), false),
     }
@@ -141,7 +149,11 @@ pub fn lane_lines(
         "bus {} · {link} · {reconnects} reconnect(s) in the last hour",
         lane_name(h)
     ));
-    let count = |m: &str| sessions.get(m).map_or_else(|| "sessions ?".into(), |n| format!("{n} session(s)"));
+    let count = |m: &str| {
+        sessions
+            .get(m)
+            .map_or_else(|| "sessions ?".into(), |n| format!("{n} session(s)"))
+    };
     out.push(format!(
         "  {:<12} this computer   abusd {}   {}",
         h.me,
@@ -155,12 +167,23 @@ pub fn lane_lines(
             (Some(false), _) => paint.red("down"),
             (None, _) => "unknown".to_owned(),
         };
-        let party = parties.get(&peer).map_or(String::new(), |p| format!("party {p}"));
-        out.push(format!("  {peer:<12} {party:<15} {up:<4}   {}", count(&peer)));
+        let party = parties
+            .get(&peer)
+            .map_or(String::new(), |p| format!("party {p}"));
+        out.push(format!(
+            "  {peer:<12} {party:<15} {up:<4}   {}",
+            count(&peer)
+        ));
         let (fw, fl) = dir_words(&from, &peer, &h.me, false, now);
         let (tw, tl) = dir_words(&to, &peer, &h.me, true, now);
-        out.push(format!("      from {peer:<10} {}", if fl { paint.red(&fw) } else { fw }));
-        out.push(format!("      to   {peer:<10} {}", if tl { paint.red(&tw) } else { tw }));
+        out.push(format!(
+            "      from {peer:<10} {}",
+            if fl { paint.red(&fw) } else { fw }
+        ));
+        out.push(format!(
+            "      to   {peer:<10} {}",
+            if tl { paint.red(&tw) } else { tw }
+        ));
         if let Some(d) = &p.drift {
             out.push(format!("      drift          {d}"));
         }
@@ -210,7 +233,12 @@ fn dir_json(d: &Dir) -> Value {
 }
 
 /// The JSON of one lane, for `--json`.
-pub fn lane_json(h: &Health, now: i64, sessions: &BTreeMap<String, usize>, parties: &BTreeMap<String, String>) -> Value {
+pub fn lane_json(
+    h: &Health,
+    now: i64,
+    sessions: &BTreeMap<String, usize>,
+    parties: &BTreeMap<String, String>,
+) -> Value {
     let peers: Vec<Value> = h
         .links(now)
         .into_iter()
@@ -267,7 +295,10 @@ fn sessions() -> BTreeMap<String, usize> {
     let Ok(ctx) = crate::sessions::ctx::Ctx::from_process() else {
         return out;
     };
-    out.insert(ctx.machine.clone(), crate::sessions::collect::snapshot(&ctx).len());
+    out.insert(
+        ctx.machine.clone(),
+        crate::sessions::collect::snapshot(&ctx).len(),
+    );
     if let Some(bus) = ctx.config.bus.clone() {
         for r in crate::sessions::recover::published_rows(&ctx, &bus) {
             *out.entry(r.machine).or_insert(0) += 1;
@@ -341,7 +372,9 @@ fn ssh_host(env: &Env, peer: &str, given: Option<&String>) -> String {
 pub const RESTART_SCRIPT: &str = r#"for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/*abusd*.service; do [ -e "$f" ] || continue; u=$(basename "$f"); systemctl --user restart "$u" && echo "restarted $u (systemd)" && exit 0; done; for f in "$HOME"/Library/LaunchAgents/*abusd*.plist; do [ -e "$f" ] || continue; l=$(basename "$f" .plist); launchctl kickstart -k "gui/$(id -u)/$l" && echo "restarted $l (launchd)" && exit 0; done; echo "no abusd unit installed" >&2; exit 1"#;
 
 fn restart_local() -> Result<String> {
-    let o = std::process::Command::new("sh").args(["-c", RESTART_SCRIPT]).output()?;
+    let o = std::process::Command::new("sh")
+        .args(["-c", RESTART_SCRIPT])
+        .output()?;
     if o.status.success() {
         Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
     } else {
@@ -366,13 +399,16 @@ fn healed(dir: &Path, peer: &str, wait: Duration) -> bool {
         let now = now();
         let lanes = load(dir);
         let ok = !lanes.is_empty()
-            && lanes.iter().filter(|h| h.peers.contains_key(peer)).all(|h| {
-                abusd_fresh(h, now)
-                    && h.links(now)
-                        .iter()
-                        .filter(|l| l.peer == peer)
-                        .all(|l| matches!(l.from, Dir::Ok { .. }) && !l.to.is_late())
-            });
+            && lanes
+                .iter()
+                .filter(|h| h.peers.contains_key(peer))
+                .all(|h| {
+                    abusd_fresh(h, now)
+                        && h.links(now)
+                            .iter()
+                            .filter(|l| l.peer == peer)
+                            .all(|l| matches!(l.from, Dir::Ok { .. }) && !l.to.is_late())
+                });
         if ok {
             return true;
         }
@@ -418,7 +454,10 @@ fn repair(env: &Env, m: &ArgMatches) -> Result<bool> {
     if peers.is_empty() {
         if lanes.is_empty() {
             println!("no bus health here; restarting this computer's abusd");
-            println!("step 1 restart here: {}", restart_local().unwrap_or_else(|e| format!("failed: {e:#}")));
+            println!(
+                "step 1 restart here: {}",
+                restart_local().unwrap_or_else(|e| format!("failed: {e:#}"))
+            );
             return Ok(healed_any(&dir, wait));
         }
         println!("every link is live; nothing to repair (--force runs the steps anyway)");
@@ -477,7 +516,9 @@ fn repair(env: &Env, m: &ArgMatches) -> Result<bool> {
             if ok {
                 "healed".to_owned()
             } else {
-                format!("NOT healed after every step; events cross only by ssh copy (foremain bus repair --peer {peer} again, or fallback_ssh in abusd.json)")
+                format!(
+                    "NOT healed after every step; events cross only by ssh copy (foremain bus repair --peer {peer} again, or fallback_ssh in abusd.json)"
+                )
             }
         );
         all_ok &= ok;
@@ -514,7 +555,13 @@ mod tests {
     }
 
     fn report(of: &str, last: i64) -> BTreeMap<String, Heard> {
-        BTreeMap::from([(of.to_string(), Heard { last, last_event: None })])
+        BTreeMap::from([(
+            of.to_string(),
+            Heard {
+                last,
+                last_event: None,
+            },
+        )])
     }
 
     /// The 4 Dec screen on the laptop: from the workhorse delivers, to the
@@ -525,7 +572,12 @@ mod tests {
         h.dials = true;
         h.presence("workhorse", true, 5);
         let t = 18 * 60 + 100;
-        h.canary(&canary("workhorse", t), Some(&report("laptop", 100)), t, (&[], "t"));
+        h.canary(
+            &canary("workhorse", t),
+            Some(&report("laptop", 100)),
+            t,
+            (&[], "t"),
+        );
         h.fallback = Some(Fallback {
             host: "workhorse".into(),
             at: t - 40,
@@ -537,11 +589,26 @@ mod tests {
         let sessions = BTreeMap::from([("laptop".into(), 6), ("workhorse".into(), 4)]);
         let parties = BTreeMap::from([("workhorse".into(), "p1".into())]);
         let text = lane_lines(&h, t, &sessions, &parties, Paint(false)).join("\n");
-        assert!(text.contains("bus ops · link DEGRADED; carried by ssh fallback"), "{text}");
-        assert!(text.contains("laptop       this computer   abusd running   6 session(s)"), "{text}");
-        assert!(text.contains("from workhorse  delivering; last 0s ago"), "{text}");
-        assert!(text.contains("to   workhorse  NOT ARRIVING for 18m (workhorse's own report)"), "{text}");
-        assert!(text.contains("ssh fallback   to workhorse 40s ago: pulled 0, pushed 12"), "{text}");
+        assert!(
+            text.contains("bus ops · link DEGRADED; carried by ssh fallback"),
+            "{text}"
+        );
+        assert!(
+            text.contains("laptop       this computer   abusd running   6 session(s)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("from workhorse  delivering; last 0s ago"),
+            "{text}"
+        );
+        assert!(
+            text.contains("to   workhorse  NOT ARRIVING for 18m (workhorse's own report)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("ssh fallback   to workhorse 40s ago: pulled 0, pushed 12"),
+            "{text}"
+        );
         assert!(lane_degraded(&h, t));
         let v = lane_json(&h, t, &sessions, &parties);
         assert_eq!(v["mode"], "ssh fallback");
@@ -555,13 +622,21 @@ mod tests {
     #[test]
     fn a_live_link_and_a_stopped_daemon() {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
-        h.canary(&canary("workhorse", 100), Some(&report("laptop", 95)), 100, (&[], "t"));
+        h.canary(
+            &canary("workhorse", 100),
+            Some(&report("laptop", 95)),
+            100,
+            (&[], "t"),
+        );
         h.updated = 100;
         let none: BTreeMap<String, usize> = BTreeMap::new();
         let nobody: BTreeMap<String, String> = BTreeMap::new();
         let text = lane_lines(&h, 110, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("link live"), "{text}");
-        assert!(text.contains("to   workhorse  arriving; workhorse heard laptop 15s ago"), "{text}");
+        assert!(
+            text.contains("to   workhorse  arriving; workhorse heard laptop 15s ago"),
+            "{text}"
+        );
         assert!(!lane_degraded(&h, 110));
         let later = 100 + h.degraded_after + 1;
         let text = lane_lines(&h, later, &none, &nobody, Paint(false)).join("\n");
