@@ -552,7 +552,6 @@ impl Local {
     /// computer.
     #[allow(clippy::type_complexity)] // used once, right here
     fn remote(
-        &self,
         id: &str,
     ) -> Result<
         Option<(
@@ -644,7 +643,7 @@ impl Backend for Local {
     }
 
     fn answer(&self, id: &str, text: &str, by: &str) -> Result<String, String> {
-        match self.remote(id)? {
+        match Self::remote(id)? {
             None => Self::with_ask(id, |a, now| foremain_core::ask::answer(a, text, by, now)),
             Some((ctx, r, d)) => {
                 asks_remote::resolve(&ctx.env, &self.cwd, &r, Kind::Answer, text, by, d.as_ref())
@@ -659,7 +658,7 @@ impl Backend for Local {
     }
 
     fn dismiss(&self, id: &str, reason: &str, by: &str) -> Result<String, String> {
-        match self.remote(id)? {
+        match Self::remote(id)? {
             None => Self::with_ask(id, |a, now| foremain_core::ask::dismiss(a, reason, by, now)),
             Some((ctx, r, d)) => asks_remote::resolve(
                 &ctx.env,

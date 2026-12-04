@@ -180,7 +180,7 @@ impl Server {
         assert!(status.contains("401"), "{status}");
         let (status, v) = s.post("/api/pair", &serde_json::json!({ "code": code }));
         assert!(status.contains("200"), "{status} {v}");
-        s.key = v["key"].as_str().unwrap().to_owned();
+        v["key"].as_str().unwrap().clone_into(&mut s.key);
         s
     }
 
@@ -354,15 +354,15 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
     use foremain_core::ask_bus;
     let t = tempfile::tempdir().unwrap();
     let home = t.path();
-    let mut summary = serde_json::json!({
+    let summary: ask_bus::AskSummary = serde_json::from_value(serde_json::json!({
         "schema": ask_bus::ASK_SCHEMA, "id": "mabc123-bsess001", "harness": "codex",
         "session_id": "bsess001", "session": "billing", "machine": "host-b",
         "raised_at": "2026-12-04T10:00:00Z", "title": "Deploy the fix?",
         "options": [{"name": "deploy now", "recommended": true}, {"name": "wait"}],
         "route": "self",
-    });
-    let s: ask_bus::AskSummary = serde_json::from_value(summary.take()).unwrap();
-    let msg = ask_bus::ask_event(&s.to_ask());
+    }))
+    .unwrap();
+    let msg = ask_bus::ask_event(&summary.to_ask());
     let o = cmd(home)
         .args([
             "bus", "post", "--bus", "team", "info", &msg, "--topic", "ask", "--force",
@@ -373,14 +373,14 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
 
     let srv = Server::start(home, &["--bus", "team"]);
     let v = srv.state();
-    let a = v["asks"]
+    let shown = v["asks"]
         .as_array()
         .unwrap()
         .iter()
         .find(|a| a["id"] == "mabc123-bsess001")
         .unwrap_or_else(|| panic!("host-b's ask is missing: {v}"));
-    assert_eq!(a["machine"], "host-b");
-    assert_eq!(a["remote"]["bus"], "team");
+    assert_eq!(shown["machine"], "host-b");
+    assert_eq!(shown["remote"]["bus"], "team");
 
     // Option 1 by number, as the page sends it; posted as its name.
     let (status, body) = srv.post(
@@ -416,6 +416,7 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
             "team",
             "--topic",
             "ask-resolved",
+            "--include-own",
             "--json",
         ],
     );

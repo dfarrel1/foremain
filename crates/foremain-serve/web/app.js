@@ -65,7 +65,7 @@ function renderAsks(asks) {
   for (const a of asks) {
     const c = el("div", null, "card"), path = "/api/asks/" + encodeURIComponent(a.id);
     c.id = "ask-" + a.id;
-    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine].filter(Boolean).join(" · "), "meta"));
+    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine, a.remote && "via bus " + a.remote.bus].filter(Boolean).join(" · "), "meta"));
     if (a.why) c.append(el("p", a.why, "why"));
     if (a.if_silent) c.append(el("p", "If silent: " + a.if_silent, "meta"));
     const opts = el("div", null, "options");

@@ -196,7 +196,7 @@ mod tests {
                 recommended: true,
             }],
             if_silent: String::new(),
-            route: Default::default(),
+            route: foremain_core::team::Route::default(),
             owner: Some("person-a".into()),
             party: Some("party-a".into()),
             truncated: false,
