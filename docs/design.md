@@ -2397,24 +2397,32 @@ The name `fm` was checked with `command -v` on macOS 26.3 and Ubuntu 26.04, agai
 
 ### 32.2 Who a person is
 
-A person is known by their handle and party, both of which joining the team already sets. No session id, harness or repository config is needed.
+A person is known by their handle and party, and joining the team sets both. No session id, harness or repository config is needed.
 
-The rule lives in one place, `foremain_bus::identity::current`, so every bus door (CLI, MCP, the phone page) applies it the same way. A process is a person when none of these is set: `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `GEMINI_CLI`. Harnesses foremAIn starts or wires (`foremain run`, the pi and Hermes adapters) set the first two; the others are what each harness sets in the shells it runs, and the build PR records the variables each installed harness sets, read from a shell inside it.
+The rule lives in one place, `foremain_bus::identity::current`, so every bus door (CLI, MCP, the phone page) applies it the same way.
 
-| Field | A person's value | Today, for a shell with none of those variables |
+**Handle and party.** The party is `party:` in the bus `config.yaml`, which joining writes. When a team directory is applied (`${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, 20.8), the handle is that directory's person for this party (one person per party, 20.1), and it wins over `FOREMAIN_OWNER`, `AGENT_OWNER`, `WORK_OWNER`, git `user.email` and `$USER`. That fallback chain applies only on a machine with no team joined. Every writer gets the same handle, so an agent's events and its person's events carry the same `owner`. A directory with no person for this machine's party is refused: `this machine's party <p> has no person in team <t>'s directory; fix: join the team: foremain team join <invite>`.
+
+**Person or agent.** A process is a person when none of these is set: `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `GEMINI_CLI`. Harnesses foremAIn starts or wires (`foremain run`, the pi and Hermes adapters) set the first two; the others are what each harness sets in the shells it runs, and the build PR records the variables each installed harness sets, read from a shell inside it.
+
+| Field | A person's event | Today, for a shell with none of those variables |
 |---|---|---|
 | `provider` | `human` | empty |
-| `session_id` | `human-<owner>`: stable, so the read cursor survives between commands and an acknowledgement of the person's post finds them | `p<parent pid>`, a new cursor per terminal |
-| `owner` | unchanged: `FOREMAIN_OWNER`, `AGENT_OWNER`, `WORK_OWNER`, the local part of git `user.email`, `$USER` | same |
-| `party` | unchanged: `party:` in the bus `config.yaml` | same |
+| `session_id` | left out | `p<parent pid>` |
+| `owner` | the directory's handle for this party, else the fallback chain | the fallback chain |
+| `party` | `party:` in the bus `config.yaml` | same |
 
-A person is addressed as `session:human-<handle>`: `--to <handle>` (no colon) on `bus post` writes it. It is an existing recipient kind, so readers and daemons of every version accept it, and it reaches the person and not every agent of their party. `--to party:<p>` still reaches the whole party.
+A person's read cursor is stored under the key `person-<handle>`, so it survives between commands and terminals; it is a file name in the cursor directory and never appears in an event.
 
-Posting to a shared namespace needs the person's approval (13.1). A person's own command at an interactive terminal is that approval: when the process is a person and standard input and output are both terminals, `shared_ok` is true. A script needs `FOREMAIN_BUS_SHARED=1`, as today. An agent session never gets it from this rule, because its harness variable makes it not a person.
+**Addressing a person.** A person is addressed as `person:<handle>`, the word asks already route by (`Route::Person`, 20.2). `--to <handle>` (no colon) on `bus post` writes it, and a reply or acknowledgement of a person's event goes to `person:<owner>`. `Event::addressed_to` matches it only for a reader that is a person with that handle, so it reaches the person and not their agents; `--to party:<p>` still reaches the whole party.
 
-Outside any git repository, the bus is `bus:` in the bus `config.yaml`; `--bus` and `FOREMAIN_BUS` still win, and inside a repository its declaration wins as today (`location::resolve_bus`).
+`person` is a new recipient kind. Today's code (a scratch test against `foremain-core` at 0a25e94): `validate_recipient` refuses it, so `foremain bus post --to person:x` fails before writing, and `check_wire_line` returns `recipient kind must be session, track, agent or party, got "person"`, so an `abusd` without this change drops such a line from a peer (`abusd: <bus> <ns>: dropped <id> from <signer>: ...`) and does not publish a local one. A local reader parses the line and treats it as not addressed to it. The version rule: every machine in a team runs a release that accepts `person:`. foremAIn has no published release, so the first release is that version; H1 adds `person` to `validate_recipient`, `Me` and `addressed_to` together, with a test that a line carrying it passes `check_wire_line`. `legacy_prefix` writes no text prefix for it, as for `agent` and `party`.
 
-Where a post goes: a message for everyone, for a person or for another party goes on the team space `shared/team-<team>` when the applied team directory (`${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, 20.8) names a team; a message only for this party's own sessions, tracks or agents goes on `internal`, because agents read the team space as other parties' data. A reply or acknowledgement goes on its message's namespace. `--ns` overrides.
+**The team space.** Posting to a shared namespace needs the person's approval (13.1). A person's own command at an interactive terminal is that approval: when the process is a person and standard input and output are both terminals, `shared_ok` is true. A script needs `FOREMAIN_BUS_SHARED=1`, as today. An agent session never gets it from this rule, because its harness variable makes it not a person. A post to the team space from a machine with no team directory is refused: `fix: join the team: foremain team join <invite>`.
+
+**Which bus.** Outside any git repository, the bus is `bus:` in the bus `config.yaml`; `--bus` and `FOREMAIN_BUS` still win, and inside a repository its declaration wins as today (`location::resolve_bus`).
+
+**Where a post goes.** A message for everyone, for a person or for another party goes on the team space `shared/team-<team>` when the applied team directory names a team, and on `internal` when no team is joined. A message only for this party's own sessions, tracks or agents goes on `internal`, because agents read the team space as other parties' data. A reply or acknowledgement goes on its message's namespace. `--ns` overrides.
 
 ### 32.3 Output
 
@@ -2436,11 +2444,11 @@ The verbs and flags this section adds. Everything else in 32.1 runs unchanged.
 
 | Command | Inputs | Output (text; `--json`) | Reuses |
 |---|---|---|---|
-| `bus post ... --to <handle>` | A bare handle in `--to` | Unchanged; `session:human-<handle>` in `to`. A handle missing from the team directory prints one line to stderr and posts | `ops::post` |
+| `bus post ... --to <handle>` | A bare handle in `--to`, or `person:<handle>` | Unchanged; `person:<handle>` in `to`. When a team directory is applied, a handle missing from it is refused with the directory's handles listed | `ops::post` |
 | `bus read --for-me` | Flag | Only events addressed to the reader (`Event::addressed_to`), plus followed topics, minus muted ones (32.5); muting never hides an event addressed to the reader | `ops::read_page`, the reader's cursor |
 | `bus read --format table` | `context` (default, today's text for agents), `table` | 32.3; with nothing new, `no new messages` | `ops::read_page` |
 | `bus read --follow` | Flag; `--count N` stops after N | Rows as they arrive, polling the namespace files every second; Ctrl-C exits 0 | The same read, in a loop |
-| `bus reply <ref> <text>` | A reference (below), text | `replied <ref> to <from>`; `bus-event.v2` | `ops::post` with `ref` = the original, `to` = its session |
+| `bus reply <ref> <text>` | A reference (below), text | `replied <ref> to <from>`; `bus-event.v2` | `ops::post` with `ref` = the original, `to` = its session, or `person:<owner>` for a person's event |
 | `bus ack <ref>` | Reference; `--ns` now defaults to the namespace the reference is found in | Unchanged | `ops::ack` |
 | `bus search <words>` | Words (all must match, case ignored); `--from <handle>`, `--topic`, `--since 7d`, `--limit` (default 50) | Table rows, newest first; `bus-event.v2` per line | `Bus::read` over the current and archived month files of every namespace |
 | `bus topics list\|follow\|mute\|clear <topic>` | A topic name (`valid_name`) | The followed and muted topics; `bus-topics.v1` | A file, `${XDG_CONFIG_HOME}/foremain/topics.json` |
@@ -2463,11 +2471,11 @@ Notifications for "someone addressed me" run in the existing keeper (`foremain s
 | Code | Meaning |
 |---|---|
 | 0 | Done, including "nothing new" |
-| 1 | Refused or failed; standard error says what, why and the fix |
+| 1 | Refused or failed, including a forge, git or network failure; standard error says what, why and the fix |
 | 2 | Usage error, or a designed command that is not built |
 | 3 | `bus post --wait-ack`: no acknowledgement in time (existing) |
 
-`foremain issue` keeps its own codes (1 held or refused, 2 forge or git failure), which `fm issue` passes through.
+The scheme is the same for every command behind `fm`, `foremain issue` (PR #135) included: a forge or git failure is 1, and the text says which service failed and how to retry. Code 2 means only that the command line was wrong or names an unbuilt command, so a script can retry on 1 and must fix itself on 2.
 
 Every refusal is a `Refusal { what, why, fix }`, the type `foremain-converge` already prints (15.9), moved to `foremain-core` so the bus, map, lock and notify commands share it. It prints:
 
@@ -2484,6 +2492,9 @@ fm: lock dev-env is held by alice@party-a until 18:05 ("changing the dev environ
 | Reference matches several | Give more characters; the matches are listed |
 | Shared space from a script or agent | Set `FOREMAIN_BUS_SHARED=1` in the person's own terminal |
 | No party for a shared space | Set `party:` in the bus `config.yaml` (joining the team writes it) |
+| Team space, or a handle, with no team joined | Join the team: `foremain team join <invite>` |
+| Handle not in the team directory | The handles the directory lists |
+| This machine's party has no person in the directory | Join the team: `foremain team join <invite>` |
 | Lock held by another person | Wait until the time shown, or message the holder |
 | Release of another person's lock | Only the holder releases; message them |
 | Forge unreachable (`prs`, `issue` on a forge) | Names the remote and the failed request; work that needs no forge still runs |
@@ -2517,8 +2528,8 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 | Step | Built | Status |
 |---|---|---|
-| H0 | This section | written |
-| H1 | Identity rule (32.2), `Refusal` in core, `--to <handle>`, `bus read --for-me --format table --follow`, `bus reply`, short references, the `fm` rewrite | designed |
+| H0 | This section | this PR |
+| H1 | Identity rule (32.2), the `person:` recipient kind, `Refusal` in core, `--to <handle>`, `bus read --for-me --format table --follow`, `bus reply`, short references, the `fm` rewrite | designed |
 | H2 | `bus search`, `bus topics`, `map --people`, `forge pr list --checks` | designed |
 | H3 | `foremain lock` on `claim.v1` | designed |
 | H4 | `fm issue` (after PR #135), asks across people (after the routed-asks PR) | designed |
