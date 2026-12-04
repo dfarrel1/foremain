@@ -1,0 +1,36 @@
+# End-to-end team tests
+
+These tests show that coordination and messaging work across every dimension at once: different harnesses, different model providers, different machines, different accounts, and different owning people. Each person owns their own party (certificate authority), machines, accounts and sessions. The people are joined only by the signed team directory (design 20.4) and the team's link over mutual TLS (design 20.8).
+
+## The scenarios
+
+| # | Scenario | What passing means |
+|---|---|---|
+| 1 | A message from party A's Codex session on machine 1 reaches party B's Claude Code session on machine 2 and is acknowledged | B's prompt hook puts it in B's session context; B's ack comes back to A with `ref_id` set to the message |
+| 2 | An ask routed to a person arrives on that person's queue | `asks list` shows it to the person it is for and to nobody else. A third party's answer is refused. The person's answer is delivered once, on the asking session's next prompt |
+| 3 | Claims and conflict warnings cross parties | A track claimed by A is refused to B with A named. C's claim on overlapping paths warns, naming A |
+| 4 | A removed teammate is refused on every daemon without a restart | After the directory change, the removed party's events are refused on every remaining daemon. Each daemon logged `ready` once |
+| 5 | Delivery holds across a partition and catches up after it | While B is cut off, A and C keep exchanging events and B gets none. After it is back, B has every event it missed |
+| 6 | Observability shows every hop with its party and owner | The post, each daemon's relay, the delivery into the session and the ack are spans in one trace, each with `foremain.party` and `foremain.owner`, and no message text (design 26.1) |
+
+## The tiers
+
+| Tier | Where | Machines | Harnesses and providers | Runs |
+|---|---|---|---|---|
+| Hermetic | `crates/foremain/tests/team_e2e.rs` | Three `abusd` processes on 127.0.0.1, each with its own HOME, authority, keys and state | Sessions are the CLI and hook calls each harness makes, tagged `codex`/openai, `claude-code`/anthropic and `pi`/ollama | Every PR (`test (linux)`); scenarios 1 to 6. A partition there is a daemon frozen with `SIGSTOP` |
+| Containers | `cargo xtask team-e2e containers` | Three containers on one docker network, one per person | As the hermetic tier | Every PR (`team e2e across containers`); scenarios 1, 4 and 5. The partition is `docker network disconnect` |
+| Live | `cargo xtask team-e2e live` | The operator's machines and a container on one of them | The real Codex CLI, Claude Code, and pi or Hermes on a local model | By hand; designed |
+
+### Running them
+
+```
+cargo test -p foremain --test team_e2e
+cargo build -p foremain -p abusd
+cargo xtask team-e2e containers --bin-dir target/debug --image <image with git and the build's glibc>
+```
+
+CI uses `buildpack-deps:noble-scm`, pinned by digest in `.github/workflows/ci.yml`.
+
+## Status
+
+Hermetic and container tiers: written. They run on every PR. On the build machine, all hermetic scenarios and the three container scenarios pass. The live tier, the two-step join of a real teammate, and `foremain team` are designed. Their status lands here when they are built.

@@ -242,6 +242,27 @@ jobs:
           export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
           cargo test --locked -p foremain --test forge_github_live -- --nocapture
 
+  team-e2e-containers:
+    name: team e2e across containers (three parties, a partition by network disconnect)
+    # GitHub-hosted: needs docker. The same scenarios run in process in the
+    # test job (crates/foremain/tests/team_e2e.rs); here each person's machine
+    # is its own container, so links cross a network and a partition is real.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Ubuntu 24.04 with git, the glibc the binaries are built against.
+      E2E_IMAGE: buildpack-deps:noble-scm@sha256:5b71bf69b492407ad75b076a70b036e6ae8f02db947afc4879ae13943c68dd20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: build foremain and abusd
+        run: cargo build --locked -p foremain -p abusd
+      - name: three parties in three containers on one docker network
+        run: cargo xtask team-e2e containers --bin-dir target/debug --image "$E2E_IMAGE"
+
   install-paths:
     name: install paths (install.sh and cargo install, in clean containers)
     # GitHub-hosted: needs docker and apt for musl-gcc.
