@@ -10,6 +10,12 @@
 //! person's own machines share; an ask routed to someone else goes on the
 //! team space. A resolution goes on the namespace its ask came on.
 //!
+//! A resolution counts only when its poster may resolve that ask
+//! ([`may_resolve`]): the bus signs each event's party, and the team
+//! directory binds a handle to its party, so on the team space a party
+//! cannot answer an ask routed to someone else. Resolutions that do not
+//! count are kept, with why, for display.
+//!
 //! The asking machine keeps the full ask in its own file and puts a remote
 //! resolution into it with [`apply`], through [`ask::answer`] and
 //! [`ask::dismiss`], so the first resolution wins on every machine as it
@@ -23,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ask::{self, Ask, AskOption, AskStatus};
 use crate::bus::{Event, INTERNAL, MAX_MSG_BYTES};
-use crate::team::Route;
+use crate::team::{Route, TeamDirectory};
 
 /// Topic of an ask event.
 pub const TOPIC_ASK: &str = "ask";
@@ -240,10 +246,27 @@ pub struct Folded {
     pub ns: String,
     /// The ask event's id.
     pub event_id: String,
-    /// The first resolution, by (`ts`, event id); `None` while open.
+    /// The first resolution that counts, by (`ts`, event id); `None` while
+    /// open.
     pub resolution: Option<Resolution>,
-    /// Later resolutions, which lost.
-    pub ignored: Vec<Resolution>,
+    /// Who posted it: their handle and party.
+    pub resolved_by: Option<(String, String)>,
+    /// Resolutions that do not count: from someone who may not resolve
+    /// the ask, or after the first.
+    pub ignored: Vec<Ignored>,
+}
+
+/// A resolution that does not count, with who posted it and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ignored {
+    /// The resolution.
+    pub resolution: Resolution,
+    /// The poster's handle.
+    pub owner: String,
+    /// The poster's party.
+    pub party: String,
+    /// Why it does not count.
+    pub reason: String,
 }
 
 impl Folded {
@@ -286,10 +309,19 @@ pub fn summary_of(e: &Event) -> Option<AskSummary> {
 }
 
 /// Every ask the events hold, by ask id, with how it stands. Events may
-/// come from several namespaces and in any order. A resolution counts only
-/// on the namespace of its ask: one posted elsewhere is left out. The same
-/// ask published twice keeps its first event.
+/// come from several namespaces and in any order. The same ask published
+/// twice keeps its first event. Without a team directory, a resolution on a
+/// shared namespace cannot be checked and does not count: see [`fold_in`].
 pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String, Folded> {
+    fold_in(events, None)
+}
+
+/// [`fold`], checking each resolution's poster against `directory`
+/// ([`may_resolve`]).
+pub fn fold_in<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
+    directory: Option<&TeamDirectory>,
+) -> BTreeMap<String, Folded> {
     let events = sorted(events);
     let mut out: BTreeMap<String, Folded> = BTreeMap::new();
     for e in &events {
@@ -299,6 +331,7 @@ pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String,
                 ns: ns_of(e),
                 event_id: e.id.clone(),
                 resolution: None,
+                resolved_by: None,
                 ignored: vec![],
             });
         }
@@ -308,26 +341,102 @@ pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String,
         let Some(f) = out.get_mut(&r.id) else {
             continue;
         };
-        if f.ns != ns_of(e) {
-            continue;
-        }
-        if f.resolution.is_none() {
-            f.resolution = Some(r);
+        let verdict = if f.ns == ns_of(e) {
+            may_resolve(&f.ask, r.kind, &f.ns, &e.owner, &e.party, directory)
         } else {
-            f.ignored.push(r);
+            Err(format!("posted on {}, not on the ask's namespace {}", ns_of(e), f.ns))
+        };
+        let ignore = |reason: String| Ignored {
+            resolution: r.clone(),
+            owner: e.owner.clone(),
+            party: e.party.clone(),
+            reason,
+        };
+        match verdict {
+            Err(why) => f.ignored.push(ignore(why)),
+            Ok(()) if f.resolution.is_some() => {
+                f.ignored.push(ignore("the ask was already resolved".into()));
+            }
+            Ok(()) => {
+                f.resolution = Some(r.clone());
+                f.resolved_by = Some((e.owner.clone(), e.party.clone()));
+            }
         }
     }
     out
 }
 
+/// Whether the poster of a resolution (their handle `owner` and their
+/// signed `party`) may resolve the ask on namespace `ns`.
+///
+/// - On `internal` (the asking person's own machines and phone), anyone
+///   of the asker's party: the daemons accept nothing else there.
+/// - On a shared namespace, the poster's handle must belong to their party
+///   in the team directory. An answer must come from someone the ask is
+///   addressed to ([`addressed_to`]: the routed person, a holder of the
+///   role, any other member for `team`); a dismissal from them or from the
+///   asker.
+pub fn may_resolve(
+    s: &AskSummary,
+    kind: Kind,
+    ns: &str,
+    owner: &str,
+    party: &str,
+    directory: Option<&TeamDirectory>,
+) -> Result<(), String> {
+    if ns == INTERNAL {
+        return match &s.party {
+            Some(p) if !party.is_empty() && party != p => Err(format!(
+                "party {party} posted on internal, which belongs to the asker's party {p}"
+            )),
+            _ => Ok(()),
+        };
+    }
+    let Some(d) = directory else {
+        return Err("no team directory to check who posted it".into());
+    };
+    let Some(person) = d.person(owner) else {
+        return Err(format!("{owner:?} is not a member of team {}", d.team));
+    };
+    if person.party != party {
+        return Err(format!(
+            "{owner} belongs to party {}, but party {party:?} posted it",
+            person.party
+        ));
+    }
+    let me = Reader {
+        handle: owner.to_owned(),
+        party: party.to_owned(),
+        roles: person.roles.clone(),
+    };
+    let target = addressed_to(s, &me);
+    let asker = match (&s.owner, &s.party) {
+        (Some(o), _) => o == owner,
+        (None, Some(p)) => p == party,
+        (None, None) => false,
+    };
+    match kind {
+        Kind::Answer if target => Ok(()),
+        Kind::Answer => Err(format!("{owner}@{party} is not who the ask is for ({})", s.route)),
+        Kind::Dismiss if target || asker => Ok(()),
+        Kind::Dismiss => Err(format!(
+            "{owner}@{party} is neither who the ask is for ({}) nor its asker",
+            s.route
+        )),
+    }
+}
+
 /// Put remote resolutions into this machine's own asks: each open ask that
 /// a resolution event names is answered or dismissed as if it were done
 /// here, so a second resolution is refused exactly as `foremain asks answer`
-/// refuses one. Returns the ids changed. `now` is used when a resolution's
-/// `at` does not parse.
+/// refuses one. A resolution counts only on the namespace the ask was
+/// routed to and from a poster who may resolve it ([`may_resolve`]).
+/// Returns the ids changed. `now` is used when a resolution's `at` does not
+/// parse.
 pub fn apply<'a>(
     asks: &mut [Ask],
     events: impl IntoIterator<Item = &'a Event>,
+    directory: Option<&TeamDirectory>,
     now: i64,
 ) -> Vec<String> {
     let mut changed = vec![];
@@ -336,9 +445,12 @@ pub fn apply<'a>(
         let Some(a) = asks.iter_mut().find(|a| a.id == r.id) else {
             continue;
         };
-        // A resolution counts only on the namespace its ask was routed to.
         let on_internal = ns_of(e) == INTERNAL;
         if on_internal != (ns_for(&a.route) == Placement::Own) {
+            continue;
+        }
+        let summary = AskSummary::of(a);
+        if may_resolve(&summary, r.kind, &ns_of(e), &e.owner, &e.party, directory).is_err() {
             continue;
         }
         let at = crate::time::Timestamp::parse(&r.at).map_or(now, |t| t.unix);
@@ -524,15 +636,80 @@ mod tests {
         let one = &f[&a.id];
         assert_eq!(one.ns, "internal");
         assert_eq!(one.resolution.as_ref().unwrap().by, "phone:dev1");
-        assert_eq!(one.ignored.len(), 1);
+        assert_eq!(one.ignored.len(), 2, "{:?}", one.ignored);
+        assert!(one.ignored.iter().any(|i| i.reason.contains("not on the ask's namespace")));
         assert!(!one.open());
 
         let mut mine = vec![a.clone()];
-        let changed = apply(&mut mine, [&second, &first], 0);
+        let changed = apply(&mut mine, [&second, &first], None, 0);
         assert_eq!(changed, std::slice::from_ref(&a.id));
         assert_eq!(mine[0].status, AskStatus::Answered);
         assert_eq!(mine[0].answer.as_deref(), Some("yes"));
         assert_eq!(mine[0].answered_by.as_deref(), Some("phone:dev1"));
+    }
+
+    fn team() -> TeamDirectory {
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "team": "acme", "admins": ["admin-a"],
+            "people": [
+                {"handle": "admin-a", "party": "party-a", "authority_fingerprint": "sha256:aa"},
+                {"handle": "teammate-b", "party": "party-b", "authority_fingerprint": "sha256:bb"},
+                {"handle": "teammate-c", "party": "party-c", "authority_fingerprint": "sha256:cc"}
+            ],
+            "machines": [], "spaces": []
+        }))
+        .unwrap()
+    }
+
+    fn resolution(id: &str, ts: &str, ask: &str, kind: Kind, text: &str, owner: &str, party: &str) -> Event {
+        Event {
+            owner: owner.into(),
+            party: party.into(),
+            ..event(
+                id,
+                ts,
+                "shared/team-acme",
+                TOPIC_RESOLVED,
+                &resolution_event(ask, kind, text, owner, ts),
+                ask,
+            )
+        }
+    }
+
+    #[test]
+    fn only_who_an_ask_is_for_may_answer_it() {
+        let a = raised("person:teammate-b", "admin-a", "party-a");
+        let d = team();
+        let ask_ev = Event {
+            owner: "admin-a".into(),
+            party: "party-a".into(),
+            ..event("01A", "2026-12-04T10:00:00Z", "shared/team-acme", TOPIC_ASK, &ask_event(&a), &a.id)
+        };
+        // Party C answers first, then party C posts as teammate-b, then
+        // teammate-b answers: only the last counts.
+        let by_c = resolution("01B", "2026-12-04T10:01:00Z", &a.id, Kind::Answer, "no", "teammate-c", "party-c");
+        let forged = resolution("01C", "2026-12-04T10:02:00Z", &a.id, Kind::Answer, "no", "teammate-b", "party-c");
+        let by_b = resolution("01D", "2026-12-04T10:03:00Z", &a.id, Kind::Answer, "yes", "teammate-b", "party-b");
+        let f = &fold_in([&ask_ev, &by_c, &forged, &by_b], Some(&d))[&a.id];
+        assert_eq!(f.resolution.as_ref().unwrap().text, "yes");
+        assert_eq!(f.resolved_by, Some(("teammate-b".into(), "party-b".into())));
+        assert_eq!(f.ignored.len(), 2);
+        assert!(f.ignored[0].reason.contains("is not who the ask is for"), "{:?}", f.ignored);
+        assert!(f.ignored[1].reason.contains("belongs to party party-b"), "{:?}", f.ignored);
+        // Without a directory nothing on the team space can be checked.
+        assert!(fold([&ask_ev, &by_b])[&a.id].open());
+
+        let mut mine = vec![a.clone()];
+        let changed = apply(&mut mine, [&by_c, &forged, &by_b], Some(&d), 0);
+        assert_eq!(changed, std::slice::from_ref(&a.id));
+        assert_eq!(mine[0].answer.as_deref(), Some("yes"));
+
+        // The asker may dismiss; a third party may not.
+        let dismiss_c = resolution("01E", "2026-12-04T10:04:00Z", &a.id, Kind::Dismiss, "", "teammate-c", "party-c");
+        let dismiss_a = resolution("01F", "2026-12-04T10:05:00Z", &a.id, Kind::Dismiss, "moot", "admin-a", "party-a");
+        let f = &fold_in([&ask_ev, &dismiss_c, &dismiss_a], Some(&d))[&a.id];
+        assert_eq!(f.resolution.as_ref().unwrap().kind, Kind::Dismiss);
+        assert_eq!(f.resolved_by.as_ref().unwrap().0, "admin-a");
     }
 
     #[test]
