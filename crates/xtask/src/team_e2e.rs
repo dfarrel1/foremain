@@ -19,43 +19,136 @@ const NS: &str = "shared/team-acme";
 const TEAM_PORT: u16 = 7448;
 const WAIT: Duration = Duration::from_secs(120);
 
-/// One person: their container, party, handle and the harness and model
-/// provider their sessions are tagged with.
+/// Where a person's machine is, as seen from the machine running the task.
+#[derive(Clone, Debug)]
+pub enum Place {
+    /// A container on this machine's docker.
+    Docker(String),
+    /// This machine.
+    Local,
+    /// A machine reached with `ssh <host>`.
+    Ssh(String),
+    /// A container on a machine reached with `ssh <host>`.
+    SshDocker(String, String),
+}
+
+/// One person's machine: where it is, the test root on it (their HOME for
+/// a container, else the directory that holds their XDG directories), the
+/// directory with `foremain` and `abusd`, and their identity, harness and
+/// model provider.
 pub struct Person {
-    pub container: String,
+    pub place: Place,
+    /// The machine's name (certificate `<party>.<machine>`).
+    pub machine: String,
+    pub root: String,
+    pub bin: String,
+    /// Extra `PATH` entries after `bin` (where the harnesses are).
+    pub path: String,
+    /// Where the team link listens, and how teammates reach it.
+    pub listen: String,
+    pub endpoint: String,
     pub party: &'static str,
     pub handle: &'static str,
     pub harness: &'static str,
     pub model: &'static str,
+    /// More environment for every command (an OTLP endpoint).
+    pub extra: Vec<(String, String)>,
+}
+
+/// `s` quoted for a POSIX shell.
+fn shq(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 impl Person {
     fn home(&self) -> String {
-        format!("/home/{}", self.handle)
+        self.root.clone()
     }
 
     fn repo(&self) -> String {
-        format!("{}/repo", self.home())
+        format!("{}/repo", self.root)
+    }
+
+    fn name(&self) -> String {
+        format!("{} on {}", self.handle, self.machine)
     }
 
     fn env(&self, session: &str) -> Vec<(String, String)> {
         let h = self.home();
         let mut v = vec![
-            ("HOME".to_owned(), h.clone()),
-            ("XDG_STATE_HOME".into(), format!("{h}/state")),
+            ("XDG_STATE_HOME".to_owned(), format!("{h}/state")),
             ("XDG_CONFIG_HOME".into(), format!("{h}/config")),
+            ("FOREMAIN_OWNER".into(), self.handle.into()),
             ("AGENT_OWNER".into(), self.handle.into()),
-            ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
-            ("PATH".into(), "/opt/fm:/usr/local/bin:/usr/bin:/bin".into()),
+            ("PATH".into(), format!("{}:{}", self.bin, self.path)),
             ("FOREMAIN_BUS_SHARED".into(), "1".into()),
         ];
+        // In a container the root is the whole HOME; on a person's own
+        // machine HOME stays theirs, so the harnesses keep their logins.
+        if matches!(self.place, Place::Docker(_) | Place::SshDocker(..)) {
+            v.push(("HOME".into(), h.clone()));
+            v.push(("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()));
+        }
         if !session.is_empty() {
             v.push(("FOREMAIN_SESSION_ID".into(), session.into()));
             v.push(("FOREMAIN_HARNESS".into(), self.harness.into()));
             v.push(("AGENT_NAME".into(), self.model.into()));
         }
+        v.extend(self.extra.iter().cloned());
         v
+    }
+
+    /// The command that runs `argv` in `cwd` on this person's machine.
+    fn command(&self, session: &str, cwd: &str, argv: &[&str], detach: bool) -> Command {
+        let env = self.env(session);
+        let docker_args = |container: &str| -> Vec<String> {
+            let mut v: Vec<String> = vec!["exec".into(), if detach { "-d" } else { "-i" }.into(), "-w".into(), cwd.into()];
+            for (k, val) in &env {
+                v.push("-e".into());
+                v.push(format!("{k}={val}"));
+            }
+            v.push(container.into());
+            v.extend(argv.iter().map(|a| (*a).to_owned()));
+            v
+        };
+        let shell_line = || {
+            let mut line = format!("cd {} && env", shq(cwd));
+            for (k, val) in &env {
+                let _ = write!(line, " {k}={}", shq(val));
+            }
+            for a in argv {
+                let _ = write!(line, " {}", shq(a));
+            }
+            line
+        };
+        match &self.place {
+            Place::Docker(c) => {
+                let mut cmd = Command::new("docker");
+                cmd.args(docker_args(c));
+                cmd
+            }
+            Place::Local => {
+                let mut cmd = Command::new("sh");
+                cmd.args(["-c", &shell_line()]);
+                cmd
+            }
+            Place::Ssh(host) => {
+                let mut cmd = Command::new("ssh");
+                cmd.args([host.as_str(), "--", &shell_line()]);
+                cmd
+            }
+            Place::SshDocker(host, c) => {
+                let line = std::iter::once("docker".to_owned())
+                    .chain(docker_args(c))
+                    .map(|a| shq(&a))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let mut cmd = Command::new("ssh");
+                cmd.args([host.as_str(), "--", &line]);
+                cmd
+            }
+        }
     }
 
     fn exec(
@@ -65,16 +158,11 @@ impl Person {
         argv: &[&str],
         stdin: Option<&str>,
     ) -> Result<Output, String> {
-        let mut c = Command::new("docker");
-        c.args(["exec", "-i", "-w", cwd]);
-        for (k, v) in self.env(session) {
-            c.args(["-e", &format!("{k}={v}")]);
-        }
-        c.arg(&self.container).args(argv);
+        let mut c = self.command(session, cwd, argv, false);
         c.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = c.spawn().map_err(|e| format!("docker exec: {e}"))?;
+        let mut child = c.spawn().map_err(|e| format!("{}: {e}", self.name()))?;
         if let Some(t) = stdin {
             use std::io::Write as _;
             child
@@ -103,9 +191,8 @@ impl Person {
         let o = self.exec(session, cwd, argv, stdin)?;
         if !o.status.success() {
             return Err(format!(
-                "{} on {}: {argv:?} failed: {}{}",
-                self.handle,
-                self.container,
+                "{}: {argv:?} failed: {}{}",
+                self.name(),
                 String::from_utf8_lossy(&o.stdout),
                 String::from_utf8_lossy(&o.stderr)
             ));
@@ -146,10 +233,6 @@ impl Person {
         )
     }
 
-    fn endpoint(&self) -> String {
-        format!("tls/{}:{TEAM_PORT}", self.container)
-    }
-
     /// The person's machine, from nothing: repository, party, keys, their
     /// own authority and certificate, and `abusd.json` with the team.
     fn setup(&self) -> Result<(), String> {
@@ -168,7 +251,7 @@ impl Person {
         )?;
         self.write(
             &format!("{h}/config/agent-bus/config.yaml"),
-            &format!("party: {}\nmachine: {}\n", self.party, self.container),
+            &format!("party: {}\nmachine: {}\n", self.party, self.machine),
         )?;
         self.ok_in(&h, "", &["abusd", "keygen"], None)?;
         self.ok_in(&h, "", &["abusd", "tls", "ca"], None)?;
@@ -204,7 +287,7 @@ impl Person {
             &json!({
                 "buses": [BUS], "listen": ["tls/127.0.0.1:0"], "tls": {}, "poll_ms": 50, "repair_seconds": 10,
                 "team": {"name": "acme", "directory": self.directory_path(), "buses": [BUS],
-                         "listen": [format!("tls/0.0.0.0:{TEAM_PORT}")], "reload_ms": 200}
+                         "listen": [self.listen], "reload_ms": 200}
             })
             .to_string(),
         )
@@ -225,31 +308,40 @@ impl Person {
             json!({"handle": self.handle, "party": self.party, "authority_fingerprint": fp,
                    "authority_certificate": pem}),
             json!({"party": self.party, "key_id": kid,
-                   "certificate_name": format!("{}.{}", self.party, self.container),
-                   "endpoints": [self.endpoint()], "public": e["public"]}),
+                   "certificate_name": format!("{}.{}", self.party, self.machine),
+                   "endpoints": [self.endpoint], "public": e["public"]}),
         ))
     }
 
     fn start(&self) -> Result<(), String> {
         let h = self.home();
-        let mut c = Command::new("docker");
-        c.args(["exec", "-d", "-w", &h]);
-        for (k, v) in self.env("") {
-            c.args(["-e", &format!("{k}={v}")]);
+        // The pid file lets `stop` end exactly this daemon.
+        let line = format!("echo $$ > {h}/abusd.pid; exec abusd run >>{h}/abusd.log 2>&1");
+        let st = match &self.place {
+            Place::Docker(_) | Place::SshDocker(..) => self
+                .command("", &h, &["sh", "-c", &line], true)
+                .status(),
+            Place::Local | Place::Ssh(_) => self
+                .command("", &h, &["sh", "-c", &format!("nohup sh -c {} >/dev/null 2>&1 &", shq(&line))], false)
+                .status(),
         }
-        let st = c
-            .arg(&self.container)
-            .args(["sh", "-c", &format!("exec abusd run >>{h}/abusd.log 2>&1")])
-            .status()
-            .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?;
         if !st.success() {
-            return Err(format!("start abusd on {}", self.container));
+            return Err(format!("start abusd for {}", self.name()));
         }
         wait(
             &format!("{}'s daemon", self.party),
             || self.log().contains("abusd: ready"),
             || self.log(),
         )
+    }
+
+    /// Stop this person's daemon.
+    fn stop(&self) {
+        let pid = format!("{}/abusd.pid", self.home());
+        let _ = self
+            .command("", "/", &["sh", "-c", &format!("kill $(cat {}) 2>/dev/null; true", shq(&pid))], false)
+            .status();
     }
 
     fn post(&self, session: &str, msg: &str, to: &str) -> Result<String, String> {
@@ -325,12 +417,22 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     let run = std::process::id();
     let network = format!("fm-e2e-{run}");
     let mk =
-        |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| Person {
-            container: format!("fm-e2e-{run}-{p}"),
-            party: p,
-            handle: h,
-            harness,
-            model,
+        |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| {
+            let container = format!("fm-e2e-{run}-{p}");
+            Person {
+                place: Place::Docker(container.clone()),
+                endpoint: format!("tls/{container}:{TEAM_PORT}"),
+                machine: container,
+                root: format!("/home/{h}"),
+                bin: "/opt/fm".into(),
+                path: "/usr/local/bin:/usr/bin:/bin".into(),
+                listen: format!("tls/0.0.0.0:{TEAM_PORT}"),
+                party: p,
+                handle: h,
+                harness,
+                model,
+                extra: vec![],
+            }
         };
     let people = [
         mk("party-a", "admin-a", "codex", "openai-gpt"),
@@ -338,7 +440,7 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
         mk("party-c", "teammate-c", "pi", "ollama-qwen"),
     ];
     let _cleanup = Cleanup {
-        containers: people.iter().map(|p| p.container.clone()).collect(),
+        containers: people.iter().map(|p| p.machine.clone()).collect(),
         network: network.clone(),
     };
     docker(&["network", "create", &network])?;
@@ -347,9 +449,9 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
             "run",
             "-d",
             "--name",
-            &p.container,
+            &p.machine,
             "--hostname",
-            &p.container,
+            &p.machine,
             "--network",
             &network,
             "-v",
@@ -427,7 +529,7 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     record(
         "5. delivery holds across a partition and catches up after it",
         (|| {
-            docker(&["network", "disconnect", &network, &b.container])?;
+            docker(&["network", "disconnect", &network, &b.machine])?;
             let from_a = a.post("a-codex", "a during the partition", "")?;
             let from_b = b.post("b-claude", "b during the partition", "")?;
             wait("A's message on C", || c.team_file().contains(&from_a), logs)?;
@@ -435,7 +537,7 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
             if b.team_file().contains(&from_a) || a.team_file().contains(&from_b) {
                 return Err("an event crossed the partition".into());
             }
-            docker(&["network", "connect", &network, &b.container])?;
+            docker(&["network", "connect", &network, &b.machine])?;
             for p in [a, b, c] {
                 wait(
                     "every machine to catch up",
