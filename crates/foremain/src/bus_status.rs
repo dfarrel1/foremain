@@ -88,7 +88,7 @@ fn lane_name(h: &Health) -> String {
 }
 
 /// Colours a degraded piece red on a terminal.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Paint(pub bool);
 
 impl Paint {
@@ -173,8 +173,12 @@ pub fn lane_lines(
         } else {
             format!("{}: {}", r.step, r.detail)
         };
-        let line = format!("      repair         {what} ({} ago)", ago(now, r.at));
-        out.push(if h.degraded(now) { paint.red(&line) } else { line });
+        let repair_line = format!("      repair         {what} ({} ago)", ago(now, r.at));
+        out.push(if h.degraded(now) {
+            paint.red(&repair_line)
+        } else {
+            repair_line
+        });
     }
     if let Some(f) = &h.fallback
         && h.degraded(now)
@@ -250,8 +254,9 @@ fn parties(env: &Env) -> BTreeMap<String, String> {
     std::fs::read_to_string(dir.join("trust.json"))
         .ok()
         .and_then(|t| foremain_core::bus::Trust::parse(&t).ok())
-        .map(|t| t.keys.into_values().map(|e| (e.machine, e.party)).collect())
-        .unwrap_or_default()
+        .map_or_else(BTreeMap::new, |t| {
+            t.keys.into_values().map(|e| (e.machine, e.party)).collect()
+        })
 }
 
 /// Live sessions per machine: this computer's from its own registry, the
@@ -552,13 +557,14 @@ mod tests {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.canary(&canary("workhorse", 100), Some(&report("laptop", 95)), 100, (&[], "t"));
         h.updated = 100;
-        let none = BTreeMap::new();
-        let text = lane_lines(&h, 110, &none, &none, Paint(false)).join("\n");
+        let none: BTreeMap<String, usize> = BTreeMap::new();
+        let nobody: BTreeMap<String, String> = BTreeMap::new();
+        let text = lane_lines(&h, 110, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("link live"), "{text}");
         assert!(text.contains("to   workhorse  arriving; workhorse heard laptop 15s ago"), "{text}");
         assert!(!lane_degraded(&h, 110));
         let later = 100 + h.degraded_after + 1;
-        let text = lane_lines(&h, later, &none, &none, Paint(false)).join("\n");
+        let text = lane_lines(&h, later, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("abusd NOT RUNNING here"), "{text}");
         assert!(lane_degraded(&h, later));
     }
