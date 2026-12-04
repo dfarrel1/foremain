@@ -60,9 +60,9 @@ pub fn fold_all(
                 continue;
             };
             events.extend(
-                recs.into_iter()
-                    .map(|r| r.event)
-                    .filter(|e| e.topic == ask_bus::TOPIC_ASK || e.topic == ask_bus::TOPIC_RESOLVED),
+                recs.into_iter().map(|r| r.event).filter(|e| {
+                    e.topic == ask_bus::TOPIC_ASK || e.topic == ask_bus::TOPIC_RESOLVED
+                }),
             );
         }
         for (id, folded) in ask_bus::fold_in(&events, directory) {
@@ -252,18 +252,33 @@ mod tests {
         let rb = q.iter().find(|v| v["id"] == "m1-bsess000").unwrap();
         assert_eq!(rb["remote"]["ns"], "internal");
         let ra = q.iter().find(|v| v["id"] == "m0-asess000").unwrap();
-        assert!(ra.get("remote").is_none(), "a local ask is shown from its file");
+        assert!(
+            ra.get("remote").is_none(),
+            "a local ask is shown from its file"
+        );
 
         // Answered from another phone: both leave the queue.
         evs.push(event(
             "e33",
             ask_bus::TOPIC_RESOLVED,
-            ask_bus::resolution_event("m1-bsess000", Kind::Answer, "yes", "phone:x", "2026-12-04T10:01:00Z"),
+            ask_bus::resolution_event(
+                "m1-bsess000",
+                Kind::Answer,
+                "yes",
+                "phone:x",
+                "2026-12-04T10:01:00Z",
+            ),
         ));
         evs.push(event(
             "e444",
             ask_bus::TOPIC_RESOLVED,
-            ask_bus::resolution_event("m0-asess000", Kind::Dismiss, "no", "phone:x", "2026-12-04T10:01:00Z"),
+            ask_bus::resolution_event(
+                "m0-asess000",
+                Kind::Dismiss,
+                "no",
+                "phone:x",
+                "2026-12-04T10:01:00Z",
+            ),
         ));
         assert_eq!(queue(&[local], &remote(&evs)).len(), 0);
     }

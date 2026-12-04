@@ -364,7 +364,9 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
     let s: ask_bus::AskSummary = serde_json::from_value(summary.take()).unwrap();
     let msg = ask_bus::ask_event(&s.to_ask());
     let o = cmd(home)
-        .args(["bus", "post", "--bus", "team", "info", &msg, "--topic", "ask", "--force"])
+        .args([
+            "bus", "post", "--bus", "team", "info", &msg, "--topic", "ask", "--force",
+        ])
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", text(&o));
@@ -381,18 +383,46 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
     assert_eq!(a["remote"]["bus"], "team");
 
     // Option 1 by number, as the page sends it; posted as its name.
-    let (status, body) = srv.post("/api/asks/mabc123-bsess001/answer", &serde_json::json!({"text": "1"}));
+    let (status, body) = srv.post(
+        "/api/asks/mabc123-bsess001/answer",
+        &serde_json::json!({"text": "1"}),
+    );
     assert!(status.contains("200"), "{status} {body}");
-    let (status, body) = srv.post("/api/asks/mabc123-bsess001/answer", &serde_json::json!({"text": "2"}));
-    assert!(status.contains("409"), "a second answer is refused: {status} {body}");
+    let (status, body) = srv.post(
+        "/api/asks/mabc123-bsess001/answer",
+        &serde_json::json!({"text": "2"}),
+    );
+    assert!(
+        status.contains("409"),
+        "a second answer is refused: {status} {body}"
+    );
     let v = srv.state();
     assert!(
-        v["asks"].as_array().unwrap().iter().all(|a| a["id"] != "mabc123-bsess001"),
+        v["asks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["id"] != "mabc123-bsess001"),
         "an answered ask leaves the queue: {v}"
     );
     drop(srv);
 
-    let o = run(home, &["bus", "read", "--bus", "team", "--topic", "ask-resolved", "--json"]);
+    let o = run(
+        home,
+        &[
+            "bus",
+            "read",
+            "--bus",
+            "team",
+            "--topic",
+            "ask-resolved",
+            "--json",
+        ],
+    );
     let out = String::from_utf8_lossy(&o.stdout);
-    assert!(out.contains("deploy now") && out.contains("phone:"), "{}", text(&o));
+    assert!(
+        out.contains("deploy now") && out.contains("phone:"),
+        "{}",
+        text(&o)
+    );
 }

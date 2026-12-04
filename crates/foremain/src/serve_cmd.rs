@@ -554,8 +554,14 @@ impl Local {
     fn remote(
         &self,
         id: &str,
-    ) -> Result<Option<(Ctx, asks_remote::Remote, Option<foremain_core::team::TeamDirectory>)>, String>
-    {
+    ) -> Result<
+        Option<(
+            Ctx,
+            asks_remote::Remote,
+            Option<foremain_core::team::TeamDirectory>,
+        )>,
+        String,
+    > {
         let ctx = Self::ctx()?;
         if Self::local_asks(&ctx)
             .iter()
@@ -642,7 +648,12 @@ impl Backend for Local {
             None => Self::with_ask(id, |a, now| foremain_core::ask::answer(a, text, by, now)),
             Some((ctx, r, d)) => {
                 asks_remote::resolve(&ctx.env, &self.cwd, &r, Kind::Answer, text, by, d.as_ref())
-                    .map(|_| format!("{id}: answer posted to {} for {}", r.bus, r.folded.ask.machine))
+                    .map(|_| {
+                        format!(
+                            "{id}: answer posted to {} for {}",
+                            r.bus, r.folded.ask.machine
+                        )
+                    })
             }
         }
     }
@@ -650,10 +661,21 @@ impl Backend for Local {
     fn dismiss(&self, id: &str, reason: &str, by: &str) -> Result<String, String> {
         match self.remote(id)? {
             None => Self::with_ask(id, |a, now| foremain_core::ask::dismiss(a, reason, by, now)),
-            Some((ctx, r, d)) => {
-                asks_remote::resolve(&ctx.env, &self.cwd, &r, Kind::Dismiss, reason, by, d.as_ref())
-                    .map(|_| format!("{id}: dismissal posted to {} for {}", r.bus, r.folded.ask.machine))
-            }
+            Some((ctx, r, d)) => asks_remote::resolve(
+                &ctx.env,
+                &self.cwd,
+                &r,
+                Kind::Dismiss,
+                reason,
+                by,
+                d.as_ref(),
+            )
+            .map(|_| {
+                format!(
+                    "{id}: dismissal posted to {} for {}",
+                    r.bus, r.folded.ask.machine
+                )
+            }),
         }
     }
 
