@@ -159,12 +159,12 @@ mod tests {
     /// runs the remote command locally with HOME at the "remote" directory.
     #[test]
     fn copies_missing_lines_both_ways() {
-        let d = tempfile::tempdir().unwrap();
-        let remote_home = d.path().join("remote");
+        let dir = tempfile::tempdir().unwrap();
+        let remote_home = dir.path().join("remote");
         let rel = default_remote_file("b");
         let rfile = remote_home.join(&rel);
         std::fs::create_dir_all(rfile.parent().unwrap()).unwrap();
-        let fake = d.path().join("fake-ssh");
+        let fake = dir.path().join("fake-ssh");
         std::fs::write(
             &fake,
             format!(
@@ -178,13 +178,13 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let local = d.path().join("local.jsonl");
-        let a = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D81", "here only");
-        let b = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D82", "there only");
+        let local = dir.path().join("local.jsonl");
+        let here = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D81", "here only");
+        let there = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D82", "there only");
         let both = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D83", "both");
         let refused = r#"{"ts":"2026-12-04T10:00:00Z","level":"shout","msg":"bad level","owner":"o"}"#;
-        std::fs::write(&local, format!("{a}\n{both}\n")).unwrap();
-        std::fs::write(&rfile, format!("{b}\n{both}\n{refused}\n")).unwrap();
+        std::fs::write(&local, format!("{here}\n{both}\n")).unwrap();
+        std::fs::write(&rfile, format!("{there}\n{both}\n{refused}\n")).unwrap();
         let now = foremain_core::bus::time::parse_ts("2026-12-04T10:05:00Z").unwrap();
         let fake = fake.display().to_string();
         let run = |host: &str| sync_ssh(&fake, &local, "b", host, &rel, now);
@@ -195,12 +195,12 @@ mod tests {
                 pushed: 1
             }
         );
-        let l = std::fs::read_to_string(&local).unwrap();
-        let r = std::fs::read_to_string(&rfile).unwrap();
-        assert!(l.contains("there only") && !l.contains("bad level"), "{l}");
-        assert!(r.contains("here only"), "{r}");
+        let lt = std::fs::read_to_string(&local).unwrap();
+        let rt = std::fs::read_to_string(&rfile).unwrap();
+        assert!(lt.contains("there only") && !lt.contains("bad level"), "{lt}");
+        assert!(rt.contains("here only"), "{rt}");
         assert_eq!(run("h").unwrap(), SyncResult::default(), "second run copies nothing");
-        let failing = d.path().join("failing-ssh");
+        let failing = dir.path().join("failing-ssh");
         std::fs::write(&failing, "#!/bin/sh\necho 'connect: timed out' >&2\nexit 255\n").unwrap();
         #[cfg(unix)]
         {
