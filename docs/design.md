@@ -2404,7 +2404,31 @@ The rule lives in one place, `foremain_bus::identity::current`, so every bus doo
 
 **Handle and party.** The party is `party:` in the bus `config.yaml`, which joining writes. When a team directory is applied (`${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, 20.8), the handle is that directory's person for this party (one person per party, 20.1), and it wins over `FOREMAIN_OWNER`, `AGENT_OWNER`, `WORK_OWNER`, git `user.email` and `$USER`. That fallback chain applies only on a machine with no team joined. Every writer gets the same handle, so an agent's events and its person's events carry the same `owner`. A directory with no person for this machine's party is refused: `this machine's party <p> has no person in team <t>'s directory; fix: join the team: foremain team join <invite>`.
 
-**Person or agent.** A process is a person when none of these is set: `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `GEMINI_CLI`. Harnesses foremAIn starts or wires (`foremain run`, the pi and Hermes adapters) set the first two; the others are what each harness sets in the shells it runs, and the build PR records the variables each installed harness sets, read from a shell inside it.
+**Person or agent.** An agent never acts under a person's identity (20.1), so the rule fails safe: a process is a person only when three signals agree, and anything else is not a person.
+
+1. No harness variable is set. The list is what each harness sets in the shells it runs, measured below, plus the variables foremAIn itself sets: `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, `AI_AGENT`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI`, `PI_CODING_AGENT`, `PI_SESSION_ID`, `HERMES_SESSION_ID`, `HERMES_AGENT`, `GEMINI_CLI`.
+2. No known harness is in the parent process chain: no ancestor whose command name is `claude`, `codex`, `gemini`, `pi`, `hermes`, `agy` or `aider`, or whose arguments run `hermes_cli` or `@google/gemini-cli`. The chain is read once per command (`/proc/<pid>/stat` on Linux, one `ps -A -o pid=,ppid=,comm=,args=` on macOS).
+3. Standard input and standard output are terminals.
+
+| Signals | Identity |
+|---|---|
+| All three | A person (`provider: human`, the handle from 32.2) |
+| A harness variable or a harness ancestor | That agent session, as today: provider and session from its variables; a harness found only in the chain gives `provider` = its name and session `p<parent pid>` |
+| Neither, and not a terminal (a script, cron, a pipe) | Not a person: `provider` empty, session `p<parent pid>`, no `shared_ok`; a shared space needs `FOREMAIN_BUS_SHARED=1`, as today |
+
+Measured on 4 Dec 2026, by running `env` (names only), `[ -t 0 ]` and the parent chain from each harness's shell tool:
+
+| Harness and version | Machine | Variables set (from the list) | stdin a terminal | Harness in parent chain |
+|---|---|---|---|---|
+| Claude Code 2.1.336, interactive | macOS laptop | `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AI_AGENT` | no | `claude` |
+| Claude Code 2.1.336, `claude -p` | Linux | `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AI_AGENT` | no | `claude` |
+| Codex CLI 0.172.0, `codex exec` | Linux | `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI` | no | `codex` |
+| Codex CLI 0.172.0 interactive (app server 0.174.0) | Linux | `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI` | no | `codex` |
+| pi 1.4.0, `pi -p` | Linux | `PI_CODING_AGENT`, `PI_SESSION_ID`, `AI_AGENT` | no | `pi` |
+| Hermes Agent 0.22.5, `hermes chat -q` | Linux | `HERMES_SESSION_ID`, `HERMES_AGENT`, `AI_AGENT` | no | `python3 -m hermes_cli.main` |
+| Gemini CLI 0.68.0 | Linux | not measured: no Gemini account is signed in on either machine | | |
+
+Every measured harness sets at least one listed variable and has a recognisable ancestor, and none gives its shell tool a terminal, so each is caught by two or three signals. Gemini CLI is caught by the parent chain and by `GEMINI_CLI`, which its documentation says it sets; H1 records it once an account is signed in. The recorded names become test fixtures in H1 (`crates/foremain-bus/tests/fixtures/harness-env/`): one test per harness asserts its environment is never a person, one asserts a harness ancestor alone is enough, and one asserts a non-terminal with no signal gets no `shared_ok`.
 
 | Field | A person's event | Today, for a shell with none of those variables |
 |---|---|---|
@@ -2419,7 +2443,7 @@ A person's read cursor is stored under the key `person-<handle>`, so it survives
 
 `person` is a new recipient kind. Today's code (a scratch test against `foremain-core` at 0a25e94): `validate_recipient` refuses it, so `foremain bus post --to person:x` fails before writing, and `check_wire_line` returns `recipient kind must be session, track, agent or party, got "person"`, so an `abusd` without this change drops such a line from a peer (`abusd: <bus> <ns>: dropped <id> from <signer>: ...`) and does not publish a local one. A local reader parses the line and treats it as not addressed to it. The version rule: every machine in a team runs a release that accepts `person:`. foremAIn has no published release, so the first release is that version; H1 adds `person` to `validate_recipient`, `Me` and `addressed_to` together, with a test that a line carrying it passes `check_wire_line`. `legacy_prefix` writes no text prefix for it, as for `agent` and `party`.
 
-**The team space.** Posting to a shared namespace needs the person's approval (13.1). A person's own command at an interactive terminal is that approval: when the process is a person and standard input and output are both terminals, `shared_ok` is true. A script needs `FOREMAIN_BUS_SHARED=1`, as today. An agent session never gets it from this rule, because its harness variable makes it not a person. A post to the team space from a machine with no team directory is refused: `fix: join the team: foremain team join <invite>`.
+**The team space.** Posting to a shared namespace needs the person's approval (13.1). A person's own command is that approval: when the three signals above agree, `shared_ok` is true. A script needs `FOREMAIN_BUS_SHARED=1`, as today, and an agent session never gets it from this rule. A post to the team space from a machine with no team directory is refused: `fix: join the team: foremain team join <invite>`.
 
 **Which bus.** Outside any git repository, the bus is `bus:` in the bus `config.yaml`; `--bus` and `FOREMAIN_BUS` still win, and inside a repository its declaration wins as today (`location::resolve_bus`).
 
@@ -2507,7 +2531,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 | Requirement | Number or rule |
 |---|---|
-| Start-up | A bus command prints within 100 ms on a laptop with a 10 MB bus file; measured with `hyperfine` in the proof (32.7). Today's open costs four `git` calls; the build keeps it at most that |
+| Start-up | A bus command prints within 100 ms on a laptop with a 10 MB bus file; measured with `hyperfine` in the proof (32.7). Today's open costs four `git` calls; the build keeps it at most that, plus one read of the process chain (32.2) |
 | Offline | Bus, map, lock, topics and asks commands read and write local files and work with no network; `abusd` carries the events when the link returns. `forge pr list` and `issue` on a forge need the forge and say so (32.5). Desktop notices work offline; phone notices need the network |
 | Destructive actions | None. `lock release` and `issue release` act only on the person's own holds; nothing deletes a message, a cursor or a claim |
 | Schemas | New: `bus-topics.v1`, `lock-hold.v1`, `notify-status.v1`; extended with an optional field: `map.v1` (`people`). Events stay `bus-event.v2` and `claim.v1` |
@@ -2520,7 +2544,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 | Golden files for `--format table`, `map --people`, `lock list`, `topics list`, `notify status` | The text, byte for byte, with `TZ=UTC` |
 | A test that runs every `fm` word with none of the 32.2 variables set | No person-facing command needs a session or harness |
 | `fm` rewrite table test | Every row maps to a built command, and `fm --help` lists every row |
-| Identity test per harness variable | An agent shell is never a person |
+| Identity tests on the recorded harness environments (32.2) | An agent shell is never a person; a harness ancestor alone is enough; a non-terminal with no signal gets no `shared_ok` |
 | Team end-to-end (`crates/foremain/tests/team_asks_claims.rs`) | A party with no AI posts, takes an issue, takes a lock and answers a routed ask; agent parties read the post, the claims and the resolution |
 | install-paths CI job | `install.sh` creates `fm`, and `fm --help` runs from the install |
 | Proof on a clean machine, recorded in the last PR | A new user in a fresh container with no harness installs with the one line, joins a two-party test team, and runs every `fm` word against the other party's daemon |
