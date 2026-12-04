@@ -265,15 +265,13 @@ impl Health {
             p.report_at = Some(now);
             // Its clock may differ from ours: carry the age it reports
             // (its canary's ts less its last receipt), not its timestamp.
-            match map.get(&me) {
-                Some(h) => {
-                    p.heard_me = Some(now - (c.ts - h.last).max(0));
-                    p.heard_me_event.clone_from(&h.last_event);
-                }
-                None => {
-                    p.heard_me = None;
-                    p.heard_me_event = None;
-                }
+            if let Some(h) = map.get(&me) {
+                p.heard_me = Some(now - (c.ts - h.last).max(0));
+                p.heard_me_event.clone_from(&h.last_event);
+            } else {
+                p.heard_me = None;
+                p.heard_me_event = None;
+            }
             }
         }
         self.updated = now;
@@ -509,7 +507,12 @@ mod tests {
     #[test]
     fn an_old_report_is_not_evidence() {
         let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
-        h.canary(&canary("workhorse", 100), Some(&heard_of("laptop", 99)), 100, MINE);
+        h.canary(
+            &canary("workhorse", 100),
+            Some(&heard_of("laptop", 99)),
+            100,
+            MINE,
+        );
         let later = 100 + DEGRADED_SECONDS + 5;
         let l = &h.links(later)[0];
         assert!(l.from.is_late());
@@ -518,7 +521,13 @@ mod tests {
 
     #[test]
     fn heard_reports_the_last_arrival_and_event_per_peer() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into(), "pi".into()]);
+        let mut h = Health::new(
+            "goat",
+            "internal",
+            "laptop",
+            0,
+            &["workhorse".into(), "pi".into()],
+        );
         h.event("workhorse", "01EVENT", 50);
         h.canary(&canary("workhorse", 60), None, 70, MINE);
         let r = h.heard();
@@ -563,10 +572,17 @@ mod tests {
     #[test]
     fn staleness_counts_from_start_up_and_any_arrival() {
         let mut h = Health::new("goat", "internal", "alpha", 1_000, &["beta".into()]);
-        assert_eq!(h.stale(1_000 + STALE_SECONDS), None, "grace period from start-up");
+        assert_eq!(
+            h.stale(1_000 + STALE_SECONDS),
+            None,
+            "grace period from start-up"
+        );
         assert!(h.stale(1_001 + STALE_SECONDS).unwrap().contains("beta"));
         h.event("beta", "E", 3_000);
         assert_eq!(h.stale(3_000 + STALE_SECONDS), None);
-        assert_eq!(Health::new("solo", "internal", "alpha", 0, &[]).stale(1 << 40), None);
+        assert_eq!(
+            Health::new("solo", "internal", "alpha", 0, &[]).stale(1 << 40),
+            None
+        );
     }
 }

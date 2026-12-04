@@ -10,8 +10,8 @@
 //! No I/O: time and randomness come in as arguments.
 
 pub mod envelope;
-pub mod health;
 pub mod event;
+pub mod health;
 pub mod time;
 pub mod ulid;
 

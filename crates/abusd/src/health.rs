@@ -13,8 +13,8 @@ use crate::core::Trust;
 use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-pub use foremain_core::bus::health::{CANARY_SECONDS, Canary, Health, Heard, STALE_SECONDS};
 use foremain_core::bus::envelope::{decode_public, key_id};
+pub use foremain_core::bus::health::{CANARY_SECONDS, Canary, Health, Heard, STALE_SECONDS};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -76,7 +76,8 @@ pub fn sign_canary(key: &SigningKey, c: &Canary, heard: &BTreeMap<String, Heard>
 }
 
 fn check(key: &VerifyingKey, msg: &[u8], sig_b64: &str) -> Result<()> {
-    let sig = Signature::from_slice(&B64.decode(sig_b64)?).map_err(|e| anyhow!("bad signature: {e}"))?;
+    let sig =
+        Signature::from_slice(&B64.decode(sig_b64)?).map_err(|e| anyhow!("bad signature: {e}"))?;
     key.verify(msg, &sig)
         .map_err(|_| anyhow!("signature does not verify"))
 }
@@ -210,7 +211,12 @@ mod tests {
         let kx = SigningKey::from_bytes(&[3u8; 32]);
         assert!(verify_canary(&sign_canary(&kx, &cy, &report()), &trust, &parties).is_err());
         assert!(
-            verify_canary(&sign_canary(&ka, &cy, &report()), &trust, &["q".to_string()]).is_err()
+            verify_canary(
+                &sign_canary(&ka, &cy, &report()),
+                &trust,
+                &["q".to_string()]
+            )
+            .is_err()
         );
     }
 
