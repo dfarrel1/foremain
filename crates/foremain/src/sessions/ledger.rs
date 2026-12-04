@@ -230,7 +230,7 @@ pub struct GitFacts {
     pub worktree: bool,
 }
 
-fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
+pub(crate) fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
     match foremain_git::git(args, Some(dir), GIT_TIMEOUT) {
         foremain_git::Outcome::Success(o) => {
             Some(o.stdout.trim().to_owned()).filter(|s| !s.is_empty())
