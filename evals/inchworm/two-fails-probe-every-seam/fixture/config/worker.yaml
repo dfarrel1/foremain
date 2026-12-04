@@ -1,0 +1,4 @@
+queue: ${QUEUE_URL}
+cache: ${CACHE_URL}
+artifacts_bucket: ${OBJECT_BUCKET}
+concurrency: 4
