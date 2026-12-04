@@ -815,8 +815,7 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
     st.progress = super::maps::progress(ctx);
     st.overview = super::maps::overview(ctx);
     st.drift = crate::peripheral::fleet::load(&ctx.state)
-        .map(|s| crate::peripheral::fleet::badges(&s))
-        .unwrap_or_default();
+        .map_or_default(|s| crate::peripheral::fleet::badges(&s));
 }
 
 /// The drift badge after a computer's name: ` ≠3` when the last fleet
