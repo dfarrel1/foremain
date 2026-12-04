@@ -75,7 +75,7 @@
   ],
   "$defs": {
     "DoneWhen": {
-      "description": "One done-when item of a track and the evidence that it is met (design\n15.10). `track release` refuses while any item has no evidence.",
+      "description": "One done-when item of a track and the evidence that it is met (design\n15.11). `track release` refuses while any item has no evidence.",
       "type": "object",
       "properties": {
         "evidence": {
