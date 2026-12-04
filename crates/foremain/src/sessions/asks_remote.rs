@@ -135,3 +135,136 @@ pub fn resolve(
     .map_err(|e| format!("{e:#}"))?;
     Ok(ev.id)
 }
+
+/// The queue one page shows: this computer's open asks, less those the bus
+/// says were resolved elsewhere, plus the open asks of other computers
+/// that this computer holds no file for; in queue order. A remote entry
+/// carries `remote: {bus, ns}` so the page can say where it came from.
+pub fn queue(
+    local: &[foremain_core::ask::Ask],
+    remote: &BTreeMap<String, Remote>,
+) -> Vec<serde_json::Value> {
+    use foremain_core::ask::{Ask, AskStatus};
+    let mut all: Vec<(Ask, Option<&Remote>)> = local
+        .iter()
+        .filter(|a| a.status == AskStatus::Open)
+        .filter(|a| remote.get(&a.id).is_none_or(|r| r.folded.open()))
+        .map(|a| (a.clone(), None))
+        .collect();
+    all.extend(
+        remote
+            .values()
+            .filter(|r| r.folded.open() && !local.iter().any(|a| a.id == r.folded.ask.id))
+            .map(|r| (r.folded.ask.to_ask(), Some(r))),
+    );
+    all.sort_by(|a, b| foremain_core::ask::queue_order(&a.0, &b.0));
+    all.into_iter()
+        .map(|(a, r)| {
+            let mut v = serde_json::to_value(&a).unwrap_or_default();
+            if let (Some(r), Some(o)) = (r, v.as_object_mut()) {
+                o.insert(
+                    "remote".into(),
+                    serde_json::json!({ "bus": r.bus, "ns": r.folded.ns }),
+                );
+            }
+            v
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foremain_core::ask::{self, Ask, AskStatus};
+    use foremain_core::bus::Event;
+
+    fn ask(id: &str, session: &str) -> Ask {
+        let mut a = ask_bus::AskSummary {
+            schema: ask_bus::ASK_SCHEMA.into(),
+            id: id.into(),
+            harness: "codex".into(),
+            session_id: session.into(),
+            session: session.into(),
+            machine: "host-b".into(),
+            repo: None,
+            raised_at: "2026-12-04T10:00:00Z".into(),
+            title: "Ship it?".into(),
+            why: String::new(),
+            options: vec![ask::AskOption {
+                name: "yes".into(),
+                consequence: String::new(),
+                recommended: true,
+            }],
+            if_silent: String::new(),
+            route: Default::default(),
+            owner: Some("person-a".into()),
+            party: Some("party-a".into()),
+            truncated: false,
+        }
+        .to_ask();
+        a.status = AskStatus::Open;
+        a
+    }
+
+    fn event(id: &str, topic: &str, msg: String) -> Event {
+        Event {
+            v: 2,
+            id: id.into(),
+            ts: format!("2026-12-04T10:00:0{}Z", id.len()),
+            level: "info".into(),
+            topic: topic.into(),
+            msg,
+            owner: "person-a".into(),
+            party: "party-a".into(),
+            provider: "codex".into(),
+            session_id: "s".into(),
+            host: "host-b".into(),
+            ..Event::default()
+        }
+    }
+
+    fn remote(events: &[Event]) -> BTreeMap<String, Remote> {
+        ask_bus::fold_in(events, None)
+            .into_iter()
+            .map(|(id, folded)| {
+                (
+                    id,
+                    Remote {
+                        bus: "team".into(),
+                        folded,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn queue_shows_other_computers_asks_until_resolved_anywhere() {
+        let b = ask("m1-bsess000", "bsess000");
+        let local = ask("m0-asess000", "asess000");
+        let mut evs = vec![
+            event("e1", ask_bus::TOPIC_ASK, ask_bus::ask_event(&b)),
+            event("e2", ask_bus::TOPIC_ASK, ask_bus::ask_event(&local)),
+        ];
+        let q = queue(std::slice::from_ref(&local), &remote(&evs));
+        let ids: Vec<&str> = q.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 2, "{q:?}");
+        let rb = q.iter().find(|v| v["id"] == "m1-bsess000").unwrap();
+        assert_eq!(rb["remote"]["ns"], "internal");
+        let ra = q.iter().find(|v| v["id"] == "m0-asess000").unwrap();
+        assert!(ra.get("remote").is_none(), "a local ask is shown from its file");
+
+        // Answered from another phone: both leave the queue.
+        evs.push(event(
+            "e33",
+            ask_bus::TOPIC_RESOLVED,
+            ask_bus::resolution_event("m1-bsess000", Kind::Answer, "yes", "phone:x", "2026-12-04T10:01:00Z"),
+        ));
+        evs.push(event(
+            "e444",
+            ask_bus::TOPIC_RESOLVED,
+            ask_bus::resolution_event("m0-asess000", Kind::Dismiss, "no", "phone:x", "2026-12-04T10:01:00Z"),
+        ));
+        assert_eq!(queue(&[local], &remote(&evs)).len(), 0);
+    }
+}

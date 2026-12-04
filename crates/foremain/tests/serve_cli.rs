@@ -107,70 +107,117 @@ fn http(port: u16, req: &str) -> (String, String) {
     )
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// A running `foremain serve` with one paired phone; stopped on drop.
+struct Server {
+    child: std::process::Child,
+    port: u16,
+    origin: String,
+    key: String,
+    n: std::cell::Cell<u32>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Server {
+    /// Start `foremain serve` (with `extra` arguments) in `home` and pair a
+    /// phone.
+    fn start(home: &Path, extra: &[&str]) -> Server {
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let origin = format!("http://127.0.0.1:{port}");
+        let o = run(home, &["serve", "pair", "--name", "p", "--origin", &origin]);
+        let out = String::from_utf8_lossy(&o.stdout).into_owned();
+        let code = out
+            .lines()
+            .find_map(|l| l.split_once("#pair=").map(|(_, c)| c.to_owned()))
+            .unwrap();
+        let child = cmd(home)
+            .args([
+                "serve",
+                "--listen",
+                &format!("127.0.0.1:{port}"),
+                "--origin",
+                &origin,
+            ])
+            .args(extra)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut s = Server {
+            child,
+            port,
+            origin,
+            key: String::new(),
+            n: std::cell::Cell::new(0),
+        };
+        let start = Instant::now();
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "server never listened"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (status, _) = http(
+            port,
+            "GET /api/state HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+        );
+        assert!(status.contains("401"), "{status}");
+        let (status, v) = s.post("/api/pair", &serde_json::json!({ "code": code }));
+        assert!(status.contains("200"), "{status} {v}");
+        s.key = v["key"].as_str().unwrap().to_owned();
+        s
+    }
+
+    /// What `/api/state` gives the paired phone.
+    fn state(&self) -> serde_json::Value {
+        let (status, body) = http(
+            self.port,
+            &format!(
+                "GET /api/state HTTP/1.1\r\nHost: x\r\nX-Foremain-Device: {}\r\nConnection: close\r\n\r\n",
+                self.key
+            ),
+        );
+        assert!(status.contains("200"), "{status} {body}");
+        serde_json::from_str(&body).unwrap()
+    }
+
+    /// One write from the paired phone: the status line and JSON body.
+    fn post(&self, path: &str, body: &serde_json::Value) -> (String, serde_json::Value) {
+        self.n.set(self.n.get() + 1);
+        let body = body.to_string();
+        let req = format!(
+            "POST {path} HTTP/1.1\r\nHost: x\r\nOrigin: {}\r\nContent-Type: application/json\r\nX-Foremain-Device: {}\r\nX-Foremain-Nonce: nonce-0123456789ab-{}\r\nX-Foremain-Time: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            self.origin,
+            self.key,
+            self.n.get(),
+            unix_now(),
+            body.len()
+        );
+        let (status, body) = http(self.port, &req);
+        (status, serde_json::from_str(&body).unwrap_or_default())
+    }
+}
+
 /// Start `foremain serve` (with `extra` arguments) in `home`, pair a phone
 /// and return what `/api/state` gives it.
 fn state_from_server(home: &Path, extra: &[&str]) -> serde_json::Value {
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let origin = format!("http://127.0.0.1:{port}");
-    let o = run(home, &["serve", "pair", "--name", "p", "--origin", &origin]);
-    let out = String::from_utf8_lossy(&o.stdout).into_owned();
-    let code = out
-        .lines()
-        .find_map(|l| l.split_once("#pair=").map(|(_, c)| c.to_owned()))
-        .unwrap();
-    let mut child = cmd(home)
-        .args([
-            "serve",
-            "--listen",
-            &format!("127.0.0.1:{port}"),
-            "--origin",
-            &origin,
-        ])
-        .args(extra)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "server never listened"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let (status, _) = http(
-        port,
-        "GET /api/state HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
-    );
-    assert!(status.contains("401"), "{status}");
-
-    let body = format!("{{\"code\":\"{code}\"}}");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let req = format!(
-        "POST /api/pair HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nX-Foremain-Nonce: nonce-0123456789ab\r\nX-Foremain-Time: {now}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let (status, body) = http(port, &req);
-    assert!(status.contains("200"), "{status} {body}");
-    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let key = v["key"].as_str().unwrap();
-    let (status, body) = http(
-        port,
-        &format!(
-            "GET /api/state HTTP/1.1\r\nHost: x\r\nX-Foremain-Device: {key}\r\nConnection: close\r\n\r\n"
-        ),
-    );
-    let _ = child.kill();
-    let _ = child.wait();
-    assert!(status.contains("200"), "{status} {body}");
-    serde_json::from_str(&body).unwrap()
+    Server::start(home, extra).state()
 }
 
 #[test]
@@ -297,4 +344,55 @@ fn a_new_ask_is_pushed_once_to_ntfy() {
         "ask text only with include_text: {body}"
     );
     assert!(body.contains("#ask=ask1-sess0001"), "{body}");
+}
+
+/// Design 11.1 and the phase 10 gate: an ask raised on host-b reaches the
+/// page on host-a through the bus, and the phone's answer goes back as an
+/// `ask-resolved` event that host-b applies (`ask_bus::apply`).
+#[test]
+fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
+    use foremain_core::ask_bus;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let mut summary = serde_json::json!({
+        "schema": ask_bus::ASK_SCHEMA, "id": "mabc123-bsess001", "harness": "codex",
+        "session_id": "bsess001", "session": "billing", "machine": "host-b",
+        "raised_at": "2026-12-04T10:00:00Z", "title": "Deploy the fix?",
+        "options": [{"name": "deploy now", "recommended": true}, {"name": "wait"}],
+        "route": "self",
+    });
+    let s: ask_bus::AskSummary = serde_json::from_value(summary.take()).unwrap();
+    let msg = ask_bus::ask_event(&s.to_ask());
+    let o = cmd(home)
+        .args(["bus", "post", "--bus", "team", "info", &msg, "--topic", "ask", "--force"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+
+    let srv = Server::start(home, &["--bus", "team"]);
+    let v = srv.state();
+    let a = v["asks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == "mabc123-bsess001")
+        .unwrap_or_else(|| panic!("host-b's ask is missing: {v}"));
+    assert_eq!(a["machine"], "host-b");
+    assert_eq!(a["remote"]["bus"], "team");
+
+    // Option 1 by number, as the page sends it; posted as its name.
+    let (status, body) = srv.post("/api/asks/mabc123-bsess001/answer", &serde_json::json!({"text": "1"}));
+    assert!(status.contains("200"), "{status} {body}");
+    let (status, body) = srv.post("/api/asks/mabc123-bsess001/answer", &serde_json::json!({"text": "2"}));
+    assert!(status.contains("409"), "a second answer is refused: {status} {body}");
+    let v = srv.state();
+    assert!(
+        v["asks"].as_array().unwrap().iter().all(|a| a["id"] != "mabc123-bsess001"),
+        "an answered ask leaves the queue: {v}"
+    );
+    drop(srv);
+
+    let o = run(home, &["bus", "read", "--bus", "team", "--topic", "ask-resolved", "--json"]);
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("deploy now") && out.contains("phone:"), "{}", text(&o));
 }
