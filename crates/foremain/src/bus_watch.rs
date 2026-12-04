@@ -414,7 +414,10 @@ pub fn render(f: &mut Frame, st: &WatchState) {
     }
     for (text, degraded) in &st.links {
         link_spans.push(if *degraded {
-            Span::styled(format!("{text}   "), Style::new().fg(Color::Red).add_modifier(bold))
+            Span::styled(
+                format!("{text}   "),
+                Style::new().fg(Color::Red).add_modifier(bold),
+            )
         } else {
             Span::styled(format!("{text}   "), dim)
         });

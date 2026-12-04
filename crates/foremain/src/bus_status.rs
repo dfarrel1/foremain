@@ -88,7 +88,10 @@ pub fn short(h: &Health, now: i64) -> (String, bool) {
     let name = lane_name(h);
     if !abusd_fresh(h, now) {
         return (
-            format!("{name}: abusd not running ({} since its last write)", ago(now, h.updated)),
+            format!(
+                "{name}: abusd not running ({} since its last write)",
+                ago(now, h.updated)
+            ),
             true,
         );
     }
@@ -109,7 +112,10 @@ pub fn short(h: &Health, now: i64) -> (String, bool) {
     }
     if late.is_empty() {
         return match newest {
-            Some((peer, t)) => (format!("{name}: live, last from {peer} {}", ago(now, t)), false),
+            Some((peer, t)) => (
+                format!("{name}: live, last from {peer} {}", ago(now, t)),
+                false,
+            ),
             None if h.peers.is_empty() => (format!("{name}: no other computer"), false),
             None => (format!("{name}: waiting to hear a peer"), false),
         };
@@ -129,7 +135,10 @@ pub fn short(h: &Health, now: i64) -> (String, bool) {
 
 /// Every lane's short phrase from the health directory.
 pub fn shorts(env: &Env, now: i64) -> Vec<(String, bool)> {
-    health_dir(env).map_or_else(|_| vec![], |d| load(&d).iter().map(|h| short(h, now)).collect())
+    health_dir(env).map_or_else(
+        |_| vec![],
+        |d| load(&d).iter().map(|h| short(h, now)).collect(),
+    )
 }
 
 fn lane_name(h: &Health) -> String {
@@ -378,7 +387,8 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
     let parties = parties(env);
     let degraded = lanes.is_empty() || lanes.iter().any(|h| lane_degraded(h, now));
     if m.get_flag("line") {
-        let paint = Paint(std::io::stdout().is_terminal() || std::env::var_os("FOREMAIN_COLOR").is_some());
+        let paint =
+            Paint(std::io::stdout().is_terminal() || std::env::var_os("FOREMAIN_COLOR").is_some());
         let bad: Vec<String> = lanes
             .iter()
             .map(|h| short(h, now))
@@ -691,7 +701,12 @@ mod tests {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.dials = true;
         let t = 18 * 60 + 100;
-        h.canary(&canary("workhorse", t), Some(&report("laptop", 100)), t, (&[], "t"));
+        h.canary(
+            &canary("workhorse", t),
+            Some(&report("laptop", 100)),
+            t,
+            (&[], "t"),
+        );
         h.updated = t;
         h.repair = Some(foremain_core::bus::health::Repair {
             step: "redial".into(),
@@ -701,11 +716,22 @@ mod tests {
         });
         assert_eq!(
             short(&h, t),
-            ("ops: to workhorse NOT ARRIVING 18m; repair redial 2m ago".into(), true)
+            (
+                "ops: to workhorse NOT ARRIVING 18m; repair redial 2m ago".into(),
+                true
+            )
         );
-        h.canary(&canary("workhorse", t + 5), Some(&report("laptop", t + 4)), t + 5, (&[], "t"));
+        h.canary(
+            &canary("workhorse", t + 5),
+            Some(&report("laptop", t + 4)),
+            t + 5,
+            (&[], "t"),
+        );
         h.updated = t + 5;
-        assert_eq!(short(&h, t + 5), ("ops: live, last from workhorse 0s".into(), false));
+        assert_eq!(
+            short(&h, t + 5),
+            ("ops: live, last from workhorse 0s".into(), false)
+        );
     }
 
     #[test]
