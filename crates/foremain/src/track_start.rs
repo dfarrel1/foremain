@@ -56,6 +56,7 @@ pub fn start_command() -> Command {
         )
         .arg(Arg::new("no-launch").long("no-launch").action(ArgAction::SetTrue).help("Prepare the worktree and print it; do not launch"))
         .arg(Arg::new("no-check").long("no-check").action(ArgAction::SetTrue).help("Skip the baseline check"))
+        .arg(Arg::new("issue").long("issue").value_name("ISSUE").help("The issue this track works on; refused when someone else holds it (foremain issue check), recorded on the track"))
         .arg(json_flag())
 }
 
@@ -268,10 +269,27 @@ fn start_inner(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String>
             "{branch:?} is not a valid git branch name\n  fix: use a kebab-case name such as fix-login-timeout"
         ));
     }
+    let issue = m
+        .get_one::<String>("issue")
+        .map(|i| foremain_core::issue_claim::IssueRef::parse(i))
+        .transpose()?;
+    if let Some(i) = &issue {
+        match crate::issue_cmd::gate(ctx, i, "start a track for", io) {
+            crate::issue_cmd::Gate::Go => {}
+            crate::issue_cmd::Gate::Held(text) => return Err(text),
+            crate::issue_cmd::Gate::Unknown(why) => say!(
+                io.err,
+                "note: could not ask who holds issue {i}; starting anyway\n  why: {why}"
+            ),
+        }
+    }
     let resumed = ensure_worktree(&repo, &main, &wt, &branch, io)?;
     let wt_ctx = ctx_in(ctx, &wt);
     let wt_repo = Repo::discover(&wt_ctx).map_err(|e| e.to_string())?;
     let picked = track_cmd::pickup_if_absent(&name, &wt_ctx, &wt_repo, io)?;
+    if let Some(i) = &issue {
+        track_cmd::record_issue(&wt_repo, &name, &i.key(), io)?;
+    }
     let mut base = None;
     if picked && !m.get_flag("no-check") && !repo.config.check.is_empty() {
         say!(
