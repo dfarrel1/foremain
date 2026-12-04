@@ -790,14 +790,11 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
         st.fresh.insert(host.clone(), f);
     }
     if let Some(bus) = &ctx.config.bus {
-        let covered: Vec<String> = rows.iter().map(|r| r.machine.clone()).collect();
-        for r in super::recover::published_rows(ctx, bus) {
-            if !covered.contains(&r.machine) {
-                st.fresh
-                    .entry(r.machine.clone())
-                    .or_insert_with(|| format!("via bus {bus}"));
-                rows.push(r);
-            }
+        let published = super::recover::published_rows(ctx, bus);
+        for m in super::recover::add_published(&mut rows, published) {
+            st.fresh
+                .entry(m)
+                .or_insert_with(|| format!("via bus {bus}"));
         }
     }
     session_view::reconcile_limits(&mut rows, &accounts::states(&st.accounts, ctx.now));

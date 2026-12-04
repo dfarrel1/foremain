@@ -26,6 +26,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+pub mod claims;
 pub mod forgejo;
 pub mod github;
 pub mod http;
@@ -94,6 +95,8 @@ pub enum Op {
     IssuesList,
     /// `issues.comment`.
     IssuesComment,
+    /// `issues.assign` (set exactly these assignees).
+    IssuesAssign,
     /// `events.poll`.
     EventsPoll,
     /// `identity.login`.
@@ -114,6 +117,7 @@ impl Op {
         Op::IssuesGet,
         Op::IssuesList,
         Op::IssuesComment,
+        Op::IssuesAssign,
         Op::EventsPoll,
         Op::IdentityLogin,
     ];
@@ -132,6 +136,7 @@ impl Op {
             Op::IssuesGet => "issues.get",
             Op::IssuesList => "issues.list",
             Op::IssuesComment => "issues.comment",
+            Op::IssuesAssign => "issues.assign",
             Op::EventsPoll => "events.poll",
             Op::IdentityLogin => "identity.login",
         }
@@ -563,6 +568,13 @@ pub struct Issue {
     pub state: String,
     /// Labels.
     pub labels: Vec<String>,
+    /// Assignees' forge logins.
+    pub assignees: Vec<String>,
+    /// When the issue last changed (RFC 3339), when the forge reports it:
+    /// a comment, a label, an assignment or a linked pull request.
+    pub updated_at: Option<String>,
+    /// Web address.
+    pub url: Option<String>,
 }
 
 /// Every question foremAIn asks a forge. Implementations return
@@ -600,6 +612,8 @@ pub trait Forge: fmt::Debug {
     fn issues_list(&self, state: &str, limit: u32) -> Result<Vec<Issue>>;
     /// Comment on an issue.
     fn issues_comment(&self, number: u64, body: &str) -> Result<()>;
+    /// Make `logins` exactly the issue's assignees (empty clears them).
+    fn issues_assign(&self, number: u64, logins: &[&str]) -> Result<()>;
     /// The forge login in use.
     fn identity_login(&self) -> Result<String>;
 }
