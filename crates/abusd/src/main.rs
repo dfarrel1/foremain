@@ -233,7 +233,7 @@ impl Shared {
         bus: &str,
         ns: &str,
         parties: &[String],
-        stale_after: i64,
+        limits: Limits,
     ) -> Mutex<health::Health> {
         let mut h = health::Health::new(
             bus,
@@ -242,9 +242,19 @@ impl Shared {
             now_secs(),
             &health::expected_peers(&self.trust(), parties, &self.machine.machine),
         );
-        h.stale_after = stale_after;
+        h.stale_after = limits.stale;
+        h.degraded_after = limits.degraded;
+        h.dials = limits.dials;
         Mutex::new(h)
     }
+}
+
+/// The health limits every lane gets from abusd.json.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    stale: i64,
+    degraded: i64,
+    dials: bool,
 }
 
 /// The team as this computer last applied it: the directory's view for
@@ -453,7 +463,11 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         health_dir: env.state_dir()?.join("health"),
     });
     let machine = &shared.machine;
-    let stale_after = i64::try_from(cfg.stale_seconds).unwrap_or(i64::MAX);
+    let stale_after = Limits {
+        stale: i64::try_from(cfg.stale_seconds).unwrap_or(i64::MAX),
+        degraded: i64::try_from(cfg.degraded_seconds).unwrap_or(i64::MAX),
+        dials: !cfg.connect.is_empty() || cfg.links.iter().any(|l| !l.connect.is_empty()),
+    };
 
     let mut lanes: Vec<Arc<LaneCtx<ZenohTransport>>> = vec![];
     for bus in &cfg.buses {
@@ -710,7 +724,8 @@ async fn send_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared) -> Option<S
         buses: shared.buses.clone(),
         trust_hash: health::trust_hash(&shared.trust()),
     };
-    let payload = health::sign_canary(&shared.key, &c);
+    let heard = lock(&lc.health).heard();
+    let payload = health::sign_canary(&shared.key, &c, &heard);
     for (_, t) in lc.all_carriers() {
         if let Err(e) = t
             .publish(format!("{}/@canary", lc.base), payload.clone())
@@ -724,7 +739,7 @@ async fn send_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared) -> Option<S
         h.updated = now;
         (h.stale(now), h.clone())
     };
-    if let Err(e) = h.write(&shared.health_dir) {
+    if let Err(e) = health::write(&h, &shared.health_dir) {
         eprintln!("abusd: health file {}: {e:#}", lc.bus);
     }
     stale
@@ -882,6 +897,9 @@ async fn start_carrier<T: Transport>(
                     continue;
                 }
                 let peer = k.rsplit('/').next().unwrap_or(&k).to_string();
+                // `<party>.<machine>`: the health record is per machine.
+                let machine = peer.split_once('.').map_or(peer.as_str(), |(_, m)| m);
+                lock(&lc.health).presence(machine, up, now_secs());
                 if !up {
                     // The link to that computer is gone: say so, instead of
                     // reporting ready while nothing crosses.
@@ -913,12 +931,13 @@ async fn start_carrier<T: Transport>(
 fn hear_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, payload: &[u8]) {
     let verdict = health::verify_canary(payload, &shared.trust(), &lc.parties());
     match verdict {
-        Ok(c) if c.machine == shared.machine.machine => {}
-        Ok(c) => {
+        Ok(v) if v.canary.machine == shared.machine.machine => {}
+        Ok(v) => {
+            let c = &v.canary;
             let my_trust = health::trust_hash(&shared.trust());
             let h = {
                 let mut h = lock(&lc.health);
-                h.canary(&c, now_secs(), &shared.buses, &my_trust);
+                h.canary(c, v.heard.as_ref(), now_secs(), (&shared.buses, &my_trust));
                 h.clone()
             };
             if let Some(d) = h.peers.get(&c.machine).and_then(|p| p.drift.as_ref()) {
@@ -927,7 +946,7 @@ fn hear_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, payload: &[u8]) {
                     lc.bus, lc.ns, c.machine
                 );
             }
-            if let Err(e) = h.write(&shared.health_dir) {
+            if let Err(e) = health::write(&h, &shared.health_dir) {
                 eprintln!("abusd: health file {}: {e:#}", lc.bus);
             }
         }
@@ -1207,7 +1226,7 @@ async fn ingest<T: Transport>(
             .get(&env.signer)
             .map(|e| e.machine.clone());
         if let Some(m) = machine {
-            lock(&lc.health).event(&m, now_secs());
+            lock(&lc.health).event(&m, &env.id, now_secs());
         }
         publish_all(lc, &env, Some(from)).await;
     }

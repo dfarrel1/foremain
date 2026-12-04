@@ -150,6 +150,10 @@ pub struct DaemonConfig {
     /// stale: a dialing daemon then exits to be restarted.
     #[serde(default = "default_stale_seconds")]
     pub stale_seconds: u64,
+    /// Seconds without delivery before one direction of a link to a peer
+    /// is degraded (`foremain_core::bus::health`).
+    #[serde(default = "default_degraded_seconds")]
+    pub degraded_seconds: u64,
     /// The degraded path while the live link is stale: copy the internal
     /// buses' missing lines both ways over ssh to this host.
     #[serde(default)]
@@ -171,6 +175,10 @@ pub struct FallbackSsh {
 
 fn default_canary_seconds() -> u64 {
     crate::health::CANARY_SECONDS
+}
+
+fn default_degraded_seconds() -> u64 {
+    foremain_core::bus::health::DEGRADED_SECONDS.unsigned_abs()
 }
 
 fn default_stale_seconds() -> u64 {
