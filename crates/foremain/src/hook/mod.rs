@@ -745,6 +745,9 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
+            if run.in_budget("continuity.record") {
+                contain(run, "continuity.record", || continuity_record(run));
+            }
             if run.in_budget(names::VERIFY_CHECK) {
                 contain(run, names::VERIFY_CHECK, || verify::remember_start(run));
             }
@@ -793,6 +796,9 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::PromptSubmit => {
             heartbeat(run);
+            if run.in_budget("continuity.record") {
+                contain(run, "continuity.record", || continuity_record(run));
+            }
             if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
@@ -832,12 +838,28 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::SessionEnd => {
             heartbeat(run);
+            contain(run, "continuity.record", || continuity_record(run));
             if !run.deferred(&["scratch-sweep-hook.sh"]) {
                 wired::scratch_remove_own(run);
             }
         }
     }
     out
+}
+
+/// `continuity.record` (design 36.2): keep this session's ledger entry.
+fn continuity_record(run: &Run) {
+    let sid = run.session_id();
+    let cwd = run.event.cwd.clone();
+    if let Err(e) = crate::continuity::from_hook_event(
+        run.event.kind,
+        sid.as_deref(),
+        cwd.as_deref(),
+        run.input,
+        run.harness,
+    ) {
+        run.log("continuity.record", &e);
+    }
 }
 
 /// `asks.deliver` (design 9): answers to this session's asks, delivered
