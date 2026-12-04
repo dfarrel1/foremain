@@ -185,8 +185,9 @@ impl Node {
                 }
                 assert!(
                     start.elapsed() < WAIT,
-                    "timed out waiting for daemon ready\n{}",
-                    self.log_text()
+                    "timed out waiting for daemon ready\n{}{}",
+                    self.log_text(),
+                    port_holders(&self.log_text())
                 );
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -497,6 +498,31 @@ impl RawPeer {
     pub fn connected(&self, rt: &tokio::runtime::Runtime) -> bool {
         rt.block_on(async { self.session.info().peers_zid().await.count() > 0 })
     }
+}
+
+/// For a daemon that could not bind its port: which sockets hold that port
+/// and the kernel's ephemeral port range, so a failure says whether another
+/// test's daemon or some process's outgoing connection took it. Linux only;
+/// empty elsewhere or when the log names no port.
+pub fn port_holders(log: &str) -> String {
+    let Some(port) = log
+        .split("Address already in use")
+        .next()
+        .and_then(|head| head.rsplit(':').nth(1))
+        .and_then(|p| {
+            p.trim_end_matches(|c: char| !c.is_ascii_digit())
+                .parse::<u16>()
+                .ok()
+        })
+    else {
+        return String::new();
+    };
+    let range = fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range").unwrap_or_default();
+    let ss = Command::new("ss")
+        .args(["-tanp", &format!("( sport = :{port} or dport = :{port} )")])
+        .output()
+        .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    format!("\n--- port {port}: ephemeral range {range}--- sockets on it\n{ss}")
 }
 
 /// Counts occurrences of a substring in a daemon log.
