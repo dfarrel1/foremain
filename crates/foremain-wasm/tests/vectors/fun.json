@@ -1,0 +1,844 @@
+{
+"from": "today's fun",
+"source_sha256": "f4db0919f3ff10121f115bfecae6044a0557d708ec314d3e13d5462cd6305361",
+"cases": [
+ {
+  "name": "fun draw seed 1",
+  "op": 30,
+  "request": {
+   "seed": 1,
+   "sizes": {
+    "mind": 9,
+    "custom": 6,
+    "card": 8
+   },
+   "weights": {},
+   "only": null,
+   "deals": {},
+   "withheld": [],
+   "draws": 20
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "mind",
+     "index": 1
+    },
+    {
+     "deck": "custom",
+     "index": 0
+    },
+    {
+     "deck": "mind",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 3
+    },
+    {
+     "deck": "custom",
+     "index": 5
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    },
+    {
+     "deck": "custom",
+     "index": 1
+    },
+    {
+     "deck": "mind",
+     "index": 3
+    },
+    {
+     "deck": "mind",
+     "index": 5
+    },
+    {
+     "deck": "mind",
+     "index": 7
+    },
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "mind",
+     "index": 8
+    },
+    {
+     "deck": "mind",
+     "index": 6
+    },
+    {
+     "deck": "card",
+     "index": 3
+    },
+    {
+     "deck": "mind",
+     "index": 5
+    },
+    {
+     "deck": "card",
+     "index": 7
+    },
+    {
+     "deck": "mind",
+     "index": 3
+    },
+    {
+     "deck": "mind",
+     "index": 8
+    },
+    {
+     "deck": "mind",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 5
+    }
+   ],
+   "deals": {
+    "mind": {
+     "n": 9,
+     "order": [
+      4,
+      6,
+      0,
+      2,
+      7
+     ]
+    },
+    "custom": {
+     "n": 6,
+     "order": [
+      4,
+      2
+     ]
+    },
+    "card": {
+     "n": 8,
+     "order": [
+      4,
+      2,
+      6,
+      1,
+      0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 42",
+  "op": 30,
+  "request": {
+   "seed": 42,
+   "sizes": {
+    "mind": 9,
+    "custom": 6,
+    "card": 8
+   },
+   "weights": {
+    "mind": 0
+   },
+   "only": null,
+   "deals": {},
+   "withheld": [
+    "card:1",
+    "card:3",
+    "card:5"
+   ],
+   "draws": 20
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "card",
+     "index": 0
+    },
+    {
+     "deck": "card",
+     "index": 2
+    },
+    {
+     "deck": "card",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 3
+    },
+    {
+     "deck": "custom",
+     "index": 0
+    },
+    {
+     "deck": "card",
+     "index": 7
+    },
+    {
+     "deck": "card",
+     "index": 6
+    },
+    {
+     "deck": "card",
+     "index": 6
+    },
+    {
+     "deck": "card",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 5
+    },
+    {
+     "deck": "card",
+     "index": 2
+    },
+    {
+     "deck": "custom",
+     "index": 2
+    },
+    {
+     "deck": "custom",
+     "index": 1
+    },
+    {
+     "deck": "custom",
+     "index": 2
+    },
+    {
+     "deck": "card",
+     "index": 0
+    },
+    {
+     "deck": "card",
+     "index": 7
+    },
+    {
+     "deck": "custom",
+     "index": 4
+    },
+    {
+     "deck": "card",
+     "index": 4
+    },
+    {
+     "deck": "card",
+     "index": 0
+    }
+   ],
+   "deals": {
+    "card": {
+     "n": 8,
+     "order": [
+      7,
+      3,
+      2,
+      6
+     ]
+    },
+    "custom": {
+     "n": 6,
+     "order": [
+      3,
+      1,
+      0,
+      5
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 7",
+  "op": 30,
+  "request": {
+   "seed": 7,
+   "sizes": {
+    "mind": 3,
+    "custom": 0,
+    "card": 4
+   },
+   "weights": {},
+   "only": null,
+   "deals": {
+    "mind": {
+     "n": 3,
+     "order": [
+      2
+     ]
+    }
+   },
+   "withheld": [],
+   "draws": 12
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    },
+    {
+     "deck": "mind",
+     "index": 1
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    },
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "mind",
+     "index": 1
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    },
+    {
+     "deck": "mind",
+     "index": 1
+    },
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "card",
+     "index": 0
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    }
+   ],
+   "deals": {
+    "mind": {
+     "n": 3,
+     "order": [
+      1,
+      2
+     ]
+    },
+    "card": {
+     "n": 4,
+     "order": [
+      3,
+      1,
+      2
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 8589934601",
+  "op": 30,
+  "request": {
+   "seed": 8589934601,
+   "sizes": {
+    "mind": 9,
+    "custom": 6,
+    "card": 8
+   },
+   "weights": {
+    "card": 5,
+    "custom": 2
+   },
+   "only": null,
+   "deals": {},
+   "withheld": [
+    "card:0",
+    "card:2",
+    "card:4",
+    "card:6"
+   ],
+   "draws": 25
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "custom",
+     "index": 4
+    },
+    {
+     "deck": "card",
+     "index": 7
+    },
+    {
+     "deck": "mind",
+     "index": 2
+    },
+    {
+     "deck": "card",
+     "index": 3
+    },
+    {
+     "deck": "custom",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 5
+    },
+    {
+     "deck": "custom",
+     "index": 2
+    },
+    {
+     "deck": "mind",
+     "index": 7
+    },
+    {
+     "deck": "mind",
+     "index": 6
+    },
+    {
+     "deck": "custom",
+     "index": 5
+    },
+    {
+     "deck": "mind",
+     "index": 5
+    },
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 7
+    },
+    {
+     "deck": "custom",
+     "index": 0
+    },
+    {
+     "deck": "card",
+     "index": 3
+    },
+    {
+     "deck": "mind",
+     "index": 8
+    },
+    {
+     "deck": "mind",
+     "index": 0
+    },
+    {
+     "deck": "custom",
+     "index": 3
+    },
+    {
+     "deck": "mind",
+     "index": 3
+    },
+    {
+     "deck": "card",
+     "index": 5
+    },
+    {
+     "deck": "mind",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 2
+    },
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 3
+    }
+   ],
+   "deals": {
+    "custom": {
+     "n": 6,
+     "order": [
+      4,
+      5,
+      1,
+      0,
+      3
+     ]
+    },
+    "card": {
+     "n": 8,
+     "order": [
+      6,
+      0,
+      5,
+      4,
+      2,
+      7
+     ]
+    },
+    "mind": {
+     "n": 9,
+     "order": [
+      1
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 0",
+  "op": 30,
+  "request": {
+   "seed": 0,
+   "sizes": {
+    "mind": 5,
+    "custom": 6,
+    "card": 2
+   },
+   "weights": {},
+   "only": "card",
+   "deals": {},
+   "withheld": [
+    "card:0"
+   ],
+   "draws": 6
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 1
+    },
+    null,
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 1
+    },
+    {
+     "deck": "card",
+     "index": 1
+    }
+   ],
+   "deals": {
+    "card": {
+     "n": 2,
+     "order": [
+      0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 123",
+  "op": 30,
+  "request": {
+   "seed": 123,
+   "sizes": {
+    "mind": 5,
+    "custom": 6,
+    "card": 2
+   },
+   "weights": {},
+   "only": "custom",
+   "deals": {
+    "custom": {
+     "n": 7,
+     "order": [
+      1,
+      2
+     ]
+    },
+    "mind": {
+     "n": 5,
+     "order": [
+      0
+     ]
+    }
+   },
+   "withheld": [],
+   "draws": 8
+  },
+  "response": {
+   "draws": [
+    {
+     "deck": "custom",
+     "index": 0
+    },
+    {
+     "deck": "custom",
+     "index": 2
+    },
+    {
+     "deck": "custom",
+     "index": 5
+    },
+    {
+     "deck": "custom",
+     "index": 1
+    },
+    {
+     "deck": "custom",
+     "index": 4
+    },
+    {
+     "deck": "custom",
+     "index": 3
+    },
+    {
+     "deck": "custom",
+     "index": 0
+    },
+    {
+     "deck": "custom",
+     "index": 5
+    }
+   ],
+   "deals": {
+    "custom": {
+     "n": 6,
+     "order": [
+      4,
+      1,
+      2,
+      3
+     ]
+    },
+    "mind": {
+     "n": 5,
+     "order": [
+      0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fun draw seed 5",
+  "op": 30,
+  "request": {
+   "seed": 5,
+   "sizes": {
+    "mind": 0,
+    "custom": 0,
+    "card": 0
+   },
+   "weights": {},
+   "only": null,
+   "deals": {},
+   "withheld": [],
+   "draws": 2
+  },
+  "response": {
+   "draws": [
+    null,
+    null
+   ],
+   "deals": {}
+  }
+ },
+ {
+  "name": "fun draw seed 99",
+  "op": 30,
+  "request": {
+   "seed": 99,
+   "sizes": {
+    "mind": 4,
+    "custom": 1,
+    "card": 3
+   },
+   "weights": {
+    "mind": 0,
+    "custom": 0
+   },
+   "only": null,
+   "deals": {},
+   "withheld": [
+    "card:0",
+    "card:1",
+    "card:2"
+   ],
+   "draws": 3
+  },
+  "response": {
+   "draws": [
+    null,
+    null,
+    null
+   ],
+   "deals": {
+    "card": {
+     "n": 3,
+     "order": []
+    }
+   }
+  }
+ },
+ {
+  "name": "card_state 0",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md",
+    "blob": "b1"
+   },
+   "cloned": true,
+   "trunk_blob": "b1"
+  },
+  "response": {
+   "state": "ok",
+   "shown": true
+  }
+ },
+ {
+  "name": "card_state 1",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md",
+    "blob": "b1"
+   },
+   "cloned": true,
+   "trunk_blob": "b2"
+  },
+  "response": {
+   "state": "changed",
+   "shown": false
+  }
+ },
+ {
+  "name": "card_state 2",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md",
+    "blob": "b1"
+   },
+   "cloned": true,
+   "trunk_blob": null
+  },
+  "response": {
+   "state": "gone",
+   "shown": false
+  }
+ },
+ {
+  "name": "card_state 3",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md",
+    "blob": "b1"
+   },
+   "cloned": false,
+   "trunk_blob": "b1"
+  },
+  "response": {
+   "state": "not here",
+   "shown": true
+  }
+ },
+ {
+  "name": "card_state 4",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md"
+   },
+   "cloned": true,
+   "trunk_blob": "b1"
+  },
+  "response": {
+   "state": "unchecked",
+   "shown": true
+  }
+ },
+ {
+  "name": "card_state 5",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "",
+    "source": "d.md",
+    "blob": "b1"
+   },
+   "cloned": true,
+   "trunk_blob": "b1"
+  },
+  "response": {
+   "state": "unchecked",
+   "shown": true
+  }
+ },
+ {
+  "name": "card_state 6",
+  "op": 14,
+  "request": {
+   "card": {
+    "title": "no doc"
+   },
+   "cloned": true,
+   "trunk_blob": null
+  },
+  "response": {
+   "state": "unchecked",
+   "shown": true
+  }
+ },
+ {
+  "name": "card_state 7",
+  "op": 14,
+  "request": {
+   "card": {
+    "repo": "org-a/r",
+    "source": "d.md",
+    "blob": 7
+   },
+   "cloned": true,
+   "trunk_blob": "7"
+  },
+  "response": {
+   "state": "changed",
+   "shown": false
+  }
+ }
+]
+}

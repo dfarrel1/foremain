@@ -400,7 +400,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions open <spec>...` | Reopen sessions in terminal tabs with their original harness and permission mode | `session-recover open` |
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
-| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit | Keeper started as a side effect of `open` |
+| `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
 | `foremain coldstart leave\|check\|show\|clear` | Leave, run, view or remove this repo's cold-start marker | `coldstart` |
@@ -417,6 +418,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
+| `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; fails if the reviewer changed the tree (15.2) | New |
 | `foremain scan` | Scan agent configuration of every installed harness (15.8) | New |
 | `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
 | `foremain serve pair --name <device>` | Show a QR code with a one-time pairing code (valid 5 minutes) that gives the phone its own device key | New |
@@ -814,11 +816,11 @@ Each works for every harness through the core; the adapter column in section 5 s
 
 **Built** for Claude Code and Codex CLI: tested on `Stop` inputs recorded from Claude Code 2.1.336 and Codex 0.172.0 (`crates/foremain/tests/verify_check.rs`) and measured in a live session of each, where a red check sent the agent back and the agent fixed it. Other harnesses: designed.
 
-An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: `Stop` exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`. The shipped `Stop` wiring of both adapters allows 660 seconds, above the default `check_timeout` of 10 minutes; a longer `check_timeout` needs the harness's hook timeout raised to match.
+An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: the `Stop` hook returns the harness's block decision, `{"decision":"block","reason":...}`, the JSON form of exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`. The shipped `Stop` wiring of both adapters allows 660 seconds, above the default `check_timeout` of 10 minutes; a longer `check_timeout` needs the harness's hook timeout raised to match.
 
 ### 15.2 Reviewer
 
-**Designed.**
+**Written** (not yet run against the real harnesses): `agents/reviewer.md` (tools `Read, Grep, Glob`), the `reviewer` skill, and `foremain review --harness codex|claude-code`, which runs the brief in one headless turn (`codex exec --sandbox read-only`; `claude -p --tools Read,Grep,Glob --strict-mcp-config`) and fails when the tree's hash changed across the turn. Tests: `crates/foremain/tests/review.rs`. `closeout` and `merge-train` calling it before a PR opens: designed.
 
 A read-only review in a fresh context: compare the diff against the spec, plan or track record; review the plan first on large changes; report correctness gaps; skip style. Claude Code runs it as the `agents/reviewer.md` subagent (`Read, Grep, Glob`); other harnesses run the `reviewer` skill brief in a fresh headless turn with read-only tools or sandbox. `closeout` and `merge-train` call it before a PR opens. Attribution: Anthropic's Claude Code best practices; obra/superpowers two-stage review.
 
@@ -1146,6 +1148,7 @@ T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e
 | Ask events | `foremain_core::ask_bus`: an ask travels as an event on topic `ask` whose message is `ask-event.v1` (the ask without its answer fields, long texts shortened to fit one bus message), and an answer or dismissal from any machine as topic `ask-resolved`, `ask-resolution.v1`, both with `ref_id` = the ask id. A `self` ask goes on `internal` (the person's own machines and phone); any other route goes on the team space; a resolution counts only on its ask's namespace and only from a poster who may resolve it (on the team space the poster's handle must belong to their signed party in the directory; an answer must come from whom the ask is addressed to, a dismissal from them or the asker; others are kept with why). `fold`/`fold_in` give every ask's state, first counting resolution winning; `apply` puts a remote resolution into the asking machine's own file through the same rule as a local answer; `addressed_to` says whose queue an ask belongs on. The CLI and `foremain serve` posting and reading them are designed | written |
 | Distribution | `foremain converge` applies `team/directory.json` from a verified commit to `${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, the path `team.directory` names; a commit whose directory has problems is refused whole and the last applied one stays | written |
 | Claim events | `foremain_core::claim`: a take, release or nudge of `track:<name>`, `issue:<number or name>` or a resource lock `lock:<name>` is an event on topic `claim` whose message is `claim.v1` (subject, action, paths, title, eta, reason, `expires` after which the take lapses; on a nudge the holder and idle time); who claimed rides on the event's `owner`, `party` and `session_id`. It goes on the team space when there is one, else on `internal`. `fold` gives who holds each subject, a person's later take replacing their earlier one and a release ending it, and flags a subject two people hold; `overlaps` names other people's held paths that overlap a set of paths, with the warning `track context` and `pickup` print. Posting from `track pickup`, `foremain issue take` and the warnings in `track context` are designed | written |
+| `foremain team` | `create`, `invite`, `join`, `admit`, `remove`, `status`. The directory changes in a checkout of the team's desired-state repo as a signed commit (`git commit -S`; an unsigned one is refused with the fix). Key material comes from `abusd keygen` and `abusd tls`, so foremAIn handles no private key. Joining is two steps: the teammate runs `foremain team join <invite> --endpoint <tls/address:port>` (makes their machine key, authority and certificate when absent, follows the state repo with `foremain converge init`, writes a request of public material only), and an admin runs `foremain team admit <request> --state <checkout>` and pushes. `invite` takes the allowed signers from the repo. `team machine`, `team role`, `team leave`, the `team` bus event that prompts convergence, and branch-protected admits through a PR are designed | written |
 | Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart | written |
 
 Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
@@ -1316,6 +1319,7 @@ The owner's words, which this section has to satisfy:
 | Declare a worker in one file and check it: validate, prepare, check | 23.4, 23.7, 23.8 |
 | Reusable: not tied to one provider, one repo or one person | 23.4 (declaration), 23.5 (transport adapters), 23.3 (jobs declared per repo) |
 | A foundation that later levels (attested workers, sealed inputs, verified results) build on without a rewrite | 23.14 |
+| A failed job is not sent again unchanged; a failure that repeats reaches a person once | 23.18 |
 
 ### 23.1 Terms
 
@@ -1703,6 +1707,20 @@ These are for the owner. Each has a recommendation; settled ones move to section
 | Verification by independent rebuild | The Reproducible Builds project; SLSA "verified reproducible" | A second worker as the independent builder, compared by the tool |
 | Evidence, verifier and relying party as separate roles; a nonce for freshness | IETF RATS architecture (RFC 9334) | The evidence-item list and the send gate of 23.14 take that shape from the first build step |
 | Keys released only to an attested workload | The Confidential Containers key broker protocol; cloud key services that release to an attested enclave | The controller as its own verifier and broker, with no third service |
+
+### 23.18 Failed jobs
+
+A failed job is fixed before it runs again, and a failure that keeps coming back reaches a person once instead of filling a queue.
+
+| Rule | Mechanism | Status |
+|---|---|---|
+| Fingerprint | When a job ends with an exit other than 0 or a cancel, the runner keeps its failure tail (the failing lines, with hex ids, times, paths and numbers normalized) and a fingerprint of the tail. Each failing line has its own fingerprint too | designed |
+| No identical resubmission | `job run` refuses a job whose script, commit and arguments match a job that failed, and names that job. A rerun goes through only with a reason (`--rerun-because "<why>"`), which is recorded with the job; a rerun whose reason was given and that fails the same way is refused again until something changes | designed |
+| Commit on the remote | `job run` refuses a commit that is not on the remote, and prints the push command that would put it there; a worker never fetches a commit that exists only on the controller | designed |
+| Repeated failure | A failing line found in failed jobs with two different scripts is one repeat: the runner posts one `warn` bus event to the session that submitted the job and to the lead, once per repeat, with the line, the jobs and their count | designed |
+| Seen in `foremain top` | Failed jobs that failed the same way show as one row, `same failure x<N> · <the failure line> · jobs <a, b, …>`, from the queue's repeat records and from jobs with the same failure fingerprint; the summary's stuck list carries each such row | built |
+
+The job runner of this section is not built. The rules above run today in a queue relay in another repository of the maintainer's, which hands jobs to cloud build hosts: it fingerprints failed jobs, refuses an identical resubmission without a reason and an unpushed commit, and warns the submitter and the lead once per repeated failure. `foremain top --queue` reads its folders (`done/<job>/failure-fingerprint`, `failure-tail`, `repeats/<fingerprint>/`), so the grouping above is built against it. The runner takes the same rules, and the same file names, when it is built.
 
 ## 24. Token economy
 
@@ -2345,7 +2363,7 @@ Each difference is one row: the machine, the harness and account, the item, each
 | Severity | Differences |
 |---|---|
 | matters | A user or project instruction file missing or different; a section heading present on one side only; memory files missing on one side; a memory index truncated on one side; an enabled plugin, a skill or a hook event missing; a different model or effort; a different harness version; a session whose folder loads no project instructions and no memory |
-| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side |
+| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side; a Claude Code account directory (other than `default`) present on one machine only |
 | ignored | Modification times alone; marketplaces known but no plugin from them enabled |
 
 ### 30.4 Converge
@@ -2783,3 +2801,81 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
 | AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+
+## 36. Continuity through disruption
+
+A restart, a power loss or a closed terminal stops every session on a computer at once. Continuity means that afterwards every session that should be running is running again, in its own folder, under its own account, in its own terminal window, told what it was doing and its next step, with no work lost. This section adds no subsystem and no command family: it extends `foremain sessions` (8.1), the keeper, the hook dispatcher and its guards (9, 13.3), `sessions.bus`, and reads machine facts from the peripheral fingerprint (30), which owns the resource model.
+
+### 36.1 Where each piece lives
+
+| Piece | Extends | Command or step | Status |
+|---|---|---|---|
+| The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
+| Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
+| Bringing sessions back | `foremain sessions open` (8.1) and the keeper unit | `foremain sessions restore`; the keeper's first pass after a boot runs it | designed |
+| Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
+| No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
+| Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
+| Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
+| Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
+| The drill | The keeper's checks | `foremain sessions restore --drill-prepare` and `--drill-report` (36.6) | designed |
+
+### 36.2 The ledger
+
+One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continuity/ledger/<session>.json`, schema `continuity-entry.v1` (`schemas/continuity-entry.v1.json`). It is desired state: an entry stays until the session is closed out or a person ends it, so a session killed by a restart keeps its entry.
+
+| Field | Holds | Filled by |
+|---|---|---|
+| `session_id`, `harness`, `machine` | Which session, harness and computer | The dispatcher step; `--session`, `--harness` |
+| `config_dir`, `account` | The harness config directory (`CLAUDE_CONFIG_DIR`) and its short name: the account it runs under | The hook's environment |
+| `cwd`, `repo`, `remote`, `branch`, `worktree` | Its folder, the main checkout, `origin`, the branch, whether the folder is a linked worktree | `git` in `cwd` |
+| `terminal`, `name` | `tmux:<session>:<window>` (from `TMUX_PANE`) or `iterm:<id>`; its name | The hook's environment; Claude Code's registry |
+| `role`, `owner`, `brief` | coordinator, lead, reviewer or worker; who it reports to; the brief file it started from | The launcher (`--role`, `--owner`, `--brief`); `seed` reads the brief from the launch prompt and the role from the window name |
+| `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
+| `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
+| `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
+| `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
+
+| Writer | When | Status |
+|---|---|---|
+| Dispatcher step `continuity.record` | `SessionStart` and `UserPromptSubmit` record or refresh (facts re-read at most every 10 minutes per session); `SessionEnd` closes only when a person ended the session (`prompt_input_exit`, `logout`, `clear`): a restart ends a session with no hook, or with `other` | written |
+| `foremain sessions ledger record` | Launchers and sessions: role, owner, brief, loop, watchers, doing, next step. On an existing entry only the fields given change | written |
+| `foremain sessions ledger seed` | Once, to adopt the sessions already running on a computer: Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt | written |
+| `foremain sessions ledger close` | The close-out; a person | written |
+
+| Rule | Why |
+|---|---|
+| The ledger is written by the session's own hooks, not inferred from what was recently active | Recency picks up finished sessions and misses idle ones that still matter |
+| A restart never closes an entry | Otherwise a restart would empty the list it is meant to restore from |
+| Restore resumes the same session id in the same folder | `claude --resume` finds a session by its project folder |
+| Coordinators first, then leads, reviewers and workers | The sessions that direct others are back to direct them |
+| No credential in an entry or on the bus | Entries name a config directory and a brief path, never their contents |
+
+### 36.3 Restore (designed)
+
+`foremain sessions restore [--dry-run]`, run by the keeper on its first pass after a boot and by hand: for every active entry for this computer that is not running (a registry file from before the boot does not count), coordinators first: when its folder is gone and it was a linked worktree on a branch, recreate the worktree at the same path from the local branch (or the pushed one) and take back its checkpoint when it was made on the same commit; then resume the session by id under its config directory, in its tmux window (Linux) or iTerm2 tab (macOS), as `sessions open` does, with a preamble naming what it was doing, its next step, its brief, who it reports to, the loop and watchers to re-arm, its open runs and where its checkpoint is. Entries idle over 72 hours are skipped with the reason. The keeper unit is ordered after the computer's persistent tmux units.
+
+### 36.4 Work in progress and the worktree guard (designed)
+
+The keeper's checkpoint pass: for each active entry whose folder has uncommitted changes or unpushed commits, a commit of the whole working tree (ignored files, files over 10 MB and files named like credentials left out) built in a temporary index, parent `HEAD`, stored at `refs/foremain/wip/<session>` and pushed to `origin`; the branch, index and files are untouched. The guard refuses `git worktree add` into `/tmp`, `/run`, `/dev/shm`, `$TMPDIR` (and `/private/tmp`, `/var/folders` on macOS) with `~/.cache/foremain/worktrees/<name>` as the fix, unless the session or repository itself already lives there.
+
+### 36.5 Fewer approvals on resume (designed)
+
+A resumed process asks for 1Password approval again. A 1Password service account, read-only and scoped to named vaults, removes the prompts for agent sessions; the person decides whether to create one (`op service-account create "foremain agents" --vault "<vault>:read_items"`), and saves the token to `${XDG_CONFIG_HOME:-~/.config}/foremain/op-service-account.token`, mode `600`. Restore's launchers read that file into `OP_SERVICE_ACCOUNT_TOKEN` when the session starts; the token is never written into a script, the ledger or a log.
+
+### 36.6 The drill (designed)
+
+Before a restart, `foremain sessions restore --drill-prepare` checkpoints and notes every entry and changed file; after it, `--drill-report` measures for each entry whether it runs again, how many seconds after boot, whether its preamble names its next step, and each changed file as kept, taken from its checkpoint, or lost. It runs on a throwaway VM with a stand-in harness weekly as a keeper check, and once on a build machine with the operator's go.
+
+### 36.7 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| CO0 | This section | written |
+| CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
+| CO2 | `sessions restore` and the keeper's restore after boot | designed |
+| CO3 | The keeper's checkpoint pass and the worktree guard | designed |
+| CO4 | `sessions ledger run` | designed |
+| CO5 | The service-account token in restore's launchers | designed |
+| CO6 | The drill on a VM, weekly; once on a build machine | designed |
