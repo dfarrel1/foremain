@@ -17,7 +17,7 @@
 //! person is `systemMessage`; sending the agent back from `Stop` is
 //! `{"decision":"block","reason":...}`.
 
-use foremain_core::event::{Event, EventKind, Outcome, Tool};
+use foremain_core::event::{Event, EventKind, Outcome, ShellCall, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
@@ -62,6 +62,27 @@ fn str_field(v: &Value, k: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// How a `Bash` call will run: its `timeout` (milliseconds) and
+/// `run_in_background`. `None` when the timeout is there but is not a whole
+/// number of milliseconds: what cannot be read is not judged.
+fn shell_call(input: &Value) -> Option<ShellCall> {
+    let timeout_ms = match input.get("timeout") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(n)) => Some(n.as_u64()?),
+        Some(Value::String(s)) => Some(s.trim().parse::<u64>().ok()?),
+        Some(_) => return None,
+    };
+    let background = match input.get("run_in_background") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    };
+    Some(ShellCall {
+        timeout_ms,
+        background,
+    })
+}
+
 /// Parse Claude Code's hook JSON for `kind`. Unknown fields are ignored;
 /// empty input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
@@ -85,6 +106,9 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     if kind == EventKind::ToolBefore {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+        if name == "Bash" {
+            ev.shell_call = shell_call(&input);
+        }
         ev.tool = Some(if name == "Bash" {
             Tool::Shell {
                 command: str_field(&input, "command").unwrap_or_default(),
@@ -185,6 +209,41 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(e.tool, Some(Tool::Other { .. })));
+    }
+
+    #[test]
+    fn bash_timeout_and_background_are_read() {
+        let call = |input: &str| {
+            parse_input(
+                EventKind::ToolBefore,
+                &format!(r#"{{"tool_name":"Bash","tool_input":{input}}}"#),
+            )
+            .unwrap()
+            .shell_call
+        };
+        assert_eq!(
+            call(r#"{"command":"x","timeout":600000,"run_in_background":false}"#),
+            Some(ShellCall {
+                timeout_ms: Some(600_000),
+                background: false
+            })
+        );
+        assert_eq!(
+            call(r#"{"command":"x","timeout":"300000","run_in_background":true}"#),
+            Some(ShellCall {
+                timeout_ms: Some(300_000),
+                background: true
+            })
+        );
+        assert_eq!(call(r#"{"command":"x"}"#), Some(ShellCall::default()));
+        assert_eq!(call(r#"{"command":"x","timeout":"ten minutes"}"#), None);
+        assert_eq!(call(r#"{"command":"x","timeout":-1}"#), None);
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"Write","tool_input":{"file_path":"/w/a"}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.shell_call, None);
     }
 
     #[test]

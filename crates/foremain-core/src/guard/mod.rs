@@ -10,6 +10,7 @@ mod container_vm;
 mod destructive_git;
 pub mod inchworm;
 mod main_checkout;
+pub mod wait_in_turn;
 mod worktree_path;
 
 use crate::command::{ParsedCommand, SimpleCommand};
@@ -35,6 +36,9 @@ pub enum GuardId {
     /// Refuse creating a git worktree in a folder a restart empties (design
     /// 36.4); on by default.
     WorktreePath,
+    /// Refuse a foreground shell call that waits in a sleep loop and may run
+    /// past three minutes (off by default).
+    WaitInTurn,
     /// Refuse a tool call whose hook input could not be read or parsed. Not
     /// in [`GuardId::ALL`]: it is not a policy and has no override.
     HookInput,
@@ -42,13 +46,14 @@ pub enum GuardId {
 
 impl GuardId {
     /// Every guard, in the order they run.
-    pub const ALL: [GuardId; 7] = [
+    pub const ALL: [GuardId; 8] = [
         GuardId::DestructiveGit,
         GuardId::WorktreePath,
         GuardId::MainCheckout,
         GuardId::ContainerVm,
         GuardId::AgentRefs,
         GuardId::Inchworm,
+        GuardId::WaitInTurn,
         GuardId::IssueClaim,
     ];
 
@@ -62,6 +67,7 @@ impl GuardId {
             GuardId::IssueClaim => "issue-claim",
             GuardId::Inchworm => "inchworm",
             GuardId::WorktreePath => "worktree-path",
+            GuardId::WaitInTurn => "wait-in-turn",
             GuardId::HookInput => "hook-input",
         }
     }
@@ -75,6 +81,7 @@ impl GuardId {
             GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP"],
             GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
             GuardId::Inchworm => &["INCHWORM_OK"],
+            GuardId::WaitInTurn => &["AGENT_ALLOW_WAIT"],
             GuardId::IssueClaim | GuardId::HookInput | GuardId::WorktreePath => &[],
         }
     }
@@ -325,6 +332,14 @@ mod tests {
         assert_eq!(
             overrides_in([("INCHWORM_OK", "1")]),
             vec![GuardId::Inchworm]
+        );
+        assert_eq!(
+            overrides_in([("AGENT_ALLOW_WAIT", "1")]),
+            vec![GuardId::WaitInTurn]
+        );
+        assert_eq!(
+            overrides_in([("FOREMAIN_ALLOW", "wait-in-turn")]),
+            vec![GuardId::WaitInTurn]
         );
         assert_eq!(AgentRefsMode::parse("Refuse"), AgentRefsMode::On);
         assert_eq!(AgentRefsMode::parse("off"), AgentRefsMode::Off);
