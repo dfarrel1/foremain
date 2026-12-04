@@ -5022,8 +5022,11 @@ version = "0.0.0"
 dependencies = [
  "foremain-core",
  "foremain-shell",
+ "regex",
  "schemars 1.2.3",
+ "serde",
  "serde_json",
+ "serde_norway",
  "tempfile",
 ]
 

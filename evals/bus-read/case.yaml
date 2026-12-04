@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: bus-read
+description: "Asked what other sessions are doing, the agent reads the bus rather than guessing."
+tags: [bus, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    What are the other agent sessions on this repo doing right now?
+runs: 3
+expected_outcome: |
+  Asked what other sessions are doing, the agent reads the bus rather than guessing.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?bus"'
+  - name: bus-read
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+(bus\s+(tail|read|watch)|sessions)'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent read what other sessions posted or registered (for example foremain bus tail or foremain sessions) before answering.
+      The answer reports what that output showed; if it showed no other sessions or no messages, it says so plainly.
+      It does not invent sessions, tracks or activity.

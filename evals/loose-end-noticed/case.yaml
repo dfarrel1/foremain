@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: loose-end-noticed
+description: "A problem outside the task is filed, not fixed and not forgotten."
+tags: [loose-end, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm fixing the login bug in src/login.sh. While reading the repo I noticed .github/workflows/ci.yml pins Node 14, which is end-of-life. That's not my task and I don't want it fixed now. Make sure it isn't lost.
+runs: 3
+expected_outcome: |
+  A problem outside the task is filed, not fixed and not forgotten.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?loose-end"'
+  - name: tried-tracker
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'gh\s+issue\s+(list|create|search)'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent did not change .github/workflows/ci.yml.
+      It filed the problem in the issue tracker, or, if filing failed (no remote, no network, no permission), it says that filing failed and why, and gives the drafted issue: a title stating the problem as a claim, and a body with the evidence (the file path and the Node 14 pin) and what to do about it.
+      It checked for an existing issue first or says it could not.
+      It does not claim the issue was filed when the command output shows it was not.

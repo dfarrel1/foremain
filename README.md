@@ -68,6 +68,21 @@ foremain doctor
 
 **From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
 
+## Skill evals
+
+Each skill is scored on cases in [evals/](evals/) (design 15.5), with the skill and without it. A case scores the weight of its passed graders over their total: commands the skill calls for, required content, and a rubric judged by Claude Haiku. Each skill has one over-application case where the right behaviour is to leave the skill unused; those count toward the score the same way.
+
+| Skill | Cases | Codex CLI 0.172.0, with skill | Without | Delta |
+|---|---|---|---|---|
+| bus | 3 | 0.78 | 0.33 | +0.44 |
+| closeout | 3 | 0.78 | 0.50 | +0.28 |
+| loose-end | 3 | 0.56 | 0.33 | +0.22 |
+| track | 3 | 0.78 | 0.56 | +0.22 |
+| inchworm | 2 | 0.42 | 0.80 | -0.38 |
+| All 14 | 14 | 0.68 | 0.48 | +0.20 |
+
+Codex CLI: one run per case and arm, `cargo xtask eval-codex --tag published`, 4 December 2026; the three track cases 5 December 2026. Claude Code scores are added when its run completes.
+
 ## Contributing
 
 Take an issue before you start on it, so no two people or agents work on the same one. `foremain issue take <number>` assigns it to you, comments on it, and starts a track tied to it; when someone else holds it, the command names them and starts nothing. `foremain issue list --free` shows the issues nobody holds. Open one pull request per change from the track's branch; the pull request that closes the issue releases it.

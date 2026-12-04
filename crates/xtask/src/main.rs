@@ -9,7 +9,11 @@
 //! - `wasm-check <file>`: fail when a wasm module has imports, has no memory
 //!   maximum or a maximum above 256 pages, or is larger than 2 MiB (design 7.1, 16.1).
 //! - `fuzz-seeds <dir>`: write the guard parser's fuzz seed corpus (design 7.1).
+//! - `eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]`:
+//!   run the `evals/` cases through Codex CLI, with and without the skills,
+//!   and grade them (design 15.5).
 
+mod eval_codex;
 mod seeds;
 
 use std::collections::BTreeMap;
@@ -54,8 +58,9 @@ fn main() -> ExitCode {
         ["languages"] => languages(&root),
         ["wasm-check", file] => wasm_check(Path::new(file)),
         ["fuzz-seeds", dir] => fuzz_seeds(Path::new(dir)),
+        ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
                 .into(),
         ),
     };
