@@ -7,6 +7,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+use zenoh::Wait;
 
 /// A sample that arrived on a subscription.
 pub struct Incoming {
@@ -63,6 +64,9 @@ pub struct Answers {
 pub struct ZenohTransport {
     session: zenoh::Session,
     tokens: Arc<Mutex<Vec<zenoh::liveliness::LivelinessToken>>>,
+    /// Subscribers and queryables with callbacks: undeclared when dropped,
+    /// so held for the session's life.
+    held: Arc<Mutex<Vec<Box<dyn std::any::Any + Send>>>>,
     query_timeout: Duration,
 }
 
@@ -97,12 +101,20 @@ impl ZenohTransport {
         Ok(ZenohTransport {
             session,
             tokens: Arc::new(Mutex::new(vec![])),
+            held: Arc::new(Mutex::new(vec![])),
             query_timeout: Duration::from_secs(5),
         })
     }
 }
 
 impl ZenohTransport {
+    fn keep(&self, h: Box<dyn std::any::Any + Send>) {
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(h);
+    }
+
     /// Closes the session, dropping every connection it holds. Every clone
     /// shares the session, so this closes them all.
     pub async fn close(&self) {
@@ -120,57 +132,64 @@ impl Transport for ZenohTransport {
             .map_err(|e| anyhow!("put: {e}"))
     }
 
+    // Every receive below uses a callback that only hands the sample to an
+    // unbounded channel. Zenoh runs callbacks on its receive thread; a
+    // bounded handler blocks that thread when the consumer falls behind,
+    // and a blocked receive thread leaves the peer's bytes unread in the
+    // socket while the process looks alive (4 Dec 2026).
     async fn subscribe(&self, keyexpr: String) -> Result<mpsc::UnboundedReceiver<Incoming>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let sub = self
             .session
             .declare_subscriber(keyexpr)
-            .await
-            .map_err(|e| anyhow!("subscribe: {e}"))?;
-        tokio::spawn(async move {
-            while let Ok(s) = sub.recv_async().await {
-                let msg = Incoming {
+            .callback(move |s| {
+                crate::stall::received();
+                let _ = tx.send(Incoming {
                     key: s.key_expr().as_str().to_string(),
                     payload: s.payload().to_bytes().to_vec(),
-                };
-                if tx.send(msg).is_err() {
-                    break;
-                }
-            }
-        });
+                });
+            })
+            .await
+            .map_err(|e| anyhow!("subscribe: {e}"))?;
+        self.keep(Box::new(sub));
         Ok(rx)
     }
 
     async fn serve_log(&self, key: String) -> Result<mpsc::UnboundedReceiver<LogRequest>> {
         let (tx, rx) = mpsc::unbounded_channel();
+        let reply_key = key.clone();
+        let rt = tokio::runtime::Handle::current();
         let q = self
             .session
-            .declare_queryable(key.clone())
-            .await
-            .map_err(|e| anyhow!("queryable: {e}"))?;
-        tokio::spawn(async move {
-            while let Ok(query) = q.recv_async().await {
+            .declare_queryable(key)
+            .callback(move |query| {
+                crate::stall::received();
                 let (rtx, rrx) = oneshot::channel();
                 let req = LogRequest {
                     params: query.parameters().as_str().to_string(),
                     reply: rtx,
                 };
                 if tx.send(req).is_err() {
-                    break;
+                    return;
                 }
-                let key = key.clone();
-                tokio::spawn(async move {
-                    if let Ok(payloads) = rrx.await {
+                let key = reply_key.clone();
+                // Replies are non-droppable and may wait on congestion for
+                // seconds: sent from a blocking thread, never from the
+                // runtime's workers or Zenoh's receive thread.
+                rt.spawn_blocking(move || {
+                    if let Ok(payloads) = rrx.blocking_recv() {
                         for p in payloads {
-                            if let Err(e) = query.reply(key.clone(), p).await {
+                            if let Err(e) = query.reply(key.clone(), p).wait() {
                                 eprintln!("abusd: reply: {e}");
                                 break;
                             }
                         }
                     }
                 });
-            }
-        });
+            })
+            .await
+            .map_err(|e| anyhow!("queryable: {e}"))?;
+        self.keep(Box::new(q));
         Ok(rx)
     }
 
@@ -181,19 +200,25 @@ impl Transport for ZenohTransport {
         } else {
             format!("{key}?{params}")
         };
-        let replies = self
-            .session
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // The callback is dropped when the query ends (all replies or the
+        // timeout), which closes the channel.
+        self.session
             .get(selector)
             .target(zenoh::query::QueryTarget::All)
             .consolidation(zenoh::query::ConsolidationMode::None)
             .timeout(self.query_timeout)
+            .callback(move |r| {
+                crate::stall::received();
+                if let Ok(s) = r.result() {
+                    let _ = tx.send(s.payload().to_bytes().to_vec());
+                }
+            })
             .await
             .map_err(|e| anyhow!("get: {e}"))?;
         let mut out = vec![];
-        while let Ok(r) = replies.recv_async().await {
-            if let Ok(s) = r.result() {
-                out.push(s.payload().to_bytes().to_vec());
-            }
+        while let Some(p) = rx.recv().await {
+            out.push(p);
         }
         Ok(Answers {
             replies: out,
@@ -223,16 +248,14 @@ impl Transport for ZenohTransport {
             .liveliness()
             .declare_subscriber(keyexpr)
             .history(true)
+            .callback(move |s| {
+                crate::stall::received();
+                let up = s.kind() == zenoh::sample::SampleKind::Put;
+                let _ = tx.send((s.key_expr().as_str().to_string(), up));
+            })
             .await
             .map_err(|e| anyhow!("liveliness subscriber: {e}"))?;
-        tokio::spawn(async move {
-            while let Ok(s) = sub.recv_async().await {
-                let up = s.kind() == zenoh::sample::SampleKind::Put;
-                if tx.send((s.key_expr().as_str().to_string(), up)).is_err() {
-                    break;
-                }
-            }
-        });
+        self.keep(Box::new(sub));
         Ok(rx)
     }
 }
