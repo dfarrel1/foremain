@@ -138,10 +138,9 @@ fn abusd() -> PathBuf {
 }
 
 fn abusd_run(args: &[&str]) -> Result<String, String> {
-    let o = Proc::new(abusd())
-        .args(args)
-        .output()
-        .map_err(|e| format!("run abusd {args:?}: {e}\n  fix: install abusd beside foremain or on PATH"))?;
+    let o = Proc::new(abusd()).args(args).output().map_err(|e| {
+        format!("run abusd {args:?}: {e}\n  fix: install abusd beside foremain or on PATH")
+    })?;
     if !o.status.success() {
         return Err(format!(
             "abusd {args:?} failed: {}{}",
@@ -238,8 +237,13 @@ fn endpoints(m: &ArgMatches) -> Vec<String> {
 
 fn read_directory(state: &Path) -> Result<TeamDirectory, String> {
     let p = state.join(DIRECTORY);
-    let text = std::fs::read_to_string(&p)
-        .map_err(|e| format!("{}: {e}\n  fix: foremain team create <name> --state {}", p.display(), state.display()))?;
+    let text = std::fs::read_to_string(&p).map_err(|e| {
+        format!(
+            "{}: {e}\n  fix: foremain team create <name> --state {}",
+            p.display(),
+            state.display()
+        )
+    })?;
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
 }
 
@@ -264,7 +268,10 @@ fn git(state: &Path, args: &[&str]) -> Result<String, String> {
 fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> {
     let problems = d.problems();
     if !problems.is_empty() {
-        return Err(format!("the directory would have problems: {}", problems.join("; ")));
+        return Err(format!(
+            "the directory would have problems: {}",
+            problems.join("; ")
+        ));
     }
     let p = state.join(DIRECTORY);
     if let Some(dir) = p.parent() {
@@ -299,7 +306,11 @@ fn create(m: &ArgMatches) -> Result<String, String> {
     let (person, machine) = me(endpoints(m), true)?;
     let handle = person.handle.clone();
     let d = TeamDirectory::create(s(m, "name"), person, machine);
-    let c = commit(&state, &d, &format!("team {}: create, admin {handle}", d.team))?;
+    let c = commit(
+        &state,
+        &d,
+        &format!("team {}: create, admin {handle}", d.team),
+    )?;
     Ok(format!(
         "created team {} with admin {handle} in {} (commit {c})\n  next: push it, then foremain team invite <handle> --state {}\n",
         d.team,
@@ -336,7 +347,9 @@ fn invite(m: &ArgMatches) -> Result<String, String> {
     match m.get_one::<String>("out") {
         Some(out) => {
             std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
-            Ok(format!("wrote the invite for {handle} to {out}; send it to them\n"))
+            Ok(format!(
+                "wrote the invite for {handle} to {out}; send it to them\n"
+            ))
         }
         None => Ok(text),
     }
@@ -344,10 +357,9 @@ fn invite(m: &ArgMatches) -> Result<String, String> {
 
 fn join(m: &ArgMatches) -> Result<String, String> {
     let path = s(m, "invite");
-    let inv: Invite = serde_json::from_str(
-        &std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
-    )
-    .map_err(|e| format!("{path} is not a team invite: {e}"))?;
+    let inv: Invite =
+        serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
+            .map_err(|e| format!("{path} is not a team invite: {e}"))?;
     let (person, machine) = me(endpoints(m), true)?;
     if person.handle != inv.handle {
         return Err(format!(
@@ -359,11 +371,14 @@ fn join(m: &ArgMatches) -> Result<String, String> {
     if !m.get_flag("no-converge") {
         let paths = foremain_sys::paths::Paths::from_process();
         let cfg = paths.config().map_err(|e| e.to_string())?;
-        let signers = cfg.join("team").join(format!("{}.allowed_signers", inv.team));
+        let signers = cfg
+            .join("team")
+            .join(format!("{}.allowed_signers", inv.team));
         if let Some(d) = signers.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&signers, &inv.signers).map_err(|e| format!("{}: {e}", signers.display()))?;
+        std::fs::write(&signers, &inv.signers)
+            .map_err(|e| format!("{}: {e}", signers.display()))?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let o = Proc::new(exe)
             .args(["converge", "init", &inv.state, "--signers"])
@@ -411,10 +426,9 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
     let state = state_dir(m);
     let mut d = read_directory(&state)?;
     let path = s(m, "request");
-    let req: JoinRequest = serde_json::from_str(
-        &std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
-    )
-    .map_err(|e| format!("{path} is not a join request: {e}"))?;
+    let req: JoinRequest =
+        serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
+            .map_err(|e| format!("{path} is not a join request: {e}"))?;
     d.admit(&req)?;
     let c = commit(
         &state,
@@ -437,7 +451,10 @@ fn remove(m: &ArgMatches) -> Result<String, String> {
     let c = commit(
         &state,
         &d,
-        &format!("team {}: remove {} (party {})", d.team, gone.handle, gone.party),
+        &format!(
+            "team {}: remove {} (party {})",
+            d.team, gone.handle, gone.party
+        ),
     )?;
     Ok(format!(
         "removed {} (party {}) from team {} (commit {c})\n  next: push the state repo; each daemon refuses {}'s events once it converges, without a restart\n",
@@ -457,7 +474,8 @@ fn status(m: &ArgMatches) -> Result<String, String> {
             p.display()
         )
     })?;
-    let d: TeamDirectory = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let d: TeamDirectory =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let env = foremain_bus::Env::from_process();
     let party = foremain_bus::location::load_config(&env).map_or_default(|c| c.party);
     let v = d.view(&party);

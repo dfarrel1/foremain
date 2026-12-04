@@ -47,7 +47,11 @@ impl Pc {
         let root = base.join(handle);
         let cfg = root.join("config/agent-bus");
         fs::create_dir_all(&cfg).unwrap();
-        fs::write(cfg.join("config.yaml"), format!("party: {party}\nmachine: {handle}-host\n")).unwrap();
+        fs::write(
+            cfg.join("config.yaml"),
+            format!("party: {party}\nmachine: {handle}-host\n"),
+        )
+        .unwrap();
         let gitconfig = root.join("gitconfig");
         let mut g = format!("[user]\n\tname = {handle}\n\temail = {handle}@example.com\n");
         if let Some(k) = key {
@@ -140,37 +144,91 @@ fn a_teammate_joins_in_two_steps_and_leaves_by_removal() {
 
     // The team's desired-state repo, as a forge would hold it.
     let remote = base.join("state.git");
-    admin.git(&base, &["init", "-q", "--remote", "-b", "main", remote.to_str().unwrap()]);
+    admin.git(
+        &base,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
     let state = base.join("admin-state");
-    admin.git(&base, &["clone", "-q", remote.to_str().unwrap(), state.to_str().unwrap()]);
+    admin.git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            state.to_str().unwrap(),
+        ],
+    );
     admin.git(&state, &["checkout", "-q", "-b", "main"]);
-    fs::write(state.join("foremain.state.yaml"), "schema_version: 1\nscope: team\n").unwrap();
+    fs::write(
+        state.join("foremain.state.yaml"),
+        "schema_version: 1\nscope: team\n",
+    )
+    .unwrap();
     fs::write(state.join("allowed_signers"), &signers).unwrap();
     admin.git(&state, &["add", "-A"]);
     admin.git(&state, &["commit", "-q", "-S", "-m", "state repo"]);
 
     // The admin: create, push, invite.
     let st = state.to_str().unwrap();
-    let out = admin.ok(&["team", "create", "acme", "--state", st, "--endpoint", "tls/127.0.0.1:27448"]);
-    assert!(out.contains("created team acme with admin admin-a"), "{out}");
+    let out = admin.ok(&[
+        "team",
+        "create",
+        "acme",
+        "--state",
+        st,
+        "--endpoint",
+        "tls/127.0.0.1:27448",
+    ]);
+    assert!(
+        out.contains("created team acme with admin admin-a"),
+        "{out}"
+    );
     admin.git(&state, &["push", "-q", "origin", "main"]);
     let invite = base.join("invite.json");
-    admin.ok(&["team", "invite", "teammate-b", "--state", st, "--out", invite.to_str().unwrap()]);
+    admin.ok(&[
+        "team",
+        "invite",
+        "teammate-b",
+        "--state",
+        st,
+        "--out",
+        invite.to_str().unwrap(),
+    ]);
 
     // Step 1, the teammate: one command.
     let request = base.join("request.json");
     let out = mate.ok(&[
-        "team", "join", invite.to_str().unwrap(),
-        "--endpoint", "tls/127.0.0.1:27449",
-        "--out", request.to_str().unwrap(),
+        "team",
+        "join",
+        invite.to_str().unwrap(),
+        "--endpoint",
+        "tls/127.0.0.1:27449",
+        "--out",
+        request.to_str().unwrap(),
     ]);
     assert!(out.contains("wrote the join request"), "{out}");
-    assert!(mate.root.join("config/agent-bus/tls/ca.crt").exists(), "no authority made");
-    assert!(mate.root.join("config/agent-bus/tls/machine.crt").exists(), "no certificate made");
+    assert!(
+        mate.root.join("config/agent-bus/tls/ca.crt").exists(),
+        "no authority made"
+    );
+    assert!(
+        mate.root.join("config/agent-bus/tls/machine.crt").exists(),
+        "no certificate made"
+    );
     let req: Value = serde_json::from_str(&fs::read_to_string(&request).unwrap()).unwrap();
     assert_eq!(req["person"]["party"], "party-b");
     let req_text = fs::read_to_string(&request).unwrap();
-    assert!(!req_text.contains("PRIVATE KEY"), "the request carries a private key");
+    assert!(
+        !req_text.contains("PRIVATE KEY"),
+        "the request carries a private key"
+    );
 
     // Step 2, the admin: one command, then push.
     let out = admin.ok(&["team", "admit", request.to_str().unwrap(), "--state", st]);
@@ -180,7 +238,10 @@ fn a_teammate_joins_in_two_steps_and_leaves_by_removal() {
     // The teammate's machine converges to the signed directory that lists them.
     mate.ok(&["converge", "--apply"]);
     let status = mate.ok(&["team", "status"]);
-    assert!(status.contains("this party party-b is a member"), "{status}");
+    assert!(
+        status.contains("this party party-b is a member"),
+        "{status}"
+    );
     assert!(status.contains("admin-a@party-a (admin)"), "{status}");
     assert!(status.contains("teammate-b@party-b"), "{status}");
 
@@ -199,5 +260,8 @@ fn a_teammate_joins_in_two_steps_and_leaves_by_removal() {
     let o = unsigned.fm(&["team", "create", "solo", "--state", other.to_str().unwrap()]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(!o.status.success(), "{err}");
-    assert!(err.contains("only from a signed commit") && err.contains("fix:"), "{err}");
+    assert!(
+        err.contains("only from a signed commit") && err.contains("fix:"),
+        "{err}"
+    );
 }

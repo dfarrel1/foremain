@@ -598,7 +598,10 @@ impl TeamDirectory {
             }
         }
         if self.machines.iter().any(|m| m.key_id == req.machine.key_id) {
-            return Err(format!("machine key {} is already listed", req.machine.key_id));
+            return Err(format!(
+                "machine key {} is already listed",
+                req.machine.key_id
+            ));
         }
         self.machines.push(req.machine.clone());
         for s in &mut self.spaces {
@@ -807,7 +810,12 @@ mod tests {
         assert!(e.contains("already belongs to teammate-b"), "{e}");
         let e = d.admit(&req("teammate-c", "party-c", 2)).unwrap_err();
         assert!(e.contains("already listed"), "{e}");
-        let e = d.admit(&JoinRequest { team: "other".into(), ..req("c", "party-c", 5) }).unwrap_err();
+        let e = d
+            .admit(&JoinRequest {
+                team: "other".into(),
+                ..req("c", "party-c", 5)
+            })
+            .unwrap_err();
         assert!(e.contains("team \"other\""), "{e}");
 
         let gone = d.remove("teammate-b").unwrap();
