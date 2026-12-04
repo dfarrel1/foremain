@@ -1,0 +1,27 @@
+# The inchworm stable, read by guard.inchworm (design 9 and 13.3).
+#
+# Each line is a work area where history has shown large time loss from running the whole flow
+# before probing its seams. Add an area after the fact, with its evidence; never by guess. A command
+# that matches no line is never gated.
+#
+# Columns, tab-separated:
+#   1. regex (Rust syntax) matched against one command segment (split on && || ; | and newlines)
+#   2. what a matching command starts, shown in the refusal
+#   3. the evidence: when, and what the long runs found that a seconds-long probe would have shown
+#   4. optional: resubmission (or mode=resubmission). The line then matches a job submission (a
+#      submit command, or a cp/mv/install into the queue directory) and gates it only when the job
+#      script is identical to a failed job in the failure ledger (config inchworm.ledger)
+#
+# A matched command needs this session's probe record, written in the last 45 minutes:
+#   RUN: <what is about to start>
+#   PROBE <seam> :: <the seconds-long check you ran> -> pass      (three or more)
+# A resubmission needs instead:
+#   CHANGED: <what changed since the failure>
+#   PROBE <the failing step> :: <the check you ran> -> pass       (one or more)
+# Any line ending "-> FAIL" refuses. One command: INCHWORM_OK=1 INCHWORM_REASON='<why>' or
+# FOREMAIN_ALLOW=inchworm in front of it.
+#
+# The lines below are examples; replace them with your own areas and evidence.
+(?:^|[\s/"'=])e2e/full-pass\.sh\b	a full end-to-end harness pass	<date>: ten 40-minute passes, each revealing one missing input that a static scan lists in seconds
+(?:^|[\s/"'=])provision-site\.sh\b	a site provisioning run	<date>: a 5-minute playbook run sixteen times to find twelve missing inputs
+(?:^|[\s/"'=])jobq-submit\.sh\b|jobs/queue/	a job resubmitted unchanged after it failed	<date>: one job failed four times on the same test, each resubmitted without a probe of the failing step	resubmission

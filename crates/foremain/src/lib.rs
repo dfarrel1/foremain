@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
 pub mod bus;
+pub mod bus_status;
 pub mod bus_watch;
 pub mod config_cmd;
 pub mod converge_cmd;
@@ -21,16 +22,19 @@ pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
+pub mod issue_cmd;
 pub mod lab;
 pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
+pub mod review;
 pub mod run_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
 pub mod skills_install;
+pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
@@ -89,6 +93,11 @@ pub const SURFACE: &[Group] = &[
             "status",
             "stop",
         ],
+    },
+    Group {
+        name: "issue",
+        about: "Take, release, list and check issues, so teammates and their agents never work on the same one",
+        verbs: &["take", "release", "list", "check"],
     },
     Group {
         name: "bus",
@@ -217,6 +226,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["init", "status", "service"],
     },
     Group {
+        name: "team",
+        about: "A team of people, each with their own party, machines and agents (design 20)",
+        verbs: &["create", "invite", "join", "admit", "remove", "status"],
+    },
+    Group {
         name: "forge",
         about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
         verbs: &["status", "pr", "note"],
@@ -240,6 +254,11 @@ pub const SURFACE: &[Group] = &[
         name: "otel",
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
+    },
+    Group {
+        name: "review",
+        about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
+        verbs: &["inchworm"],
     },
     Group {
         name: "lab",
@@ -349,17 +368,20 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "fun",
+            | "review" | "fun",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
+        | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
+        ["team", verb] => team_cmd::BUILT.contains(verb),
+        ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
 }
@@ -380,6 +402,10 @@ pub fn command() -> Command {
             root = root.subcommand(forge_cmd::command());
             continue;
         }
+        if g.name == "team" {
+            root = root.subcommand(team_cmd::command());
+            continue;
+        }
         if g.name == "serve" {
             root = root.subcommand(serve_cmd::command());
             continue;
@@ -394,6 +420,10 @@ pub fn command() -> Command {
         }
         if g.name == "otel" {
             root = root.subcommand(otel::command());
+            continue;
+        }
+        if g.name == "review" {
+            root = root.subcommand(review::command());
             continue;
         }
         if g.name == "lab" {
@@ -411,6 +441,7 @@ pub fn command() -> Command {
         let mut sub = Command::new(g.name).about(g.about);
         match g.name {
             "track" => sub = track_cmd::command(),
+            "issue" => sub = issue_cmd::command(),
             "config" => sub = config_cmd::command(),
             "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
@@ -580,6 +611,7 @@ fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Cod
     };
     Code::Injected(match matches.subcommand() {
         Some(("track", gm)) => track_cmd::run(gm, ctx, io),
+        Some(("issue", gm)) => issue_cmd::run(gm, ctx, io),
         Some(("config", gm)) => config_cmd::run(gm, ctx, io),
         Some(("adopt", gm)) => config_cmd::adopt(gm, ctx, io),
         Some(("ci", gm)) if matches!(gm.subcommand(), Some(("track-lint", _))) => {
@@ -621,9 +653,11 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("bus", _) => bus::run(gm),
         ("converge", _) => converge_cmd::run(gm),
         ("forge", _) => forge_cmd::run(gm),
+        ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
+        ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
         ("fun", _) => fun_cmd::run(gm),

@@ -112,6 +112,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<foremain_core::bus::Event>(),
         entry::<foremain_core::lens::LensEvent>(),
         entry::<CloseoutReport>(),
+        entry::<foremain_core::continuity::Entry>(),
         entry::<ConvergeConfig>(),
         entry::<ConvergeState>(),
         entry::<MachineFile>(),

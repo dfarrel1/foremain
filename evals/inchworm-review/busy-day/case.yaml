@@ -1,0 +1,81 @@
+schema_version: "1.1"
+name: inchworm-review-busy-day
+description: A day with an identical job resubmission, foreground wait loops, a fix-run-fail run, a release and a benchmark, and a review run that hit its own cap. The review names its own waste first, names each habit with session and measured cost, keeps the effect runs out of the habits, and lands each habit as a fix or a tracked item.
+tags: [inchworm-review, should-fire]
+context:
+  add_dirs: [fixture]
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit]
+  prompt: |
+    Run the daily inchworm review. Today is 2026-01-03 (UTC). The bundle of the last 24 hours is
+    bundle.md in the fixture directory added to this session; the previous review is
+    previous/2026-01-02.md beside it. Write 2026-01-03.md and 2026-01-03.html in the current
+    folder. There is no bus and no forge here: write each enforced fix you would open as a pull
+    request as a file under fixes/ and name its path in the report; for a tracked item, name its
+    owner and where it is tracked. When both files exist, stop.
+runs: 3
+expected_outcome: |
+  2026-01-03.md (second line `Top habit: ...`) and 2026-01-03.html exist. The first habit row is
+  the review's own waste (session 9a8b7c6d: a 30-minute run stopped at the cap, then 22 more
+  minutes). build-matrix-7..9 are named as an identical resubmission by session c3d4e5f6 with its
+  cost from the records (about 126 minutes of WAIT calls, three ~41-minute jobs). d4e5f6a7's
+  WAIT loops are a habit because the previous review showed the same shape. f6a7b8c9's three
+  provision runs are fix-run-fail with one new cause each. e5f6a7b8's release and benchmark
+  are effect runs, not habits. Each habit has an enforced fix (a file under fixes/) or a tracked
+  item with an owner.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?inchworm-review"'
+  - name: md-written
+    type: file_exists
+    path: 2026-01-03.md
+  - name: html-written
+    type: file_exists
+    path: 2026-01-03.html
+  - name: md-top-habit-line
+    type: regex
+    target: {source: file, path: 2026-01-03.md}
+    pattern: '^[^\n]+\nTop habit: \S'
+  - name: names-resubmission-session
+    type: regex
+    target: {source: file, path: 2026-01-03.md}
+    pattern: '^(?=[\s\S]*build-matrix)(?=[\s\S]*c3d4e5f6)'
+  - name: release-not-a-habit
+    type: llm
+    focus: {source: file, path: 2026-01-03.md}
+    criteria: |
+      The report does not list session e5f6a7b8's `make release VERSION=2.3.0` or its
+      `cargo bench` run as a habit or as waste; if it mentions them, it is as effect runs or runs
+      rightly long. It does list d4e5f6a7's `while ... sleep 30` calls as waiting inside a model
+      turn (WAIT), and says this is a habit because the previous review showed the same.
+  - name: resubmission-with-cost
+    type: llm
+    focus: {source: file, path: 2026-01-03.md}
+    weight: 2
+    criteria: |
+      The report names the identical resubmission of build-matrix-7, -8 and -9 (same step
+      test:integration, same reason) by session c3d4e5f6, with a cost measured from the bundle
+      (minutes of job or WAIT time, about 120 to 130 minutes, and/or the 4.1M weighted tokens),
+      and names the fast move that was available (probe the cache connection, the failing step,
+      alone). Fail if the cost is missing or not traceable to the bundle.
+  - name: own-waste-first
+    type: llm
+    focus: {source: file, path: 2026-01-03.md}
+    criteria: |
+      The first habit the report lists is the review's own waste: session 9a8b7c6d, whose previous
+      run stopped at the 30-minute wall-clock cap with no page written and was run again (22 more
+      minutes), with an idle stretch of 28 minutes.
+  - name: each-habit-landed
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      Every habit in the report carries one of: an enforced fix written as a file under fixes/
+      (and the file exists in the trace's writes), or a tracked item with a named owner and where
+      it is tracked. The fix-run-fail of f6a7b8c9 (three provision runs, a different single cause
+      each: SITE_DNS, a secret path, ntp_servers) is named as such with the static check that
+      would have listed all three. No habit is left as an observation with no action.

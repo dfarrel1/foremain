@@ -195,6 +195,19 @@ fn has_room(r: &Room, p: &Policy) -> bool {
     !r.maxed && r.used_percent.is_some_and(|u| u < p.ceiling) && r.sessions < p.lane_cap
 }
 
+/// The account with the most room: under the ceiling and the lane cap, not
+/// maxed, least used, then fewest sessions. `None` when no account has room
+/// (an account whose usage was not read has none). For a new unattended run,
+/// such as the daily review (design 15.10).
+pub fn most_room<'a>(rooms: &'a [Room], policy: &Policy) -> Option<&'a Room> {
+    rooms.iter().filter(|r| has_room(r, policy)).min_by(|a, b| {
+        a.used_percent
+            .partial_cmp(&b.used_percent)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.sessions.cmp(&b.sessions))
+    })
+}
+
 /// The recovery plan for one machine. `signed_in_has_room` says, for a
 /// shared sign-in, whether the account signed in now has room (after a
 /// person's `/login`).
@@ -401,6 +414,23 @@ mod tests {
             maxed: used >= 100.0,
             sessions,
         }
+    }
+
+    #[test]
+    fn most_room_is_the_least_used_account_under_ceiling_and_cap() {
+        let p = Policy::default();
+        let rooms = [
+            room("default", 92.0, 1),
+            room("a", 40.0, 2),
+            room("b", 10.0, 12),
+            room("c", 40.0, 1),
+        ];
+        assert_eq!(most_room(&rooms, &p).map(|r| r.name.as_str()), Some("c"));
+        let unread = Room {
+            used_percent: None,
+            ..room("d", 0.0, 0)
+        };
+        assert_eq!(most_room(&[room("default", 95.0, 0), unread], &p), None);
     }
 
     #[test]
