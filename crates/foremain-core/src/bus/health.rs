@@ -438,20 +438,20 @@ mod tests {
         )])
     }
 
-    /// The 4 Dec shape: events from the workhorse arrive at the laptop, but
-    /// the workhorse's canaries report it has heard nothing from the laptop
-    /// for 18 minutes. The laptop's record says from-workhorse delivers and
-    /// to-workhorse is late, by the workhorse's own clock, whatever the
+    /// The 4 Dec shape: events from the desktop arrive at the laptop, but
+    /// the desktop's canaries report it has heard nothing from the laptop
+    /// for 18 minutes. The laptop's record says from-desktop delivers and
+    /// to-desktop is late, by the desktop's own clock, whatever the
     /// offset between the two clocks.
     #[test]
     fn one_way_loss_shows_on_the_side_that_still_receives() {
         let buses = vec!["ops".to_string()];
         let mine = (buses.as_slice(), "t");
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
-        // The workhorse's clock runs 500 s ahead of the laptop's.
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
+        // The desktop's clock runs 500 s ahead of the laptop's.
         let skew = 500;
         h.canary(
-            &canary("workhorse", 1_000 + skew),
+            &canary("desktop", 1_000 + skew),
             Some(&heard_of("laptop", 990 + skew)),
             1_000,
             mine,
@@ -462,7 +462,7 @@ mod tests {
         // 18 minutes later: canaries keep arriving, the report does not move.
         let t = 1_000 + 18 * 60;
         h.canary(
-            &canary("workhorse", t + skew),
+            &canary("desktop", t + skew),
             Some(&heard_of("laptop", 990 + skew)),
             t,
             mine,
@@ -479,7 +479,7 @@ mod tests {
         assert!(h.degraded(t));
         assert_eq!(h.mode(t), Mode::Off);
         h.fallback = Some(Fallback {
-            host: "workhorse".into(),
+            host: "desktop".into(),
             at: t,
             pulled: 0,
             pushed: 3,
@@ -487,15 +487,15 @@ mod tests {
         });
         assert_eq!(h.mode(t), Mode::Ssh);
         // The canary itself still carried no drift.
-        assert_eq!(h.peers["workhorse"].drift, None);
+        assert_eq!(h.peers["desktop"].drift, None);
     }
 
     /// An agent-bus peer sends canaries without a report: "to" is unknown,
     /// never late, and only "from" can degrade the lane.
     #[test]
     fn a_peer_without_reports_leaves_to_unknown() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
-        h.canary(&canary("workhorse", 100), None, 100, MINE);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
+        h.canary(&canary("desktop", 100), None, 100, MINE);
         assert!(matches!(h.links(100)[0].to, Dir::Unknown(_)));
         assert!(!h.degraded(100));
         assert!(h.links(100 + DEGRADED_SECONDS + 1)[0].from.is_late());
@@ -505,9 +505,9 @@ mod tests {
     /// "to" turns unknown instead of late, and "from" is late.
     #[test]
     fn an_old_report_is_not_evidence() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.canary(
-            &canary("workhorse", 100),
+            &canary("desktop", 100),
             Some(&heard_of("laptop", 99)),
             100,
             MINE,
@@ -525,14 +525,14 @@ mod tests {
             "internal",
             "laptop",
             0,
-            &["workhorse".into(), "pi".into()],
+            &["desktop".into(), "pi".into()],
         );
-        h.event("workhorse", "01EVENT", 50);
-        h.canary(&canary("workhorse", 60), None, 70, MINE);
+        h.event("desktop", "01EVENT", 50);
+        h.canary(&canary("desktop", 60), None, 70, MINE);
         let r = h.heard();
         assert_eq!(r.len(), 1, "a peer never heard is not reported");
         assert_eq!(
-            r["workhorse"],
+            r["desktop"],
             Heard {
                 last: 70,
                 last_event: Some("01EVENT".into())
@@ -542,28 +542,28 @@ mod tests {
 
     #[test]
     fn reconnects_count_appearances_in_the_last_hour() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         for t in [10, 20, 30, 4_000] {
-            h.presence("workhorse", true, t);
-            h.presence("workhorse", false, t + 1);
+            h.presence("desktop", true, t);
+            h.presence("desktop", false, t + 1);
         }
-        let p = &h.peers["workhorse"];
+        let p = &h.peers["desktop"];
         assert_eq!(p.up, Some(false));
         // At 4,000 s, only 4,000 is within the hour: one appearance, no reconnect.
         assert_eq!(p.reconnects(4_000), 0);
-        h.presence("workhorse", true, 4_010);
-        assert_eq!(h.peers["workhorse"].reconnects(4_010), 1);
+        h.presence("desktop", true, 4_010);
+        assert_eq!(h.peers["desktop"].reconnects(4_010), 1);
     }
 
     /// A version 1 file (the agent-bus daemon's) still reads.
     #[test]
     fn reads_a_version_1_file() {
         let v1 = r#"{"bus":"ops","ns":"internal","me":"laptop","started":1,"updated":2,"stale_after":900,
-            "peers":{"workhorse":{"last_canary":2,"last_event":null,"drift":null}}}"#;
+            "peers":{"desktop":{"last_canary":2,"last_event":null,"drift":null}}}"#;
         let h: Health = serde_json::from_str(v1).unwrap();
         assert_eq!(h.schema, 1);
         assert_eq!(h.degraded_after, DEGRADED_SECONDS);
-        assert!(!h.peers["workhorse"].reports_heard);
+        assert!(!h.peers["desktop"].reports_heard);
         let back: Health = serde_json::from_str(&serde_json::to_string(&h).unwrap()).unwrap();
         assert_eq!(back, h);
     }
