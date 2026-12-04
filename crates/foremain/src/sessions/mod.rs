@@ -460,10 +460,10 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     // A claim that failed twice holds the repo: the session re-plans before
     // it tells the person anything (design 29.5).
     if let Some(tree) = crate::hook::facts::tree_of(&cwd) {
-        let held = crate::claims_cmd::held(&tree.main);
+        let held = crate::code_claims_cmd::held(&tree.main);
         if !held.is_empty() {
             eprintln!(
-                "foremain asks raise: refused while a code claim that failed twice is unresolved:\n{}\nwhy: a claim that fails twice means the plan rests on something untrue; telling the person now would pass that on.\nfix: re-read the cited code, re-plan, rewrite the claim to what the code does or drop it, and run foremain claims check until it passes; then raise the ask.",
+                "foremain asks raise: refused while a code claim that failed twice is unresolved:\n{}\nwhy: a claim that fails twice means the plan rests on something untrue; telling the person now would pass that on.\nfix: re-read the cited code, re-plan, rewrite the claim to what the code does or drop it, and run foremain code-claims check until it passes; then raise the ask.",
                 held.iter()
                     .map(|c| format!("  {c}"))
                     .collect::<Vec<_>>()

@@ -1,4 +1,4 @@
-//! `foremain claims check` (design 29.5): code claims re-read at a commit,
+//! `foremain code-claims check` (design 29.5): code claims re-read at a commit,
 //! failure counts per claim, and the hold on `foremain asks raise` after a
 //! claim fails twice.
 
@@ -77,7 +77,7 @@ impl Repo {
     }
 
     fn check(&self, text: &str) -> (Option<i32>, String, String) {
-        let o = self.run(&["claims", "check"], text);
+        let o = self.run(&["code-claims", "check"], text);
         (
             o.status.code(),
             String::from_utf8_lossy(&o.stdout).into_owned(),
