@@ -898,9 +898,7 @@ pub fn live(config: &str) -> Result<String, String> {
             p.stop();
         }
         for (host, c) in &made {
-            let _ = Command::new("ssh")
-                .args([host.as_str(), "--", &format!("docker rm -f {}", shq(c))])
-                .status();
+            let _ = docker_on(host.as_deref(), &["rm", "-f", c]);
         }
     };
     let result = live_scenarios(&cfg, &people, &bodies);
