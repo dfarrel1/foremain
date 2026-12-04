@@ -24,6 +24,10 @@ pub const DEFAULT_SIGNERS: &str = "allowed_signers";
 pub const MANAGED_DIRS: &[&str] = &["skills", "instructions", "policies", "scan-rules"];
 /// The managed entry rendered from `adapters/<group>.yaml`.
 pub const ADAPTERS_ENTRY: &str = "adapters.yaml";
+/// The team directory (design 20.4): applied to the managed entry of the
+/// same path, where `abusd`'s `team.directory` points, only when it is a
+/// valid `team-directory.v1`.
+pub const TEAM_DIRECTORY: &str = "team/directory.json";
 /// Paths the layout names that this version reads but does not apply.
 pub const NOT_APPLIED_YET: &[&str] = &["team/", "bus/"];
 /// Largest desired-state file accepted, in bytes.
@@ -421,6 +425,9 @@ pub fn desired(files: &BTreeMap<String, String>, machine: &str) -> Result<Desire
         }
         if entry_path_ok(path) {
             base.insert(path.clone(), text.clone());
+        } else if path == TEAM_DIRECTORY {
+            team_directory_ok(text)?;
+            base.insert(path.clone(), text.clone());
         } else if path == STATE_FILE
             || *path == signers
             || path.starts_with("machines/")
@@ -483,6 +490,22 @@ pub fn desired(files: &BTreeMap<String, String>, machine: &str) -> Result<Desire
     d.notes.extend(l.violations);
     d.state = Some(state);
     Ok(d)
+}
+
+/// Refuse a team directory that no daemon could apply, so a commit with a
+/// broken directory changes nothing on any machine.
+fn team_directory_ok(text: &str) -> Result<(), String> {
+    let d: crate::team::TeamDirectory = serde_json::from_str(text)
+        .map_err(|e| format!("{TEAM_DIRECTORY}: not a team-directory.v1: {e}"))?;
+    let problems = d.problems();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{TEAM_DIRECTORY}: {}; fix the directory in a new signed commit",
+            problems.join("; ")
+        ))
+    }
 }
 
 /// What the plan does with one managed entry.
@@ -744,7 +767,7 @@ mod tests {
                 "machines/m1.yaml",
                 "schema_version: 1\ngroups: [laptops, missing]\nexclude: [policies/extra.yaml, policies/base.yaml]\n",
             ),
-            ("team/directory.json", "{}"),
+            ("team/roles.yaml", "{}"),
             ("README.md", "hi"),
         ]);
         let d = desired(&f, "m1").unwrap();
@@ -767,7 +790,7 @@ mod tests {
         assert!(
             d.ignored
                 .iter()
-                .any(|n| n.starts_with("team/directory.json: designed"))
+                .any(|n| n.starts_with("team/roles.yaml: designed"))
         );
         assert!(
             d.ignored
@@ -778,6 +801,21 @@ mod tests {
         let d2 = desired(&f, "m2").unwrap();
         assert!(!d2.entries.contains_key("adapters.yaml"));
         assert!(d2.entries.contains_key("policies/extra.yaml"));
+    }
+
+    #[test]
+    fn a_valid_team_directory_is_applied_and_a_broken_one_refuses_the_commit() {
+        let dir = r#"{"schema_version":1,"team":"acme","admins":["admin-a"],
+            "people":[{"handle":"admin-a","party":"party-a","authority_fingerprint":"sha256:00"}],
+            "machines":[],"spaces":[]}"#;
+        let state = (STATE_FILE, "schema_version: 1\nscope: team\n");
+        let d = desired(&files(&[state, (TEAM_DIRECTORY, dir)]), "m").unwrap();
+        assert_eq!(d.entries[TEAM_DIRECTORY], dir);
+        let broken = dir.replace(r#"["admin-a"]"#, r#"["nobody"]"#);
+        let e = desired(&files(&[state, (TEAM_DIRECTORY, &broken)]), "m").unwrap_err();
+        assert!(e.contains("admin nobody is not one of the people"), "{e}");
+        let e = desired(&files(&[state, (TEAM_DIRECTORY, "{}")]), "m").unwrap_err();
+        assert!(e.contains("not a team-directory.v1"), "{e}");
     }
 
     #[test]
