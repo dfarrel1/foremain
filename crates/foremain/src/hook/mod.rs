@@ -8,6 +8,7 @@
 
 pub(crate) mod facts;
 pub(crate) mod state;
+mod verify;
 mod wired;
 
 use std::collections::HashMap;
@@ -743,6 +744,9 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
+            if run.in_budget(names::VERIFY_CHECK) {
+                contain(run, names::VERIFY_CHECK, || verify::remember_start(run));
+            }
             if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
@@ -801,6 +805,9 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::TurnEnd => {
             heartbeat(run);
+            // The check is the point of this hook and has its own time
+            // limit (`check_timeout`), so the hook budget does not skip it.
+            contain(run, names::VERIFY_CHECK, || verify::check(run, &mut out));
             if run.in_budget(names::HANDOFF_NUDGE) {
                 turn_end_nudges(run, &mut out);
             }
