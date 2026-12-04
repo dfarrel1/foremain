@@ -279,7 +279,7 @@ fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> 
             "{e}\n  why: members apply the directory only from a signed commit (design 22.4)\n  fix: configure commit signing (git config gpg.format ssh; git config user.signingkey <key>) with a key in the repo's allowed signers, then re-run"
         )
     })?;
-    Ok(git(state, &["rev-parse", "--short", "HEAD"])?)
+    git(state, &["rev-parse", "--short", "HEAD"])
 }
 
 fn state_dir(m: &ArgMatches) -> PathBuf {
@@ -459,9 +459,7 @@ fn status(m: &ArgMatches) -> Result<String, String> {
     })?;
     let d: TeamDirectory = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let env = foremain_bus::Env::from_process();
-    let party = foremain_bus::location::load_config(&env)
-        .map(|c| c.party)
-        .unwrap_or_default();
+    let party = foremain_bus::location::load_config(&env).map_or_default(|c| c.party);
     let v = d.view(&party);
     if m.get_flag("json") {
         return Ok(serde_json::json!({
