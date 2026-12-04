@@ -226,6 +226,12 @@ pub fn open(env: &Env, dir: &Path) -> Result<Option<Opened>, String> {
     {
         return Ok(None);
     }
-    let o = ops::open(env, dir, None).map_err(|e| format!("{e:#}"))?;
-    Ok(o.source.declared().then_some(o))
+    let (_, source) =
+        foremain_bus::location::resolve_bus(env, dir, None).map_err(|e| format!("{e:#}"))?;
+    if !source.declared() {
+        return Ok(None);
+    }
+    ops::open(env, dir, None)
+        .map(Some)
+        .map_err(|e| format!("{e:#}"))
 }
