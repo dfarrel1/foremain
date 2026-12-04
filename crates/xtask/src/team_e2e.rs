@@ -722,7 +722,10 @@ fn docker_on(host: Option<&str>, args: &[&str]) -> Result<String, String> {
                 .output()
                 .map_err(|e| format!("ssh {h}: {e}"))?;
             if !o.status.success() {
-                return Err(format!("docker {args:?} on {h}: {}", String::from_utf8_lossy(&o.stderr)));
+                return Err(format!(
+                    "docker {args:?} on {h}: {}",
+                    String::from_utf8_lossy(&o.stderr)
+                ));
             }
             Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
         }
@@ -886,14 +889,23 @@ pub fn live(config: &str) -> Result<String, String> {
             Place::Local | Place::Ssh(_) => continue,
         };
         let mut args = vec![
-            "run".to_owned(), "-d".into(), "--name".into(), c.clone(),
-            "--hostname".into(), c.clone(), "-v".into(), format!("{}:{}:ro", lp.mount, p.bin),
+            "run".to_owned(),
+            "-d".into(),
+            "--name".into(),
+            c.clone(),
+            "--hostname".into(),
+            c.clone(),
+            "-v".into(),
+            format!("{}:{}:ro", lp.mount, p.bin),
         ];
         if !lp.publish.is_empty() {
             args.extend(["-p".into(), lp.publish.clone()]);
         }
         args.extend([cfg.image.clone(), "sleep".into(), "infinity".into()]);
-        docker_on(host.as_deref(), &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+        docker_on(
+            host.as_deref(),
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        )?;
         made.push((host, c));
     }
     let cleanup = |people: &[Person]| {

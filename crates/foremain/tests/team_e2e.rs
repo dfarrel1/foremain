@@ -12,6 +12,10 @@
 //! | party-b | teammate-b | claude-code | anthropic |
 //! | party-c | teammate-c | pi | ollama |
 //!
+//! Scenario 7 puts a person with no AI at all in party C's place:
+//! teammate-d of party-d works by hand, with the provider `human` and the
+//! session `human-teammate-d` that `fm` sets (design 32.1).
+//!
 //! The sessions are the CLI and hook calls those harnesses make (`bus post`,
 //! `bus deliver`, `asks`, `track`), not the harnesses themselves: the live
 //! tier (`cargo xtask team-e2e live`) runs the real ones.
@@ -545,6 +549,11 @@ fn directory(members: &[&(Value, Value)], roles: &[(&str, &str)]) -> Value {
 }
 
 fn team() -> Team {
+    team_with(|otel| Person::new("teammate-c", "party-c", "pi", "ollama-qwen", otel))
+}
+
+/// A, B and a third person `third` makes from the collector's endpoint.
+fn team_with(third: impl FnOnce(&str) -> Person) -> Team {
     let otel = collector();
     let a = Person::new("admin-a", "party-a", "codex", "openai-gpt", &otel.endpoint);
     let b = Person::new(
@@ -554,7 +563,7 @@ fn team() -> Team {
         "anthropic-claude",
         &otel.endpoint,
     );
-    let c = Person::new("teammate-c", "party-c", "pi", "ollama-qwen", &otel.endpoint);
+    let c = third(&otel.endpoint);
     let members = vec![a.member(), b.member(), c.member()];
     let ports = [a.team_port, b.team_port, c.team_port];
     let relays = (0..3)
@@ -1018,5 +1027,151 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
     assert!(
         !all.contains("hello from party-a codex") && !all.contains("after the removal"),
         "message text exported"
+    );
+}
+
+/// What `fm` sets for a person working by hand, with no harness (design
+/// 32.1): provider `human` and the stable session `human-<owner>`.
+const BY_HAND_D: [(&str, &str); 3] = [
+    ("AGENT_PROVIDER", "human"),
+    ("FOREMAIN_SESSION_ID", "human-teammate-d"),
+    SHARED,
+];
+
+/// The team-space event with `id` in `p`'s file.
+fn event(p: &Person, id: &str) -> Value {
+    p.team_file()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["id"] == id)
+        .unwrap_or_else(|| panic!("{id} not on {}", p.party))
+}
+
+/// Scenario 7: a person with no AI at all (party D, by hand, no harness)
+/// posts a message an agent session of another party is given, takes an
+/// issue an agent of a third party is then refused by name, and answers an
+/// ask an agent routed to them, which comes back to the asking session.
+#[test]
+fn scenario_7_a_person_with_no_ai_posts_takes_an_issue_and_answers_an_ask_read_by_agent_parties() {
+    let t = team_with(|otel| Person::new("teammate-d", "party-d", "", "", otel));
+    let (a, b, d) = (&t.a, &t.b, &t.c);
+
+    // The team's repository: one remote every person's clone pushes to, so
+    // issue claims (the `foremain/claims` branch) are shared; issue claim
+    // events go on the team space.
+    let origin = tempfile::tempdir().unwrap();
+    let o = Command::new("git")
+        .args(["init", "-q", "--bare"])
+        .arg(origin.path())
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    for p in t.all() {
+        p.git(&["remote", "add", "origin", origin.path().to_str().unwrap()]);
+        p.git(&["config", "user.name", p.handle]);
+        p.git(&["config", "user.email", &format!("{}@example.com", p.handle)]);
+        fs::write(
+            p.repo.join(".foremain.yaml"),
+            format!("schema_version: 2\nbus: {BUS}\npolicies:\n  issue_bus_ns: {NS}\n"),
+        )
+        .unwrap();
+    }
+    a.git(&["push", "-q", "origin", "HEAD:main"]);
+
+    // 1. A message posted by hand reaches B's Claude Code session, with
+    // the person, not an agent, as its writer.
+    b.deliver("b-claude", "SessionStart");
+    let id = d
+        .ok(
+            "",
+            &BY_HAND_D,
+            &[
+                "bus",
+                "post",
+                "info",
+                "release notes are up, by hand",
+                "--ns",
+                NS,
+                "--to",
+                "party:party-b",
+            ],
+        )
+        .trim()
+        .to_owned();
+    t.wait_all(&id, &[a, b]);
+    let shown = b.deliver("b-claude", "UserPromptSubmit");
+    assert!(
+        shown.contains("release notes are up, by hand"),
+        "delivered: {shown:?}"
+    );
+    let ev = event(b, &id);
+    assert_eq!(ev["provider"], "human");
+    assert_eq!(ev["session_id"], "human-teammate-d");
+    assert_eq!(ev["owner"], "teammate-d");
+    assert_eq!(ev["party"], "party-d");
+
+    // 2. The person takes an issue; A's Codex session is refused it by name.
+    d.ok("", &BY_HAND_D, &["issue", "take", "7", "--no-track"]);
+    t.wait_all("issue:7", &[a, b]);
+    let claim: Value = a
+        .team_file()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["topic"] == "claim" && v["msg"].as_str().is_some_and(|m| m.contains("issue:7")))
+        .unwrap();
+    assert_eq!(claim["provider"], "human");
+    assert_eq!(claim["owner"], "teammate-d");
+    let o = a.run(
+        "a-codex",
+        &[SHARED],
+        &["issue", "take", "7", "--no-track"],
+        None,
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "A took D's issue: {err}");
+    assert!(err.contains("teammate-d"), "{err}");
+
+    // 3. A's session routes an ask to the person; it is on their queue, the
+    // answer they give by hand comes back to A's next prompt, once.
+    let out = a.ok(
+        "a-codex",
+        &[SHARED],
+        &[
+            "asks",
+            "raise",
+            "Publish the release notes?",
+            "--route",
+            "person:teammate-d",
+            "-o",
+            "*yes",
+            "-o",
+            "no",
+            "--json",
+        ],
+    );
+    let ask = serde_json::from_str::<Value>(&out).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    t.wait_all(&ask, &[b, d]);
+    assert!(
+        d.ok("", &BY_HAND_D, &["asks", "list"])
+            .contains("Publish the release notes?")
+    );
+    d.ok("", &BY_HAND_D, &["asks", "answer", &ask, "1"]);
+    wait_until(|| a.holds("ask-resolved"), "the answer on A", || t.logs());
+    let input = json!({"session_id": "a-codex", "hook_event_name": "UserPromptSubmit",
+                       "cwd": a.repo.display().to_string(), "prompt": "next"})
+    .to_string();
+    let o = a.run(
+        "a-codex",
+        &[],
+        &["hook", "--harness", "codex", "prompt.submit"],
+        Some(&input),
+    );
+    let first = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        first.contains("answered") && first.contains("yes") && first.contains("via teammate-d"),
+        "{first}"
     );
 }

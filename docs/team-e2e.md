@@ -12,12 +12,13 @@ These tests show that coordination and messaging work across every dimension at 
 | 4 | A removed teammate is refused on every daemon without a restart | After the directory change, the removed party's events are refused on every remaining daemon. Each daemon logged `ready` once |
 | 5 | Delivery holds across a partition and catches up after it | While B is cut off, A and C keep exchanging events, and B's own sessions keep posting on B. Nothing crosses the cut. After it is healed, every machine holds every event exactly once, in each sender's order |
 | 6 | Observability shows every hop with its party and owner | The post, each daemon's relay, the delivery into the session and the ack are spans in one trace on all three parties' machines, each with `foremain.party` and `foremain.owner`. A daemon that refuses an event shows a refused relay with its reason class. No message text is exported (design 26.1) |
+| 7 | A person with no AI works alongside agent parties | Party D works by hand: provider `human`, session `human-teammate-d`, the values `fm` sets (design 32.1). D's post is delivered into B's Claude Code session with D as its writer. D takes issue 7 and A's Codex session is refused it, naming D. An ask A's session routes to D is on D's queue, and D's answer comes back on A's next prompt |
 
 ## The tiers
 
 | Tier | Where | Machines | Harnesses and providers | Runs |
 |---|---|---|---|---|
-| Hermetic | `crates/foremain/tests/team_e2e.rs` | Three `abusd` processes on 127.0.0.1, each with its own HOME, authority, keys and state | Sessions are the CLI and hook calls each harness makes, tagged `codex`/openai, `claude-code`/anthropic and `pi`/ollama | Every PR (`test (linux)`); scenarios 1 to 6, one test each, named `scenario_<n>_...` after the scenario. Every link between two people runs through a TCP relay the test owns, so a partition cuts B's links while all three daemons keep running and accepting their own sessions' posts |
+| Hermetic | `crates/foremain/tests/team_e2e.rs` | Three `abusd` processes on 127.0.0.1, each with its own HOME, authority, keys and state | Sessions are the CLI and hook calls each harness makes, tagged `codex`/openai, `claude-code`/anthropic and `pi`/ollama | Every PR (`test (linux)`); scenarios 1 to 7, one test each, named `scenario_<n>_...` after the scenario. Every link between two people runs through a TCP relay the test owns, so a partition cuts B's links while all three daemons keep running and accepting their own sessions' posts |
 | Containers | `cargo xtask team-e2e containers` | Three containers on one docker network, one per person | As the hermetic tier | Every PR (`team e2e across containers`, on the self-hosted pool); scenarios 1, 5 and 4, named in its report. The partition is `docker network disconnect`, with posts on both sides of it |
 | Live | `cargo xtask team-e2e live` | The operator's machines and a container on one of them | The real Codex CLI, Claude Code, and pi or Hermes on a local model | By hand; designed |
 
@@ -37,4 +38,4 @@ CI uses `buildpack-deps:noble-scm`, pinned by digest in `.github/workflows/ci.ym
 
 ## Status
 
-Hermetic and container tiers: written. They run on every PR. On the build machine, all hermetic scenarios and the three container scenarios pass. The live tier, the two-step join of a real teammate, and `foremain team` are designed. Their status lands here when they are built.
+Hermetic and container tiers: written. They run on every PR. On the build machine, all hermetic scenarios and the three container scenarios pass. Scenario 7 runs the `foremain` commands `fm` fronts, with the values `fm` sets; it runs the `fm` binary once `fm` is built. The live tier, the two-step join of a real teammate, and `foremain team` are designed. Their status lands here when they are built.
