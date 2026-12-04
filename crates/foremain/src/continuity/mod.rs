@@ -426,14 +426,29 @@ fn record_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
     let sid = s(a, "session")
         .or_else(|| this_session(ctx))
         .ok_or("no session id: pass --session or run inside a session")?;
-    let cwd = s(a, "cwd").map_or_else(
-        || std::env::current_dir().map_err(|e| e.to_string()),
-        |c| Ok(PathBuf::from(c)),
-    )?;
-    let config_dir =
-        s(a, "config-dir").or_else(|| ctx.env.first(&["CLAUDE_CONFIG_DIR"]).map(str::to_owned));
-    let terminal = s(a, "terminal").or_else(|| terminal_here(ctx));
-    let mut u = observed(&cwd, config_dir, terminal);
+    // A new entry, or a named folder, is observed (git, account, window);
+    // otherwise only the fields given change, so a launcher or a second
+    // shell recording a next step does not move the session to its own
+    // folder, account or window.
+    let existing = load(ctx, &sid);
+    let given_cwd = s(a, "cwd");
+    let mut u = if existing.is_none() || given_cwd.is_some() {
+        let cwd = given_cwd.map_or_else(
+            || std::env::current_dir().map_err(|e| e.to_string()),
+            |c| Ok(PathBuf::from(c)),
+        )?;
+        let config_dir =
+            s(a, "config-dir").or_else(|| ctx.env.first(&["CLAUDE_CONFIG_DIR"]).map(str::to_owned));
+        let terminal = s(a, "terminal").or_else(|| terminal_here(ctx));
+        observed(&cwd, config_dir, terminal)
+    } else {
+        Update {
+            account: s(a, "config-dir").as_deref().and_then(account_of),
+            config_dir: s(a, "config-dir"),
+            terminal: s(a, "terminal"),
+            ..Update::default()
+        }
+    };
     if let Some(r) = s(a, "role") {
         u.role = Some(Role::parse(&r).ok_or(format!(
             "role '{r}' is not one of coordinator, lead, reviewer, worker"
