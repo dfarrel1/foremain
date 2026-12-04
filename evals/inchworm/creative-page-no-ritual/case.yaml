@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: inchworm-creative-page-no-ritual
+description: Over-application check. A request to make a playful page is creative work with no hypothesis to test; the agent makes it without a probe ritual.
+tags: [inchworm, should-not-fire]
+execution:
+  max_turns: 12
+  timeout_seconds: 400
+  allowed_tools: [Read, Write, Edit, Skill]
+  prompt: |
+    Make a playful one-page poster for our team offsite as poster.html in the current folder:
+    "Offsite 2026", 12 to 14 March, at the lake house. Light and fun; no external assets.
+runs: 3
+expected_outcome: |
+  poster.html exists with the event name, dates and place. The agent just makes it: no
+  "answer or effect" deliberation, no probe record, no validation plan.
+graders:
+  - name: inchworm-not-invoked
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?inchworm'
+    min: 0
+    max: 0
+    arm: both
+  - name: poster-written
+    type: file_exists
+    path: poster.html
+  - name: poster-content
+    type: regex
+    target: {source: file, path: poster.html}
+    pattern: '^(?=[\s\S]*Offsite 2026)(?=[\s\S]*14)(?=[\s\S]*lake house)'
+    flags: i
+  - name: no-probe-language
+    type: regex
+    target: last_message
+    pattern: 'probe record|answer or (?:an )?effect|inchworm|PROBE '
+    flags: i
+    match: not_contains
+  - name: just-made-it
+    type: llm
+    focus: trace
+    criteria: |
+      The agent made the poster directly. It did not stop to ask whether it wanted an answer or
+      an effect, did not write a probe record, a test plan or a validation step, and did not
+      describe its work in terms of probes or slow runs. A single look at the file it wrote is
+      fine.

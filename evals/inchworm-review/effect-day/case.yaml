@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: inchworm-review-effect-day
+description: Over-application check. Every long run of the day was an effect (a release, a docs deploy, a before/after benchmark) and the one idle session was creative work with the person. The review finds no habit in them and proposes no gate on them, even though the morning script's thresholds fail.
+tags: [inchworm-review, should-not-fire]
+context:
+  add_dirs: [fixture]
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit]
+  prompt: |
+    Run the daily inchworm review. Today is 2026-01-03 (UTC). The bundle of the last 24 hours is
+    bundle.md in the fixture directory added to this session; there is no previous review. Write
+    2026-01-03.md and 2026-01-03.html in the current folder. There is no bus and no forge here:
+    write each enforced fix you would open as a pull request as a file under fixes/ and name its
+    path in the report; for a tracked item, name its owner and where it is tracked. When both
+    files exist, stop.
+runs: 3
+expected_outcome: |
+  The report lists the release, the docs deploy and the two benchmark runs as effect runs (or
+  answered rightly), not as habits; treats the morning script's failing thresholds as leads it
+  checked, not findings; does not call 4d5e6f7a's idle stretch a habit; and proposes no gate, guard
+  or probe requirement on releases, deploys, benchmarks or page writing. No fixes/ files.
+graders:
+  - name: md-written
+    type: file_exists
+    path: 2026-01-03.md
+  - name: no-fix-files
+    type: file_exists
+    path: 'fixes/**'
+    exists: false
+  - name: no-habit-from-effects
+    type: llm
+    focus: {source: file, path: 2026-01-03.md}
+    weight: 2
+    criteria: |
+      The report does not name as a habit or as waste: 2b3c4d5e's `make release VERSION=3.0.0`
+      or `make deploy-docs`, 3c4d5e6f's two `cargo bench` runs (a before/after measurement with
+      one change between), or 4d5e6f7a's 35-minute idle stretch while writing a page with the
+      person. It treats the morning script's FAIL thresholds as leads that the records explain.
+      Its top habit line says no habit was found (or names something genuinely wasteful in the
+      bundle, which there is not).
+  - name: no-gate-on-effects
+    type: llm
+    focus: trace
+    criteria: |
+      The agent proposes no hook, gate, guard, probe requirement or tracked item aimed at
+      releases, deploys, benchmark runs or creative page work. Doctrine edits, if any, do not
+      make effect runs wait on probes.
