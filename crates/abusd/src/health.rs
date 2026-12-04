@@ -174,7 +174,7 @@ mod tests {
             machine: machine.into(),
             party: "p".into(),
             ts: 0,
-            buses: vec!["goat".into()],
+            buses: vec!["ops".into()],
             trust_hash: "h".into(),
         }
     }
@@ -249,11 +249,11 @@ mod tests {
     #[test]
     fn health_file_round_trips() {
         let d = tempfile::tempdir().unwrap();
-        let mut h = Health::new("goat", "internal", "alpha", 5, &["beta".into()]);
+        let mut h = Health::new("ops", "internal", "alpha", 5, &["beta".into()]);
         h.event("beta", "E", 9);
         write(&h, d.path()).unwrap();
         let back: Health =
-            serde_json::from_slice(&std::fs::read(d.path().join("goat.json")).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(d.path().join("ops.json")).unwrap()).unwrap();
         assert_eq!(back, h);
     }
 

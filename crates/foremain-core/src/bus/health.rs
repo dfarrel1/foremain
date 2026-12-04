@@ -424,7 +424,7 @@ mod tests {
             machine: machine.into(),
             party: "p".into(),
             ts,
-            buses: vec!["goat".into()],
+            buses: vec!["ops".into()],
             trust_hash: "t".into(),
         }
     }
@@ -448,9 +448,9 @@ mod tests {
     /// offset between the two clocks.
     #[test]
     fn one_way_loss_shows_on_the_side_that_still_receives() {
-        let buses = vec!["goat".to_string()];
+        let buses = vec!["ops".to_string()];
         let mine = (buses.as_slice(), "t");
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         // The workhorse's clock runs 500 s ahead of the laptop's.
         let skew = 500;
         h.canary(
@@ -497,7 +497,7 @@ mod tests {
     /// never late, and only "from" can degrade the lane.
     #[test]
     fn a_peer_without_reports_leaves_to_unknown() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.canary(&canary("workhorse", 100), None, 100, MINE);
         assert!(matches!(h.links(100)[0].to, Dir::Unknown(_)));
         assert!(!h.degraded(100));
@@ -508,7 +508,7 @@ mod tests {
     /// "to" turns unknown instead of late, and "from" is late.
     #[test]
     fn an_old_report_is_not_evidence() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.canary(&canary("workhorse", 100), Some(&heard_of("laptop", 99)), 100, MINE);
         let later = 100 + DEGRADED_SECONDS + 5;
         let l = &h.links(later)[0];
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn heard_reports_the_last_arrival_and_event_per_peer() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into(), "pi".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into(), "pi".into()]);
         h.event("workhorse", "01EVENT", 50);
         h.canary(&canary("workhorse", 60), None, 70, MINE);
         let r = h.heard();
@@ -534,7 +534,7 @@ mod tests {
 
     #[test]
     fn reconnects_count_appearances_in_the_last_hour() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         for t in [10, 20, 30, 4_000] {
             h.presence("workhorse", true, t);
             h.presence("workhorse", false, t + 1);
@@ -550,7 +550,7 @@ mod tests {
     /// A version 1 file (the agent-bus daemon's) still reads.
     #[test]
     fn reads_a_version_1_file() {
-        let v1 = r#"{"bus":"goat","ns":"internal","me":"laptop","started":1,"updated":2,"stale_after":900,
+        let v1 = r#"{"bus":"ops","ns":"internal","me":"laptop","started":1,"updated":2,"stale_after":900,
             "peers":{"workhorse":{"last_canary":2,"last_event":null,"drift":null}}}"#;
         let h: Health = serde_json::from_str(v1).unwrap();
         assert_eq!(h.schema, 1);
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn staleness_counts_from_start_up_and_any_arrival() {
-        let mut h = Health::new("goat", "internal", "alpha", 1_000, &["beta".into()]);
+        let mut h = Health::new("ops", "internal", "alpha", 1_000, &["beta".into()]);
         assert_eq!(h.stale(1_000 + STALE_SECONDS), None, "grace period from start-up");
         assert!(h.stale(1_001 + STALE_SECONDS).unwrap().contains("beta"));
         h.event("beta", "E", 3_000);

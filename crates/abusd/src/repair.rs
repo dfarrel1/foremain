@@ -130,7 +130,7 @@ mod tests {
     /// the workhorse reports hearing nothing from it. Step 1: redial.
     #[test]
     fn the_dialer_redials_when_the_peer_hears_nothing_from_it() {
-        let mut h = Health::new("goat", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.dials = true;
         h.canary(&canary("workhorse", 100), Some(&report("laptop", 99)), 100, (&[], "t"));
         assert_eq!(decide(&h, 100), None);
@@ -149,7 +149,7 @@ mod tests {
     /// is on the link but nothing arrives. Step 2, after step 1's chance.
     #[test]
     fn the_listener_drops_a_silent_session_after_the_dialer_had_its_chance() {
-        let mut h = Health::new("goat", "internal", "workhorse", 0, &["laptop".into()]);
+        let mut h = Health::new("ops", "internal", "workhorse", 0, &["laptop".into()]);
         h.presence("laptop", true, 10);
         h.event("laptop", "E", 20);
         let first = 20 + h.degraded_after + 1;
