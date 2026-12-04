@@ -33,6 +33,9 @@ serde_norway.workspace = true
 flate2 = "1.1.11"
 hex.workspace = true
 sha2.workspace = true
+# The share image of `foremain audit` (design 35.9): SVG to PNG in-process,
+# with the fonts compiled in and no system fonts.
+resvg = { version = "0.50", default-features = false, features = ["text"] }
 # Terminal column widths for the `fun` card frame.
 unicode-width = "0.2"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
