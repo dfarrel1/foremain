@@ -880,7 +880,7 @@ fn asks_deliver(run: &Run, out: &mut Outcome) {
             &opened,
             &crate::sessions::ask_sync::namespaces(team.as_ref()),
         );
-        crate::sessions::ask_sync::apply_remote(&dir.join("asks"), &events, run.env.now);
+        crate::sessions::ask_sync::apply_remote(&dir.join("asks"), &events, team.as_ref(), run.env.now);
     }
     match crate::sessions::asks::deliver(&dir.join("asks"), run.harness, &id, run.env.now) {
         Ok(Some(text)) => out.context.push(text),

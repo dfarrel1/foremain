@@ -607,8 +607,8 @@ impl RemoteAsks {
         let opened = ask_sync::open(&ctx.env, &cwd)?;
         let team = ask_sync::team(&ctx.env);
         let events = ask_sync::events(&opened, &ask_sync::namespaces(team.as_ref()));
-        ask_sync::apply_remote(&ctx.asks(), &events, ctx.now);
-        let folded = foremain_core::ask_bus::fold(&events);
+        ask_sync::apply_remote(&ctx.asks(), &events, team.as_ref(), ctx.now);
+        let folded = foremain_core::ask_bus::fold_in(&events, team.as_ref().map(|t| &t.directory));
         let me = ask_sync::reader(&opened, team.as_ref());
         Some(RemoteAsks {
             opened,
