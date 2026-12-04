@@ -846,6 +846,14 @@ impl Ladder {
                     post(lc, shared, "info", "link healed: both directions deliver");
                     record(lc, shared, "healed", "", "both directions deliver");
                     self.fallback_at.remove(&key);
+                    // What was sent while the link was down may never have
+                    // arrived, and a peer whose daemon restarted while its
+                    // old session lingered is never announced as new: ask
+                    // for the gap now instead of at the next daily-digest
+                    // repair.
+                    for (i, t) in lc.all_carriers() {
+                        catch_up(lc, shared, i, &t).await;
+                    }
                 }
             }
         }
