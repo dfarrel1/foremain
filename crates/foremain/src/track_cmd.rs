@@ -1352,6 +1352,29 @@ pub(crate) fn pickup_if_absent(
     pickup(pm, ctx, repo, io).map(|_| true)
 }
 
+/// Record `issue: <key>` on an active record (design 21.5): the agent
+/// hooks read it to check who holds the issue. Stage it.
+pub(crate) fn record_issue(
+    repo: &Repo,
+    name: &str,
+    key: &str,
+    io: &mut Io<'_>,
+) -> Result<(), String> {
+    let store = Store::new(repo);
+    let _lock = store.lock()?;
+    let path = store.active_path(name);
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut t = Track::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    if foremain_core::issue_claim::track_issue(&t.extra).is_some_and(|i| i.key() == key) {
+        return Ok(());
+    }
+    t.extra.retain(|(k, _)| k != "issue");
+    t.extra.push(("issue".into(), Node::str(key)));
+    write_atomic(&path, t.to_yaml().as_bytes())?;
+    stage(repo, &path, "pickup", name, io);
+    Ok(())
+}
+
 /// Record `baseline: {result, commit}` and `harness` on an active record
 /// (design 15.7, `track-record` v2 fields), and stage it.
 pub(crate) fn record_baseline(

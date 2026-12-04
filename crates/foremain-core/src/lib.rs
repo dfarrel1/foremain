@@ -21,6 +21,7 @@ pub mod gates;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;
+pub mod issue_claim;
 pub mod lab;
 pub mod lens;
 pub mod map;
