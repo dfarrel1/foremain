@@ -95,9 +95,9 @@ fn wait_signed(node: &Node, kid: &str, n: usize) {
     );
 }
 
-/// Waits until `to` holds every line of `lines`; on the deadline, fails
-/// naming the lines still missing and both logs.
-fn wait_all(to: &Node, lines: &[String], from: &Node, what: &str) {
+/// Waits up to `within` until `to` holds every line of `lines`; on the
+/// deadline, fails naming the lines still missing and both logs.
+fn wait_all(to: &Node, lines: &[String], from: &Node, what: &str, within: Duration) -> Duration {
     let missing = || -> Vec<String> {
         let text = to.content("internal");
         let have: std::collections::HashSet<&str> = text.lines().collect();
@@ -107,21 +107,33 @@ fn wait_all(to: &Node, lines: &[String], from: &Node, what: &str) {
             .cloned()
             .collect()
     };
-    wait_until(
-        || missing().is_empty(),
-        what,
-        || {
-            let m = missing();
-            format!(
-                "{} of {} missing, first: {:?}\n--- receiver log\n{}\n--- sender log\n{}",
+    let start = Instant::now();
+    while start.elapsed() < within {
+        if missing().is_empty() {
+            return start.elapsed();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let m = missing();
+    panic!(
+                "timed out after {within:?} waiting for {what}: {} of {} missing, first: {:?}\n--- receiver log\n{}\n--- sender log\n{}",
                 m.len(),
                 lines.len(),
                 m.iter().take(5).collect::<Vec<_>>(),
                 to.log_text(),
-                from.log_text()
-            )
-        },
+        from.log_text()
     );
+}
+
+/// `ABUSD_LEGACY_REPAIR_SECONDS`: the agent-bus daemon's repair interval
+/// for this run. Unset, it repairs hourly (outside the test's time), so
+/// only catch-up can carry the backlog.
+fn legacy_repair_seconds() -> Option<u64> {
+    let v = std::env::var("ABUSD_LEGACY_REPAIR_SECONDS").ok()?;
+    Some(
+        v.parse()
+            .unwrap_or_else(|_| panic!("ABUSD_LEGACY_REPAIR_SECONDS={v} is not a number")),
+    )
 }
 
 /// `foremain_listens`: which side holds the tls/ listen endpoint.
@@ -149,6 +161,11 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
         let mut cfg =
             serde_json::json!({"buses": [BUS], "tls": {}, "poll_ms": 50, "repair_seconds": 3600});
         cfg[if listens { "listen" } else { "connect" }] = serde_json::json!([ep]);
+        if n.home == l.home
+            && let Some(r) = legacy_repair_seconds()
+        {
+            cfg["repair_seconds"] = r.into();
+        }
         n.set_config(&cfg);
         let check = n.run_ok(&["check"]);
         assert!(!check.contains("not encrypted"), "{check}");
@@ -182,8 +199,13 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
     let linked = Instant::now();
 
     // Backlogs cross both ways (paged catch-up).
-    wait_all(&f, &back_l, &l, "the agent-bus backlog on foremain");
-    wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus");
+    // With a short agent-bus repair interval, the foremain backlog must
+    // reach agent-bus within that interval (its repair fills what its
+    // catch-up missed); otherwise by catch-up alone.
+    wait_all(&f, &back_l, &l, "the agent-bus backlog on foremain", WAIT);
+    let legacy_within = legacy_repair_seconds().map_or(WAIT, |r| Duration::from_secs(3 * r));
+    let to_legacy = wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus", legacy_within);
+    eprintln!("wire_compat: foremain backlog complete on agent-bus after {to_legacy:?}");
     let backlog_secs = linked.elapsed().as_secs_f64();
 
     // Live events both ways.
