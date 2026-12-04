@@ -7,6 +7,7 @@ use crate::core::{
     DaemonConfig, KEY_ROOT, Machine, Trust, config_dir, format_ts, now_secs, valid_name,
 };
 use anyhow::{Context, Result, anyhow, bail};
+use foremain_core::team::{TeamView, pem_fingerprint};
 use rcgen::{
     BasicConstraints, CertificateParams, CertificateSigningRequestParams, DistinguishedName,
     DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType, SerialNumber,
@@ -662,6 +663,12 @@ pub fn plan(cfg: &DaemonConfig, m: &Machine, trust: &Trust) -> Result<Vec<Sessio
             own_keys.extend(bus_keys(&format!("{KEY_ROOT}/shared/{space}/{bus}")));
         }
     }
+    // The own party's computers carry the team space among themselves too.
+    if let Some(t) = &cfg.team {
+        for bus in &t.buses {
+            own_keys.extend(bus_keys(&format!("{KEY_ROOT}/shared/{}/{bus}", t.space())));
+        }
+    }
     let cns = |party: &str| -> Vec<String> {
         let mut v: Vec<String> = trust
             .keys
@@ -702,6 +709,126 @@ pub fn plan(cfg: &DaemonConfig, m: &Machine, trust: &Trust) -> Result<Vec<Sessio
         )?);
     }
     Ok(out)
+}
+
+/// The authorities a team's link session trusts, as one PEM bundle: each
+/// other party's certificate from the directory, kept only when it is a
+/// valid authority of that party whose fingerprint matches the directory.
+pub struct TeamBundle {
+    pub pem: String,
+    /// Parties whose authority is in the bundle.
+    pub accepted: Vec<String>,
+    /// Parties left out, each with why.
+    pub problems: Vec<String>,
+}
+
+pub fn team_bundle(view: &TeamView) -> TeamBundle {
+    let mut b = TeamBundle {
+        pem: String::new(),
+        accepted: vec![],
+        problems: vec![],
+    };
+    for (party, o) in &view.others {
+        let Some(pem) = &o.authority else {
+            b.problems.push(format!(
+                "{party}: the directory carries no authority_certificate, so the team link cannot trust {party}'s machines"
+            ));
+            continue;
+        };
+        if pem_fingerprint(pem).as_deref() != Some(o.fingerprint.as_str()) {
+            b.problems.push(format!(
+                "{party}: authority_certificate does not match authority_fingerprint {}",
+                o.fingerprint
+            ));
+            continue;
+        }
+        let checked = parse_x509_pem(pem.as_bytes())
+            .map_err(|e| anyhow!("not a PEM certificate: {e}"))
+            .and_then(|(_, p)| {
+                let info = CertInfo {
+                    is_ca: X509Certificate::from_der(&p.contents).is_ok_and(|(_, c)| c.is_ca()),
+                    not_after: X509Certificate::from_der(&p.contents)
+                        .map_or(0, |(_, c)| c.validity().not_after.timestamp()),
+                    der: p.contents.clone(),
+                    cn: String::new(),
+                };
+                verify_ca(&info)?;
+                if ca_party(&info).as_deref() != Some(party.as_str()) {
+                    bail!("it is not party {party}'s authority");
+                }
+                Ok(())
+            });
+        if let Err(e) = checked {
+            b.problems
+                .push(format!("{party}: authority_certificate: {e:#}"));
+            continue;
+        }
+        b.pem.push_str(pem.trim_end());
+        b.pem.push('\n');
+        b.accepted.push(party.clone());
+    }
+    b
+}
+
+/// The team's link session: it listens on `team.listen`, connects to the
+/// other member parties' machines, trusts only their authorities (the
+/// bundle at `bundle_path`) and admits only their certificate names to the
+/// team space's keys. With TLS on, a party whose authority is not in the
+/// bundle is left out. `None` when there is nobody to link to.
+pub fn team_plan(
+    cfg: &DaemonConfig,
+    view: &TeamView,
+    bundle: &TeamBundle,
+    bundle_path: &Path,
+) -> Result<Option<SessionPlan>> {
+    let Some(t) = &cfg.team else { return Ok(None) };
+    if !view.member {
+        return Ok(None);
+    }
+    let tls = cfg.tls.config().map(|c| c.paths(cfg)).transpose()?;
+    let keep = |party: &String| tls.is_none() || bundle.accepted.contains(party);
+    let mut connect = vec![];
+    let mut subjects = vec![];
+    for (party, o) in &view.others {
+        if keep(party) {
+            connect.extend(o.endpoints.iter().cloned());
+            subjects.extend(o.subjects.iter().cloned());
+        }
+    }
+    connect.sort();
+    connect.dedup();
+    subjects.sort();
+    if connect.is_empty() && subjects.is_empty() {
+        return Ok(None);
+    }
+    let mut keys = vec![];
+    for bus in &t.buses {
+        keys.extend(bus_keys(&format!("{KEY_ROOT}/shared/{}/{bus}", t.space())));
+    }
+    session(
+        Some(t.space()),
+        &t.listen,
+        &connect,
+        &t.zenoh,
+        tls.as_ref().map(|_| bundle_path.to_path_buf()),
+        tls.as_ref(),
+        subjects,
+        keys,
+    )
+    .map(Some)
+}
+
+/// Where a team's authority bundle is written: tls/team-<name>.crt.
+pub fn team_bundle_path(team: &str) -> Result<PathBuf> {
+    Ok(tls_dir()?.join(format!("team-{team}.crt")))
+}
+
+/// Writes the bundle when its content changed.
+pub fn write_team_bundle(path: &Path, pem: &str) -> Result<()> {
+    if fs::read_to_string(path).ok().as_deref() == Some(pem) {
+        return Ok(());
+    }
+    write_replace(path, pem.as_bytes(), 0o644)
 }
 
 #[allow(clippy::too_many_arguments)]

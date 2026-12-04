@@ -2,10 +2,11 @@
 //! track record, bus event, ask, session and audit line carries, ask
 //! routing, and the team directory format.
 //!
-//! Phase T0 defines and carries these; nothing decides on them yet. The
-//! team commands (design 20.3) and the code that reads the directory come
-//! with the team phases.
+//! Phase T0 defined the fields. Phase T1 adds what reads the directory:
+//! [`TeamDirectory::problems`] checks one, and [`TeamDirectory::view`]
+//! works out what one party's bus daemon trusts, links to and carries.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use schemars::JsonSchema;
@@ -167,8 +168,10 @@ impl JsonSchema for Route {
     }
 }
 
-/// The signed team directory, `team-directory.v1` (design 20.4). Defined in
-/// phase T0 so its format is fixed before launch; no code reads it yet.
+/// The signed team directory, `team-directory.v1` (design 20.4). It reaches
+/// a machine through convergence (design 22), which applies it only from a
+/// verified commit; `abusd` reads the applied file and reloads it when it
+/// changes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TeamDirectory {
@@ -198,10 +201,15 @@ pub struct Person {
     pub authority_fingerprint: String,
     /// Logins on forges, by forge (`github: alice`).
     #[serde(default)]
-    pub forge_logins: std::collections::BTreeMap<String, String>,
+    pub forge_logins: BTreeMap<String, String>,
     /// Roles used for ask routing and approvals (`reviewer`).
     #[serde(default)]
     pub roles: Vec<String>,
+    /// That authority's certificate (PEM), which teammates' daemons trust
+    /// for the team's link session. Its SHA-256 must be
+    /// `authority_fingerprint`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_certificate: Option<String>,
 }
 
 /// One machine in a team directory.
@@ -217,6 +225,10 @@ pub struct Machine {
     /// Addresses the bus daemon listens on (`tcp/host-a:7447`).
     #[serde(default)]
     pub endpoints: Vec<String>,
+    /// The machine's ed25519 public key (base64), whose key ID is `key_id`:
+    /// what teammates' daemons verify this machine's event signatures with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<String>,
 }
 
 /// One shared bus space in a team directory.
@@ -227,6 +239,278 @@ pub struct Space {
     pub name: String,
     /// Member parties.
     pub parties: Vec<String>,
+}
+
+/// `sha256:<hex>` of the first certificate in a PEM text (SHA-256 over its
+/// DER bytes), the form of `authority_fingerprint`. `None` when the text
+/// holds no certificate.
+pub fn pem_fingerprint(pem: &str) -> Option<String> {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let body = pem
+        .split("-----BEGIN CERTIFICATE-----")
+        .nth(1)?
+        .split("-----END CERTIFICATE-----")
+        .next()?;
+    let b64: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    let der = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let mut out = String::from("sha256:");
+    for b in Sha256::digest(&der) {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Some(out)
+}
+
+/// What one party's bus daemon takes from a team directory: the team space,
+/// its member parties, the machine keys it trusts, and the link session to
+/// every other member's machines (design 20.6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TeamView {
+    /// The team's name.
+    pub team: String,
+    /// The team space, `team-<name>`.
+    pub space: String,
+    /// Whether the viewing party is a member of the team space. When it is
+    /// not (never admitted, or removed), the daemon carries nothing for the
+    /// team and every field below is empty.
+    pub member: bool,
+    /// Parties allowed to sign events in the team space, the viewer's own
+    /// included, sorted.
+    pub parties: Vec<String>,
+    /// Signing keys of every member machine that lists one, by key ID.
+    pub trust: BTreeMap<String, crate::bus::TrustEntry>,
+    /// Every other member party, by party: what the link session needs.
+    pub others: BTreeMap<String, OtherParty>,
+    /// Members as `(handle, party)`, sorted by handle.
+    pub people: Vec<(String, String)>,
+}
+
+/// Another member party, as the link session sees it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OtherParty {
+    /// The person's handle.
+    pub handle: String,
+    /// Their authority's fingerprint, `sha256:<hex>`.
+    pub fingerprint: String,
+    /// Their authority's certificate (PEM), when the directory carries it.
+    pub authority: Option<String>,
+    /// Their machines' endpoints, which the link connects to.
+    pub endpoints: Vec<String>,
+    /// Their machines' certificate names, the only names the link's access
+    /// control admits.
+    pub subjects: Vec<String>,
+}
+
+impl TeamView {
+    /// Every other party's endpoints, sorted.
+    pub fn connect(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .others
+            .values()
+            .flat_map(|o| o.endpoints.iter().cloned())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Every other party's certificate names, sorted.
+    pub fn subjects(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .others
+            .values()
+            .flat_map(|o| o.subjects.iter().cloned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The handle of a member party's person.
+    pub fn handle_of(&self, party: &str) -> Option<&str> {
+        self.people
+            .iter()
+            .find(|(_, p)| p == party)
+            .map(|(h, _)| h.as_str())
+    }
+}
+
+impl TeamDirectory {
+    /// The team's own bus space, `team-<name>`.
+    pub fn space_name(&self) -> String {
+        format!("team-{}", self.team)
+    }
+
+    /// Everything wrong with this directory, each with what to change. An
+    /// empty list means a daemon may apply it.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = vec![];
+        if self.schema_version != DIRECTORY_SCHEMA_VERSION {
+            out.push(format!(
+                "schema_version is {}, this version reads {DIRECTORY_SCHEMA_VERSION}",
+                self.schema_version
+            ));
+        }
+        if !valid_party(&self.space_name()) {
+            out.push(format!(
+                "team name {:?}: team-<name> must match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
+                self.team
+            ));
+        }
+        let mut handles = BTreeSet::new();
+        let mut parties = BTreeSet::new();
+        for p in &self.people {
+            if !valid_handle(&p.handle) {
+                out.push(format!("person {:?}: not a handle", p.handle));
+            }
+            if !valid_party(&p.party) {
+                out.push(format!(
+                    "person {}: party {:?} must match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
+                    p.handle, p.party
+                ));
+            }
+            if !handles.insert(p.handle.as_str()) {
+                out.push(format!("handle {} is listed twice", p.handle));
+            }
+            if !parties.insert(p.party.as_str()) {
+                out.push(format!(
+                    "party {} is listed for two people; each person has their own party",
+                    p.party
+                ));
+            }
+            if !p.authority_fingerprint.starts_with("sha256:") {
+                out.push(format!(
+                    "person {}: authority_fingerprint must be sha256:<hex>",
+                    p.handle
+                ));
+            }
+        }
+        for a in &self.admins {
+            if !handles.contains(a.as_str()) {
+                out.push(format!("admin {a} is not one of the people"));
+            }
+        }
+        let mut kids = BTreeSet::new();
+        for m in &self.machines {
+            if !parties.contains(m.party.as_str()) {
+                out.push(format!(
+                    "machine {}: party {} is not one of the people's",
+                    m.certificate_name, m.party
+                ));
+            }
+            match m.certificate_name.split_once('.') {
+                Some((p, mach)) if p == m.party && !mach.is_empty() && valid_party(mach) => {}
+                _ => out.push(format!(
+                    "machine {}: certificate_name must be {}.<machine>",
+                    m.certificate_name, m.party
+                )),
+            }
+            if !kids.insert(m.key_id.as_str()) {
+                out.push(format!("key {} is listed twice", m.key_id));
+            }
+            if let Some(public) = &m.public {
+                match crate::bus::envelope::decode_public(public) {
+                    Ok(vk) if crate::bus::key_id(&vk) == m.key_id => {}
+                    Ok(_) => out.push(format!(
+                        "machine {}: key_id {} is not the ID of its public key",
+                        m.certificate_name, m.key_id
+                    )),
+                    Err(e) => out.push(format!("machine {}: {e}", m.certificate_name)),
+                }
+            }
+        }
+        for s in &self.spaces {
+            if !valid_party(&s.name) {
+                out.push(format!("space {:?}: not a valid space name", s.name));
+            }
+            for p in &s.parties {
+                if !parties.contains(p.as_str()) {
+                    out.push(format!(
+                        "space {}: party {p} is not one of the people's",
+                        s.name
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// What `own_party`'s daemon trusts, links to and carries. The team
+    /// space's members are its entry in `spaces`, or every person's party
+    /// when `spaces` does not list it.
+    pub fn view(&self, own_party: &str) -> TeamView {
+        let space = self.space_name();
+        let mut parties: Vec<String> = match self.spaces.iter().find(|s| s.name == space) {
+            Some(s) => s.parties.clone(),
+            None => self.people.iter().map(|p| p.party.clone()).collect(),
+        };
+        parties.sort();
+        parties.dedup();
+        let mut v = TeamView {
+            team: self.team.clone(),
+            space,
+            member: parties.iter().any(|p| p == own_party),
+            ..TeamView::default()
+        };
+        if !v.member {
+            return v;
+        }
+        for p in &self.people {
+            if !parties.contains(&p.party) {
+                continue;
+            }
+            v.people.push((p.handle.clone(), p.party.clone()));
+            if p.party != own_party {
+                v.others.insert(
+                    p.party.clone(),
+                    OtherParty {
+                        handle: p.handle.clone(),
+                        fingerprint: p.authority_fingerprint.clone(),
+                        authority: p.authority_certificate.clone(),
+                        ..OtherParty::default()
+                    },
+                );
+            }
+        }
+        v.people.sort();
+        for m in &self.machines {
+            if !parties.contains(&m.party) {
+                continue;
+            }
+            if let Some(public) = &m.public {
+                let machine = m
+                    .certificate_name
+                    .strip_prefix(&format!("{}.", m.party))
+                    .unwrap_or(&m.certificate_name);
+                v.trust.insert(
+                    m.key_id.clone(),
+                    crate::bus::TrustEntry {
+                        party: m.party.clone(),
+                        machine: machine.to_owned(),
+                        public: public.clone(),
+                    },
+                );
+            }
+            if let Some(o) = v.others.get_mut(&m.party) {
+                o.endpoints.extend(m.endpoints.iter().cloned());
+                o.subjects.push(m.certificate_name.clone());
+            }
+        }
+        v.parties = parties;
+        v
+    }
+
+    /// The person with a handle.
+    pub fn person(&self, handle: &str) -> Option<&Person> {
+        self.people.iter().find(|p| p.handle == handle)
+    }
+
+    /// The handle of a party's person.
+    pub fn handle_of(&self, party: &str) -> Option<&str> {
+        self.people
+            .iter()
+            .find(|p| p.party == party)
+            .map(|p| p.handle.as_str())
+    }
 }
 
 #[cfg(test)]
@@ -285,6 +569,7 @@ mod tests {
                 key_id: "k_1".into(),
                 certificate_name: "acme.host-a".into(),
                 endpoints: vec!["tcp/host-a:7447".into()],
+                public: None,
             }],
             spaces: vec![Space {
                 name: "team-acme".into(),
@@ -295,5 +580,116 @@ mod tests {
         assert_eq!(serde_json::from_str::<TeamDirectory>(&j).unwrap(), d);
         let bad = j.replacen("\"team\"", "\"extra\":1,\"team\"", 1);
         assert!(serde_json::from_str::<TeamDirectory>(&bad).is_err());
+    }
+
+    fn machine(party: &str, name: &str, seed: u8, endpoint: &str) -> Machine {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let (kid, e) = crate::bus::Trust::entry_for(&key, party, name);
+        Machine {
+            party: party.into(),
+            key_id: kid,
+            certificate_name: format!("{party}.{name}"),
+            endpoints: vec![endpoint.into()],
+            public: Some(e.public),
+        }
+    }
+
+    fn person(handle: &str, party: &str) -> Person {
+        Person {
+            handle: handle.into(),
+            party: party.into(),
+            authority_fingerprint: format!("sha256:{party}"),
+            authority_certificate: Some(format!("PEM of {party}")),
+            ..Person::default()
+        }
+    }
+
+    fn three() -> TeamDirectory {
+        TeamDirectory {
+            schema_version: DIRECTORY_SCHEMA_VERSION,
+            team: "acme".into(),
+            admins: vec!["admin-a".into()],
+            people: vec![
+                person("admin-a", "party-a"),
+                person("teammate-b", "party-b"),
+                person("teammate-c", "party-c"),
+            ],
+            machines: vec![
+                machine("party-a", "host-a", 1, "tls/host-a:7448"),
+                machine("party-b", "host-b", 2, "tls/host-b:7448"),
+                machine("party-c", "host-c", 3, "tls/host-c:7448"),
+            ],
+            spaces: vec![],
+        }
+    }
+
+    #[test]
+    fn a_view_trusts_members_and_links_to_the_others() {
+        let d = three();
+        assert_eq!(d.problems(), Vec::<String>::new());
+        let v = d.view("party-a");
+        assert!(v.member);
+        assert_eq!(v.space, "team-acme");
+        assert_eq!(v.parties, ["party-a", "party-b", "party-c"]);
+        assert_eq!(v.trust.len(), 3, "own machines are trusted too");
+        assert_eq!(v.connect(), ["tls/host-b:7448", "tls/host-c:7448"]);
+        assert_eq!(v.subjects(), ["party-b.host-b", "party-c.host-c"]);
+        assert_eq!(v.others.keys().collect::<Vec<_>>(), ["party-b", "party-c"]);
+        assert_eq!(
+            v.others["party-b"].authority.as_deref(),
+            Some("PEM of party-b")
+        );
+        assert_eq!(d.handle_of("party-b"), Some("teammate-b"));
+        assert_eq!(v.handle_of("party-c"), Some("teammate-c"));
+    }
+
+    #[test]
+    fn a_removed_party_leaves_every_view() {
+        let mut d = three();
+        d.spaces = vec![Space {
+            name: "team-acme".into(),
+            parties: vec!["party-a".into(), "party-b".into()],
+        }];
+        let v = d.view("party-a");
+        assert_eq!(v.parties, ["party-a", "party-b"]);
+        assert!(v.trust.values().all(|e| e.party != "party-c"));
+        assert!(!v.connect().iter().any(|e| e.contains("host-c")));
+        let c = d.view("party-c");
+        assert!(!c.member);
+        assert!(c.trust.is_empty() && c.others.is_empty() && c.parties.is_empty());
+    }
+
+    #[test]
+    fn fingerprint_is_over_the_der_bytes() {
+        let pem = "-----BEGIN CERTIFICATE-----\nAAEC\nAw==\n-----END CERTIFICATE-----\n";
+        // SHA-256 of the bytes 00 01 02 03.
+        assert_eq!(
+            pem_fingerprint(pem).as_deref(),
+            Some("sha256:054edec1d0211f624fed0cbca9d4f9400b0e491c43742af2c5b0abebf0c990d8")
+        );
+        assert_eq!(pem_fingerprint("no certificate"), None);
+    }
+
+    #[test]
+    fn problems_say_what_to_change() {
+        let mut d = three();
+        d.admins.push("nobody".into());
+        d.people.push(person("teammate-b", "party-d"));
+        d.machines[1].key_id = "k_0000000000000000".into();
+        d.machines[2].certificate_name = "party-a.host-c".into();
+        d.spaces = vec![Space {
+            name: "team-acme".into(),
+            parties: vec!["party-z".into()],
+        }];
+        let p = d.problems().join("\n");
+        for want in [
+            "admin nobody is not one of the people",
+            "handle teammate-b is listed twice",
+            "key_id k_0000000000000000 is not the ID of its public key",
+            "certificate_name must be party-c.<machine>",
+            "party party-z is not one of the people's",
+        ] {
+            assert!(p.contains(want), "{want} missing from:\n{p}");
+        }
     }
 }
