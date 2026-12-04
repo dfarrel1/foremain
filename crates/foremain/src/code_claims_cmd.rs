@@ -1,6 +1,6 @@
-//! `foremain claims check` (design 29.5): re-read every code claim in a
+//! `foremain code-claims check` (design 29.5): re-read every code claim in a
 //! text at a commit, count failures per claim, and hold the repo when a
-//! claim fails a second time. The rules are in [`foremain_core::claims`].
+//! claim fails a second time. The rules are in [`foremain_core::code_claims`].
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use foremain_core::claims::{self, Claim, Counts};
+use foremain_core::code_claims::{self, Claim, Counts};
 use foremain_sys::proc::Outcome;
 
 use crate::hook::{facts, state};
@@ -16,9 +16,9 @@ use crate::hook::{facts, state};
 /// Exit code when a claim failed for the second time: re-plan, do not retry.
 pub const EXIT_REPLAN: u8 = 3;
 
-/// The `claims` command group.
+/// The `code-claims` command group.
 pub fn command() -> Command {
-    Command::new("claims")
+    Command::new("code-claims")
         .about("Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)")
         .subcommand_required(true)
         .subcommand(
@@ -48,7 +48,9 @@ pub fn command() -> Command {
 /// Where the failure counts of the repo whose main checkout is `main` live.
 pub fn counts_path(state_dir: &Path, main: &Path) -> PathBuf {
     let id = foremain_core::converge::sha256_hex(main.display().to_string().as_bytes());
-    state_dir.join("claims").join(format!("{}.json", &id[..16]))
+    state_dir
+        .join("code-claims")
+        .join(format!("{}.json", &id[..16]))
 }
 
 /// The repo's failure counts; empty when none are recorded.
@@ -90,7 +92,7 @@ fn read_input(file: Option<&str>) -> Result<String, String> {
     }
 }
 
-/// Run `foremain claims <verb>`.
+/// Run `foremain code-claims <verb>`.
 pub fn run(m: &ArgMatches) -> ExitCode {
     let Some(("check", cm)) = m.subcommand() else {
         return ExitCode::from(2);
@@ -99,7 +101,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Ok(t) => t,
         Err(e) => {
             eprintln!(
-                "foremain claims check: {e}\nwhy: the claims are read from that text\nfix: name a readable file, or pipe the text in"
+                "foremain code-claims check: {e}\nwhy: the claims are read from that text\nfix: name a readable file, or pipe the text in"
             );
             return ExitCode::from(1);
         }
@@ -108,17 +110,17 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let Some(tree) = facts::tree_of(&cwd) else {
         eprintln!(
-            "foremain claims check: this directory is not in a git work tree\nwhy: cited paths are read from the repository at {rev}\nfix: cd into the repository the claims cite"
+            "foremain code-claims check: this directory is not in a git work tree\nwhy: cited paths are read from the repository at {rev}\nfix: cd into the repository the claims cite"
         );
         return ExitCode::from(1);
     };
-    let (found, malformed) = claims::parse(&text);
+    let (found, malformed) = code_claims::parse(&text);
     let results: Vec<(&Claim, Option<String>)> = found
         .iter()
         .map(|c| {
             (
                 c,
-                claims::check(c, file_at(&tree.toplevel, rev, &c.path).as_deref()),
+                code_claims::check(c, file_at(&tree.toplevel, rev, &c.path).as_deref()),
             )
         })
         .collect();
@@ -132,7 +134,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             .and_then(|b| state::write_private(p, &b));
         if let Err(e) = saved {
             eprintln!(
-                "foremain claims check: could not save failure counts to {}: {e}",
+                "foremain code-claims check: could not save failure counts to {}: {e}",
                 p.display()
             );
         }
@@ -140,7 +142,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     if cm.get_flag("json") {
         let v = serde_json::json!({
             "rev": rev,
-            "claims": results.iter().map(|(c, why)| serde_json::json!({
+            "code_claims": results.iter().map(|(c, why)| serde_json::json!({
                 "claim": c.text, "path": c.path, "start": c.start, "end": c.end,
                 "stands": why.is_none(), "why": why,
                 "fails": counts.fails.get(&c.key()).copied().unwrap_or(0),
@@ -154,7 +156,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             match why {
                 None => println!("stands: {}", c.text),
                 Some(w) => println!(
-                    "fails: {}\n  what: {w}\n  why: a claim stands only while the cited lines say what it quotes\n  fix: re-read {} and correct the citation or the claim, then run foremain claims check again",
+                    "fails: {}\n  what: {w}\n  why: a claim stands only while the cited lines say what it quotes\n  fix: re-read {} and correct the citation or the claim, then run foremain code-claims check again",
                     c.text, c.path
                 ),
             }
@@ -174,7 +176,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let held = counts.held();
     if !held.is_empty() {
         for c in held {
-            eprintln!("foremain claims check: {}", claims::replan_text(c));
+            eprintln!(
+                "foremain code-claims check: {}",
+                code_claims::replan_text(c)
+            );
         }
         return ExitCode::from(EXIT_REPLAN);
     }

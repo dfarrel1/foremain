@@ -219,7 +219,7 @@ impl Counts {
 /// The message for a claim that failed again.
 pub fn replan_text(claim: &str) -> String {
     format!(
-        "this claim has now failed {REPLAN_AFTER} times: {claim}\nwhy: re-running the same claim does not change the code; a claim that fails twice means the plan rests on something that is not true.\nfix: stop retrying. Re-read the cited file around those lines, re-plan, then rewrite the claim to what the code does now or drop it, and run foremain claims check until it passes. Until then foremain asks raise is refused, so the person is not told something unchecked."
+        "this claim has now failed {REPLAN_AFTER} times: {claim}\nwhy: re-running the same claim does not change the code; a claim that fails twice means the plan rests on something that is not true.\nfix: stop retrying. Re-read the cited file around those lines, re-plan, then rewrite the claim to what the code does now or drop it, and run foremain code-claims check until it passes. Until then foremain asks raise is refused, so the person is not told something unchecked."
     )
 }
 
