@@ -1555,10 +1555,10 @@ const CATCH_UP_MARGIN: i64 = 600;
 
 /// Asks the other computers for what this one may have missed: events since
 /// it last heard from each of them (less a margin), at most a day before its
-/// newest event. Asking for the whole last day on every reconnect sent 2,000
-/// to 12,000 envelopes each time, and the link dropped under that load and
-/// reconnected, which asked again (4 Dec 2026). What this misses, the daily
-/// digest repair (`repair_seconds`) finds.
+/// newest event, then the days whose digests still differ. Asking for the
+/// whole last day on every reconnect sent 2,000 to 12,000 envelopes each
+/// time, and the link dropped under that load and reconnected, which asked
+/// again (4 Dec 2026).
 async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
     let heard = {
         let h = lock(&lc.health);
@@ -1576,6 +1576,10 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
         lc.ns,
         q.params()
     );
+    // An event can arrive long after its ts (a version 1 line imported
+    // late, a computer whose clock was behind): compare day digests and
+    // fetch only the days that still differ. In sync, that is none.
+    repair(lc, shared, idx, t).await;
 }
 
 /// The catch-up query for a lane whose newest event is at `newest` and which
