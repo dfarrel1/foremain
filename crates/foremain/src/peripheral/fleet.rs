@@ -379,6 +379,55 @@ pub fn new_matters<'a>(old: Option<&FleetState>, new: &'a FleetState) -> Vec<&'a
         .collect()
 }
 
+/// Seconds between the keeper's fleet checks.
+pub const EVERY: i64 = 24 * 3600;
+
+/// Whether the keeper's daily check is due: no record, an unreadable time,
+/// or the last check a day old.
+pub fn due(last: Option<&FleetState>, now: i64) -> bool {
+    last.and_then(|s| foremain_core::time::parse_utc_seconds(&s.taken_at))
+        .is_none_or(|t| now - t >= EVERY)
+}
+
+/// Rows that matter per machine, machines with none left out: `top`'s
+/// drift badge.
+pub fn badges(s: &FleetState) -> BTreeMap<String, usize> {
+    s.machines
+        .iter()
+        .filter(|(_, m)| m.matters > 0)
+        .map(|(k, m)| (k.clone(), m.matters))
+        .collect()
+}
+
+/// The keeper's one bus line for rows that matter and are new, or `None`.
+pub fn bus_line(reference: &str, new: &[&Drift]) -> Option<String> {
+    const SHOWN: usize = 5;
+    if new.is_empty() {
+        return None;
+    }
+    let mut items: Vec<String> = new
+        .iter()
+        .take(SHOWN)
+        .map(|d| {
+            let who = d
+                .account
+                .as_ref()
+                .map_or_else(|| d.harness.clone(), |a| format!("{}/{a}", d.harness));
+            format!("{} {who} {} {}", d.machine_b, d.kind, d.item)
+        })
+        .collect();
+    if new.len() > SHOWN {
+        items.push(format!("and {} more", new.len() - SHOWN));
+    }
+    Some(format!(
+        "peripheral drift: {} new row{} that matter{} against {reference}: {}. See: foremain peripheral fleet",
+        new.len(),
+        if new.len() == 1 { "" } else { "s" },
+        if new.len() == 1 { "s" } else { "" },
+        items.join("; ")
+    ))
+}
+
 /// The real reader.
 #[derive(Debug)]
 pub struct Live {
@@ -530,6 +579,74 @@ mod tests {
         );
         assert!(text.contains("host-c: not read"));
         assert!(text.contains("## New"));
+    }
+
+    fn row(machine: &str, kind: &str, item: &str, severity: Severity) -> Drift {
+        Drift {
+            machine_a: "host-a".into(),
+            machine_b: machine.into(),
+            harness: "claude-code".into(),
+            account: Some("default".into()),
+            kind: kind.into(),
+            item: item.into(),
+            a: "x".into(),
+            b: "-".into(),
+            newer: None,
+            severity,
+        }
+    }
+
+    #[test]
+    fn a_check_is_due_once_a_day() {
+        let at = |t: &str| FleetState {
+            taken_at: t.into(),
+            ..FleetState::default()
+        };
+        let now = foremain_core::time::parse_utc_seconds("2026-12-05T10:00:00Z").unwrap();
+        assert!(due(None, now));
+        assert!(due(Some(&at("2026-12-04T09:59:59Z")), now));
+        assert!(!due(Some(&at("2026-12-04T10:00:01Z")), now));
+        assert!(due(Some(&at("not a time")), now));
+    }
+
+    #[test]
+    fn badges_count_rows_that_matter_per_machine() {
+        let mut s = FleetState::default();
+        s.machines.insert(
+            "host-b".into(),
+            MachineState {
+                matters: 3,
+                minor: 9,
+                ..MachineState::default()
+            },
+        );
+        s.machines.insert("host-a".into(), MachineState::default());
+        let b = badges(&s);
+        assert_eq!(b.get("host-b"), Some(&3));
+        assert_eq!(b.get("host-a"), None);
+    }
+
+    #[test]
+    fn the_bus_line_names_new_rows_and_the_command() {
+        let rows = [
+            row("host-b", "hook", "Stop", Severity::Matters),
+            row("host-b", "plugin", "x@m", Severity::Matters),
+        ];
+        let refs: Vec<&Drift> = rows.iter().collect();
+        let l = bus_line("host-a", &refs).unwrap();
+        assert!(
+            l.starts_with("peripheral drift: 2 new rows that matter against host-a"),
+            "{l}"
+        );
+        assert!(l.contains("host-b claude-code/default hook Stop"), "{l}");
+        assert!(l.contains("foremain peripheral fleet"), "{l}");
+        assert_eq!(bus_line("host-a", &[]), None);
+        let many: Vec<Drift> = (0..9)
+            .map(|i| row("host-b", "skill", &format!("s{i}"), Severity::Matters))
+            .collect();
+        let refs: Vec<&Drift> = many.iter().collect();
+        let l = bus_line("host-a", &refs).unwrap();
+        assert!(l.contains("and 4 more"), "{l}");
     }
 
     #[test]

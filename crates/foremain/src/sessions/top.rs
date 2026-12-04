@@ -78,6 +78,8 @@ pub struct TopState {
     pub resources: BTreeMap<String, Resources>,
     /// A one-line message for the footer (the result of the last key).
     pub flash: String,
+    /// Rows that matter per computer in the last peripheral fleet check.
+    pub drift: BTreeMap<String, usize>,
 }
 
 impl TopState {
@@ -564,23 +566,27 @@ pub fn render(f: &mut Frame, st: &TopState) {
     for (m, c) in &colors {
         let n = st.rows.iter().filter(|r| &r.machine == m).count();
         let fresh = st.fresh.get(m).map_or("", String::as_str);
-        let mut chip = vec![
-            Span::styled(format!("▌{m}"), Style::new().fg(*c).add_modifier(bold)),
-            Span::styled(
-                format!(
-                    " {n} · {fresh}{}",
-                    if *m == st.me { " (this computer)" } else { "" }
-                ),
-                if fresh.contains("exit")
-                    || fresh.contains("no route")
-                    || fresh.contains("timed out")
-                {
-                    Style::new().fg(Color::Red)
-                } else {
-                    dim()
-                },
+        let mut chip = vec![Span::styled(
+            format!("▌{m}"),
+            Style::new().fg(*c).add_modifier(bold),
+        )];
+        if let Some(b) = drift_badge(st.drift.get(m).copied()) {
+            chip.push(Span::styled(
+                b,
+                Style::new().fg(Color::Yellow).add_modifier(bold),
+            ));
+        }
+        chip.push(Span::styled(
+            format!(
+                " {n} · {fresh}{}",
+                if *m == st.me { " (this computer)" } else { "" }
             ),
-        ];
+            if fresh.contains("exit") || fresh.contains("no route") || fresh.contains("timed out") {
+                Style::new().fg(Color::Red)
+            } else {
+                dim()
+            },
+        ));
         for item in st.resources.get(m).map_or_default(Resources::headroom) {
             chip.push(Span::styled(" · ", dim()));
             chip.push(Span::styled(item.text, level_style(item.level)));
@@ -916,6 +922,14 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
     st.now = ctx.now;
     st.progress = super::maps::progress(ctx);
     st.overview = super::maps::overview(ctx);
+    st.drift = crate::peripheral::fleet::load(&ctx.state)
+        .map_or_default(|s| crate::peripheral::fleet::badges(&s));
+}
+
+/// The drift badge after a computer's name: ` ≠3` when the last fleet
+/// check found three rows that matter, nothing when none.
+pub fn drift_badge(matters: Option<usize>) -> Option<String> {
+    matters.filter(|n| *n > 0).map(|n| format!(" ≠{n}"))
 }
 
 /// The terminal device of a process (`/dev/ttys003`), from `ps`.
@@ -1081,6 +1095,13 @@ pub fn run(ctx: &Ctx, hosts: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drift_badge_shows_only_rows_that_matter() {
+        assert_eq!(drift_badge(Some(3)).as_deref(), Some(" ≠3"));
+        assert_eq!(drift_badge(Some(0)), None);
+        assert_eq!(drift_badge(None), None);
+    }
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 

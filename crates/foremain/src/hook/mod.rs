@@ -288,6 +288,7 @@ impl Run<'_> {
             .map(str::to_owned)
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
+        ctx.tmpdir = self.env.first(&["TMPDIR"]).map(str::to_owned);
         ctx.env_allow =
             guard::overrides_in(self.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         ctx
@@ -915,6 +916,7 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                     ],
                     guard::GuardId::IssueClaim
                     | guard::GuardId::Inchworm
+                    | guard::GuardId::WorktreePath
                     | guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {

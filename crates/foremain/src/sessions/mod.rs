@@ -8,6 +8,7 @@
 
 pub mod accounts;
 pub mod asks;
+pub mod checkpoint;
 pub mod collect;
 pub mod ctx;
 pub mod keeper;
@@ -54,6 +55,7 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "accounts"],
     &["sessions", "ledger"],
     &["sessions", "restore"],
+    &["sessions", "checkpoint"],
 ];
 
 /// True when this module builds `path`.
@@ -134,6 +136,7 @@ pub fn command(group: &str) -> Option<Command> {
     })
 }
 
+#[allow(clippy::too_many_lines)]
 fn sessions_command() -> Command {
     let terminal = || {
         Arg::new("terminal").long("terminal").value_name("iterm|wezterm|tmux").help("Terminal to open tabs in [default: sessions.terminal, then iTerm2 or WezTerm on macOS, tmux elsewhere]")
@@ -192,6 +195,12 @@ fn sessions_command() -> Command {
                 .arg(json()),
         )
         .subcommand(ledger::command())
+        .subcommand(
+            Command::new("checkpoint")
+                .about("Push each ledger session's uncommitted work and unpushed commits to refs/foremain/wip/<session>, leaving its branch, index and files untouched (design 36.4)")
+                .arg(Arg::new("only").long("only").value_name("SESSION").action(ArgAction::Append).help("Only this session (an id or its start); repeatable"))
+                .arg(flag("no-push", "Keep the checkpoint ref locally")),
+        )
         .subcommand(
             Command::new("restore")
                 .about("Bring back every session in the ledger that should be running here and is not: worktrees recreated, each resumed under its account with what it was doing and its next step (design 36.3)")
@@ -657,6 +666,20 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         "keeper" => keeper_cmd(ctx, m),
         "ledger" => ledger::run(ctx, m),
         "restore" => restore_cmd(ctx, m),
+        "checkpoint" => {
+            let only: Vec<String> = m
+                .get_many::<String>("only")
+                .map_or_default(|v| v.cloned().collect());
+            let (lines, failed) = checkpoint::run(ctx, &only, !m.get_flag("no-push"));
+            for l in &lines {
+                println!("{l}");
+            }
+            if failed == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
         "overwatch" => overwatch_cmd(ctx, m),
         "resolve" | "context" => {
             let mut all = refs::local(ctx);

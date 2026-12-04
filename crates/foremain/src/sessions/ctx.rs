@@ -147,6 +147,7 @@ pub fn account_name(dir: &Path, home: &Path) -> String {
 /// The `sessions:` section of `${XDG_CONFIG_HOME}/foremain/config.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct SessionsConfig {
     /// Other computers whose sessions `top` reads over SSH.
     pub machines: Vec<String>,
@@ -180,6 +181,9 @@ pub struct SessionsConfig {
     pub overwatch_dir: Option<String>,
     /// The keeper runs `sessions restore` once after each boot (design 36.3).
     pub restore_at_boot: bool,
+    /// The keeper checkpoints and pushes each ledger session's work every
+    /// 15 minutes (design 36.4).
+    pub checkpoint: bool,
 }
 
 /// `sessions.remote_cmd`: one command, or one per computer.
