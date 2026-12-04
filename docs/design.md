@@ -2896,7 +2896,7 @@ A restart, a power loss or a closed terminal stops every session on a computer a
 | Work in progress never lost | The keeper's periodic passes | `foremain sessions checkpoint`; with `sessions.checkpoint: true` the keeper runs it every 15 minutes, to `refs/foremain/wip/<session>` | written |
 | No worktree in a folder a restart empties | The guards (13.3) | `guard.worktree-path` in the hook dispatcher, refusing with the fix as guards do, and `foremain track start` | written |
 | Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end`: a run's id, what it is, the phase it reached, and how to resume or restart it; the restore preamble names every open run | written |
-| Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
+| Fewer approvals on resume | Restore's launchers | A 1Password service-account token file, read into `OP_SERVICE_ACCOUNT_TOKEN` when the session starts (36.5) | written |
 | Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
 | The drill | The keeper's checks | `foremain sessions restore --drill-prepare` and `--drill-report` (36.6) | designed |
 
@@ -2964,9 +2964,21 @@ Uncommitted work survives a restart because it is pushed somewhere a restart can
 
 `guard.worktree-path` (on by default, 13.3) refuses `git [-C <dir>] worktree add` into a folder a restart empties: `/tmp`, `/run`, `/dev/shm`, `$TMPDIR`, and `/private/tmp` and `/var/folders` on macOS. The refusal names the folder, why, and the fix `~/.cache/foremain/worktrees/<name>`; the override is `FOREMAIN_ALLOW=worktree-path`. A session whose own folder is in such a place is not refused, since it loses everything at a restart anyway. `foremain track start` refuses the same folders, unless the repository itself is in one.
 
-### 36.5 Fewer approvals on resume (designed)
+### 36.5 Fewer approvals on resume (written)
 
-A resumed process asks for 1Password approval again. A 1Password service account, read-only and scoped to named vaults, removes the prompts for agent sessions; the person decides whether to create one (`op service-account create "foremain agents" --vault "<vault>:read_items"`), and saves the token to `${XDG_CONFIG_HOME:-~/.config}/foremain/op-service-account.token`, mode `600`. Restore's launchers read that file into `OP_SERVICE_ACCOUNT_TOKEN` when the session starts; the token is never written into a script, the ledger or a log.
+A resumed session that reads secrets through 1Password asks for approval again, once per process. A 1Password service account, read-only and scoped to named vaults, removes those prompts for agent sessions. The person decides whether to create one:
+
+```
+op service-account create "foremain agents" --vault "<vault>:read_items"
+```
+
+and saves its token to `${XDG_CONFIG_HOME:-~/.config}/foremain/op-service-account.token` with mode `600`. When that file exists and only its owner can read it, each launcher `sessions restore` writes starts with
+
+```
+[ -r <file> ] && OP_SERVICE_ACCOUNT_TOKEN="$(cat <file>)" && export OP_SERVICE_ACCOUNT_TOKEN
+```
+
+so the token is read when the session starts and is never written into the launcher, the ledger, the bus or a log. A file others can read is not used; restore says so, with `chmod 600` as the fix. Without the file, launchers are unchanged and 1Password asks as before.
 
 ### 36.6 The drill (designed)
 
@@ -2981,7 +2993,7 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 | CO2 | `sessions restore` and the keeper's restore after boot | written |
 | CO3 | `sessions checkpoint`, the keeper's checkpoint pass and `guard.worktree-path` | written |
 | CO4 | `sessions ledger run` | written |
-| CO5 | The service-account token in restore's launchers | designed |
+| CO5 | The service-account token in restore's launchers | written |
 | CO6 | The drill on a VM, weekly; once on a build machine | designed |
 
 ## 37. Links and files per session

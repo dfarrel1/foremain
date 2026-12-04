@@ -240,6 +240,7 @@ fn resume_entries(
     lines.extend(notes);
     let by_id: BTreeMap<&str, &Entry> = resume.iter().map(|e| (e.session_id.as_str(), e)).collect();
     let stamp = foremain_core::session::rfc3339(ctx.now);
+    let token = op_token_file(ctx, lines);
     for p in &mut planned {
         let Some(e) = by_id.get(p.session_id.as_str()) else {
             continue;
@@ -253,6 +254,9 @@ fn resume_entries(
         }
         let pf = preamble.display().to_string();
         p.text = core_recover::launcher_script(&p.cwd, &p.argv, Some(&pf), e.config_dir.as_deref());
+        if let Some(t) = &token {
+            p.text = core_recover::with_op_token(&p.text, t);
+        }
         lines.push(format!(
             "resume {} {:<11} {:<10} {}",
             clip(&p.session_id, 8),
@@ -274,6 +278,37 @@ fn resume_entries(
         term.name()
     ));
     Ok(())
+}
+
+/// The 1Password service-account token file for resumed sessions (design
+/// 36.5): `${XDG_CONFIG_HOME}/foremain/op-service-account.token`, used only
+/// when no one but its owner can read it.
+pub fn op_token_file(ctx: &Ctx, notes: &mut Vec<String>) -> Option<String> {
+    let base = ctx
+        .env
+        .first(&["XDG_CONFIG_HOME"])
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    usable_token(&base.join("foremain/op-service-account.token"), notes)
+}
+
+/// `f` when it exists and no one but its owner can read it.
+fn usable_token(f: &Path, notes: &mut Vec<String>) -> Option<String> {
+    let meta = fs::metadata(f).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            notes.push(format!(
+                "{} can be read by others, so it is not used\nfix: chmod 600 {}",
+                f.display(),
+                f.display()
+            ));
+            return None;
+        }
+    }
+    let _ = meta;
+    Some(f.display().to_string())
 }
 
 /// The keeper's pass (design 36.3): with `sessions.restore_at_boot`, run
@@ -323,6 +358,22 @@ mod tests {
             "git {args:?}: {}",
             String::from_utf8_lossy(&o.stderr)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_token_file_is_used_only_when_its_owner_alone_can_read_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("op-service-account.token");
+        let mut notes = Vec::new();
+        assert_eq!(usable_token(&f, &mut notes), None);
+        fs::write(&f, "ops_x").unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(usable_token(&f, &mut notes), None);
+        assert!(notes[0].contains("fix: chmod 600"), "{notes:?}");
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(usable_token(&f, &mut notes).as_deref(), f.to_str());
     }
 
     #[test]
