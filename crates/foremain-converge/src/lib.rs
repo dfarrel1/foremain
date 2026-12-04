@@ -13,6 +13,8 @@
 //! The decisions (parse, layering, plan, diff) are in
 //! `foremain_core::converge`; this crate runs `git` and touches files.
 
+pub mod peripheral;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -681,6 +683,9 @@ pub struct Report {
     pub ignored: Vec<String>,
     /// True when the plan was applied.
     pub applied: bool,
+    /// The peripheral entries (design 30.4), when this run placed them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peripheral: Option<peripheral::PeripheralReport>,
 }
 
 impl Report {
@@ -772,6 +777,9 @@ impl Report {
                 )),
             }
         }
+        if let Some(pr) = &self.peripheral {
+            o.push_str(&pr.render());
+        }
         for n in &self.notes {
             o.push_str(&format!("  note: {n}\n"));
         }
@@ -798,6 +806,9 @@ pub struct Options {
     pub to: Option<String>,
     /// Unix seconds, now.
     pub now: i64,
+    /// This machine's harness directories, for the peripheral entries
+    /// (design 30.4); without them those entries are reported, not placed.
+    pub targets: Option<foremain_core::converge_peripheral::Targets>,
 }
 
 /// `foremain converge [--apply] [--to <commit>]`.
@@ -842,6 +853,12 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
     r.target_subject = Some(subject(&cache, &target));
     let (files, skipped) = tree(&cache, &target)
         .map_err(|e| Refusal::new("could not read the verified commit", e, "re-run"))?;
+    let (pfiles, files): (BTreeMap<String, String>, BTreeMap<String, String>) = files
+        .into_iter()
+        .partition(|(k, _)| foremain_core::converge_peripheral::is_peripheral(k));
+    let machine_file = files
+        .get(&format!("machines/{}.yaml", cfg.machine))
+        .cloned();
     let Desired {
         entries,
         notes,
@@ -860,6 +877,12 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
         r
     })?;
     ignored.extend(skipped);
+    if opts.targets.is_none() && !pfiles.is_empty() {
+        ignored.push(format!(
+            "{} peripheral file(s) (instructions/user/, memory/, plugins/): not placed, no harness directories given",
+            pfiles.len()
+        ));
+    }
     r.notes = notes;
     r.ignored = ignored;
     let root = p.managed_root();
@@ -884,6 +907,16 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
             write_state(p, &state)?;
             return Err(e);
         }
+        if let Some(t) = &opts.targets {
+            match peripheral::run(p, &pfiles, machine_file.as_deref(), t, true, opts.fix_drift) {
+                Ok(pr) => r.peripheral = Some(pr),
+                Err(e) => {
+                    audit(p, now, "apply-failed", Some(&target), &e.what);
+                    write_state(p, &state)?;
+                    return Err(e);
+                }
+            }
+        }
         state.applied_commit = Some(target.clone());
         state.applied_at = Some(rfc3339(now));
         state.held_to = (target != head).then(|| target.clone());
@@ -898,6 +931,15 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
             state.drift.len()
         );
         audit(p, now, "applied", Some(&target), &detail);
+    } else if let Some(t) = &opts.targets {
+        r.peripheral = Some(peripheral::run(
+            p,
+            &pfiles,
+            machine_file.as_deref(),
+            t,
+            false,
+            false,
+        )?);
     }
     r.held_to.clone_from(&state.held_to);
     write_state(p, &state)?;

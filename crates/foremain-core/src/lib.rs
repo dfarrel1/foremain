@@ -15,6 +15,7 @@ pub mod closeout;
 pub mod coldstart;
 pub mod command;
 pub mod converge;
+pub mod converge_peripheral;
 pub mod doctor;
 pub mod event;
 pub mod gates;

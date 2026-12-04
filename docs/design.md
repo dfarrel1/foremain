@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -2229,7 +2229,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written. Designed: the converge entries, the `top` badge and the keeper check. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet`, the OpenTelemetry export and the converge entries are written. Designed: the `top` badge and the keeper check. Rows below say which.
 
 ### 30.1 What is read
 
@@ -2256,7 +2256,7 @@ Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry
 | `foremain peripheral fingerprint [--cwd <dir>]... [--compact]` | This machine's fingerprint as JSON (`schemas/peripheral-fingerprint.v1.json`). `foremain context` is an alias of `foremain peripheral` | written |
 | `foremain peripheral diff <a> <b> [--json]` | Two fingerprints (files, or `-` for standard input) compared as a plain table: item, each side, which side is newer, and severity | written |
 | `foremain peripheral fleet [--hosts a,b] [--exec <name>=<cmd>]...` | Fingerprints every computer in `sessions.machines` over SSH (the same routes as `top`, 27.2) and each container or VM by an exec command (`docker exec <c> foremain peripheral fingerprint --compact`, `orb -m <vm> ...`), then the drift table of every one against this computer (`--against <machine>` for another), and the sessions whose folder loads no project context. Writes `${XDG_STATE_HOME}/foremain/peripheral/fleet.json` | written |
-| `foremain peripheral converge` | The instruction files, memory sets and plugin lists of 30.4 against this machine: the plan, applied with `--apply` | designed |
+| `foremain peripheral converge` | The instruction files, memory sets and plugin lists of 30.4 against this machine: the plan, applied with `--apply`. The same command as `foremain converge`, which places these entries with the rest of the desired state | written |
 
 ### 30.3 Drift and severity
 
@@ -2270,13 +2270,13 @@ Each difference is one row: the machine, the harness and account, the item, each
 
 ### 30.4 Converge
 
-Three entry kinds join the desired-state repo (22.2), applied by `foremain converge --apply` and by `foremain peripheral converge`:
+Three entry kinds join the desired-state repo (22.2), applied by `foremain converge --apply` and by `foremain peripheral converge`. The record of what was last applied to each file is `${XDG_STATE_HOME}/foremain/converge/peripheral.json`. An entry the state repo drops stops being managed and its file stays: these are the person's own files, never deleted by converge. A file at an entry's place that foremAIn did not write is a conflict, not touched. Code: `foremain_core::converge_peripheral` (plan), `foremain_converge::peripheral` (apply).
 
 | Path in the state repo | Applied to | Rule |
 |---|---|---|
-| `instructions/user/<harness>.md` | The user instruction file of that harness (each Claude Code config directory) | Written whole when the actual file matches the last applied hash; a file changed locally is drift, reported, not overwritten (22.3) |
+| `instructions/user/<harness>.md` (`claude-code`, `codex`, `gemini`) | The user instruction file of that harness: `CLAUDE.md` in each Claude Code config directory, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md` | Written whole when the actual file matches the last applied hash; a file changed locally is drift, reported, not overwritten (22.3) |
 | `memory/<project>/` and `memory/<project>.yaml` (`target:` the folder whose memory it is) | `<config dir>/projects/<slug>/memory/` | Merged by file: a file missing locally is added; a file the state repo changed since the last apply is updated only when the local copy still has the last applied hash; a local-only file is never removed or changed; the index is rebuilt from the union and reported when past the cap |
-| `plugins/<group>.yaml` | `enabledPlugins` and `extraKnownMarketplaces` in each Claude Code config directory; Gemini extensions | Adds and enables the listed plugins and marketplaces; never disables a plugin the list does not name |
+| `plugins/<group>.yaml` (`plugins:` ids, `marketplaces:` name to `extraKnownMarketplaces` value), for each group of `machines/<machine>.yaml` | `enabledPlugins` and `extraKnownMarketplaces` in each Claude Code `settings.json`; Gemini extensions are designed | Adds and enables the listed plugins and marketplaces; never disables a plugin or removes a marketplace the list does not name. A `settings.json` that is not a JSON object is reported and left alone; a changed one is rewritten with its keys sorted |
 
 ### 30.5 Observability
 
@@ -2310,7 +2310,7 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA1 | `foremain_core::peripheral` (fingerprint model), `foremain peripheral fingerprint` for Claude Code, Codex CLI, Gemini CLI, pi and Hermes | written |
 | PA2 | `foremain peripheral diff` and `fleet` (SSH and exec), severity, bare-folder flags | written |
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
-| PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
+| PA4 | Converge entries for instructions, memory sets and plugin lists | written |
 | PA5 | `top` drift badge; the keeper's daily check | designed |
 
 ## 31. Capacity awareness

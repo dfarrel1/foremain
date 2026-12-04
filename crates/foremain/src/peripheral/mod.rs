@@ -15,7 +15,7 @@ pub mod fleet;
 pub mod telemetry;
 
 /// Verbs that run.
-pub const BUILT: &[&str] = &["fingerprint", "diff", "fleet"];
+pub const BUILT: &[&str] = &["fingerprint", "diff", "fleet", "converge"];
 
 /// The command tree.
 pub fn command() -> Command {
@@ -78,7 +78,9 @@ pub fn command() -> Command {
                 )
                 .arg(json_arg()),
         )
-        .subcommand(Command::new("converge").about("Bring this machine to the declared instructions, memory and plugins (designed, not built)").arg(rest()))
+        .subcommand(crate::converge_cmd::command().about(
+            "Bring this machine to the declared instructions, memory and plugins: `foremain converge`, which places them (design 30.4)",
+        ))
 }
 
 fn json_arg() -> Arg {
@@ -88,17 +90,11 @@ fn json_arg() -> Arg {
         .help("Print the result as JSON")
 }
 
-fn rest() -> Arg {
-    Arg::new("args")
-        .num_args(0..)
-        .trailing_var_arg(true)
-        .allow_hyphen_values(true)
-}
-
 /// Run `foremain peripheral <verb>`.
 pub fn run(gm: &ArgMatches) -> ExitCode {
     match gm.subcommand() {
         Some(("fingerprint", m)) => fingerprint_cmd(m),
+        Some(("converge", m)) => crate::converge_cmd::run(m),
         Some(("diff", m)) => diff_cmd(m),
         Some(("fleet", m)) => match fleet_cmd(m) {
             Ok(code) => code,
@@ -145,6 +141,22 @@ fn fingerprint_cmd(m: &ArgMatches) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// This machine's harness directories, for the converge entries of 30.4.
+pub fn converge_targets() -> Result<foremain_core::converge_peripheral::Targets, String> {
+    let ctx = crate::sessions::ctx::Ctx::from_process()?;
+    let s = |p: PathBuf| p.display().to_string();
+    Ok(foremain_core::converge_peripheral::Targets {
+        home: s(ctx.home.clone()),
+        claude_dirs: ctx
+            .claude_dirs()
+            .into_iter()
+            .map(|(a, d)| (a, s(d)))
+            .collect(),
+        codex_dir: s(ctx.codex()),
+        gemini_dir: s(ctx.home.join(".gemini")),
+    })
 }
 
 /// [`collect::Inputs`] from this process's surroundings.
