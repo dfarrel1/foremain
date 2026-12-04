@@ -258,7 +258,9 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck install.sh
-        run: shellcheck --shell=sh install.sh
+        run: |
+          command -v shellcheck || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          shellcheck --shell=sh install.sh
       - name: build the x86_64 musl release archives with dist (as release.yml does)
         shell: bash
         run: |
