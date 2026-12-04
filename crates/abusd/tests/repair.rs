@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// A TCP proxy between a dialing daemon and a listening one that can stop
 /// carrying one direction of the connections open now: it stops reading
 /// what the dialer sends, so the bytes wait in the socket, as they did in
-/// the workhorse's on 4 Dec. Connections opened later are carried whole.
+/// the desktop's on 4 Dec. Connections opened later are carried whole.
 struct Proxy {
     port: u16,
     frozen: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
@@ -133,20 +133,20 @@ fn link_lines(n: &Node) -> Vec<String> {
         .collect()
 }
 
-/// The 4 Dec outage: the laptop (dialer) to the workhorse (listener) stops
-/// delivering while the workhorse to the laptop keeps working. Detection
+/// The 4 Dec outage: the laptop (dialer) to the desktop (listener) stops
+/// delivering while the desktop to the laptop keeps working. Detection
 /// and repair must come within 5 minutes (here with short limits, so well
 /// inside), with no event lost or doubled:
-/// - the workhorse sees nothing from the laptop and says so on the bus, on
+/// - the desktop sees nothing from the laptop and says so on the bus, on
 ///   the direction that still works, so the laptop's sessions learn it;
-/// - the laptop learns from the workhorse's own report that its events do
+/// - the laptop learns from the desktop's own report that its events do
 ///   not arrive, and redials (exits non-zero; the supervisor restarts it);
 /// - after the repair every event the laptop wrote during the outage is on
-///   the workhorse, once, and both directions deliver.
+///   the desktop, once, and both directions deliver.
 #[test]
 fn one_direction_stalled_is_detected_and_repaired() {
     let wport = free_port();
-    let mut work = Node::new("workhorse", "p1", "workhorse");
+    let mut work = Node::new("desktop", "p1", "desktop");
     let mut lap = Node::new("laptop", "p1", "laptop");
     work.set_trust(&[&work, &lap]);
     lap.set_trust(&[&work, &lap]);
@@ -174,9 +174,9 @@ fn one_direction_stalled_is_detected_and_repaired() {
     wait_until(
         || {
             lap.health(BUS)
-                .is_some_and(|h| h["peers"]["workhorse"]["heard_me"].is_i64())
+                .is_some_and(|h| h["peers"]["desktop"]["heard_me"].is_i64())
         },
-        "the laptop to learn the workhorse receives it",
+        "the laptop to learn the desktop receives it",
         || lap.log_text(),
     );
 
@@ -196,14 +196,14 @@ fn one_direction_stalled_is_detected_and_repaired() {
             l
         })
         .collect();
-    // The workhorse's events still reach the laptop meanwhile.
+    // The desktop's events still reach the laptop meanwhile.
     let from_work = v2(
         &id(40),
         &ts_at(now_secs()),
         "internal",
         "p1",
         "update",
-        "workhorse to laptop still works",
+        "desktop to laptop still works",
     );
     work.append("internal", &from_work);
     lap.wait_for("internal", &from_work, &work);
@@ -221,22 +221,23 @@ fn one_direction_stalled_is_detected_and_repaired() {
         "the outage was repaired without a restart step: {restarts:?}"
     );
 
-    // Detection, posted on the direction that still worked: the workhorse's
+    // Detection, posted on the direction that still worked: the desktop's
     // "nothing from laptop" line reached the laptop.
     wait_until(
         || {
             link_lines(lap)
                 .iter()
-                .any(|l| l.contains("abusd workhorse: link degraded: laptop to workhorse"))
+                .any(|l| l.contains("abusd desktop: link degraded: laptop to desktop"))
         },
-        "the workhorse's degraded line on the laptop",
+        "the desktop's degraded line on the laptop",
         || format!("{:#?}\n{}", link_lines(lap), work.log_text()),
     );
-    // The laptop's own repair step is on the bus and reached the workhorse.
+    // The laptop's own repair step is on the bus and reached the desktop.
     let repaired = |n: &Node| {
         link_lines(n).iter().any(|l| {
-            l.contains("abusd laptop: repair redial: workhorse reports it has received nothing from laptop")
-                || l.contains("abusd workhorse: repair drop-session: nothing from laptop")
+            l.contains(
+                "abusd laptop: repair redial: desktop reports it has received nothing from laptop",
+            ) || l.contains("abusd desktop: repair drop-session: nothing from laptop")
         })
     };
     wait_until(
@@ -249,12 +250,7 @@ fn one_direction_stalled_is_detected_and_repaired() {
     std::thread::sleep(Duration::from_secs(2));
     let (w, l) = (work.content("internal"), lap.content("internal"));
     for e in during.iter().chain([&before, &from_work]) {
-        assert_eq!(
-            count(&w, e),
-            1,
-            "workhorse holds {e} {} times",
-            count(&w, e)
-        );
+        assert_eq!(count(&w, e), 1, "desktop holds {e} {} times", count(&w, e));
         assert_eq!(count(&l, e), 1, "laptop holds {e} {} times", count(&l, e));
     }
     // And the link is live again in both directions.
@@ -268,7 +264,7 @@ fn one_direction_stalled_is_detected_and_repaired() {
                         && p["last_canary"].as_i64().is_some_and(|t| now - t < 5)
                 })
             };
-            ok(work.health(BUS), "laptop") && ok(lap.health(BUS), "workhorse")
+            ok(work.health(BUS), "laptop") && ok(lap.health(BUS), "desktop")
         },
         "both directions live again",
         || format!("{:?}\n{:?}", work.health(BUS), lap.health(BUS)),
