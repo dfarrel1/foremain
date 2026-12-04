@@ -26,6 +26,7 @@ pub mod marker_keys;
 pub mod memory;
 pub mod overlap;
 pub mod path;
+pub mod peripheral;
 pub mod personal;
 pub mod reap;
 pub mod records;

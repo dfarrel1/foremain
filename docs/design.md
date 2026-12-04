@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Designed: phases 7, 8, 10, 12, T1, T2, F1, remote workers (23), the token economy (24), observability (26) and autonomy by model capability (29). Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Designed: phases 7, 8, 10, 12, T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, which is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -427,6 +427,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
+| `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
 Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`. During the transition the binary also answers to `work` and `fun` when invoked by those names (a symlink); the aliases go at 1.0.
@@ -562,10 +563,10 @@ A PWA requires HTTPS with a certificate the phone trusts, so `foremain serve` ne
 
 A new ask sends a push with a link straight to that ask. Off by default.
 
-| Channel | Detail |
-|---|---|
-| Web Push (primary) | VAPID keys generated locally; works on Android and on iOS 16.4+ home-screen installs. The payload carries "new ask from <session name>" and the link; the ask text only with `notify.include_text: true` |
-| ntfy (fallback) | Where Web Push is unavailable: a self-hosted ntfy server, or a public topic whose name is 128 random bits; same minimal payload |
+| Channel | Detail | Status |
+|---|---|---|
+| Web Push (primary) | VAPID keys generated locally; works on Android and on iOS 16.4+ home-screen installs. The payload carries "new ask from <session name>" and the link; the ask text only with `notify.include_text: true`. On with `serve.push.web: true`; the phone turns it on from the Status screen. VAPID JWTs are ES256 (RFC 8292) and payloads are encrypted per subscription (RFC 8291, `aes128gcm`) in `foremain-serve` with no push library; subscription endpoints are accepted only on the known push services' hosts (plus `serve.push.web.hosts`), so a paired phone cannot make `serve` POST inside the private network | Written: the RFC 8291 example encrypts byte for byte, JWTs verify, and a test decrypts what a subscribed browser would receive; not yet measured against a real push service and phone |
+| ntfy (fallback) | Where Web Push is unavailable: a self-hosted ntfy server, or a public topic whose name is 128 random bits; same minimal payload. On with `serve.push.ntfy.url` | Written |
 
 ### 11.5 Other phone paths
 
@@ -590,7 +591,7 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Bus config and keys | `${XDG_CONFIG_HOME}/agent-bus/{config.yaml,abusd.json,trust.json,machine.key,tls/}` | Yes | Same paths; legacy mode off by default | `abusd-config.v1` |
 | Desired-state repo | New | Yes, from a verified commit only | Never written by `converge`; changed by people through commits | `desired-state.v1` (22.2) |
 | Convergence state | New | Yes | `${XDG_STATE_HOME}/foremain/converge/state.json`: repo, applied commit, applied time, managed entries and their hashes, drift | `converge-state.v1` |
-| Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB | `serve-devices.v1` |
+| Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB; `push-subscriptions.json` (per device: push endpoint, browser key, auth secret; at most 4 per device; dropped when the device is revoked or the push service answers 404 or 410); `vapid.json` (this server's VAPID key pair) | `serve-devices.v1`, `serve-push.v1`, `serve-vapid.v1` |
 | Session publish fields | Last prompt and last reply (240 chars) every 5 minutes | n/a | `harness`, `name`, `state`, `machine`, `repo`, timestamps; prompt and reply text only with `sessions.publish_text: true` | `session-summary.v1` |
 | Harness session stores | Claude Code's read today | Read-only, tolerant, one reader per harness; fixtures pinned per harness version | Never | Not ours |
 | Harness configs | Hand-edited | Yes | Only entries foremAIn added, found by what they are: in JSON hook files, a hook group whose command starts with `foremain hook --harness <h> ` (Codex, Gemini CLI) or the named `foremain` entry (Antigravity, which keeps a person's `"enabled": false`); in YAML, lines ending `# foremain:managed` (Hermes); `uninstall` removes exactly those | Not ours |
@@ -1049,6 +1050,19 @@ A team fabric is Zenoh router(s) on a private mesh, with per-identity access con
 | When | Up to the designed limit of 8 people; one organization | Larger teams; several organizations; members without a shared VPN |
 
 foremAIn ships the interface and the peer backend; the fabric backend is designed for after launch, and any mesh that provides Zenoh routers, per-identity access control and enrollment can sit behind it.
+
+### 20.8 What phase T1 builds for the team end-to-end tests
+
+T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e2e.md`) need are built ahead of it; the rows below say which, and the rest of T1 stays designed.
+
+| Part | What it does | Status |
+|---|---|---|
+| Directory reader | `TeamDirectory::problems` refuses a directory with an unknown admin, a handle or party listed twice, a machine whose certificate name is not `<party>.<machine>`, a `key_id` that is not its public key's ID, or a space naming a party nobody has. `TeamDirectory::view` gives one party's daemon the team space, its member parties, the trusted keys and the other parties' endpoints, certificate names and authorities. `team-directory.v1` gains two optional fields: a machine's `public` key (what signatures are verified with) and a person's `authority_certificate` (PEM, checked against `authority_fingerprint`) | written |
+| `abusd` team section | `"team": {"name", "directory", "buses", "listen"}` in `abusd.json`. The daemon reads the applied directory (absolute, or relative to the agent-bus configuration directory) and derives the team space `shared/team-<name>`, its member parties and the keys it trusts; nothing about teammates is written into `spaces`, `links` or `trust.json` by hand. `abusd check` prints the team section and its problems | written |
+| One team link session | Every member shares the team space with the same rights, so the daemon runs one link session for the team rather than one per party: it trusts a bundle of the other parties' authorities (`tls/team-<name>.crt`, each kept only when it is a valid authority of that party and matches the directory's fingerprint), connects to their machines' endpoints, and its access control admits only their certificate names to the team space's keys. Per-party link sessions (20.6) remain for spaces with different members | written |
+| Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart | written |
+
+Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
 
 ## 21. Git as a coordination plane
 
@@ -2176,3 +2190,87 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 | C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed |
 | C6 | Codex rollout evidence reader; the other harnesses' readers after their transcript measurements | designed |
 | C7 | `foremain scan` sandbox finding for sessions below frontier (29.9) | designed |
+
+## 30. Peripheral awareness
+
+Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
+
+Status: `foremain peripheral fingerprint` is written. Designed: diff, fleet, the converge entries, the OpenTelemetry events and drift metric, the `top` badge and the keeper check. Rows below say which.
+
+### 30.1 What is read
+
+| Item | Claude Code | Codex CLI | Gemini CLI | pi | Hermes |
+|---|---|---|---|---|---|
+| Harness version | `claude --version` | `codex --version` | `gemini --version` | `pi --version` | `hermes --version` |
+| Model and effort | `settings.json` `model`, `effortLevel` | `config.toml` `model`, `model_reasoning_effort` | `settings.json` `model.name`, `model.thinkingLevel` | `settings.json` `defaultModel`, `defaultThinkingLevel` | `config.yaml` `model.default` |
+| User instructions | `CLAUDE.md` in each config directory | `AGENTS.md` | `GEMINI.md` | `AGENTS.md` | `SOUL.md` |
+| Project instructions | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` from the session's folder up to `/` | `AGENTS.md` up the tree | `GEMINI.md` up the tree | `AGENTS.md` up the tree | `AGENTS.md` up the tree | <!-- no-personal: allow -->
+| Project memory | `<config dir>/projects/<slug>/memory/`: file count, index bytes and lines, truncated past 200 lines or 25,000 bytes, a hash per file; the slug of the folder, else its repository, else the main worktree of a linked one | | | | |
+| Plugins and marketplaces | `enabledPlugins`, `plugins/installed_plugins.json` (version, commit), `known_marketplaces.json`, `extraKnownMarketplaces` | `[plugins.*]` tables | `extensions/*/gemini-extension.json` | `packages` | |
+| Skills | `skills/*/SKILL.md` and each enabled plugin's `skills/`, with `version:` from front matter, else the plugin's | `skills/`, `~/.agents/skills` | `~/.agents/skills` | `skills/`, `~/.agents/skills` | `skills/` (one level of categories) |
+| Hooks per event | `settings.json` `hooks` and each enabled plugin's `hooks/hooks.json`: handler count, sources, a hash of the commands | `hooks.json` | `settings.json` `hooks` | | |
+| MCP servers | `~/.claude.json` (or `.claude.json` inside a non-default config directory) and enabled plugins' `.mcp.json`: names | `[mcp_servers.*]`: names | `mcpServers`: names | | `mcp_servers`: names |
+| Account directories | `~/.claude` (`default`), each `~/.claude-acct-<name>`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs` | `CODEX_HOME` | | `PI_CODING_AGENT_DIR` | `HERMES_HOME` |
+| Session folders | each Claude Code registry's `sessions/*.json` (`cwd`, live by pid), foremAIn's registry for the other harnesses (worktree, else repository), and `--cwd` | | | | |
+
+**Rule:** a fingerprint carries names, hashes, sizes, line counts, modification times and Markdown headings. It never carries a file's body, a hook's command text, an MCP server's settings or an environment value. A test plants marker strings in each of those and fails if one reaches the output.
+
+### 30.2 Commands
+
+| Command | What it does | Status |
+|---|---|---|
+| `foremain peripheral fingerprint [--cwd <dir>]... [--compact]` | This machine's fingerprint as JSON (`schemas/peripheral-fingerprint.v1.json`). `foremain context` is an alias of `foremain peripheral` | written |
+| `foremain peripheral diff <a> <b>` | Two fingerprints (files, or `-` for standard input) compared as a plain table: item, each side, which side is newer, and severity | designed |
+| `foremain peripheral fleet [--hosts a,b] [--exec <name>=<cmd>]...` | Fingerprints every computer in `sessions.machines` over SSH (the same routes as `top`, 27.2) and each container or VM by an exec command (`docker exec <c> foremain peripheral fingerprint --compact`, `orb -m <vm> ...`), then the drift table of every one against the newest, and the sessions whose folder loads no project context | designed |
+| `foremain peripheral converge` | The instruction files, memory sets and plugin lists of 30.4 against this machine: the plan, applied with `--apply` | designed |
+
+### 30.3 Drift and severity
+
+Each difference is one row: the machine, the harness and account, the item, each side's hash or value, which side is newer (by modification time, else version order), and a severity.
+
+| Severity | Differences |
+|---|---|
+| matters | A user or project instruction file missing or different; a section heading present on one side only; memory files missing on one side; a memory index truncated on one side; an enabled plugin, a skill or a hook event missing; a different model or effort; a different harness version; a session whose folder loads no project instructions and no memory |
+| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side |
+| ignored | Modification times alone; marketplaces known but no plugin from them enabled |
+
+### 30.4 Converge
+
+Three entry kinds join the desired-state repo (22.2), applied by `foremain converge --apply` and by `foremain peripheral converge`:
+
+| Path in the state repo | Applied to | Rule |
+|---|---|---|
+| `instructions/user/<harness>.md` | The user instruction file of that harness (each Claude Code config directory) | Written whole when the actual file matches the last applied hash; a file changed locally is drift, reported, not overwritten (22.3) |
+| `memory/<project>/` and `memory/<project>.yaml` (`target:` the folder whose memory it is) | `<config dir>/projects/<slug>/memory/` | Merged by file: a file missing locally is added; a file the state repo changed since the last apply is updated only when the local copy still has the last applied hash; a local-only file is never removed or changed; the index is rebuilt from the union and reported when past the cap |
+| `plugins/<group>.yaml` | `enabledPlugins` and `extraKnownMarketplaces` in each Claude Code config directory; Gemini extensions | Adds and enables the listed plugins and marketplaces; never disables a plugin the list does not name |
+
+### 30.5 Observability
+
+Peripheral awareness reports through the same OTLP export as section 26 (`foremain otel`), so drift is read beside token use and session outcomes, and the group-dynamics lab can correlate a team's results with the context its sessions started with.
+
+| Signal | What it carries | Status |
+|---|---|---|
+| Log event `foremain.peripheral.fingerprint` | One per fingerprint taken by `fleet` or the keeper. Resource: `host.name`, `container.name` (exec targets), `foremain.harness`, `foremain.account`. Attributes: counts of instruction files, memory files, plugins, skills, hook events and MCP servers; memory index bytes; truncated or not | designed |
+| Log event `foremain.peripheral.drift` | One per drift row. Same resource. Attributes: `foremain.peripheral.item`, `foremain.peripheral.kind`, `foremain.peripheral.hash.a`, `foremain.peripheral.hash.b`, `foremain.peripheral.newer`, `foremain.peripheral.severity` | designed |
+| Gauge `foremain.peripheral.drift` | Drift rows per machine and severity at each fleet check, so the store holds drift over time | designed |
+| Saved query `peripheral-drift.sql` | Drift per machine and day beside weighted tokens and session counts, for `foremain otel report --days 1` and `--days 7` | designed |
+
+The privacy rule of 26.2 holds: names, hashes and counts only.
+
+### 30.6 `top` and the keeper
+
+| Place | What it shows | Status |
+|---|---|---|
+| `foremain top` | The computers line carries a drift badge per machine: `≠3` when the last fleet check found three rows that matter, nothing when it found none; read from `${XDG_STATE_HOME}/foremain/peripheral/fleet.json` | designed |
+| Keeper | `foremain sessions keeper run` runs `foremain peripheral fleet` once a day, writes `fleet.json`, and posts one bus line only when a row that matters is new since the last check | designed |
+
+### 30.7 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| PA0 | This section | written |
+| PA1 | `foremain_core::peripheral` (fingerprint model), `foremain peripheral fingerprint` for Claude Code, Codex CLI, Gemini CLI, pi and Hermes | written |
+| PA2 | `foremain peripheral diff` and `fleet` (SSH and exec), severity, bare-folder flags | designed |
+| PA3 | OpenTelemetry events, the drift gauge, `peripheral-drift.sql` | designed |
+| PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
+| PA5 | `top` drift badge; the keeper's daily check | designed |

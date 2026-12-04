@@ -23,6 +23,7 @@ pub mod instructions;
 pub mod lab;
 pub mod no_personal;
 pub mod otel;
+pub mod peripheral;
 pub mod repo;
 pub mod run_cmd;
 pub mod serve_cmd;
@@ -245,6 +246,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["plan", "run", "report"],
     },
     Group {
+        name: "peripheral",
+        about: "Peripheral awareness: the context sessions start with, per machine (design 30)",
+        verbs: &["fingerprint", "diff", "fleet", "converge"],
+    },
+    Group {
         name: "doctor",
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
@@ -348,6 +354,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
+        ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
@@ -375,6 +382,10 @@ pub fn command() -> Command {
         }
         if g.name == "usage" {
             root = root.subcommand(usage::command());
+            continue;
+        }
+        if g.name == "peripheral" {
+            root = root.subcommand(peripheral::command());
             continue;
         }
         if g.name == "otel" {
@@ -609,6 +620,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("serve", _) => serve_cmd::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
+        ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),

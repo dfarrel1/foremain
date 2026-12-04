@@ -19,6 +19,7 @@ pub mod listen;
 pub mod push;
 pub mod server;
 pub mod web;
+pub mod webpush;
 
 /// Seconds since the Unix epoch.
 pub fn unix_now() -> i64 {

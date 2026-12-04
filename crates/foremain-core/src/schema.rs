@@ -4,7 +4,9 @@
 //! they cannot disagree; `cargo xtask schemas --check --base <dir>` refuses a
 //! change that breaks a published version without moving to a new one.
 
-use crate::{ask, bus, closeout, converge, doctor, lens, map, marker, personal, recover, session};
+use crate::{
+    ask, bus, closeout, converge, doctor, lens, map, marker, peripheral, personal, recover, session,
+};
 use crate::{session_view, team, track};
 
 /// A format with a published JSON Schema.
@@ -42,6 +44,7 @@ versioned! {
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     map::WorkMap => "map", map::SCHEMA_VERSION;
     marker::MarkerV2 => "marker", 2;
+    peripheral::Fingerprint => "peripheral-fingerprint", peripheral::SCHEMA_VERSION;
     personal::Finding => "no-personal-finding", 1;
     recover::Summary => "session-summary", 1;
     session::SessionRecord => "session", session::SCHEMA_VERSION;

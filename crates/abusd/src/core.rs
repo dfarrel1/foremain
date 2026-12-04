@@ -21,6 +21,7 @@ pub use foremain_core::bus::{
     check_wire_line, line_id, line_topic, parse_line, sign, space_of, valid_bus, valid_name,
     verify,
 };
+use foremain_core::team::{TeamDirectory, TeamView};
 use foremain_sys::fsx::ensure_private_dir;
 
 // ---------- paths and machine configuration ----------
@@ -126,6 +127,10 @@ pub struct DaemonConfig {
     /// One Zenoh session per other party.
     #[serde(default)]
     pub links: Vec<Link>,
+    /// A team whose space, member parties, trusted keys and link come from
+    /// its signed team directory (design 20.4), reloaded when it changes.
+    #[serde(default)]
+    pub team: Option<TeamConfig>,
     /// Mutual TLS and generated access control. Required: an absent `tls`
     /// refuses to run; `"tls": false` turns it off explicitly.
     #[serde(default)]
@@ -160,6 +165,94 @@ pub struct Link {
     pub zenoh: BTreeMap<String, serde_json::Value>,
 }
 
+/// The `team` key of abusd.json. Only what the directory cannot say is
+/// here: which buses carry the team space on this computer and where its
+/// link session listens.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamConfig {
+    /// The team's name; a directory for another team is refused.
+    pub name: String,
+    /// The applied team directory, `team-directory.v1`: absolute, or
+    /// relative to the agent-bus configuration directory. Convergence
+    /// writes it to `${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`.
+    pub directory: String,
+    /// Buses that carry the team space.
+    pub buses: Vec<String>,
+    /// Endpoints the team's link session listens on.
+    #[serde(default)]
+    pub listen: Vec<String>,
+    /// Extra Zenoh configuration for the team's link session.
+    #[serde(default)]
+    pub zenoh: BTreeMap<String, serde_json::Value>,
+    /// How often the directory and trust.json are checked for changes.
+    #[serde(default = "default_reload_ms")]
+    pub reload_ms: u64,
+}
+
+impl TeamConfig {
+    /// The team space, `team-<name>`.
+    pub fn space(&self) -> String {
+        format!("team-{}", self.name)
+    }
+
+    /// The directory file's path.
+    pub fn directory_path(&self, config_dir: &Path) -> PathBuf {
+        let p = Path::new(&self.directory);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            config_dir.join(p)
+        }
+    }
+}
+
+fn default_reload_ms() -> u64 {
+    1000
+}
+
+/// Reads the applied team directory. An absent file is `None`: the machine
+/// has not converged to one yet and carries nothing for the team. A file
+/// that does not parse, names another team or has problems is refused with
+/// every problem, and the caller keeps what it last applied.
+pub fn load_team_directory(path: &Path, team: &str) -> Result<Option<TeamDirectory>> {
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
+    let d: TeamDirectory = serde_json::from_str(&text)
+        .with_context(|| format!("parse {} as team-directory.v1", path.display()))?;
+    if d.team != team {
+        bail!(
+            "{} is the directory of team {:?}, but abusd.json team.name is {team:?}\n  fix: point team.directory at team {team}'s directory, or change team.name",
+            path.display(),
+            d.team
+        );
+    }
+    let problems = d.problems();
+    if !problems.is_empty() {
+        bail!(
+            "{} is not applied: {}\n  fix: correct the directory in the team state repo and let it converge again",
+            path.display(),
+            problems.join("; ")
+        );
+    }
+    Ok(Some(d))
+}
+
+/// trust.json's keys plus the keys a team directory lists. A key in both
+/// is taken from the directory, which is the signed source.
+pub fn merged_trust(file: &Trust, view: Option<&TeamView>) -> Trust {
+    let mut t = file.clone();
+    if let Some(v) = view {
+        for (kid, e) in &v.trust {
+            t.keys.insert(kid.clone(), e.clone());
+        }
+    }
+    t
+}
+
 fn default_poll_ms() -> u64 {
     250
 }
@@ -192,6 +285,26 @@ pub fn load_daemon_config(path: &Path) -> Result<DaemonConfig> {
             if !Path::new(p).is_absolute() {
                 bail!("legacy source {p:?} of bus {bus} must be an absolute path");
             }
+        }
+    }
+    if let Some(t) = &c.team {
+        if !valid_name(&t.space()) {
+            bail!(
+                "team name {:?}: team-<name> must match ^[a-z0-9][a-z0-9._-]{{0,62}}$",
+                t.name
+            );
+        }
+        if t.buses.is_empty() || t.buses.iter().any(|b| !valid_bus(b)) {
+            bail!(
+                "team {}: buses must list at least one valid bus name",
+                t.name
+            );
+        }
+        if c.spaces.contains_key(&t.space()) {
+            bail!(
+                "space {} is the team's space, written from its directory; remove it from spaces",
+                t.space()
+            );
         }
     }
     for l in &c.links {
