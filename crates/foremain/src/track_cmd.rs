@@ -588,7 +588,7 @@ fn pickup(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
     }
     // A claim posted on the bus by another person holds the name on every
     // teammate's machine before their record is pushed.
-    let claims = crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd);
+    let claims = crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd)?;
     if let Some(b) = &claims {
         let (me, my_party) = b.me();
         if let Some(h) = b.held().get(&format!("track:{name}"))
@@ -886,15 +886,19 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
         )
     })?;
     say!(io.err, "released {name:?}: {}", repo.rel(&done_path));
-    if let Some(b) = crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd) {
-        let c = foremain_core::claim::Claim::new(
-            &format!("track:{name}"),
-            foremain_core::claim::Action::Release,
-        );
-        match b.post(&c) {
-            Ok((ns, _)) => say!(io.err, "  release posted on {ns}"),
-            Err(e) => say!(io.err, "  release not posted: {e}"),
+    match crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd) {
+        Ok(Some(bus)) => {
+            let claim = foremain_core::claim::Claim::new(
+                &format!("track:{name}"),
+                foremain_core::claim::Action::Release,
+            );
+            match bus.post(&claim) {
+                Ok((ns, _)) => say!(io.err, "  release posted on {ns}"),
+                Err(e) => say!(io.err, "  release not posted: {e}"),
+            }
         }
+        Ok(None) => {}
+        Err(e) => say!(io.err, "  release not posted: {e}"),
     }
     say!(
         io.err,

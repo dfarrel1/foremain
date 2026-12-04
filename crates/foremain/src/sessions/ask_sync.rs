@@ -35,17 +35,33 @@ pub fn directory_path(env: &Env) -> Option<PathBuf> {
     Some(config.join("foremain/converged/team/directory.json"))
 }
 
-/// The applied team directory, when there is one and it reads cleanly.
-pub fn team(env: &Env) -> Option<Team> {
-    let text = std::fs::read_to_string(directory_path(env)?).ok()?;
-    let directory: TeamDirectory = serde_json::from_str(&text).ok()?;
-    if !directory.problems().is_empty() {
-        return None;
+/// The applied team directory: `None` when this machine has none. A file
+/// that is present but does not read, does not parse or has problems is an
+/// error naming the file, so an ask or claim meant for teammates is refused
+/// and never posted on `internal` where they cannot see it.
+pub fn team(env: &Env) -> Result<Option<Team>, String> {
+    let Some(path) = directory_path(env) else {
+        return Ok(None);
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("team directory {}: {e}", path.display())),
+    };
+    let directory: TeamDirectory = serde_json::from_str(&text)
+        .map_err(|e| format!("team directory {}: {e}", path.display()))?;
+    let problems = directory.problems();
+    if !problems.is_empty() {
+        return Err(format!(
+            "team directory {}: {}",
+            path.display(),
+            problems.join("; ")
+        ));
     }
-    Some(Team {
+    Ok(Some(Team {
         ns: format!("shared/{}", directory.space_name()),
         directory,
-    })
+    }))
 }
 
 /// Who is reading, with their roles from the team directory.
@@ -201,8 +217,9 @@ pub fn remote_open<'a>(
     v
 }
 
-/// Open the bus for `dir`, or `None` when no bus is declared there.
-pub fn open(env: &Env, dir: &Path) -> Option<Opened> {
-    let o = ops::open(env, dir, None).ok()?;
-    o.source.declared().then_some(o)
+/// Open the bus for `dir`: `None` when no bus is declared there, an error
+/// when one is and it does not open.
+pub fn open(env: &Env, dir: &Path) -> Result<Option<Opened>, String> {
+    let o = ops::open(env, dir, None).map_err(|e| format!("{e:#}"))?;
+    Ok(o.source.declared().then_some(o))
 }

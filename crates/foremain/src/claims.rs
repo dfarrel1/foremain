@@ -27,18 +27,24 @@ pub struct ClaimBus {
 }
 
 impl ClaimBus {
-    /// The repository's declared bus, or `None` when it declares none.
-    pub fn open(env: &Env, dir: &Path) -> Option<ClaimBus> {
-        let opened = ask_sync::open(env, dir)?;
-        Some(ClaimBus {
+    /// The repository's declared bus, `None` when it declares none, or an
+    /// error when the bus or the team directory is present and does not read.
+    pub fn open(env: &Env, dir: &Path) -> Result<Option<ClaimBus>, String> {
+        let Some(opened) = ask_sync::open(env, dir)? else {
+            return Ok(None);
+        };
+        Ok(Some(ClaimBus {
             opened,
-            team_ns: ask_sync::team(env).map(|t| t.ns),
+            team_ns: ask_sync::team(env)?.map(|t| t.ns),
             shared_ok: ops::shared_approved(env),
-        })
+        }))
     }
 
     /// From the `track` commands' variables.
-    pub fn from_vars(vars: &BTreeMap<String, String>, dir: &Path) -> Option<ClaimBus> {
+    pub fn from_vars(
+        vars: &BTreeMap<String, String>,
+        dir: &Path,
+    ) -> Result<Option<ClaimBus>, String> {
         ClaimBus::open(
             &Env::from_pairs(vars.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
             dir,
@@ -102,6 +108,8 @@ pub fn context_warnings(env: &Env, dir: &Path, paths: &[String]) -> Vec<String> 
     if paths.is_empty() {
         return vec![];
     }
-    ClaimBus::open(env, dir)
-        .map_or_default(|b| b.overlaps(paths).iter().map(Overlap::warning).collect())
+    match ClaimBus::open(env, dir) {
+        Ok(b) => b.map_or_default(|b| b.overlaps(paths).iter().map(Overlap::warning).collect()),
+        Err(e) => vec![format!("claims were not read: {e}")],
+    }
 }
