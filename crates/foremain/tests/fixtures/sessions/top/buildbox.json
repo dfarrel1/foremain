@@ -108,5 +108,29 @@
    }
   ]
  },
- "buses": []
+ "buses": [],
+ "resources": {
+  "at": 1799999990,
+  "cores": 16,
+  "load1": 9.4,
+  "load5": 9.5,
+  "load15": 9.6,
+  "mem_total": 68719476736,
+  "mem_available": 44023414784,
+  "swap_total": 0,
+  "swap_free": 0,
+  "disks": [
+   {
+    "mount": "/",
+    "total": 1932735283200,
+    "available": 260919263232
+   },
+   {
+    "mount": "/scratch",
+    "total": 536870912000,
+    "available": 21474836480,
+    "full_in_secs": 6000
+   }
+  ]
+ }
 }
