@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 pub mod adapter_cmd;
 pub mod bus;
 pub mod bus_watch;
+pub mod claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
@@ -207,6 +208,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["new", "run", "status", "stop", "finish"],
     },
     Group {
+        name: "claims",
+        about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
+        verbs: &["check"],
+    },
+    Group {
         name: "review",
         about: "Read-only review of this change in a fresh headless turn (design 15.2)",
         verbs: &[],
@@ -358,6 +364,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
+        | ["claims", "check"]
         | ["otel", "export" | "flush" | "report"]
         | ["lab", "plan" | "run" | "report"]
         | ["converge", "init" | "status"]
@@ -420,6 +427,7 @@ pub fn command() -> Command {
             "adapter" => sub = adapter_cmd::command(),
             "run" => sub = run_cmd::command(),
             "review" => sub = review::command(),
+            "claims" => sub = claims_cmd::command(),
             "git-hook" => sub = git_hook_command(),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
@@ -635,6 +643,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("review", _) => review::run(gm),
+        ("claims", _) => claims_cmd::run(gm),
         ("git-hook", _) => {
             let name = gm.get_one::<String>("name").map_or("", String::as_str);
             let args: Vec<OsString> = gm

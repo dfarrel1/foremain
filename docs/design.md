@@ -411,6 +411,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
+| `foremain claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
 | `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; fails if the reviewer changed the tree (15.2) | New |
 | `foremain scan` | Scan agent configuration of every installed harness (15.8) | New |
 | `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
@@ -2009,7 +2010,7 @@ A sender checks delivery the same way: `foremain bus post ... --to <recipient> -
 
 ## 29. Autonomy by model capability
 
-**Status:** designed, not built. The build order (29.10) marks each step as it lands.
+**Status:** designed, not built, except code claims and their failure count (29.5), which are written. The build order (29.10) marks each step as it lands.
 
 How much a session may do without a person depends on the model running it. A session on a frontier model works as it does today. A session on a smaller, local or unidentified model gets fewer unattended actions, more points where a named person approves the next step, and a check that every "tests pass", "deployed", "verified" or "fixed" it writes is backed by a command and its output in its own transcript. The rules are enforced by the guards and hooks of section 9, not offered as advice.
 
@@ -2149,8 +2150,11 @@ Evidence:
 | `ran: <command>` | That command (whitespace collapsed; a prefix of at least 12 characters matches) with a result, after the step's last edit |
 | `test: <name or command> failed before, passes after` | A test or check command naming it that failed before the step's first edit, and one that passed after its last |
 | `read: <path>:<line>` | A read of that path covering that line (a `Read` whose range includes it, or a shell read of the file) |
+| `` code: <path>:<line>[-<line>] `<quoted code>` <what it does> `` | The cited lines, read at the current commit, still contain the quoted code (whitespace runs collapsed) |
 
-A missing block, or a line that does not hold, sends the agent back naming the line. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
+A missing block, or a line that does not hold, sends the agent back naming the line.
+
+**Code claims** (written: `foremain_core::claims`, `foremain claims check`, tests in `crates/foremain/tests/claims.rs`). A claim about what code does ("X does Y") is written as a `code:` line: the citation, the code it rests on in backquotes, and the statement. `foremain claims check [FILE] [--rev <rev>]` reads every `code:` line in a reply, PR body or track record and re-reads the cited lines at the commit (default `HEAD`); a claim whose cited lines no longer contain the quote fails, and the message says where the quote is now, or that it is gone. The reviewer (15.2) re-reads the same claims for meaning. Failures are counted per claim (path, quote and statement, not line numbers) in `${XDG_STATE_HOME}/foremain/claims/<repo>.json`. The second failure of the same claim exits 3 and holds the repo: `foremain asks raise` is refused until a run of `claims check` in which every claim stands, so the session re-reads the code and re-plans (rewrites or drops the claim) instead of retrying, before it tells the person. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
 
 ### 29.6 Step size
 
@@ -2189,7 +2193,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 | C2 | Review asks (29.4): `kind`, `expert`, `action`, diff and evidence capture, terminal-only answers, delivery step, the pause | designed |
 | C3 | Tier policy in `guard.capability` (29.3): unattended runs, phase boundaries, live actions, writes outside the worktree, step size and holds (29.6) | designed |
 | C4 | Protected task classes (29.7) | designed |
-| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed |
+| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed; code claims, their failure count and the `asks raise` hold are written |
 | C6 | Codex rollout evidence reader; the other harnesses' readers after their transcript measurements | designed |
 | C7 | `foremain scan` sandbox finding for sessions below frontier (29.9) | designed |
 
