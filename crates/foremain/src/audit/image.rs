@@ -3,6 +3,8 @@
 //! is fetched and no installed font is used. It carries only what the
 //! terminal receipt carries.
 
+#![allow(clippy::many_single_char_names, clippy::too_many_lines)]
+
 use std::sync::Arc;
 
 use resvg::{tiny_skia, usvg};
@@ -31,7 +33,7 @@ const MUTED: &str = "#a89f91";
 /// The two sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
-    /// 1200 × 630: X, LinkedIn, link previews.
+    /// 1200 × 630: `X`, `LinkedIn`, link previews.
     Landscape,
     /// 1080 × 1350: portrait, for phones.
     Portrait,

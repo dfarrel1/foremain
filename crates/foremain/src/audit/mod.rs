@@ -424,7 +424,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     if let Some(file) = m.get_one::<String>("image") {
         let svg = image::svg(&r, size);
-        let bytes = if file.ends_with(".svg") {
+        let bytes = if Path::new(file)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        {
             Ok(svg.into_bytes())
         } else {
             image::png(&svg)

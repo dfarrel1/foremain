@@ -26,7 +26,7 @@ pub fn x_url(text: &str) -> String {
     format!("https://x.com/intent/post?text={}", encode(text)) // no-personal: allow (a URL the image or the post page needs)
 }
 
-/// LinkedIn's post-composition URL with the text filled in.
+/// The `LinkedIn` post-composition URL with the text filled in.
 pub fn linkedin_url(text: &str) -> String {
     format!(
         "https://www.linkedin.com/feed/?shareActive=true&text={}", // no-personal: allow (a URL the image or the post page needs)
