@@ -553,7 +553,21 @@ impl Backend for Local {
             Ok(c) => c,
             Err(e) => return json!({ "error": e }),
         };
-        let sessions = collect::snapshot(&ctx);
+        // This computer's sessions read directly, then every other
+        // computer's from the summaries they publish on the bus (design
+        // 11.1), as `foremain top` merges them.
+        let mut sessions = collect::snapshot(&ctx);
+        let bus = ctx.config.bus.clone().or_else(|| self.bus.clone());
+        let mut computers = vec![ctx.machine.clone()];
+        if let Some(b) = &bus {
+            let published = crate::sessions::recover::published_rows(&ctx, b);
+            computers.extend(
+                crate::sessions::recover::add_published(&mut sessions, published)
+                    .into_iter()
+                    .map(|m| format!("{m} (via bus {b})")),
+            );
+        }
+        foremain_core::session_view::list_order(&mut sessions);
         let mut skipped = Vec::new();
         asks::prune(&ctx.asks(), ctx.now);
         let mut open: Vec<foremain_core::ask::Ask> =
@@ -572,6 +586,7 @@ impl Backend for Local {
             "bus": Self::bus_lines(&ctx, &self.cwd, self.bus.as_deref()),
             "status": {
                 "computer": ctx.machine,
+                "computers": computers.join(", "),
                 "overwatch": if ow.enabled { format!("on ({})", ow.harness) } else { "off".to_owned() },
                 "cold start pending": coldstart,
                 "push": self.push.clone(),

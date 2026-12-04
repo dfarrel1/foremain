@@ -422,6 +422,28 @@ pub fn publish_once(ctx: &Ctx, bus: &str, verbose: bool) -> Result<usize, String
     Ok(n)
 }
 
+/// Add `published` rows (from [`published_rows`]) for the computers that
+/// `rows` does not already cover: a computer read directly (this one, or
+/// one over SSH) is fresher than its bus summaries. Returns the computers
+/// added, each once.
+pub fn add_published(
+    rows: &mut Vec<session_view::Row>,
+    published: Vec<session_view::Row>,
+) -> Vec<String> {
+    let covered: BTreeSet<String> = rows.iter().map(|r| r.machine.clone()).collect();
+    let mut added = Vec::new();
+    for r in published {
+        if covered.contains(&r.machine) {
+            continue;
+        }
+        if !added.contains(&r.machine) {
+            added.push(r.machine.clone());
+        }
+        rows.push(r);
+    }
+    added
+}
+
 /// Other computers' sessions published on the bus in the last 40 minutes,
 /// the latest summary per session; this computer's own are left out.
 pub fn published_rows(ctx: &Ctx, bus: &str) -> Vec<session_view::Row> {
@@ -455,4 +477,34 @@ pub fn published_rows(ctx: &Ctx, bus: &str) -> Vec<session_view::Row> {
         latest.insert((s.machine.clone(), s.session_id.clone()), row);
     }
     latest.into_values().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(machine: &str, id: &str) -> session_view::Row {
+        serde_json::from_value(serde_json::json!({
+            "machine": machine, "harness": "codex", "session_id": id, "label": id,
+            "state": "idle", "named": true, "cwd": "", "repo": null, "active": 0,
+            "spoke": 0, "last_prompt": "", "last_said": "", "pid": null, "cpu": 0.0,
+            "rss": 0, "waiting_for": null, "account": null, "tab": null, "note": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn published_rows_fill_in_only_computers_not_read_directly() {
+        let mut rows = vec![row("host-a", "a1"), row("host-c", "c1")];
+        let published = vec![
+            row("host-a", "a1-stale"),
+            row("host-b", "b1"),
+            row("host-b", "b2"),
+            row("host-c", "c1-stale"),
+        ];
+        let added = add_published(&mut rows, published);
+        assert_eq!(added, vec!["host-b".to_owned()]);
+        let ids: Vec<&str> = rows.iter().map(|r| r.session_id.as_str()).collect();
+        assert_eq!(ids, ["a1", "c1", "b1", "b2"]);
+    }
 }
