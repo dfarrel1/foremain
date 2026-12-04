@@ -641,30 +641,30 @@ mod tests {
         )])
     }
 
-    /// The 4 Dec screen on the laptop: from the workhorse delivers, to the
-    /// workhorse does not, the ssh fallback carries it.
+    /// The 4 Dec screen on the laptop: from the desktop delivers, to the
+    /// desktop does not, the ssh fallback carries it.
     #[test]
     fn the_4_dec_outage_reads_plainly() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
-        h.presence("workhorse", true, 5);
+        h.presence("desktop", true, 5);
         let t = 18 * 60 + 100;
         h.canary(
-            &canary("workhorse", t),
+            &canary("desktop", t),
             Some(&report("laptop", 100)),
             t,
             (&[], "t"),
         );
         h.fallback = Some(Fallback {
-            host: "workhorse".into(),
+            host: "desktop".into(),
             at: t - 40,
             pulled: 0,
             pushed: 12,
             error: None,
         });
         h.updated = t;
-        let sessions = BTreeMap::from([("laptop".into(), 6), ("workhorse".into(), 4)]);
-        let parties = BTreeMap::from([("workhorse".into(), "p1".into())]);
+        let sessions = BTreeMap::from([("laptop".into(), 6), ("desktop".into(), 4)]);
+        let parties = BTreeMap::from([("desktop".into(), "p1".into())]);
         let text = lane_lines(&h, t, &sessions, &parties, Paint(false)).join("\n");
         assert!(
             text.contains("bus ops · link DEGRADED; carried by ssh fallback"),
@@ -675,15 +675,15 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("from workhorse  delivering; last 0s ago"),
+            text.contains("from desktop  delivering; last 0s ago"),
             "{text}"
         );
         assert!(
-            text.contains("to   workhorse  NOT ARRIVING for 18m (workhorse's own report)"),
+            text.contains("to   desktop  NOT ARRIVING for 18m (desktop's own report)"),
             "{text}"
         );
         assert!(
-            text.contains("ssh fallback   to workhorse 40s ago: pulled 0, pushed 12"),
+            text.contains("ssh fallback   to desktop 40s ago: pulled 0, pushed 12"),
             "{text}"
         );
         assert!(lane_degraded(&h, t));
@@ -698,11 +698,11 @@ mod tests {
 
     #[test]
     fn the_short_phrase_names_the_late_direction_and_the_repair() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
         let t = 18 * 60 + 100;
         h.canary(
-            &canary("workhorse", t),
+            &canary("desktop", t),
             Some(&report("laptop", 100)),
             t,
             (&[], "t"),
@@ -710,19 +710,19 @@ mod tests {
         h.updated = t;
         h.repair = Some(foremain_core::bus::health::Repair {
             step: "redial".into(),
-            peer: "workhorse".into(),
+            peer: "desktop".into(),
             at: t - 120,
             detail: String::new(),
         });
         assert_eq!(
             short(&h, t),
             (
-                "ops: to workhorse NOT ARRIVING 18m; repair redial 2m ago".into(),
+                "ops: to desktop NOT ARRIVING 18m; repair redial 2m ago".into(),
                 true
             )
         );
         h.canary(
-            &canary("workhorse", t + 5),
+            &canary("desktop", t + 5),
             Some(&report("laptop", t + 4)),
             t + 5,
             (&[], "t"),
@@ -730,15 +730,15 @@ mod tests {
         h.updated = t + 5;
         assert_eq!(
             short(&h, t + 5),
-            ("ops: live, last from workhorse 0s".into(), false)
+            ("ops: live, last from desktop 0s".into(), false)
         );
     }
 
     #[test]
     fn a_live_link_and_a_stopped_daemon() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.canary(
-            &canary("workhorse", 100),
+            &canary("desktop", 100),
             Some(&report("laptop", 95)),
             100,
             (&[], "t"),
@@ -749,7 +749,7 @@ mod tests {
         let text = lane_lines(&h, 110, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("link live"), "{text}");
         assert!(
-            text.contains("to   workhorse  arriving; workhorse heard laptop 15s ago"),
+            text.contains("to   desktop  arriving; desktop heard laptop 15s ago"),
             "{text}"
         );
         assert!(!lane_degraded(&h, 110));
