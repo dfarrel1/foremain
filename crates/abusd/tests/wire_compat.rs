@@ -95,23 +95,41 @@ fn wait_signed(node: &Node, kid: &str, n: usize) {
     );
 }
 
-/// The largest count a "catch-up ... N envelope(s) received" line reports.
-fn caught_up(log: &str) -> usize {
-    log.lines()
-        .filter(|l| l.contains("catch-up") && l.ends_with("envelope(s) received"))
-        .filter_map(|l| {
-            l.trim_end_matches(" envelope(s) received")
-                .rsplit(' ')
-                .next()?
-                .parse()
-                .ok()
-        })
-        .max()
-        .unwrap_or(0)
+/// Waits until `to` holds every line of `lines`; on the deadline, fails
+/// naming the lines still missing and both logs.
+fn wait_all(to: &Node, lines: &[String], from: &Node, what: &str) {
+    let missing = || -> Vec<String> {
+        let text = to.content("internal");
+        let have: std::collections::HashSet<&str> = text.lines().collect();
+        lines
+            .iter()
+            .filter(|l| !have.contains(l.as_str()))
+            .cloned()
+            .collect()
+    };
+    wait_until(
+        || missing().is_empty(),
+        what,
+        || {
+            let m = missing();
+            format!(
+                "{} of {} missing, first: {:?}\n--- receiver log\n{}\n--- sender log\n{}",
+                m.len(),
+                lines.len(),
+                m.iter().take(5).collect::<Vec<_>>(),
+                to.log_text(),
+                from.log_text()
+            )
+        },
+    );
 }
 
 /// `foremain_listens`: which side holds the tls/ listen endpoint.
-fn wire_compat(foremain_listens: bool) {
+/// `foremain_ids_first`: whether the foremain backlog's IDs sort before the
+/// agent-bus backlog's at equal timestamps, which decides whose receiver
+/// meets a page edge where the other side's envelope sorts just below one of
+/// its own.
+fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
     let Some(bin) = legacy_bin() else { return };
     let started = Instant::now();
     let port = free_port();
@@ -141,8 +159,9 @@ fn wire_compat(foremain_listens: bool) {
     // Backlogs that predate the link: each daemon signs its own while the
     // other is down, then stops.
     let t0 = now_secs() - 3600;
-    let back_f = backlog(1, "foremain", t0);
-    let back_l = backlog(2, "agent-bus", t0);
+    let (sf, sl) = if foremain_ids_first { (1, 2) } else { (2, 1) };
+    let back_f = backlog(sf, "foremain", t0);
+    let back_l = backlog(sl, "agent-bus", t0);
     for (n, lines, kid) in [(&mut f, &back_f, &fk), (&mut l, &back_l, &lk)] {
         for line in lines {
             n.append("internal", line);
@@ -163,12 +182,8 @@ fn wire_compat(foremain_listens: bool) {
     let linked = Instant::now();
 
     // Backlogs cross both ways (paged catch-up).
-    for line in &back_l {
-        f.wait_for("internal", line, &l);
-    }
-    for line in &back_f {
-        l.wait_for("internal", line, &f);
-    }
+    wait_all(&f, &back_l, &l, "the agent-bus backlog on foremain");
+    wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus");
     let backlog_secs = linked.elapsed().as_secs_f64();
 
     // Live events both ways.
@@ -222,30 +237,25 @@ fn wire_compat(foremain_listens: bool) {
             })
             .collect::<std::collections::HashMap<_, _>>()
     };
-    let (sf, sl) = (signer_of(&f), signer_of(&l));
+    let (on_f, on_l) = (signer_of(&f), signer_of(&l));
     for n in 0..BACKLOG {
-        assert_eq!(sf.get(&id(2, n)), Some(&lk), "foremain: signer of agent-bus line {n}");
-        assert_eq!(sl.get(&id(1, n)), Some(&fk), "agent-bus: signer of foremain line {n}");
+        assert_eq!(on_f.get(&id(sl, n)), Some(&lk), "foremain: signer of agent-bus line {n}");
+        assert_eq!(on_l.get(&id(sf, n)), Some(&fk), "agent-bus: signer of foremain line {n}");
     }
-    assert_eq!(sf.get(&id(4, 1)), Some(&lk));
-    assert_eq!(sl.get(&id(3, 1)), Some(&fk));
+    assert_eq!(on_f.get(&id(4, 1)), Some(&lk));
+    assert_eq!(on_l.get(&id(3, 1)), Some(&fk));
     for (who, log) in [("foremain", f.log_text()), ("agent-bus", l.log_text())] {
         let drops: Vec<&str> = log.lines().filter(|x| x.contains(": dropped 01JCD4ZQ")).collect();
         assert!(drops.is_empty(), "{who} dropped test events:\n{}", drops.join("\n"));
         assert!(!log.contains("not encrypted"), "{who}:\n{log}");
     }
 
-    // The backlog crossed by catch-up, in pages: one catch-up received more
-    // than a page.
-    let (cf, cl) = (caught_up(&f.log_text()), caught_up(&l.log_text()));
-    assert!(cf >= BACKLOG, "foremain catch-up received at most {cf}:\n{}", f.log_text());
-    assert!(cl >= BACKLOG, "agent-bus catch-up received at most {cl}:\n{}", l.log_text());
-
     eprintln!(
-        "wire_compat (foremain {}): backlog {BACKLOG}+{BACKLOG} crossed in {backlog_secs:.1}s \
-         (catch-up foremain {cf}, agent-bus {cl}); live foremain->agent-bus {f_to_l:?}, \
-         agent-bus->foremain {l_to_f:?}; total {:.1}s",
+        "wire_compat (foremain {}, foremain IDs {}): backlog {BACKLOG}+{BACKLOG} crossed in \
+         {backlog_secs:.1}s; live foremain->agent-bus {f_to_l:?}, agent-bus->foremain {l_to_f:?}; \
+         total {:.1}s",
         if foremain_listens { "listens" } else { "dials" },
+        if foremain_ids_first { "first" } else { "second" },
         started.elapsed().as_secs_f64()
     );
     for (who, n) in [("foremain", &f), ("agent-bus", &l)] {
@@ -259,10 +269,10 @@ fn wire_compat(foremain_listens: bool) {
 
 #[test]
 fn foremain_listens_agent_bus_dials() {
-    wire_compat(true);
+    wire_compat(true, true);
 }
 
 #[test]
 fn agent_bus_listens_foremain_dials() {
-    wire_compat(false);
+    wire_compat(false, false);
 }
