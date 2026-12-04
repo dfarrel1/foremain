@@ -92,6 +92,16 @@ impl ZenohTransport {
     }
 }
 
+impl ZenohTransport {
+    /// Closes the session, dropping every connection it holds. Every clone
+    /// shares the session, so this closes them all.
+    pub async fn close(&self) {
+        if let Err(e) = self.session.close().await {
+            eprintln!("abusd: close zenoh session: {e}");
+        }
+    }
+}
+
 impl Transport for ZenohTransport {
     async fn publish(&self, key: String, payload: Vec<u8>) -> Result<()> {
         self.session

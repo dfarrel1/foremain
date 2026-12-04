@@ -11,17 +11,19 @@ mod net;
 mod tls;
 
 use crate::core::{
-    DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine, Policy,
-    SHARED_PREFIX, Trust, check_not_writable_by_others, check_wire_line, config_dir, format_ts,
-    line_topic, load_daemon_config, load_machine, load_or_create_key, load_trust, lock, now_secs,
-    parse_line, parse_ts, trust_entry, verify,
+    DaemonConfig, DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine,
+    Policy, SHARED_PREFIX, Trust, check_not_writable_by_others, check_wire_line, config_dir,
+    format_ts, line_topic, load_daemon_config, load_machine, load_or_create_key,
+    load_team_directory, load_trust, lock, merged_trust, now_secs, parse_line, parse_ts,
+    trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
 use ed25519_dalek::SigningKey;
 use foremain_bus::file::Layout;
+use foremain_core::team::TeamView;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -69,15 +71,24 @@ async fn real_main() -> Result<()> {
             let m = load_machine(&core::env())?;
             let trust = load_trust(&config_dir()?.join("trust.json"))?;
             let cfg = load_daemon_config(&config()?)?;
+            let team = team_state(&cfg, &m)?;
+            let trust = merged_trust(&trust, team.as_ref().and_then(|t| t.view.as_ref()));
             if args.iter().any(|a| a == "--zenoh") {
-                let plans = tls::plan(&cfg, &m, &trust)?;
+                let mut plans = tls::plan(&cfg, &m, &trust)?;
+                if let Some(t) = &team {
+                    plans.extend(t.plan(&cfg)?);
+                }
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&tls::zenoh_json(&plans))?
                 );
                 return Ok(());
             }
-            if tls::check(&cfg, &m, &trust)? > 0 {
+            let mut problems = tls::check(&cfg, &m, &trust)?;
+            if let Some(t) = &team {
+                problems += t.check(&cfg)?;
+            }
+            if problems > 0 {
                 std::process::exit(2);
             }
             Ok(())
@@ -153,14 +164,156 @@ struct LaneCtx<T: Transport> {
     base: String,
     ns: String,
     bus: String,
-    parties: Vec<String>,
+    /// Parties allowed to sign in this namespace. A team lane's parties
+    /// change when the team directory does.
+    parties: RwLock<Vec<String>>,
     carriers: Vec<T>,
+    /// The team's link session, for a team lane: replaced when the
+    /// directory changes who is linked, empty while there is nobody to link
+    /// to. Its carrier index is `carriers.len()`.
+    team: Option<TeamSlot<T>>,
+}
+
+struct TeamSlot<T> {
+    transport: RwLock<Option<T>>,
+    tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+}
+
+impl<T: Transport> LaneCtx<T> {
+    /// Every carrier the lane has now, with its index.
+    fn all_carriers(&self) -> Vec<(usize, T)> {
+        let mut v: Vec<(usize, T)> = self.carriers.iter().cloned().enumerate().collect();
+        if let Some(slot) = &self.team
+            && let Some(t) = slot
+                .transport
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        {
+            v.push((self.carriers.len(), t));
+        }
+        v
+    }
+
+    fn parties(&self) -> Vec<String> {
+        self.parties
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 struct Shared {
     machine: Machine,
     key: SigningKey,
-    trust: Trust,
+    /// trust.json plus the team directory's keys; replaced when either
+    /// changes, so a removed teammate's events are refused without a
+    /// restart.
+    trust: RwLock<Trust>,
+}
+
+impl Shared {
+    fn trust(&self) -> std::sync::RwLockReadGuard<'_, Trust> {
+        self.trust
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The team as this computer last applied it: the directory's view for
+/// this party, the authority bundle, and the bytes they came from.
+struct TeamState {
+    name: String,
+    directory: std::path::PathBuf,
+    view: Option<TeamView>,
+    bundle: tls::TeamBundle,
+    bundle_path: std::path::PathBuf,
+    /// The directory file's bytes, to notice a change.
+    seen: Option<Vec<u8>>,
+}
+
+impl TeamState {
+    fn plan(&self, cfg: &DaemonConfig) -> Result<Option<tls::SessionPlan>> {
+        match &self.view {
+            None => Ok(None),
+            Some(v) => tls::team_plan(cfg, v, &self.bundle, &self.bundle_path),
+        }
+    }
+
+    /// The parties of the team lanes: the directory's members, or only this
+    /// party while it is not a member.
+    fn parties(&self, own: &str) -> Vec<String> {
+        match &self.view {
+            Some(v) if v.member => v.parties.clone(),
+            _ => vec![own.to_owned()],
+        }
+    }
+
+    /// `abusd check`'s team section. Returns the number of problems.
+    fn check(&self, cfg: &DaemonConfig) -> Result<usize> {
+        let mut problems = 0;
+        println!("team {}:", self.name);
+        println!("  directory {}", self.directory.display());
+        match &self.view {
+            None => {
+                println!("  not applied yet (no directory file); the team space carries nothing");
+            }
+            Some(v) if !v.member => {
+                println!("  this party is not a member; the team space carries nothing");
+            }
+            Some(v) => {
+                println!("  space   shared/{}", v.space);
+                println!("  members {}", v.parties.join(" "));
+                for p in &self.bundle.problems {
+                    println!("  PROBLEM {p}");
+                    problems += 1;
+                }
+            }
+        }
+        if let Some(plan) = self.plan(cfg)? {
+            println!("session {}:", plan.label());
+            println!("  listen  {}", dash(&plan.listen));
+            println!("  connect {}", dash(&plan.connect));
+            println!("  allow   common names: {}", dash(&plan.subjects));
+        }
+        Ok(problems)
+    }
+}
+
+fn dash(v: &[String]) -> String {
+    if v.is_empty() {
+        "-".into()
+    } else {
+        v.join(" ")
+    }
+}
+
+/// Reads the team directory named in abusd.json and works out this party's
+/// view. A directory that cannot be applied is an error here; the running
+/// daemon logs it and keeps what it applied before.
+fn team_state(cfg: &DaemonConfig, m: &Machine) -> Result<Option<TeamState>> {
+    let Some(t) = &cfg.team else { return Ok(None) };
+    let directory = t.directory_path(&config_dir()?);
+    let seen = std::fs::read(&directory).ok();
+    let d = load_team_directory(&directory, &t.name)?;
+    let view = d.map(|d| d.view(&m.party));
+    // Without TLS the link trusts no authority, so there is no bundle.
+    let bundle = match (&view, cfg.tls.config()) {
+        (Some(v), Some(_)) => tls::team_bundle(v),
+        _ => tls::TeamBundle {
+            pem: String::new(),
+            accepted: vec![],
+            problems: vec![],
+        },
+    };
+    Ok(Some(TeamState {
+        name: t.name.clone(),
+        directory,
+        view,
+        bundle,
+        bundle_path: tls::team_bundle_path(&t.name)?,
+        seen,
+    }))
 }
 
 /// Reports the name of a long-running task when the task ends, however it
@@ -222,7 +375,9 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         check_not_writable_by_others(&f)?;
     }
     let key = load_or_create_key(&cdir)?;
-    let trust = load_trust(&cdir.join("trust.json"))?;
+    let trust_path = cdir.join("trust.json");
+    let trust_bytes = std::fs::read(&trust_path).ok();
+    let file_trust = load_trust(&trust_path)?;
     let cfg = load_daemon_config(config_path)?;
     for (name, sp) in &cfg.spaces {
         if !sp.parties.contains(&machine.party) {
@@ -231,6 +386,14 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 machine.party
             );
         }
+    }
+    // The team directory is applied before any carrier starts: a computer
+    // that was offline through a removal refuses the removed party's events
+    // from its first connection.
+    let team = team_state(&cfg, &machine)?;
+    let trust = merged_trust(&file_trust, team.as_ref().and_then(|t| t.view.as_ref()));
+    if let Some(t) = &team {
+        eprintln!("abusd: {}", team_summary(t, &[]));
     }
 
     // The plan refuses a tls section with any endpoint that is not tls/.
@@ -277,9 +440,10 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             base: format!("{KEY_ROOT}/{}/internal/{bus}", machine.party),
             ns: INTERNAL.into(),
             bus: bus.clone(),
-            parties: vec![machine.party.clone()],
+            parties: RwLock::new(vec![machine.party.clone()]),
             // Internal keys exist only in the own-party session.
             carriers: vec![own.clone()],
+            team: None,
         }));
     }
     for (space, sp) in &cfg.spaces {
@@ -298,15 +462,38 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 base: format!("{KEY_ROOT}/shared/{space}/{bus}"),
                 ns: ns.clone(),
                 bus: bus.clone(),
-                parties: sp.parties.clone(),
+                parties: RwLock::new(sp.parties.clone()),
                 carriers,
+                team: None,
             }));
+        }
+    }
+    let mut team_lanes: Vec<Arc<LaneCtx<ZenohTransport>>> = vec![];
+    if let (Some(tc), Some(ts)) = (&cfg.team, &team) {
+        let space = tc.space();
+        let ns = format!("{SHARED_PREFIX}{space}");
+        for bus in &tc.buses {
+            let lc = Arc::new(LaneCtx {
+                lane: Mutex::new(Lane::open(&Layout::new(&env, bus, machine.legacy)?, &ns)?),
+                sources: Mutex::new(vec![]),
+                base: format!("{KEY_ROOT}/shared/{space}/{bus}"),
+                ns: ns.clone(),
+                bus: bus.clone(),
+                parties: RwLock::new(ts.parties(&machine.party)),
+                carriers: vec![own.clone()],
+                team: Some(TeamSlot {
+                    transport: RwLock::new(None),
+                    tasks: Mutex::new(vec![]),
+                }),
+            });
+            team_lanes.push(lc.clone());
+            lanes.push(lc);
         }
     }
     let shared = Arc::new(Shared {
         machine,
         key,
-        trust,
+        trust: RwLock::new(trust),
     });
 
     // Index every lane's file before any carrier starts: catch-up then finds
@@ -321,8 +508,14 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
     let (died, mut deaths) = mpsc::unbounded_channel::<String>();
     for lc in &lanes {
         for (i, t) in lc.carriers.iter().enumerate() {
-            start_carrier(lc.clone(), shared.clone(), i, t.clone(), &died).await?;
+            start_carrier(lc.clone(), shared.clone(), i, t.clone(), Some(&died)).await?;
         }
+    }
+    let mut applied_link = None;
+    if let Some(ts) = &team {
+        let plan = ts.plan(&cfg)?;
+        applied_link = Some(link_key(plan.as_ref(), &ts.bundle));
+        relink(&team_lanes, &shared, plan, &ts.bundle, &ts.bundle_path).await?;
     }
 
     for (lc, envs) in lanes.iter().zip(first) {
@@ -361,6 +554,25 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         });
     }
 
+    // Reload trust.json and the team directory when they change.
+    {
+        let (lanes, shared, cfg) = (team_lanes.clone(), shared.clone(), cfg.clone());
+        let mut r = Reloader {
+            trust_path,
+            trust_bytes,
+            file_trust,
+            team,
+            applied_link,
+        };
+        let every = Duration::from_millis(cfg.team.as_ref().map_or(1000, |t| t.reload_ms).max(50));
+        supervised(&died, "reload".into(), async move {
+            loop {
+                tokio::time::sleep(every).await;
+                r.reload(&cfg, &lanes, &shared).await;
+            }
+        });
+    }
+
     // Repair.
     {
         let lanes = lanes.clone();
@@ -370,8 +582,8 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             loop {
                 tokio::time::sleep(every).await;
                 for lc in &lanes {
-                    for (i, t) in lc.carriers.iter().enumerate() {
-                        repair(lc, &shared, i, t).await;
+                    for (i, t) in lc.all_carriers() {
+                        repair(lc, &shared, i, &t).await;
                     }
                 }
             }
@@ -437,36 +649,58 @@ fn fs_same(a: &std::path::Path, b: &std::path::Path) -> bool {
     }
 }
 
+/// Spawns one of a carrier's tasks: supervised (its end stops the daemon)
+/// for a carrier that lives as long as the daemon, or plain, with a handle
+/// to stop it, for the team link, which is replaced when the directory
+/// changes.
+fn spawn_task<F>(
+    died: Option<&mpsc::UnboundedSender<String>>,
+    name: String,
+    fut: F,
+) -> Option<tokio::task::AbortHandle>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    match died {
+        Some(d) => {
+            supervised(d, name, fut);
+            None
+        }
+        None => Some(tokio::spawn(fut).abort_handle()),
+    }
+}
+
 async fn start_carrier<T: Transport>(
     lc: Arc<LaneCtx<T>>,
     shared: Arc<Shared>,
     idx: usize,
     t: T,
-    died: &mpsc::UnboundedSender<String>,
-) -> Result<()> {
+    died: Option<&mpsc::UnboundedSender<String>>,
+) -> Result<Vec<tokio::task::AbortHandle>> {
     let label = |what: &str| format!("{what} {} {} carrier {idx}", lc.bus, lc.ns);
+    let mut handles = vec![];
     // Receive published events.
     let mut rx = t.subscribe(format!("{}/*", lc.base)).await?;
     {
         let (lc, shared) = (lc.clone(), shared.clone());
-        supervised(died, label("subscriber"), async move {
+        handles.extend(spawn_task(died, label("subscriber"), async move {
             while let Some(m) = rx.recv().await {
                 let topic = m.key.rsplit('/').next().unwrap_or("").to_string();
                 ingest(&lc, &shared, idx, &m.payload, Some(&topic)).await;
             }
-        });
+        }));
     }
     // Answer log queries.
     let mut qrx = t.serve_log(format!("{}/@log", lc.base)).await?;
     {
         let lc = lc.clone();
-        supervised(died, label("log queryable"), async move {
+        handles.extend(spawn_task(died, label("log queryable"), async move {
             while let Some(req) = qrx.recv().await {
                 let q = LogQuery::parse(&req.params);
                 let payloads = lock(&lc.lane).answer(&q);
                 let _ = req.reply.send(payloads);
             }
-        });
+        }));
     }
     // Announce, and catch up whenever another computer appears.
     let me = format!("{}.{}", shared.machine.party, shared.machine.machine);
@@ -474,20 +708,239 @@ async fn start_carrier<T: Transport>(
     let mut prx = t.peers(format!("{}/@peer/*", lc.base)).await?;
     {
         let (lc, shared, t) = (lc.clone(), shared.clone(), t.clone());
-        supervised(died, label("peer watch"), async move {
+        handles.extend(spawn_task(died, label("peer watch"), async move {
             while let Some(k) = prx.recv().await {
                 if k.ends_with(&format!("/{me}")) {
                     continue;
                 }
                 catch_up(&lc, &shared, idx, &t).await;
             }
-        });
+        }));
     }
     {
         let (lc, shared, t) = (lc.clone(), shared.clone(), t.clone());
-        tokio::spawn(async move { catch_up(&lc, &shared, idx, &t).await });
+        handles.push(
+            tokio::spawn(async move { catch_up(&lc, &shared, idx, &t).await }).abort_handle(),
+        );
+    }
+    Ok(handles)
+}
+
+/// What decides whether the team link must be rebuilt: where it listens and
+/// connects, whom it admits, and which authorities it trusts.
+type LinkKey = Option<(Vec<String>, Vec<String>, Vec<String>, String)>;
+
+fn link_key(plan: Option<&tls::SessionPlan>, bundle: &tls::TeamBundle) -> LinkKey {
+    plan.map(|p| {
+        (
+            p.listen.clone(),
+            p.connect.clone(),
+            p.subjects.clone(),
+            bundle.pem.clone(),
+        )
+    })
+}
+
+/// Replaces the team lanes' link session: stops the old one's tasks, closes
+/// it (which drops every connection it held, a removed party's included),
+/// then opens the new one, when there is one, and starts its carriers.
+async fn relink(
+    team_lanes: &[Arc<LaneCtx<ZenohTransport>>],
+    shared: &Arc<Shared>,
+    plan: Option<tls::SessionPlan>,
+    bundle: &tls::TeamBundle,
+    bundle_path: &std::path::Path,
+) -> Result<()> {
+    let mut old = None;
+    for lc in team_lanes {
+        let Some(slot) = &lc.team else { continue };
+        for h in lock(&slot.tasks).drain(..) {
+            h.abort();
+        }
+        let taken = slot
+            .transport
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if taken.is_some() {
+            old = taken;
+        }
+    }
+    if let Some(t) = old {
+        t.close().await;
+    }
+    let Some(p) = plan else { return Ok(()) };
+    if p.root_ca.is_some() {
+        tls::write_team_bundle(bundle_path, &bundle.pem)?;
+    }
+    // The old session's listener may take a moment to release its port.
+    let start = std::time::Instant::now();
+    let t = loop {
+        match ZenohTransport::open(&p.listen, &p.connect, &p.zenoh).await {
+            Ok(t) => break t,
+            Err(e) if start.elapsed() < Duration::from_secs(15) => {
+                eprintln!("abusd: team link: {e:#}; retrying");
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    for lc in team_lanes {
+        let Some(slot) = &lc.team else { continue };
+        *slot
+            .transport
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(t.clone());
+        let idx = lc.carriers.len();
+        let handles = start_carrier(lc.clone(), shared.clone(), idx, t.clone(), None).await?;
+        *lock(&slot.tasks) = handles;
     }
     Ok(())
+}
+
+/// One line saying what a team directory gave this computer, and which
+/// parties left or joined since the last one applied.
+fn team_summary(t: &TeamState, before: &[String]) -> String {
+    let Some(v) = &t.view else {
+        return format!(
+            "team {}: no directory at {} yet; the team space carries nothing",
+            t.name,
+            t.directory.display()
+        );
+    };
+    if !v.member {
+        return format!(
+            "team {}: applied directory; this party is not a member, so the team space carries nothing",
+            t.name
+        );
+    }
+    let mut line = format!(
+        "team {}: applied directory; members {}; trusted keys {}",
+        t.name,
+        v.parties.join(","),
+        v.trust.len()
+    );
+    let removed: Vec<&String> = before.iter().filter(|p| !v.parties.contains(p)).collect();
+    let added: Vec<&String> = v
+        .parties
+        .iter()
+        .filter(|p| !before.is_empty() && !before.contains(p))
+        .collect();
+    for (what, list) in [("removed", removed), ("added", added)] {
+        if !list.is_empty() {
+            line.push_str(&format!(
+                "; {what} {}",
+                list.iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+        }
+    }
+    for p in &t.bundle.problems {
+        line.push_str(&format!("\n  team link leaves out {p}"));
+    }
+    line
+}
+
+/// Watches trust.json and the team directory and applies a change to both
+/// without a restart: the trust every incoming event is verified against,
+/// the team lanes' member parties, and the team link.
+struct Reloader {
+    trust_path: std::path::PathBuf,
+    trust_bytes: Option<Vec<u8>>,
+    file_trust: Trust,
+    team: Option<TeamState>,
+    applied_link: Option<LinkKey>,
+}
+
+impl Reloader {
+    async fn reload(
+        &mut self,
+        cfg: &DaemonConfig,
+        team_lanes: &[Arc<LaneCtx<ZenohTransport>>],
+        shared: &Arc<Shared>,
+    ) {
+        let mut changed = false;
+        let bytes = std::fs::read(&self.trust_path).ok();
+        if bytes != self.trust_bytes {
+            self.trust_bytes = bytes;
+            match check_not_writable_by_others(&self.trust_path)
+                .and_then(|()| load_trust(&self.trust_path))
+            {
+                Ok(t) => {
+                    eprintln!(
+                        "abusd: reloaded {}: {} key(s)",
+                        self.trust_path.display(),
+                        t.keys.len()
+                    );
+                    self.file_trust = t;
+                    changed = true;
+                }
+                Err(e) => eprintln!(
+                    "abusd: {} changed but is not applied: {e:#}; keeping the trust applied before",
+                    self.trust_path.display()
+                ),
+            }
+        }
+        if let Some(old) = &self.team {
+            let bytes = std::fs::read(&old.directory).ok();
+            if bytes != old.seen {
+                let before = old.parties(&shared.machine.party);
+                match team_state(cfg, &shared.machine) {
+                    Ok(Some(new)) => {
+                        eprintln!("abusd: {}", team_summary(&new, &before));
+                        self.team = Some(new);
+                        changed = true;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        eprintln!(
+                            "abusd: team directory changed but is not applied: {e:#}; keeping the directory applied before"
+                        );
+                        if let Some(t) = self.team.as_mut() {
+                            t.seen = bytes;
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            return;
+        }
+        let view = self.team.as_ref().and_then(|t| t.view.as_ref());
+        *shared
+            .trust
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            merged_trust(&self.file_trust, view);
+        let Some(ts) = &self.team else { return };
+        let parties = ts.parties(&shared.machine.party);
+        for lc in team_lanes {
+            lc.parties
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone_from(&parties);
+        }
+        let plan = match ts.plan(cfg) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("abusd: team link not rebuilt: {e:#}");
+                return;
+            }
+        };
+        let key = link_key(plan.as_ref(), &ts.bundle);
+        if self.applied_link.as_ref() == Some(&key) {
+            return;
+        }
+        match relink(team_lanes, shared, plan, &ts.bundle, &ts.bundle_path).await {
+            Ok(()) => {
+                eprintln!("abusd: team {}: link rebuilt", ts.name);
+                self.applied_link = Some(key);
+            }
+            Err(e) => eprintln!("abusd: team {}: link not rebuilt: {e:#}", ts.name),
+        }
+    }
 }
 
 /// Verifies and appends one envelope that arrived on carrier `from`; forwards
@@ -506,13 +959,15 @@ async fn ingest<T: Transport>(
         );
         return;
     };
+    let parties = lc.parties();
     let policy = Policy {
         own_party: &shared.machine.party,
         ns: &lc.ns,
         bus: &lc.bus,
-        parties: &lc.parties,
+        parties: &parties,
     };
-    if let Err(e) = verify(&env, &shared.trust, &policy, topic) {
+    let verdict = verify(&env, &shared.trust(), &policy, topic);
+    if let Err(e) = verdict {
         eprintln!(
             "abusd: {} {}: dropped {} from {}: {e:#}",
             lc.bus, lc.ns, env.id, env.signer
@@ -546,7 +1001,7 @@ async fn publish_all<T: Transport>(lc: &LaneCtx<T>, env: &Envelope, except: Opti
     let Ok(payload) = serde_json::to_vec(env) else {
         return;
     };
-    for (i, t) in lc.carriers.iter().enumerate() {
+    for (i, t) in lc.all_carriers() {
         if Some(i) == except {
             continue;
         }
