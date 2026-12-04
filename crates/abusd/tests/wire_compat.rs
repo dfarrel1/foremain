@@ -116,11 +116,11 @@ fn wait_all(to: &Node, lines: &[String], from: &Node, what: &str, within: Durati
     }
     let m = missing();
     panic!(
-                "timed out after {within:?} waiting for {what}: {} of {} missing, first: {:?}\n--- receiver log\n{}\n--- sender log\n{}",
-                m.len(),
-                lines.len(),
-                m.iter().take(5).collect::<Vec<_>>(),
-                to.log_text(),
+        "timed out after {within:?} waiting for {what}: {} of {} missing, first: {:?}\n--- receiver log\n{}\n--- sender log\n{}",
+        m.len(),
+        lines.len(),
+        m.iter().take(5).collect::<Vec<_>>(),
+        to.log_text(),
         from.log_text()
     );
 }
@@ -209,7 +209,13 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
     let legacy_within = legacy_repair_seconds().map_or(WAIT, |r| {
         Duration::from_secs(r + 10).saturating_sub(linked.elapsed())
     });
-    wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus", legacy_within);
+    wait_all(
+        &l,
+        &back_f,
+        &f,
+        "the foremain backlog on agent-bus",
+        legacy_within,
+    );
     let backlog_secs = linked.elapsed().as_secs_f64();
 
     // Live events both ways.
