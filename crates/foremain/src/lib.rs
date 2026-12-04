@@ -20,6 +20,7 @@ pub mod forge_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
+pub mod issue_cmd;
 pub mod lab;
 pub mod no_personal;
 pub mod otel;
@@ -89,6 +90,11 @@ pub const SURFACE: &[Group] = &[
             "status",
             "stop",
         ],
+    },
+    Group {
+        name: "issue",
+        about: "Take, release, list and check issues, so teammates and their agents never work on the same one",
+        verbs: &["take", "release", "list", "check"],
     },
     Group {
         name: "bus",
@@ -363,6 +369,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
+        ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
 }
@@ -414,6 +421,7 @@ pub fn command() -> Command {
         let mut sub = Command::new(g.name).about(g.about);
         match g.name {
             "track" => sub = track_cmd::command(),
+            "issue" => sub = issue_cmd::command(),
             "config" => sub = config_cmd::command(),
             "adopt" => sub = config_cmd::adopt_command(),
             "doctor" => sub = sub.arg(json_flag()),
@@ -587,6 +595,7 @@ fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Cod
     };
     Code::Injected(match matches.subcommand() {
         Some(("track", gm)) => track_cmd::run(gm, ctx, io),
+        Some(("issue", gm)) => issue_cmd::run(gm, ctx, io),
         Some(("config", gm)) => config_cmd::run(gm, ctx, io),
         Some(("adopt", gm)) => config_cmd::adopt(gm, ctx, io),
         Some(("ci", gm)) if matches!(gm.subcommand(), Some(("track-lint", _))) => {

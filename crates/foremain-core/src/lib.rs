@@ -6,6 +6,7 @@
 //! (design section 7.1).
 
 pub mod ask;
+pub mod ask_bus;
 pub mod bus;
 pub mod bus_view;
 pub mod capacity;
@@ -20,6 +21,7 @@ pub mod gates;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;
+pub mod issue_claim;
 pub mod lab;
 pub mod lens;
 pub mod map;
