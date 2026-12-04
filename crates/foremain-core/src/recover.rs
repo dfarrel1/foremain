@@ -198,6 +198,21 @@ pub fn launcher_script(
     )
 }
 
+/// `script` with the 1Password service-account token read from
+/// `token_file` into `OP_SERVICE_ACCOUNT_TOKEN` before the session starts
+/// (design 36.5). The token is read when the launcher runs, so it is never
+/// written into the script.
+pub fn with_op_token(script: &str, token_file: &str) -> String {
+    let line = format!(
+        "[ -r {f} ] && OP_SERVICE_ACCOUNT_TOKEN=\"$(cat {f})\" && export OP_SERVICE_ACCOUNT_TOKEN\n",
+        f = sh_quote(token_file)
+    );
+    match script.find("\ncd ") {
+        Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
+        None => format!("{script}{line}"),
+    }
+}
+
 /// One line of `sessions open` input: `<session-id>|<tab name>|<kick|->`,
 /// optionally prefixed with `<harness>:` on the id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -468,6 +483,22 @@ mod tests {
         );
         assert!(s.contains("claude --resume abc \"$(cat /s/kick.txt)\""));
         assert!(s.contains("FOREMAIN_SESSION_ID") && s.contains("CLAUDE|"));
+        assert!(s.ends_with("exec bash -l\n"));
+    }
+
+    #[test]
+    fn the_token_is_read_at_launch_and_never_written_into_the_script() {
+        let base = launcher_script("/w", &["claude".into()], None, None);
+        let s = with_op_token(&base, "/c/foremain/op-service-account.token");
+        let (export, cd) = (
+            s.find("OP_SERVICE_ACCOUNT_TOKEN=\"$(cat ").unwrap(),
+            s.find("\ncd ").unwrap(),
+        );
+        assert!(export < cd, "{s}");
+        assert!(
+            s.contains("[ -r /c/foremain/op-service-account.token ]"),
+            "{s}"
+        );
         assert!(s.ends_with("exec bash -l\n"));
     }
 
