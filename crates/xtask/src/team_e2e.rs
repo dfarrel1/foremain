@@ -21,7 +21,7 @@ const WAIT: Duration = Duration::from_secs(120);
 
 /// One person: their container, party, handle and the harness and model
 /// provider their sessions are tagged with.
-pub struct Party {
+pub struct Person {
     pub container: String,
     pub party: &'static str,
     pub handle: &'static str,
@@ -29,7 +29,7 @@ pub struct Party {
     pub model: &'static str,
 }
 
-impl Party {
+impl Person {
     fn home(&self) -> String {
         format!("/home/{}", self.handle)
     }
@@ -111,8 +111,7 @@ impl Party {
 
     fn read(&self, path: &str) -> String {
         self.exec("", "/", &["cat", path], None)
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default()
+            .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned())
     }
 
     fn log(&self) -> String {
@@ -271,6 +270,7 @@ impl Drop for Cleanup {
 }
 
 /// `cargo xtask team-e2e containers --bin-dir <dir> --image <image>`.
+#[allow(clippy::too_many_lines)] // the scenarios in order, read top to bottom
 pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     let bin = std::fs::canonicalize(bin_dir).map_err(|e| format!("{bin_dir}: {e}"))?;
     for b in ["foremain", "abusd"] {
@@ -283,7 +283,7 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     }
     let run = std::process::id();
     let network = format!("fm-e2e-{run}");
-    let mk = |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| Party {
+    let mk = |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| Person {
         container: format!("fm-e2e-{run}-{p}"),
         party: p,
         handle: h,
@@ -309,7 +309,7 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
         ])?;
         p.setup()?;
     }
-    let members: Vec<(Value, Value)> = people.iter().map(Party::member).collect::<Result<_, _>>()?;
+    let members: Vec<(Value, Value)> = people.iter().map(Person::member).collect::<Result<_, _>>()?;
     let all = directory(&members.iter().collect::<Vec<_>>());
     for p in &people {
         p.write(&p.directory_path(), &serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?)?;
