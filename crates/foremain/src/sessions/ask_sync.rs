@@ -85,7 +85,12 @@ pub fn events(opened: &Opened, namespaces: &[String]) -> Vec<Event> {
 
 /// Put remote resolutions into this machine's own asks and save the ones
 /// that changed. Returns their ids.
-pub fn apply_remote(asks_dir: &Path, events: &[Event], team: Option<&Team>, now: i64) -> Vec<String> {
+pub fn apply_remote(
+    asks_dir: &Path,
+    events: &[Event],
+    team: Option<&Team>,
+    now: i64,
+) -> Vec<String> {
     let mut skipped = vec![];
     let loaded: Vec<asks::Loaded> = asks::load_dir(asks_dir, &mut skipped)
         .into_iter()

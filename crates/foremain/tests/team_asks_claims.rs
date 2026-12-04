@@ -24,7 +24,8 @@ fn directory() -> String {
         "schema_version": 1, "team": "acme", "admins": ["admin-a"],
         "people": [
             {"handle": "admin-a", "party": "party-a", "authority_fingerprint": "sha256:aa"},
-            {"handle": "teammate-b", "party": "party-b", "authority_fingerprint": "sha256:bb", "roles": ["reviewer"]}
+            {"handle": "teammate-b", "party": "party-b", "authority_fingerprint": "sha256:bb", "roles": ["reviewer"]},
+            {"handle": "teammate-c", "party": "party-c", "authority_fingerprint": "sha256:cc"}
         ],
         "machines": [], "spaces": []
     })
@@ -148,6 +149,7 @@ const SHARED: [(&str, &str); 2] = [("FOREMAIN_BUS_SHARED", "1"), ("FOREMAIN_SESS
 fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
     let a = person("admin-a", "party-a");
     let b = person("teammate-b", "party-b");
+    let c = person("teammate-c", "party-c");
 
     // Without the person's approval the ask stays on A's machine and says why.
     let o = a.run(

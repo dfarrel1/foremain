@@ -669,6 +669,23 @@ fn resolve_remote(
     } else {
         (Kind::Dismiss, s(m, "reason").unwrap_or("").to_owned())
     };
+    // Refuse here what the asking machine would ignore, with the reason.
+    if let Err(why) = foremain_core::ask_bus::may_resolve(
+        &f.ask,
+        kind,
+        &f.ns,
+        &r.me.handle,
+        &r.me.party,
+        r.team.as_ref().map(|t| &t.directory),
+    ) {
+        return fail(
+            &format!("asks {verb}"),
+            &format!(
+                "ask {} is not yours to {verb}: {why}\nfix: the person it is for answers it ({})",
+                f.ask.id, f.ask.route
+            ),
+        );
+    }
     let by = if r.me.handle.is_empty() {
         "terminal".to_owned()
     } else {
