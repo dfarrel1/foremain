@@ -199,13 +199,17 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
     let linked = Instant::now();
 
     // Backlogs cross both ways (paged catch-up).
-    // With a short agent-bus repair interval, the foremain backlog must
-    // reach agent-bus within that interval (its repair fills what its
-    // catch-up missed); otherwise by catch-up alone.
+    // The foremain backlog on agent-bus. Unmodified agent-bus misses the
+    // envelopes at catch-up page edges where the foremain ID sorts just below
+    // one of its own (its query is answered by its own queryable too, and it
+    // pages from the largest key). With ABUSD_LEGACY_REPAIR_SECONDS set, its
+    // first repair, one interval after it started, must fill them: all 450
+    // within the interval plus 10 s for the repair's own queries.
     wait_all(&f, &back_l, &l, "the agent-bus backlog on foremain", WAIT);
-    let legacy_within = legacy_repair_seconds().map_or(WAIT, |r| Duration::from_secs(3 * r));
-    let to_legacy = wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus", legacy_within);
-    eprintln!("wire_compat: foremain backlog complete on agent-bus after {to_legacy:?}");
+    let legacy_within = legacy_repair_seconds().map_or(WAIT, |r| {
+        Duration::from_secs(r + 10).saturating_sub(linked.elapsed())
+    });
+    wait_all(&l, &back_f, &f, "the foremain backlog on agent-bus", legacy_within);
     let backlog_secs = linked.elapsed().as_secs_f64();
 
     // Live events both ways.
