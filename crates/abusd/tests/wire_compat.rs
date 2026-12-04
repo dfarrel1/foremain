@@ -249,7 +249,8 @@ fn wire_compat(foremain_listens: bool) {
         started.elapsed().as_secs_f64()
     );
     for (who, n) in [("foremain", &f), ("agent-bus", &l)] {
-        let other: Vec<&str> = n.log_text().lines().filter(|x| x.contains("dropped")).take(5).collect();
+        let log = n.log_text();
+        let other: Vec<&str> = log.lines().filter(|x| x.contains("dropped")).take(5).collect();
         if !other.is_empty() {
             eprintln!("wire_compat: {who} log drop lines (first 5):\n{}", other.join("\n"));
         }
