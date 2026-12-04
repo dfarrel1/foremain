@@ -218,7 +218,7 @@ pub fn run(
     apply: bool,
     fix_drift: bool,
 ) -> Result<PeripheralReport, Refusal> {
-    let w: Wanted = model::wanted(files, machine_file, t).map_err(|e| {
+    let want: Wanted = model::wanted(files, machine_file, t).map_err(|e| {
         Refusal::new(
             "the commit's peripheral entries are not usable",
             e,
@@ -230,19 +230,19 @@ pub fn run(
         return Ok(PeripheralReport::default());
     }
     let before = record.clone();
-    let mut keys: Vec<&String> = w.files.keys().collect();
-    keys.extend(record.keys().filter(|k| !w.files.contains_key(*k)));
+    let mut keys: Vec<&String> = want.files.keys().collect();
+    keys.extend(record.keys().filter(|k| !want.files.contains_key(*k)));
     let disk: BTreeMap<String, Option<String>> = keys
         .into_iter()
         .map(|k| (k.clone(), disk_hash(Path::new(k))))
         .collect();
-    let steps: Vec<Step> = model::plan(&w, &record, &disk);
-    let mut r = PeripheralReport {
-        notes: w.notes.clone(),
+    let steps: Vec<Step> = model::plan(&want, &record, &disk);
+    let mut report = PeripheralReport {
+        notes: want.notes.clone(),
         ..PeripheralReport::default()
     };
     for s in &steps {
-        let f = w.files.get(&s.entry);
+        let f = want.files.get(&s.entry);
         let take = s.action == Action::Drift && fix_drift;
         let effective = if take {
             s.held.as_deref().cloned().unwrap_or(Action::Unchanged)
@@ -267,7 +267,7 @@ pub fn run(
                 _ => {}
             }
         }
-        r.steps.push(PeripheralStep {
+        report.steps.push(PeripheralStep {
             kind: f.map_or("file", |f| kind_word(f.kind)).to_owned(),
             path: s.entry.clone(),
             source: f.map(|f| f.source.clone()),
@@ -276,12 +276,12 @@ pub fn run(
             detail: None,
         });
     }
-    memory_indexes(&w, apply, &mut r)?;
-    plugin_settings(&w, apply, &mut r)?;
+    memory_indexes(&want, apply, &mut report)?;
+    plugin_settings(&want, apply, &mut report)?;
     if apply && record != before {
         write_record(p, &record)?;
     }
-    Ok(r)
+    Ok(report)
 }
 
 fn model_hash(content: &str) -> String {
