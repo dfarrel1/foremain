@@ -56,7 +56,7 @@ pub fn peer(up: bool) {
         PEERS_UP.fetch_add(1, Ordering::Relaxed);
     } else {
         // Never below zero: a leave seen without its appearance.
-        let _ = PEERS_UP.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        let _ = PEERS_UP.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             Some((n - 1).max(0))
         });
     }
