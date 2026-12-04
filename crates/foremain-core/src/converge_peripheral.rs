@@ -142,6 +142,46 @@ fn instruction_targets(harness: &str, t: &Targets) -> Option<Vec<String>> {
     }
 }
 
+/// The memory sets of a commit, for each Claude Code config directory: a
+/// set applies only when `memory/<project>.yaml` names its folder.
+fn add_memory(
+    w: &mut Wanted,
+    sets: BTreeMap<&str, BTreeMap<String, String>>,
+    targets: &BTreeMap<&str, String>,
+    t: &Targets,
+) {
+    for (project, mut names) in sets {
+        let Some(target) = targets.get(project) else {
+            w.notes.push(format!(
+                "memory/{project}/: no memory/{project}.yaml names the folder whose memory it is; not applied"
+            ));
+            continue;
+        };
+        let slug = memory::claude_project_slug(&expand(&t.home, target));
+        let repo_index = names.remove(INDEX);
+        for (_, dir) in &t.claude_dirs {
+            let mdir = join(dir, &format!("projects/{slug}/memory"));
+            for (name, content) in &names {
+                w.files.insert(
+                    join(&mdir, name),
+                    WantedFile {
+                        source: format!("{MEMORY}{project}/{name}"),
+                        content: content.clone(),
+                        kind: Kind::Memory,
+                    },
+                );
+            }
+            w.memory.insert(
+                mdir,
+                MemorySet {
+                    repo_index: repo_index.clone(),
+                    files: names.clone(),
+                },
+            );
+        }
+    }
+}
+
 /// Work out what the peripheral entries of a commit ask of this machine.
 /// `files` holds the commit's peripheral files; `machine_file` is the text
 /// of `machines/<machine>.yaml`, which names the groups.
@@ -216,36 +256,7 @@ pub fn wanted(
             }
         }
     }
-    for (project, mut names) in sets {
-        let Some(target) = targets.get(project) else {
-            w.notes.push(format!(
-                "memory/{project}/: no memory/{project}.yaml names the folder whose memory it is; not applied"
-            ));
-            continue;
-        };
-        let slug = memory::claude_project_slug(&expand(&t.home, target));
-        let repo_index = names.remove(INDEX);
-        for (_, dir) in &t.claude_dirs {
-            let mdir = join(dir, &format!("projects/{slug}/memory"));
-            for (name, content) in &names {
-                w.files.insert(
-                    join(&mdir, name),
-                    WantedFile {
-                        source: format!("{MEMORY}{project}/{name}"),
-                        content: content.clone(),
-                        kind: Kind::Memory,
-                    },
-                );
-            }
-            w.memory.insert(
-                mdir,
-                MemorySet {
-                    repo_index: repo_index.clone(),
-                    files: names.clone(),
-                },
-            );
-        }
-    }
+    add_memory(&mut w, sets, &targets, t);
     if !w.plugins.plugins.is_empty() || !w.plugins.marketplaces.is_empty() {
         w.settings = t
             .claude_dirs
