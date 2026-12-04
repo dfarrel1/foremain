@@ -295,10 +295,34 @@ mod tests {
 
     #[test]
     fn fold_tracks_takes_releases_and_conflicts() {
-        let a = ev("01", "2026-12-04T10:00:00Z", "admin-a", "party-a", &take("issue:7", &["crates/abusd"]));
-        let b = ev("02", "2026-12-04T10:01:00Z", "teammate-b", "party-b", &take("issue:7", &[]));
-        let t = ev("03", "2026-12-04T10:02:00Z", "teammate-b", "party-b", &take("track:docs", &["docs/"]));
-        let r = ev("04", "2026-12-04T10:03:00Z", "teammate-b", "party-b", &Claim::new("issue:7", Action::Release));
+        let a = ev(
+            "01",
+            "2026-12-04T10:00:00Z",
+            "admin-a",
+            "party-a",
+            &take("issue:7", &["crates/abusd"]),
+        );
+        let b = ev(
+            "02",
+            "2026-12-04T10:01:00Z",
+            "teammate-b",
+            "party-b",
+            &take("issue:7", &[]),
+        );
+        let t = ev(
+            "03",
+            "2026-12-04T10:02:00Z",
+            "teammate-b",
+            "party-b",
+            &take("track:docs", &["docs/"]),
+        );
+        let r = ev(
+            "04",
+            "2026-12-04T10:03:00Z",
+            "teammate-b",
+            "party-b",
+            &Claim::new("issue:7", Action::Release),
+        );
         let free_text = Event {
             topic: TOPIC.into(),
             msg: "TO track x: claim".into(),
@@ -312,21 +336,36 @@ mod tests {
         assert!(!after["issue:7"].conflict());
         assert_eq!(after["issue:7"].holders.len(), 1);
         assert_eq!(after["track:docs"].holders[0].party, "party-b");
-        let gone = ev("05", "2026-12-04T10:04:00Z", "admin-a", "party-a", &Claim::new("issue:7", Action::Release));
+        let gone = ev(
+            "05",
+            "2026-12-04T10:04:00Z",
+            "admin-a",
+            "party-a",
+            &Claim::new("issue:7", Action::Release),
+        );
         assert!(!fold([&a, &gone]).contains_key("issue:7"));
     }
 
     #[test]
     fn overlaps_name_other_peoples_claims_on_the_same_paths() {
-        let a = ev("01", "2026-12-04T10:00:00Z", "admin-a", "party-a", &take("track:bus", &["crates/abusd", "docs/design.md"]));
+        let a = ev(
+            "01",
+            "2026-12-04T10:00:00Z",
+            "admin-a",
+            "party-a",
+            &take("track:bus", &["crates/abusd", "docs/design.md"]),
+        );
         let held = fold([&a]);
         let mine = vec!["crates/abusd/src/main.rs".to_owned()];
         let o = overlaps(&held, &mine, "teammate-b", "party-b");
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].paths, ["crates/abusd"]);
         assert!(o[0].warning().contains("track:bus held by admin-a@party-a"));
-        assert!(overlaps(&held, &mine, "admin-a", "party-a").is_empty());
-        assert!(overlaps(&held, &["crates/abusd2".to_owned()], "x", "y").is_empty());
+        assert_eq!(overlaps(&held, &mine, "admin-a", "party-a"), vec![]);
+        assert_eq!(
+            overlaps(&held, &["crates/abusd2".to_owned()], "x", "y"),
+            vec![]
+        );
         assert!(paths_overlap("docs/", "docs/a.md") && !paths_overlap("doc", "docs"));
     }
 
