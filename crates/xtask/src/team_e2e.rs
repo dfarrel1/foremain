@@ -646,9 +646,12 @@ pub struct LivePerson {
     pub endpoint: String,
     #[serde(default)]
     pub sessions: Vec<LiveSession>,
-    /// For `ssh-docker`: `<host port>:<container port>` to publish.
+    /// For a container: `<host port>:<container port>` to publish.
     #[serde(default)]
     pub publish: String,
+    /// For a container: the directory on its host mounted at `bin`.
+    #[serde(default)]
+    pub mount: String,
 }
 
 /// `team-e2e live --config <file>`: who and where, written by the operator.
@@ -884,7 +887,7 @@ pub fn live(config: &str) -> Result<String, String> {
         };
         let mut args = vec![
             "run".to_owned(), "-d".into(), "--name".into(), c.clone(),
-            "--hostname".into(), c.clone(), "-v".into(), format!("{}:{}:ro", lp.bin, p.bin),
+            "--hostname".into(), c.clone(), "-v".into(), format!("{}:{}:ro", lp.mount, p.bin),
         ];
         if !lp.publish.is_empty() {
             args.extend(["-p".into(), lp.publish.clone()]);
