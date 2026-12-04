@@ -1,5 +1,7 @@
-//! `cargo xtask vectors --lens <register.tsx> --fun <fun>`: capture the
-//! phase 7 parity vectors (design 17) by running today's lens and `fun`.
+//! `cargo xtask vectors --lens <register.tsx> --fun <fun> --deck <name>`:
+//! capture the phase 7 parity vectors (design 17) by running today's lens and
+//! `fun`. `<name>` is today's name for the private deck, which the vectors
+//! call `custom`; it is an argument so the tree never spells it.
 //!
 //! Today's lens is a TypeScript Claude Code mod and today's `fun` a Python
 //! script, so the drivers that call them are a JavaScript and a Python
@@ -21,9 +23,10 @@ use sha2::{Digest, Sha256};
 const ESBUILD: &str = "esbuild@0.25.5";
 
 /// Appended to the copy of `register.tsx`: exports the functions the vectors
-/// call and setters for the module state they need between cases.
+/// call and setters for the module state they need between cases. `@DECK@`
+/// becomes the private deck name given to `capture`.
 const EXPORTS: &str = r"
-export { parseJson, parseDigest, digestText, tokenTally, editDiff, realLines, codeOf, byCode, deal, breakCard, drawFrom, mindCard, goatCard as customFace, flashCard, freshCard, alreadySaid, narrate, updateMap, laneLine, workKind, labelFor, inputFor, dur, tok, cut, clip, pending, cards } // no-personal: allow (today's function name for the custom deck's face)
+export { parseJson, parseDigest, digestText, tokenTally, editDiff, realLines, codeOf, byCode, deal, breakCard, drawFrom, mindCard, @DECK@Card as customFace, flashCard, freshCard, alreadySaid, narrate, updateMap, laneLine, workKind, labelFor, inputFor, dur, tok, cut, clip, pending, cards }
 export const __set = {
   packs: () => { packs = null },
   lastMap: (v) => { lastMap = v },
@@ -58,7 +61,7 @@ const SRC = '/u/src/github.com'
 const strip = c => { if (!c) return c; const { id, at, ...rest } = c; return rest }
 // Today's private deck is the generic `custom` deck (design 13.6, L6); the
 // vectors are written with the generic name, never the private one.
-const PRIVATE = 'goat' // no-personal: allow (today's private deck name, renamed here)
+const PRIVATE = process.env.FOREMAIN_VECTORS_DECK
 const deckName = d => (d === 'custom' ? PRIVATE : d)
 const ourName = d => (d === PRIVATE ? 'custom' : d)
 const CAP = '✦ for fun · ' + PRIVATE + ' card'
@@ -416,7 +419,7 @@ tmp = Path(tempfile.mkdtemp())
 fun.CONF = tmp / "conf"
 fun.STATE = tmp / "state"
 # Today's private deck is the generic `custom` deck (design 13.6, L6).
-PRIVATE = "goat"  # no-personal: allow (today's private deck name, renamed here)
+PRIVATE = sys.argv[2]
 ours = lambda d: "custom" if d == PRIVATE else d
 theirs = lambda d: PRIVATE if d == "custom" else d
 cases = []
@@ -486,6 +489,11 @@ for i, (card, cloned, blob) in enumerate(CARDS):
 json.dump(cases, sys.stdout, indent=1, ensure_ascii=False)
 "#;
 
+/// [`EXPORTS`] with the private deck's name in place.
+fn exports(deck: &str) -> String {
+    EXPORTS.replace("@DECK@", deck)
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     Sha256::digest(bytes)
@@ -529,18 +537,29 @@ fn write(out: &Path, source_bytes: &[u8], from: &str, captured: &[u8]) -> Result
 }
 
 /// Capture both vector files into `out_dir`.
-pub fn capture(lens: &Path, fun: &Path, out_dir: &Path) -> Result<String, String> {
+pub fn capture(lens: &Path, fun: &Path, deck: &str, out_dir: &Path) -> Result<String, String> {
+    if deck.is_empty() || !deck.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(format!(
+            "vectors: --deck {deck:?}: give the private deck's name, letters, digits and _ only"
+        ));
+    }
     let tmp = std::env::temp_dir().join(format!("foremain-vectors-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let result = capture_in(&tmp, lens, fun, out_dir);
+    let result = capture_in(&tmp, lens, fun, deck, out_dir);
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
 
-fn capture_in(tmp: &Path, lens: &Path, fun: &Path, out_dir: &Path) -> Result<String, String> {
+fn capture_in(
+    tmp: &Path,
+    lens: &Path,
+    fun: &Path,
+    deck: &str,
+    out_dir: &Path,
+) -> Result<String, String> {
     let tsx = std::fs::read(lens).map_err(|e| format!("vectors: {}: {e}", lens.display()))?;
     let mut copy = tsx.clone();
-    copy.extend_from_slice(EXPORTS.as_bytes());
+    copy.extend_from_slice(exports(deck).as_bytes());
     let file = |name: &str, body: &[u8]| -> Result<PathBuf, String> {
         let p = tmp.join(name);
         std::fs::write(&p, body).map_err(|e| e.to_string())?;
@@ -558,13 +577,20 @@ fn capture_in(tmp: &Path, lens: &Path, fun: &Path, out_dir: &Path) -> Result<Str
         "esbuild (npx)",
     )?;
     let lens_out = run(
-        Command::new("node").current_dir(tmp).arg("driver.mjs"),
+        Command::new("node")
+            .current_dir(tmp)
+            .env("FOREMAIN_VECTORS_DECK", deck)
+            .arg("driver.mjs"),
         "node driver.mjs",
     )?;
     let py = file("driver.py", FUN_DRIVER.as_bytes())?;
     let fun_bytes = std::fs::read(fun).map_err(|e| format!("vectors: {}: {e}", fun.display()))?;
     let fun_out = run(
-        Command::new("python3").arg("-I").arg(&py).arg(fun),
+        Command::new("python3")
+            .arg("-I")
+            .arg(&py)
+            .arg(fun)
+            .arg(deck),
         "python3 driver.py",
     )?;
     let n_lens = write(
@@ -583,4 +609,25 @@ fn capture_in(tmp: &Path, lens: &Path, fun: &Path, out_dir: &Path) -> Result<Str
         "vectors: {n_lens} lens cases and {n_fun} fun cases written to {}",
         out_dir.display()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_name_the_given_deck() {
+        let e = exports("deckb");
+        assert!(e.contains("deckbCard as customFace"));
+        assert!(!e.contains("@DECK@"));
+    }
+
+    #[test]
+    fn capture_refuses_a_deck_name_that_is_not_a_word() {
+        let p = Path::new("/nonexistent");
+        for bad in ["", "a b", "x'y", "a/b"] {
+            let err = capture(p, p, bad, p).unwrap_err();
+            assert!(err.contains("--deck"), "{bad:?}: {err}");
+        }
+    }
 }

@@ -9,8 +9,8 @@
 //! - `wasm-check <file>`: fail when a wasm module has imports, has no memory
 //!   maximum or a maximum above 256 pages, or is larger than 2 MiB (design 7.1, 16.1).
 //! - `fuzz-seeds <dir>`: write the guard parser's fuzz seed corpus (design 7.1).
-//! - `vectors --lens <register.tsx> --fun <fun>`: capture the phase 7 parity
-//!   vectors by running today's lens and `fun` (design 17).
+//! - `vectors --lens <register.tsx> --fun <fun> --deck <name>`: capture the
+//!   phase 7 parity vectors by running today's lens and `fun` (design 17).
 
 mod seeds;
 mod vectors;
@@ -57,13 +57,14 @@ fn main() -> ExitCode {
         ["languages"] => languages(&root),
         ["wasm-check", file] => wasm_check(Path::new(file)),
         ["fuzz-seeds", dir] => fuzz_seeds(Path::new(dir)),
-        ["vectors", "--lens", lens, "--fun", fun] => vectors::capture(
+        ["vectors", "--lens", lens, "--fun", fun, "--deck", deck] => vectors::capture(
             Path::new(lens),
             Path::new(fun),
+            deck,
             &root.join("crates/foremain-wasm/tests/vectors"),
         ),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name>"
                 .into(),
         ),
     };
