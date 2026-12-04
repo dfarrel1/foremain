@@ -8,7 +8,7 @@
 
 pub(crate) mod facts;
 pub(crate) mod state;
-mod verify;
+pub(crate) mod verify;
 mod wired;
 
 use std::collections::HashMap;
