@@ -408,6 +408,20 @@ fn canary_health_and_watchdog() {
         "both to hear each other's canary",
         || format!("{}\n{}", a.log_text(), b.log_text()),
     );
+    // Two-way evidence: each reports, beside its canary, when it last
+    // received from the other, so each knows its own outgoing direction.
+    let heard_me = |n: &Node, peer: &str| {
+        n.health(BUS).is_some_and(|h| {
+            h["schema"] == 2
+                && h["peers"][peer]["reports_heard"] == true
+                && h["peers"][peer]["heard_me"].as_i64().is_some()
+        })
+    };
+    wait_until(
+        || heard_me(&a, "beta") && heard_me(&b, "alpha"),
+        "both to learn the other receives them",
+        || format!("{:?}\n{:?}", a.health(BUS), b.health(BUS)),
+    );
 
     // The listener goes away: the dialer's watchdog fires and it exits non-zero.
     a.stop();
