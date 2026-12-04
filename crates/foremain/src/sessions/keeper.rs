@@ -376,11 +376,18 @@ pub fn run(
     let mut last_publish: Option<Instant> = None;
     let mut last_limits: Option<Instant> = None;
     let mut last_review: Option<Instant> = None;
+    let mut last_checkpoint: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
                 let names = ctx.tab_names();
                 term.keep_names(&names);
+                // Every 15 minutes, with sessions.checkpoint (36.4).
+                if let Some(lines) = super::checkpoint::keeper_pass(&ctx, &mut last_checkpoint) {
+                    for l in &lines {
+                        eprintln!("keeper: {l}");
+                    }
+                }
                 // Once after each boot, with sessions.restore_at_boot (36.3).
                 if let Some(lines) = super::restore::keeper_pass(&ctx, term) {
                     for l in &lines {

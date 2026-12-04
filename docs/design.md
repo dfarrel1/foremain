@@ -406,6 +406,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
 | `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
 | `foremain sessions restore [--dry-run]` | Bring back the ledger's sessions that are not running: worktrees recreated, each resumed under its account with its next step; the keeper runs it once per boot with `sessions.restore_at_boot` (36.3) | `session-recover` after a restart |
+| `foremain sessions checkpoint [--no-push]` | Push each ledger session's uncommitted work to `refs/foremain/wip/<session>` without touching its branch; the keeper runs it every 15 minutes with `sessions.checkpoint` (36.4) | n/a |
 | `foremain sessions links [--hours 1] [--json]`, `foremain sessions open-link <url\|id>` | Each session's links and files of the last hour, and opening a link in the browser profile of the account that made it (37); designed | n/a |
 | `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
@@ -492,6 +493,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
+| `tool.before` (shell) | `guard.worktree-path`: `git worktree add` into a folder a restart empties (36.4) | none | On |
 | `tool.before` (shell) | `guard.links`: a command that opens a link in the person's browser is refused and the link recorded for the links view (37.4); designed | none | Off (`policies.links: route`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
@@ -676,6 +678,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | `cwd`, `host` on shared-namespace events | Omitted | n/a |
 | Session summaries with prompt text on the bus | Off | `sessions.publish_text: true` |
 | Restoring the session ledger after a boot (36.3) | Off | `sessions.restore_at_boot: true` |
+| Checkpointing and pushing ledger sessions' work every 15 minutes (36.4) | Off | `sessions.checkpoint: true` |
 | Headless loop runs (any harness) | Refused | `runner: <harness>` plus `max_budget_usd` (and `max_turns`) in the program file, and `--headless` on the run |
 | Evals in CI (model calls) | Release and manual dispatch only, with a budget cap | `workflow_dispatch` |
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
@@ -2890,8 +2893,8 @@ A restart, a power loss or a closed terminal stops every session on a computer a
 | The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
 | Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
 | Bringing sessions back | `foremain sessions open` (8.1) and the keeper | `foremain sessions restore`; with `sessions.restore_at_boot: true` the keeper runs it once after each boot | written |
-| Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
-| No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
+| Work in progress never lost | The keeper's periodic passes | `foremain sessions checkpoint`; with `sessions.checkpoint: true` the keeper runs it every 15 minutes, to `refs/foremain/wip/<session>` | written |
+| No worktree in a folder a restart empties | The guards (13.3) | `guard.worktree-path` in the hook dispatcher, refusing with the fix as guards do, and `foremain track start` | written |
 | Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
 | Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
 | Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
@@ -2944,9 +2947,22 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 
 Exit 1 when a worktree could not be recreated; every skipped or failed entry is named with its reason.
 
-### 36.4 Work in progress and the worktree guard (designed)
+### 36.4 Work in progress and the worktree guard (written)
 
-The keeper's checkpoint pass: for each active entry whose folder has uncommitted changes or unpushed commits, a commit of the whole working tree (ignored files, files over 10 MB and files named like credentials left out) built in a temporary index, parent `HEAD`, stored at `refs/foremain/wip/<session>` and pushed to `origin`; the branch, index and files are untouched. The guard refuses `git worktree add` into `/tmp`, `/run`, `/dev/shm`, `$TMPDIR` (and `/private/tmp`, `/var/folders` on macOS) with `~/.cache/foremain/worktrees/<name>` as the fix, unless the session or repository itself already lives there.
+Uncommitted work survives a restart because it is pushed somewhere a restart cannot reach, without touching the session's branch. `foremain sessions checkpoint [--only <session>] [--no-push]`, and the keeper every 15 minutes when `sessions.checkpoint: true` (off by default, 13.1), does this for each active ledger entry of this computer whose folder has uncommitted changes or unpushed commits:
+
+| Step | What happens |
+|---|---|
+| Commit | The whole working tree, built in a temporary index (`GIT_INDEX_FILE`: `read-tree HEAD`, `add -u`, then the untracked files), `commit-tree` with parent `HEAD`. The branch, the index and the files are untouched |
+| Left out | Ignored files, files over 10 MB and files named like credentials (`.env` and `.env.*`; `id_rsa*`, `id_ed25519*`, `id_ecdsa*`; names containing `credential`, `secret` or `token`; `.pem`, `.key`, `.p12`, `.pfx`, `.tfstate`, `.kdbx`, `.age`, `.gpg`); each run names what it left out |
+| Stored | `refs/foremain/wip/<session>`, pushed to `origin` (`+<commit>:refs/foremain/wip/<session>`); `--no-push` keeps it locally |
+| Unchanged | Not committed again when the tree and `HEAD` are the ones last checkpointed (`${XDG_STATE_HOME}/foremain/continuity/checkpoints.json`) |
+| Shared folder | A folder several sessions work in is checkpointed once, under the first session's ref |
+| Identity | On a computer with no git identity, the checkpoint commit is made under a placeholder identity named `foremain checkpoint` |
+
+`sessions restore` (36.3) takes a checkpoint back as uncommitted changes when it recreates the worktree on the same commit.
+
+`guard.worktree-path` (on by default, 13.3) refuses `git [-C <dir>] worktree add` into a folder a restart empties: `/tmp`, `/run`, `/dev/shm`, `$TMPDIR`, and `/private/tmp` and `/var/folders` on macOS. The refusal names the folder, why, and the fix `~/.cache/foremain/worktrees/<name>`; the override is `FOREMAIN_ALLOW=worktree-path`. A session whose own folder is in such a place is not refused, since it loses everything at a restart anyway. `foremain track start` refuses the same folders, unless the repository itself is in one.
 
 ### 36.5 Fewer approvals on resume (designed)
 
@@ -2963,7 +2979,7 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 | CO0 | This section | written |
 | CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
 | CO2 | `sessions restore` and the keeper's restore after boot | written |
-| CO3 | The keeper's checkpoint pass and the worktree guard | designed |
+| CO3 | `sessions checkpoint`, the keeper's checkpoint pass and `guard.worktree-path` | written |
 | CO4 | `sessions ledger run` | designed |
 | CO5 | The service-account token in restore's launchers | designed |
 | CO6 | The drill on a VM, weekly; once on a build machine | designed |
