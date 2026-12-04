@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::claim;
 use foremain_core::issue_claim::{
     self, CHECK_POLICY, Claim, Claimant, DEFAULT_STALE_AFTER, Decision, IssueRef, NS_POLICY,
     STALE_POLICY, Seen,
@@ -335,16 +336,18 @@ fn remember(ctx: &Ctx, o: &Opened, issue: &IssueRef, d: &Decision, io: &mut Io<'
 /// Post one event on the bus, on `policies.issue_bus_ns` (the team space
 /// in a team) or `internal`. The claim is already on the forge or the
 /// claims branch, so a bus failure is reported, not fatal.
-fn post(
-    ctx: &Ctx,
-    o: &Opened,
-    level: &str,
-    to: Vec<String>,
-    track: &str,
-    msg: &str,
-    io: &mut Io<'_>,
-) {
+/// The `claim.v1` subject of an issue: `issue:<number>` on a forge, and
+/// `lock:<name>` for a claim name without one.
+fn subject(issue: &IssueRef) -> String {
+    match issue {
+        IssueRef::Number(n) => format!("issue:{n}"),
+        IssueRef::Name(name) => format!("lock:{name}"),
+    }
+}
+
+fn post(ctx: &Ctx, o: &Opened, level: &str, track: &str, claim: &claim::Claim, io: &mut Io<'_>) {
     use foremain_bus::ops::{self, PostOpts};
+    let msg = claim::claim_event(claim);
     let env =
         foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let ns = o
@@ -360,12 +363,11 @@ fn post(
             &opened.identity,
             &PostOpts {
                 level: level.into(),
-                topic: "claim".into(),
+                topic: claim::TOPIC.into(),
                 shared_ok: !ns.is_empty(),
                 ns: ns.clone(),
                 track: track.into(),
-                msg: msg.to_owned(),
-                to,
+                msg: msg.clone(),
                 force: true,
                 ..PostOpts::default()
             },
@@ -374,7 +376,7 @@ fn post(
     if let Err(e) = result {
         say!(
             io.err,
-            "note: the bus post did not go out ({e:#}); teammates see the claim on the forge or claims branch\n  fix: foremain bus post {level} {msg:?} --topic claim"
+            "note: the bus post did not go out ({e:#}); teammates see the claim on the forge or claims branch\n  fix: foremain bus post {level} '{msg}' --topic claim"
         );
     }
 }
@@ -384,8 +386,8 @@ struct Holding {
     holders: Vec<String>,
     idle: Option<i64>,
     stale: bool,
-    /// Recipients of the stale nudge; empty means everyone on the space.
-    to: Vec<String>,
+    /// The holder as the claim names them, for the nudge.
+    holder: Option<claim::Holder>,
 }
 
 impl Holding {
@@ -394,7 +396,7 @@ impl Holding {
             holders,
             idle,
             stale,
-            to: Vec::new(),
+            holder: None,
         }
     }
 }
@@ -407,21 +409,28 @@ fn held_stop(
     issue: &IssueRef,
     action: &str,
     me: Option<&Claimant>,
-    h: Holding,
+    h: &Holding,
     io: &mut Io<'_>,
 ) -> Stop {
     let holders = h.holders.join(", ");
     if h.stale
         && let Some(me) = me
     {
-        let msg = format!(
-            "issue {issue} is held by {holders} and idle {} (stale past {}): {} wants to take it; release it with `foremain issue release {}`, or reply",
-            issue_claim::age(h.idle.unwrap_or(0)),
+        let mut c = claim::Claim::new(&subject(issue), claim::Action::Nudge);
+        c.holder = Some(h.holder.clone().unwrap_or_else(|| claim::Holder {
+            owner: holders.clone(),
+            ..claim::Holder::default()
+        }));
+        c.idle_secs = h.idle.and_then(|i| u64::try_from(i).ok());
+        c.reason = Some(format!(
+            "idle past {}; {} wants to take it: release it with `foremain issue release {}`, or reply",
             issue_claim::age(o.stale_after),
             me.who(),
             issue.key()
-        );
-        post(ctx, o, "warn", h.to, "", &msg, io);
+        ));
+        // No `to`: the bus prefixes addressed text, which would break the
+        // claim.v1 JSON; `holder` names who the nudge is for.
+        post(ctx, o, "warn", "", &c, io);
     }
     say!(
         io.err,
@@ -449,12 +458,12 @@ fn take(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, Stop> {
     };
     remember(ctx, &o, &issue, &Decision::Mine { others: vec![] }, io);
     if !already {
-        let mut msg = format!("took issue {issue}");
-        if !title.is_empty() {
-            msg.push_str(&format!(" ({title})"));
-        }
-        msg.push_str(&format!(": {}", me.taking_comment(&eta)));
-        post(ctx, &o, "info", Vec::new(), &track, &msg, io);
+        let mut c = claim::Claim::new(&subject(&issue), claim::Action::Take);
+        c.title = (!title.is_empty()).then(|| title.clone());
+        // claim.v1 carries an RFC 3339 eta; a free-form one stays in the
+        // issue comment.
+        c.eta = foremain_core::time::Timestamp::parse(&eta).map(|_| eta.clone());
+        post(ctx, &o, "info", &track, &c, io);
     }
     say!(
         io.err,
@@ -534,7 +543,7 @@ fn take_forge(
             issue,
             "take",
             Some(me),
-            Holding::new(holders, idle, stale),
+            &Holding::new(holders, idle, stale),
             io,
         )),
         Decision::Mine { others } => {
@@ -577,7 +586,7 @@ fn take_forge(
                     issue,
                     "take",
                     None,
-                    Holding::new(others, Some(0), false),
+                    &Holding::new(others, Some(0), false),
                     io,
                 ));
             }
@@ -624,7 +633,11 @@ fn take_plain(
                 stale,
             } => {
                 held = Some(Holding {
-                    to: claim.map_or_else(Vec::new, |c| recipients(&c)),
+                    holder: claim.map(|c| claim::Holder {
+                        owner: c.owner,
+                        party: c.party,
+                        session_id: c.session,
+                    }),
                     ..Holding::new(holders, idle, stale)
                 });
                 Ok(None)
@@ -632,7 +645,7 @@ fn take_plain(
         }
     })?;
     if let Some(h) = held {
-        return Err(held_stop(ctx, o, issue, "take", Some(me), h, io));
+        return Err(held_stop(ctx, o, issue, "take", Some(me), &h, io));
     }
     if let Written::Pushed(c) = &written {
         say!(
@@ -644,17 +657,6 @@ fn take_plain(
         );
     }
     Ok((String::new(), already))
-}
-
-/// Where a nudge to a claim's holder goes: their session, else their party.
-fn recipients(c: &Claim) -> Vec<String> {
-    if !c.session.is_empty() {
-        vec![format!("session:{}", c.session)]
-    } else if !c.party.is_empty() {
-        vec![format!("party:{}", c.party)]
-    } else {
-        Vec::new()
-    }
 }
 
 // ------------------------------------------------------------------ release
@@ -712,15 +714,9 @@ fn release(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, Stop> {
     };
     remember(ctx, &o, &issue, &Decision::Free, io);
     if released {
-        post(
-            ctx,
-            &o,
-            "info",
-            Vec::new(),
-            "",
-            &format!("released issue {issue}: {}", me.release_comment(note)),
-            io,
-        );
+        let mut c = claim::Claim::new(&subject(&issue), claim::Action::Release);
+        c.reason = (!note.trim().is_empty()).then(|| note.trim().to_owned());
+        post(ctx, &o, "info", "", &c, io);
         say!(io.err, "released issue {issue}");
     } else {
         say!(io.err, "issue {issue} was not held; nothing to release");

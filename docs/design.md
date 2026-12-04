@@ -1153,11 +1153,11 @@ One issue has one holder, so teammates and their agents never work on the same t
 
 **Two takes at once.** On the claims branch the second push is rejected as a non-fast-forward; the taker re-reads and sees the first claim. On a forge each taker re-reads the assignees after assigning: GitHub keeps both, Forgejo the last; the lowest login keeps the issue and the others step back.
 
-**Stale claims.** A claim with no activity for `policies.issue_stale_after` (default `48h`) is stale. Activity is the issue's last update on a forge (a comment refreshes it) and a re-take by the holder on the claims branch. A take refused on a stale claim posts a `warn` nudge to the holder (their session or party when the claim names them) and is still refused; the holder releases, or answers the nudge. A takeover raised as a routed ask to the holder (20.2) is designed.
+**Stale claims.** A claim with no activity for `policies.issue_stale_after` (default `48h`) is stale. Activity is the issue's last update on a forge (a comment refreshes it) and a re-take by the holder on the claims branch. A take refused on a stale claim posts a `warn` nudge naming the holder and is still refused; the holder releases, or answers the nudge. A takeover raised as a routed ask to the holder (20.2) is designed.
 
 **Agent hooks.** `guard.issue-claim` (section 9) reads the holder last seen by `issue take|check|list` or `track start --issue`, kept per repository under `${XDG_STATE_HOME}/foremain/issues/`; hooks never call the forge. An answer older than 15 minutes is renewed at session start by a detached `foremain issue check --quiet`. No answer allows. The override is `FOREMAIN_ALLOW=issue-claim`.
 
-**Bus.** Take, release and stale nudges are `claim` events on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
+**Bus.** Take, release and stale nudges are `claim.v1` events (subject `issue:<number>`, or `lock:<name>` for a claim name without a forge) on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
 
 ## 22. Pull-based operations
 

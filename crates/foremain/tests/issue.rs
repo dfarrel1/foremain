@@ -143,8 +143,10 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
     assert!(rec.contains("issue: login-timeout"), "{rec}");
     let bus = bus_text(&state_of(&a));
     assert!(
-        bus.contains("took issue login-timeout: taking: teammate-a@party-a, expected Friday"),
-        "{bus}"
+        bus.contains(
+            r#"\"schema\":\"claim.v1\",\"subject\":\"lock:login-timeout\",\"action\":\"take\""#
+        ),
+        "a claim.v1 take: {bus}"
     );
     let claim = fx.git(&origin, &["show", "foremain/claims:login-timeout.yaml"]);
     assert!(
@@ -232,7 +234,11 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
     );
     assert_eq!(r.code, Some(0), "{}", r.all());
     assert!(!claims(&fx, &origin).contains("login-timeout.yaml"));
-    assert!(bus_text(&state_of(&a)).contains("released: teammate-a@party-a: handing over"));
+    let bus = bus_text(&state_of(&a));
+    assert!(
+        bus.contains(r#"\"action\":\"release\",\"reason\":\"handing over\""#),
+        "{bus}"
+    );
 
     // Now B's agent takes it; its claim names the session.
     let t = run(
@@ -325,8 +331,9 @@ fn a_stale_claim_nudges_its_holder() {
     );
     let bus = bus_text(&state_of(&b));
     assert!(
-        bus.contains("issue flaky-test is held by teammate-a and idle") && bus.contains("party-a"),
-        "the nudge is addressed to A's party: {bus}"
+        bus.contains(r#"\"action\":\"nudge\""#)
+            && bus.contains(r#"\"holder\":{\"owner\":\"teammate-a\",\"party\":\"party-a\"}"#),
+        "the nudge names A as holder: {bus}"
     );
 }
 
