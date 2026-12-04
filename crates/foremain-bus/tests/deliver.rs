@@ -780,3 +780,29 @@ fn every_delivery_is_bounded() {
     assert!(out.contains("u2-19") && !out.contains("u2-00"), "{out}");
     assert!(count(&out, "  u2-") < 6, "{out}");
 }
+
+/// A shared namespace whose file appears after the session started (a team
+/// space the daemon creates when the team directory arrives) is read from
+/// its recent events on the next prompt, so its first message is not
+/// skipped; a session the hook has never seen still starts at the end.
+#[test]
+fn a_namespace_that_appears_later_is_read_from_its_recent_events() {
+    let sb = sandbox(&[]);
+    let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: late\n")]);
+    let b = bus(&sb.env, "late");
+    assert!(run(&sb.env, "s1", "SessionStart", &repo).contains("late"));
+    add_line(
+        &b,
+        "shared/team-acme",
+        "info",
+        "s2",
+        "first team message",
+        0,
+        &["session:s1"],
+    );
+    let out = run(&sb.env, "s1", "UserPromptSubmit", &repo);
+    assert!(out.contains("first team message"), "{out}");
+    assert!(!run(&sb.env, "s1", "UserPromptSubmit", &repo).contains("first team message"));
+    let never = run(&sb.env, "s-new", "UserPromptSubmit", &repo);
+    assert!(!never.contains("first team message"), "{never}");
+}

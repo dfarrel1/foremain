@@ -11,6 +11,7 @@ pub mod asks;
 pub mod collect;
 pub mod ctx;
 pub mod keeper;
+pub mod ledger;
 pub mod lens;
 pub mod limits;
 pub mod maps;
@@ -50,6 +51,7 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "resolve"],
     &["sessions", "context"],
     &["sessions", "accounts"],
+    &["sessions", "ledger"],
 ];
 
 /// True when this module builds `path`.
@@ -187,6 +189,7 @@ fn sessions_command() -> Command {
                 .arg(flag("refresh", "Collect now instead of reading the cache (at most every 10 minutes otherwise)"))
                 .arg(json()),
         )
+        .subcommand(ledger::command())
         .subcommand(
             Command::new("keeper")
                 .about("The background keeper as a launchd agent or systemd user unit; dry run by default")
@@ -649,6 +652,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
         }
         "keeper" => keeper_cmd(ctx, m),
+        "ledger" => ledger::run(ctx, m),
         "overwatch" => overwatch_cmd(ctx, m),
         "resolve" | "context" => {
             let mut all = refs::local(ctx);

@@ -59,7 +59,7 @@ pub struct SweepEntry {
 }
 
 /// One done-when item of a track and the evidence that it is met (design
-/// 15.10). `track release` refuses while any item has no evidence.
+/// 15.11). `track release` refuses while any item has no evidence.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 pub struct DoneWhen {
     /// What must be true for the track to be done.
