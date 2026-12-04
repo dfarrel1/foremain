@@ -395,6 +395,13 @@ fn deliver_ns(
         }
         *budget -= text.len();
         rendered.push(text);
+        // The hop is this session receiving the event: its party and person.
+        let mut hop = crate::hops::of_event(&r.event, crate::hops::Hop::Deliver, &id.host);
+        hop.party.clone_from(&id.party);
+        hop.owner.clone_from(&id.owner);
+        hop.session.clone_from(&id.session_id);
+        hop.harness.clone_from(&id.provider);
+        crate::hops::record_for_bus(bus, &hop);
     }
     rendered.reverse();
     let mut sb = rendered.concat();
