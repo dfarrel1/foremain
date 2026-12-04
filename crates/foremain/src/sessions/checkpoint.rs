@@ -113,6 +113,7 @@ pub enum Outcome {
 /// (tracked changes and untracked files, ignored files left out) built in a
 /// temporary index, with `HEAD` as its parent, stored at the session's ref
 /// locally and pushed to `origin` when `push`.
+#[allow(clippy::too_many_lines)]
 pub fn checkpoint_dir(
     dir: &Path,
     sid: &str,
@@ -150,9 +151,7 @@ pub fn checkpoint_dir(
     let mut add: Vec<String> = Vec::new();
     let mut left_out: Vec<String> = Vec::new();
     for f in others.split('\0').filter(|f| !f.is_empty()) {
-        let size = fs::symlink_metadata(dir.join(f))
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let size = fs::symlink_metadata(dir.join(f)).map_or(0, |m| m.len());
         if size > MAX_FILE_BYTES || looks_secret(f) {
             left_out.push(f.to_owned());
         } else {
@@ -320,7 +319,7 @@ pub fn run(ctx: &Ctx, only: &[String], push: bool) -> (Vec<String>, usize) {
 /// The keeper's pass (design 36.4): with `sessions.checkpoint: true`,
 /// checkpoint and push every 15 minutes.
 pub fn keeper_pass(ctx: &Ctx, last: &mut Option<std::time::Instant>) -> Option<Vec<String>> {
-    if !ctx.config.checkpoint || last.is_some_and(|t| t.elapsed() < Duration::from_secs(900)) {
+    if !ctx.config.checkpoint || last.is_some_and(|t| t.elapsed() < Duration::from_mins(15)) {
         return None;
     }
     *last = Some(std::time::Instant::now());
@@ -362,7 +361,7 @@ mod tests {
     fn secrets_and_keys_are_never_pushed() {
         for s in [
             ".env",
-            "a/.env.local",
+            "a/.env.production",
             "id_ed25519",
             "deploy.pem",
             "x/api_token.txt",

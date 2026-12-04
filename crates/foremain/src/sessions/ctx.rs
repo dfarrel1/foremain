@@ -147,6 +147,7 @@ pub fn account_name(dir: &Path, home: &Path) -> String {
 /// The `sessions:` section of `${XDG_CONFIG_HOME}/foremain/config.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct SessionsConfig {
     /// Other computers whose sessions `top` reads over SSH.
     pub machines: Vec<String>,

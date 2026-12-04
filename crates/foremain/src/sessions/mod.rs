@@ -136,6 +136,7 @@ pub fn command(group: &str) -> Option<Command> {
     })
 }
 
+#[allow(clippy::too_many_lines)]
 fn sessions_command() -> Command {
     let terminal = || {
         Arg::new("terminal").long("terminal").value_name("iterm|wezterm|tmux").help("Terminal to open tabs in [default: sessions.terminal, then iTerm2 or WezTerm on macOS, tmux elsewhere]")
