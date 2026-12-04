@@ -263,10 +263,11 @@ fn namespaces_on_the_wire() {
     );
 }
 
-/// An event older than the catch-up window that one computer published while
-/// the other was down is recovered by the daily-digest repair, and only by it.
+/// An event older than the catch-up window, published while the other
+/// computer was down, arrives with the catch-up: after the recent window it
+/// compares day digests and fetches the day that differs.
 #[test]
-fn repair_recovers_what_catch_up_misses() {
+fn catch_up_fetches_an_old_event_whose_day_differs() {
     let now = i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -311,22 +312,12 @@ fn repair_recovers_what_catch_up_misses() {
     b.start();
     std::thread::sleep(Duration::from_millis(500));
 
-    // Control: A without repair. Catch-up asks for events since its newest
-    // ts minus 24 hours, so the 3-day-old event is not fetched.
+    // A starts with the hourly repair far off: its catch-up asks for the
+    // recent window, then compares day digests with B and fetches the day
+    // that differs, so the 3-day-old event arrives at once.
     a.set_config(&cfg(3600, "a"));
     a.start();
     b.wait_for("internal", &recent, &a);
-    std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(
-        count(&a.content("internal"), &old),
-        0,
-        "catch-up fetched an event outside its window"
-    );
-
-    // With repair every second, A finds the differing day and fetches it.
-    a.stop();
-    a.set_config(&cfg(1, "a"));
-    a.start();
     a.wait_for("internal", &old, &b);
     assert_eq!(count(&a.content("internal"), &old), 1);
     assert_eq!(count(&a.content("internal"), &recent), 1);
@@ -511,9 +502,10 @@ fn stale_lane_syncs_over_ssh_both_ways() {
         || b.log_text(),
     );
     wait_until(
+        // Pushed: beta's line and the "link degraded" line abusd posted.
         || {
             b.log_text()
-                .contains("abusd: fallback: sync-ssh b other-computer: pulled 1, pushed 1")
+                .contains("abusd: fallback: sync-ssh b other-computer: pulled 1, pushed 2")
         },
         "the fallback result in the log",
         || b.log_text(),
