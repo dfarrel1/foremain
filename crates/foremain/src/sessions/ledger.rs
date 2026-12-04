@@ -575,14 +575,13 @@ fn run_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
         },
         other => return Err(format!("run {other}: not a verb")),
     };
-    let mut e = match load(ctx, &sid) {
-        Some(e) => e,
-        None => {
-            let cwd = std::env::current_dir().map_err(|x| x.to_string())?;
-            let config_dir = ctx.env.first(&["CLAUDE_CONFIG_DIR"]).map(str::to_owned);
-            let u = observed(&cwd, config_dir, terminal_here(ctx));
-            upsert(ctx, &sid, None, &u, None)?.0
-        }
+    let mut e = if let Some(e) = load(ctx, &sid) {
+        e
+    } else {
+        let cwd = std::env::current_dir().map_err(|x| x.to_string())?;
+        let config_dir = ctx.env.first(&["CLAUDE_CONFIG_DIR"]).map(str::to_owned);
+        let u = observed(&cwd, config_dir, terminal_here(ctx));
+        upsert(ctx, &sid, None, &u, None)?.0
     };
     if verb != "start" && !e.runs.iter().any(|r| r.id == id) {
         return Err(format!(
