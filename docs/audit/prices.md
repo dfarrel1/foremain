@@ -6,7 +6,7 @@ A model is matched by its id as the harness recorded it, after removing a date s
 
 ## Anthropic
 
-Source: https://platform.claude.com/docs/en/about-claude/pricing (model pricing table). Cache write is the 5-minute write rate.
+Source: https://platform.claude.com/docs/en/about-claude/pricing (model pricing table). Cache write is the 5-minute write rate. <!-- no-personal: allow -->
 
 | Model id | Input | Cache write | Cache read | Output | Note |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Source: https://platform.claude.com/docs/en/about-claude/pricing (model pricing 
 
 ## OpenAI
 
-Source: https://developers.openai.com/api/docs/pricing (standard tier). OpenAI bills no separate cache write; cache write is the input rate.
+Source: https://developers.openai.com/api/docs/pricing (standard tier). OpenAI bills no separate cache write; cache write is the input rate. <!-- no-personal: allow -->
 
 | Model id | Input | Cache write | Cache read | Output | Note |
 |---|---|---|---|---|---|
@@ -57,7 +57,7 @@ Source: https://developers.openai.com/api/docs/pricing (standard tier). OpenAI b
 
 ## Google
 
-Source: https://aistudio.google.com/docs/pricing (paid tier, standard; text input). Cache storage per hour is not counted. Cache write is the input rate.
+Source: https://aistudio.google.com/docs/pricing (paid tier, standard; text input). Cache storage per hour is not counted. Cache write is the input rate. <!-- no-personal: allow -->
 
 | Model id | Input | Cache write | Cache read | Output | Note |
 |---|---|---|---|---|---|
