@@ -50,7 +50,7 @@ fn person(owner: &'static str, party: &str) -> Person {
     };
     p.git(&["init", "-q"]);
     p.git(&["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "init"]);
-    fs::write(p.repo.join(".foremain.yaml"), "bus: b\n").unwrap();
+    fs::write(p.repo.join(".agent-bus.yaml"), "bus: b\n").unwrap();
     p
 }
 
