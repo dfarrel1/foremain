@@ -35,7 +35,7 @@ impl Proxy {
                 let stop = Arc::new(AtomicBool::new(false));
                 f.lock().unwrap().push(stop.clone());
                 let (c2, s2) = (client.try_clone().unwrap(), server.try_clone().unwrap());
-                std::thread::spawn(move || pump(client, server, Some(stop)));
+                std::thread::spawn(move || pump(client, server, Some(&stop)));
                 std::thread::spawn(move || pump(s2, c2, None));
             }
         });
@@ -50,7 +50,7 @@ impl Proxy {
     }
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, stop: Option<Arc<AtomicBool>>) {
+fn pump(mut from: TcpStream, mut to: TcpStream, stop: Option<&AtomicBool>) {
     let mut buf = [0u8; 16 * 1024];
     loop {
         if stop.as_ref().is_some_and(|s| s.load(Ordering::SeqCst)) {
