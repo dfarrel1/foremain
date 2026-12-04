@@ -217,7 +217,10 @@ fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
     relay(&a, &c);
     let (list_c, _) = c.ok(&[], &["asks", "list"]);
     assert!(!list_c.contains("Merge the bus change?"), "{list_c}");
-    let o = c.run(&[("FOREMAIN_BUS_SHARED", "1")], &["asks", "answer", &id, "no"]);
+    let o = c.run(
+        &[("FOREMAIN_BUS_SHARED", "1")],
+        &["asks", "answer", &id, "no"],
+    );
     let err = String::from_utf8_lossy(&o.stderr);
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(err.contains("is not who the ask is for"), "{err}");
