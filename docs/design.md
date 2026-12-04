@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge and the keeper's daily check, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -2229,7 +2229,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written. Designed: the converge entries, the `top` badge and the keeper check. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet`, the OpenTelemetry export, the `top` badge and the keeper's daily check are written. Designed: the converge entries. Rows below say which.
 
 ### 30.1 What is read
 
@@ -2299,8 +2299,8 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 
 | Place | What it shows | Status |
 |---|---|---|
-| `foremain top` | The computers line carries a drift badge per machine: `≠3` when the last fleet check found three rows that matter, nothing when it found none; read from `${XDG_STATE_HOME}/foremain/peripheral/fleet.json` | designed |
-| Keeper | `foremain sessions keeper run` runs `foremain peripheral fleet` once a day, writes `fleet.json`, and posts one bus line only when a row that matters is new since the last check | designed |
+| `foremain top` | The computers line carries a drift badge per machine: `≠3` when the last fleet check found three rows that matter, nothing when it found none; read from `${XDG_STATE_HOME}/foremain/peripheral/fleet.json` | written |
+| Keeper | `foremain sessions keeper run` runs `foremain peripheral fleet` once a day, writes `fleet.json`, and posts one bus line only when a row that matters is new since the last check | written |
 
 ### 30.7 Build order
 
@@ -2311,7 +2311,7 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA2 | `foremain peripheral diff` and `fleet` (SSH and exec), severity, bare-folder flags | written |
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
-| PA5 | `top` drift badge; the keeper's daily check | designed |
+| PA5 | `top` drift badge; the keeper's daily check | written |
 
 ## 31. Capacity awareness
 

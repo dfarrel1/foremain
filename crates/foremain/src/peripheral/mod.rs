@@ -269,6 +269,8 @@ pub struct FleetRun {
     pub state: fleet::FleetState,
     /// The report.
     pub text: String,
+    /// Rows that matter and were not in the check before this one.
+    pub new_matters: Vec<foremain_core::peripheral_drift::Drift>,
 }
 
 /// Run one fleet check: read every target, compare, write `fleet.json`, and
@@ -300,6 +302,11 @@ pub fn run_fleet(
     let reference = against.unwrap_or(&ctx.machine).to_owned();
     let taken_at = foremain_core::time::Timestamp::from_unix(ctx.now).rfc3339_seconds();
     let (state, per) = fleet::assess(&got, &reference, &taken_at);
+    let before = fleet::load(&ctx.state);
+    let new_matters = fleet::new_matters(before.as_ref(), &state)
+        .into_iter()
+        .cloned()
+        .collect();
     fleet::save(&ctx.state, &state)?;
     let mut text = fleet::render(&got, &per, &reference);
     if otel
@@ -342,7 +349,11 @@ pub fn run_fleet(
             Err(e) => format!("Not sent to {base}: {e}\n"),
         });
     }
-    Ok(FleetRun { state, text })
+    Ok(FleetRun {
+        state,
+        text,
+        new_matters,
+    })
 }
 
 fn fleet_cmd(m: &ArgMatches) -> Result<ExitCode, String> {

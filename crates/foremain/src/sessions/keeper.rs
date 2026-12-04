@@ -363,6 +363,41 @@ pub fn overwatch_open(ctx: &Ctx, term: &dyn Terminal) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The daily peripheral fleet check (design 30.6): when a day has passed
+/// since the last, run it, and post one bus line only when a row that
+/// matters is new.
+fn fleet_once(ctx: &Ctx) {
+    use crate::peripheral::fleet;
+    if !fleet::due(fleet::load(&ctx.state).as_ref(), ctx.now) {
+        return;
+    }
+    let run = match crate::peripheral::run_fleet(None, &[], None, true) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("keeper: peripheral fleet: {e}");
+            return;
+        }
+    };
+    let news: Vec<_> = run.new_matters.iter().collect();
+    let Some(line) = fleet::bus_line(&run.state.reference, &news) else {
+        return;
+    };
+    eprintln!("keeper: {line}");
+    if let Some(bus) = ctx.config.bus.as_deref()
+        && let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus))
+    {
+        let o = foremain_bus::ops::PostOpts {
+            level: "info".into(),
+            topic: "peripheral".into(),
+            msg: line,
+            ..Default::default()
+        };
+        if let Err(e) = foremain_bus::ops::post(&opened.bus, &opened.identity, &o) {
+            eprintln!("keeper: bus: {e}");
+        }
+    }
+}
+
 /// The keeper loop. Never returns unless `once`.
 pub fn run(
     ctx_fn: &dyn Fn() -> Result<Ctx, String>,
@@ -373,6 +408,7 @@ pub fn run(
     let mut last_overwatch: Option<Instant> = None;
     let mut last_publish: Option<Instant> = None;
     let mut last_limits: Option<Instant> = None;
+    let mut last_fleet: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -411,6 +447,10 @@ pub fn run(
                         Ok(lines) => lines.iter().for_each(|l| eprintln!("keeper: {l}")),
                         Err(e) => eprintln!("keeper: limit recovery: {e}"),
                     }
+                }
+                if last_fleet.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
+                    last_fleet = Some(Instant::now());
+                    fleet_once(&ctx);
                 }
             }
             Err(e) => eprintln!("keeper: {e}"),
