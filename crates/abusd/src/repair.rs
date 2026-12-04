@@ -131,14 +131,14 @@ mod tests {
         )])
     }
 
-    /// The 4 Dec shape on the laptop (the dialer): it hears the workhorse,
-    /// the workhorse reports hearing nothing from it. Step 1: redial.
+    /// The 4 Dec shape on the laptop (the dialer): it hears the desktop,
+    /// the desktop reports hearing nothing from it. Step 1: redial.
     #[test]
     fn the_dialer_redials_when_the_peer_hears_nothing_from_it() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
         h.canary(
-            &canary("workhorse", 100),
+            &canary("desktop", 100),
             Some(&report("laptop", 99)),
             100,
             (&[], "t"),
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(decide(&h, 100), None);
         let t = 100 + h.degraded_after + 60;
         h.canary(
-            &canary("workhorse", t),
+            &canary("desktop", t),
             Some(&report("laptop", 99)),
             t,
             (&[], "t"),
@@ -155,19 +155,19 @@ mod tests {
         assert_eq!(s.word(), "redial");
         assert!(
             s.why()
-                .contains("workhorse reports it has received nothing from laptop")
+                .contains("desktop reports it has received nothing from laptop")
         );
-        assert!(late_summary(&h, t).unwrap().contains("laptop to workhorse"));
+        assert!(late_summary(&h, t).unwrap().contains("laptop to desktop"));
         // The listener never redials.
         h.dials = false;
         assert_eq!(decide(&h, t), None);
     }
 
-    /// The same outage on the workhorse (the listener): the laptop's daemon
+    /// The same outage on the desktop (the listener): the laptop's daemon
     /// is on the link but nothing arrives. Step 2, after step 1's chance.
     #[test]
     fn the_listener_drops_a_silent_session_after_the_dialer_had_its_chance() {
-        let mut h = Health::new("ops", "internal", "workhorse", 0, &["laptop".into()]);
+        let mut h = Health::new("ops", "internal", "desktop", 0, &["laptop".into()]);
         h.presence("laptop", true, 10);
         h.event("laptop", "E", 20);
         let first = 20 + h.degraded_after + 1;
