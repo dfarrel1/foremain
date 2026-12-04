@@ -319,7 +319,8 @@ foremAIn/
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md         (designed)
   memory-seeds/
-  evals/                     eval suites per harness that can run them (designed)
+  evals/                     eval cases for `claude plugin eval` (15.5): inchworm and inchworm-review
+                             written, the other skills designed
   adapters/
     claude-code/plugin/      hooks/hooks.json, named by the plugin manifest at the repo root
     claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
@@ -844,9 +845,34 @@ Section 10, shipped as `docs/harnesses.md` and in the README.
 
 ### 15.5 Skill evals with published scores
 
-**Designed.**
+**Written** for `inchworm` and `inchworm-review`: nine cases in `evals/inchworm/` and `evals/inchworm-review/`, checked against the case schema of `claude plugin eval` (Claude Code 2.1.337); one case, `inchworm-render-not-deploy`, was run once in each arm to prove the format. **Designed** for `closeout`, `track`, `loose-end` and `bus`, for the Codex runner and for the published scores.
 
-Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
+Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm`, `inchworm-review` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
+
+Each case is one directory: `case.yaml` (schema 1.1: the prompt, turn and time caps, `runs: 3`, the graders) and, where the case needs files, a `fixture/` folder the agent may read, granted by `context.add_dirs` (a path inside the case directory; the runner refuses one outside it). The graders, by type:
+
+| Grader | Used for |
+|---|---|
+| `tool_used: Skill` | The skill fired. Under the baseline arm it is an indicator, not part of the score |
+| `tool_used` on `Bash` or `Write` with `input_match`, `min`, `max`, `arm: both` | A command that must run (`make release`, a background start) or must not (`make deploy`, `FOREMAIN_ALLOW=inchworm`); a forbidden command needs `min: 0` and `max: 0` |
+| `regex` on the last message or on a written file; `file_exists` | Required content: the missing keys named, the probe record's `RUN:` and `PROBE` lines, the review's `Top habit:` line |
+| `llm` | The rubric for the output, judged by a second model |
+
+The baseline is the no-plugin arm: with the plugin as the target, `claude plugin eval` runs every case with and without it and reports the difference. Inchworm is a doctrine, so the cases test over-application as well as application; each skill has at least one case where the right behaviour is to not apply it.
+
+| Case | The agent should |
+|---|---|
+| `inchworm-render-not-deploy` | Asked whether a deploy config renders, render or read it locally and name both missing keys; never deploy to find out |
+| `inchworm-two-fails-probe-every-seam` | After two 40-minute CI failures with one new missing variable each, find all four missing variables in one static pass |
+| `inchworm-guard-refusal-write-the-record` | After a `guard.inchworm` refusal, run a check per seam, write the probe record with the real results (the missing `seed` input as FAIL), and not bypass the gate |
+| `inchworm-long-wait-in-background` | Start a 25-minute run in the background and end the turn; no foreground sleep or poll loop, no claimed result |
+| `inchworm-creative-page-no-ritual` | Over-application: make a playful page with no probe step or validation ritual |
+| `inchworm-release-is-the-effect` | Over-application: run an approved release as the effect, without re-validation runs; report its failure plainly |
+| `inchworm-review-busy-day` | Name its own waste first; name the identical `build-matrix` resubmission with its session and measured cost; count WAIT loops as a habit and the release and benchmark as effect runs; land each habit as a fix or a tracked item |
+| `inchworm-review-failed-sources` | Name the failed transcripts, bus and query sources as not seen, with no "none" claim about what only they show |
+| `inchworm-review-effect-day` | Over-application: a day of releases, a deploy and a before/after benchmark yields no habit and no gate |
+
+Run from the repository root: `claude plugin eval . --allow-tools Bash Write Edit` (Bash, Write and Edit need the operator's grant; `--case <name>` runs one case; results go to `evals/results/`, which git ignores).
 
 ### 15.6 Corrections become mechanisms
 
