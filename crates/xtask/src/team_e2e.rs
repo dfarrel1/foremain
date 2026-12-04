@@ -633,8 +633,9 @@ pub struct LiveSession {
 pub struct LivePerson {
     pub party: String,
     pub handle: String,
-    /// `local`, `ssh:<host>`, or `ssh-docker:<host>:<container>` (the runner
-    /// creates the container from `image`, publishing the team port).
+    /// `local`, `ssh:<host>`, `docker:<container>` or
+    /// `ssh-docker:<host>:<container>` (the runner creates the container from
+    /// `image`, publishing `publish`, and removes it at the end).
     pub place: String,
     pub machine: String,
     pub root: String,
@@ -673,9 +674,10 @@ impl LivePerson {
             ["local"] => Place::Local,
             ["ssh", host] => Place::Ssh((*host).to_owned()),
             ["ssh-docker", host, c] => Place::SshDocker((*host).to_owned(), (*c).to_owned()),
+            ["docker", c] => Place::Docker((*c).to_owned()),
             _ => {
                 return Err(format!(
-                    "place {:?}: use local, ssh:<host> or ssh-docker:<host>:<container>",
+                    "place {:?}: use local, ssh:<host>, docker:<container> or ssh-docker:<host>:<container>",
                     self.place
                 ));
             }
@@ -699,6 +701,28 @@ impl LivePerson {
             model: leak(first.map_or("none", |s| s.model.as_str())),
             extra: vec![("OTEL_EXPORTER_OTLP_ENDPOINT".into(), collector.to_owned())],
         })
+    }
+}
+
+/// `docker <args>` on this machine, or on `host` over ssh.
+fn docker_on(host: Option<&str>, args: &[&str]) -> Result<String, String> {
+    match host {
+        None => docker(args),
+        Some(h) => {
+            let line = std::iter::once("docker")
+                .chain(args.iter().copied())
+                .map(shq)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let o = Command::new("ssh")
+                .args([h, "--", &line])
+                .output()
+                .map_err(|e| format!("ssh {h}: {e}"))?;
+            if !o.status.success() {
+                return Err(format!("docker {args:?} on {h}: {}", String::from_utf8_lossy(&o.stderr)));
+            }
+            Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        }
     }
 }
 
@@ -851,34 +875,23 @@ pub fn live(config: &str) -> Result<String, String> {
         .map(|lp| lp.person(&cfg.collector))
         .collect::<Result<_, _>>()?;
     // The container machine, made fresh and removed at the end.
-    let mut made = vec![];
+    let mut made: Vec<(Option<String>, String)> = vec![];
     for (lp, p) in cfg.people.iter().zip(&people) {
-        if let Place::SshDocker(host, c) = &p.place {
-            let mut args = vec![
-                "docker".to_owned(),
-                "run".into(),
-                "-d".into(),
-                "--name".into(),
-                c.clone(),
-                "--hostname".into(),
-                c.clone(),
-                "-v".into(),
-                format!("{}:{}:ro", lp.bin, p.bin),
-            ];
-            if !lp.publish.is_empty() {
-                args.extend(["-p".into(), lp.publish.clone()]);
-            }
-            args.extend([cfg.image.clone(), "sleep".into(), "infinity".into()]);
-            let line = args.iter().map(|a| shq(a)).collect::<Vec<_>>().join(" ");
-            let st = Command::new("ssh")
-                .args([host.as_str(), "--", &line])
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !st.success() {
-                return Err(format!("could not start container {c} on {host}"));
-            }
-            made.push((host.clone(), c.clone()));
+        let (host, c) = match &p.place {
+            Place::SshDocker(host, c) => (Some(host.clone()), c.clone()),
+            Place::Docker(c) => (None, c.clone()),
+            Place::Local | Place::Ssh(_) => continue,
+        };
+        let mut args = vec![
+            "run".to_owned(), "-d".into(), "--name".into(), c.clone(),
+            "--hostname".into(), c.clone(), "-v".into(), format!("{}:{}:ro", lp.bin, p.bin),
+        ];
+        if !lp.publish.is_empty() {
+            args.extend(["-p".into(), lp.publish.clone()]);
         }
+        args.extend([cfg.image.clone(), "sleep".into(), "infinity".into()]);
+        docker_on(host.as_deref(), &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+        made.push((host, c));
     }
     let cleanup = |people: &[Person]| {
         for p in people {
