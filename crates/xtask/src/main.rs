@@ -12,6 +12,8 @@
 //! - `team-e2e containers --bin-dir <dir> --image <image>`: the end-to-end
 //!   team scenarios with each person's machine in its own container
 //!   (`docs/team-e2e.md`).
+//! - `team-e2e live --config <file>`: the same scenarios across real
+//!   machines with real harness sessions (`docs/team-e2e.md`).
 
 mod seeds;
 mod team_e2e;
@@ -61,8 +63,9 @@ fn main() -> ExitCode {
         ["team-e2e", "containers", "--bin-dir", bin, "--image", image] => {
             team_e2e::containers(bin, image)
         }
+        ["team-e2e", "live", "--config", config] => team_e2e::live(config),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | team-e2e containers --bin-dir <dir> --image <image>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file>"
                 .into(),
         ),
     };
