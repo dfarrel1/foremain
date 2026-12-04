@@ -369,6 +369,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | Command | Purpose | Replaces |
 |---|---|---|
 | `foremain adapter install\|uninstall\|status <harness>` | Write, remove or show one harness's wiring; dry run by default | Hand-edited settings; `git-hooks/install-global` for `git` |
+| `foremain audit [--since 7d] [--json] [--explain] [--no-save]` | A receipt of the time and money agents spent on waste a foremAIn feature removes, read from the session logs on this computer; read-only, no network (section 35) | New |
 | `foremain run <harness> -- <args>` | Start any agent with session registration, cold start and a post-exit check | New |
 | `foremain hook --harness <h> <event>` | Every hook, for every harness | 16 hook scripts; `abus deliver --hook <kind>` |
 | `foremain git-hook <name>` | Git hook dispatcher: foremAIn's checks, then the repo's own hook with stdin preserved | `git-hooks/dispatch` |
@@ -2689,7 +2690,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 ## 35. `foremain audit`
 
-**Status:** designed. This section is the design; the build order (35.10) says what is built.
+**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, operator type, closing line, terminal receipt, `--json`, history). Designed: AU2 to AU4. The build order (35.11) says which.
 
 `foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
 
@@ -2708,14 +2709,14 @@ One reader per harness turns its store into one event stream per session: model 
 
 | Harness | Store read | Token counts | Status |
 |---|---|---|---|
-| Claude Code | `~/.claude/projects/*/*.jsonl` and `*/subagents/*.jsonl` (`CLAUDE_CONFIG_DIR` respected) | per call, from `message.usage`, deduplicated on (`requestId`, `message.id`) as in 24.2 | designed |
-| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` respected) | per call, from `token_usage_record` or `event_msg`/`token_count` `last_token_usage` | designed |
-| pi | `~/.pi/agent/sessions/*/*.jsonl` | per call, from an assistant message's `usage` | designed |
-| Gemini CLI, Antigravity | `~/.gemini/tmp/*/chats/session-*.json` | per message `tokens` | designed |
+| Claude Code | `~/.claude/projects/*/*.jsonl` and `*/subagents/*.jsonl` (`CLAUDE_CONFIG_DIR` respected) | per call, from `message.usage`, deduplicated on (`requestId`, `message.id`) as in 24.2 | built |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` respected) | per call, from `token_usage_record` or `event_msg`/`token_count` `last_token_usage`; shell commands from `exec_command` calls and from the `exec_command` calls inside `exec` scripts | built |
+| pi | `~/.pi/agent/sessions/*/*.jsonl` | per call, from an assistant message's `usage`; a local provider (`ollama`, `lmstudio`) is counted, not priced | built |
+| Gemini CLI, Antigravity | `~/.gemini/tmp/*/chats/session-*.json` | per message `tokens` | designed (AU4); listed as found and not read |
 | Hermes | `~/.hermes/state.db` (SQLite, opened read-only and immutable) | per session totals | designed; counted as `granularity: session` |
 | Cursor agent, Grok Build, OpenClaw | their local session stores, when found | as each records them | designed: listed as found and not read until a reader exists |
 
-The window is the last 7 days by default (`--since 7d`, `--since 30d`, or a date). A session belongs to the window by the time of each event, so a session that started earlier counts only its events inside the window.
+Every file last changed inside the window (and the previous window, 35.7) is read, largest first, from a shared queue across all cores; a line whose timestamp is older than the earlier window is dropped before it is parsed. The window is the last 7 days by default (`--since 7d`, `--since 30d`, or a date). A session belongs to the window by the time of each event, so a session that started earlier counts only its events inside the window.
 
 ### 35.3 Waste categories
 
@@ -2730,9 +2731,9 @@ Each category is one rule over the event streams. A second of agent time and a t
 | `idle-on-you`: agents idle waiting on you | From the end of an agent's turn to the person's next prompt in the same session, for gaps from 1 minute to 4 hours that contain no limit notice. A longer gap is a parked session and is not counted | the gap | none | the needs-you queue on the phone with push (`foremain serve`, 11) and `foremain top` (27), which put the waiting question in front of the person | written |
 | `cache-expired`: context re-cached after a pause | A model call that follows a pause of over 5 minutes in its session and writes 50,000 tokens or more to the cache | none | its cache-write tokens at the write price minus the same tokens at the cache-read price: what the pause cost over a cache hit | the same needs-you queue: an answer within the cache lifetime keeps the cache | written |
 | `context-over-200k`: context carried past 200k | A model call whose context (input + cache write + cache read) is over 200,000 tokens, the default context budget of 25.1 | none | the call's input-side cost times (context − 200,000) / context | the `handoff` skill (built); the automatic context budget and handoff (25.1, designed) | built |
-| `destructive`: destructive commands attempted | A shell command that `foremain_core::guard::check_shell` refuses with the default context (destructive-git guard), plus a command a foremAIn hook already refused in the session (its result carries the refusal) | none | none | the guards (13.3) | built |
+| `destructive`: destructive commands attempted | A shell command that `foremain_core::guard::check_shell` refuses with the default context (destructive-git guard), plus a command a guard hook already refused in the session (its result carries foremAIn's override line, or its predecessor's `AGENT_ALLOW_` line), counted once per distinct command per session | none | none | the guards (13.3) | built |
 
-`destructive` prints its count and either `(would be refused)` or `(refused by foremAIn)` when every attempt was already refused. Durations come from the tool call's request and result times; a tool call whose result is missing (the session ended) has no duration and is not counted for time.
+`destructive` prints its count and `(would be refused)`, `(N already refused)` or `(all refused by a hook)`. Durations come from the tool call's request and result times; a tool call whose result is missing (the session ended) has no duration and is not counted for time.
 
 ### 35.4 Cost
 
@@ -2756,7 +2757,7 @@ One label for the person behind the fleet, from measured ratios over the window,
 | 8 | THE NIGHT SHIFT | over 30% of model calls between 00:00 and 05:00 local time | The agents keep the lights on. Somebody should tell the landlord. |
 | 9 | THE FOREMAN IN TRAINING | none of the above | Some waste, no single villain. The receipt has a line for each. |
 
-"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
+"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. "Active agent time" is the sum, per session, of the gaps of at most 10 minutes between its model calls and tool events. "At once" counts the sessions with a model call in the same 10-minute slot. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
 
 ### 35.6 The closing line
 
@@ -2764,13 +2765,13 @@ One sentence under the operator type, about the work, from fixed templates: thre
 
 ### 35.7 Week over week
 
-After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when they reach back that far (Claude Code keeps 30 days by default), else from the newest history line at least 6 days old. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
+After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
 
 ### 35.8 Output
 
 | Form | What it is |
 |---|---|
-| Terminal | The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
+| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
 | `--json` | Schema `audit.v1`: window, harnesses read and skipped with reasons, per-category count, seconds, money, the rule's parameters, totals, the operator type, the closing line, the previous window, the price table's date and the billing kind. No other fields |
 | `--image <file.png>` | The share image (35.9) |
 | `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
@@ -2796,10 +2797,10 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | Step | Built | Gate |
 |---|---|---|
 | AU0 | This section | |
-| AU1 | Readers for Claude Code, Codex, pi and Gemini; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
+| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
-| AU4 | Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+| AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
 
 ## 36. Continuity through disruption
 

@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
+pub mod audit;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
@@ -245,6 +246,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "audit",
+        about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
+        verbs: &[],
+    },
+    Group {
         name: "usage",
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
@@ -367,7 +373,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review",
+            | "review" | "audit",
         ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
@@ -407,6 +413,10 @@ pub fn command() -> Command {
         }
         if g.name == "serve" {
             root = root.subcommand(serve_cmd::command());
+            continue;
+        }
+        if g.name == "audit" {
+            root = root.subcommand(audit::command());
             continue;
         }
         if g.name == "usage" {
@@ -654,6 +664,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("forge", _) => forge_cmd::run(gm),
         ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
         ("review", _) => review::run(gm),
