@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -392,6 +392,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus import-legacy` | Add a version 1 per-clone file to the daemon's import list | `abus legacy-path`, `abus legacy-add` |
 | `foremain bus service install\|uninstall\|status` | launchd agent (macOS) or systemd user unit (Linux) for `abusd` | Hand-written units |
 | `foremain bus watch [--bus <name>]... [--all] [--machine\|--program\|--session\|--kind ...] [--once]` | Live read-only view of every bus message: who sent what to whom, requests, decisions, status, acks; unacknowledged requests first (28) | New |
+| `foremain bus status [--bus <name>] [--json\|--line]` | Who is up on each bus and whether each direction of each link delivers: each computer and party, up or down, both directions' last delivery, link mode (live, ssh fallback, off), reconnects in the last hour, the repair under way, live sessions per computer; exit 1 when anything is degraded; `--line` prints one line for a status bar (12.1) | `abus health` |
+| `foremain bus repair [--peer <machine>] [--host <ssh host>]` | The repair ladder by hand: restart `abusd` here, then on the other computer over ssh, then copy missing events both ways over ssh; prints what each step did and whether the link healed (12.1) | New |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, the job-runner rows script |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
@@ -624,6 +626,30 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Loop program and results | New | `.foremain/loops/<name>.md` (person-edited) | `.foremain/loops/<name>.results.tsv` | `loop.v1` |
 | Usage ledger | New | Yes | `${XDG_STATE_HOME}/foremain/usage/ledger-YYYY-MM.jsonl`, append-only, numbers only (section 24; designed) | `usage-call.v1`, `usage-limit.v1` |
 | foremAIn state | Scattered stamps | n/a | `${XDG_STATE_HOME}/foremain/` (hook stamps, throttles, `foremain.log` and `deliver.log` capped at 256 KB) | Internal |
+
+
+### 12.1 Link health and repair
+
+Each `abusd` judges both directions of its link to every other computer by what arrives, never by whether a process runs. Written: the code and its tests run two daemons on one computer; it has not yet run between two real computers.
+
+**Canary.** Every `canary_seconds` (default 30) each lane publishes a canary on `<base>/@canary`, signed with the machine key: machine, party, internal buses, a hash of the trusted keys. Beside it, `heard` reports, per other computer, when this one last received from it and the id of the last event received, with its own signature `heard_sig`. The canary and its first signature are the agent-bus daemon's format, so either build verifies the other's canaries; an agent-bus daemon sends no report.
+
+**Health file** (`health.v2`, `foremain_core::bus::health`): `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` (shared spaces `<bus>@<space>.json`). Per peer: last canary and event received, the peer's report of when it last received from here (converted to this computer's clock by age, so clock offset does not matter), whether its daemon is announced on the link, its appearances in the last hour, configuration drift. Per lane: the last repair step and the last ssh copy. "From" a peer is late when nothing arrived for `degraded_seconds` (default 300); "to" a peer is late when the peer reports it received nothing from here for that long, and unknown when the peer does not report or its report is itself older than the limit.
+
+**Repair ladder.** Each step is logged and posted on the bus (topic `link`, from `abusd`), on the computer's own outgoing direction, the one that still works when the other does not:
+
+| Step | Who | When | What |
+|---|---|---|---|
+| 1 redial | the dialing daemon | its peer reports nothing from here for `degraded_seconds` while this side hears the peer | exits non-zero; the service manager restarts it and it dials a fresh session |
+| 2 drop the session | the listening daemon | nothing from a peer whose daemon is announced on the link, for 1.5 × `degraded_seconds` (step 1 first) | exits non-zero, dropping every inbound session; the dialer reconnects |
+| 3 stalled receive | either | on its own thread, outside the async runtime: the runtime has not ticked for 60 s; or bytes have waited unread in a link socket for 60 s with nothing received (Linux, `/proc/net/tcp`); or a peer is on the link and nothing was received for `stall_seconds` (default 600) | appends a `link` line and exits with status 3 |
+| 4 ssh copy | the computer with `fallback_ssh` in `abusd.json` | while any direction is late, every 60 s | copies each internal bus's missing lines both ways over ssh (only lines the live path accepts); the link mode reads "ssh fallback" |
+
+Both units restart `abusd` on a non-zero exit: launchd `KeepAlive` with `SuccessfulExit` false, systemd `Restart=on-failure`. A dialing daemon that hears nothing from any peer for `stale_seconds` (default 900) also exits to redial. A lane that heals posts so and catches up at once.
+
+**Catch-up.** On a reconnect a daemon asks each peer for its events since it last heard from them, less 600 s (at most a day back), page by page (200 envelopes), then compares day digests and fetches only the days that still differ. A daemon in sync fetches nothing. Peer appearances queued during a catch-up are one batch, one catch-up. Every Zenoh receive hands its sample to an unbounded channel from a callback, so the receive thread never blocks, and query replies are sent from blocking threads, never from the runtime's workers.
+
+**Seeing it.** `foremain bus status` prints the whole picture and exits 1 when degraded; `foremain bus status --line` prints one line for a status bar; `foremain top`'s BUSES line (27) and `foremain bus watch`'s header (28) show a late direction in red with the repair under way. `foremain bus repair` runs steps 1, 2 and 4 by hand (step 2 over ssh on the other computer). Written.
 
 ## 13. Safety model
 
@@ -1987,6 +2013,8 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 
 ### 27.1 The screen
 
+BUSES has one row per bus and peer from each lane's health file (12.1): both directions named and aged (`desktop → laptop 28s ago`, `laptop → desktop NOT ARRIVING 18m`), green while delivering, amber when slow, red when not arriving, with the repair under way and the reconnects in the last hour; a configured peer never heard is `not joined yet` in grey, and a direction nobody reports (an agent-bus daemon's version 1 file) is `unknown` in grey. Rows from other computers keep their colours. Written.
+
 The screen reads top to bottom in order of importance, one line per item, in aligned columns.
 
 ```
@@ -2056,7 +2084,7 @@ Names are at most 36 characters. The project column carries the repository, so n
 
 A row's state is one of working, needs you, waiting, stopped, or unknown. Working, needs you and waiting follow the harness's status and the transcript (`session_view::classify`, unchanged from `session-top`).
 
-Stopped comes from the account, not from transcript text. Each Claude Code account's current usage is read with `claude -p /usage` (run in an empty folder with that account's `CLAUDE_CONFIG_DIR`, no API key), at most every 10 minutes, in the background (on a thread in the `top` screen; as a separate `foremain sessions accounts` process from `top --json`, which another computer runs over SSH and which exits as soon as it prints), under a lock (`${XDG_STATE_HOME}/foremain/accounts.lock`), into `accounts.json`; Codex limits come from its rollout files. When an account's usage is younger than 30 minutes, a session on it is stopped exactly when a limit is used up (unless it is working), and a stop read from an old transcript line is cleared. Only a session whose account usage is not known keeps the transcript's word (`session_view::reconcile_limits`). Off with `sessions.accounts: false` or `FOREMAIN_ACCOUNTS=off`.
+Stopped comes from the account, not from transcript text. Each Claude Code account's current usage is read with `claude -p /usage` (run in an empty folder with that account's `CLAUDE_CONFIG_DIR`, no API key), at most every 10 minutes, in the background (on a thread in the `top` screen; as a separate `foremain sessions accounts` process from `top --json`, which another computer runs over SSH and which exits as soon as it prints), under a lock (`${XDG_STATE_HOME}/foremain/accounts.lock`), into `accounts.json`; Codex limits come from its rollout files. When an account's usage is younger than 30 minutes, a session on it is stopped exactly when a limit is used up (unless it is working), and a stop read from an old transcript line is cleared. Only a session whose account usage is not known keeps the transcript's word (`session_view::reconcile_limits`). Off with `sessions.accounts: false` or `FOREMAIN_ACCOUNTS=off`. A live session counts under the account its own process's `CLAUDE_CONFIG_DIR` names (read from `/proc/<pid>/environ` on Linux; unset is `default`), not the first config folder whose registry holds it: account folders often link `sessions/` and `projects/` to one shared folder, and then transcript limit notices are credited to no account. Written.
 
 A state value this version does not know (a newer computer sent it) is read as unknown and shown with the stuck and stopped rows; it never fails the computer's rows or the view.
 
@@ -2085,6 +2113,7 @@ A state value this version does not know (a newer computer sent it) is read as u
 
 ```
  foremain bus watch  10:00:00 UTC   2 open requests   ▶ 3 requests  ◆ 1 decisions  · 3 status  ✓ 1 acks
+ link team: live, last from buildbox 12s
  buses team   showing everything
 
  ▶ OPEN REQUESTS  2   last 24 h, nobody has acknowledged or answered them
@@ -2098,6 +2127,8 @@ A state value this version does not know (a newer computer sent it) is read as u
   09:06  team  ✓ ack     buildbox · bbbbbbbb  → session aaaaaaaa  ACK 2027-01-15T09:05:00Z
   09:05  team  ▶ request laptop · parser      → session bbbbbbbb  can you run the integration suite?       ✓ answered
 ```
+
+The second line is each lane's link (12.1), a late direction and its repair in red. Written.
 
 Each line: time, bus, kind, sender (computer and track, else the first eight characters of the session), recipient (`to`, else a leading `TO session <id>:` in the text, which is moved out of the text; `everyone` when neither), the text, and for a request whether it is open (with its age) or answered. `enter` opens a message: the full text, its id, time, topic, namespace, program, session, what it answers, and each acknowledgement or reply it received.
 
