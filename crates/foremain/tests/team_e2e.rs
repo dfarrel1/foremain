@@ -535,7 +535,12 @@ fn a_message_crosses_parties_and_is_acked_with_every_hop_observed() {
     let id = post(a, "a-codex", "hello from party-a codex", "party:party-b");
     t.wait_all(&id, &[b, c]);
     let shown = b.deliver("b-claude", "UserPromptSubmit");
-    assert!(shown.contains("hello from party-a codex"), "{shown}");
+    assert!(
+        shown.contains("hello from party-a codex"),
+        "delivered: {shown:?}\nB's team file:\n{}\ndeliver.log:\n{}",
+        b.team_file(),
+        fs::read_to_string(b.root.join("state/foremain/deliver.log")).unwrap_or_default()
+    );
     assert!(shown.contains("external=true") || shown.contains(NS), "{shown}");
     b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS, "--note", "seen"]);
     let back: Vec<Value> = {
@@ -639,7 +644,10 @@ fn a_routed_ask_reaches_its_person_and_only_them() {
         String::from_utf8_lossy(&o.stdout).into_owned()
     };
     let first = hook("a-codex");
-    assert!(first.contains("answered \"yes\"") && first.contains("teammate-b"), "{first}");
+    assert!(
+        first.contains("answered") && first.contains("yes") && first.contains("via teammate-b"),
+        "{first}"
+    );
     assert!(!hook("a-codex").contains("answered"), "delivered twice");
 }
 
