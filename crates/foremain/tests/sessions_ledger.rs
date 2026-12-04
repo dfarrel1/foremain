@@ -245,3 +245,73 @@ fn restore_plans_coordinators_first_under_their_accounts_and_says_what_it_skips(
             .exists()
     );
 }
+
+#[test]
+fn a_long_run_is_recorded_through_its_phases_and_named_in_the_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let w = home.display().to_string();
+    let run = |args: &[&str]| {
+        let mut v = vec!["sessions", "ledger", "run"];
+        v.extend_from_slice(args);
+        fm(&home, &v, None, &[])
+    };
+    let o = fm(
+        &home,
+        &[
+            "sessions",
+            "ledger",
+            "record",
+            "--session",
+            "s-1",
+            "--cwd",
+            &w,
+        ],
+        None,
+        &[],
+    );
+    assert!(o.status.success(), "{}", out(&o));
+    let o = run(&[
+        "start",
+        "--session",
+        "s-1",
+        "--id",
+        "bench-7",
+        "--what",
+        "timed bench run",
+        "--resume",
+        "bench resume 7",
+        "--record",
+        "~/bench/7.log",
+    ]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = run(&[
+        "phase",
+        "--session",
+        "s-1",
+        "--id",
+        "bench-7",
+        "warm-up done",
+    ]);
+    assert!(
+        out(&o).contains("run bench-7  running  warm-up done"),
+        "{}",
+        out(&o)
+    );
+    let o = run(&["phase", "--session", "s-1", "--id", "nope", "x"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("record it with run start first"),
+        "{}",
+        out(&o)
+    );
+    let rows = list_json(&home);
+    let r = &rows[0]["runs"][0];
+    assert_eq!(r["id"], "bench-7");
+    assert_eq!(r["phase"], "warm-up done");
+    assert_eq!(r["resume"], "bench resume 7");
+    assert_eq!(r["state"], "running");
+    let o = run(&["end", "--session", "s-1", "--id", "bench-7", "--failed"]);
+    assert!(out(&o).contains("failed"), "{}", out(&o));
+    assert_eq!(list_json(&home)[0]["runs"][0]["state"], "failed");
+}

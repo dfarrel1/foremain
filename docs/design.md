@@ -404,7 +404,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions open <spec>...` | Reopen sessions in terminal tabs with their original harness and permission mode | `session-recover open` |
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
-| `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions ledger record\|close\|list\|seed\|run` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
 | `foremain sessions restore [--dry-run]` | Bring back the ledger's sessions that are not running: worktrees recreated, each resumed under its account with its next step; the keeper runs it once per boot with `sessions.restore_at_boot` (36.3) | `session-recover` after a restart |
 | `foremain sessions checkpoint [--no-push]` | Push each ledger session's uncommitted work to `refs/foremain/wip/<session>` without touching its branch; the keeper runs it every 15 minutes with `sessions.checkpoint` (36.4) | n/a |
 | `foremain sessions links [--hours 1] [--json]`, `foremain sessions open-link <url\|id>` | Each session's links and files of the last hour, and opening a link in the browser profile of the account that made it (37); designed | n/a |
@@ -2895,7 +2895,7 @@ A restart, a power loss or a closed terminal stops every session on a computer a
 | Bringing sessions back | `foremain sessions open` (8.1) and the keeper | `foremain sessions restore`; with `sessions.restore_at_boot: true` the keeper runs it once after each boot | written |
 | Work in progress never lost | The keeper's periodic passes | `foremain sessions checkpoint`; with `sessions.checkpoint: true` the keeper runs it every 15 minutes, to `refs/foremain/wip/<session>` | written |
 | No worktree in a folder a restart empties | The guards (13.3) | `guard.worktree-path` in the hook dispatcher, refusing with the fix as guards do, and `foremain track start` | written |
-| Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
+| Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end`: a run's id, what it is, the phase it reached, and how to resume or restart it; the restore preamble names every open run | written |
 | Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
 | Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
 | The drill | The keeper's checks | `foremain sessions restore --drill-prepare` and `--drill-report` (36.6) | designed |
@@ -2913,7 +2913,7 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 | `role`, `owner`, `brief` | coordinator, lead, reviewer or worker; who it reports to; the brief file it started from | The launcher (`--role`, `--owner`, `--brief`); `seed` reads the brief from the launch prompt and the role from the window name |
 | `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
 | `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
-| `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `runs` | Long runs: id, what, phase reached, resume and restart commands, where its records go, `running`, `done` or `failed`; open runs and the last five ended are kept | `sessions ledger run` |
 | `links`, `files` | What the session made and opened in the last 24 hours, with the account (37.1) | The keeper from the transcript; `tool.before` (designed) |
 | `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
 | `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
@@ -2980,7 +2980,7 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 | CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
 | CO2 | `sessions restore` and the keeper's restore after boot | written |
 | CO3 | `sessions checkpoint`, the keeper's checkpoint pass and `guard.worktree-path` | written |
-| CO4 | `sessions ledger run` | designed |
+| CO4 | `sessions ledger run` | written |
 | CO5 | The service-account token in restore's launchers | designed |
 | CO6 | The drill on a VM, weekly; once on a build machine | designed |
 

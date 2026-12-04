@@ -83,6 +83,37 @@ pub fn command() -> Command {
                 .arg(flag("json", "Print the entries as JSON")),
         )
         .subcommand(
+            Command::new("run")
+                .about("Keep a long run's record in this session's ledger entry (a timed bench run, a cloud job): what it is, the phase it reached, how to resume or restart it")
+                .subcommand_required(true)
+                .arg(opt("session", "ID", "Session id [default: this session]").global(true))
+                .arg(bus_arg().global(true))
+                .subcommand(
+                    Command::new("start")
+                        .about("Record a run that has started")
+                        .arg(Arg::new("id").long("id").value_name("ID").required(true).help("The run's id (a job name, a run id)"))
+                        .arg(opt("what", "TEXT", "What it is, one line"))
+                        .arg(opt("phase", "TEXT", "The phase it starts in"))
+                        .arg(opt("resume", "CMD", "The command that picks it up where it stopped"))
+                        .arg(opt("restart", "CMD", "The command that starts it again"))
+                        .arg(opt("record", "PATH", "Where its output and records go")),
+                )
+                .subcommand(
+                    Command::new("phase")
+                        .about("Record the phase a run reached")
+                        .arg(Arg::new("id").long("id").value_name("ID").required(true))
+                        .arg(Arg::new("phase").required(true).value_name("PHASE"))
+                        .arg(opt("resume", "CMD", "The command that picks it up from here")),
+                )
+                .subcommand(
+                    Command::new("end")
+                        .about("Record that a run ended")
+                        .arg(Arg::new("id").long("id").value_name("ID").required(true))
+                        .arg(flag("failed", "It failed"))
+                        .arg(opt("phase", "TEXT", "The phase it ended in")),
+                ),
+        )
+        .subcommand(
             Command::new("seed")
                 .about("Record every session running on this computer now (Claude Code's live registry), with its account, folder and tmux window")
                 .arg(flag("dry-run", "Print what would be recorded"))
@@ -97,7 +128,8 @@ pub fn run(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         Some(("close", a)) => close_cmd(ctx, a),
         Some(("list", a)) => list_cmd(ctx, a),
         Some(("seed", a)) => seed_cmd(ctx, a),
-        _ => Err("a verb is required: record, close, list or seed".into()),
+        Some(("run", a)) => run_cmd(ctx, a),
+        _ => Err("a verb is required: record, close, list, seed or run".into()),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
@@ -502,6 +534,67 @@ fn list_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
             format!(" ({})", summary.join(", "))
         }
     );
+    Ok(())
+}
+
+fn run_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
+    let sid = s(a, "session")
+        .or_else(|| this_session(ctx))
+        .ok_or("no session id: pass --session or run inside a session")?;
+    let bus = bus_name(ctx, a);
+    let (verb, v) = a.subcommand().ok_or("run: start, phase or end")?;
+    let id = s(v, "id").unwrap_or_default();
+    let run = match verb {
+        "start" => continuity::Run {
+            id: id.clone(),
+            what: s(v, "what").unwrap_or_default(),
+            phase: s(v, "phase").unwrap_or_else(|| "started".into()),
+            resume: s(v, "resume"),
+            restart: s(v, "restart"),
+            record: s(v, "record"),
+            state: "running".into(),
+            ..continuity::Run::default()
+        },
+        "phase" => continuity::Run {
+            id: id.clone(),
+            phase: s(v, "phase").unwrap_or_default(),
+            resume: s(v, "resume"),
+            state: "running".into(),
+            ..continuity::Run::default()
+        },
+        "end" => continuity::Run {
+            id: id.clone(),
+            phase: s(v, "phase").unwrap_or_default(),
+            state: if v.get_flag("failed") {
+                "failed"
+            } else {
+                "done"
+            }
+            .into(),
+            ..continuity::Run::default()
+        },
+        other => return Err(format!("run {other}: not a verb")),
+    };
+    let mut e = if let Some(e) = load(ctx, &sid) {
+        e
+    } else {
+        let cwd = std::env::current_dir().map_err(|x| x.to_string())?;
+        let config_dir = ctx.env.first(&["CLAUDE_CONFIG_DIR"]).map(str::to_owned);
+        let u = observed(&cwd, config_dir, terminal_here(ctx));
+        upsert(ctx, &sid, None, &u, None)?.0
+    };
+    if verb != "start" && !e.runs.iter().any(|r| r.id == id) {
+        return Err(format!(
+            "no run '{id}' in {}'s entry: record it with run start first",
+            clip(&sid, 8)
+        ));
+    }
+    e.record_run(run, &foremain_core::session::rfc3339(ctx.now));
+    if let Some(n) = save(ctx, &e, bus.as_deref())? {
+        eprintln!("note: the bus copy was not posted: {n}");
+    }
+    let r = e.runs.iter().find(|r| r.id == id).ok_or("run vanished")?;
+    println!("run {}  {}  {}  {}", r.id, r.state, r.phase, clip(&sid, 8));
     Ok(())
 }
 
