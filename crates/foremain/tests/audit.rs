@@ -343,19 +343,44 @@ fn no_text_from_the_logs_reaches_any_output() {
     }
 }
 
-#[test]
-fn runs_with_the_network_blocked() {
-    let d = tempfile::tempdir().unwrap();
-    fixture(d.path());
-    let wrap: &[&str] = if cfg!(target_os = "macos") {
+/// A way to run a command with no network on this computer: the first
+/// wrapper that can run `true`, or `None` (with a message) where none can.
+fn no_network() -> Option<&'static [&'static str]> {
+    const WRAPS: &[&[&str]] = &[
         &[
             "sandbox-exec",
             "-p",
             "(version 1)(allow default)(deny network*)",
-        ]
-    } else {
-        &["unshare", "-rn"]
-    };
+        ],
+        &["unshare", "-n"],
+        &["unshare", "-rn"],
+        &["bwrap", "--dev-bind", "/", "/", "--unshare-net"],
+    ];
+    for w in WRAPS {
+        let ok = Command::new(w[0])
+            .args(&w[1..])
+            .arg("true")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if ok {
+            return Some(w);
+        }
+    }
+    assert!(
+        std::env::var_os("FOREMAIN_REQUIRE_NETNS_TESTS").is_none(),
+        "no way to cut the network here (sandbox-exec, unshare -n, unshare -rn, bwrap) and FOREMAIN_REQUIRE_NETNS_TESTS is set"
+    );
+    eprintln!(
+        "SKIP: no way to cut the network here (sandbox-exec, unshare -n, unshare -rn, bwrap)"
+    );
+    None
+}
+
+#[test]
+fn runs_with_the_network_blocked() {
+    let Some(wrap) = no_network() else { return };
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
     let open = json_of(&audit(d.path(), &["--json", "--no-save"], None));
     let blocked = json_of(&audit(d.path(), &["--json", "--no-save"], Some(wrap)));
     assert_eq!(open, blocked);
