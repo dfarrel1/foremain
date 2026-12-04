@@ -7,6 +7,7 @@
 //! gather facts and act.
 
 pub mod accounts;
+pub mod ask_sync;
 pub mod asks;
 pub mod collect;
 pub mod ctx;
@@ -338,44 +339,76 @@ pub(crate) fn lens_asks(ctx: &Ctx) -> PathBuf {
     ctx.claude().join("lens/asks")
 }
 
+/// `asks list`: this machine's asks that need this person, then open asks
+/// from other machines on the bus that need them.
+fn asks_list(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let mut skipped = Vec::new();
+    asks::prune(&ctx.asks(), ctx.now);
+    let remote = RemoteAsks::read(ctx);
+    let mut all: Vec<asks::Loaded> = asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
+    all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
+    // An ask routed to someone else is theirs to answer: it is on
+    // their queue, not the asker's, unless --all asks for everything.
+    let shown: Vec<&asks::Loaded> = all
+        .iter()
+        .filter(|l| {
+            m.get_flag("all")
+                || (l.ask.status == AskStatus::Open
+                    && l.ask.route == foremain_core::team::Route::Own)
+        })
+        .collect();
+    let local_ids: Vec<String> = all.iter().map(|l| l.ask.id.clone()).collect();
+    let others: Vec<foremain_core::ask::Ask> = remote.as_ref().map_or_default(|r| {
+        ask_sync::remote_open(&r.folded, &local_ids, &r.me)
+            .into_iter()
+            .map(|f| f.ask.to_ask())
+            .collect()
+    });
+    for sk in &skipped {
+        eprintln!("skipped {sk}");
+    }
+    if m.get_flag("json") {
+        let mut v: Vec<&foremain_core::ask::Ask> = shown.iter().map(|l| &l.ask).collect();
+        v.extend(others.iter());
+        println!("{}", serde_json::to_string(&v).unwrap_or_default());
+    } else if shown.is_empty() && others.is_empty() {
+        println!("Nothing needs you right now.");
+    } else {
+        for l in shown {
+            println!("{}", asks::list_line(&l.ask, ctx.now));
+        }
+        for a in &others {
+            println!(
+                "{}\n             from {} on the bus",
+                asks::list_line(a, ctx.now),
+                a.attribution.display()
+            );
+        }
+        println!(
+            "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
     let mut skipped = Vec::new();
     match verb {
-        "list" => {
-            asks::prune(&ctx.asks(), ctx.now);
-            let mut all: Vec<asks::Loaded> =
-                asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
-            all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
-            let shown: Vec<&asks::Loaded> = all
-                .iter()
-                .filter(|l| m.get_flag("all") || l.ask.status == AskStatus::Open)
-                .collect();
-            for sk in &skipped {
-                eprintln!("skipped {sk}");
-            }
-            if m.get_flag("json") {
-                let v: Vec<&foremain_core::ask::Ask> = shown.iter().map(|l| &l.ask).collect();
-                println!("{}", serde_json::to_string(&v).unwrap_or_default());
-            } else if shown.is_empty() {
-                println!("Nothing needs you right now.");
-            } else {
-                for l in shown {
-                    println!("{}", asks::list_line(&l.ask, ctx.now));
-                }
-                println!(
-                    "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
-                );
-            }
-            ExitCode::SUCCESS
-        }
+        "list" => asks_list(ctx, m),
         "answer" | "dismiss" => {
             let Some(id) = s(m, "id") else {
                 return ExitCode::from(2);
             };
+            let remote = RemoteAsks::read(ctx);
             let mut all = asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
             let l = match asks::find(&mut all, id) {
                 Ok(l) => l,
-                Err(e) => return fail(&format!("asks {verb}"), &e),
+                Err(e) => {
+                    return match remote.as_ref().and_then(|r| r.find(id)) {
+                        Some(f) => resolve_remote(ctx, verb, m, remote.as_ref().unwrap(), &f),
+                        None => fail(&format!("asks {verb}"), &e),
+                    };
+                }
             };
             let r = if verb == "answer" {
                 let text = m
@@ -398,6 +431,30 @@ fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
             if let Err(e) = asks::save(l, ctx.now) {
                 return fail(&format!("asks {verb}"), &e);
+            }
+            // Other machines (the phone page, the person's other computers,
+            // the teammate the ask was routed to) drop it from their queues.
+            if let Some(r) = &remote
+                && l.format == foremain_core::ask::Format::V1
+                && let Ok(ns) = ask_sync::ns_for(&l.ask, r.team.as_ref())
+            {
+                let kind = if verb == "answer" {
+                    foremain_core::ask_bus::Kind::Answer
+                } else {
+                    foremain_core::ask_bus::Kind::Dismiss
+                };
+                if let Err(e) = ask_sync::publish_resolution(
+                    &r.opened,
+                    &ns,
+                    &l.ask.id,
+                    kind,
+                    l.ask.answer.as_deref().unwrap_or(""),
+                    "terminal",
+                    l.ask.answered_at.as_deref().unwrap_or(""),
+                    foremain_bus::ops::shared_approved(&ctx.env),
+                ) {
+                    eprintln!("asks {verb}: recorded here; not posted to {ns}: {e}");
+                }
             }
             let whom = if l.ask.session.is_empty() {
                 session_view::clip(&l.ask.session_id, 8).to_owned()
@@ -494,6 +551,10 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         );
     match asks::raise(&ctx.asks(), &r, now_ms) {
         Ok(a) => {
+            let published = publish_raised(ctx, &cwd, &a);
+            if let Err(e) = &published {
+                eprintln!("asks raise: raised on this machine only: {e}");
+            }
             if m.get_flag("json") {
                 println!("{}", serde_json::to_string(&a).unwrap_or_default());
             } else {
@@ -506,6 +567,155 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         }
         Err(e) => fail("asks raise", &e),
     }
+}
+
+/// Publish a newly raised ask. Without a declared bus it stays on this
+/// machine, as before; a routed ask without a team, or on the team space
+/// without the person's approval, is refused with the fix.
+fn publish_raised(ctx: &Ctx, cwd: &Path, a: &foremain_core::ask::Ask) -> Result<(), String> {
+    let Some(opened) = ask_sync::open(&ctx.env, cwd) else {
+        if a.route == foremain_core::team::Route::Own {
+            return Ok(());
+        }
+        return Err(format!(
+            "ask {} is routed to {}, but this repository declares no bus to carry it\n  fix: declare one (bus: in .foremain.yaml), or raise it with --route self",
+            a.id, a.route
+        ));
+    };
+    let team = ask_sync::team(&ctx.env);
+    let ns = ask_sync::ns_for(a, team.as_ref())?;
+    ask_sync::publish_ask(
+        &opened,
+        a,
+        &ns,
+        foremain_bus::ops::shared_approved(&ctx.env),
+    )
+}
+
+/// The bus's view of asks for `asks list`, `answer` and `dismiss`: remote
+/// resolutions are applied to this machine's asks as it is read.
+struct RemoteAsks {
+    opened: foremain_bus::ops::Opened,
+    team: Option<ask_sync::Team>,
+    me: foremain_core::ask_bus::Reader,
+    folded: std::collections::BTreeMap<String, foremain_core::ask_bus::Folded>,
+}
+
+impl RemoteAsks {
+    fn read(ctx: &Ctx) -> Option<RemoteAsks> {
+        let cwd = std::env::current_dir().ok()?;
+        let opened = ask_sync::open(&ctx.env, &cwd)?;
+        let team = ask_sync::team(&ctx.env);
+        let events = ask_sync::events(&opened, &ask_sync::namespaces(team.as_ref()));
+        ask_sync::apply_remote(&ctx.asks(), &events, team.as_ref(), ctx.now);
+        let folded = foremain_core::ask_bus::fold_in(&events, team.as_ref().map(|t| &t.directory));
+        let me = ask_sync::reader(&opened, team.as_ref());
+        Some(RemoteAsks {
+            opened,
+            team,
+            me,
+            folded,
+        })
+    }
+
+    /// An open remote ask addressed to this reader, by id or unique prefix.
+    fn find(&self, id: &str) -> Option<foremain_core::ask_bus::Folded> {
+        let hits: Vec<&foremain_core::ask_bus::Folded> = self
+            .folded
+            .values()
+            .filter(|f| f.ask.id == id || f.ask.id.starts_with(id))
+            .collect();
+        match hits[..] {
+            [f] => Some(f.clone()),
+            _ => self.folded.get(id).cloned(),
+        }
+    }
+}
+
+/// Answer or dismiss an ask raised on another machine: post the resolution
+/// on its namespace; the asking machine applies it.
+fn resolve_remote(
+    ctx: &Ctx,
+    verb: &str,
+    m: &ArgMatches,
+    r: &RemoteAsks,
+    f: &foremain_core::ask_bus::Folded,
+) -> ExitCode {
+    use foremain_core::ask_bus::Kind;
+    if let Some(done) = &f.resolution {
+        return fail(
+            &format!("asks {verb}"),
+            &format!(
+                "ask {} is already {} by {} ({})\nfix: foremain asks list --all shows each ask's state",
+                f.ask.id,
+                if done.kind == Kind::Answer {
+                    "answered"
+                } else {
+                    "dismissed"
+                },
+                done.by,
+                done.text
+            ),
+        );
+    }
+    let (kind, text) = if verb == "answer" {
+        let raw = m
+            .get_many::<String>("answer")
+            .map_or_default(|v| v.map(String::as_str).collect::<Vec<_>>().join(" "));
+        match foremain_core::ask::resolve_answer(&f.ask.to_ask(), &raw) {
+            Ok(t) => (Kind::Answer, t),
+            Err(e) => return fail(&format!("asks {verb}"), &e),
+        }
+    } else {
+        (Kind::Dismiss, s(m, "reason").unwrap_or("").to_owned())
+    };
+    // Refuse here what the asking machine would ignore, with the reason.
+    if let Err(why) = foremain_core::ask_bus::may_resolve(
+        &f.ask,
+        kind,
+        &f.ns,
+        &r.me.handle,
+        &r.me.party,
+        r.team.as_ref().map(|t| &t.directory),
+    ) {
+        return fail(
+            &format!("asks {verb}"),
+            &format!(
+                "ask {} is not yours to {verb}: {why}\nfix: the person it is for answers it ({})",
+                f.ask.id, f.ask.route
+            ),
+        );
+    }
+    let by = if r.me.handle.is_empty() {
+        "terminal".to_owned()
+    } else {
+        r.me.handle.clone()
+    };
+    let at = foremain_core::time::utc_seconds(ctx.now);
+    if let Err(e) = ask_sync::publish_resolution(
+        &r.opened,
+        &f.ns,
+        &f.ask.id,
+        kind,
+        &text,
+        &by,
+        &at,
+        foremain_bus::ops::shared_approved(&ctx.env),
+    ) {
+        return fail(&format!("asks {verb}"), &e);
+    }
+    println!(
+        "{} {}: {text}; posted on {} for {} to apply and deliver with its next prompt",
+        if kind == Kind::Answer {
+            "answered"
+        } else {
+            "dismissed"
+        },
+        f.ask.id,
+        f.ns,
+        f.ask.to_ask().attribution.display()
+    );
+    ExitCode::SUCCESS
 }
 
 fn read_specs(m: &ArgMatches) -> Result<Vec<foremain_core::recover::Spec>, String> {
