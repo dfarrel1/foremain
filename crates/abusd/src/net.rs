@@ -41,11 +41,12 @@ pub trait Transport: Clone + Send + Sync + 'static {
     ) -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
     /// Announces this computer on a key for as long as the transport lives.
     fn announce(&self, key: String) -> impl Future<Output = Result<()>> + Send;
-    /// Reports the keys of peers that appear under a key expression.
+    /// Reports the keys of peers under a key expression as they appear
+    /// (`true`) and go (`false`).
     fn peers(
         &self,
         keyexpr: String,
-    ) -> impl Future<Output = Result<mpsc::UnboundedReceiver<String>>> + Send;
+    ) -> impl Future<Output = Result<mpsc::UnboundedReceiver<(String, bool)>>> + Send;
 }
 
 /// Zenoh in peer mode, one instance per session (own party, or one other party).
@@ -201,7 +202,7 @@ impl Transport for ZenohTransport {
         Ok(())
     }
 
-    async fn peers(&self, keyexpr: String) -> Result<mpsc::UnboundedReceiver<String>> {
+    async fn peers(&self, keyexpr: String) -> Result<mpsc::UnboundedReceiver<(String, bool)>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let sub = self
             .session
@@ -212,9 +213,8 @@ impl Transport for ZenohTransport {
             .map_err(|e| anyhow!("liveliness subscriber: {e}"))?;
         tokio::spawn(async move {
             while let Ok(s) = sub.recv_async().await {
-                if s.kind() == zenoh::sample::SampleKind::Put
-                    && tx.send(s.key_expr().as_str().to_string()).is_err()
-                {
+                let up = s.kind() == zenoh::sample::SampleKind::Put;
+                if tx.send((s.key_expr().as_str().to_string(), up)).is_err() {
                     break;
                 }
             }

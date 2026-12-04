@@ -55,6 +55,8 @@ pub struct Node {
     pub legacy: bool,
     child: Option<Child>,
     log: PathBuf,
+    /// Extra environment for the daemon, such as `FOREMAIN_SSH`.
+    pub env: Vec<(String, String)>,
 }
 
 impl Node {
@@ -82,6 +84,7 @@ impl Node {
             home,
             legacy,
             child: None,
+            env: vec![],
         };
         let out = n.cmd().arg("keygen").output().unwrap();
         assert!(
@@ -98,8 +101,18 @@ impl Node {
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", &self.home)
             .env("XDG_STATE_HOME", self.home.join("state"))
-            .env("XDG_CONFIG_HOME", self.home.join("config"));
+            .env("XDG_CONFIG_HOME", self.home.join("config"))
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
         c
+    }
+
+    /// The health file of an internal bus, parsed.
+    pub fn health(&self, bus: &str) -> Option<serde_json::Value> {
+        let p = self
+            .home
+            .join("state/agent-bus/health")
+            .join(format!("{bus}.json"));
+        serde_json::from_slice(&fs::read(p).ok()?).ok()
     }
 
     pub fn trust_entry(&self) -> serde_json::Value {
