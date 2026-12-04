@@ -154,6 +154,10 @@ pub struct DaemonConfig {
     /// is degraded (`foremain_core::bus::health`).
     #[serde(default = "default_degraded_seconds")]
     pub degraded_seconds: u64,
+    /// Seconds a peer may be on the link with nothing received before the
+    /// stalled-receive detector restarts the daemon (`crate::stall`).
+    #[serde(default = "default_stall_seconds")]
+    pub stall_seconds: u64,
     /// The degraded path while the live link is stale: copy the internal
     /// buses' missing lines both ways over ssh to this host.
     #[serde(default)]
@@ -175,6 +179,10 @@ pub struct FallbackSsh {
 
 fn default_canary_seconds() -> u64 {
     crate::health::CANARY_SECONDS
+}
+
+fn default_stall_seconds() -> u64 {
+    600
 }
 
 fn default_degraded_seconds() -> u64 {
