@@ -698,11 +698,11 @@ mod tests {
 
     #[test]
     fn the_short_phrase_names_the_late_direction_and_the_repair() {
-        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
         let t = 18 * 60 + 100;
         h.canary(
-            &canary("workhorse", t),
+            &canary("desktop", t),
             Some(&report("laptop", 100)),
             t,
             (&[], "t"),
@@ -710,19 +710,19 @@ mod tests {
         h.updated = t;
         h.repair = Some(foremain_core::bus::health::Repair {
             step: "redial".into(),
-            peer: "workhorse".into(),
+            peer: "desktop".into(),
             at: t - 120,
             detail: String::new(),
         });
         assert_eq!(
             short(&h, t),
             (
-                "ops: to workhorse NOT ARRIVING 18m; repair redial 2m ago".into(),
+                "ops: to desktop NOT ARRIVING 18m; repair redial 2m ago".into(),
                 true
             )
         );
         h.canary(
-            &canary("workhorse", t + 5),
+            &canary("desktop", t + 5),
             Some(&report("laptop", t + 4)),
             t + 5,
             (&[], "t"),
@@ -730,7 +730,7 @@ mod tests {
         h.updated = t + 5;
         assert_eq!(
             short(&h, t + 5),
-            ("ops: live, last from workhorse 0s".into(), false)
+            ("ops: live, last from desktop 0s".into(), false)
         );
     }
 
