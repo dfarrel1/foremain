@@ -263,6 +263,17 @@ mod tests {
         assert_eq!(source["repo"], "dfarrel1/foremain");
         assert_eq!(source["ref"], format!("v{version}"));
         assert_eq!(plugin["version"], version);
+        // foremain-lens installs from the same checkout as the marketplace,
+        // with the committed foremain.wasm beside its hooks.
+        let lens = &market["plugins"][1];
+        assert_eq!(lens["name"], "foremain-lens");
+        let dir = lens["source"].as_str().unwrap();
+        assert_eq!(dir, "./adapters/claude-code/lens");
+        assert_eq!(
+            read(&format!("{dir}/.claude-plugin/plugin.json"))["version"],
+            version
+        );
+        assert!(std::path::Path::new(&format!("{root}/{dir}/foremain.wasm")).is_file());
         let skills = std::fs::read_dir(format!("{root}/skills"))
             .unwrap()
             .filter(|e| e.as_ref().unwrap().path().join("SKILL.md").is_file())

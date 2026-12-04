@@ -323,11 +323,12 @@ foremAIn/
                              written, the other skills designed
   adapters/
     claude-code/plugin/      hooks/hooks.json, named by the plugin manifest at the repo root
-    claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
+    claude-code/lens/        foremain-lens: hooks/register.tsx and tests/ (written, phase 7); foremain.wasm and
+                             foremain.wasm.sha256, from `cargo xtask wasm-build`, checked by CI (built)
     codex/                   hooks.json and AGENTS.md block templates
     gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
   web/                       phone page: index.html, style.css, glue.js (designed, phase 10)
-  packs/                     card packs (designed, phase 7)
+  packs/                     card packs built into `foremain fun`: sample-minds.json, 24 public-domain quotations (built, phase 7)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
   practices/                 doctrine pages (section 16; designed)
   templates/                 remote-workers/ (example Terraform for hosts; foremAIn never runs it);

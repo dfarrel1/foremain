@@ -49,13 +49,9 @@ fn every_unbuilt_command_says_so_and_exits_2() {
             count += 1;
         }
     }
-    // Phase 6 built top, map, asks and sessions (12 paths).
-    assert!(count > 13, "surface shrank: {count} stubs");
-}
-
-#[test]
-fn fun_alone_is_a_stub_too() {
-    assert_eq!(foremain(&["fun"]).status.code(), Some(2));
+    // Phase 6 built top, map, asks and sessions (12 paths); phase 7 built
+    // `fun` and its six verbs.
+    assert!(count >= 12, "surface shrank: {count} stubs");
 }
 
 #[test]

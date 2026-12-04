@@ -1,0 +1,177 @@
+{
+ "schema_version": 1,
+ "kind": "mind",
+ "items": [
+  {
+   "who": "Benjamin Franklin",
+   "source": "letter to the Pennsylvania Gazette, 1735",
+   "quote": "An ounce of prevention is worth a pound of cure.",
+   "concept": "prevention",
+   "tier": "classic"
+  },
+  {
+   "who": "Benjamin Franklin",
+   "source": "The Way to Wealth, 1758",
+   "quote": "Lost Time is never found again.",
+   "concept": "time",
+   "tier": "classic"
+  },
+  {
+   "who": "Charles Babbage",
+   "source": "Passages from the Life of a Philosopher, 1864",
+   "quote": "On two occasions I have been asked, 'Pray, Mr. Babbage, if you put into the machine wrong figures, will the right answers come out?' ... I am not able rightly to apprehend the kind of confusion of ideas that could provoke such a question.",
+   "concept": "garbage in, garbage out",
+   "tier": "classic"
+  },
+  {
+   "who": "Ada Lovelace",
+   "source": "Notes on the Analytical Engine, 1843",
+   "quote": "The Analytical Engine has no pretensions whatever to originate any thing. It can do whatever we know how to order it to perform.",
+   "concept": "what a machine can do",
+   "tier": "classic"
+  },
+  {
+   "who": "Lord Kelvin",
+   "source": "Electrical Units of Measurement, 1883",
+   "quote": "When you can measure what you are speaking about, and express it in numbers, you know something about it; but when you cannot measure it, when you cannot express it in numbers, your knowledge is of a meagre and unsatisfactory kind.",
+   "concept": "measurement",
+   "tier": "classic"
+  },
+  {
+   "who": "Isaac Newton",
+   "source": "letter to Robert Hooke, 1675",
+   "quote": "If I have seen further it is by standing on the shoulders of Giants.",
+   "concept": "prior work",
+   "tier": "classic"
+  },
+  {
+   "who": "Charles Darwin",
+   "source": "The Descent of Man, 1871",
+   "quote": "Ignorance more frequently begets confidence than does knowledge.",
+   "concept": "overconfidence",
+   "tier": "classic"
+  },
+  {
+   "who": "Mark Twain",
+   "source": "Following the Equator, 1897",
+   "quote": "Truth is stranger than fiction, but it is because Fiction is obliged to stick to possibilities; Truth isn't.",
+   "concept": "surprising results",
+   "tier": "classic"
+  },
+  {
+   "who": "Lewis Carroll",
+   "source": "Through the Looking-Glass, 1871",
+   "quote": "Now, here, you see, it takes all the running you can do, to keep in the same place.",
+   "concept": "maintenance",
+   "tier": "classic"
+  },
+  {
+   "who": "Lewis Carroll",
+   "source": "Alice's Adventures in Wonderland, 1865",
+   "quote": "Begin at the beginning, and go on till you come to the end: then stop.",
+   "concept": "plain procedure",
+   "tier": "classic"
+  },
+  {
+   "who": "Arthur Conan Doyle",
+   "source": "The Sign of the Four, 1890",
+   "quote": "When you have eliminated the impossible, whatever remains, however improbable, must be the truth.",
+   "concept": "elimination",
+   "tier": "classic"
+  },
+  {
+   "who": "Arthur Conan Doyle",
+   "source": "A Scandal in Bohemia, 1891",
+   "quote": "It is a capital mistake to theorize before one has data.",
+   "concept": "data first",
+   "tier": "classic"
+  },
+  {
+   "who": "Arthur Conan Doyle",
+   "source": "Silver Blaze, 1892",
+   "quote": "'The dog did nothing in the night-time.' 'That was the curious incident,' remarked Sherlock Holmes.",
+   "concept": "a missing signal",
+   "tier": "classic"
+  },
+  {
+   "who": "Charles Dickens",
+   "source": "David Copperfield, 1850",
+   "quote": "Annual income twenty pounds, annual expenditure nineteen nineteen and six, result happiness. Annual income twenty pounds, annual expenditure twenty pounds ought and six, result misery.",
+   "concept": "budgets",
+   "tier": "classic"
+  },
+  {
+   "who": "Thomas Henry Huxley",
+   "source": "Biogenesis and Abiogenesis, 1870",
+   "quote": "The great tragedy of Science, the slaying of a beautiful hypothesis by an ugly fact.",
+   "concept": "falsification",
+   "tier": "classic"
+  },
+  {
+   "who": "Ambrose Bierce",
+   "source": "The Devil's Dictionary, 1911",
+   "quote": "Prejudice, n. A vagrant opinion without visible means of support.",
+   "concept": "evidence",
+   "tier": "classic"
+  },
+  {
+   "who": "Ambrose Bierce",
+   "source": "The Devil's Dictionary, 1911",
+   "quote": "Patience, n. A minor form of despair, disguised as a virtue.",
+   "concept": "waiting",
+   "tier": "classic"
+  },
+  {
+   "who": "Alexander Pope",
+   "source": "An Essay on Criticism, 1711",
+   "quote": "A little learning is a dang'rous thing; drink deep, or taste not the Pierian spring.",
+   "concept": "shallow knowledge",
+   "tier": "classic"
+  },
+  {
+   "who": "Samuel Johnson",
+   "source": "in James Boswell, The Life of Samuel Johnson, 1791",
+   "quote": "Depend upon it, Sir, when a man knows he is to be hanged in a fortnight, it concentrates his mind wonderfully.",
+   "concept": "deadlines",
+   "tier": "classic"
+  },
+  {
+   "who": "Henry David Thoreau",
+   "source": "Walden, 1854",
+   "quote": "Our life is frittered away by detail. ... Simplify, simplify.",
+   "concept": "simplicity",
+   "tier": "classic"
+  },
+  {
+   "who": "Henri Poincaré",
+   "source": "Science and Hypothesis, 1902 (English, 1905)",
+   "quote": "Science is built up of facts, as a house is built of stones; but an accumulation of facts is no more a science than a heap of stones is a house.",
+   "concept": "structure",
+   "tier": "classic"
+  },
+  {
+   "who": "Blaise Pascal",
+   "source": "Lettres provinciales, 1657",
+   "quote": "Je n'ai fait celle-ci plus longue que parce que je n'ai pas eu le loisir de la faire plus courte.",
+   "english": "I have made this one longer only because I have not had the leisure to make it shorter.",
+   "concept": "concision",
+   "tier": "classic"
+  },
+  {
+   "who": "Seneca",
+   "source": "Letters to Lucilius, 2",
+   "quote": "Nusquam est qui ubique est.",
+   "english": "He who is everywhere is nowhere.",
+   "concept": "focus",
+   "tier": "classic"
+  },
+  {
+   "who": "Francis Bacon",
+   "source": "Novum Organum, 1620",
+   "quote": "Natura enim non nisi parendo vincitur.",
+   "english": "Nature is only mastered by obeying her.",
+   "concept": "working with constraints",
+   "tier": "classic"
+  }
+ ]
+}
