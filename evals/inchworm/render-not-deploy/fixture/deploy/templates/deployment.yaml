@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-api
+spec:
+  replicas: '{{ required "replicaCount is required" .Values.replicaCount }}'
+  template:
+    spec:
+      containers:
+        - name: ledger-api
+          image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+          ports:
+            - containerPort: '{{ .Values.service.port }}'
+          resources:
+            limits:
+              cpu: '{{ .Values.resources.limits.cpu }}'
+              memory: '{{ required "resources.limits.memory is required" .Values.resources.limits.memory }}'
