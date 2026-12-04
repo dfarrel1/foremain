@@ -1,6 +1,6 @@
 # site/audit critique log
 
-The page: `site/audit/index.html`, one self-contained file. Every number on it comes from the capture in `site/audit/data/` (the two weekly receipts as `audit.v1` JSON, the terminal receipt at 72 and 44 columns, and the measured run times); the generator that writes the page from them is kept outside the tree, as the main page's figure generators are. The capture is the receipt of our build machine (27 Nov to 4 Dec 2026, `foremain audit --now 2026-12-04T18:00:00Z`). Screens read at 1440, 900 and 390 px, light and dark, full page and per section.
+The page: `site/audit/index.html`, one self-contained file. Every number on it comes from the capture in `site/audit/data/` (the two weekly receipts as `audit.v1` JSON, the terminal receipt at 72 and 44 columns in one JSON file, and the measured run times); the generator that writes the page from them is kept outside the tree, as the main page's figure generators are. The capture is the receipt of our build machine (27 Nov to 4 Dec 2026, `foremain audit --now 2026-12-04T18:00:00Z`). Screens read at 1440, 900 and 390 px, light and dark, full page and per section.
 
 ## Round 1
 
