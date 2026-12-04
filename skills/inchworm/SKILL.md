@@ -37,6 +37,14 @@ all N at once.
 | Re-running to see what is running | Read the object itself: the process list, the file on disk, the container's state. An exit code records intent; the object records effect |
 | Running a risky change to see what it touches | `git diff --stat`, and grep the diff for the dangerous class |
 
+## The guard
+
+Where the person keeps a stable of areas proven costly by history, `guard.inchworm`
+refuses a run in one of them until this session's probe record holds `RUN:` and three
+passing `PROBE <seam> :: <check> -> pass` lines (a resubmitted failed job: `CHANGED:`
+and a passing probe of the failing step). Format and setup: design 9 and 13.3,
+`templates/inchworm/stable.example.tsv`.
+
 ## Cheap loop first
 
 Find defects in the cheap loop and measure in the expensive one. Run the cheap
