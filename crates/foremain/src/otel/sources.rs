@@ -739,7 +739,8 @@ pub fn bus_gauges(v: &Value, machine: &str, now: i64) -> Vec<Gauge> {
 }
 
 /// The span of one bus hop (design 26.1, coordination). The trace is the
-/// event's (an acknowledgement's is the acknowledged event's), the post is
+/// event's (an acknowledgement's, wherever it is relayed, is the
+/// acknowledged event's), the post is
 /// its root and every other hop its child, so a message's hops on every
 /// machine and for every person form one trace. Identifiers and classes
 /// only (26.2).
@@ -749,7 +750,9 @@ pub fn hop_span(h: &foremain_bus::hops::HopLine) -> Option<Span> {
     if h.event_id.is_empty() {
         return None;
     }
-    let root = if hop == Hop::Ack && !h.ref_id.is_empty() {
+    // An acknowledgement belongs to the acknowledged event's trace, at its
+    // own hop and at every relay of it.
+    let root = if (hop == Hop::Ack || h.topic == "ack") && !h.ref_id.is_empty() {
         h.ref_id.as_str()
     } else {
         h.event_id.as_str()
