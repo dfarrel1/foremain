@@ -17,6 +17,7 @@ pub mod coldstart;
 pub mod command;
 pub mod continuity;
 pub mod converge;
+pub mod converge_peripheral;
 pub mod doctor;
 pub mod edit_diff;
 pub mod event;
