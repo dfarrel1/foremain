@@ -105,6 +105,18 @@ jobs:
             test -s "$d.txt"
             if grep -Ev 'statically linked|static-pie linked' "$d.txt"; then echo "not static: $a"; exit 1; fi
           done
+      - name: each foremain archive carries the committed foremain.wasm beside the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="$(cut -d' ' -f1 adapters/claude-code/lens/foremain.wasm.sha256)"
+          for a in target/distrib/foremain-*.tar.gz; do
+            d=$(mktemp -d); tar -xzf "$a" -C "$d"
+            bin="$(find "$d" -type f -name foremain)"; wasm="$(find "$d" -type f -name foremain.wasm)"
+            test -n "$bin" && test -n "$wasm" && test "$(dirname "$bin")" = "$(dirname "$wasm")"
+            got="$(shasum -a 256 "$wasm" | cut -d' ' -f1)"
+            if [ "$got" != "$want" ]; then echo "$a: foremain.wasm is $got, foremain.wasm.sha256 says $want"; exit 1; fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archives-${{ strategy.job-index }}
@@ -121,17 +133,28 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: archives-*
           path: dist
           merge-multiple: true
-      - name: SHA256SUMS over every archive
+      # CI's wasm job checks that the committed module is this tree's build;
+      # here its SHA-256 file is checked before it is published.
+      - name: foremain.wasm, checked against its committed SHA-256
+        working-directory: src/adapters/claude-code/lens
+        run: |
+          sha256sum -c foremain.wasm.sha256
+          cp foremain.wasm "$GITHUB_WORKSPACE/dist/"
+      - name: SHA256SUMS over every archive and foremain.wasm
         working-directory: dist
         run: |
           ls -l
           test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 8
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz foremain.wasm > SHA256SUMS
           cat SHA256SUMS
       # Artifact attestations on a private repository need GitHub Enterprise
       # Cloud, so this step runs once the repository is public.
@@ -162,4 +185,4 @@ jobs:
           case "$TAG" in *-*) pre=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
             --title "$TAG" --notes "Install: see the README's Install section. Archives are checked against SHA256SUMS by install.sh." \
-            dist/*.tar.gz dist/SHA256SUMS
+            dist/*.tar.gz dist/foremain.wasm dist/SHA256SUMS

@@ -7,9 +7,10 @@
 //! internally allows and writes one line to `foremain.log` (design 13.3).
 
 pub(crate) mod facts;
+mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod state;
-mod verify;
+pub(crate) mod verify;
 mod wired;
 
 use std::collections::HashMap;
@@ -287,6 +288,7 @@ impl Run<'_> {
             .map(str::to_owned)
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
+        ctx.tmpdir = self.env.first(&["TMPDIR"]).map(str::to_owned);
         ctx.env_allow =
             guard::overrides_in(self.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         ctx
@@ -647,6 +649,17 @@ fn contain(run: &Run, what: &str, f: impl FnOnce()) {
     }
 }
 
+/// Run `f` and keep its value; a panic is logged and gives `None`.
+fn contained_value<T>(run: &Run, what: &str, f: impl FnOnce() -> T) -> Option<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Some(v),
+        Err(p) => {
+            run.log(what, &format!("panicked: {}", panic_text(&*p)));
+            None
+        }
+    }
+}
+
 /// Run `f`; the panic message when it panicked.
 fn contained(f: impl FnOnce()) -> Option<String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
@@ -745,6 +758,7 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
+            continuity_record(run);
             if run.in_budget(names::VERIFY_CHECK) {
                 contain(run, names::VERIFY_CHECK, || verify::remember_start(run));
             }
@@ -793,6 +807,7 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::PromptSubmit => {
             heartbeat(run);
+            continuity_record(run);
             if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
@@ -832,12 +847,37 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::SessionEnd => {
             heartbeat(run);
+            continuity_record(run);
             if !run.deferred(&["scratch-sweep-hook.sh"]) {
                 wired::scratch_remove_own(run);
             }
         }
     }
     out
+}
+
+/// `continuity.record` (design 36.2): keep this session's ledger entry.
+fn continuity_record(run: &Run) {
+    // A session's end is recorded even past the budget: it is the last
+    // chance to close the entry.
+    if run.event.kind != EventKind::SessionEnd && !run.in_budget("continuity.record") {
+        return;
+    }
+    contain(run, "continuity.record", || continuity_record_inner(run));
+}
+
+fn continuity_record_inner(run: &Run) {
+    let sid = run.session_id();
+    let cwd = run.event.cwd.clone();
+    if let Err(e) = crate::sessions::ledger::from_hook_event(
+        run.event.kind,
+        sid.as_deref(),
+        cwd.as_deref(),
+        run.input,
+        run.harness,
+    ) {
+        run.log("continuity.record", &e);
+    }
 }
 
 /// `asks.deliver` (design 9): answers to this session's asks, delivered
@@ -874,11 +914,22 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                         "pretooluse-agent-reference-guard.sh",
                         "pretooluse-destructive-git-guard.sh",
                     ],
-                    guard::GuardId::IssueClaim | guard::GuardId::HookInput => &[],
+                    guard::GuardId::IssueClaim
+                    | guard::GuardId::Inchworm
+                    | guard::GuardId::WorktreePath
+                    | guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {
                     r = None;
                 }
+            }
+            // guard.inchworm runs after the safety guards, and a fault in it
+            // allows (design 13.3).
+            if r.is_none() && !run.deferred(&["inchworm-gate.py"]) {
+                r = contained_value(run, "guard.inchworm", || {
+                    inchworm::check(run, command, &parsed)
+                })
+                .flatten();
             }
             r
         }
