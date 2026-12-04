@@ -363,17 +363,7 @@ impl Person {
         );
     }
 
-    fn pid(&self) -> u32 {
-        self.daemon.as_ref().unwrap().id()
-    }
 
-    fn signal(&self, sig: &str) {
-        let st = Command::new("kill")
-            .args([sig, &self.pid().to_string()])
-            .status()
-            .unwrap();
-        assert!(st.success());
-    }
 
     /// Run `foremain` as one of this person's sessions (`session` empty: by
     /// hand, no harness).
@@ -570,11 +560,7 @@ fn team() -> Team {
     let members = vec![a.member(), b.member(), c.member()];
     let ports = [a.team_port, b.team_port, c.team_port];
     let relays = (0..3)
-        .map(|v| {
-            (0..3)
-                .map(|t| (v != t).then(|| relay(ports[t])))
-                .collect()
-        })
+        .map(|v| (0..3).map(|t| (v != t).then(|| relay(ports[t]))).collect())
         .collect();
     let mut t = Team {
         a,
@@ -601,36 +587,38 @@ impl Team {
     /// same people, machines and keys, reached through links the test owns.
     fn set_directories(&self, viewers: &[usize], members: &[usize]) {
         for &v in viewers {
-            let mut list: Vec<(Value, Value)> = members.iter().map(|&i| self.members[i].clone()).collect();
+            let mut list: Vec<(Value, Value)> =
+                members.iter().map(|&i| self.members[i].clone()).collect();
             for (m, &i) in list.iter_mut().zip(members) {
                 if let Some(r) = &self.relays[v][i] {
                     m.1["endpoints"] = json!([format!("tls/127.0.0.1:{}", r.port)]);
                 }
             }
-            let d = directory(&list.iter().collect::<Vec<_>>(), &[("teammate-c", "reviewer")]);
+            let d = directory(
+                &list.iter().collect::<Vec<_>>(),
+                &[("teammate-c", "reviewer")],
+            );
             self.all()[v].set_directory(&d);
         }
     }
 
+    /// The relays of every link to and from person `i`.
+    fn links_of(&self, i: usize) -> impl Iterator<Item = &Relay> {
+        self.relays.iter().enumerate().flat_map(move |(v, row)| {
+            row.iter()
+                .enumerate()
+                .filter(move |(t, _)| v == i || *t == i)
+                .filter_map(|(_, r)| r.as_ref())
+        })
+    }
+
     /// Cut every link to and from person `i`.
     fn partition(&self, i: usize) {
-        for v in 0..3 {
-            for t in 0..3 {
-                if (v == i || t == i) && v != t {
-                    self.relays[v][t].as_ref().unwrap().cut();
-                }
-            }
-        }
+        self.links_of(i).for_each(Relay::cut);
     }
 
     fn heal(&self, i: usize) {
-        for v in 0..3 {
-            for t in 0..3 {
-                if (v == i || t == i) && v != t {
-                    self.relays[v][t].as_ref().unwrap().restore();
-                }
-            }
-        }
+        self.links_of(i).for_each(Relay::restore);
     }
 
     fn logs(&self) -> String {
@@ -691,17 +679,29 @@ fn ids(file: &str) -> Vec<String> {
 /// the session's context) and is acknowledged; the acknowledgement comes
 /// back to A.
 #[test]
-fn scenario_1_a_message_from_party_a_codex_on_machine_1_reaches_party_b_claude_on_machine_2_and_is_acked() {
+fn scenario_1_a_message_from_party_a_codex_on_machine_1_reaches_party_b_claude_on_machine_2_and_is_acked()
+ {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     b.deliver("b-claude", "SessionStart");
     let id = post(a, "a-codex", "hello from party-a codex", "party:party-b");
     t.wait_all(&id, &[b, c]);
     let shown = b.deliver("b-claude", "UserPromptSubmit");
-    assert!(shown.contains("hello from party-a codex"), "delivered: {shown:?}");
-    b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS, "--note", "seen"]);
+    assert!(
+        shown.contains("hello from party-a codex"),
+        "delivered: {shown:?}"
+    );
+    b.ok(
+        "b-claude",
+        &[SHARED],
+        &["bus", "ack", &id, "--ns", NS, "--note", "seen"],
+    );
     wait_until(
-        || a.team_file().lines().any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id)),
+        || {
+            a.team_file()
+                .lines()
+                .any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id))
+        },
         "the ack on A",
         || t.logs(),
     );
@@ -723,7 +723,8 @@ fn scenario_1_a_message_from_party_a_codex_on_machine_1_reaches_party_b_claude_o
 /// third teammate's; the third teammate may not answer
 /// it; the person's answer comes back to the asking session's next prompt.
 #[test]
-fn scenario_2_an_ask_routed_to_the_owning_human_of_the_target_arrives_on_that_persons_surface_not_the_senders() {
+fn scenario_2_an_ask_routed_to_the_owning_human_of_the_target_arrives_on_that_persons_surface_not_the_senders()
+ {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     let out = a.ok(
@@ -892,10 +893,17 @@ fn scenario_5_delivery_holds_across_a_partition_and_catches_up_after_it() {
     t.wait_all(&from_a[2], &[c]);
     t.wait_all(&from_c, &[a]);
     std::thread::sleep(Duration::from_secs(2));
-    assert!(!b.holds(&from_a[0]) && !a.holds(&from_b[0]) && !c.holds(&from_b[0]), "the cut leaked");
+    assert!(
+        !b.holds(&from_a[0]) && !a.holds(&from_b[0]) && !c.holds(&from_b[0]),
+        "the cut leaked"
+    );
 
     t.heal(1);
-    let everything: Vec<&String> = from_a.iter().chain(&from_b).chain([&from_c, &warm]).collect();
+    let everything: Vec<&String> = from_a
+        .iter()
+        .chain(&from_b)
+        .chain([&from_c, &warm])
+        .collect();
     for id in &everything {
         t.wait_all(id, &[a, b, c]);
     }
@@ -903,14 +911,23 @@ fn scenario_5_delivery_holds_across_a_partition_and_catches_up_after_it() {
     for p in t.all() {
         let held = ids(&p.team_file());
         for id in &everything {
-            assert_eq!(held.iter().filter(|h| h == id).count(), 1, "{} holds {id} not once", p.party);
+            assert_eq!(
+                held.iter().filter(|h| h == id).count(),
+                1,
+                "{} holds {id} not once",
+                p.party
+            );
         }
         for sender in [&from_a, &from_b] {
             let pos: Vec<usize> = sender
                 .iter()
                 .map(|id| held.iter().position(|h| h == id).unwrap())
                 .collect();
-            assert!(pos.windows(2).all(|w| w[0] < w[1]), "{} has a sender's events out of order: {pos:?}", p.party);
+            assert!(
+                pos.windows(2).all(|w| w[0] < w[1]),
+                "{} has a sender's events out of order: {pos:?}",
+                p.party
+            );
         }
     }
     let shown = b.deliver("b-claude", "SessionStart");
@@ -920,8 +937,9 @@ fn scenario_5_delivery_holds_across_a_partition_and_catches_up_after_it() {
 /// Scenario 6: observability shows every hop with its party and owner: a
 /// message's post, each daemon's relay, the delivery into the session and
 /// the acknowledgement are spans in one trace, each with `foremain.party`
-/// and `foremain.owner`, on all three parties' machines; a removed party's
-/// event shows as refused relays; no message text is exported.
+/// and `foremain.owner`, on all three parties' machines; an event from a
+/// party one daemon has removed shows as that daemon's refused relay; no
+/// message text is exported.
 #[test]
 fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
     let t = team();
@@ -937,19 +955,20 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
     b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS]);
     wait_until(|| a.holds("\"topic\":\"ack\""), "the ack on A", || t.logs());
 
-    // A removed party's event: refused on A and B.
-    t.set_directories(&[0, 1], &[0, 1]);
-    for p in [a, b] {
-        wait_until(|| p.log().contains("removed party-c"), "the removal", || t.logs());
-    }
+    // A removal A has applied and B has not yet: C's next event reaches B,
+    // which still trusts C, and B relays it to A, which refuses it.
+    t.set_directories(&[0], &[0, 1]);
+    wait_until(|| a.log().contains("removed party-c"), "the removal on A", || t.logs());
     let late = post(c, "c-pi", "after the removal", "");
+    t.wait_all(&late, &[b]);
     wait_until(
-        || [a, b].iter().all(|p| {
-            fs::read_to_string(p.root.join("state/foremain/otel/bus-hops.jsonl"))
+        || {
+            fs::read_to_string(a.root.join("state/foremain/otel/bus-hops.jsonl"))
                 .unwrap_or_default()
-                .contains(&late)
-        }),
-        "the refusals to be recorded",
+                .lines()
+                .any(|l| l.contains(&late) && l.contains("\"outcome\":\"refused\""))
+        },
+        "A to record the refusal",
         || t.logs(),
     );
     std::thread::sleep(Duration::from_millis(500));
@@ -974,16 +993,25 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
         ("relay", "party-a", "admin-a"),
     ] {
         assert!(
-            of_msg.iter().any(|h| (h.0.as_str(), h.1.as_str(), h.2.as_str()) == want && !h.4),
+            of_msg
+                .iter()
+                .any(|h| (h.0.as_str(), h.1.as_str(), h.2.as_str()) == want && !h.4),
             "no {want:?} hop in {of_msg:?}"
         );
     }
     for (party, owner) in [("party-a", "admin-a"), ("party-b", "teammate-b")] {
         assert!(
-            hops.iter().any(|h| h.3 == late && h.0 == "relay" && h.4 && h.1 == party && h.2 == owner),
+            hops.iter().any(|h| h.3 == late
+                && h.0 == "relay"
+                && h.4
+                && h.1 == party
+                && h.2 == owner),
             "no refused relay by {party}: {hops:?}"
         );
     }
     let all = serde_json::to_string(&*t.otel.bodies.lock().unwrap()).unwrap();
-    assert!(!all.contains("hello from party-a codex") && !all.contains("after the removal"), "message text exported");
+    assert!(
+        !all.contains("hello from party-a codex") && !all.contains("after the removal"),
+        "message text exported"
+    );
 }
