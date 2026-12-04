@@ -213,7 +213,7 @@ jobs:
           fi
           cd npm/foremain
           npm version --no-git-tag-version "${TAG#v}"
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc # no-personal: allow (the npm registry)
           tag=latest
           case "$TAG" in *-*) tag=next ;; esac
           npm publish --access public --provenance --tag "$tag"
