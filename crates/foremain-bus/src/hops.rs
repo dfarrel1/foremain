@@ -130,7 +130,8 @@ pub fn path_for_bus_state(bus_state: &std::path::Path) -> Option<PathBuf> {
         .map(|s| s.join("foremain").join("otel").join("bus-hops.jsonl"))
 }
 
-/// Append one hop to `path`; errors are dropped, as in [`record`].
+/// Append one hop to `path`. Never fails: an error is dropped, because a
+/// hop record must not change what happens to the event.
 pub fn record_to(path: &std::path::Path, line: &HopLine) {
     let Ok(text) = serde_json::to_string(line) else {
         return;
@@ -152,14 +153,12 @@ pub fn now_ns() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
-/// Append one hop. Never fails: an error is dropped, because a hop record
-/// must not change what happens to the event.
+/// Append one hop to this computer's file; errors are dropped, as in
+/// [`record_to`].
 pub fn record(env: &Env, line: &HopLine) {
-    let Some(p) = path(env) else { return };
-    let Ok(text) = serde_json::to_string(line) else {
-        return;
-    };
-    let _ = foremain_sys::fsx::append_line(&p, &text, CAP);
+    if let Some(p) = path(env) {
+        record_to(&p, line);
+    }
 }
 
 /// The hop line of an event this computer holds: ids, namespace, bus,
