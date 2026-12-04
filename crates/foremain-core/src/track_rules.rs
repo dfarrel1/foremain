@@ -316,9 +316,81 @@ pub fn released(
         notes,
         cluster: t.cluster.clone(),
         party: t.party.clone(),
+        done_when: t.done_when.clone(),
         extra: t.extra.clone(),
         ..Completed::default()
     }
+}
+
+/// Evidence for a done-when item, by kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Evidence {
+    /// `ran: <command> -> <output>`.
+    Ran,
+    /// `test: <name>`.
+    Test,
+    /// `read: <path>:<line>`: the file must have that line.
+    Read { path: String, line: usize },
+    /// A code claim (`` code: <path>:<line> `<quote>` <what it does> ``),
+    /// checked like `foremain claims check`.
+    Code(crate::claims::Claim),
+}
+
+/// What a done-when item's evidence is, or why it is not evidence.
+pub fn evidence(text: &str) -> Result<Evidence, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Err("no evidence".to_owned());
+    }
+    if let Some(r) = t.strip_prefix("ran:") {
+        return match r.split_once(" -> ") {
+            Some((cmd, out)) if !cmd.trim().is_empty() && !out.trim().is_empty() => {
+                Ok(Evidence::Ran)
+            }
+            _ => Err(
+                "a ran: line needs the command and its output: ran: <command> -> <output>"
+                    .to_owned(),
+            ),
+        };
+    }
+    if let Some(r) = t.strip_prefix("test:") {
+        return if r.trim().is_empty() {
+            Err("a test: line needs the test's name".to_owned())
+        } else {
+            Ok(Evidence::Test)
+        };
+    }
+    if let Some(r) = t.strip_prefix("read:") {
+        return match crate::claims::parse_cite(r.trim()) {
+            Some((path, start, _)) => Ok(Evidence::Read { path, line: start }),
+            None => {
+                Err("a read: line needs a repository path and line: read: <path>:<line>".to_owned())
+            }
+        };
+    }
+    if t.starts_with("code:") {
+        let (claims, bad) = crate::claims::parse(t);
+        return match (claims.into_iter().next(), bad.into_iter().next()) {
+            (Some(c), _) => Ok(Evidence::Code(c)),
+            (None, Some(b)) => Err(b.why),
+            (None, None) => Err("not a code claim".to_owned()),
+        };
+    }
+    Err("evidence starts with ran:, test:, read: or code:".to_owned())
+}
+
+/// The refusal for a release whose done-when items lack evidence; each
+/// entry is (item, why).
+pub fn evidence_refusal(name: &str, problems: &[(String, String)]) -> String {
+    let list = problems
+        .iter()
+        .map(|(item, why)| format!("    {item}: {why}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "refused: {} done-when item(s) of {name:?} carry no evidence that holds:\n{list}\n  why: releasing marks the work done, and a done-when item with no evidence is a claim nobody checked\n  fix: give each item its evidence, then re-run `foremain track release {name}`:\n       foremain track update {name} --done-when \"<item>\" --evidence \"ran: <command> -> <output>\"\n       (or test: <name>, read: <path>:<line>, or code: <path>:<line> `<code>` <what it does>)",
+        problems.len()
+    )
 }
 
 /// Parse a Go duration (`24h`, `90m`, `1h30m`, `1.5h`, `300ms`): signed
@@ -452,6 +524,45 @@ pub fn list_table(tracks: &[&Track]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_kinds_and_bare_items() {
+        assert_eq!(evidence("ran: cargo test -> 12 passed"), Ok(Evidence::Ran));
+        assert!(
+            evidence("ran: cargo test")
+                .unwrap_err()
+                .contains("its output")
+        );
+        assert_eq!(evidence("test: verify::knob"), Ok(Evidence::Test));
+        assert_eq!(
+            evidence("read: src/a.rs:12"),
+            Ok(Evidence::Read {
+                path: "src/a.rs".into(),
+                line: 12
+            })
+        );
+        assert!(evidence("read: src/a.rs").is_err());
+        assert!(matches!(
+            evidence("code: src/a.rs:3 `x()` does y"),
+            Ok(Evidence::Code(_))
+        ));
+        assert!(
+            evidence("code: src/a.rs:3 does y")
+                .unwrap_err()
+                .contains("backquotes")
+        );
+        assert_eq!(evidence("  "), Err("no evidence".to_owned()));
+        assert!(
+            evidence("it works")
+                .unwrap_err()
+                .contains("ran:, test:, read: or code:")
+        );
+        let r = evidence_refusal("t", &[("docs".into(), "no evidence".into())]);
+        assert!(
+            r.contains("why:") && r.contains("fix:") && r.contains("--evidence"),
+            "{r}"
+        );
+    }
 
     fn ts(s: &str) -> Timestamp {
         Timestamp::parse(s).unwrap()

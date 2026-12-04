@@ -862,6 +862,12 @@ The `closeout` skill lists each correction the person made during the session an
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
+### 15.10 Evidence for done-when items
+
+**Written** (code and tests on fixture repos: `crates/foremain/tests/track.rs` `release_refuses_done_when_items_without_evidence`).
+
+A track record may list `done_when` items, each with its `evidence` (record v2; a record without them reads and writes back unchanged). `foremain track update <name> --done-when "<item>" [--evidence "<evidence>"]` adds an item or sets its evidence. Evidence takes one of four forms: `ran: <command> -> <output>`, `test: <name>`, `read: <path>:<line>`, or a code claim `` code: <path>:<line> `<quoted code>` <what it does> `` (29.5). `foremain track release` refuses while any item has no evidence, evidence in none of the forms, a `read:` line past the file's end at `HEAD`, or a code claim whose cited lines at `HEAD` no longer contain the quote; the refusal lists each item with why, and the fix. `--allow-unmerged "<reason>"` (work abandoned or landed another way) skips the check and says so. The released record keeps the items and their evidence.
+
 ## 16. Practices
 
 Each practice is one page in `practices/` (and on the site): the rule, when it applies, a worked example from ordinary software work, and where foremAIn enforces it. The pages are written for any agent and for people. Borrowed ideas name their source and say what is new here.
