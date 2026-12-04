@@ -163,3 +163,34 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
             --title "$TAG" --notes "Install: see the README's Install section. Archives are checked against SHA256SUMS by install.sh." \
             dist/*.tar.gz dist/SHA256SUMS
+
+  npm:
+    name: npm package (npx foremain)
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: publish npm/foremain at the tag's version
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::notice::No NPM_TOKEN secret; the npm package was not published."
+            exit 0
+          fi
+          cd npm/foremain
+          npm version --no-git-tag-version "${TAG#v}"
+          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          tag=latest
+          case "$TAG" in *-*) tag=next ;; esac
+          npm publish --access public --provenance --tag "$tag"

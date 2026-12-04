@@ -3,6 +3,12 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
 #
+# Or run `foremain audit` without installing anything (design 35.10): the
+# binary is downloaded into a temporary directory, checked the same way, run
+# with the arguments after --audit, and the directory is removed.
+#
+#   curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh -s -- --audit
+#
 # What it does (design 18.2):
 #   - downloads the release archives for this computer and SHA256SUMS;
 #   - checks each archive's SHA-256 against SHA256SUMS, and stops if it does
@@ -28,7 +34,15 @@ REPO="dfarrel1/foremain"
 BINS="foremain abusd"
 DEST="${HOME:?HOME is not set}/.local/bin"
 
-say() { printf 'install.sh: %s\n' "$*"; }
+mode=install
+if [ "${1:-}" = "--audit" ]; then
+  mode=audit
+  shift
+  BINS="foremain"
+fi
+
+# In audit mode the receipt owns standard output (it may be --json).
+say() { if [ "$mode" = audit ]; then printf 'install.sh: %s\n' "$*" >&2; else printf 'install.sh: %s\n' "$*"; fi; }
 die() { printf 'install.sh: error: %s\n' "$*" >&2; exit 1; }
 
 case "$(uname -s)" in
@@ -71,7 +85,11 @@ fi
 tmp="$(mktemp -d 2>/dev/null || mktemp -d -t foremain)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-say "installing foremAIn ($version, $target) from $base"
+if [ "$mode" = audit ]; then
+  say "downloading foremAIn ($version, $target) from $base to run it once"
+else
+  say "installing foremAIn ($version, $target) from $base"
+fi
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download $base/SHA256SUMS"
 
 attest=yes
@@ -106,6 +124,14 @@ for bin in $BINS; do
   [ -n "$found" ] || die "$archive holds no $bin binary"
   mv "$found" "$tmp/$bin.bin"
 done
+
+if [ "$mode" = audit ]; then
+  chmod 755 "$tmp/foremain.bin"
+  say "running foremain audit from $tmp (removed when it finishes; nothing is installed)"
+  status=0
+  "$tmp/foremain.bin" audit "$@" || status=$?
+  exit "$status"
+fi
 
 mkdir -p "$DEST"
 for bin in $BINS; do
