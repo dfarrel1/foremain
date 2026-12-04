@@ -738,60 +738,6 @@ pub fn bus_gauges(v: &Value, machine: &str, now: i64) -> Vec<Gauge> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn programs_outside_the_list_are_other() {
-        assert_eq!(program("cd /x && timeout 60 cargo test"), "cargo");
-        assert_eq!(program("/usr/bin/git status"), "git");
-        assert_eq!(program("./ops/scripts/deploy-thing.sh --now"), "other");
-    }
-
-    #[test]
-    fn pr_numbers_come_from_gh_pr_and_urls() {
-        assert_eq!(pr_number("gh pr checks 92 --watch"), Some(92));
-        assert_eq!(
-            pr_number("GH_TOKEN=x gh pr view 1442 --json state"),
-            Some(1442)
-        );
-        assert_eq!(
-            pr_number("until gh pr checks 7; do sleep 30; done"),
-            Some(7)
-        );
-        assert_eq!(pr_number("gh pr list --limit 50"), None);
-        assert_eq!(pr_number("open https://github.com/o/r/pull/31"), Some(31));
-        assert_eq!(pr_number("gh run watch 123456789"), None);
-    }
-
-    #[test]
-    fn guard_ids_are_kept_only_when_they_look_like_ids() {
-        assert_eq!(guard_of("destructive-git: refused"), "destructive-git");
-        assert_eq!(guard_of("Something with spaces: x"), "other");
-    }
-
-    #[test]
-    fn a_tool_call_waits_for_its_result() {
-        let use_line = r#"{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","sessionId":"s","requestId":"r","cwd":"/w/repo","gitBranch":"track/t","message":{"id":"m","model":"x","content":[{"type":"tool_use","id":"tu","name":"Bash","input":{"command":"gh pr checks 5 --watch"}}]}}"#;
-        let res_line = r#"{"type":"user","timestamp":"2026-01-01T00:01:00.000Z","sessionId":"s","message":{"content":[{"type":"tool_result","tool_use_id":"tu","is_error":true}]}}"#;
-        let mut t = Transcript::new("m1", None);
-        t.line(use_line, use_line.len() + 1);
-        assert_eq!(t.tools.len(), 0);
-        assert_eq!(t.resolved_to(), 0);
-        t.line(res_line, res_line.len() + 1);
-        assert_eq!(t.resolved_to(), use_line.len() + res_line.len() + 2);
-        let s = &t.tools[0];
-        assert_eq!(s.end_ns - s.start_ns, 60_000_000_000);
-        assert!(s.error);
-        assert_eq!(s.parent, Some(call_span_id("claude-code", "s", "r/m")));
-        assert_eq!(
-            s.attrs.get("foremain.activity"),
-            Some(&super::super::span::Attr::Str("ci-poll".into()))
-        );
-    }
-}
-
 /// The span of one bus hop (design 26.1, coordination). The trace is the
 /// event's (an acknowledgement's is the acknowledged event's), the post is
 /// its root and every other hop its child, so a message's hops on every
@@ -850,4 +796,58 @@ pub fn hop_span(h: &foremain_bus::hops::HopLine) -> Option<Span> {
         attrs: a,
         error: h.outcome == "refused",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_outside_the_list_are_other() {
+        assert_eq!(program("cd /x && timeout 60 cargo test"), "cargo");
+        assert_eq!(program("/usr/bin/git status"), "git");
+        assert_eq!(program("./ops/scripts/deploy-thing.sh --now"), "other");
+    }
+
+    #[test]
+    fn pr_numbers_come_from_gh_pr_and_urls() {
+        assert_eq!(pr_number("gh pr checks 92 --watch"), Some(92));
+        assert_eq!(
+            pr_number("GH_TOKEN=x gh pr view 1442 --json state"),
+            Some(1442)
+        );
+        assert_eq!(
+            pr_number("until gh pr checks 7; do sleep 30; done"),
+            Some(7)
+        );
+        assert_eq!(pr_number("gh pr list --limit 50"), None);
+        assert_eq!(pr_number("open https://github.com/o/r/pull/31"), Some(31));
+        assert_eq!(pr_number("gh run watch 123456789"), None);
+    }
+
+    #[test]
+    fn guard_ids_are_kept_only_when_they_look_like_ids() {
+        assert_eq!(guard_of("destructive-git: refused"), "destructive-git");
+        assert_eq!(guard_of("Something with spaces: x"), "other");
+    }
+
+    #[test]
+    fn a_tool_call_waits_for_its_result() {
+        let use_line = r#"{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","sessionId":"s","requestId":"r","cwd":"/w/repo","gitBranch":"track/t","message":{"id":"m","model":"x","content":[{"type":"tool_use","id":"tu","name":"Bash","input":{"command":"gh pr checks 5 --watch"}}]}}"#;
+        let res_line = r#"{"type":"user","timestamp":"2026-01-01T00:01:00.000Z","sessionId":"s","message":{"content":[{"type":"tool_result","tool_use_id":"tu","is_error":true}]}}"#;
+        let mut t = Transcript::new("m1", None);
+        t.line(use_line, use_line.len() + 1);
+        assert_eq!(t.tools.len(), 0);
+        assert_eq!(t.resolved_to(), 0);
+        t.line(res_line, res_line.len() + 1);
+        assert_eq!(t.resolved_to(), use_line.len() + res_line.len() + 2);
+        let s = &t.tools[0];
+        assert_eq!(s.end_ns - s.start_ns, 60_000_000_000);
+        assert!(s.error);
+        assert_eq!(s.parent, Some(call_span_id("claude-code", "s", "r/m")));
+        assert_eq!(
+            s.attrs.get("foremain.activity"),
+            Some(&super::super::span::Attr::Str("ci-poll".into()))
+        );
+    }
 }
