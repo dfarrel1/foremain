@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
+pub mod audit;
 pub mod bus;
 pub mod bus_watch;
 pub mod config_cmd;
@@ -231,6 +232,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "audit",
+        about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
+        verbs: &[],
+    },
+    Group {
         name: "usage",
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
@@ -346,7 +352,7 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
+        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage" | "audit"]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
@@ -378,6 +384,10 @@ pub fn command() -> Command {
         }
         if g.name == "serve" {
             root = root.subcommand(serve_cmd::command());
+            continue;
+        }
+        if g.name == "audit" {
+            root = root.subcommand(audit::command());
             continue;
         }
         if g.name == "usage" {
@@ -618,6 +628,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("converge", _) => converge_cmd::run(gm),
         ("forge", _) => forge_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
         ("peripheral", _) => peripheral::run(gm),
