@@ -213,15 +213,22 @@ fn pr_from(v: &Value) -> Pr {
 }
 
 fn issue_from(v: &Value) -> Issue {
+    let names = |x: &Value, k: &str| -> Vec<String> {
+        x.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|l| l[k].as_str().map(str::to_owned))
+                .collect()
+        })
+    };
+    let s = |x: &Value| x.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     Issue {
         number: v["number"].as_u64().unwrap_or(0),
         title: v["title"].as_str().unwrap_or_default().to_owned(),
         state: v["state"].as_str().unwrap_or_default().to_owned(),
-        labels: v["labels"].as_array().map_or_default(|a| {
-            a.iter()
-                .filter_map(|l| l["name"].as_str().map(str::to_owned))
-                .collect()
-        }),
+        labels: names(&v["labels"], "name"),
+        assignees: names(&v["assignees"], "login"),
+        updated_at: s(&v["updated_at"]),
+        url: s(&v["html_url"]),
     }
 }
 
@@ -466,6 +473,16 @@ impl Forge for Forgejo {
         Ok(())
     }
 
+    fn issues_assign(&self, number: u64, logins: &[&str]) -> Result<()> {
+        // The list replaces every assignee; an empty list clears them.
+        self.call(
+            Method::Patch,
+            &format!("{}/issues/{number}", self.repo_path()),
+            Some(&json!({ "assignees": logins })),
+        )?;
+        Ok(())
+    }
+
     fn identity_login(&self) -> Result<String> {
         if self.token.is_none() {
             return Err(ForgeError::new(
@@ -680,6 +697,38 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].state, ReviewState::Approved);
         assert_eq!(r[1].state, ReviewState::Dismissed);
+    }
+
+    #[test]
+    fn assign_sets_exactly_the_list_and_issues_carry_holders() {
+        let (f, seen) = forge(
+            &[
+                (201, "{}"),
+                (201, "{}"),
+                (
+                    200,
+                    r#"{"number":3,"title":"t","state":"open","assignees":[{"login":"party-a"}],"updated_at":"2026-12-04T15:48:54+01:00","html_url":"u"}"#,
+                ),
+            ],
+            Some("tok"),
+        );
+        f.issues_assign(3, &["party-a"]).unwrap();
+        f.issues_assign(3, &[]).unwrap();
+        let i = f.issues_get(3).unwrap();
+        let reqs = seen.borrow();
+        assert_eq!(reqs[0].method, Method::Patch);
+        assert!(
+            reqs[0].url.ends_with("/repos/team/repo/issues/3"),
+            "{}",
+            reqs[0].url
+        );
+        assert_eq!(
+            reqs[0].body.as_deref(),
+            Some(r#"{"assignees":["party-a"]}"#)
+        );
+        assert_eq!(reqs[1].body.as_deref(), Some(r#"{"assignees":[]}"#));
+        assert_eq!(i.assignees, ["party-a"]);
+        assert_eq!(i.updated_at.as_deref(), Some("2026-12-04T15:48:54+01:00"));
     }
 
     #[test]

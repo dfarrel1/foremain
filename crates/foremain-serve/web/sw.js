@@ -3,8 +3,8 @@
 // never cached here; the page keeps its own last state and shows its age.
 "use strict";
 
-const SHELL = "foremain-shell-v2";
-const FILES = ["/", "/app.js", "/app.css", "/manifest.webmanifest", "/icon.svg"];
+const SHELL = "foremain-shell-v3";
+const FILES = ["/", "/app.js", "/app.css", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -39,7 +39,7 @@ self.addEventListener("fetch", (e) => {
 // The payload is {title, body, url}, encrypted by serve for this browser only.
 self.addEventListener("push", (e) => {
   const m = e.data ? e.data.json() : { title: "foremAIn", body: "new ask", url: "/" };
-  e.waitUntil(self.registration.showNotification(m.title, { body: m.body, data: m.url, tag: m.url, icon: "/icon.svg" }));
+  e.waitUntil(self.registration.showNotification(m.title, { body: m.body, data: m.url, tag: m.url, icon: "/icon-192.png" }));
 });
 
 self.addEventListener("notificationclick", (e) => {
