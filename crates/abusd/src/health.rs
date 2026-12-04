@@ -260,7 +260,7 @@ mod tests {
         let kb = SigningKey::from_bytes(&[2u8; 32]);
         let trust = trust_of(&[(&ka, "p", "alpha"), (&kb, "p", "beta")]);
         let parties = vec!["p".to_string()];
-        let cy = canary("alpha", &["goat"], "h");
+        let cy = canary("alpha", &["ops"], "h");
         assert_eq!(
             verify_canary(&sign_canary(&ka, &cy), &trust, &parties).unwrap(),
             cy
@@ -282,15 +282,15 @@ mod tests {
     /// arrives, and drift between the two configurations is named.
     #[test]
     fn staleness_and_drift_come_from_what_arrives() {
-        let mine = vec!["goat".to_string(), "lens".to_string()];
-        let mut h = Health::new("goat", "internal", "alpha", 1_000, &["beta".into()]);
+        let mine = vec!["ops".to_string(), "lens".to_string()];
+        let mut h = Health::new("ops", "internal", "alpha", 1_000, &["beta".into()]);
         assert_eq!(
             h.stale(1_000 + STALE_SECONDS),
             None,
             "grace period from start-up"
         );
         assert!(h.stale(1_001 + STALE_SECONDS).unwrap().contains("beta"));
-        h.canary(&canary("beta", &["goat", "lens"], "t"), 2_000, &mine, "t");
+        h.canary(&canary("beta", &["ops", "lens"], "t"), 2_000, &mine, "t");
         assert_eq!(h.stale(2_000 + STALE_SECONDS), None);
         assert!(h.stale(2_001 + STALE_SECONDS).is_some());
         assert_eq!(h.peers["beta"].drift, None);
@@ -300,7 +300,7 @@ mod tests {
             None,
             "an event counts as much as a canary"
         );
-        h.canary(&canary("beta", &["goat"], "u"), 3_100, &mine, "t");
+        h.canary(&canary("beta", &["ops"], "u"), 3_100, &mine, "t");
         let d = h.peers["beta"].drift.clone().unwrap();
         assert!(d.contains("buses") && d.contains("trust"), "{d}");
         // No peer to hear from: never stale.
@@ -313,11 +313,11 @@ mod tests {
     #[test]
     fn health_file_round_trips() {
         let d = std::env::temp_dir().join(format!("abusd-health-{}", std::process::id()));
-        let mut h = Health::new("goat", "internal", "alpha", 5, &["beta".into()]);
+        let mut h = Health::new("ops", "internal", "alpha", 5, &["beta".into()]);
         h.event("beta", 9);
         h.write(&d).unwrap();
         let back: Health =
-            serde_json::from_slice(&std::fs::read(d.join("goat.json")).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(d.join("ops.json")).unwrap()).unwrap();
         assert_eq!(back, h);
         let _ = std::fs::remove_dir_all(&d);
     }
