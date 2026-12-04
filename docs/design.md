@@ -214,7 +214,7 @@ Status words: **built** = foremAIn does this for that harness and it was measure
 | Session presence in `foremain top` | built | written | written | built | designed | designed | written | written | fallback | fallback |
 | Session summaries from the harness's transcript | built | written | designed | designed | not planned | designed | written | not planned | designed | not planned |
 | Cold start injected at session start | built | written | written | written | fallback | designed | written | written | fallback | fallback |
-| Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
+| Verification before "done" | built (`Stop`) | built (`Stop`) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
 | Close-out check (`foremain closeout check`) | built | built | built | built | built | built | built | built | built | built |
 | Keep/discard loop runner | designed | designed | designed | designed | not planned | designed | designed | not planned | designed | not planned |
 | Loop scope enforced before a write | designed | designed | designed | designed | designed | designed | designed | not planned | not planned | n/a |
@@ -247,7 +247,7 @@ Every adapted harness's guard rows are covered by the 285-case guard corpus run 
 | Session presence and summaries | Heartbeat from the extension; summaries from pi's session files | Heartbeat from `pre_llm_call`, one entry per profile; no transcript summaries |
 | Asks: raise and receive answers | `foremain asks raise` from the shell tool; answers delivered before the next prompt | Same, delivered through `pre_llm_call` |
 | Cold start | Injected at session start | Injected on the first `pre_llm_call` of a session |
-| Verification before "done" | designed (`Stop`) | designed (`Stop` or fallback) | designed (`AfterAgent`) | designed (`Stop`) | designed (`stop`) | designed | designed | fallback | designed (`--auto-test`) | fallback (`pre-push`) |
+| Verification before "done" | Designed | Fallback: `pre-push` and `foremain run` |
 | Skills and rules | `AGENTS.md` managed block | Hermes skills where supported; `AGENTS.md` managed block |
 | Keep/discard loop runner | `pi -p` | Not planned |
 | Phone | Full | Full; Hermes's own chat channels later (section 11) |
@@ -478,7 +478,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
 | `prompt.submit` | `registry.heartbeat`, `bus.deliver`, `capability.step-start` (29.3; designed), `asks.deliver` (answers for this session), `scratch.watch` | `session-bus-tail.sh`, `scratch-sweep-hook.sh prompt` | As above |
 | `tool.before` (shell, write) | `guard.capability` (29; designed): the session's capability tier decides which actions need an approved review ask, the step-size cap, protected task classes, and the claim check on PR text | New | On; frontier sessions keep today's behavior |
-| `turn.end` | `verify.check` (15.1; designed, wired as a no-op) | New | On where `check:` is set |
+| `turn.end` | `verify.check` (15.1; built for Claude Code and Codex CLI) | New | On where `check:` is set; off with `FOREMAIN_STOP_CHECK=off` |
 | `turn.end` | `capability.step`, `capability.evidence`, `capability.claims` (29.5, 29.6; designed) | New | On below frontier; claims on frontier with `capability.claim_check: on` |
 | `turn.end` | `handoff.nudge` (at most once per window, dirty track branch), `track.release-reminder` (only when this session holds a track) | `stop-handoff-throttle.sh`, `stop-release-reminder.sh` | On in marker repos |
 | `context.compact` | `handoff.nudge` | `precompact-handoff.sh` | On in marker repos |
@@ -793,17 +793,23 @@ The trust root for everything a machine pulls is the commit signature, not the f
 
 ## 15. New capabilities
 
-All designed, not built. Each works for every harness through the core; the adapter column in section 5 says how it is delivered.
+Each works for every harness through the core; the adapter column in section 5 says how it is delivered. Each subsection opens with its status.
 
 ### 15.1 Verification before "done"
 
-An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: `Stop` exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`.
+**Built** for Claude Code and Codex CLI: tested on `Stop` inputs recorded from Claude Code 2.1.336 and Codex 0.172.0 (`crates/foremain/tests/verify_check.rs`) and measured in a live session of each, where a red check sent the agent back and the agent fixed it. Other harnesses: designed.
+
+An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: `Stop` exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`. The shipped `Stop` wiring of both adapters allows 660 seconds, above the default `check_timeout` of 10 minutes; a longer `check_timeout` needs the harness's hook timeout raised to match.
 
 ### 15.2 Reviewer
+
+**Designed.**
 
 A read-only review in a fresh context: compare the diff against the spec, plan or track record; review the plan first on large changes; report correctness gaps; skip style. Claude Code runs it as the `agents/reviewer.md` subagent (`Read, Grep, Glob`); other harnesses run the `reviewer` skill brief in a fresh headless turn with read-only tools or sandbox. `closeout` and `merge-train` call it before a PR opens. Attribution: Anthropic's Claude Code best practices; obra/superpowers two-stage review.
 
 ### 15.3 Keep/discard loop
+
+**Designed.**
 
 A bounded, unattended improvement loop that is safe because a person fixes its program, scope, metric and budget in advance. Shape from Karpathy's `autoresearch` (a person edits `program.md`, the agent edits one file, fixed time per run, one metric, keep or discard); fresh context per iteration from Geoffrey Huntley's Ralph loop. New here: scope enforced by the tool, any harness as runner, budget required.
 
@@ -819,25 +825,37 @@ A bounded, unattended improvement loop that is safe because a person fixes its p
 
 ### 15.4 Harness reconciliation
 
+**Designed.**
+
 Section 10, shipped as `docs/harnesses.md` and in the README.
 
 ### 15.5 Skill evals with published scores
+
+**Designed.**
 
 Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
 
 ### 15.6 Corrections become mechanisms
 
+**Designed.**
+
 The `closeout` skill lists each correction the person made during the session and the mechanism it produced (hook, lint, instruction-file line, memory, loose end), or "none" with the reason. Attribution: Mitchell Hashimoto's "harness engineering", OpenAI's harness-engineering write-up, Every's compound engineering loop.
 
 ### 15.7 Baseline on entering a worktree
+
+**Built** (`foremain track start`; `--no-check` skips it; tests in `crates/foremain/tests/track_start.rs` against real git repos).
 
 `foremain track start` runs `check:` once after creating the worktree and records `baseline: pass|fail` and the commit in the track record, so a later failure is attributed to the change, not the starting state. Attribution: Simon Willison, "first run the tests".
 
 ### 15.8 Agent-configuration scan
 
+**Designed.**
+
 `foremain scan` reads the configuration of every installed harness (`.claude/`, `.codex/`, `~/.codex/config.toml`, `.gemini/settings.json`, `.cursor/`, `.opencode/`, pi and Hermes config, instruction files, skills, MCP config) and reports: secrets and key material; hook commands that interpolate tool input into a shell unquoted; permission-skipping settings and flags in scripts; broad allows such as `Bash(*)`; extra directories reaching key stores (`~/.ssh`, `~/.aws`, `~/.config/age`); MCP servers run from unpinned packages; trust bypasses; absolute home paths. Each finding prints what, why and the fix; exit 1 on any finding, for CI. Attribution: the AgentShield rule set in affaan-m/ECC; the rules are foremAIn's own.
 
 ### 15.9 Gate messages as fix instructions
+
+**Designed.**
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 

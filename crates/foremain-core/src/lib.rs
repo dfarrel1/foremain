@@ -38,6 +38,7 @@ pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;
+pub mod verify;
 pub mod yaml;
 
 /// The foremAIn version, shared by the CLI, the daemon and the wasm module.
