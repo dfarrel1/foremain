@@ -36,6 +36,8 @@ sha2.workspace = true
 # The share image of `foremain audit` (design 35.9): SVG to PNG in-process,
 # with the fonts compiled in and no system fonts.
 resvg = { version = "0.50", default-features = false, features = ["text"] }
+# Terminal column widths for the `fun` card frame.
+unicode-width = "0.2"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -44,6 +46,11 @@ signal-hook = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[package.metadata.dist]
+# `foremain serve` and the lens load foremain.wasm from beside this binary;
+# the archive carries the committed module (cargo xtask wasm-build).
+include = ["../../adapters/claude-code/lens/foremain.wasm"]
 
 [lints]
 workspace = true

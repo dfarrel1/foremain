@@ -107,6 +107,13 @@ for bin in $BINS; do
   mv "$found" "$tmp/$bin.bin"
 done
 
+# foremain.wasm travels in the foremain archive (checked by its SHA-256 above)
+# and goes beside the binary, where `foremain serve` and the lens load it.
+wasm="$(find "$tmp/x-foremain" -type f -name foremain.wasm 2>/dev/null | head -n 1)"
+case " $BINS " in
+  *" foremain "*) [ -n "$wasm" ] || die "foremain-$target.tar.gz holds no foremain.wasm" ;;
+esac
+
 mkdir -p "$DEST"
 for bin in $BINS; do
   # Copy beside the destination, then rename: a running foremain is not
@@ -116,6 +123,12 @@ for bin in $BINS; do
   mv -f "$DEST/.$bin.new" "$DEST/$bin"
   say "installed $DEST/$bin"
 done
+if [ -n "$wasm" ]; then
+  cp "$wasm" "$DEST/.foremain.wasm.new"
+  chmod 644 "$DEST/.foremain.wasm.new"
+  mv -f "$DEST/.foremain.wasm.new" "$DEST/foremain.wasm"
+  say "installed $DEST/foremain.wasm"
+fi
 
 case ":${PATH:-}:" in
   *":$DEST:"*) ;;
