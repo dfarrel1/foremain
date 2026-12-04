@@ -399,7 +399,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions open <spec>...` | Reopen sessions in terminal tabs with their original harness and permission mode | `session-recover open` |
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
-| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit | Keeper started as a side effect of `open` |
+| `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
 | `foremain coldstart leave\|check\|show\|clear` | Leave, run, view or remove this repo's cold-start marker | `coldstart` |
@@ -2782,3 +2783,81 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
 | AU4 | Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+
+## 36. Continuity through disruption
+
+A restart, a power loss or a closed terminal stops every session on a computer at once. Continuity means that afterwards every session that should be running is running again, in its own folder, under its own account, in its own terminal window, told what it was doing and its next step, with no work lost. This section adds no subsystem and no command family: it extends `foremain sessions` (8.1), the keeper, the hook dispatcher and its guards (9, 13.3), `sessions.bus`, and reads machine facts from the peripheral fingerprint (30), which owns the resource model.
+
+### 36.1 Where each piece lives
+
+| Piece | Extends | Command or step | Status |
+|---|---|---|---|
+| The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
+| Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
+| Bringing sessions back | `foremain sessions open` (8.1) and the keeper unit | `foremain sessions restore`; the keeper's first pass after a boot runs it | designed |
+| Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
+| No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
+| Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
+| Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
+| Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
+| The drill | The keeper's checks | `foremain sessions restore --drill-prepare` and `--drill-report` (36.6) | designed |
+
+### 36.2 The ledger
+
+One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continuity/ledger/<session>.json`, schema `continuity-entry.v1` (`schemas/continuity-entry.v1.json`). It is desired state: an entry stays until the session is closed out or a person ends it, so a session killed by a restart keeps its entry.
+
+| Field | Holds | Filled by |
+|---|---|---|
+| `session_id`, `harness`, `machine` | Which session, harness and computer | The dispatcher step; `--session`, `--harness` |
+| `config_dir`, `account` | The harness config directory (`CLAUDE_CONFIG_DIR`) and its short name: the account it runs under | The hook's environment |
+| `cwd`, `repo`, `remote`, `branch`, `worktree` | Its folder, the main checkout, `origin`, the branch, whether the folder is a linked worktree | `git` in `cwd` |
+| `terminal`, `name` | `tmux:<session>:<window>` (from `TMUX_PANE`) or `iterm:<id>`; its name | The hook's environment; Claude Code's registry |
+| `role`, `owner`, `brief` | coordinator, lead, reviewer or worker; who it reports to; the brief file it started from | The launcher (`--role`, `--owner`, `--brief`); `seed` reads the brief from the launch prompt and the role from the window name |
+| `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
+| `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
+| `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
+| `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
+
+| Writer | When | Status |
+|---|---|---|
+| Dispatcher step `continuity.record` | `SessionStart` and `UserPromptSubmit` record or refresh (facts re-read at most every 10 minutes per session); `SessionEnd` closes only when a person ended the session (`prompt_input_exit`, `logout`, `clear`): a restart ends a session with no hook, or with `other` | written |
+| `foremain sessions ledger record` | Launchers and sessions: role, owner, brief, loop, watchers, doing, next step. On an existing entry only the fields given change | written |
+| `foremain sessions ledger seed` | Once, to adopt the sessions already running on a computer: Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt | written |
+| `foremain sessions ledger close` | The close-out; a person | written |
+
+| Rule | Why |
+|---|---|
+| The ledger is written by the session's own hooks, not inferred from what was recently active | Recency picks up finished sessions and misses idle ones that still matter |
+| A restart never closes an entry | Otherwise a restart would empty the list it is meant to restore from |
+| Restore resumes the same session id in the same folder | `claude --resume` finds a session by its project folder |
+| Coordinators first, then leads, reviewers and workers | The sessions that direct others are back to direct them |
+| No credential in an entry or on the bus | Entries name a config directory and a brief path, never their contents |
+
+### 36.3 Restore (designed)
+
+`foremain sessions restore [--dry-run]`, run by the keeper on its first pass after a boot and by hand: for every active entry for this computer that is not running (a registry file from before the boot does not count), coordinators first: when its folder is gone and it was a linked worktree on a branch, recreate the worktree at the same path from the local branch (or the pushed one) and take back its checkpoint when it was made on the same commit; then resume the session by id under its config directory, in its tmux window (Linux) or iTerm2 tab (macOS), as `sessions open` does, with a preamble naming what it was doing, its next step, its brief, who it reports to, the loop and watchers to re-arm, its open runs and where its checkpoint is. Entries idle over 72 hours are skipped with the reason. The keeper unit is ordered after the computer's persistent tmux units.
+
+### 36.4 Work in progress and the worktree guard (designed)
+
+The keeper's checkpoint pass: for each active entry whose folder has uncommitted changes or unpushed commits, a commit of the whole working tree (ignored files, files over 10 MB and files named like credentials left out) built in a temporary index, parent `HEAD`, stored at `refs/foremain/wip/<session>` and pushed to `origin`; the branch, index and files are untouched. The guard refuses `git worktree add` into `/tmp`, `/run`, `/dev/shm`, `$TMPDIR` (and `/private/tmp`, `/var/folders` on macOS) with `~/.cache/foremain/worktrees/<name>` as the fix, unless the session or repository itself already lives there.
+
+### 36.5 Fewer approvals on resume (designed)
+
+A resumed process asks for 1Password approval again. A 1Password service account, read-only and scoped to named vaults, removes the prompts for agent sessions; the person decides whether to create one (`op service-account create "foremain agents" --vault "<vault>:read_items"`), and saves the token to `${XDG_CONFIG_HOME:-~/.config}/foremain/op-service-account.token`, mode `600`. Restore's launchers read that file into `OP_SERVICE_ACCOUNT_TOKEN` when the session starts; the token is never written into a script, the ledger or a log.
+
+### 36.6 The drill (designed)
+
+Before a restart, `foremain sessions restore --drill-prepare` checkpoints and notes every entry and changed file; after it, `--drill-report` measures for each entry whether it runs again, how many seconds after boot, whether its preamble names its next step, and each changed file as kept, taken from its checkpoint, or lost. It runs on a throwaway VM with a stand-in harness weekly as a keeper check, and once on a build machine with the operator's go.
+
+### 36.7 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| CO0 | This section | written |
+| CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
+| CO2 | `sessions restore` and the keeper's restore after boot | designed |
+| CO3 | The keeper's checkpoint pass and the worktree guard | designed |
+| CO4 | `sessions ledger run` | designed |
+| CO5 | The service-account token in restore's launchers | designed |
+| CO6 | The drill on a VM, weekly; once on a build machine | designed |
