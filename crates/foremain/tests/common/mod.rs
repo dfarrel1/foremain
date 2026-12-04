@@ -185,6 +185,17 @@ impl Fx {
         self.run_full(dir, args, &[], Some(input))
     }
 
+    /// Run foremain with extra environment and standard input.
+    pub fn run_env_stdin(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        input: &str,
+    ) -> Ran {
+        self.run_full(dir, args, envs, Some(input))
+    }
+
     fn run_full(
         &self,
         dir: &Path,
