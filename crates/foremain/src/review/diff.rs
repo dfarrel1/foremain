@@ -17,7 +17,7 @@ use crate::hook::{facts, verify::tree_hash};
 
 /// The brief every reviewer runs: the `reviewer` skill from its "The brief"
 /// heading on.
-const SKILL: &str = include_str!("../../../skills/reviewer/SKILL.md");
+const SKILL: &str = include_str!("../../../../skills/reviewer/SKILL.md");
 
 /// Largest diff put into the prompt; past it the diff is cut and the cut
 /// stated, and the reviewer reads the files instead.
