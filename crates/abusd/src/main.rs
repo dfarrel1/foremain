@@ -7,15 +7,16 @@
 //!   abusd tls ...         the party authority and this computer's certificate
 
 mod core;
+mod health;
 mod net;
 mod tls;
 
 use crate::core::{
-    DaemonConfig, DigestReply, Envelope, INTERNAL, KEY_ROOT, Lane, LegacySource, LogQuery, Machine,
-    Policy, SHARED_PREFIX, Trust, check_not_writable_by_others, check_wire_line, config_dir,
-    format_ts, line_topic, load_daemon_config, load_machine, load_or_create_key,
-    load_team_directory, load_trust, lock, merged_trust, now_secs, parse_line, parse_ts,
-    trust_entry, verify,
+    DaemonConfig, DigestReply, Envelope, FallbackSsh, INTERNAL, KEY_ROOT, Lane, LegacySource,
+    LogQuery, Machine, Page, Policy, SHARED_PREFIX, Trust, check_not_writable_by_others,
+    check_wire_line, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
+    load_or_create_key, load_team_directory, load_trust, lock, merged_trust, now_secs, page_key,
+    parse_line, parse_ts, trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -172,6 +173,12 @@ struct LaneCtx<T: Transport> {
     /// directory changes who is linked, empty while there is nobody to link
     /// to. Its carrier index is `carriers.len()`.
     team: Option<TeamSlot<T>>,
+    /// What arrived from each other computer, written to the health file.
+    health: Mutex<health::Health>,
+    /// Held while a catch-up runs, so the start-up catch-up and one for a
+    /// peer that appeared do not ask the same peer for the same pages at
+    /// once.
+    catching: tokio::sync::Mutex<()>,
 }
 
 struct TeamSlot<T> {
@@ -210,6 +217,10 @@ struct Shared {
     /// changes, so a removed teammate's events are refused without a
     /// restart.
     trust: RwLock<Trust>,
+    /// This computer's internal buses, sorted, as canaries report them.
+    buses: Vec<String>,
+    /// `state/agent-bus/health`: one file per lane.
+    health_dir: std::path::PathBuf,
 }
 
 impl Shared {
@@ -218,6 +229,36 @@ impl Shared {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+
+    /// A fresh health record for a lane, expecting the trusted machines of
+    /// its parties.
+    fn new_health(
+        &self,
+        bus: &str,
+        ns: &str,
+        parties: &[String],
+        limits: Limits,
+    ) -> Mutex<health::Health> {
+        let mut h = health::Health::new(
+            bus,
+            ns,
+            &self.machine.machine,
+            now_secs(),
+            &health::expected_peers(&self.trust(), parties, &self.machine.machine),
+        );
+        h.stale_after = limits.stale;
+        h.degraded_after = limits.degraded;
+        h.dials = limits.dials;
+        Mutex::new(h)
+    }
+}
+
+/// The health limits every lane gets from abusd.json.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    stale: i64,
+    degraded: i64,
+    dials: bool,
 }
 
 /// The team as this computer last applied it: the directory's view for
@@ -416,6 +457,22 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         ));
     }
 
+    let mut buses = cfg.buses.clone();
+    buses.sort();
+    let shared = Arc::new(Shared {
+        machine,
+        key,
+        trust: RwLock::new(trust),
+        buses,
+        health_dir: env.state_dir()?.join("health"),
+    });
+    let machine = &shared.machine;
+    let stale_after = Limits {
+        stale: i64::try_from(cfg.stale_seconds).unwrap_or(i64::MAX),
+        degraded: i64::try_from(cfg.degraded_seconds).unwrap_or(i64::MAX),
+        dials: !cfg.connect.is_empty() || cfg.links.iter().any(|l| !l.connect.is_empty()),
+    };
+
     let mut lanes: Vec<Arc<LaneCtx<ZenohTransport>>> = vec![];
     for bus in &cfg.buses {
         let lane = Lane::open(&Layout::new(&env, bus, machine.legacy)?, INTERNAL)?;
@@ -444,6 +501,13 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             // Internal keys exist only in the own-party session.
             carriers: vec![own.clone()],
             team: None,
+            health: shared.new_health(
+                bus,
+                INTERNAL,
+                std::slice::from_ref(&machine.party),
+                stale_after,
+            ),
+            catching: tokio::sync::Mutex::new(()),
         }));
     }
     for (space, sp) in &cfg.spaces {
@@ -465,6 +529,8 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 parties: RwLock::new(sp.parties.clone()),
                 carriers,
                 team: None,
+                health: shared.new_health(bus, &ns, &sp.parties, stale_after),
+                catching: tokio::sync::Mutex::new(()),
             }));
         }
     }
@@ -485,17 +551,13 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                     transport: RwLock::new(None),
                     tasks: Mutex::new(vec![]),
                 }),
+                health: shared.new_health(bus, &ns, &ts.parties(&machine.party), stale_after),
+                catching: tokio::sync::Mutex::new(()),
             });
             team_lanes.push(lc.clone());
             lanes.push(lc);
         }
     }
-    let shared = Arc::new(Shared {
-        machine,
-        key,
-        trust: RwLock::new(trust),
-    });
-
     // Index every lane's file before any carrier starts: catch-up then finds
     // every line already in the file held, including a remote line whose
     // envelope a crash kept from the store, and never appends it again.
@@ -573,6 +635,53 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         });
     }
 
+    // Canary and watchdog. Dialing daemons restart on a stale lane (a fresh
+    // dial is what heals a dead link); listening ones only report it.
+    {
+        let lanes = lanes.clone();
+        let shared = shared.clone();
+        let died_w = died.clone();
+        let every = Duration::from_secs(cfg.canary_seconds.max(1));
+        let dials = !cfg.connect.is_empty() || cfg.links.iter().any(|l| !l.connect.is_empty());
+        let fallback = cfg.fallback_ssh.clone();
+        if fallback.as_ref().is_some_and(|f| f.abus.is_some()) {
+            eprintln!("abusd: fallback_ssh.abus is not used: abusd copies over ssh itself");
+        }
+        supervised(&died, "canary".into(), async move {
+            let mut reported: std::collections::HashSet<String> = std::collections::HashSet::new();
+            loop {
+                for lc in &lanes {
+                    let stale = send_canary(lc, &shared).await;
+                    let key = format!("{} {}", lc.bus, lc.ns);
+                    if stale.is_some()
+                        && lc.ns == INTERNAL
+                        && let Some(fb) = &fallback
+                    {
+                        sync_over_ssh(fb, &shared, &lc.bus).await;
+                    }
+                    match stale {
+                        Some(why) if dials => {
+                            let _ = died_w.send(format!("watchdog: {why}"));
+                        }
+                        Some(why) => {
+                            if reported.insert(key) {
+                                eprintln!(
+                                    "abusd: watchdog: {why}; waiting for the other computer to dial in"
+                                );
+                            }
+                        }
+                        None => {
+                            if reported.remove(&key) {
+                                eprintln!("abusd: watchdog: {} {} healthy again", lc.bus, lc.ns);
+                            }
+                        }
+                    }
+                }
+                tokio::time::sleep(every).await;
+            }
+        });
+    }
+
     // Repair.
     {
         let lanes = lanes.clone();
@@ -608,6 +717,76 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             // nothing while reporting ready.
             bail!("task {name} ended; exiting so the service manager restarts abusd")
         }
+    }
+}
+
+/// Sends one signed canary on every carrier of a lane, writes its health
+/// file, and returns why the lane is stale, if it is.
+async fn send_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared) -> Option<String> {
+    let now = now_secs();
+    let c = health::Canary {
+        machine: shared.machine.machine.clone(),
+        party: shared.machine.party.clone(),
+        ts: now,
+        buses: shared.buses.clone(),
+        trust_hash: health::trust_hash(&shared.trust()),
+    };
+    let heard = lock(&lc.health).heard();
+    let payload = health::sign_canary(&shared.key, &c, &heard);
+    for (_, t) in lc.all_carriers() {
+        if let Err(e) = t
+            .publish(format!("{}/@canary", lc.base), payload.clone())
+            .await
+        {
+            eprintln!("abusd: canary {} {}: {e:#}", lc.bus, lc.ns);
+        }
+    }
+    let (stale, h) = {
+        let mut h = lock(&lc.health);
+        h.updated = now;
+        (h.stale(now), h.clone())
+    };
+    if let Err(e) = health::write(&h, &shared.health_dir) {
+        eprintln!("abusd: health file {}: {e:#}", lc.bus);
+    }
+    stale
+}
+
+/// The degraded path: copy one internal bus's missing lines both ways over
+/// ssh, and log what it did. Lines copied in are signed and published by the
+/// next scan; the other computer's daemon does the same with what was pushed.
+async fn sync_over_ssh(fb: &FallbackSsh, shared: &Shared, bus: &str) {
+    let local = match Layout::new(&core::env(), bus, shared.machine.legacy)
+        .and_then(|l| l.real_file(INTERNAL))
+    {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("abusd: fallback: {bus}: {e:#}");
+            return;
+        }
+    };
+    let (host, bus_name) = (fb.host.clone(), bus.to_string());
+    let run = tokio::task::spawn_blocking(move || {
+        foremain_bus::syncssh::sync_ssh(
+            &foremain_bus::syncssh::ssh_program(),
+            &local,
+            &bus_name,
+            &host,
+            &foremain_bus::syncssh::default_remote_file(&bus_name),
+            now_secs(),
+        )
+    });
+    match tokio::time::timeout(Duration::from_secs(60), run).await {
+        Ok(Ok(Ok(r))) => eprintln!(
+            "abusd: fallback: sync-ssh {bus} {}: pulled {}, pushed {}",
+            fb.host, r.pulled, r.pushed
+        ),
+        Ok(Ok(Err(e))) => eprintln!("abusd: fallback: sync-ssh {bus} {} failed: {e:#}", fb.host),
+        Ok(Err(e)) => eprintln!("abusd: fallback: sync-ssh {bus}: {e}"),
+        Err(_) => eprintln!(
+            "abusd: fallback: sync-ssh {bus} {} timed out after 60s",
+            fb.host
+        ),
     }
 }
 
@@ -697,8 +876,19 @@ async fn start_carrier<T: Transport>(
         handles.extend(spawn_task(died, label("log queryable"), async move {
             while let Some(req) = qrx.recv().await {
                 let q = LogQuery::parse(&req.params);
-                let payloads = lock(&lc.lane).answer(&q);
+                let page = Page::parse(&req.params);
+                let payloads = lock(&lc.lane).answer(&q, &page);
                 let _ = req.reply.send(payloads);
+            }
+        }));
+    }
+    // Canaries from other computers.
+    let mut crx = t.subscribe(format!("{}/@canary", lc.base)).await?;
+    {
+        let (lc, shared) = (lc.clone(), shared.clone());
+        handles.extend(spawn_task(died, label("canary listener"), async move {
+            while let Some(m) = crx.recv().await {
+                hear_canary(&lc, &shared, &m.payload);
             }
         }));
     }
@@ -709,10 +899,27 @@ async fn start_carrier<T: Transport>(
     {
         let (lc, shared, t) = (lc.clone(), shared.clone(), t.clone());
         handles.extend(spawn_task(died, label("peer watch"), async move {
-            while let Some(k) = prx.recv().await {
+            while let Some((k, up)) = prx.recv().await {
                 if k.ends_with(&format!("/{me}")) {
                     continue;
                 }
+                let peer = k.rsplit('/').next().unwrap_or(&k).to_string();
+                // `<party>.<machine>`: the health record is per machine.
+                let machine = peer.split_once('.').map_or(peer.as_str(), |(_, m)| m);
+                lock(&lc.health).presence(machine, up, now_secs());
+                if !up {
+                    // The link to that computer is gone: say so, instead of
+                    // reporting ready while nothing crosses.
+                    eprintln!(
+                        "abusd: {} {}: peer {peer} gone (link closed or its daemon stopped)",
+                        lc.bus, lc.ns
+                    );
+                    continue;
+                }
+                eprintln!(
+                    "abusd: {} {}: peer {peer} appeared; catching up",
+                    lc.bus, lc.ns
+                );
                 catch_up(&lc, &shared, idx, &t).await;
             }
         }));
@@ -724,6 +931,34 @@ async fn start_carrier<T: Transport>(
         );
     }
     Ok(handles)
+}
+
+/// Records a canary from another computer, with the configuration drift it
+/// shows, and rewrites the lane's health file.
+fn hear_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, payload: &[u8]) {
+    let verdict = health::verify_canary(payload, &shared.trust(), &lc.parties());
+    match verdict {
+        Ok(v) if v.canary.machine == shared.machine.machine => {}
+        Ok(v) => {
+            let c = &v.canary;
+            let my_trust = health::trust_hash(&shared.trust());
+            let h = {
+                let mut h = lock(&lc.health);
+                h.canary(c, v.heard.as_ref(), now_secs(), (&shared.buses, &my_trust));
+                h.clone()
+            };
+            if let Some(d) = h.peers.get(&c.machine).and_then(|p| p.drift.as_ref()) {
+                eprintln!(
+                    "abusd: {} {}: configuration drift with {}: {d}",
+                    lc.bus, lc.ns, c.machine
+                );
+            }
+            if let Err(e) = health::write(&h, &shared.health_dir) {
+                eprintln!("abusd: health file {}: {e:#}", lc.bus);
+            }
+        }
+        Err(e) => eprintln!("abusd: {} {}: dropped canary: {e:#}", lc.bus, lc.ns),
+    }
 }
 
 /// What decides whether the team link must be rebuilt: where it listens and
@@ -998,6 +1233,14 @@ async fn ingest<T: Transport>(
         }
     };
     if new {
+        let machine = shared
+            .trust()
+            .keys
+            .get(&env.signer)
+            .map(|e| e.machine.clone());
+        if let Some(m) = machine {
+            lock(&lc.health).event(&m, &env.id, now_secs());
+        }
         publish_all(lc, &env, Some(from)).await;
     }
 }
@@ -1020,18 +1263,88 @@ async fn publish_all<T: Transport>(lc: &LaneCtx<T>, env: &Envelope, except: Opti
     }
 }
 
+/// Most pages one catch-up or repair of one day asks for: 200 pages of 200.
+const MAX_PAGES: usize = 200;
+
+/// How many times in a row a page may come back empty because the query
+/// timed out before the paging stops.
+const CUT_RETRIES: usize = 3;
+
+/// Asks every peer for a query's answer one page at a time, ingesting each
+/// page before asking for the next, so no reply burst outgrows the link.
+/// Returns the number of envelopes received.
+async fn fetch_paged<T: Transport>(
+    lc: &LaneCtx<T>,
+    shared: &Shared,
+    idx: usize,
+    t: &T,
+    q: &LogQuery,
+    what: &str,
+) -> usize {
+    let key = format!("{}/@log", lc.base);
+    let mut page = Page::default();
+    let mut total = 0;
+    let mut cut = 0;
+    for _ in 0..MAX_PAGES {
+        let params = format!("{};{}", q.params(), page.params());
+        let answers = match t.query_log(key.clone(), params).await {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("abusd: {what} {} {}: {e:#}", lc.bus, lc.ns);
+                return total;
+            }
+        };
+        let n = answers.replies.len();
+        let last = answers.replies.iter().filter_map(|p| page_key(p)).max();
+        for p in answers.replies {
+            ingest(lc, shared, idx, &p, None).await;
+        }
+        total += n;
+        if !answers.complete {
+            // The query timed out while a peer was still answering: ask on
+            // from the last envelope received, or for the same page again
+            // when none arrived.
+            match last {
+                Some(k) if page.after.as_ref() != Some(&k) => {
+                    page.after = Some(k);
+                    cut = 0;
+                }
+                _ => cut += 1,
+            }
+            if cut >= CUT_RETRIES {
+                eprintln!(
+                    "abusd: {what} {} {}: no answer within the query timeout {CUT_RETRIES} times; stopping",
+                    lc.bus, lc.ns
+                );
+                return total;
+            }
+            continue;
+        }
+        // A full page (from any peer) may have more behind it.
+        match last {
+            Some(k) if n >= page.limit && page.after.as_ref() != Some(&k) => page.after = Some(k),
+            _ => return total,
+        }
+    }
+    eprintln!(
+        "abusd: {what} {} {}: stopped after {MAX_PAGES} pages",
+        lc.bus, lc.ns
+    );
+    total
+}
+
 async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
+    let _one = lc.catching.lock().await;
     let q = match lock(&lc.lane).newest_ts().and_then(parse_ts) {
         Some(s) => LogQuery::Since(format_ts(s - 86400)),
         None => LogQuery::All,
     };
-    match t.query_log(format!("{}/@log", lc.base), q.params()).await {
-        Ok(replies) => {
-            for p in replies {
-                ingest(lc, shared, idx, &p, None).await;
-            }
-        }
-        Err(e) => eprintln!("abusd: catch-up {} {}: {e:#}", lc.bus, lc.ns),
+    let n = fetch_paged(lc, shared, idx, t, &q, "catch-up").await;
+    if n > 0 {
+        eprintln!(
+            "abusd: catch-up {} {}: {n} envelope(s) received",
+            lc.bus, lc.ns
+        );
     }
 }
 
@@ -1048,7 +1361,7 @@ async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &
         )
         .await
     {
-        Ok(r) => r,
+        Ok(r) => r.replies,
         Err(e) => {
             eprintln!("abusd: repair {} {}: {e:#}", lc.bus, lc.ns);
             return;
@@ -1066,10 +1379,6 @@ async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &
         }
     }
     for day in days {
-        if let Ok(replies) = t.query_log(key.clone(), LogQuery::Day(day).params()).await {
-            for p in replies {
-                ingest(lc, shared, idx, &p, None).await;
-            }
-        }
+        fetch_paged(lc, shared, idx, t, &LogQuery::Day(day), "repair").await;
     }
 }

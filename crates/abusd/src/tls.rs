@@ -591,12 +591,13 @@ impl SessionPlan {
 
 /// The key expressions of one bus in one namespace: events, the log
 /// queryable and liveliness. Chunks that start with `@` are matched only
-/// verbatim, so `**` would not cover `@log` or `@peer`.
+/// verbatim, so `**` would not cover `@log`, `@peer` or `@canary`.
 pub fn bus_keys(base: &str) -> Vec<String> {
     vec![
         format!("{base}/*"),
         format!("{base}/@log"),
         format!("{base}/@peer/*"),
+        format!("{base}/@canary"),
     ]
 }
 
