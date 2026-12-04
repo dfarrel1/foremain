@@ -243,18 +243,19 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
         .iter()
         .map(|h| format!("{} {}", h.name, count(h.sessions)))
         .collect();
-    o.push_str(&format!(
-        "  {}{} sessions ({}) · {} model calls{}\n",
-        st.dim,
+    let sessions = format!(
+        "{} sessions ({}) · {} model calls",
         count(r.sessions),
         if who.is_empty() {
             "none".to_owned()
         } else {
             who.join(", ")
         },
-        count(r.model_calls),
-        st.reset
-    ));
+        count(r.model_calls)
+    );
+    for chunk in wrap(&sessions, inner) {
+        o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
+    }
     o.push_str(&rule('─'));
     let cost_head = if r.billing == "api-equivalent" {
         "API-equiv"
@@ -311,21 +312,20 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
             }
         } else {
             o.push_str(&format!("  {}\n", l.label));
-            o.push_str(&format!(
-                "    {} {}  {time}  {cost}\n",
-                count(l.count),
-                l.unit
-            ));
+            let parts: Vec<String> = [format!("{} {}", count(l.count), l.unit), time, cost]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect();
+            o.push_str(&format!("    {}\n", parts.join("  ")));
         }
         let status = if l.fix_status == "built" {
             String::new()
         } else {
             format!(" ({})", l.fix_status)
         };
-        o.push_str(&format!(
-            "  {}    fix: {}{status}{}\n",
-            st.dim, l.fix, st.reset
-        ));
+        for chunk in wrap(&format!("fix: {}{status}", l.fix), inner - 4) {
+            o.push_str(&format!("  {}    {chunk}{}\n", st.dim, st.reset));
+        }
     }
     o.push_str(&rule('═'));
     let t = r.wasted;
@@ -377,12 +377,25 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
         }
     }
     o.push('\n');
-    o.push_str(&format!(
-        "  OPERATOR TYPE  {}{}{}\n",
-        st.accent, r.operator_type.name, st.reset
-    ));
-    o.push_str(&format!("  {}\n\n", r.operator_type.line));
-    o.push_str(&format!("  \u{201c}{}\u{201d}\n\n", r.closing));
+    if 15 + r.operator_type.name.chars().count() <= inner {
+        o.push_str(&format!(
+            "  OPERATOR TYPE  {}{}{}\n",
+            st.accent, r.operator_type.name, st.reset
+        ));
+    } else {
+        o.push_str(&format!(
+            "  OPERATOR TYPE\n  {}{}{}\n",
+            st.accent, r.operator_type.name, st.reset
+        ));
+    }
+    for chunk in wrap(r.operator_type.line, inner) {
+        o.push_str(&format!("  {chunk}\n"));
+    }
+    o.push('\n');
+    for chunk in wrap(&format!("\u{201c}{}\u{201d}", r.closing), inner) {
+        o.push_str(&format!("  {chunk}\n"));
+    }
+    o.push('\n');
     let read: Vec<String> = r
         .harnesses
         .iter()

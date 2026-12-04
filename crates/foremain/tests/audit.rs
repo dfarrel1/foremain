@@ -451,6 +451,36 @@ fn share_images_carry_numbers_only_in_both_sizes() {
             assert!(
                 !png.windows(m.len()).any(|w| w == m.as_bytes()),
                 "{m} in the PNG bytes"
+#[test]
+fn a_narrow_terminal_gets_a_receipt_that_fits() {
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
+    let bin = env!("CARGO_BIN_EXE_foremain");
+    for width in ["44", "60"] {
+        let o = Command::new(bin)
+            .args([
+                "audit",
+                "--no-save",
+                "--tz-offset",
+                "0",
+                "--now",
+                NOW,
+                "--width",
+                width,
+                "--home",
+            ])
+            .arg(d.path())
+            .env("HOME", d.path())
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&o.stdout).to_string();
+        let w: usize = width.parse().unwrap();
+        for l in text.lines() {
+            assert!(l.chars().count() <= w, "{width} columns, too wide: {l}");
+            assert!(
+                !l.trim_end().contains("    $"),
+                "a gap where an empty column was: {l}"
             );
         }
     }
