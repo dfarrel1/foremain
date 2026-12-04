@@ -207,6 +207,7 @@ fn lint_reports_every_problem_with_a_fix() {
         "clusters/c.yaml: record name \"other\" does not match",
         "_schema_version: layout version \"9\"",
         "6 problem(s)",
+        "\nwhy: ",
     ] {
         assert!(r.out.contains(want), "missing {want:?}:\n{}", r.out);
     }

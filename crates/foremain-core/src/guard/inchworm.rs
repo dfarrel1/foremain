@@ -582,9 +582,9 @@ fn refusal_text(hit: &Hit, problems: &[String], s: &Settings, files: &dyn Files)
         return format!(
             "Refused: this submits a job identical (definition, commits, inputs: script key {key}) to {} job(s) that already failed: {}; and {problems}.\n\
 Command: {shown}\n\
-It is in the stable because: {}.\n\
+Why: it is in the stable because {}.\n\
 {tail}\
-Find the failing step in that job's log and probe it alone, in seconds.\n\
+Instead: find the failing step in that job's log and probe it alone, in seconds.\n\
 If the script needs no change because something outside it changed, write to {}:\n  \
 CHANGED: <what changed since the failure>\n  \
 PROBE <the failing step> :: <the check you ran> -> pass\n\
@@ -601,8 +601,8 @@ Otherwise change the script (commit, inputs, definition) and submit it under a n
     format!(
         "Refused: this command starts {}, and {problems}.\n\
 Command: {shown}\n\
-It is in the stable because: {}.\n\
-Before a long run, probe each seam it crosses with a check that takes seconds: the inputs it reads,\n\
+Why: it is in the stable because {}.\n\
+Instead: before a long run, probe each seam it crosses with a check that takes seconds: the inputs it reads,\n\
 the store it writes, each host it reaches, each tool it loads, the step that failed last time, run alone.\n\
 Write the real results to {} as:\n  \
 RUN: <what is about to start>\n  \
