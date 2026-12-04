@@ -6,7 +6,7 @@
 //! 3. foremAIn's session registry, for every other harness (Codex, pi,
 //!    Hermes, ...), with the harness's transcript where a reader exists.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use foremain_core::session_view::{self, LabelFacts, Row};
 use foremain_core::time::Timestamp;
 use serde_json::Value;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, account_name};
 
 /// Bytes read from the end of a transcript for the last prompt and reply.
 pub const TAIL_BYTES: u64 = 2_000_000;
@@ -169,16 +169,33 @@ fn entry_of(d: &Value) -> Option<ClaudeEntry> {
         name_source: s("nameSource"),
         status: s("status"),
         waiting_for: s("waitingFor"),
-        updated_at: d.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+        updated_at: d
+            .get("updatedAt")
+            .or_else(|| d.get("startedAt"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
         account: None,
     })
 }
 
 /// Live entries of Claude Code's registry (and `claude agents --json`).
+/// A registry shared by several config directories is read once. Each
+/// session's account is the one named by its process's `CLAUDE_CONFIG_DIR`
+/// (unset: `default`); when that environment cannot be read, the first
+/// config directory whose registry holds the session.
+///
+/// An entry last written before this computer started is not live even when
+/// its process id is: after a restart the id belongs to another process.
 pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
     let mut out = BTreeMap::new();
+    let mut registries = BTreeSet::new();
+    let booted = ctx.probe.booted_ms();
     for (account, dir) in ctx.claude_dirs() {
-        let Ok(rd) = fs::read_dir(dir.join("sessions")) else {
+        let reg = dir.join("sessions");
+        if !registries.insert(fs::canonicalize(&reg).unwrap_or_else(|_| reg.clone())) {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&reg) else {
             continue;
         };
         let mut files: Vec<PathBuf> = rd
@@ -196,8 +213,15 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
             else {
                 continue;
             };
-            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) && !out.contains_key(&e.session_id) {
-                e.account = Some(account.clone());
+            let before_boot = booted.is_some_and(|b| e.updated_at > 0 && e.updated_at < b);
+            if let Some(pid) = e.pid.filter(|pid| !before_boot && ctx.probe.alive(*pid))
+                && !out.contains_key(&e.session_id)
+            {
+                e.account = Some(match ctx.probe.config_dir(pid) {
+                    Some(d) if d.is_empty() => "default".to_owned(),
+                    Some(d) => account_name(Path::new(&d), &ctx.home),
+                    None => account.clone(),
+                });
                 out.insert(e.session_id.clone(), e);
             }
         }
@@ -375,6 +399,59 @@ pub fn file_mtime(p: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Booted(i64);
+    impl crate::sessions::ctx::Probe for Booted {
+        fn alive(&self, _: i64) -> bool {
+            true
+        }
+        fn stats(&self) -> BTreeMap<i64, (f64, u64)> {
+            BTreeMap::new()
+        }
+        fn command_lines(&self) -> String {
+            String::new()
+        }
+        fn claude_agents(&self) -> Option<String> {
+            None
+        }
+        fn booted_ms(&self) -> Option<i64> {
+            Some(self.0)
+        }
+        fn config_dir(&self, _: i64) -> Option<String> {
+            None
+        }
+    }
+
+    /// After a restart a registry file's process id can belong to another
+    /// process; an entry written before the boot is not live.
+    #[test]
+    fn a_registry_entry_from_before_the_boot_is_not_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_path_buf();
+        let reg = home.join(".claude/sessions");
+        fs::create_dir_all(&reg).unwrap();
+        fs::write(
+            reg.join("100.json"),
+            r#"{"pid":100,"sessionId":"before","cwd":"/w","startedAt":1000}"#,
+        )
+        .unwrap();
+        fs::write(
+            reg.join("200.json"),
+            r#"{"pid":200,"sessionId":"after","cwd":"/w","startedAt":1000,"updatedAt":5000}"#,
+        )
+        .unwrap();
+        let ctx = Ctx {
+            home: home.clone(),
+            state: home.join("state"),
+            env: foremain_bus::Env::from_pairs([("HOME", home.display().to_string())]),
+            now: 6,
+            machine: "host-a".into(),
+            config: crate::sessions::ctx::SessionsConfig::default(),
+            probe: Box::new(Booted(4000)),
+        };
+        let live: Vec<String> = claude_live(&ctx).into_keys().collect();
+        assert_eq!(live, ["after"]);
+    }
 
     /// A harness with no reader gets nothing, never another harness's
     /// reading of its file.

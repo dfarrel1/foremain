@@ -4,8 +4,10 @@
 //! `foremain sessions keeper run`: every 5 seconds it puts recorded tab names
 //! back, reopens Overwatch only while it is enabled (at most once every 2
 //! minutes), and every 5 minutes publishes session summaries when a bus is
-//! configured. It is not installed until a person installs it, and is never
-//! started as a side effect of another command (review finding L3).
+//! configured. Once a day, at `review.inchworm.at`, it starts
+//! `foremain review inchworm` (design 15.10). It is not installed until a
+//! person installs it, and is never started as a side effect of another
+//! command (review finding L3).
 //!
 //! Overwatch is one supervising session of the person's chosen harness,
 //! working from `${XDG_STATE_HOME}/foremain/overwatch`. It is off until
@@ -315,7 +317,7 @@ pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
         .clone()
         .unwrap_or_else(|| ctx.state.join("overwatch").display().to_string());
     let pid = pid_path(ctx).display().to_string();
-    let base = recover::launcher_script(&dir, argv, None);
+    let base = recover::launcher_script(&dir, argv, None, None);
     // Turn cold start off for Overwatch and record the shell's pid while the
     // harness runs.
     base.replacen(
@@ -409,11 +411,18 @@ pub fn run(
     let mut last_publish: Option<Instant> = None;
     let mut last_limits: Option<Instant> = None;
     let mut last_fleet: Option<Instant> = None;
+    let mut last_review: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
                 let names = ctx.tab_names();
                 term.keep_names(&names);
+                // Once after each boot, with sessions.restore_at_boot (36.3).
+                if let Some(lines) = super::restore::keeper_pass(&ctx, term) {
+                    for l in &lines {
+                        eprintln!("keeper: {l}");
+                    }
+                }
                 if overwatch_state(&ctx).enabled
                     && last_overwatch.is_none_or(|t| t.elapsed() >= Duration::from_secs(120))
                     && !overwatch_running(&ctx)
@@ -451,6 +460,13 @@ pub fn run(
                 if last_fleet.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
                     last_fleet = Some(Instant::now());
                     fleet_once(&ctx);
+                }
+                // The daily review (design 15.10), when review.inchworm.at is set.
+                if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    last_review = Some(Instant::now());
+                    if let Some(l) = crate::review::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
+                    }
                 }
             }
             Err(e) => eprintln!("keeper: {e}"),

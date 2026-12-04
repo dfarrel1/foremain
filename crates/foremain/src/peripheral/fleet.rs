@@ -485,6 +485,7 @@ mod tests {
                 })
                 .collect(),
             sessions: vec![],
+            resources: None,
         }
     }
 

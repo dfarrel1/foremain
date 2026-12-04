@@ -11,6 +11,7 @@ pub mod asks;
 pub mod collect;
 pub mod ctx;
 pub mod keeper;
+pub mod ledger;
 pub mod lens;
 pub mod limits;
 pub mod maps;
@@ -18,6 +19,7 @@ pub mod queue;
 pub mod recover;
 pub mod refs;
 pub mod remote;
+pub mod restore;
 pub mod terminal;
 pub mod top;
 
@@ -50,6 +52,8 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "resolve"],
     &["sessions", "context"],
     &["sessions", "accounts"],
+    &["sessions", "ledger"],
+    &["sessions", "restore"],
 ];
 
 /// True when this module builds `path`.
@@ -187,6 +191,22 @@ fn sessions_command() -> Command {
                 .arg(flag("refresh", "Collect now instead of reading the cache (at most every 10 minutes otherwise)"))
                 .arg(json()),
         )
+        .subcommand(ledger::command())
+        .subcommand(
+            Command::new("restore")
+                .about("Bring back every session in the ledger that should be running here and is not: worktrees recreated, each resumed under its account with what it was doing and its next step (design 36.3)")
+                .arg(flag("dry-run", "Print the plan; change nothing"))
+                .arg(Arg::new("only").long("only").value_name("SESSION").help("Only this session (an id or its start)"))
+                .arg(
+                    Arg::new("max-idle-hours")
+                        .long("max-idle-hours")
+                        .value_name("HOURS")
+                        .default_value("72")
+                        .value_parser(clap::value_parser!(u32))
+                        .help("Leave sessions idle longer than this to a person (0: no limit)"),
+                )
+                .arg(terminal()),
+        )
         .subcommand(
             Command::new("keeper")
                 .about("The background keeper as a launchd agent or systemd user unit; dry run by default")
@@ -279,6 +299,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             schema_version: session_view::SCHEMA_VERSION,
             machine: machine.clone(),
             sessions: queue::rows(&dir, &machine, ctx.now),
+            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
         };
         println!("{}", serde_json::to_string(&snap).unwrap_or_default());
         return ExitCode::SUCCESS;
@@ -292,6 +313,7 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             schema_version: session_view::SCHEMA_VERSION,
             machine: ctx.machine.clone(),
             sessions: top::local_rows(ctx, cache.as_ref()),
+            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
         };
         // The accounts and bus health ride along for `top` on another computer.
         let mut v = serde_json::to_value(&snap).unwrap_or_default();
@@ -633,6 +655,8 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
         }
         "keeper" => keeper_cmd(ctx, m),
+        "ledger" => ledger::run(ctx, m),
+        "restore" => restore_cmd(ctx, m),
         "overwatch" => overwatch_cmd(ctx, m),
         "resolve" | "context" => {
             let mut all = refs::local(ctx);
@@ -706,6 +730,36 @@ pub(crate) fn uid() -> u32 {
 }
 
 #[allow(clippy::too_many_lines)]
+fn restore_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
+    let hours = m.get_one::<u32>("max-idle-hours").copied().unwrap_or(72);
+    let o = restore::Opts {
+        dry_run: m.get_flag("dry-run"),
+        only: s(m, "only").map(str::to_owned),
+        max_idle_secs: (hours > 0).then(|| i64::from(hours) * 3600),
+    };
+    let term = if o.dry_run {
+        None
+    } else {
+        match pick_terminal(ctx, m) {
+            Ok(t) => Some(t),
+            Err(e) => return fail("sessions restore", &e),
+        }
+    };
+    match restore::restore(ctx, &o, term.as_deref()) {
+        Ok((lines, failed)) => {
+            for l in &lines {
+                println!("{l}");
+            }
+            if failed == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Err(e) => fail("sessions restore", &e),
+    }
+}
+
 fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     let Some((verb, vm)) = m.subcommand() else {
         return ExitCode::from(2);
