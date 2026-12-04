@@ -131,6 +131,33 @@ fn start_refuses_a_bad_name_and_a_foreign_directory() {
 }
 
 #[test]
+fn a_stale_worktree_whose_directory_is_gone_does_not_block_start() {
+    let f = Fixture::new();
+    let r = v2_repo(&f, "\"true\"");
+    let gone = f.root.join("gone-worktree");
+    git(
+        &r,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            gone.to_str().unwrap(),
+        ],
+    );
+    std::fs::remove_dir_all(&gone).unwrap();
+    let o = foremain(
+        &f,
+        &r,
+        &["track", "start", "fix-c", "--no-launch", "--json"],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["resumed"], false);
+}
+
+#[test]
 fn stop_outside_a_track_says_so() {
     let f = Fixture::new();
     let o = foremain(&f, &f.plain, &["track", "stop"]);
