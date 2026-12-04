@@ -25,6 +25,7 @@ pub fn status_command() -> Command {
         .about("Who is up on each bus and whether each direction of each link delivers; exit 1 when anything is degraded")
         .arg(Arg::new("bus").long("bus").value_name("NAME").help("Only this bus"))
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print JSON"))
+        .arg(Arg::new("line").long("line").action(ArgAction::SetTrue).conflicts_with("json").help("One line for a status bar: each degraded bus in red, else \"bus ok\""))
 }
 
 pub fn repair_command() -> Command {
@@ -78,6 +79,57 @@ fn abusd_fresh(h: &Health, now: i64) -> bool {
 /// Whether a lane needs attention: a late direction, or abusd not writing.
 pub fn lane_degraded(h: &Health, now: i64) -> bool {
     !abusd_fresh(h, now) || h.degraded(now)
+}
+
+/// One short phrase for a lane, and whether it is degraded: what `foremain
+/// top`, `foremain bus watch` and `foremain bus status --line` show. A late
+/// direction is named with how long, and the repair under way with it.
+pub fn short(h: &Health, now: i64) -> (String, bool) {
+    let name = lane_name(h);
+    if !abusd_fresh(h, now) {
+        return (
+            format!("{name}: abusd not running ({} since its last write)", ago(now, h.updated)),
+            true,
+        );
+    }
+    let mut late = vec![];
+    let mut newest: Option<(String, i64)> = None;
+    for l in h.links(now) {
+        if let Dir::Late { since, .. } = l.from {
+            late.push(format!("from {} NOT ARRIVING {}", l.peer, ago(now, since)));
+        }
+        if let Dir::Late { since, .. } = l.to {
+            late.push(format!("to {} NOT ARRIVING {}", l.peer, ago(now, since)));
+        }
+        if let Dir::Ok { last } = l.from
+            && newest.as_ref().is_none_or(|(_, t)| last > *t)
+        {
+            newest = Some((l.peer.clone(), last));
+        }
+    }
+    if late.is_empty() {
+        return match newest {
+            Some((peer, t)) => (format!("{name}: live, last from {peer} {}", ago(now, t)), false),
+            None if h.peers.is_empty() => (format!("{name}: no other computer"), false),
+            None => (format!("{name}: waiting to hear a peer"), false),
+        };
+    }
+    let mut s = format!("{name}: {}", late.join(", "));
+    if h.mode(now) == Mode::Ssh {
+        s.push_str("; carried by ssh");
+    }
+    if let Some(r) = &h.repair
+        && now - r.at <= h.degraded_after * 2
+        && r.step != "healed"
+    {
+        s.push_str(&format!("; repair {} {} ago", r.step, ago(now, r.at)));
+    }
+    (s, true)
+}
+
+/// Every lane's short phrase from the health directory.
+pub fn shorts(env: &Env, now: i64) -> Vec<(String, bool)> {
+    health_dir(env).map_or_else(|_| vec![], |d| load(&d).iter().map(|h| short(h, now)).collect())
 }
 
 fn lane_name(h: &Health) -> String {
@@ -325,7 +377,22 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
     let sessions = sessions();
     let parties = parties(env);
     let degraded = lanes.is_empty() || lanes.iter().any(|h| lane_degraded(h, now));
-    if m.get_flag("json") {
+    if m.get_flag("line") {
+        let paint = Paint(std::io::stdout().is_terminal() || std::env::var_os("FOREMAIN_COLOR").is_some());
+        let bad: Vec<String> = lanes
+            .iter()
+            .map(|h| short(h, now))
+            .filter(|(_, d)| *d)
+            .map(|(t, _)| paint.red(&format!("bus {t}")))
+            .collect();
+        if lanes.is_empty() {
+            println!("{}", paint.red("bus: no health (abusd not installed?)"));
+        } else if bad.is_empty() {
+            println!("bus ok");
+        } else {
+            println!("{}", bad.join("  "));
+        }
+    } else if m.get_flag("json") {
         let v = json!({
             "degraded": degraded,
             "health_dir": dir,
@@ -617,6 +684,28 @@ mod tests {
         // Red on a terminal.
         let red = lane_lines(&h, t, &sessions, &parties, Paint(true)).join("\n");
         assert!(red.contains("\x1b[31;1mNOT ARRIVING"), "{red}");
+    }
+
+    #[test]
+    fn the_short_phrase_names_the_late_direction_and_the_repair() {
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
+        h.dials = true;
+        let t = 18 * 60 + 100;
+        h.canary(&canary("workhorse", t), Some(&report("laptop", 100)), t, (&[], "t"));
+        h.updated = t;
+        h.repair = Some(foremain_core::bus::health::Repair {
+            step: "redial".into(),
+            peer: "workhorse".into(),
+            at: t - 120,
+            detail: String::new(),
+        });
+        assert_eq!(
+            short(&h, t),
+            ("ops: to workhorse NOT ARRIVING 18m; repair redial 2m ago".into(), true)
+        );
+        h.canary(&canary("workhorse", t + 5), Some(&report("laptop", t + 4)), t + 5, (&[], "t"));
+        h.updated = t + 5;
+        assert_eq!(short(&h, t + 5), ("ops: live, last from workhorse 0s".into(), false));
     }
 
     #[test]

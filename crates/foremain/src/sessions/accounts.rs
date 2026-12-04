@@ -728,8 +728,21 @@ pub fn bus_lines(ctx: &Ctx) -> Vec<String> {
         .collect()
 }
 
-/// The line for one health file.
+/// The line for one health file. A `health.v2` file (foremain's abusd)
+/// names each late direction and the repair under way
+/// (`crate::bus_status::short`); a version 1 file (the agent-bus daemon)
+/// gives the freshest peer.
 pub fn bus_line(v: &Value, now: i64) -> String {
+    if v.get("schema").and_then(Value::as_u64).unwrap_or(1) >= 2
+        && let Ok(h) = serde_json::from_value::<foremain_core::bus::health::Health>(v.clone())
+    {
+        let (text, degraded) = crate::bus_status::short(&h, now);
+        return if degraded {
+            format!("WARN bus {text}")
+        } else {
+            format!("bus {text}")
+        };
+    }
     let name = v.get("bus").and_then(Value::as_str).unwrap_or("?");
     // A shared space's file (`<bus>@<space>.json`) names its namespace.
     let bus = match v.get("ns").and_then(Value::as_str) {
@@ -867,6 +880,21 @@ mod tests {
         format!(
             "{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"message\":{{\"model\":\"{model}\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]{usage}}}}}\n"
         )
+    }
+
+    #[test]
+    fn a_v2_health_file_names_the_late_direction() {
+        let v = serde_json::json!({
+            "schema": 2, "bus": "team", "ns": "internal", "me": "host-a", "started": 0,
+            "updated": 2000, "stale_after": 900, "degraded_after": 300, "dials": true,
+            "peers": {"host-b": {"last_canary": 2000, "last_event": null, "drift": null,
+                "reports_heard": true, "report_at": 2000, "heard_me": 900}},
+            "repair": {"step": "redial", "peer": "host-b", "at": 1990, "detail": ""}
+        });
+        assert_eq!(
+            bus_line(&v, 2000),
+            "WARN bus team: to host-b NOT ARRIVING 18m; repair redial 10s ago"
+        );
     }
 
     #[test]
