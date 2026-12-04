@@ -319,6 +319,7 @@ fn a_running_loop_holds_its_lock_and_shows_as_running() {
     let after: serde_json::Value =
         serde_json::from_str(&ok(&l.run(&["status", "demo", "--json"]))).unwrap();
     assert_eq!(after["state"], "idle");
+    assert!(ok(&l.run(&["status", "demo"])).contains("not running"));
     assert_eq!(after["best"], 9.0);
     assert!(!l.wt.join(".foremain/loops/demo.lock").exists());
 
@@ -329,5 +330,26 @@ fn a_running_loop_holds_its_lock_and_shows_as_running() {
     )
     .unwrap();
     let e = err(&l.run(&["run", "demo", "--program", &runner]));
-    assert!(e.contains("already running"), "{e}");
+    assert!(e.contains("already running") && e.contains("since"), "{e}");
+    let shown = ok(&l.run(&["status", "demo"]));
+    assert!(
+        shown.contains(&format!("running (pid {}, since", std::process::id())),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_stale_lock_from_a_dead_pid_is_replaced() {
+    let l = setup(HEADLESS);
+    // No process has this pid: above Linux's pid_max.
+    std::fs::write(
+        l.wt.join(".foremain/loops/demo.lock"),
+        "2147483000 1700000000\n",
+    )
+    .unwrap();
+    assert!(ok(&l.run(&["status", "demo"])).contains("not running"));
+    let runner = fake_runner(&l, "echo 6 > n.txt; echo 'idea: six'");
+    let out = ok(&l.run(&["run", "demo", "--program", &runner]));
+    assert!(out.contains("max_iterations"), "{out}");
+    assert!(!l.wt.join(".foremain/loops/demo.lock").exists());
 }

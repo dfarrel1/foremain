@@ -277,10 +277,18 @@ fn status(p: &Paths, program: &Program, name: &str, rows: Vec<Row>, json: bool) 
     let cap = v
         .max_iterations
         .map_or_else(|| "no cap".to_owned(), |n| n.to_string());
+    let since = |at: Option<u64>| {
+        foremain_core::time::utc_seconds(at.and_then(|t| i64::try_from(t).ok()).unwrap_or(0))
+    };
     let state = match (v.state, v.pid) {
-        (loops::State::Running, Some(pid)) => format!("running (pid {pid})"),
-        (loops::State::Stopping, Some(pid)) => format!("stopping (pid {pid})"),
-        _ => "idle".to_owned(),
+        (loops::State::Running, Some(pid)) => {
+            format!("running (pid {pid}, since {})", since(v.started_unix))
+        }
+        (loops::State::Stopping, Some(pid)) => format!(
+            "stopping after this iteration (pid {pid}, since {})",
+            since(v.started_unix)
+        ),
+        _ => "not running".to_owned(),
     };
     println!(
         "loop {name}: {state}; best {best}; iterations {} of {cap}; runner {}",
@@ -476,7 +484,7 @@ impl Run {
             println!("{}", serde_json::Value::from(argv));
             return ExitCode::SUCCESS;
         }
-        let _lock = match Lock::take(&self.p.lock) {
+        let _lock = match Lock::take(&self.p.lock, &self.name) {
             Ok(l) => l,
             Err((what, fix)) => {
                 return fail(
@@ -777,26 +785,58 @@ impl Run {
 struct Lock(PathBuf);
 
 impl Lock {
-    fn take(path: &Path) -> Result<Lock, (String, String)> {
-        let held = std::fs::read_to_string(path).ok();
-        if let (loops::State::Running | loops::State::Stopping, Some((pid, _))) =
-            loops::state(held.as_deref(), false, alive)
-        {
-            return Err((
-                format!("the loop is already running (pid {pid})"),
-                "wait for it, or end it with foremain loop stop <name>".to_owned(),
-            ));
-        }
+    /// Create the lock with `create_new`, so two runs cannot both hold it.
+    /// A lock whose pid is alive refuses; one whose pid is gone (a run that
+    /// was killed) is replaced.
+    fn take(path: &Path, name: &str) -> Result<Lock, (String, String)> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        std::fs::write(path, loops::lock_line(std::process::id(), now)).map_err(|e| {
+        let line = loops::lock_line(std::process::id(), now);
+        let cannot = |e: std::io::Error| {
             (
-                format!("could not write {}: {e}", path.display()),
+                format!("could not create {}: {e}", path.display()),
                 "check .foremain/loops is writable".to_owned(),
             )
-        })?;
-        Ok(Lock(path.to_path_buf()))
+        };
+        for _ in 0..2 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+            {
+                Ok(mut f) => {
+                    use std::io::Write as _;
+                    f.write_all(line.as_bytes()).map_err(cannot)?;
+                    return Ok(Lock(path.to_path_buf()));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let held = std::fs::read_to_string(path).ok();
+                    if let (_, Some((pid, at))) = loops::state(held.as_deref(), false, alive) {
+                        return Err((
+                            format!(
+                                "the loop is already running (pid {pid}, since {})",
+                                foremain_core::time::utc_seconds(i64::try_from(at).unwrap_or(0))
+                            ),
+                            format!(
+                                "wait for it to finish, or end it with foremain loop stop {name}"
+                            ),
+                        ));
+                    }
+                    // The holder is gone: replace its lock.
+                    match std::fs::remove_file(path) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(cannot(e)),
+                    }
+                }
+                Err(e) => return Err(cannot(e)),
+            }
+        }
+        Err((
+            format!("{} keeps reappearing", path.display()),
+            "another run is starting at the same moment".to_owned(),
+        ))
     }
 }
 
