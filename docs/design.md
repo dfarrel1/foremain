@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, which is written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -1831,6 +1831,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | `repeated-long-commands.sql` | Commands that ran over 60 seconds and ran again with the same hash in the same session within 30 minutes (the inchworm rule) |
 | `context-over-200k.sql` | Sessions whose context (all input of one call) passed 200,000 tokens, with the largest context and the calls past the line |
 | `ci-wait-per-pr.sql` | Time spent inside model turns polling or waiting on CI, per PR number |
+| `peripheral-drift.sql` | Peripheral drift (30.5) per machine and day, beside weighted tokens and sessions |
 
 ### 26.6 Build order
 
@@ -1839,7 +1840,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | B0 | This section (written) | |
 | B1 | `foremain otel export --backfill`: span model, OTLP JSON encoder, sources (ledger, transcripts, activity streams, registry, bus health) (written) | Golden test of the encoded spans; privacy test with marker strings; a backfill accepted by a real collector |
 | B2 | Live path: hook spool line, detached `foremain otel flush`, cursors, cap (written) | The hook's run time unchanged within noise with the endpoint set and the collector down; a turn's spans arrive within two minutes |
-| B3 | Store recipe and `foremain otel report` with the five queries (written) | Each query runs on a real backfill |
+| B3 | Store recipe and `foremain otel report` with the saved queries (written) | Each query runs on a real backfill |
 | B4 | Work-item spans, turn latency and finish reason, the detectors of section 25 over the store | |
 
 ## 27. `foremain top`
@@ -2195,7 +2196,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint` is written. Designed: diff, fleet, the converge entries, the OpenTelemetry events and drift metric, the `top` badge and the keeper check. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written. Designed: the converge entries, the `top` badge and the keeper check. Rows below say which.
 
 ### 30.1 What is read
 
@@ -2220,8 +2221,8 @@ Status: `foremain peripheral fingerprint` is written. Designed: diff, fleet, the
 | Command | What it does | Status |
 |---|---|---|
 | `foremain peripheral fingerprint [--cwd <dir>]... [--compact]` | This machine's fingerprint as JSON (`schemas/peripheral-fingerprint.v1.json`). `foremain context` is an alias of `foremain peripheral` | written |
-| `foremain peripheral diff <a> <b>` | Two fingerprints (files, or `-` for standard input) compared as a plain table: item, each side, which side is newer, and severity | designed |
-| `foremain peripheral fleet [--hosts a,b] [--exec <name>=<cmd>]...` | Fingerprints every computer in `sessions.machines` over SSH (the same routes as `top`, 27.2) and each container or VM by an exec command (`docker exec <c> foremain peripheral fingerprint --compact`, `orb -m <vm> ...`), then the drift table of every one against the newest, and the sessions whose folder loads no project context | designed |
+| `foremain peripheral diff <a> <b> [--json]` | Two fingerprints (files, or `-` for standard input) compared as a plain table: item, each side, which side is newer, and severity | written |
+| `foremain peripheral fleet [--hosts a,b] [--exec <name>=<cmd>]...` | Fingerprints every computer in `sessions.machines` over SSH (the same routes as `top`, 27.2) and each container or VM by an exec command (`docker exec <c> foremain peripheral fingerprint --compact`, `orb -m <vm> ...`), then the drift table of every one against this computer (`--against <machine>` for another), and the sessions whose folder loads no project context. Writes `${XDG_STATE_HOME}/foremain/peripheral/fleet.json` | written |
 | `foremain peripheral converge` | The instruction files, memory sets and plugin lists of 30.4 against this machine: the plan, applied with `--apply` | designed |
 
 ### 30.3 Drift and severity
@@ -2250,10 +2251,14 @@ Peripheral awareness reports through the same OTLP export as section 26 (`forema
 
 | Signal | What it carries | Status |
 |---|---|---|
-| Log event `foremain.peripheral.fingerprint` | One per fingerprint taken by `fleet` or the keeper. Resource: `host.name`, `container.name` (exec targets), `foremain.harness`, `foremain.account`. Attributes: counts of instruction files, memory files, plugins, skills, hook events and MCP servers; memory index bytes; truncated or not | designed |
-| Log event `foremain.peripheral.drift` | One per drift row. Same resource. Attributes: `foremain.peripheral.item`, `foremain.peripheral.kind`, `foremain.peripheral.hash.a`, `foremain.peripheral.hash.b`, `foremain.peripheral.newer`, `foremain.peripheral.severity` | designed |
-| Gauge `foremain.peripheral.drift` | Drift rows per machine and severity at each fleet check, so the store holds drift over time | designed |
-| Saved query `peripheral-drift.sql` | Drift per machine and day beside weighted tokens and session counts, for `foremain otel report --days 1` and `--days 7` | designed |
+| Span `peripheral.fleet` | One per fleet check, on the machine that ran it; its trace id is derived from that machine and the check's time, so a resend is not counted twice | written |
+| Span `peripheral.fingerprint` | One per machine, harness and account in the check, a child of `peripheral.fleet`. Resource: `host.name`, `container.name` (exec targets), `foremain.harness`, `foremain.account`. Attributes: version, model, effort; counts of user and project instruction files, memory files, enabled plugins, skills, hook events and MCP servers; memory index bytes; truncated or not; rows that matter | written |
+| Span event `foremain.peripheral.drift` | One per drift row, on the span of the side compared. Attributes: `foremain.peripheral.kind`, `.item`, `.machine.a`, `.machine.b`, `.hash.a`, `.hash.b`, `.newer`, `.severity` | written |
+| Gauges `foremain.peripheral.drift` and `foremain.peripheral.bare_sessions` | Drift rows per machine and severity, and sessions whose folder loads no project context, at each fleet check, so the store holds drift over time | written |
+| Saved query `peripheral-drift.sql` | Drift per machine and day beside weighted tokens and session counts (`foremain otel report --query peripheral-drift`) | written |
+| 24-hour and 1-week review reports with a drift section | | designed |
+
+Drift findings are span events, not OTLP log records, because the store recipe (26.4) runs a traces and a metrics pipeline and no logs pipeline; span events land in `otel_traces` with no change to a running collector. `foremain peripheral fleet` sends when an OTLP endpoint is set (26.3); `--no-otel` skips it.
 
 The privacy rule of 26.2 holds: names, hashes and counts only.
 
@@ -2270,7 +2275,7 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 |---|---|---|
 | PA0 | This section | written |
 | PA1 | `foremain_core::peripheral` (fingerprint model), `foremain peripheral fingerprint` for Claude Code, Codex CLI, Gemini CLI, pi and Hermes | written |
-| PA2 | `foremain peripheral diff` and `fleet` (SSH and exec), severity, bare-folder flags | designed |
-| PA3 | OpenTelemetry events, the drift gauge, `peripheral-drift.sql` | designed |
+| PA2 | `foremain peripheral diff` and `fleet` (SSH and exec), severity, bare-folder flags | written |
+| PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
 | PA5 | `top` drift badge; the keeper's daily check | designed |

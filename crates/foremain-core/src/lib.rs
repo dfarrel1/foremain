@@ -27,6 +27,7 @@ pub mod memory;
 pub mod overlap;
 pub mod path;
 pub mod peripheral;
+pub mod peripheral_drift;
 pub mod personal;
 pub mod reap;
 pub mod records;
