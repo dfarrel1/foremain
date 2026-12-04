@@ -373,8 +373,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review"
-            | "audit",
+            | "review" | "audit",
         ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
