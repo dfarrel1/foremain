@@ -297,3 +297,43 @@ fn claims_cross_people_with_conflict_warnings() {
     let (_, err) = a.ok(&[], &["track", "pickup", "solo", "--scope", "docs"]);
     assert!(err.contains("posted on internal only"), "{err}");
 }
+
+#[test]
+fn a_team_directory_that_does_not_read_refuses_the_post_instead_of_going_internal() {
+    let a = person("admin-a", "party-a");
+    let dir_file = a.root.join("config/foremain/converged/team/directory.json");
+    for (bad, why) in [
+        ("{ not json", "parse"),
+        (
+            r#"{"schema_version": 1, "team": "acme", "admins": ["nobody"], "people": [], "machines": [], "spaces": []}"#,
+            "admin nobody",
+        ),
+    ] {
+        fs::write(&dir_file, bad).unwrap();
+        let o = a.run(
+            &SHARED,
+            &[
+                "asks",
+                "raise",
+                "Review?",
+                "--route",
+                "person:teammate-b",
+                "-o",
+                "yes",
+            ],
+        );
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "asks raise with {why}: {err}");
+        assert!(err.contains("directory.json"), "{why}: {err}");
+
+        let o = a.run(&SHARED, &["track", "pickup", "bus-link"]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "track pickup with {why}: {err}");
+        assert!(err.contains("directory.json"), "{why}: {err}");
+        assert!(
+            !a.root
+                .join("state/agent-bus/buses/b/internal.jsonl")
+                .exists()
+        );
+    }
+}

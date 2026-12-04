@@ -344,7 +344,10 @@ pub(crate) fn lens_asks(ctx: &Ctx) -> PathBuf {
 fn asks_list(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     let mut skipped = Vec::new();
     asks::prune(&ctx.asks(), ctx.now);
-    let remote = RemoteAsks::read(ctx);
+    let (remote, unread) = match RemoteAsks::read(ctx) {
+        Ok(r) => (r, None),
+        Err(e) => (None, Some(e)),
+    };
     let mut all: Vec<asks::Loaded> = asks::load_all(&ctx.asks(), &lens_asks(ctx), &mut skipped);
     all.sort_by(|a, b| foremain_core::ask::queue_order(&a.ask, &b.ask));
     // An ask routed to someone else is theirs to answer: it is on
@@ -388,7 +391,10 @@ fn asks_list(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             "\nanswer: foremain asks answer <id> <number or text>   dismiss: foremain asks dismiss <id>"
         );
     }
-    ExitCode::SUCCESS
+    match unread {
+        Some(e) => fail("asks list", &format!("asks on the bus were not read: {e}")),
+        None => ExitCode::SUCCESS,
+    }
 }
 
 fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
@@ -404,9 +410,15 @@ fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             let l = match asks::find(&mut all, id) {
                 Ok(l) => l,
                 Err(e) => {
-                    return match remote.as_ref().and_then(|r| r.find(id)) {
-                        Some(f) => resolve_remote(ctx, verb, m, remote.as_ref().unwrap(), &f),
-                        None => fail(&format!("asks {verb}"), &e),
+                    return match &remote {
+                        Ok(r) => match r.as_ref().and_then(|r| r.find(id).map(|f| (r, f))) {
+                            Some((r, f)) => resolve_remote(ctx, verb, m, r, &f),
+                            None => fail(&format!("asks {verb}"), &e),
+                        },
+                        Err(re) => fail(
+                            &format!("asks {verb}"),
+                            &format!("{e}; asks on the bus were not read: {re}"),
+                        ),
                     };
                 }
             };
@@ -434,7 +446,7 @@ fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
             // Other machines (the phone page, the person's other computers,
             // the teammate the ask was routed to) drop it from their queues.
-            if let Some(r) = &remote
+            if let Ok(Some(r)) = &remote
                 && l.format == foremain_core::ask::Format::V1
                 && let Ok(ns) = ask_sync::ns_for(&l.ask, r.team.as_ref())
             {
@@ -455,6 +467,9 @@ fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
                 ) {
                     eprintln!("asks {verb}: recorded here; not posted to {ns}: {e}");
                 }
+            }
+            if let Err(e) = &remote {
+                eprintln!("asks {verb}: recorded here; not posted to other machines: {e}");
             }
             let whom = if l.ask.session.is_empty() {
                 session_view::clip(&l.ask.session_id, 8).to_owned()
@@ -502,6 +517,16 @@ fn attribution(owner: &str, party: &str) -> foremain_core::team::Attribution {
 fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_else(|_| ctx.home.clone());
     let bus_cfg = foremain_bus::location::load_config(&ctx.env).unwrap_or_default();
+    // A bus or team directory that is present but does not read refuses the
+    // ask before it is raised: posting it on `internal` instead would keep
+    // it from the teammates it is for.
+    let bus = match ask_sync::open(&ctx.env, &cwd).and_then(|o| {
+        o.map(|o| ask_sync::team(&ctx.env).map(|t| (o, t)))
+            .transpose()
+    }) {
+        Ok(b) => b,
+        Err(e) => return fail("asks raise", &e),
+    };
     let harness = foremain_bus::identity::provider(&ctx.env);
     let sid = ctx
         .env
@@ -551,7 +576,7 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         );
     match asks::raise(&ctx.asks(), &r, now_ms) {
         Ok(a) => {
-            let published = publish_raised(ctx, &cwd, &a);
+            let published = publish_raised(ctx, bus.as_ref(), &a);
             if let Err(e) = &published {
                 eprintln!("asks raise: raised on this machine only: {e}");
             }
@@ -572,8 +597,12 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
 /// Publish a newly raised ask. Without a declared bus it stays on this
 /// machine, as before; a routed ask without a team, or on the team space
 /// without the person's approval, is refused with the fix.
-fn publish_raised(ctx: &Ctx, cwd: &Path, a: &foremain_core::ask::Ask) -> Result<(), String> {
-    let Some(opened) = ask_sync::open(&ctx.env, cwd) else {
+fn publish_raised(
+    ctx: &Ctx,
+    bus: Option<&(foremain_bus::ops::Opened, Option<ask_sync::Team>)>,
+    a: &foremain_core::ask::Ask,
+) -> Result<(), String> {
+    let Some((opened, team)) = bus else {
         if a.route == foremain_core::team::Route::Own {
             return Ok(());
         }
@@ -582,14 +611,8 @@ fn publish_raised(ctx: &Ctx, cwd: &Path, a: &foremain_core::ask::Ask) -> Result<
             a.id, a.route
         ));
     };
-    let team = ask_sync::team(&ctx.env);
     let ns = ask_sync::ns_for(a, team.as_ref())?;
-    ask_sync::publish_ask(
-        &opened,
-        a,
-        &ns,
-        foremain_bus::ops::shared_approved(&ctx.env),
-    )
+    ask_sync::publish_ask(opened, a, &ns, foremain_bus::ops::shared_approved(&ctx.env))
 }
 
 /// The bus's view of asks for `asks list`, `answer` and `dismiss`: remote
@@ -602,20 +625,24 @@ struct RemoteAsks {
 }
 
 impl RemoteAsks {
-    fn read(ctx: &Ctx) -> Option<RemoteAsks> {
-        let cwd = std::env::current_dir().ok()?;
-        let opened = ask_sync::open(&ctx.env, &cwd)?;
-        let team = ask_sync::team(&ctx.env);
+    /// `None` when no bus is declared; an error when the bus or the team
+    /// directory is present and does not read.
+    fn read(ctx: &Ctx) -> Result<Option<RemoteAsks>, String> {
+        let cwd = std::env::current_dir().map_err(|e| format!("current directory: {e}"))?;
+        let Some(opened) = ask_sync::open(&ctx.env, &cwd)? else {
+            return Ok(None);
+        };
+        let team = ask_sync::team(&ctx.env)?;
         let events = ask_sync::events(&opened, &ask_sync::namespaces(team.as_ref()));
         ask_sync::apply_remote(&ctx.asks(), &events, team.as_ref(), ctx.now);
         let folded = foremain_core::ask_bus::fold_in(&events, team.as_ref().map(|t| &t.directory));
         let me = ask_sync::reader(&opened, team.as_ref());
-        Some(RemoteAsks {
+        Ok(Some(RemoteAsks {
             opened,
             team,
             me,
             folded,
-        })
+        }))
     }
 
     /// An open remote ask addressed to this reader, by id or unique prefix.

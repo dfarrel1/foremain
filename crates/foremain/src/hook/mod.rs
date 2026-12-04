@@ -890,18 +890,29 @@ fn asks_deliver(run: &Run, out: &mut Outcome) {
     // first, so it is delivered like a local one.
     let env =
         foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    if let Some(opened) = crate::sessions::ask_sync::open(&env, &run.cwd) {
-        let team = crate::sessions::ask_sync::team(&env);
-        let events = crate::sessions::ask_sync::events(
-            &opened,
-            &crate::sessions::ask_sync::namespaces(team.as_ref()),
-        );
-        crate::sessions::ask_sync::apply_remote(
-            &dir.join("asks"),
-            &events,
-            team.as_ref(),
-            run.env.now,
-        );
+    let remote = crate::sessions::ask_sync::open(&env, &run.cwd).and_then(|o| {
+        o.map(|o| crate::sessions::ask_sync::team(&env).map(|t| (o, t)))
+            .transpose()
+    });
+    match remote {
+        Ok(Some((opened, team))) => {
+            let events = crate::sessions::ask_sync::events(
+                &opened,
+                &crate::sessions::ask_sync::namespaces(team.as_ref()),
+            );
+            crate::sessions::ask_sync::apply_remote(
+                &dir.join("asks"),
+                &events,
+                team.as_ref(),
+                run.env.now,
+            );
+        }
+        Ok(None) => {}
+        Err(e) => {
+            run.log(names::ASKS_DELIVER, &e);
+            out.context
+                .push(format!("Answers from other machines were not read: {e}"));
+        }
     }
     match crate::sessions::asks::deliver(&dir.join("asks"), run.harness, &id, run.env.now) {
         Ok(Some(text)) => out.context.push(text),
