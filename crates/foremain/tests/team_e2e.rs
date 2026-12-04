@@ -1,4 +1,4 @@
-#![allow(clippy::too_many_lines)] // each test is one scenario, read top to bottom
+#![allow(clippy::too_many_lines, clippy::many_single_char_names)] // one scenario per test, read top to bottom; a, b and c are the three people
 //! The hermetic tier of the end-to-end team tests (`docs/team-e2e.md`):
 //! three people, each with their own party (their own certificate
 //! authority), HOME, accounts and state, their own `abusd` and their own
@@ -184,7 +184,13 @@ struct Person {
 }
 
 impl Person {
-    fn new(handle: &'static str, party: &'static str, harness: &'static str, model: &'static str, otel: &str) -> Person {
+    fn new(
+        handle: &'static str,
+        party: &'static str,
+        harness: &'static str,
+        model: &'static str,
+        otel: &str,
+    ) -> Person {
         let dir = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(dir.path()).unwrap();
         let cfg = root.join("config/agent-bus");
@@ -209,7 +215,14 @@ impl Person {
             daemon: None,
         };
         p.git(&["init", "-q"]);
-        p.git(&["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "init"]);
+        p.git(&[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "-m",
+            "init",
+        ]);
         fs::write(p.repo.join(".agent-bus.yaml"), format!("bus: {BUS}\n")).unwrap();
         // Their own authority and machine certificate.
         p.abusd_ok(&["keygen"]);
@@ -270,7 +283,8 @@ impl Person {
     /// Where convergence applies the directory; abusd's `team.directory`
     /// names the same file.
     fn directory_path(&self) -> PathBuf {
-        self.root.join("config/foremain/converged/team/directory.json")
+        self.root
+            .join("config/foremain/converged/team/directory.json")
     }
 
     fn env(&self, c: &mut Command) {
@@ -316,7 +330,10 @@ impl Person {
     }
 
     fn set_directory(&self, d: &Value) {
-        write_private(&self.directory_path(), &serde_json::to_string_pretty(d).unwrap());
+        write_private(
+            &self.directory_path(),
+            &serde_json::to_string_pretty(d).unwrap(),
+        );
     }
 
     fn log(&self) -> String {
@@ -360,7 +377,13 @@ impl Person {
 
     /// Run `foremain` as one of this person's sessions (`session` empty: by
     /// hand, no harness).
-    fn run(&self, session: &str, extra: &[(&str, &str)], args: &[&str], stdin: Option<&str>) -> Output {
+    fn run(
+        &self,
+        session: &str,
+        extra: &[(&str, &str)],
+        args: &[&str],
+        stdin: Option<&str>,
+    ) -> Output {
         let mut c = Command::new(foremain_bin());
         self.env(&mut c);
         if !session.is_empty() {
@@ -430,7 +453,9 @@ impl Person {
 impl Drop for Person {
     fn drop(&mut self) {
         if let Some(mut c) = self.daemon.take() {
-            let _ = Command::new("kill").args(["-CONT", &c.id().to_string()]).status();
+            let _ = Command::new("kill")
+                .args(["-CONT", &c.id().to_string()])
+                .status();
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -469,11 +494,26 @@ fn directory(members: &[&(Value, Value)], roles: &[(&str, &str)]) -> Value {
 fn team() -> Team {
     let otel = collector();
     let a = Person::new("admin-a", "party-a", "codex", "openai-gpt", &otel.endpoint);
-    let b = Person::new("teammate-b", "party-b", "claude-code", "anthropic-claude", &otel.endpoint);
+    let b = Person::new(
+        "teammate-b",
+        "party-b",
+        "claude-code",
+        "anthropic-claude",
+        &otel.endpoint,
+    );
     let c = Person::new("teammate-c", "party-c", "pi", "ollama-qwen", &otel.endpoint);
     let members = vec![a.member(), b.member(), c.member()];
-    let d = directory(&members.iter().collect::<Vec<_>>(), &[("teammate-c", "reviewer")]);
-    let mut t = Team { a, b, c, members, otel };
+    let d = directory(
+        &members.iter().collect::<Vec<_>>(),
+        &[("teammate-c", "reviewer")],
+    );
+    let mut t = Team {
+        a,
+        b,
+        c,
+        members,
+        otel,
+    };
     for p in [&t.a, &t.b, &t.c] {
         p.set_directory(&d);
     }
@@ -541,11 +581,22 @@ fn a_message_crosses_parties_and_is_acked_with_every_hop_observed() {
         b.team_file(),
         fs::read_to_string(b.root.join("state/foremain/deliver.log")).unwrap_or_default()
     );
-    assert!(shown.contains("external=true") || shown.contains(NS), "{shown}");
-    b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS, "--note", "seen"]);
+    assert!(
+        shown.contains("external=true") || shown.contains(NS),
+        "{shown}"
+    );
+    b.ok(
+        "b-claude",
+        &[SHARED],
+        &["bus", "ack", &id, "--ns", NS, "--note", "seen"],
+    );
     let back: Vec<Value> = {
         wait_until(
-            || a.team_file().lines().any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id)),
+            || {
+                a.team_file()
+                    .lines()
+                    .any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id))
+            },
             "the ack on A",
             || t.logs(),
         );
@@ -602,7 +653,10 @@ fn a_message_crosses_parties_and_is_acked_with_every_hop_observed() {
     let trace = &spans[0]["traceId"];
     assert!(spans.iter().all(|s| &s["traceId"] == trace), "{spans:#?}");
     let all = serde_json::to_string(&*t.otel.bodies.lock().unwrap()).unwrap();
-    assert!(!all.contains("hello from party-a codex"), "message text exported");
+    assert!(
+        !all.contains("hello from party-a codex"),
+        "message text exported"
+    );
 }
 
 /// An ask routed to a person arrives on that person's queue, not the
@@ -615,32 +669,53 @@ fn a_routed_ask_reaches_its_person_and_only_them() {
     let out = a.ok(
         "a-codex",
         &[SHARED],
-        &["asks", "raise", "Ship the link change?", "--route", "person:teammate-b", "-o", "*yes", "-o", "no", "--json"],
+        &[
+            "asks",
+            "raise",
+            "Ship the link change?",
+            "--route",
+            "person:teammate-b",
+            "-o",
+            "*yes",
+            "-o",
+            "no",
+            "--json",
+        ],
     );
     let id = serde_json::from_str::<Value>(&out).unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
     t.wait_all(&id, &[b, c]);
-    assert!(b.ok("", &[], &["asks", "list"]).contains("Ship the link change?"));
-    assert!(!a.ok("", &[], &["asks", "list"]).contains("Ship the link change?"));
-    assert!(!c.ok("", &[], &["asks", "list"]).contains("Ship the link change?"));
+    assert!(
+        b.ok("", &[], &["asks", "list"])
+            .contains("Ship the link change?")
+    );
+    assert!(
+        !a.ok("", &[], &["asks", "list"])
+            .contains("Ship the link change?")
+    );
+    assert!(
+        !c.ok("", &[], &["asks", "list"])
+            .contains("Ship the link change?")
+    );
     let o = c.run("c-pi", &[SHARED], &["asks", "answer", &id, "no"], None);
     assert_eq!(o.status.code(), Some(1));
 
     b.ok("", &[SHARED], &["asks", "answer", &id, "1"]);
     // The answer reaches A's machine and is delivered on the asking
     // session's next prompt, exactly once.
-    wait_until(
-        || a.holds("ask-resolved"),
-        "the answer on A",
-        || t.logs(),
-    );
+    wait_until(|| a.holds("ask-resolved"), "the answer on A", || t.logs());
     let hook = |session: &str| {
         let input = json!({"session_id": session, "hook_event_name": "UserPromptSubmit",
                            "cwd": a.repo.display().to_string(), "prompt": "next"})
         .to_string();
-        let o = a.run(session, &[], &["hook", "--harness", "codex", "prompt.submit"], Some(&input));
+        let o = a.run(
+            session,
+            &[],
+            &["hook", "--harness", "codex", "prompt.submit"],
+            Some(&input),
+        );
         String::from_utf8_lossy(&o.stdout).into_owned()
     };
     let first = hook("a-codex");
@@ -657,16 +732,43 @@ fn a_routed_ask_reaches_its_person_and_only_them() {
 fn claims_and_conflicts_cross_parties() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
-    let o = a.run("a-codex", &[SHARED], &["track", "pickup", "link-rework", "--scope", "crates/abusd"], None);
+    let o = a.run(
+        "a-codex",
+        &[SHARED],
+        &["track", "pickup", "link-rework", "--scope", "crates/abusd"],
+        None,
+    );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     t.wait_all("track:link-rework", &[b, c]);
-    let o = b.run("b-claude", &[SHARED], &["track", "pickup", "link-rework"], None);
+    let o = b.run(
+        "b-claude",
+        &[SHARED],
+        &["track", "pickup", "link-rework"],
+        None,
+    );
     let err = String::from_utf8_lossy(&o.stderr);
-    assert!(!o.status.success() && err.contains("claimed by admin-a@party-a"), "{err}");
-    let o = c.run("c-pi", &[SHARED], &["track", "pickup", "tls-tests", "--scope", "crates/abusd/tests"], None);
+    assert!(
+        !o.status.success() && err.contains("claimed by admin-a@party-a"),
+        "{err}"
+    );
+    let o = c.run(
+        "c-pi",
+        &[SHARED],
+        &[
+            "track",
+            "pickup",
+            "tls-tests",
+            "--scope",
+            "crates/abusd/tests",
+        ],
+        None,
+    );
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(o.status.success(), "{err}");
-    assert!(err.contains("warning: track:link-rework held by admin-a@party-a"), "{err}");
+    assert!(
+        err.contains("warning: track:link-rework held by admin-a@party-a"),
+        "{err}"
+    );
 }
 
 /// A removed teammate's events are refused on every daemon, without a
@@ -693,8 +795,17 @@ fn a_removed_teammate_is_refused_everywhere_without_restart() {
     t.wait_all(&after, &[a]);
     std::thread::sleep(Duration::from_secs(3));
     for p in [a, b] {
-        assert!(!p.holds(&late), "{} accepted a removed party's event", p.party);
-        assert_eq!(p.log().matches("abusd: ready").count(), 1, "{} restarted", p.party);
+        assert!(
+            !p.holds(&late),
+            "{} accepted a removed party's event",
+            p.party
+        );
+        assert_eq!(
+            p.log().matches("abusd: ready").count(),
+            1,
+            "{} restarted",
+            p.party
+        );
     }
     assert!(a.holds(&before), "what arrived before the removal stays");
 }
@@ -711,7 +822,14 @@ fn delivery_holds_across_a_partition_and_catches_up() {
 
     b.signal("-STOP");
     let during: Vec<String> = (0..3)
-        .map(|i| post(a, "a-codex", &format!("during the partition {i}"), "party:party-b"))
+        .map(|i| {
+            post(
+                a,
+                "a-codex",
+                &format!("during the partition {i}"),
+                "party:party-b",
+            )
+        })
         .collect();
     let from_c = post(c, "c-pi", "c during the partition", "");
     t.wait_all(&during[2], &[c]);

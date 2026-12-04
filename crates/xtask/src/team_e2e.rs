@@ -58,14 +58,22 @@ impl Person {
         v
     }
 
-    fn exec(&self, session: &str, cwd: &str, argv: &[&str], stdin: Option<&str>) -> Result<Output, String> {
+    fn exec(
+        &self,
+        session: &str,
+        cwd: &str,
+        argv: &[&str],
+        stdin: Option<&str>,
+    ) -> Result<Output, String> {
         let mut c = Command::new("docker");
         c.args(["exec", "-i", "-w", cwd]);
         for (k, v) in self.env(session) {
             c.args(["-e", &format!("{k}={v}")]);
         }
         c.arg(&self.container).args(argv);
-        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = c.spawn().map_err(|e| format!("docker exec: {e}"))?;
         if let Some(t) = stdin {
             use std::io::Write as _;
@@ -85,7 +93,13 @@ impl Person {
         self.ok_in(&self.repo(), session, argv, None)
     }
 
-    fn ok_in(&self, cwd: &str, session: &str, argv: &[&str], stdin: Option<&str>) -> Result<String, String> {
+    fn ok_in(
+        &self,
+        cwd: &str,
+        session: &str,
+        argv: &[&str],
+        stdin: Option<&str>,
+    ) -> Result<String, String> {
         let o = self.exec(session, cwd, argv, stdin)?;
         if !o.status.success() {
             return Err(format!(
@@ -126,7 +140,10 @@ impl Person {
     }
 
     fn directory_path(&self) -> String {
-        format!("{}/config/foremain/converged/team/directory.json", self.home())
+        format!(
+            "{}/config/foremain/converged/team/directory.json",
+            self.home()
+        )
     }
 
     fn endpoint(&self) -> String {
@@ -145,7 +162,10 @@ impl Person {
         };
         git(&["init", "-q"])?;
         git(&["commit", "-q", "--allow-empty", "-m", "init"])?;
-        self.write(&format!("{}/.agent-bus.yaml", self.repo()), &format!("bus: {BUS}\n"))?;
+        self.write(
+            &format!("{}/.agent-bus.yaml", self.repo()),
+            &format!("bus: {BUS}\n"),
+        )?;
         self.write(
             &format!("{h}/config/agent-bus/config.yaml"),
             &format!("party: {}\nmachine: {}\n", self.party, self.container),
@@ -154,8 +174,25 @@ impl Person {
         self.ok_in(&h, "", &["abusd", "tls", "ca"], None)?;
         self.ok_in(&h, "", &["abusd", "tls", "request"], None)?;
         let tls = format!("{h}/config/agent-bus/tls");
-        self.ok_in(&h, "", &["abusd", "tls", "sign", &format!("{tls}/machine.csr"), "--out", &format!("{h}/signed.crt")], None)?;
-        self.ok_in(&h, "", &["abusd", "tls", "install", &format!("{h}/signed.crt")], None)?;
+        self.ok_in(
+            &h,
+            "",
+            &[
+                "abusd",
+                "tls",
+                "sign",
+                &format!("{tls}/machine.csr"),
+                "--out",
+                &format!("{h}/signed.crt"),
+            ],
+            None,
+        )?;
+        self.ok_in(
+            &h,
+            "",
+            &["abusd", "tls", "install", &format!("{h}/signed.crt")],
+            None,
+        )?;
         let entry: Value = serde_json::from_str(&self.ok_in(&h, "", &["abusd", "keygen"], None)?)
             .map_err(|e| e.to_string())?;
         self.write(
@@ -208,7 +245,11 @@ impl Person {
         if !st.success() {
             return Err(format!("start abusd on {}", self.container));
         }
-        wait(&format!("{}'s daemon", self.party), || self.log().contains("abusd: ready"), || self.log())
+        wait(
+            &format!("{}'s daemon", self.party),
+            || self.log().contains("abusd: ready"),
+            || self.log(),
+        )
     }
 
     fn post(&self, session: &str, msg: &str, to: &str) -> Result<String, String> {
@@ -283,13 +324,14 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     }
     let run = std::process::id();
     let network = format!("fm-e2e-{run}");
-    let mk = |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| Person {
-        container: format!("fm-e2e-{run}-{p}"),
-        party: p,
-        handle: h,
-        harness,
-        model,
-    };
+    let mk =
+        |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| Person {
+            container: format!("fm-e2e-{run}-{p}"),
+            party: p,
+            handle: h,
+            harness,
+            model,
+        };
     let people = [
         mk("party-a", "admin-a", "codex", "openai-gpt"),
         mk("party-b", "teammate-b", "claude-code", "anthropic-claude"),
@@ -302,17 +344,32 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     docker(&["network", "create", &network])?;
     for p in &people {
         docker(&[
-            "run", "-d", "--name", &p.container, "--hostname", &p.container,
-            "--network", &network,
-            "-v", &format!("{}:/opt/fm:ro", bin.display()),
-            image, "sleep", "infinity",
+            "run",
+            "-d",
+            "--name",
+            &p.container,
+            "--hostname",
+            &p.container,
+            "--network",
+            &network,
+            "-v",
+            &format!("{}:/opt/fm:ro", bin.display()),
+            image,
+            "sleep",
+            "infinity",
         ])?;
         p.setup()?;
     }
-    let members: Vec<(Value, Value)> = people.iter().map(Person::member).collect::<Result<_, _>>()?;
+    let members: Vec<(Value, Value)> = people
+        .iter()
+        .map(Person::member)
+        .collect::<Result<_, _>>()?;
     let all = directory(&members.iter().collect::<Vec<_>>());
     for p in &people {
-        p.write(&p.directory_path(), &serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?)?;
+        p.write(
+            &p.directory_path(),
+            &serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?,
+        )?;
         p.start()?;
     }
     let [a, b, c] = &people;
@@ -326,7 +383,11 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
     let mut report = String::from("| Scenario | Result |\n|---|---|\n");
     let mut failed = false;
     let mut record = |name: &str, r: Result<(), String>| {
-        let _ = writeln!(report, "| {name} | {} |", if r.is_ok() { "pass" } else { "FAIL" });
+        let _ = writeln!(
+            report,
+            "| {name} | {} |",
+            if r.is_ok() { "pass" } else { "FAIL" }
+        );
         if let Err(e) = r {
             failed = true;
             eprintln!("{name}: {e}");
@@ -335,59 +396,76 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
 
     // 1. A message from A's codex session reaches B's claude-code session
     //    across containers and its acknowledgement comes back.
-    record("message across parties and machines, acked", (|| {
-        b.ok_in(&b.repo(), "b-claude", &["foremain", "bus", "deliver", "--harness", "claude-code"],
+    record(
+        "message across parties and machines, acked",
+        (|| {
+            b.ok_in(&b.repo(), "b-claude", &["foremain", "bus", "deliver", "--harness", "claude-code"],
             Some(&json!({"session_id": "b-claude", "hook_event_name": "SessionStart", "cwd": b.repo()}).to_string()))?;
-        let id = a.post("a-codex", "hello across containers", "party:party-b")?;
-        wait("the message on B", || b.team_file().contains(&id), logs)?;
-        let shown = b.ok_in(&b.repo(), "b-claude", &["foremain", "bus", "deliver", "--harness", "claude-code"],
+            let id = a.post("a-codex", "hello across containers", "party:party-b")?;
+            wait("the message on B", || b.team_file().contains(&id), logs)?;
+            let shown = b.ok_in(&b.repo(), "b-claude", &["foremain", "bus", "deliver", "--harness", "claude-code"],
             Some(&json!({"session_id": "b-claude", "hook_event_name": "UserPromptSubmit", "cwd": b.repo()}).to_string()))?;
-        if !shown.contains("hello across containers") {
-            return Err(format!("not delivered to B's session: {shown:?}"));
-        }
-        b.ok("b-claude", &["foremain", "bus", "ack", &id, "--ns", NS])?;
-        wait("the ack on A", || a.team_file().lines().any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id)), logs)
-    })());
+            if !shown.contains("hello across containers") {
+                return Err(format!("not delivered to B's session: {shown:?}"));
+            }
+            b.ok("b-claude", &["foremain", "bus", "ack", &id, "--ns", NS])?;
+            wait(
+                "the ack on A",
+                || {
+                    a.team_file()
+                        .lines()
+                        .any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id))
+                },
+                logs,
+            )
+        })(),
+    );
 
     // 2. A partition: B's container leaves the network; A and C keep
     //    working; B catches up when it is back.
-    record("delivery across a partition, caught up after", (|| {
-        docker(&["network", "disconnect", &network, &b.container])?;
-        let id = a.post("a-codex", "during the partition", "")?;
-        wait("the message on C", || c.team_file().contains(&id), logs)?;
-        std::thread::sleep(Duration::from_secs(3));
-        if b.team_file().contains(&id) {
-            return Err("a disconnected machine received an event".into());
-        }
-        docker(&["network", "connect", &network, &b.container])?;
-        wait("B to catch up", || b.team_file().contains(&id), logs)
-    })());
+    record(
+        "delivery across a partition, caught up after",
+        (|| {
+            docker(&["network", "disconnect", &network, &b.container])?;
+            let id = a.post("a-codex", "during the partition", "")?;
+            wait("the message on C", || c.team_file().contains(&id), logs)?;
+            std::thread::sleep(Duration::from_secs(3));
+            if b.team_file().contains(&id) {
+                return Err("a disconnected machine received an event".into());
+            }
+            docker(&["network", "connect", &network, &b.container])?;
+            wait("B to catch up", || b.team_file().contains(&id), logs)
+        })(),
+    );
 
     // 3. Removal: party C leaves the directory on A and B; its events are
     //    refused on both daemons, which keep running.
-    record("a removed party is refused everywhere, no restart", (|| {
-        let without_c = directory(&[&members[0], &members[1]]);
-        let text = serde_json::to_string_pretty(&without_c).map_err(|e| e.to_string())?;
-        for p in [a, b] {
-            p.write(&p.directory_path(), &text)?;
-        }
-        for p in [a, b] {
-            wait("the removal", || p.log().contains("removed party-c"), logs)?;
-        }
-        let late = c.post("c-pi", "after the removal", "")?;
-        let after = b.post("b-claude", "b after the removal", "")?;
-        wait("B's event on A", || a.team_file().contains(&after), logs)?;
-        std::thread::sleep(Duration::from_secs(4));
-        for p in [a, b] {
-            if p.team_file().contains(&late) {
-                return Err(format!("{} accepted a removed party's event", p.party));
+    record(
+        "a removed party is refused everywhere, no restart",
+        (|| {
+            let without_c = directory(&[&members[0], &members[1]]);
+            let text = serde_json::to_string_pretty(&without_c).map_err(|e| e.to_string())?;
+            for p in [a, b] {
+                p.write(&p.directory_path(), &text)?;
             }
-            if p.log().matches("abusd: ready").count() != 1 {
-                return Err(format!("{}'s daemon restarted", p.party));
+            for p in [a, b] {
+                wait("the removal", || p.log().contains("removed party-c"), logs)?;
             }
-        }
-        Ok(())
-    })());
+            let late = c.post("c-pi", "after the removal", "")?;
+            let after = b.post("b-claude", "b after the removal", "")?;
+            wait("B's event on A", || a.team_file().contains(&after), logs)?;
+            std::thread::sleep(Duration::from_secs(4));
+            for p in [a, b] {
+                if p.team_file().contains(&late) {
+                    return Err(format!("{} accepted a removed party's event", p.party));
+                }
+                if p.log().matches("abusd: ready").count() != 1 {
+                    return Err(format!("{}'s daemon restarted", p.party));
+                }
+            }
+            Ok(())
+        })(),
+    );
 
     if failed {
         eprintln!("{}", logs());
