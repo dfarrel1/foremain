@@ -2370,20 +2370,6 @@ An account directory's usage belongs to the account signed in when it was read. 
 
 `foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
 
-```
-FOREMAIN AUDIT · 27 Nov – 4 Dec 2026 · 2 harnesses · 140 sessions
-Slow command run again ................ 109x    9h 53m
-Agents watching CI .................. 1,810x   39h 01m   $212
-Agents idle waiting on you .............. 715  266h 50m
-Context re-cached after a pause ......... 836              $1,612
-Context carried past 200k .......... 25,393 calls          $1,339
-Destructive commands attempted ............ 12  (would be refused)
-WASTED                                      315h 44m   $3,163 API-equivalent
-Operator type: THE ABSENTEE LANDLORD
-```
-
-(The figures above show the layout; the receipt from a real fleet is on the landing page, dated.)
-
 ### 35.1 Rules
 
 - **Read-only.** The audit opens harness files for reading and never writes, locks, moves or deletes them. Its own writes are the history file of 35.7 (skipped with `--no-save`) and an image when asked for.
@@ -2427,7 +2413,7 @@ Each category is one rule over the event streams. A second of agent time and a t
 
 ### 35.4 Cost
 
-Money is tokens times a per-model price, from a table compiled into the binary: `crates/foremain/src/audit/prices.rs`, generated from `docs/audit/prices.md`, which gives each row's source page and the date it was read. Prices are the providers' standard API rates in US dollars per million tokens: input, cache write (5-minute), cache read, output; Claude Haiku 5.5 and the GPT models with a long-context tier use the higher rate for a call over the threshold. A model not in the table, a local model (`ollama`, `lmstudio`, a `localhost` provider) or a harness without token counts is counted in tokens and shown as `not priced`.
+Money is tokens times a per-model price, from a table compiled into the binary (`crates/foremain/src/audit/prices.rs`). `docs/audit/prices.md` holds the same rows with each row's source page and the date it was read, and a test fails when the two differ. Prices are the providers' standard API rates in US dollars per million tokens: input, cache write (5-minute), cache read, output; Claude Haiku 5.5 and the GPT models with a long-context tier use the higher rate for a call over the threshold. A model not in the table, a local model (`ollama`, `lmstudio`, a `localhost` provider) or a harness without token counts is counted in tokens and shown as `not priced`.
 
 A person on a flat-rate subscription does not pay these prices. The receipt then says `API-equivalent`: what the same tokens would have cost at API rates. The billing kind comes from the user config's billing map (24.4) when it is set; otherwise the receipt says `API-equivalent` for every harness that has a subscription sign-in on the computer (Claude Code `~/.claude/.credentials.json` or the macOS keychain item, Codex `auth.json` with a ChatGPT sign-in), and `at API rates` otherwise. `--json` carries the price table's date and the billing kind per harness.
 
