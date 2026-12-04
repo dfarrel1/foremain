@@ -240,9 +240,7 @@ pub fn clip(s: &mut Session, since: i64, until: i64) {
         t.call = t.call.and_then(|c| map[c]);
     }
     s.waits.retain(|w| inside(w.1));
-    for w in &mut s.waits {
-        w.0 = w.0.max(since);
-    }
+    s.window_start = since;
     s.limits.retain(|t| inside(*t));
 }
 
@@ -399,14 +397,16 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
         }
 
         // idle-on-you (4).
+        // The rule judges the whole gap; only the part inside the window counts.
         for &(a, b) in &s.waits {
             let gap = b - a;
             if !(IDLE_MIN..=IDLE_MAX).contains(&gap) || s.limits.iter().any(|&n| n >= a && n <= b) {
                 continue;
             }
+            let a = a.max(s.window_start);
             m.tallies[4].count += 1;
             spans[4].push((a, b));
-            m.tallies[4].day_secs[weekday(a, offset)] += gap;
+            m.tallies[4].day_secs[weekday(a, offset)] += b - a;
         }
 
         // cache-expired (5) and context-over-200k (6).
@@ -610,6 +610,22 @@ mod tests {
         let c = m.get("context-over-200k");
         assert_eq!(c.count, 1);
         assert!((c.money - 0.4 * 0.2 * 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_wait_across_the_window_start_counts_its_inside_part() {
+        let mut s = session(vec![]);
+        s.calls = vec![ModelCall {
+            ts: 10_000,
+            ..ModelCall::default()
+        }];
+        s.waits = vec![(8_000, 10_000), (1_000, 10_000)];
+        clip(&mut s, 9_000, 20_000);
+        let m = measure(&[s], 0);
+        // Both gaps are under 4 hours, so both count; each counts only its
+        // last 1000 s, the part inside the window, and the two overlap.
+        assert_eq!(m.get("idle-on-you").count, 2);
+        assert_eq!(m.get("idle-on-you").secs, 1000);
     }
 
     #[test]

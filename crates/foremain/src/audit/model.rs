@@ -94,6 +94,9 @@ pub struct Session {
     pub waits: Vec<(i64, i64)>,
     /// Usage-limit notices (unix seconds).
     pub limits: Vec<i64>,
+    /// Start of the window the session was clipped to; a wait that began
+    /// earlier counts only from here.
+    pub window_start: i64,
 }
 
 impl Session {
