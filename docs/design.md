@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -282,7 +282,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 |---|---|---|
 | **Rust** (default) | Every crate: CLI, hook handlers, guards, adapters' parsing and rendering, bus, daemon, TUI, shared logic, and the lens logic compiled to `wasm32-unknown-unknown` | One type system and test suite across native and WebAssembly; memory safety for a tool that parses untrusted input (commands, transcripts, bus lines from other machines); a single static binary starts in milliseconds, which matters for hooks that run on every tool call |
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
-| **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest; all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
+| **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
 | **HTML, CSS, JavaScript (site)** | `site/`: the landing page, one static HTML page, its stylesheet, an SVG icon and a 15-line script for the copy buttons; the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these. The terminal captures and the numbers are written into the page by `site/tools`, so the script decides nothing |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
@@ -408,6 +408,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
+| `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
@@ -429,6 +430,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
+| (keeper) | Capacity awareness: limit recovery, account balancing and the capacity planner run in `foremain sessions keeper` (31) | `acct-rotate.sh` |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
 Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`. During the transition the binary also answers to `work` and `fun` when invoked by those names (a symlink); the aliases go at 1.0.
@@ -475,6 +477,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
+| `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
@@ -1061,6 +1064,9 @@ T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e
 | Directory reader | `TeamDirectory::problems` refuses a directory with an unknown admin, a handle or party listed twice, a machine whose certificate name is not `<party>.<machine>`, a `key_id` that is not its public key's ID, or a space naming a party nobody has. `TeamDirectory::view` gives one party's daemon the team space, its member parties, the trusted keys and the other parties' endpoints, certificate names and authorities. `team-directory.v1` gains two optional fields: a machine's `public` key (what signatures are verified with) and a person's `authority_certificate` (PEM, checked against `authority_fingerprint`) | written |
 | `abusd` team section | `"team": {"name", "directory", "buses", "listen"}` in `abusd.json`. The daemon reads the applied directory (absolute, or relative to the agent-bus configuration directory) and derives the team space `shared/team-<name>`, its member parties and the keys it trusts; nothing about teammates is written into `spaces`, `links` or `trust.json` by hand. `abusd check` prints the team section and its problems | written |
 | One team link session | Every member shares the team space with the same rights, so the daemon runs one link session for the team rather than one per party: it trusts a bundle of the other parties' authorities (`tls/team-<name>.crt`, each kept only when it is a valid authority of that party and matches the directory's fingerprint), connects to their machines' endpoints, and its access control admits only their certificate names to the team space's keys. Per-party link sessions (20.6) remain for spaces with different members | written |
+| Ask events | `foremain_core::ask_bus`: an ask travels as an event on topic `ask` whose message is `ask-event.v1` (the ask without its answer fields, long texts shortened to fit one bus message), and an answer or dismissal from any machine as topic `ask-resolved`, `ask-resolution.v1`, both with `ref_id` = the ask id. A `self` ask goes on `internal` (the person's own machines and phone); any other route goes on the team space; a resolution counts only on its ask's namespace and only from a poster who may resolve it (on the team space the poster's handle must belong to their signed party in the directory; an answer must come from whom the ask is addressed to, a dismissal from them or the asker; others are kept with why). `fold`/`fold_in` give every ask's state, first counting resolution winning; `apply` puts a remote resolution into the asking machine's own file through the same rule as a local answer; `addressed_to` says whose queue an ask belongs on. The CLI and `foremain serve` posting and reading them are designed | written |
+| Distribution | `foremain converge` applies `team/directory.json` from a verified commit to `${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, the path `team.directory` names; a commit whose directory has problems is refused whole and the last applied one stays | written |
+| Claim events | `foremain_core::claim`: a take, release or nudge of `track:<name>`, `issue:<number or name>` or a resource lock `lock:<name>` is an event on topic `claim` whose message is `claim.v1` (subject, action, paths, title, eta, reason, `expires` after which the take lapses; on a nudge the holder and idle time); who claimed rides on the event's `owner`, `party` and `session_id`. It goes on the team space when there is one, else on `internal`. `fold` gives who holds each subject, a person's later take replacing their earlier one and a release ending it, and flags a subject two people hold; `overlaps` names other people's held paths that overlap a set of paths, with the warning `track context` and `pickup` print. Posting from `track pickup`, `foremain issue take` and the warnings in `track context` are designed | written |
 | Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart | written |
 
 Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
@@ -1078,7 +1084,7 @@ foremAIn coordinates through two planes. The bus carries live, short-lived coord
 | Signed commits and DCO | `foremain git-hook commit-msg` adds and checks `Signed-off-by:` where `git.require_dco` is set; `pre-push` refuses unsigned commits where `git.require_signed` is set. Agents sign with the person's own git signing setup; foremAIn never handles key material |
 | Merge queues and trains | The forge's merge queue where it has one; otherwise the merge-train skill with `pr overlap` and one merge slot claimed on the bus |
 | Ownership | A `CODEOWNERS`-style file is read for ask routing (`route: owners-of:<path>`) and claim-conflict context |
-| Issues as tracked work | `foremain track pickup --issue <ref>` links a track to an issue; `release` can comment on it with an explicit flag |
+| Issues as tracked work | `foremain issue take <ref>` gives an issue one holder and starts a track tied to it; `foremain track start --issue <ref>` ties a track to an issue after checking who holds it (21.5) |
 | Track records in the repo | Unchanged: claims are reviewable and travel with the code |
 | Contributor trust gate | A required check that passes only for listed contributors or after a maintainer's approval; fork PRs never see secrets |
 | Public core, private overlay | A public open-community repo plus a private repo that pins one public commit and overlays private files onto an assembled tree. foremAIn supports tracks in both, pin bumps as their own PR, and a leak gate before any public push |
@@ -1106,7 +1112,8 @@ foremAIn needs these operations from a forge. Each implementation declares which
 | `reviews.list`, `reviews.request` | PR → reviews with author and state; request a reviewer |
 | `checks.list` | Commit → each check's name, state, conclusion; required checks marked |
 | `protection.get` | Branch → required reviews, required checks, signed-commit rule, who may push |
-| `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels; comment |
+| `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels, assignees, last update; comment |
+| `issues.assign` | Issue reference, logins → exactly those assignees (empty clears them) |
 | `events.poll` / `events.webhook` | Since a cursor → PR, review, check and push events; a webhook receiver is opt-in |
 | `identity.login` | Forge login → team directory handle |
 
@@ -1128,8 +1135,34 @@ Everything that matters still works over plain git: tracks and their merge proof
 | Required checks | `foremain check run` results written as signed notes under `refs/notes/checks`, read by `release` and merge-train |
 | Branch protection | The SSH access list; the commit-signature check in convergence remains the trust root |
 | Merge queue | Merge-train with a bus merge slot |
-| Issues | Track records |
+| Issues | Claim files on the remote's `foremain/claims` branch (21.5); track records for the work |
 | Outside contributions | Patches or bundles sent to a maintainer |
+
+### 21.5 Taking an issue
+
+**Written**; the Forgejo path is measured in CI against Forgejo 17.0.1 (`forge_live`).
+
+One issue has one holder, so teammates and their agents never work on the same thing. A person or their agent takes an issue before starting on it; everyone else is refused, and every refusal names the holder and how to ask them.
+
+| Command | What it does |
+|---|---|
+| `foremain issue take <issue> [--eta <when>] [--track <name>] [--no-track]` | Refuses when someone else holds the issue (naming them) or it is closed; taking your own again changes nothing. Otherwise assigns it, comments `taking: <owner>@<party> (<login>)[, session <harness> <id>], expected <eta>` (eta defaults to the stale window), posts a `claim` event on the bus, and runs `track start issue-<issue> --issue <issue> --no-launch`, printing the worktree |
+| `foremain issue release <issue> [--note <text>]` | The holder only: unassigns, comments `released: <who>: <note>`, posts a `claim` event |
+| `foremain issue list [--free\|--mine]` | Open issues with holder, idle time, and `STALE` past the window |
+| `foremain issue check <issue> [--quiet]` | Exit 1 when someone else holds it, naming them; 0 when free, yours or closed. A forge that cannot be reached allows, with a note |
+
+Exit status for every `foremain issue` command: 0 done (including nothing to change); 1 refused or failed (held by someone else, closed, not yours to release, forge or git failure), with what, why and the fix on standard error; 2 usage errors only.
+| `foremain track start <name> --issue <issue>` | Runs the check first and refuses before any worktree exists; records `issue: <key>` on the track record |
+
+**Who holds it.** On a forge the holder is the issue's one assignee, the person's forge login (`identity.login`). An agent's take assigns its person and names its session in the comment, so a person is accountable for their agents (20.1). Without a forge the holder is a claim file `<issue>.yaml` (the claim.v1 holder: owner, party, session; plus harness, track, expected, taken and last-activity times) on the remote's `foremain/claims` branch, written with git plumbing and pushed without force; trunk and worktrees are untouched. A closed issue is free: a pull request that closes it releases the claim.
+
+**Two takes at once.** On the claims branch the second push is rejected as a non-fast-forward; the taker re-reads and sees the first claim. On a forge each taker re-reads the assignees after assigning: GitHub keeps both, Forgejo the last; the lowest login keeps the issue and the others step back.
+
+**Stale claims.** A claim with no activity for `policies.issue_stale_after` (default `48h`) is stale. Activity is the issue's last update on a forge (a comment refreshes it) and a re-take by the holder on the claims branch. A take refused on a stale claim posts a `warn` nudge naming the holder and is still refused; the holder releases, or answers the nudge. A takeover raised as a routed ask to the holder (20.2) is designed.
+
+**Agent hooks.** `guard.issue-claim` (section 9) reads the holder last seen by `issue take|check|list` or `track start --issue`, kept per repository under `${XDG_STATE_HOME}/foremain/issues/`; hooks never call the forge. An answer older than 15 minutes is renewed at session start by a detached `foremain issue check --quiet`. No answer allows. The override is `FOREMAIN_ALLOW=issue-claim`.
+
+**Bus.** Take, release and stale nudges are `claim.v1` events (subject `issue:<number>`; a plain-git claim name `issue:<name>` goes on the bus once claim.v1 accepts names, and until then is held on the claims branch alone; a nudge is addressed to the holder's party when the claim names it) on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
 
 ## 22. Pull-based operations
 
@@ -1137,11 +1170,11 @@ Each machine pulls the state it should be in from a git repo, checks that every 
 
 ### 22.1 What is pulled
 
-Status: `foremain converge --apply` verifies the commit and stages the verified managed entries under `${XDG_CONFIG_HOME}/foremain/converged/<entry>`; nothing reads that directory yet. The appliers per entry kind (the "Applied to" column) are designed, not built.
+Status: `foremain converge --apply` verifies the commit and stages the verified managed entries under `${XDG_CONFIG_HOME}/foremain/converged/<entry>`. One entry has a reader: `team/directory.json`, which `abusd` reads through its `team.directory` setting (20.8), written; a commit whose directory has problems is refused whole. The other appliers per entry kind (the "Applied to" column) are designed, not built.
 
 | Desired state | Applied to |
 |---|---|
-| Team directory | `trust.json`, `abusd.json` links and spaces, routed-ask roles (section 20) |
+| Team directory | `abusd`'s team space, member parties, trusted keys and team link, read from the managed entry (20.8, written); routed-ask roles (section 20, designed) |
 | Bus spaces and parties | `abusd.json` |
 | Adapters per machine or group | `foremain adapter install` for each listed harness, through its tagged-merge rules (13.5) |
 | Skills and instruction blocks | Skills versions; managed blocks in instruction files |
@@ -2280,3 +2313,83 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
 | PA5 | `top` drift badge; the keeper's daily check | designed |
+
+## 31. Capacity awareness
+
+Capacity awareness is the counterpart of the token economy (24). Efficiency spends less per task; capacity awareness makes sure the allocation a person already has is used when there is parallel work waiting, and that a session stopped at a usage limit goes on without a person pressing keys. On 4 Dec 2026 38 sessions on one machine sat on one Claude account at 90% of its week while three accounts on the same machine were at 0%, Codex had used 3% of its month, and a VM runner was idle while gate runs waited; the same morning four laptop sessions stopped at Claude Code's limit menu until a person signed in to another account and sent each one "continue".
+
+Status: limit detection, the recovery plan, the key safety check (`foremain_core::capacity`) and the keeper's limit recovery (`sessions/limits.rs`) are written; `top` no longer shows a stale limit after a re-login (written). The capacity planner, its inputs beyond accounts, the OpenTelemetry signals and the `top` headroom view are designed. Rows below say which.
+
+### 31.1 Rules
+
+| Rule | Where it is enforced |
+|---|---|
+| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line and a fixed continue text; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and the actuator sends nothing it refuses |
+| Keep headroom for leads and reviewers | Leads move last; an account is a target only below the ceiling (default 90%) and under the lane cap (default 12 live sessions) |
+| Balance before the limit, not at it | Sessions leave an account at the pre-emption line (default 95%) at their next quiet moment |
+| Name the bottleneck; add no lanes upstream of it | The planner (31.4) does not add coding lanes while their reviewer's queue is at its cap; it proposes relieving the constraint instead |
+| A person stays in charge | A plan is an ask with a one-line recommendation; only the policies a person pre-approved in config run without asking (31.5) |
+
+### 31.2 Inputs
+
+| Input | Source | Status |
+|---|---|---|
+| Each account's usage per limit window and its reset | `accounts.json` per computer (27.4): `claude -p /usage` per config directory; Codex rollout files | written (27.4) |
+| The sign-in an account directory holds | `oauthAccount.emailAddress` in the directory's `.claude.json`; a change since the usage read drops that usage (31.6) | written |
+| Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript's last notice where no pane is readable | written (panes); designed (transcript fallback) |
+| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; disk free on the job host | designed |
+| Machine CPU and RAM | `sysinfo` on each computer, in its `top --json` | designed |
+| Backlog | Open track records (status, `blocked_on`), gate rows, queued asks, with what each waits for | designed |
+
+### 31.3 Limit recovery
+
+| Machine's sign-in | When a session stops at a limit | Status |
+|---|---|---|
+| One per config directory (`~/.claude-acct-<name>`, Linux) | Escape closes the menu (never an option), `/exit` ends the client, and the same session id resumes under the account with the most room below the ceiling and under the lane cap (`export CLAUDE_CONFIG_DIR=<dir>; claude --resume <id>`); then the continue text. No account with room: the session waits for its reset and the keeper says so once | written |
+| Shared (the macOS keychain) | One ask to the person per full account ("account X is full; sign in to another account"); when the signed-in account has room again, Escape and the continue text to each stopped session | written |
+| Before the limit | Sessions on an account at 95% or more move to an account with room at their next quiet moment, workers before leads (only with `balance-accounts`) | written |
+
+The continue text: "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing."
+
+A build machine's `acct-rotate.sh` (a bash loop over named tmux windows, ceiling 90%, a lane cap) does the per-directory case today; the keeper replaces it once it has handled one limit on every computer with no person's keys (cut-over, 31.8).
+
+### 31.4 The planner
+
+| Step | What it does | Status |
+|---|---|---|
+| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: CPU and RAM headroom | designed |
+| Ready work | Backlog items whose dependencies are met and that nobody holds | designed |
+| Constraint | The stage with the longest queue against its capacity (most often one reviewer or lead); its WIP cap per reviewer (default 3 open PRs waiting on one reviewer) | designed |
+| Proposal | Lanes for ready items downstream of no saturated constraint, on the account and computer with the most room; runner jobs up to free slots; where the constraint is a person or a lead, a proposal to relieve it (a second reviewer lane, a smaller batch) instead of more lanes | designed |
+
+### 31.5 Acting
+
+`capacity.policy` in the user config lists what runs without asking: `recover-limits` (31.3 resumes, the sign-in ask and continues; written), `balance-accounts` (moves before the limit; written), `queue-runner-jobs` (jobs up to free slots; designed). With none listed the keeper does nothing here. Anything else is posted as an ask (`foremain asks raise`) carrying the plan and a one-line recommendation (designed). The keeper (`foremain sessions keeper`) runs limit recovery every 5 minutes (`sessions/limits.rs`: tmux panes on Linux, where each config directory holds its own sign-in; iTerm2 on macOS, where the keychain sign-in is shared) and would run the planner every 30 minutes (designed).
+
+### 31.6 Accounts after a re-login
+
+An account directory's usage belongs to the account signed in when it was read. When the directory's sign-in has changed since (`/login` with another account), `accounts::read` drops that usage and the account's limits until the next read, and `accounts::refresh` treats the cache as stale, so `top` stops showing sessions as stopped by a limit that belonged to the old account. Written.
+
+### 31.7 Observability and `top`
+
+| Signal | What it carries | Status |
+|---|---|---|
+| Span events `foremain.capacity.limit.stop` and `foremain.capacity.limit.resume` | Session, machine, account from and to, limit, reset, the action taken; the existing `usage_limit.wait` span (26.1) measures the time lost | designed |
+| Gauges `foremain.capacity.used` and `foremain.capacity.available` | Per account, provider and runner, at each keeper pass | designed |
+| Idle capacity while unblocked backlog exists | A gauge, and one bus line when it lasts 30 minutes | designed |
+| Review reports | Utilization, the named bottleneck and time lost to limits, in the 24-hour and 1-week reports beside token use (24) and drift (30.5) | designed |
+| `foremain top` | Headroom per account and runner in the accounts table; a flag on a computer whose capacity is idle while ready work waits | designed |
+| Bus | One line per resume, continue, wait and sign-in ask, topic `capacity` | written |
+
+### 31.8 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| CA0 | This section | written |
+| CA1 | `foremain_core::capacity`: limit detection, the recovery plan per sign-in kind, the pre-emptive move, keys and `keys_are_free`; the re-login fix in `accounts` | written |
+| CA2 | The keeper's limit recovery: pane reading (tmux, iTerm2), key sending through `keys_are_free`, resume under another config directory, the sign-in ask, bus lines | written |
+| CA2b | OpenTelemetry stop and resume events; the transcript fallback where no pane is readable | designed |
+| CA3 | Inputs: runner status, CPU and RAM, the backlog with dependencies | designed |
+| CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
+| CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
+| CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |

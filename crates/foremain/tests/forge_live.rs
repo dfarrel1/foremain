@@ -64,6 +64,36 @@ fn client(s: &Server, repo: &str, token: &str) -> Forgejo {
     )
 }
 
+/// Squash-merge a pull request. The server checks mergeability in the
+/// background and answers 405 "try again later" until it has, so the merge
+/// is retried for up to a minute.
+fn merge(f: &Forgejo, slug: &str, number: u64) {
+    let start = std::time::Instant::now();
+    loop {
+        match f.call(
+            Method::Post,
+            &format!("/repos/{slug}/pulls/{number}/merge"),
+            Some(&json!({"Do": "squash"})),
+        ) {
+            Ok(_) => break,
+            Err(e) if e.what.contains("status 405") && start.elapsed().as_secs() < 60 => {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            Err(e) => panic!("merge: {e}"),
+        }
+    }
+}
+
+/// Post the `ci` commit status.
+fn status_on(f: &Forgejo, slug: &str, sha: &str, state: &str) {
+    f.call(
+        Method::Post,
+        &format!("/repos/{slug}/statuses/{sha}"),
+        Some(&json!({"state": state, "context": "ci", "description": "test"})),
+    )
+    .expect("post status");
+}
+
 #[test]
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 fn forgejo_end_to_end() {
@@ -250,23 +280,8 @@ fn forgejo_end_to_end() {
         early.all()
     );
 
-    // Squash-merge on the forge; the proof names this tip. The server
-    // checks mergeability in the background and answers 405 "try again
-    // later" until it has, so the merge is retried for up to a minute.
-    let start = std::time::Instant::now();
-    loop {
-        match owner.call(
-            Method::Post,
-            &format!("/repos/{slug}/pulls/{number}/merge"),
-            Some(&json!({"Do": "squash"})),
-        ) {
-            Ok(_) => break,
-            Err(e) if e.what.contains("status 405") && start.elapsed().as_secs() < 60 => {
-                std::thread::sleep(std::time::Duration::from_secs(1));
-            }
-            Err(e) => panic!("merge: {e}"),
-        }
-    }
+    // Squash-merge on the forge; the proof names this tip.
+    merge(&owner, &slug, number);
     let proof = owner
         .merged_proof("track/t", Some(&tip))
         .unwrap()
@@ -309,6 +324,91 @@ fn forgejo_end_to_end() {
             .any(|i| i.number == n)
     );
     owner.issues_comment(n, "noted").unwrap();
+
+    // Taking an issue (design 21.5): one holder, named in every refusal.
+    let as_reviewer = [("TEAM_FORGE_TOKEN", s.reviewer_token.as_str())];
+    let ns = n.to_string();
+    let took = fx.run_env(
+        &r,
+        &["issue", "take", &ns, "--no-track", "--eta", "Friday"],
+        &env,
+    );
+    assert_eq!(took.code, Some(0), "{}", took.all());
+    assert_eq!(owner.issues_get(n).unwrap().assignees, [s.owner.as_str()]);
+    let comments = |want: &str| {
+        owner
+            .call(
+                Method::Get,
+                &format!("/repos/{slug}/issues/{n}/comments"),
+                None,
+            )
+            .expect("comments")
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"].as_str().unwrap_or("").starts_with(want))
+    };
+    assert!(comments("taking: "), "the take comment is on the issue");
+    let refused = fx.run_env(&r, &["issue", "take", &ns, "--no-track"], &as_reviewer);
+    assert_eq!(refused.code, Some(1), "{}", refused.all());
+    assert!(
+        refused.err.contains(&format!("held by {}", s.owner)),
+        "{}",
+        refused.all()
+    );
+    let checked = fx.run_env(&r, &["issue", "check", &ns], &as_reviewer);
+    assert_eq!(checked.code, Some(1), "{}", checked.all());
+    let released = fx.run_env(
+        &r,
+        &["issue", "release", &ns, "--note", "handing over"],
+        &env,
+    );
+    assert_eq!(released.code, Some(0), "{}", released.all());
+    assert_eq!(owner.issues_get(n).unwrap().assignees, Vec::<String>::new());
+    assert!(comments("released: "), "the release note is on the issue");
+    let took = fx.run_env(&r, &["issue", "take", &ns, "--no-track"], &as_reviewer);
+    assert_eq!(took.code, Some(0), "{}", took.all());
+    assert_eq!(
+        owner.issues_get(n).unwrap().assignees,
+        [s.reviewer.as_str()]
+    );
+
+    // A pull request that closes the issue releases it.
+    fx.git(&r, &["fetch", "-q", "origin"]);
+    fx.git(&r, &["checkout", "-q", "-b", "fix-issue", "origin/main"]);
+    fx.commit(&r, "fix.txt", "fixed\n", &format!("fix: closes #{n}"));
+    fx.git(&r, &["push", "-q", "origin", "fix-issue"]);
+    let Created::Pr(fix) = owner
+        .pr_create(&NewPr {
+            head: "fix-issue".into(),
+            base: "main".into(),
+            title: "fix".into(),
+            body: format!("Closes #{n}"),
+        })
+        .unwrap()
+    else {
+        panic!("a forge returns a pull request");
+    };
+    status_on(&owner, &slug, fix.head_sha.as_deref().unwrap(), "success");
+    reviewer
+        .call(
+            Method::Post,
+            &format!("/repos/{slug}/pulls/{}/reviews", fix.number),
+            Some(&json!({"event": "APPROVED", "body": "ok"})),
+        )
+        .expect("approve");
+    merge(&owner, &slug, fix.number);
+    let start = std::time::Instant::now();
+    while owner.issues_get(n).unwrap().state != "closed" {
+        assert!(
+            start.elapsed().as_secs() < 60,
+            "the merge did not close #{n}"
+        );
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    let free = fx.run_env(&r, &["issue", "check", &ns], &env);
+    assert_eq!(free.code, Some(0), "{}", free.all());
+    assert!(free.err.contains("is closed"), "{}", free.all());
 
     // A wrong token is an authentication error, never an empty answer.
     let bad = client(&s, &slug, "not-a-token");
