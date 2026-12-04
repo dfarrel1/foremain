@@ -143,6 +143,38 @@ pub struct DaemonConfig {
     pub poll_ms: u64,
     #[serde(default = "default_repair_seconds")]
     pub repair_seconds: u64,
+    /// Seconds between canaries (`crate::health`).
+    #[serde(default = "default_canary_seconds")]
+    pub canary_seconds: u64,
+    /// Seconds without a canary or event from any peer before a lane is
+    /// stale: a dialing daemon then exits to be restarted.
+    #[serde(default = "default_stale_seconds")]
+    pub stale_seconds: u64,
+    /// The degraded path while the live link is stale: copy the internal
+    /// buses' missing lines both ways over ssh to this host.
+    #[serde(default)]
+    pub fallback_ssh: Option<FallbackSsh>,
+}
+
+/// `fallback_ssh` in abusd.json.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FallbackSsh {
+    /// An ssh destination that works without a prompt (`BatchMode`).
+    pub host: String,
+    /// The `abus` program the agent-bus daemon ran for this. abusd copies
+    /// in-process instead; the key is accepted so an agent-bus abusd.json
+    /// still loads.
+    #[serde(default)]
+    pub abus: Option<String>,
+}
+
+fn default_canary_seconds() -> u64 {
+    crate::health::CANARY_SECONDS
+}
+
+fn default_stale_seconds() -> u64 {
+    crate::health::STALE_SECONDS.unsigned_abs()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -421,6 +453,65 @@ impl LogQuery {
     }
 }
 
+/// Most envelopes one log query is answered with. Replies are sent as
+/// non-droppable messages with a 5 s congestion deadline: a reply burst
+/// larger than the link drains in that time makes Zenoh close the
+/// transport ("Unable to push non droppable network message"). Askers page
+/// with `after_ts`/`after_id`. The same value as the agent-bus daemon.
+pub const MAX_PAGE: usize = 200;
+
+/// Which page of a log query's answer: at most `limit` envelopes in
+/// (ts, id) order, after the (ts, id) the asker last received.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub limit: usize,
+    pub after: Option<(String, String)>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Page {
+            limit: MAX_PAGE,
+            after: None,
+        }
+    }
+}
+
+impl Page {
+    /// The page of query parameters; a missing or larger limit is
+    /// `MAX_PAGE`, so an asker that does not page still gets a bounded burst.
+    pub fn parse(params: &str) -> Page {
+        let kv: HashMap<&str, &str> = params
+            .split([';', '&'])
+            .filter_map(|p| p.split_once('='))
+            .collect();
+        let limit = kv
+            .get("limit")
+            .and_then(|l| l.parse::<usize>().ok())
+            .map_or(MAX_PAGE, |l| l.clamp(1, MAX_PAGE));
+        let after = match (kv.get("after_ts"), kv.get("after_id")) {
+            (Some(t), Some(i)) => Some(((*t).to_string(), (*i).to_string())),
+            _ => None,
+        };
+        Page { limit, after }
+    }
+
+    pub fn params(&self) -> String {
+        let mut s = format!("limit={}", self.limit);
+        if let Some((t, i)) = &self.after {
+            s.push_str(&format!(";after_ts={t};after_id={i}"));
+        }
+        s
+    }
+}
+
+/// The (ts, id) of a reply payload, for the next page's `after`.
+pub fn page_key(payload: &[u8]) -> Option<(String, String)> {
+    let env: Envelope = serde_json::from_slice(payload).ok()?;
+    let ts = parse_line(&env.line).map_or_else(String::new, |v| v.ts);
+    Some((ts, env.id))
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DayDigest {
     pub count: u64,
@@ -676,27 +767,37 @@ impl Lane {
         self.held.iter().map(|h| h.ts.as_str()).max()
     }
 
-    /// Answers a log query with envelope payloads.
-    pub fn answer(&self, q: &LogQuery) -> Vec<Vec<u8>> {
-        let enc = |h: &Held| serde_json::to_vec(&h.env).unwrap_or_default();
-        match q {
-            LogQuery::All => self.held.iter().map(enc).collect(),
+    /// Answers a log query with envelope payloads: one page, in (ts, id)
+    /// order, at most `page.limit` envelopes after `page.after`.
+    pub fn answer(&self, q: &LogQuery, page: &Page) -> Vec<Vec<u8>> {
+        let mut pick: Vec<&Held> = match q {
+            LogQuery::All => self.held.iter().collect(),
             LogQuery::Since(s) => self
                 .held
                 .iter()
                 .filter(|h| h.ts.as_str() >= s.as_str())
-                .map(enc)
                 .collect(),
             LogQuery::Day(d) => self
                 .held
                 .iter()
                 .filter(|h| h.ts.starts_with(d.as_str()))
-                .map(enc)
                 .collect(),
             LogQuery::Digest { since } => {
-                vec![serde_json::to_vec(&self.digest(since)).unwrap_or_default()]
+                return vec![serde_json::to_vec(&self.digest(since)).unwrap_or_default()];
             }
-        }
+        };
+        pick.sort_by(|a, b| {
+            (a.ts.as_str(), a.env.id.as_str()).cmp(&(b.ts.as_str(), b.env.id.as_str()))
+        });
+        pick.into_iter()
+            .filter(|h| {
+                page.after.as_ref().is_none_or(|(t, i)| {
+                    (h.ts.as_str(), h.env.id.as_str()) > (t.as_str(), i.as_str())
+                })
+            })
+            .take(page.limit)
+            .map(|h| serde_json::to_vec(&h.env).unwrap_or_default())
+            .collect()
     }
 
     pub fn digest(&self, since: &str) -> DigestReply {
@@ -981,13 +1082,65 @@ mod tests {
         assert_eq!(digest.digest["2026-11-11"].count, 1);
         // The queryable path that holds the lock answers too.
         assert_eq!(
-            lane.answer(&LogQuery::Digest {
-                since: String::new()
-            })
+            lane.answer(
+                &LogQuery::Digest {
+                    since: String::new()
+                },
+                &Page::default()
+            )
             .len(),
             1
         );
-        assert_eq!(lane.answer(&LogQuery::Day("2026-11-11".into())).len(), 1);
+        assert_eq!(
+            lane.answer(&LogQuery::Day("2026-11-11".into()), &Page::default())
+                .len(),
+            1
+        );
+    }
+
+    /// A log query is answered one page at a time, in (ts, id) order:
+    /// chaining `after` returns each envelope exactly once, even when many
+    /// share a ts across page edges, and a query without a limit still gets
+    /// one bounded page (agent-bus #11).
+    #[test]
+    fn answers_are_paged() {
+        let d = tempfile::tempdir().unwrap();
+        let mut lane = test_lane(d.path());
+        for i in 0..450 {
+            // Three envelopes per second: equal ts values span page edges.
+            let ts = format!("2026-11-11T14:{:02}:{:02}Z", (i / 3) / 60, (i / 3) % 60);
+            assert!(lane.remember(held_env(&format!("id{i:04}"), &ts)));
+        }
+        assert_eq!(
+            lane.answer(&LogQuery::All, &Page::parse("")).len(),
+            MAX_PAGE
+        );
+        assert_eq!(Page::parse("limit=100000").limit, MAX_PAGE);
+        let mut page = Page {
+            limit: 64,
+            after: None,
+        };
+        let mut seen = Vec::new();
+        loop {
+            let r = lane.answer(&LogQuery::Since("2026-11-11T00:00:00Z".into()), &page);
+            let n = r.len();
+            seen.extend(r.iter().map(|p| page_key(p).unwrap().1));
+            if n < page.limit {
+                break;
+            }
+            page = Page::parse(
+                &Page {
+                    limit: 64,
+                    after: r.last().and_then(|p| page_key(p)),
+                }
+                .params(),
+            );
+        }
+        assert_eq!(seen.len(), 450);
+        let mut uniq = seen.clone();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(uniq.len(), 450, "an envelope was answered twice");
     }
 
     /// Regression: one panic while a lane was locked made every later

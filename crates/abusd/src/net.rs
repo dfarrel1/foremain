@@ -33,19 +33,29 @@ pub trait Transport: Clone + Send + Sync + 'static {
         &self,
         key: String,
     ) -> impl Future<Output = Result<mpsc::UnboundedReceiver<LogRequest>>> + Send;
-    /// Queries every peer's log on a key; returns all reply payloads.
+    /// Queries every peer's log on a key; returns all reply payloads, and
+    /// whether every peer finished answering before the query timed out.
     fn query_log(
         &self,
         key: String,
         params: String,
-    ) -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
+    ) -> impl Future<Output = Result<Answers>> + Send;
     /// Announces this computer on a key for as long as the transport lives.
     fn announce(&self, key: String) -> impl Future<Output = Result<()>> + Send;
-    /// Reports the keys of peers that appear under a key expression.
+    /// Reports the keys of peers under a key expression as they appear
+    /// (`true`) and go (`false`).
     fn peers(
         &self,
         keyexpr: String,
-    ) -> impl Future<Output = Result<mpsc::UnboundedReceiver<String>>> + Send;
+    ) -> impl Future<Output = Result<mpsc::UnboundedReceiver<(String, bool)>>> + Send;
+}
+
+/// The replies to one log query. `complete` is false when the query's
+/// timeout ended it before every peer had finished answering: a page cut
+/// short, not the end of the log.
+pub struct Answers {
+    pub replies: Vec<Vec<u8>>,
+    pub complete: bool,
 }
 
 /// Zenoh in peer mode, one instance per session (own party, or one other party).
@@ -164,7 +174,8 @@ impl Transport for ZenohTransport {
         Ok(rx)
     }
 
-    async fn query_log(&self, key: String, params: String) -> Result<Vec<Vec<u8>>> {
+    async fn query_log(&self, key: String, params: String) -> Result<Answers> {
+        let start = std::time::Instant::now();
         let selector = if params.is_empty() {
             key
         } else {
@@ -184,7 +195,11 @@ impl Transport for ZenohTransport {
                 out.push(s.payload().to_bytes().to_vec());
             }
         }
-        Ok(out)
+        Ok(Answers {
+            replies: out,
+            // Zenoh ends the reply stream at the timeout without saying so.
+            complete: start.elapsed() < self.query_timeout,
+        })
     }
 
     async fn announce(&self, key: String) -> Result<()> {
@@ -201,7 +216,7 @@ impl Transport for ZenohTransport {
         Ok(())
     }
 
-    async fn peers(&self, keyexpr: String) -> Result<mpsc::UnboundedReceiver<String>> {
+    async fn peers(&self, keyexpr: String) -> Result<mpsc::UnboundedReceiver<(String, bool)>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let sub = self
             .session
@@ -212,9 +227,8 @@ impl Transport for ZenohTransport {
             .map_err(|e| anyhow!("liveliness subscriber: {e}"))?;
         tokio::spawn(async move {
             while let Ok(s) = sub.recv_async().await {
-                if s.kind() == zenoh::sample::SampleKind::Put
-                    && tx.send(s.key_expr().as_str().to_string()).is_err()
-                {
+                let up = s.kind() == zenoh::sample::SampleKind::Put;
+                if tx.send((s.key_expr().as_str().to_string(), up)).is_err() {
                     break;
                 }
             }

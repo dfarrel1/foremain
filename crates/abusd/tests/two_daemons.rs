@@ -331,3 +331,203 @@ fn repair_recovers_what_catch_up_misses() {
     assert_eq!(count(&a.content("internal"), &old), 1);
     assert_eq!(count(&a.content("internal"), &recent), 1);
 }
+
+/// Agent-bus #11: a backlog far larger than one page crosses whole, each
+/// event once, because catch-up asks page after page.
+#[test]
+fn large_backlog_crosses_in_pages() {
+    const N: usize = 1_000;
+    let pa = free_port();
+    let mut a = Node::new("a", "p1", "alpha");
+    let mut b = Node::new("b", "p1", "beta");
+    a.set_trust(&[&a, &b]);
+    b.set_trust(&[&a, &b]);
+    let listen = format!("tcp/127.0.0.1:{pa}");
+    a.set_config(&serde_json::json!({"buses": [BUS], "tls": false, "listen": [listen], "poll_ms": 50, "repair_seconds": 3600}));
+    b.set_config(&serde_json::json!({"buses": [BUS], "tls": false, "connect": [listen], "poll_ms": 50, "repair_seconds": 3600}));
+    let now = now_secs();
+    let lines: Vec<String> = (0..N)
+        .map(|i| {
+            let l = v2(
+                &backlog_id(i),
+                &ts_at(now - 3600 + i64::try_from(i).unwrap()),
+                "internal",
+                "p1",
+                "update",
+                &format!("backlog {i}"),
+            );
+            a.append("internal", &l);
+            l
+        })
+        .collect();
+    a.start();
+    b.start();
+    let all_there = || {
+        let t = b.content("internal");
+        let have: std::collections::HashSet<&str> = t.lines().collect();
+        lines.iter().all(|l| have.contains(l.as_str()))
+    };
+    wait_until(all_there, "B to receive the whole backlog", || b.log_text());
+    let tb = b.content("internal");
+    assert_eq!(
+        tb.lines().filter(|l| l.contains("backlog ")).count(),
+        N,
+        "an event arrived twice"
+    );
+}
+
+/// Agent-bus #12: each daemon records the canaries it hears from the other
+/// in its health file, and a dialing daemon that hears nothing for
+/// `stale_seconds` exits non-zero with the reason, to be restarted by its
+/// service manager and redial.
+#[test]
+fn canary_health_and_watchdog() {
+    let pa = free_port();
+    let mut a = Node::new("a", "p1", "alpha");
+    let mut b = Node::new("b", "p1", "beta");
+    a.set_trust(&[&a, &b]);
+    b.set_trust(&[&a, &b]);
+    let listen = format!("tcp/127.0.0.1:{pa}");
+    let common = serde_json::json!({"buses": [BUS], "tls": false, "poll_ms": 50, "repair_seconds": 3600, "canary_seconds": 1, "stale_seconds": 4});
+    let mut ca = common.clone();
+    ca["listen"] = serde_json::json!([listen]);
+    let mut cb = common;
+    cb["connect"] = serde_json::json!([listen]);
+    a.set_config(&ca);
+    b.set_config(&cb);
+    a.start();
+    b.start();
+    let heard = |n: &Node, peer: &str| {
+        n.health(BUS).is_some_and(|h| {
+            h["peers"][peer]["last_canary"].as_i64().is_some()
+                && h["peers"][peer]["drift"].is_null()
+        })
+    };
+    wait_until(
+        || heard(&a, "beta") && heard(&b, "alpha"),
+        "both to hear each other's canary",
+        || format!("{}\n{}", a.log_text(), b.log_text()),
+    );
+
+    // The listener goes away: the dialer's watchdog fires and it exits non-zero.
+    a.stop();
+    let t0 = std::time::Instant::now();
+    while b.exited().is_none() {
+        assert!(
+            t0.elapsed() < Duration::from_secs(30),
+            "the dialer did not exit on a stale canary\n{}",
+            b.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(!b.exited().unwrap().success());
+    assert!(
+        b.log_text().contains("watchdog: nothing from alpha"),
+        "{}",
+        b.log_text()
+    );
+}
+
+/// Agent-bus #13 and #14: while a lane is stale, abusd copies the internal
+/// file's missing lines both ways over ssh (`fallback_ssh`), only lines the
+/// live path accepts, and logs what it did. The stand-in ssh runs the
+/// remote command in a directory that plays the other computer's home.
+#[test]
+fn stale_lane_syncs_over_ssh_both_ways() {
+    let dead = free_port();
+    let a = Node::new("a", "p1", "alpha");
+    let mut b = Node::new("b", "p1", "beta");
+    b.set_trust(&[&a, &b]);
+    let remote = b.home.join("other-computer");
+    let rfile = remote.join(format!(".local/state/agent-bus/buses/{BUS}/internal.jsonl"));
+    fs::create_dir_all(rfile.parent().unwrap()).unwrap();
+    let now = now_secs();
+    let theirs = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C7D01",
+        &ts_at(now - 60),
+        "internal",
+        "p1",
+        "update",
+        "from the other computer",
+    );
+    let refused = format!(
+        r#"{{"ts":"{}","level":"shout","msg":"refused level","owner":"o"}}"#,
+        ts_at(now - 60)
+    );
+    fs::write(&rfile, format!("{theirs}\n{refused}\n")).unwrap();
+    let mine = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C7D02",
+        &ts_at(now - 30),
+        "internal",
+        "p1",
+        "update",
+        "from beta",
+    );
+    b.append("internal", &mine);
+    let fake = b.home.join("fake-ssh");
+    fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\nwhile [ \"$1\" = -o ]; do shift 2; done\necho \"$1\" >> {}\nshift\ncd '{}' && exec sh -c \"$1\"\n",
+            b.home.join("ssh-hosts").display(),
+            remote.display()
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    b.env
+        .push(("FOREMAIN_SSH".into(), fake.display().to_string()));
+    b.set_config(&serde_json::json!({
+        "buses": [BUS], "tls": false, "connect": [format!("tcp/127.0.0.1:{dead}")], "poll_ms": 50,
+        "repair_seconds": 3600, "canary_seconds": 1, "stale_seconds": 2,
+        "fallback_ssh": {"host": "other-computer"}
+    }));
+    b.start();
+    b.wait_for("internal", &theirs, &a);
+    wait_until(
+        || {
+            fs::read_to_string(&rfile)
+                .unwrap_or_default()
+                .contains("from beta")
+        },
+        "beta's line on the other computer",
+        || b.log_text(),
+    );
+    wait_until(
+        || {
+            b.log_text()
+                .contains("abusd: fallback: sync-ssh b other-computer: pulled 1, pushed 1")
+        },
+        "the fallback result in the log",
+        || b.log_text(),
+    );
+    assert!(!b.content("internal").contains("refused level"));
+    assert!(
+        fs::read_to_string(b.home.join("ssh-hosts"))
+            .unwrap()
+            .contains("other-computer")
+    );
+    b.stop();
+}
+
+fn backlog_id(i: usize) -> String {
+    const B32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let suffix: String = (0..4)
+        .rev()
+        .map(|k| B32[(i >> (5 * k)) & 31] as char)
+        .collect();
+    format!("01JCD4ZQ8N3W5X7Y9A2B4C{suffix}")
+}
+
+fn now_secs() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+}
