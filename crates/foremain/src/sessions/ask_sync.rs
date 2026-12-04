@@ -220,6 +220,12 @@ pub fn remote_open<'a>(
 /// Open the bus for `dir`: `None` when no bus is declared there, an error
 /// when one is and it does not open.
 pub fn open(env: &Env, dir: &Path) -> Result<Option<Opened>, String> {
+    // Outside a git repository, with no bus named, nothing declares one.
+    if env.first(&["FOREMAIN_BUS", "AGENT_BUS"]).is_none()
+        && foremain_bus::location::git_roots(dir).is_none()
+    {
+        return Ok(None);
+    }
     let o = ops::open(env, dir, None).map_err(|e| format!("{e:#}"))?;
     Ok(o.source.declared().then_some(o))
 }
