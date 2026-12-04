@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -95,6 +95,9 @@ foremAIn replaces five separately grown tool sets with one workspace.
 | `foremain-lens` | Claude Code mod: thin TypeScript entry plus `foremain.wasm` | `/plugin install foremain-lens@foremain` | No; once installed it starts in `watch` mode with no model calls |
 | Practices | Markdown pages in `practices/`, published on the site | Read | n/a |
 | Templates | Team instruction-file starter, settings examples, CI workflow | `foremain adopt` copies what is asked for | n/a |
+| Cloud capacity | Terraform modules and scripts in the sibling repository `foremain-infra`: an agent host, a VM job runner with its queue relay and one slot pool per host, an ephemeral CI runner pool; each team keeps its real roots in a private overlay that calls the modules at a pinned commit | The team's own Terraform root | n/a |
+
+Where foremAIn's cloud capacity is defined: `foremain-infra`. Status: written. Each module is lifted from a root that runs today (the VM job runner and its relay, the CI runner pool); the agent host module is written and its first applied root is being built; the example roots validate and are not applied as written. `foremain top --queue` shows a VM runner's queue as job rows (27).
 
 The tools being absorbed, and where each goes:
 
@@ -283,7 +286,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Rust** (default) | Every crate: CLI, hook handlers, guards, adapters' parsing and rendering, bus, daemon, TUI, shared logic, and the lens logic compiled to `wasm32-unknown-unknown` | One type system and test suite across native and WebAssembly; memory safety for a tool that parses untrusted input (commands, transcripts, bus lines from other machines); a single static binary starts in milliseconds, which matters for hooks that run on every tool call |
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
 | **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
-| **HTML, CSS, JavaScript (site)** | `site/`: the landing page, one static HTML page, its stylesheet, an SVG icon and a 15-line script for the copy buttons; the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these. The terminal captures and the numbers are written into the page by `site/tools`, so the script decides nothing |
+| **HTML, CSS, JavaScript (site)** | `site/`: the landing page and the inchworm page (`site/inchworm/`), their stylesheets, an SVG icon, a 15-line script for the copy buttons, and two scripts with no dependencies for the inchworm page's animation (`assets/viz.js`, the timeline engine; `inchworm/inchworm.js`, the scene); the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these; an animation you can scrub needs a script in the page. The terminal captures and the numbers are written into the page by `site/tools`, and the scripts only draw, so no script fetches or decides anything |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
@@ -425,6 +428,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
+| `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
@@ -458,6 +462,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `closeout` | Trigger narrowed to "asked, or at `track release`"; HTML report optional with a Markdown fallback; adds corrections→mechanisms (15.6) |
 | `loose-end` | Unchanged |
 | `inchworm` | Trigger narrowed; non-infrastructure examples; new sections "metric loop" and "unattended-run checklist" |
+| `inchworm-review` | New: the daily review's instructions, which `foremain review inchworm` gives the model (15.10) |
 | `merge-train` | Calls `foremain pr overlap` |
 | `team-lead` | New: the rules in `practices/team-lead.md` |
 | `design-work` | Audience wording generalized; trigger narrowed to documents others will read |
@@ -867,13 +872,57 @@ The `closeout` skill lists each correction the person made during the session an
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
+### 15.10 Daily inchworm review
+
+**Written**: `foremain review inchworm` and the keeper's daily start, with tests on fixture records (`crates/foremain/src/review/`); the collector and the prompt were run with `--dry-run` on a real machine's day of records. The model run itself has not been run through this command; the Codex harness is written and not run.
+
+Inchworm (16) is a doctrine: whether a long run was the effect or a run to learn one fact is a judgment, so no gate can apply it completely, and a habit forms where nobody makes the judgment. The review makes it once a day: a model with judgment reads the day's records, names each wasteful habit with its session and measured cost, and lands it as an enforced fix (a pull request, never merged unattended) or a tracked item with an owner. Counting is the collector's job; the counts are the model's input, never the review.
+
+| Step | What it does |
+|---|---|
+| Collect | One Markdown bundle of the window (default 24 hours) in the output folder, one section per declared source. A source that fails is written as `SOURCE FAILED` and the bundle is still written |
+| Account | For Claude Code, the accounts view (31.2) gives each account's fullest limit; the run uses the account with the most room below `ceiling_pct` (`capacity::most_room`). Every account read is full: no run, a `warn` line on the bus, exit 2. No usage read: the environment as it is |
+| Model run | The harness runs headless (`claude -p ... --max-turns <max_turns>` or `codex exec`) under `timeout_min`, from `workdir`. The prompt names the bundle, the previous review, the two files to write and the limits, then carries the `inchworm` and `inchworm-review` skills in full |
+| Output | `<date>.html` (the page), `<date>.md` (its second line `Top habit: ...`), `bundle-<date>.md`, `run-<date>.log` |
+| Deliver | One `info` line on the bus, topic `inchworm-review`, to `notify_to`: the page's path and the top habit. A headless run cannot publish, so the coordinator session publishes the page and links it. No page written: a `warn` line with the log's path, exit 1 |
+| Schedule | The keeper (`foremain sessions keeper run`) checks every minute; at or after `at` (UTC) on a day it has not started the review, it records the date in `${XDG_STATE_HOME}/foremain/sessions/keeper/review-inchworm.last` and starts `foremain review inchworm` as its own process, output appended to `${XDG_STATE_HOME}/foremain/review-inchworm.log`. A keeper started after `at` runs the day's review then |
+
+Sources (`kind`):
+
+| Kind | Reads | Keys |
+|---|---|---|
+| `otel` | The saved queries of 26.5 against the store, in-process | `queries` (default all), `days` (default the window, rounded up) |
+| `command` | `sh -c <run>` from the home directory, with `FOREMAIN_REVIEW_SINCE` set to the window's start | `run`, `timeout` (default 300 s) |
+| `file` | One file; `{date}` is today's UTC date | `path` |
+| `jobs` | A runner's job folders touched in the window: the last `result.json` (first failing step and why) or the last line of `run.log`; the same failure (step and reason, numbers masked) more than once; job names submitted more than once | `dir` |
+| `transcripts` | Claude Code transcripts matching a glob: per session the long shell calls, commands repeated, and idle gaps. A call is tagged WAIT when, judged on the whole command, it is a loop (`until`, `while`, `for` over `$(seq ...)`) that sleeps, a `for`-over-`seq` loop that polls (a bus tail, a file test) and breaks out, a `watch*.sh` script, or a bare `sleep` | `glob`, `long_seconds` (60), `idle_gap_seconds` (1800) |
+| `bus` | The bus's internal namespace in the window: posts per session, `warn` and `urgent` in full, `info` cut | `bus` (default the review's), `info_chars` (220) |
+
+Every source takes `name` and `max_bytes`. With no sources declared: `otel`, `transcripts` over `~/.claude/projects/*/*.jsonl`, and `bus` when a bus is known.
+
+Configuration, `review.inchworm` in `${XDG_CONFIG_HOME}/foremain/config.yaml` (or a JSON or YAML file given with `--config`):
+
+| Key | Default |
+|---|---|
+| `out_dir` | `${XDG_STATE_HOME}/foremain/review/inchworm` |
+| `hours` | 24 |
+| `harness` | `claude-code` (`codex` written) |
+| `bus` | `sessions.bus` |
+| `notify_to` | none: the ready line goes to every reader of the bus |
+| `ceiling_pct`, `max_turns`, `timeout_min` | 90, 80, 50 |
+| `workdir` | the output folder |
+| `at` | none: the keeper does not start the review |
+| `sources` | the three above |
+
+Designed: other harnesses (Gemini CLI, pi), publishing the page from the run where a publishing tool is reachable headless, and a comparison with the previous day's numbers computed by the collector rather than read by the model.
+
 ## 16. Practices
 
 Each practice is one page in `practices/` (and on the site): the rule, when it applies, a worked example from ordinary software work, and where foremAIn enforces it. The pages are written for any agent and for people. Borrowed ideas name their source and say what is new here.
 
 | Page | The rule | Enforced by | Source |
 |---|---|---|---|
-| `inchworm.md` | Before a slow step, ask whether you want an answer or an effect. For an answer, find the seconds-long probe first; the slow run codifies what the probe proved | `inchworm` skill, `guard.inchworm` (areas of the person's stable) | foremAIn's own. Related: Huntley's "backpressure" |
+| `inchworm.md` | Before a slow step, ask whether you want an answer or an effect. For an answer, find the seconds-long probe first; the slow run codifies what the probe proved | `inchworm` skill, `guard.inchworm` (areas of the person's stable); the daily review (`foremain review inchworm`, 15.10) | foremAIn's own. Related: Huntley's "backpressure" |
 | `cheap-loop-first.md` | Find defects in the cheap loop and measure in the expensive one. The cheap harness runs until clean three times in a row; then one expensive run measures. An expensive run that fails marks a gap in the cheap loop's coverage | `inchworm` skill, keep/discard loop | foremAIn's own |
 | `keep-discard-loop.md` | An unattended loop is safe when a person fixes program, scope, metric and budget, and every change that does not improve the metric is reverted | `foremain loop`, `guard.loop-scope` | Karpathy `autoresearch`; Huntley's Ralph |
 | `revertible-modules.md` | One PR is one module with one purpose; a move and a behavior change never share a PR; each PR says what reverting it stops. Work climbs a staged ladder, each stage graduating on named test scenarios | Track records, reviewer | Trunk-based development. New here: the "Reverting this" section and the ladder map |
