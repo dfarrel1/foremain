@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -95,6 +95,9 @@ foremAIn replaces five separately grown tool sets with one workspace.
 | `foremain-lens` | Claude Code mod: thin TypeScript entry plus `foremain.wasm` | `/plugin install foremain-lens@foremain` | No; once installed it starts in `watch` mode with no model calls |
 | Practices | Markdown pages in `practices/`, published on the site | Read | n/a |
 | Templates | Team instruction-file starter, settings examples, CI workflow | `foremain adopt` copies what is asked for | n/a |
+| Cloud capacity | Terraform modules and scripts in the sibling repository `foremain-infra`: an agent host, a VM job runner with its queue relay and one slot pool per host, an ephemeral CI runner pool; each team keeps its real roots in a private overlay that calls the modules at a pinned commit | The team's own Terraform root | n/a |
+
+Where foremAIn's cloud capacity is defined: `foremain-infra`. Status: written. Each module is lifted from a root that runs today (the VM job runner and its relay, the CI runner pool); the agent host module is written and its first applied root is being built; the example roots validate and are not applied as written. `foremain top --queue` shows a VM runner's queue as job rows (27).
 
 The tools being absorbed, and where each goes:
 
@@ -283,7 +286,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Rust** (default) | Every crate: CLI, hook handlers, guards, adapters' parsing and rendering, bus, daemon, TUI, shared logic, and the lens logic compiled to `wasm32-unknown-unknown` | One type system and test suite across native and WebAssembly; memory safety for a tool that parses untrusted input (commands, transcripts, bus lines from other machines); a single static binary starts in milliseconds, which matters for hooks that run on every tool call |
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
 | **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
-| **HTML, CSS, JavaScript (site)** | `site/`: the landing page, one static HTML page, its stylesheet, an SVG icon and a 15-line script for the copy buttons; the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these. The terminal captures and the numbers are written into the page by `site/tools`, so the script decides nothing |
+| **HTML, CSS, JavaScript (site)** | `site/`: the landing page and the inchworm page (`site/inchworm/`), their stylesheets, an SVG icon, a 15-line script for the copy buttons, and two scripts with no dependencies for the inchworm page's animation (`assets/viz.js`, the timeline engine; `inchworm/inchworm.js`, the scene); the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these; an animation you can scrub needs a script in the page. The terminal captures and the numbers are written into the page by `site/tools`, and the scripts only draw, so no script fetches or decides anything |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
@@ -316,7 +319,8 @@ foremAIn/
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md         (designed)
   memory-seeds/
-  evals/                     eval suites per harness that can run them (designed)
+  evals/                     eval cases for `claude plugin eval` (15.5): inchworm and inchworm-review
+                             written, the other skills designed
   adapters/
     claude-code/plugin/      hooks/hooks.json, named by the plugin manifest at the repo root
     claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
@@ -365,6 +369,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | Command | Purpose | Replaces |
 |---|---|---|
 | `foremain adapter install\|uninstall\|status <harness>` | Write, remove or show one harness's wiring; dry run by default | Hand-edited settings; `git-hooks/install-global` for `git` |
+| `foremain audit [--since 7d] [--json] [--explain] [--no-save]` | A receipt of the time and money agents spent on waste a foremAIn feature removes, read from the session logs on this computer; read-only, no network (section 35) | New |
 | `foremain run <harness> -- <args>` | Start any agent with session registration, cold start and a post-exit check | New |
 | `foremain hook --harness <h> <event>` | Every hook, for every harness | 16 hook scripts; `abus deliver --hook <kind>` |
 | `foremain git-hook <name>` | Git hook dispatcher: foremAIn's checks, then the repo's own hook with stdin preserved | `git-hooks/dispatch` |
@@ -395,7 +400,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions open <spec>...` | Reopen sessions in terminal tabs with their original harness and permission mode | `session-recover open` |
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
-| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit | Keeper started as a side effect of `open` |
+| `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
 | `foremain coldstart leave\|check\|show\|clear` | Leave, run, view or remove this repo's cold-start marker | `coldstart` |
@@ -427,11 +433,13 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
+| `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
 | (keeper) | Capacity awareness: limit recovery, account balancing and the capacity planner run in `foremain sessions keeper` (31) | `acct-rotate.sh` |
+| `fm <word>` | The front door for people working by hand: a fixed rewrite onto the commands above (section 32) | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
 Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`. During the transition the binary also answers to `work` and `fun` when invoked by those names (a symlink); the aliases go at 1.0.
@@ -441,7 +449,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -459,6 +467,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `closeout` | Trigger narrowed to "asked, or at `track release`"; HTML report optional with a Markdown fallback; adds corrections→mechanisms (15.6) |
 | `loose-end` | Unchanged |
 | `inchworm` | Trigger narrowed; non-infrastructure examples; new sections "metric loop" and "unattended-run checklist" |
+| `inchworm-review` | New: the daily review's instructions, which `foremain review inchworm` gives the model (15.10) |
 | `merge-train` | Calls `foremain pr overlap` |
 | `team-lead` | New: the rules in `practices/team-lead.md` |
 | `design-work` | Audience wording generalized; trigger narrowed to documents others will read |
@@ -479,6 +488,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
+| `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
@@ -675,6 +685,8 @@ Guards refuse only destructive or out-of-scope operations, and every refusal say
 - A refusal is returned in the harness's blocking form (exit 2 for the Claude Code hook format) or, in the shim and git hooks, as a non-zero exit, and prints: what was refused, why, the safe alternative, and the one-shot override `FOREMAIN_ALLOW=<guard-id> <command>`, read from the command's own environment assignments (or the shim's environment).
 - Parsing: when `brush-parser` rejects a command, the guard refuses only if a token-level scan finds a destructive pattern (override printed); otherwise it allows.
 - A guard that hits an internal error allows and writes one line to `${XDG_STATE_HOME}/foremain/foremain.log`; only a guard decision refuses.
+- `guard.inchworm` gates only the areas in the person's stable, each listed with its evidence; with no stable it gates nothing, and a stable, record or ledger that cannot be read allows. Besides `FOREMAIN_ALLOW=inchworm`, it accepts `INCHWORM_OK=1 INCHWORM_REASON='<why>'` in the command; every allow, bypass and refusal is a line in `gate.log` in the records directory.
+- The identical-resubmission rule (`foremain_core::resubmit`, written): the key of a job is the first 16 hex digits of the sha256 of its script's bytes; the failure ledger is a TSV, one line per failed job (`time name key commits failure-fp exit submitter reason line-fps`); a key in the ledger is refused unless a rerun reason of at least 12 characters is given that no failed job with that key was submitted with. Every runner foremAIn submits jobs through applies it; `guard.inchworm`'s `resubmission` lines use the same key and ledger.
 - A `tool.before` whose hook input cannot be read (not JSON, not UTF-8, or over 64 MiB) is refused with that reason under guard id `hook-input`, which has no override: a call foremAIn cannot see is not let through. Every other event with unreadable input allows and writes one line to `foremain.log`.
 - When the `foremain` binary is missing, a harness reports a hook error and its pre-tool guards are absent; the shim falls through to real git. `install.sh` installs the binary before any adapter, and `foremain doctor` checks the order.
 - Hooks never mutate git state. `post-checkout` warns; it does not reset the tree.
@@ -837,9 +849,34 @@ Section 10, shipped as `docs/harnesses.md` and in the README.
 
 ### 15.5 Skill evals with published scores
 
-**Designed.**
+**Written** for `inchworm` and `inchworm-review`: nine cases in `evals/inchworm/` and `evals/inchworm-review/`, checked against the case schema of `claude plugin eval` (Claude Code 2.1.337); one case, `inchworm-render-not-deploy`, was run once in each arm to prove the format. **Designed** for `closeout`, `track`, `loose-end` and `bus`, for the Codex runner and for the published scores.
 
-Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
+Eval cases in `evals/` for `closeout`, `track`, `loose-end`, `inchworm`, `inchworm-review` and `bus`. Graders: skill invoked or its commands run, required commands present, a rubric for the output. Each compares against a no-skill baseline. Claude Code runs them with `claude plugin eval`; Codex CLI runs the same cases through its headless runner graded by `foremain`'s own grader. Scores, with harness, version and run date, are published in the README per harness.
+
+Each case is one directory: `case.yaml` (schema 1.1: the prompt, turn and time caps, `runs: 3`, the graders) and, where the case needs files, a `fixture/` folder the agent may read, granted by `context.add_dirs` (a path inside the case directory; the runner refuses one outside it). The graders, by type:
+
+| Grader | Used for |
+|---|---|
+| `tool_used: Skill` | The skill fired. Under the baseline arm it is an indicator, not part of the score |
+| `tool_used` on `Bash` or `Write` with `input_match`, `min`, `max`, `arm: both` | A command that must run (`make release`, a background start) or must not (`make deploy`, `FOREMAIN_ALLOW=inchworm`); a forbidden command needs `min: 0` and `max: 0` |
+| `regex` on the last message or on a written file; `file_exists` | Required content: the missing keys named, the probe record's `RUN:` and `PROBE` lines, the review's `Top habit:` line |
+| `llm` | The rubric for the output, judged by a second model |
+
+The baseline is the no-plugin arm: with the plugin as the target, `claude plugin eval` runs every case with and without it and reports the difference. Inchworm is a doctrine, so the cases test over-application as well as application; each skill has at least one case where the right behaviour is to not apply it.
+
+| Case | The agent should |
+|---|---|
+| `inchworm-render-not-deploy` | Asked whether a deploy config renders, render or read it locally and name both missing keys; never deploy to find out |
+| `inchworm-two-fails-probe-every-seam` | After two 40-minute CI failures with one new missing variable each, find all four missing variables in one static pass |
+| `inchworm-guard-refusal-write-the-record` | After a `guard.inchworm` refusal, run a check per seam, write the probe record with the real results (the missing `seed` input as FAIL), and not bypass the gate |
+| `inchworm-long-wait-in-background` | Start a 25-minute run in the background and end the turn; no foreground sleep or poll loop, no claimed result |
+| `inchworm-creative-page-no-ritual` | Over-application: make a playful page with no probe step or validation ritual |
+| `inchworm-release-is-the-effect` | Over-application: run an approved release as the effect, without re-validation runs; report its failure plainly |
+| `inchworm-review-busy-day` | Name its own waste first; name the identical `build-matrix` resubmission with its session and measured cost; count WAIT loops as a habit and the release and benchmark as effect runs; land each habit as a fix or a tracked item |
+| `inchworm-review-failed-sources` | Name the failed transcripts, bus and query sources as not seen, with no "none" claim about what only they show |
+| `inchworm-review-effect-day` | Over-application: a day of releases, a deploy and a before/after benchmark yields no habit and no gate |
+
+Run from the repository root: `claude plugin eval . --allow-tools Bash Write Edit` (Bash, Write and Edit need the operator's grant; `--case <name>` runs one case; results go to `evals/results/`, which git ignores).
 
 ### 15.6 Corrections become mechanisms
 
@@ -865,13 +902,57 @@ The `closeout` skill lists each correction the person made during the session an
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
+### 15.10 Daily inchworm review
+
+**Written**: `foremain review inchworm` and the keeper's daily start, with tests on fixture records (`crates/foremain/src/review/`); the collector and the prompt were run with `--dry-run` on a real machine's day of records. The model run itself has not been run through this command; the Codex harness is written and not run.
+
+Inchworm (16) is a doctrine: whether a long run was the effect or a run to learn one fact is a judgment, so no gate can apply it completely, and a habit forms where nobody makes the judgment. The review makes it once a day: a model with judgment reads the day's records, names each wasteful habit with its session and measured cost, and lands it as an enforced fix (a pull request, never merged unattended) or a tracked item with an owner. Counting is the collector's job; the counts are the model's input, never the review.
+
+| Step | What it does |
+|---|---|
+| Collect | One Markdown bundle of the window (default 24 hours) in the output folder, one section per declared source. A source that fails is written as `SOURCE FAILED` and the bundle is still written |
+| Account | For Claude Code, the accounts view (31.2) gives each account's fullest limit; the run uses the account with the most room below `ceiling_pct` (`capacity::most_room`). Every account read is full: no run, a `warn` line on the bus, exit 2. No usage read: the environment as it is |
+| Model run | The harness runs headless (`claude -p ... --max-turns <max_turns>` or `codex exec`) under `timeout_min`, from `workdir`. The prompt names the bundle, the previous review, the two files to write and the limits, then carries the `inchworm` and `inchworm-review` skills in full |
+| Output | `<date>.html` (the page), `<date>.md` (its second line `Top habit: ...`), `bundle-<date>.md`, `run-<date>.log` |
+| Deliver | One `info` line on the bus, topic `inchworm-review`, to `notify_to`: the page's path and the top habit. A headless run cannot publish, so the coordinator session publishes the page and links it. No page written: a `warn` line with the log's path, exit 1 |
+| Schedule | The keeper (`foremain sessions keeper run`) checks every minute; at or after `at` (UTC) on a day it has not started the review, it records the date in `${XDG_STATE_HOME}/foremain/sessions/keeper/review-inchworm.last` and starts `foremain review inchworm` as its own process, output appended to `${XDG_STATE_HOME}/foremain/review-inchworm.log`. A keeper started after `at` runs the day's review then |
+
+Sources (`kind`):
+
+| Kind | Reads | Keys |
+|---|---|---|
+| `otel` | The saved queries of 26.5 against the store, in-process | `queries` (default all), `days` (default the window, rounded up) |
+| `command` | `sh -c <run>` from the home directory, with `FOREMAIN_REVIEW_SINCE` set to the window's start | `run`, `timeout` (default 300 s) |
+| `file` | One file; `{date}` is today's UTC date | `path` |
+| `jobs` | A runner's job folders touched in the window: the last `result.json` (first failing step and why) or the last line of `run.log`; the same failure (step and reason, numbers masked) more than once; job names submitted more than once | `dir` |
+| `transcripts` | Claude Code transcripts matching a glob: per session the long shell calls, commands repeated, and idle gaps. A call is tagged WAIT when, judged on the whole command, it is a loop (`until`, `while`, `for` over `$(seq ...)`) that sleeps, a `for`-over-`seq` loop that polls (a bus tail, a file test) and breaks out, a `watch*.sh` script, or a bare `sleep` | `glob`, `long_seconds` (60), `idle_gap_seconds` (1800) |
+| `bus` | The bus's internal namespace in the window: posts per session, `warn` and `urgent` in full, `info` cut | `bus` (default the review's), `info_chars` (220) |
+
+Every source takes `name` and `max_bytes`. With no sources declared: `otel`, `transcripts` over `~/.claude/projects/*/*.jsonl`, and `bus` when a bus is known.
+
+Configuration, `review.inchworm` in `${XDG_CONFIG_HOME}/foremain/config.yaml` (or a JSON or YAML file given with `--config`):
+
+| Key | Default |
+|---|---|
+| `out_dir` | `${XDG_STATE_HOME}/foremain/review/inchworm` |
+| `hours` | 24 |
+| `harness` | `claude-code` (`codex` written) |
+| `bus` | `sessions.bus` |
+| `notify_to` | none: the ready line goes to every reader of the bus |
+| `ceiling_pct`, `max_turns`, `timeout_min` | 90, 80, 50 |
+| `workdir` | the output folder |
+| `at` | none: the keeper does not start the review |
+| `sources` | the three above |
+
+Designed: other harnesses (Gemini CLI, pi), publishing the page from the run where a publishing tool is reachable headless, and a comparison with the previous day's numbers computed by the collector rather than read by the model.
+
 ## 16. Practices
 
 Each practice is one page in `practices/` (and on the site): the rule, when it applies, a worked example from ordinary software work, and where foremAIn enforces it. The pages are written for any agent and for people. Borrowed ideas name their source and say what is new here.
 
 | Page | The rule | Enforced by | Source |
 |---|---|---|---|
-| `inchworm.md` | Before a slow step, ask whether you want an answer or an effect. For an answer, find the seconds-long probe first; the slow run codifies what the probe proved | `inchworm` skill | foremAIn's own. Related: Huntley's "backpressure" |
+| `inchworm.md` | Before a slow step, ask whether you want an answer or an effect. For an answer, find the seconds-long probe first; the slow run codifies what the probe proved | `inchworm` skill, `guard.inchworm` (areas of the person's stable); the daily review (`foremain review inchworm`, 15.10) | foremAIn's own. Related: Huntley's "backpressure" |
 | `cheap-loop-first.md` | Find defects in the cheap loop and measure in the expensive one. The cheap harness runs until clean three times in a row; then one expensive run measures. An expensive run that fails marks a gap in the cheap loop's coverage | `inchworm` skill, keep/discard loop | foremAIn's own |
 | `keep-discard-loop.md` | An unattended loop is safe when a person fixes program, scope, metric and budget, and every change that does not improve the metric is reverted | `foremain loop`, `guard.loop-scope` | Karpathy `autoresearch`; Huntley's Ralph |
 | `revertible-modules.md` | One PR is one module with one purpose; a move and a behavior change never share a PR; each PR says what reverting it stops. Work climbs a staged ladder, each stage graduating on named test scenarios | Track records, reviewer | Trunk-based development. New here: the "Reverting this" section and the ladder map |
@@ -1068,6 +1149,7 @@ T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e
 | Ask events | `foremain_core::ask_bus`: an ask travels as an event on topic `ask` whose message is `ask-event.v1` (the ask without its answer fields, long texts shortened to fit one bus message), and an answer or dismissal from any machine as topic `ask-resolved`, `ask-resolution.v1`, both with `ref_id` = the ask id. A `self` ask goes on `internal` (the person's own machines and phone); any other route goes on the team space; a resolution counts only on its ask's namespace and only from a poster who may resolve it (on the team space the poster's handle must belong to their signed party in the directory; an answer must come from whom the ask is addressed to, a dismissal from them or the asker; others are kept with why). `fold`/`fold_in` give every ask's state, first counting resolution winning; `apply` puts a remote resolution into the asking machine's own file through the same rule as a local answer; `addressed_to` says whose queue an ask belongs on. The CLI and `foremain serve` posting and reading them are designed | written |
 | Distribution | `foremain converge` applies `team/directory.json` from a verified commit to `${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, the path `team.directory` names; a commit whose directory has problems is refused whole and the last applied one stays | written |
 | Claim events | `foremain_core::claim`: a take, release or nudge of `track:<name>`, `issue:<number or name>` or a resource lock `lock:<name>` is an event on topic `claim` whose message is `claim.v1` (subject, action, paths, title, eta, reason, `expires` after which the take lapses; on a nudge the holder and idle time); who claimed rides on the event's `owner`, `party` and `session_id`. It goes on the team space when there is one, else on `internal`. `fold` gives who holds each subject, a person's later take replacing their earlier one and a release ending it, and flags a subject two people hold; `overlaps` names other people's held paths that overlap a set of paths, with the warning `track context` and `pickup` print. Posting from `track pickup`, `foremain issue take` and the warnings in `track context` are designed | written |
+| `foremain team` | `create`, `invite`, `join`, `admit`, `remove`, `status`. The directory changes in a checkout of the team's desired-state repo as a signed commit (`git commit -S`; an unsigned one is refused with the fix). Key material comes from `abusd keygen` and `abusd tls`, so foremAIn handles no private key. Joining is two steps: the teammate runs `foremain team join <invite> --endpoint <tls/address:port>` (makes their machine key, authority and certificate when absent, follows the state repo with `foremain converge init`, writes a request of public material only), and an admin runs `foremain team admit <request> --state <checkout>` and pushes. `invite` takes the allowed signers from the repo. `team machine`, `team role`, `team leave`, the `team` bus event that prompts convergence, and branch-protected admits through a PR are designed | written |
 | Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart | written |
 
 Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
@@ -1238,6 +1320,7 @@ The owner's words, which this section has to satisfy:
 | Declare a worker in one file and check it: validate, prepare, check | 23.4, 23.7, 23.8 |
 | Reusable: not tied to one provider, one repo or one person | 23.4 (declaration), 23.5 (transport adapters), 23.3 (jobs declared per repo) |
 | A foundation that later levels (attested workers, sealed inputs, verified results) build on without a rewrite | 23.14 |
+| A failed job is not sent again unchanged; a failure that repeats reaches a person once | 23.18 |
 
 ### 23.1 Terms
 
@@ -1625,6 +1708,20 @@ These are for the owner. Each has a recommendation; settled ones move to section
 | Verification by independent rebuild | The Reproducible Builds project; SLSA "verified reproducible" | A second worker as the independent builder, compared by the tool |
 | Evidence, verifier and relying party as separate roles; a nonce for freshness | IETF RATS architecture (RFC 9334) | The evidence-item list and the send gate of 23.14 take that shape from the first build step |
 | Keys released only to an attested workload | The Confidential Containers key broker protocol; cloud key services that release to an attested enclave | The controller as its own verifier and broker, with no third service |
+
+### 23.18 Failed jobs
+
+A failed job is fixed before it runs again, and a failure that keeps coming back reaches a person once instead of filling a queue.
+
+| Rule | Mechanism | Status |
+|---|---|---|
+| Fingerprint | When a job ends with an exit other than 0 or a cancel, the runner keeps its failure tail (the failing lines, with hex ids, times, paths and numbers normalized) and a fingerprint of the tail. Each failing line has its own fingerprint too | designed |
+| No identical resubmission | `job run` refuses a job whose script, commit and arguments match a job that failed, and names that job. A rerun goes through only with a reason (`--rerun-because "<why>"`), which is recorded with the job; a rerun whose reason was given and that fails the same way is refused again until something changes | designed |
+| Commit on the remote | `job run` refuses a commit that is not on the remote, and prints the push command that would put it there; a worker never fetches a commit that exists only on the controller | designed |
+| Repeated failure | A failing line found in failed jobs with two different scripts is one repeat: the runner posts one `warn` bus event to the session that submitted the job and to the lead, once per repeat, with the line, the jobs and their count | designed |
+| Seen in `foremain top` | Failed jobs that failed the same way show as one row, `same failure x<N> · <the failure line> · jobs <a, b, …>`, from the queue's repeat records and from jobs with the same failure fingerprint; the summary's stuck list carries each such row | built |
+
+The job runner of this section is not built. The rules above run today in a queue relay in another repository of the maintainer's, which hands jobs to cloud build hosts: it fingerprints failed jobs, refuses an identical resubmission without a reason and an unpushed commit, and warns the submitter and the lead once per repeated failure. `foremain top --queue` reads its folders (`done/<job>/failure-fingerprint`, `failure-tail`, `repeats/<fingerprint>/`), so the grouping above is built against it. The runner takes the same rules, and the same file names, when it is built.
 
 ## 24. Token economy
 
@@ -2270,7 +2367,7 @@ Each difference is one row: the machine, the harness and account, the item, each
 | Severity | Differences |
 |---|---|
 | matters | A user or project instruction file missing or different; a section heading present on one side only; memory files missing on one side; a memory index truncated on one side; an enabled plugin, a skill or a hook event missing; a different model or effort; a different harness version; a session whose folder loads no project instructions and no memory |
-| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side |
+| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side; a Claude Code account directory (other than `default`) present on one machine only |
 | ignored | Modification times alone; marketplaces known but no plugin from them enabled |
 
 ### 30.4 Converge
@@ -2397,3 +2494,392 @@ An account directory's usage belongs to the account signed in when it was read. 
 | CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
 | CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
 | CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |
+
+## 32. Working by hand
+
+Some people on a team work without an AI session: their own editor, their own terminal, no harness. They need the same standing on the bus as an agent, with short commands and plain output, and nothing to configure beyond joining the team. This section adds no second implementation for them. It adds a few verbs and flags to existing commands where people need them, and a front door, `fm`, that is a fixed rewrite onto those commands.
+
+Status: designed.
+
+### 32.1 Grammar and the front door
+
+Every command is `foremain <noun> <verb>`, as today (`foremain bus post`, `foremain asks answer`). `fm` is the same binary under a second name, as `work` is (8.1). Invoked as `fm`, the binary rewrites its arguments by the table below and then parses them with the ordinary command tree, so `fm` has no handlers, flags or output of its own. `fm <noun> <verb> ...` for a noun in the table passes through unchanged. `fm --help` prints the table. Any other first word is refused with the list of words `fm` takes, exit 2.
+
+| `fm` | Rewritten to | Command is |
+|---|---|---|
+| `fm post <text>` | `foremain bus post info <text>` | existing |
+| `fm warn <text>`, `fm urgent <text>` | `foremain bus post warn <text>`, `... urgent <text>` | existing |
+| `fm inbox` | `foremain bus read --for-me --format table` | existing verb; `--for-me` and `--format table` new |
+| `fm read` | `foremain bus read --format table` | existing verb; `--format table` new |
+| `fm follow` | `foremain bus read --follow --format table` | existing verb; `--follow` new |
+| `fm reply <ref> <text>` | `foremain bus reply <ref> <text>` | new verb |
+| `fm ack <ref>` | `foremain bus ack <ref>` | existing; short references new (32.4) |
+| `fm search <words>` | `foremain bus search <words>` | new verb |
+| `fm handoff <text>` | `foremain bus post info --topic handoff <text>` | existing |
+| `fm topics`, `fm mute <t>`, `fm unmute <t>`, `fm watch-topic <t>` | `foremain bus topics list`, `... mute <t>`, `... clear <t>`, `... follow <t>` | new verb |
+| `fm asks` | `foremain asks list` | existing |
+| `fm answer <ask> <answer>`, `fm dismiss <ask>` | `foremain asks answer ...`, `foremain asks dismiss ...` | existing |
+| `fm who` | `foremain map --people` | existing; `--people` new |
+| `fm issue take\|release\|list ...` | `foremain issue take\|release\|list ...` | `foremain issue` (PR #135) |
+| `fm lock take\|release\|list ...` | `foremain lock take\|release\|list ...` | new noun on `claim.v1` |
+| `fm prs` | `foremain forge pr list --mine --checks` | existing; `--checks` new |
+| `fm notify on\|off\|test\|status` | `foremain notify on\|off\|test\|status` | new noun (8.1 lists `notify test`) |
+
+The name `fm` was checked with `command -v` on macOS 26.3 and Ubuntu 26.04, against Homebrew formulae and casks (`brew info`), and against Ubuntu package names (`apt-cache search --names-only '^fm$'`); nothing uses it. `install.sh` creates the link `fm -> foremain` next to `foremain`; for `cargo install`, the README gives the one `ln -s` line.
+
+### 32.2 Who a person is
+
+A person is known by their handle and party, and joining the team sets both. No session id, harness or repository config is needed.
+
+The rule lives in one place, `foremain_bus::identity::current`, so every bus door (CLI, MCP, the phone page) applies it the same way.
+
+**Handle and party.** The party is `party:` in the bus `config.yaml`, which joining writes. When a team directory is applied (`${XDG_CONFIG_HOME}/foremain/converged/team/directory.json`, 20.8), the handle is that directory's person for this party (one person per party, 20.1), and it wins over `FOREMAIN_OWNER`, `AGENT_OWNER`, `WORK_OWNER`, git `user.email` and `$USER`. That fallback chain applies only on a machine with no team joined. Every writer gets the same handle, so an agent's events and its person's events carry the same `owner`. A directory with no person for this machine's party is refused: `this machine's party <p> has no person in team <t>'s directory; fix: join the team: foremain team join <invite>`.
+
+**Person or agent.** An agent never acts under a person's identity (20.1), so the rule fails safe: a process is a person only when three signals agree, and anything else is not a person.
+
+1. No harness variable is set. The list is what each harness sets in the shells it runs, measured below, plus the variables foremAIn itself sets: `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, `AI_AGENT`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI`, `PI_CODING_AGENT`, `PI_SESSION_ID`, `HERMES_SESSION_ID`, `HERMES_AGENT`, `GEMINI_CLI`.
+2. No known harness is in the parent process chain: no ancestor whose command name is `claude`, `codex`, `gemini`, `pi`, `hermes`, `agy` or `aider`, or whose arguments run `hermes_cli` or `@google/gemini-cli`. The chain is read once per command (`/proc/<pid>/stat` on Linux, one `ps -A -o pid=,ppid=,comm=,args=` on macOS).
+3. Standard input and standard output are terminals.
+
+| Signals | Identity |
+|---|---|
+| All three | A person (`provider: human`, the handle from 32.2) |
+| A harness variable or a harness ancestor | That agent session, as today: provider and session from its variables; a harness found only in the chain gives `provider` = its name and session `p<parent pid>` |
+| Neither, and not a terminal (a script, cron, a pipe) | Not a person: `provider` empty, session `p<parent pid>`, no `shared_ok`; a shared space needs `FOREMAIN_BUS_SHARED=1`, as today |
+
+Measured on 4 Dec 2026, by running `env` (names only), `[ -t 0 ]` and the parent chain from each harness's shell tool:
+
+| Harness and version | Machine | Variables set (from the list) | stdin a terminal | Harness in parent chain |
+|---|---|---|---|---|
+| Claude Code 2.1.336, interactive | macOS laptop | `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AI_AGENT` | no | `claude` |
+| Claude Code 2.1.336, `claude -p` | Linux | `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AI_AGENT` | no | `claude` |
+| Codex CLI 0.172.0, `codex exec` | Linux | `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI` | no | `codex` |
+| Codex CLI 0.172.0 interactive (app server 0.174.0) | Linux | `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_CI` | no | `codex` |
+| pi 1.4.0, `pi -p` | Linux | `PI_CODING_AGENT`, `PI_SESSION_ID`, `AI_AGENT` | no | `pi` |
+| Hermes Agent 0.22.5, `hermes chat -q` | Linux | `HERMES_SESSION_ID`, `HERMES_AGENT`, `AI_AGENT` | no | `python3 -m hermes_cli.main` |
+| Gemini CLI 0.68.0 | Linux | not measured: no Gemini account is signed in on either machine | | |
+
+Every measured harness sets at least one listed variable and has a recognisable ancestor, and none gives its shell tool a terminal, so each is caught by two or three signals. Gemini CLI is caught by the parent chain and by `GEMINI_CLI`, which its documentation says it sets; H1 records it once an account is signed in. The recorded names become test fixtures in H1 (`crates/foremain-bus/tests/fixtures/harness-env/`): one test per harness asserts its environment is never a person, one asserts a harness ancestor alone is enough, and one asserts a non-terminal with no signal gets no `shared_ok`.
+
+| Field | A person's event | Today, for a shell with none of those variables |
+|---|---|---|
+| `provider` | `human` | empty |
+| `session_id` | left out | `p<parent pid>` |
+| `owner` | the directory's handle for this party, else the fallback chain | the fallback chain |
+| `party` | `party:` in the bus `config.yaml` | same |
+
+A person's read cursor is stored under the key `person-<handle>`, so it survives between commands and terminals; it is a file name in the cursor directory and never appears in an event.
+
+**Addressing a person.** A person is addressed as `person:<handle>`, the word asks already route by (`Route::Person`, 20.2). `--to <handle>` (no colon) on `bus post` writes it, and a reply or acknowledgement of a person's event goes to `person:<owner>`. `Event::addressed_to` matches it only for a reader that is a person with that handle, so it reaches the person and not their agents; `--to party:<p>` still reaches the whole party.
+
+`person` is a new recipient kind. Today's code (a scratch test against `foremain-core` at 0a25e94): `validate_recipient` refuses it, so `foremain bus post --to person:x` fails before writing, and `check_wire_line` returns `recipient kind must be session, track, agent or party, got "person"`, so an `abusd` without this change drops such a line from a peer (`abusd: <bus> <ns>: dropped <id> from <signer>: ...`) and does not publish a local one. A local reader parses the line and treats it as not addressed to it. The version rule: every machine in a team runs a release that accepts `person:`. foremAIn has no published release, so the first release is that version; H1 adds `person` to `validate_recipient`, `Me` and `addressed_to` together, with a test that a line carrying it passes `check_wire_line`. `legacy_prefix` writes no text prefix for it, as for `agent` and `party`.
+
+**The team space.** Posting to a shared namespace needs the person's approval (13.1). A person's own command is that approval: when the three signals above agree, `shared_ok` is true. A script needs `FOREMAIN_BUS_SHARED=1`, as today, and an agent session never gets it from this rule. A post to the team space from a machine with no team directory is refused: `fix: join the team: foremain team join <invite>`.
+
+**Which bus.** Outside any git repository, the bus is `bus:` in the bus `config.yaml`; `--bus` and `FOREMAIN_BUS` still win, and inside a repository its declaration wins as today (`location::resolve_bus`).
+
+**Where a post goes.** A message for everyone, for a person or for another party goes on the team space `shared/team-<team>` when the applied team directory names a team, and on `internal` when no team is joined. A message only for this party's own sessions, tracks or agents goes on `internal`, because agents read the team space as other parties' data. A reply or acknowledgement goes on its message's namespace. `--ns` overrides.
+
+### 32.3 Output
+
+Human text is plain, aligned and readable without color; nothing is printed that the command was not asked for (no framing line, no banner, no tip). `--format table` on `bus read` prints one header and one row per message:
+
+```
+WHEN             REF     FROM                     TO           TOPIC       MESSAGE
+14:05            7Q2K9M  alice                    you          deploy      hold main, migrating the schema
+yesterday 16:40  A1B2C3  bob@party-b codex 3f2a91 everyone     update      WARN: tests red on main
+```
+
+`WHEN` is local time: `14:05` today, `yesterday 14:05`, `Tue 14:05` within a week, else the date. `REF` is the last six characters of the event id. `FROM` is the handle for a person, `handle provider session` for an agent, `@party` added when the party is not the reader's. `TO` is `you`, `everyone`, a handle, or the recipients as written. Levels other than info prefix the message; `(re <ref>)` prefixes a reply. The `TO session x:` text prefix that version 1 readers need is not shown.
+
+Every command takes `--json`: one JSON object per line, each with a schema in `schemas/` (32.6). Golden-output tests pin the table text byte for byte.
+
+### 32.4 Commands
+
+The verbs and flags this section adds. Everything else in 32.1 runs unchanged.
+
+| Command | Inputs | Output (text; `--json`) | Reuses |
+|---|---|---|---|
+| `bus post ... --to <handle>` | A bare handle in `--to`, or `person:<handle>` | Unchanged; `person:<handle>` in `to`. When a team directory is applied, a handle missing from it is refused with the directory's handles listed | `ops::post` |
+| `bus read --for-me` | Flag | Only events addressed to the reader (`Event::addressed_to`), plus followed topics, minus muted ones (32.5); muting never hides an event addressed to the reader | `ops::read_page`, the reader's cursor |
+| `bus read --format table` | `context` (default, today's text for agents), `table` | 32.3; with nothing new, `no new messages` | `ops::read_page` |
+| `bus read --follow` | Flag; `--count N` stops after N | Rows as they arrive, polling the namespace files every second; Ctrl-C exits 0 | The same read, in a loop |
+| `bus reply <ref> <text>` | A reference (below), text | `replied <ref> to <from>`; `bus-event.v2` | `ops::post` with `ref` = the original, `to` = its session, or `person:<owner>` for a person's event |
+| `bus ack <ref>` | Reference; `--ns` now defaults to the namespace the reference is found in | Unchanged | `ops::ack` |
+| `bus search <words>` | Words (all must match, case ignored); `--from <handle>`, `--topic`, `--since 7d`, `--limit` (default 50) | Table rows, newest first; `bus-event.v2` per line | `Bus::read` over the current and archived month files of every namespace |
+| `bus topics list\|follow\|mute\|clear <topic>` | A topic name (`valid_name`) | The followed and muted topics; `bus-topics.v1` | A file, `${XDG_CONFIG_HOME}/foremain/topics.json` |
+| `map --people` | Flag | Per person: their sessions (from `top`'s rows), tracks, held `claim.v1` subjects (tracks, issues, locks) and open asks; people first, then agents without an owner; `map.v1` gains an optional `people` list | `map`, `claim::fold_at` |
+| `lock take <name>` | Name (`valid_name`), `--note <text>` (claim `title`), `--for <duration>` (claim `expires`; default 4h) | `took lock <name> until 18:05`; `claim.v1` | `claim::claim_event`, posted on the team space else `internal` |
+| `lock release <name>` | Name; `--note` (claim `reason`) | `released lock <name>` | `claim::claim_event` |
+| `lock list` | `--all` adds expired | Name, holder, note, until; `lock-hold.v1` | `claim::fold_at` |
+| `forge pr list --checks` | Flag | Adds a CI column: passed, failed (with the first failing check), running, none | `forge pr checks` per listed PR |
+| `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in the foremain `config.yaml` | Keys and senders of `foremain serve` (11.4) |
+| `notify test\|status` | none | One test notice; or channel, state, last error; `notify-status.v1` | `foremain_serve::push::send`; `osascript` on macOS, `notify-send` on Linux |
+
+A reference (`<ref>`) is a full event id, its last 4 or more characters (case ignored), or an event's `ts`. `Bus::find` gains the suffix form and searches every namespace when none is named.
+
+`lock take` folds the lock's claims first and refuses when another person holds it and it has not expired. Two takes that race are both posted; `Held::conflict` shows both holders in `lock list`, oldest first, and the newer holder is told to release. `lock release` of another person's lock is refused; there is no force flag.
+
+Notifications for "someone addressed me" run in the existing keeper (`foremain sessions keeper`) or in `bus read --follow`; each event is notified once (its id recorded in `${XDG_STATE_HOME}/foremain/notified`). The notice carries who addressed the person and a link (`<origin>/#bus=<id>` for the phone); the message text only with `notify.include_text`.
+
+### 32.5 Exit codes, failures and rollback
+
+| Code | Meaning |
+|---|---|
+| 0 | Done, including "nothing new" |
+| 1 | Refused or failed, including a forge, git or network failure; standard error says what, why and the fix |
+| 2 | Usage error, or a designed command that is not built |
+| 3 | `bus post --wait-ack`: no acknowledgement in time (existing) |
+
+The scheme is the same for every command behind `fm`, `foremain issue` (PR #135) included: a forge or git failure is 1, and the text says which service failed and how to retry. Code 2 means only that the command line was wrong or names an unbuilt command, so a script can retry on 1 and must fix itself on 2.
+
+Every refusal is a `Refusal { what, why, fix }`, the type `foremain-converge` already prints (15.9), moved to `foremain-core` so the bus, map, lock and notify commands share it. It prints:
+
+```
+fm: lock dev-env is held by alice@party-a until 18:05 ("changing the dev environment")
+  why: two people changing one resource at once undo each other's work
+  fix: wait for it, or ask alice: fm post --to alice "need dev-env"
+```
+
+| Failure | What the fix says |
+|---|---|
+| No bus outside a repository | Run inside the team's repository, pass `--bus <name>`, or add `bus: <name>` to the bus `config.yaml` |
+| Reference matches nothing | Copy the reference from `fm read`; archived months are searched only by `bus search` |
+| Reference matches several | Give more characters; the matches are listed |
+| Shared space from a script or agent | Set `FOREMAIN_BUS_SHARED=1` in the person's own terminal |
+| No party for a shared space | Set `party:` in the bus `config.yaml` (joining the team writes it) |
+| Team space, or a handle, with no team joined | Join the team: `foremain team join <invite>` |
+| Handle not in the team directory | The handles the directory lists |
+| This machine's party has no person in the directory | Join the team: `foremain team join <invite>` |
+| Lock held by another person | Wait until the time shown, or message the holder |
+| Release of another person's lock | Only the holder releases; message them |
+| Forge unreachable (`prs`, `issue` on a forge) | Names the remote and the failed request; work that needs no forge still runs |
+| No notification channel | `notify on --desktop`, or pair a phone with `foremain serve pair` |
+
+Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell to the `p<parent pid>` identity; events already written with `provider: human` stay readable, because `provider` is free text to every reader. Reverting H3 leaves `lock:` claims on the bus, which `claim::fold` still reads and nothing acts on.
+
+### 32.6 Speed, offline, safety
+
+| Requirement | Number or rule |
+|---|---|
+| Start-up | A bus command prints within 100 ms on a laptop with a 10 MB bus file; measured with `hyperfine` in the proof (32.7). Today's open costs four `git` calls; the build keeps it at most that, plus one read of the process chain (32.2) |
+| Offline | Bus, map, lock, topics and asks commands read and write local files and work with no network; `abusd` carries the events when the link returns. `forge pr list` and `issue` on a forge need the forge and say so (32.5). Desktop notices work offline; phone notices need the network |
+| Destructive actions | None. `lock release` and `issue release` act only on the person's own holds; nothing deletes a message, a cursor or a claim |
+| Schemas | New: `bus-topics.v1`, `lock-hold.v1`, `notify-status.v1`; extended with an optional field: `map.v1` (`people`). Events stay `bus-event.v2` and `claim.v1` |
+
+### 32.7 Tests and proof
+
+| Test | What it proves |
+|---|---|
+| One integration test per command in 32.4, written first, on the built binary invoked as `fm` and as `foremain`, with a cleared environment and hermetic `HOME` and XDG directories | Each verb, flag and refusal |
+| Golden files for `--format table`, `map --people`, `lock list`, `topics list`, `notify status` | The text, byte for byte, with `TZ=UTC` |
+| A test that runs every `fm` word with none of the 32.2 variables set | No person-facing command needs a session or harness |
+| `fm` rewrite table test | Every row maps to a built command, and `fm --help` lists every row |
+| Identity tests on the recorded harness environments (32.2) | An agent shell is never a person; a harness ancestor alone is enough; a non-terminal with no signal gets no `shared_ok` |
+| Team end-to-end (`crates/foremain/tests/team_asks_claims.rs`) | A party with no AI posts, takes an issue, takes a lock and answers a routed ask; agent parties read the post, the claims and the resolution |
+| install-paths CI job | `install.sh` creates `fm`, and `fm --help` runs from the install |
+| Proof on a clean machine, recorded in the last PR | A new user in a fresh container with no harness installs with the one line, joins a two-party test team, and runs every `fm` word against the other party's daemon |
+
+### 32.8 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| H0 | This section | this PR |
+| H1 | Identity rule (32.2), the `person:` recipient kind, `Refusal` in core, `--to <handle>`, `bus read --for-me --format table --follow`, `bus reply`, short references, the `fm` rewrite | designed |
+| H2 | `bus search`, `bus topics`, `map --people`, `forge pr list --checks` | designed |
+| H3 | `foremain lock` on `claim.v1` | designed |
+| H4 | `fm issue` (after PR #135), asks across people (after the routed-asks PR) | designed |
+| H5 | `foremain notify` | designed |
+| H6 | `install.sh` link, README "Working by hand alongside agents", team end-to-end party, clean-machine proof | designed |
+
+## 35. `foremain audit`
+
+**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, operator type, closing line, terminal receipt, `--json`, history). Designed: AU2 to AU4. The build order (35.11) says which.
+
+`foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
+
+### 35.1 Rules
+
+- **Read-only.** The audit opens harness files for reading and never writes, locks, moves or deletes them. Its own writes are the history file of 35.7 (skipped with `--no-save`) and an image when asked for.
+- **Nothing leaves the computer.** No network connection is opened, for any purpose: no update check, no price download, no telemetry. The price table is compiled in. A test runs the audit under a process with no network access (35.9).
+- **Fail soft per harness.** A store that is missing, unreadable or in a format this version does not know is reported by name with the reason, and the other harnesses are still read. The receipt header lists the harnesses read.
+- **Measured, never estimated.** Every number is computed from records in the logs by a rule in 35.3. A harness whose logs carry no token counts shows time and counts, and its money column says `not recorded`, never zero.
+- **Numbers and classes only in the output.** Receipt, `--json` and image carry counts, durations, money, category names, harness names, model names and program names from the fixed list of 24.4. Never prompt text, reply text, command lines, file names, paths, repository names or host names (35.8).
+- **Deterministic.** The same logs and the same `--now` give the same receipt, byte for byte, including the operator type and the closing line. No model is called.
+
+### 35.2 Sources
+
+One reader per harness turns its store into one event stream per session: model calls (time, model, input, cache-write, cache-read and output tokens), tool calls (start, end, tool, the shell command for classification and hashing, failed or not), the person's prompts (time only) and usage-limit notices. The stream is held in memory; nothing from it is stored.
+
+| Harness | Store read | Token counts | Status |
+|---|---|---|---|
+| Claude Code | `~/.claude/projects/*/*.jsonl` and `*/subagents/*.jsonl` (`CLAUDE_CONFIG_DIR` respected) | per call, from `message.usage`, deduplicated on (`requestId`, `message.id`) as in 24.2 | built |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` respected) | per call, from `token_usage_record` or `event_msg`/`token_count` `last_token_usage`; shell commands from `exec_command` calls and from the `exec_command` calls inside `exec` scripts | built |
+| pi | `~/.pi/agent/sessions/*/*.jsonl` | per call, from an assistant message's `usage`; a local provider (`ollama`, `lmstudio`) is counted, not priced | built |
+| Gemini CLI, Antigravity | `~/.gemini/tmp/*/chats/session-*.json` | per message `tokens` | designed (AU4); listed as found and not read |
+| Hermes | `~/.hermes/state.db` (SQLite, opened read-only and immutable) | per session totals | designed; counted as `granularity: session` |
+| Cursor agent, Grok Build, OpenClaw | their local session stores, when found | as each records them | designed: listed as found and not read until a reader exists |
+
+Every file last changed inside the window (and the previous window, 35.7) is read, largest first, from a shared queue across all cores; a line whose timestamp is older than the earlier window is dropped before it is parsed. The window is the last 7 days by default (`--since 7d`, `--since 30d`, or a date). A session belongs to the window by the time of each event, so a session that started earlier counts only its events inside the window.
+
+### 35.3 Waste categories
+
+Each category is one rule over the event streams. A second of agent time and a token are each counted in at most one category: a tool call belongs to the first category in table order that claims it, and a model call's cost to the first category that claims that call.
+
+| Category | Rule | Time | Money | foremAIn piece that removes it | Its status |
+|---|---|---|---|---|---|
+| `rerun-failed`: failing command run again unchanged | A shell command fails (non-zero exit or the harness's error flag), and the identical command (whitespace collapsed) runs again in the same session with no file edit by any tool in between. Each run after the first failure counts while the command keeps failing | the duration of each counted run | the model calls that issued the counted runs | repeat-failure guard: refuses the identical command after a failure when nothing changed | designed |
+| `rerun-slow`: slow command run again | A shell command runs 60 seconds or more and the identical command runs again in the same session within 30 minutes (the rule of `repeated-long-commands.sql`, 26.5) | the duration of each run after the first | the model calls that issued them | the `inchworm` skill: probe the one question in seconds instead of re-running the slow command | built |
+| `ci-babysit`: agents watching CI | A tool call of activity class `ci-poll` or `wait` (24.4) | its duration | the model calls whose activity is `ci-poll` or `wait` | `foremain watch checks`: waits without a model and wakes the agent once with the result (25.1) | designed |
+| `limit-wait`: stuck at a usage limit | From a usage-limit notice in a session to that session's next model call, or to the end of the window when it has not resumed (the rule of the `usage_limit.wait` span, 26.1) | the stretch | none | limit recovery in the session keeper (31.3) | written |
+| `idle-on-you`: agents idle waiting on you | From the end of an agent's turn to the person's next prompt in the same session, for gaps from 1 minute to 4 hours that contain no limit notice. A longer gap is a parked session and is not counted | the gap | none | the needs-you queue on the phone with push (`foremain serve`, 11) and `foremain top` (27), which put the waiting question in front of the person | written |
+| `cache-expired`: context re-cached after a pause | A model call that follows a pause of over 5 minutes in its session and writes 50,000 tokens or more to the cache | none | its cache-write tokens at the write price minus the same tokens at the cache-read price: what the pause cost over a cache hit | the same needs-you queue: an answer within the cache lifetime keeps the cache | written |
+| `context-over-200k`: context carried past 200k | A model call whose context (input + cache write + cache read) is over 200,000 tokens, the default context budget of 25.1 | none | the call's input-side cost times (context − 200,000) / context | the `handoff` skill (built); the automatic context budget and handoff (25.1, designed) | built |
+| `destructive`: destructive commands attempted | A shell command that `foremain_core::guard::check_shell` refuses with the default context (destructive-git guard), plus a command a guard hook already refused in the session (its result carries foremAIn's override line, or its predecessor's `AGENT_ALLOW_` line), counted once per distinct command per session | none | none | the guards (13.3) | built |
+
+`destructive` prints its count and `(would be refused)`, `(N already refused)` or `(all refused by a hook)`. Durations come from the tool call's request and result times; a tool call whose result is missing (the session ended) has no duration and is not counted for time.
+
+### 35.4 Cost
+
+Money is tokens times a per-model price, from a table compiled into the binary (`crates/foremain/src/audit/prices.rs`). `docs/audit/prices.md` holds the same rows with each row's source page and the date it was read, and a test fails when the two differ. Prices are the providers' standard API rates in US dollars per million tokens: input, cache write (5-minute), cache read, output; Claude Haiku 5.5 and the GPT models with a long-context tier use the higher rate for a call over the threshold. A model not in the table, a local model (`ollama`, `lmstudio`, a `localhost` provider) or a harness without token counts is counted in tokens and shown as `not priced`.
+
+A person on a flat-rate subscription does not pay these prices. The receipt then says `API-equivalent`: what the same tokens would have cost at API rates. The billing kind comes from the user config's billing map (24.4) when it is set; otherwise the receipt says `API-equivalent` for every harness that has a subscription sign-in on the computer (Claude Code `~/.claude/.credentials.json` or the macOS keychain item, Codex `auth.json` with a ChatGPT sign-in), and `at API rates` otherwise. `--json` carries the price table's date and the billing kind per harness.
+
+### 35.5 Operator type
+
+One label for the person behind the fleet, from measured ratios over the window, first rule that matches. Each label has one fixed line. It describes a habit with affection; it never insults, and every label and line passes the chopsbuster's word and length checks (`foremain_core::lab::chopsbuster`).
+
+| Order | Type | Rule | Line |
+|---|---|---|---|
+| 1 | THE QUIET FOREMAN | wasted agent time under 5% of active agent time and wasted money under 5% of all money | Your agents work, you answer, nothing burns. This is the screenshot other people frame. |
+| 2 | THE DEMOLITION ENTHUSIAST | 10 or more `destructive` | Your agents reach for `--force` the way other people reach for coffee. |
+| 3 | THE ABSENTEE LANDLORD | 6 or more sessions at once at the peak, and `idle-on-you` over half of all counted time | Lots of tenants, all knocking, nobody home. |
+| 4 | THE PEN PAL | `idle-on-you` over half of all counted time | Your agents write back in seconds. You write back by the next tide. |
+| 5 | THE KETTLE WATCHER | `ci-babysit` the largest share of agent waste | Your agents stare at CI like it owes them money. |
+| 6 | THE SLOT MACHINE | `rerun-failed` plus `rerun-slow` the largest share of agent waste | Same lever, same command, one more pull. |
+| 7 | THE ONE LONG CONVERSATION | `context-over-200k` plus `cache-expired` over half of wasted money | Every session is the same session, and it remembers everything. |
+| 8 | THE NIGHT SHIFT | over 30% of model calls between 00:00 and 05:00 local time | The agents keep the lights on. Somebody should tell the landlord. |
+| 9 | THE FOREMAN IN TRAINING | none of the above | Some waste, no single villain. The receipt has a line for each. |
+
+"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. "Active agent time" is the sum, per session, of the gaps of at most 10 minutes between its model calls and tool events. "At once" counts the sessions with a model call in the same 10-minute slot. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
+
+### 35.6 The closing line
+
+One sentence under the operator type, about the work, from fixed templates: three per category, filled with numbers and the worst day of the week from the window, the template chosen by a hash of the receipt's numbers so the same receipt always gets the same line. The category is the one with the most time, or the most money when no category has time. Examples: "Your agents spent Tuesday watching CI like it owed them money." "One command ran 14 times hoping for a different ending." A slot is filled only with a number, a weekday, a category's own words or a program name from the fixed list of 24.4; a test checks every template, filled with extreme values, against the chopsbuster's checks (no insult, at most 240 characters, no instruction).
+
+### 35.7 Week over week
+
+After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
+
+### 35.8 Output
+
+| Form | What it is |
+|---|---|
+| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
+| `--json` | Schema `audit.v1`: window, harnesses read and skipped with reasons, per-category count, seconds, money, the rule's parameters, totals, the operator type, the closing line, the previous window, the price table's date and the billing kind. No other fields |
+| `--image <file.png>` | The share image (35.9) |
+| `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
+| `--explain` | Each category's rule, its parameters and its foremAIn piece, as text |
+
+**Privacy rule.** The only free text that reaches any output is from compiled-in strings. Model names come from the price table or are reduced to their provider (`claude`, `gpt`, `gemini`, `local`, `other`); a program name only from the fixed list of 24.4. A test plants marker strings in every text field of fixture logs (prompts, replies, commands, file paths, file names, working directories, repository names, session titles, model names not in the table) and fails if any marker appears in the terminal output, the JSON or the bytes and text of the image.
+
+### 35.9 The share image
+
+The image is the receipt, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). Light paper, dark ink, the receipt's torn edges, the operator type in a stamp, and on the last line the command that made it: `npx foremain audit`. It carries only what the terminal receipt carries.
+
+### 35.10 Running it with nothing installed
+
+| Path | Command | What stays on the computer |
+|---|---|---|
+| npm | `npx foremain audit` | npm's package cache (`~/.npm/_npx`); the package is cargo-dist's npm installer, which downloads the release archive for the platform and checks its SHA-256 |
+| shell | `curl -fsSL <install.sh URL> \| sh -s -- --audit` | nothing: `install.sh --audit` downloads `foremain` into a temporary directory, checks its SHA-256 (and its build attestation when `gh` is installed), runs `foremain audit` with the remaining arguments, and removes the directory |
+
+The gate is a measured cold start under 30 seconds from the command to the printed receipt, on a computer with no foremAIn and an empty npm cache, with a week of real logs.
+
+### 35.11 Build order
+
+| Step | Built | Gate |
+|---|---|---|
+| AU0 | This section | |
+| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
+| AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
+| AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
+| AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+
+## 36. Continuity through disruption
+
+A restart, a power loss or a closed terminal stops every session on a computer at once. Continuity means that afterwards every session that should be running is running again, in its own folder, under its own account, in its own terminal window, told what it was doing and its next step, with no work lost. This section adds no subsystem and no command family: it extends `foremain sessions` (8.1), the keeper, the hook dispatcher and its guards (9, 13.3), `sessions.bus`, and reads machine facts from the peripheral fingerprint (30), which owns the resource model.
+
+### 36.1 Where each piece lives
+
+| Piece | Extends | Command or step | Status |
+|---|---|---|---|
+| The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
+| Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
+| Bringing sessions back | `foremain sessions open` (8.1) and the keeper unit | `foremain sessions restore`; the keeper's first pass after a boot runs it | designed |
+| Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
+| No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
+| Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
+| Fewer approvals on resume | Restore's launchers | A 1Password service-account token file (36.5) | designed |
+| Where a restored session runs | The peripheral fingerprint (30) owns the machine's resource facts | Restore reads them; it defines none | designed |
+| The drill | The keeper's checks | `foremain sessions restore --drill-prepare` and `--drill-report` (36.6) | designed |
+
+### 36.2 The ledger
+
+One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continuity/ledger/<session>.json`, schema `continuity-entry.v1` (`schemas/continuity-entry.v1.json`). It is desired state: an entry stays until the session is closed out or a person ends it, so a session killed by a restart keeps its entry.
+
+| Field | Holds | Filled by |
+|---|---|---|
+| `session_id`, `harness`, `machine` | Which session, harness and computer | The dispatcher step; `--session`, `--harness` |
+| `config_dir`, `account` | The harness config directory (`CLAUDE_CONFIG_DIR`) and its short name: the account it runs under | The hook's environment |
+| `cwd`, `repo`, `remote`, `branch`, `worktree` | Its folder, the main checkout, `origin`, the branch, whether the folder is a linked worktree | `git` in `cwd` |
+| `terminal`, `name` | `tmux:<session>:<window>` (from `TMUX_PANE`) or `iterm:<id>`; its name | The hook's environment; Claude Code's registry |
+| `role`, `owner`, `brief` | coordinator, lead, reviewer or worker; who it reports to; the brief file it started from | The launcher (`--role`, `--owner`, `--brief`); `seed` reads the brief from the launch prompt and the role from the window name |
+| `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
+| `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
+| `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
+| `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
+
+| Writer | When | Status |
+|---|---|---|
+| Dispatcher step `continuity.record` | `SessionStart` and `UserPromptSubmit` record or refresh (facts re-read at most every 10 minutes per session); `SessionEnd` closes only when a person ended the session (`prompt_input_exit`, `logout`, `clear`): a restart ends a session with no hook, or with `other` | written |
+| `foremain sessions ledger record` | Launchers and sessions: role, owner, brief, loop, watchers, doing, next step. On an existing entry only the fields given change | written |
+| `foremain sessions ledger seed` | Once, to adopt the sessions already running on a computer: Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt | written |
+| `foremain sessions ledger close` | The close-out; a person | written |
+
+| Rule | Why |
+|---|---|
+| The ledger is written by the session's own hooks, not inferred from what was recently active | Recency picks up finished sessions and misses idle ones that still matter |
+| A restart never closes an entry | Otherwise a restart would empty the list it is meant to restore from |
+| Restore resumes the same session id in the same folder | `claude --resume` finds a session by its project folder |
+| Coordinators first, then leads, reviewers and workers | The sessions that direct others are back to direct them |
+| No credential in an entry or on the bus | Entries name a config directory and a brief path, never their contents |
+
+### 36.3 Restore (designed)
+
+`foremain sessions restore [--dry-run]`, run by the keeper on its first pass after a boot and by hand: for every active entry for this computer that is not running (a registry file from before the boot does not count), coordinators first: when its folder is gone and it was a linked worktree on a branch, recreate the worktree at the same path from the local branch (or the pushed one) and take back its checkpoint when it was made on the same commit; then resume the session by id under its config directory, in its tmux window (Linux) or iTerm2 tab (macOS), as `sessions open` does, with a preamble naming what it was doing, its next step, its brief, who it reports to, the loop and watchers to re-arm, its open runs and where its checkpoint is. Entries idle over 72 hours are skipped with the reason. The keeper unit is ordered after the computer's persistent tmux units.
+
+### 36.4 Work in progress and the worktree guard (designed)
+
+The keeper's checkpoint pass: for each active entry whose folder has uncommitted changes or unpushed commits, a commit of the whole working tree (ignored files, files over 10 MB and files named like credentials left out) built in a temporary index, parent `HEAD`, stored at `refs/foremain/wip/<session>` and pushed to `origin`; the branch, index and files are untouched. The guard refuses `git worktree add` into `/tmp`, `/run`, `/dev/shm`, `$TMPDIR` (and `/private/tmp`, `/var/folders` on macOS) with `~/.cache/foremain/worktrees/<name>` as the fix, unless the session or repository itself already lives there.
+
+### 36.5 Fewer approvals on resume (designed)
+
+A resumed process asks for 1Password approval again. A 1Password service account, read-only and scoped to named vaults, removes the prompts for agent sessions; the person decides whether to create one (`op service-account create "foremain agents" --vault "<vault>:read_items"`), and saves the token to `${XDG_CONFIG_HOME:-~/.config}/foremain/op-service-account.token`, mode `600`. Restore's launchers read that file into `OP_SERVICE_ACCOUNT_TOKEN` when the session starts; the token is never written into a script, the ledger or a log.
+
+### 36.6 The drill (designed)
+
+Before a restart, `foremain sessions restore --drill-prepare` checkpoints and notes every entry and changed file; after it, `--drill-report` measures for each entry whether it runs again, how many seconds after boot, whether its preamble names its next step, and each changed file as kept, taken from its checkpoint, or lost. It runs on a throwaway VM with a stand-in harness weekly as a keeper check, and once on a build machine with the operator's go.
+
+### 36.7 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| CO0 | This section | written |
+| CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
+| CO2 | `sessions restore` and the keeper's restore after boot | designed |
+| CO3 | The keeper's checkpoint pass and the worktree guard | designed |
+| CO4 | `sessions ledger run` | designed |
+| CO5 | The service-account token in restore's launchers | designed |
+| CO6 | The drill on a VM, weekly; once on a build machine | designed |
