@@ -169,14 +169,22 @@ fn entry_of(d: &Value) -> Option<ClaudeEntry> {
         name_source: s("nameSource"),
         status: s("status"),
         waiting_for: s("waitingFor"),
-        updated_at: d.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+        updated_at: d
+            .get("updatedAt")
+            .or_else(|| d.get("startedAt"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
         account: None,
     })
 }
 
 /// Live entries of Claude Code's registry (and `claude agents --json`).
+///
+/// An entry last written before this computer started is not live even when
+/// its process id is: after a restart the id belongs to another process.
 pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
     let mut out = BTreeMap::new();
+    let booted = ctx.probe.booted_ms();
     for (account, dir) in ctx.claude_dirs() {
         let Ok(rd) = fs::read_dir(dir.join("sessions")) else {
             continue;
@@ -196,7 +204,11 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
             else {
                 continue;
             };
-            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) && !out.contains_key(&e.session_id) {
+            let before_boot = booted.is_some_and(|b| e.updated_at > 0 && e.updated_at < b);
+            if !before_boot
+                && e.pid.is_some_and(|pid| ctx.probe.alive(pid))
+                && !out.contains_key(&e.session_id)
+            {
                 e.account = Some(account.clone());
                 out.insert(e.session_id.clone(), e);
             }
@@ -375,6 +387,56 @@ pub fn file_mtime(p: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Booted(i64);
+    impl crate::sessions::ctx::Probe for Booted {
+        fn alive(&self, _: i64) -> bool {
+            true
+        }
+        fn stats(&self) -> BTreeMap<i64, (f64, u64)> {
+            BTreeMap::new()
+        }
+        fn command_lines(&self) -> String {
+            String::new()
+        }
+        fn claude_agents(&self) -> Option<String> {
+            None
+        }
+        fn booted_ms(&self) -> Option<i64> {
+            Some(self.0)
+        }
+    }
+
+    /// After a restart a registry file's process id can belong to another
+    /// process; an entry written before the boot is not live.
+    #[test]
+    fn a_registry_entry_from_before_the_boot_is_not_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_path_buf();
+        let reg = home.join(".claude/sessions");
+        fs::create_dir_all(&reg).unwrap();
+        fs::write(
+            reg.join("100.json"),
+            r#"{"pid":100,"sessionId":"before","cwd":"/w","startedAt":1000}"#,
+        )
+        .unwrap();
+        fs::write(
+            reg.join("200.json"),
+            r#"{"pid":200,"sessionId":"after","cwd":"/w","startedAt":1000,"updatedAt":5000}"#,
+        )
+        .unwrap();
+        let ctx = Ctx {
+            home: home.clone(),
+            state: home.join("state"),
+            env: foremain_bus::Env::from_pairs([("HOME", home.display().to_string())]),
+            now: 6,
+            machine: "host-a".into(),
+            config: crate::sessions::ctx::SessionsConfig::default(),
+            probe: Box::new(Booted(4000)),
+        };
+        let live: Vec<String> = claude_live(&ctx).into_keys().collect();
+        assert_eq!(live, ["after"]);
+    }
 
     /// A harness with no reader gets nothing, never another harness's
     /// reading of its file.

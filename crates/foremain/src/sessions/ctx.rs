@@ -21,6 +21,40 @@ pub trait Probe {
     fn command_lines(&self) -> String;
     /// `claude agents --json`, when asked for and available.
     fn claude_agents(&self) -> Option<String>;
+    /// When this computer last started, Unix milliseconds, when known.
+    fn booted_ms(&self) -> Option<i64> {
+        None
+    }
+}
+
+/// When this computer last started, Unix milliseconds: `/proc/uptime` on
+/// Linux, `sysctl kern.boottime` on macOS.
+pub fn booted_ms() -> Option<i64> {
+    if let Ok(t) = std::fs::read_to_string("/proc/uptime") {
+        let up: f64 = t.split_whitespace().next()?.parse().ok()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis();
+        #[allow(clippy::cast_possible_truncation)]
+        return Some(i64::try_from(now).ok()? - (up * 1000.0) as i64);
+    }
+    if let foremain_git::Outcome::Success(o) =
+        foremain_git::run("sysctl", ["-n", "kern.boottime"], None, PROBE_TIMEOUT)
+    {
+        // `{ sec = 1764849600, usec = 0 } Thu Dec  4 ...`
+        let sec: i64 = o
+            .stdout
+            .split("sec = ")
+            .nth(1)?
+            .split(',')
+            .next()?
+            .trim()
+            .parse()
+            .ok()?;
+        return Some(sec * 1000);
+    }
+    None
 }
 
 /// The real process table.
@@ -32,6 +66,10 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 impl Probe for System {
     fn alive(&self, pid: i64) -> bool {
         crate::tools::procs_pid_alive(pid)
+    }
+
+    fn booted_ms(&self) -> Option<i64> {
+        booted_ms()
     }
 
     fn stats(&self) -> BTreeMap<i64, (f64, u64)> {
@@ -101,6 +139,8 @@ pub struct SessionsConfig {
     pub overwatch_harness: Option<String>,
     /// Overwatch's working directory.
     pub overwatch_dir: Option<String>,
+    /// The keeper runs `sessions restore` once after each boot (design 36.3).
+    pub restore_at_boot: bool,
 }
 
 /// `sessions.remote_cmd`: one command, or one per computer.

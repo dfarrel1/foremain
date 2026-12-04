@@ -400,6 +400,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
 | `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions restore [--dry-run]` | Bring back the ledger's sessions that are not running: worktrees recreated, each resumed under its account with its next step; the keeper runs it once per boot with `sessions.restore_at_boot` (36.3) | `session-recover` after a restart |
 | `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
@@ -642,6 +643,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | MCP `bus_post` to a shared (cross-party) namespace | Refused | `FOREMAIN_BUS_MCP_SHARED=1` |
 | `cwd`, `host` on shared-namespace events | Omitted | n/a |
 | Session summaries with prompt text on the bus | Off | `sessions.publish_text: true` |
+| Restoring the session ledger after a boot (36.3) | Off | `sessions.restore_at_boot: true` |
 | Headless loop runs (any harness) | Refused | `runner: <harness>` plus `max_budget_usd` (and `max_turns`) in the program file, and `--headless` on the run |
 | Evals in CI (model calls) | Release and manual dispatch only, with a budget cap | `workflow_dispatch` |
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
@@ -2794,7 +2796,7 @@ A restart, a power loss or a closed terminal stops every session on a computer a
 |---|---|---|---|
 | The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
 | Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
-| Bringing sessions back | `foremain sessions open` (8.1) and the keeper unit | `foremain sessions restore`; the keeper's first pass after a boot runs it | designed |
+| Bringing sessions back | `foremain sessions open` (8.1) and the keeper | `foremain sessions restore`; with `sessions.restore_at_boot: true` the keeper runs it once after each boot | written |
 | Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
 | No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
 | Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
@@ -2834,9 +2836,19 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 | Coordinators first, then leads, reviewers and workers | The sessions that direct others are back to direct them |
 | No credential in an entry or on the bus | Entries name a config directory and a brief path, never their contents |
 
-### 36.3 Restore (designed)
+### 36.3 Restore (written)
 
-`foremain sessions restore [--dry-run]`, run by the keeper on its first pass after a boot and by hand: for every active entry for this computer that is not running (a registry file from before the boot does not count), coordinators first: when its folder is gone and it was a linked worktree on a branch, recreate the worktree at the same path from the local branch (or the pushed one) and take back its checkpoint when it was made on the same commit; then resume the session by id under its config directory, in its tmux window (Linux) or iTerm2 tab (macOS), as `sessions open` does, with a preamble naming what it was doing, its next step, its brief, who it reports to, the loop and watchers to re-arm, its open runs and where its checkpoint is. Entries idle over 72 hours are skipped with the reason. The keeper unit is ordered after the computer's persistent tmux units.
+`foremain sessions restore [--dry-run] [--only <session>] [--max-idle-hours 72] [--terminal ...]`, by hand, and by the keeper once after each boot when `sessions.restore_at_boot: true` (off by default, 13.1). It reads the ledger (with the bus copies) and takes every active entry for this computer that is not running, coordinators first, then leads, reviewers and workers.
+
+| Step | What happens | Status |
+|---|---|---|
+| Running? | Live in Claude Code's registry, or named on a running command line. A registry file last written before this boot does not count: after a restart its process id belongs to another process | written |
+| Idle | A session whose transcript is older than `--max-idle-hours` (72; 0 for no limit) is skipped with the reason and left to `sessions open` | written |
+| Folder gone | A linked worktree on a branch is recreated at the same path, from the local branch when the repository has it, else from `origin`; the session's checkpoint (36.4) is taken back as uncommitted changes when it was made on the same commit. Otherwise the entry is skipped with the reason | written |
+| Resume | Through `sessions open`: the launcher clears the caller's harness variables, exports the entry's `CLAUDE_CONFIG_DIR` so it resumes under its own account, `cd`s to its folder and resumes it by id, started with its preamble: what it was doing, its next step, its brief, who it reports to, the `/loop` and watchers to re-arm, its open runs and its checkpoint ref. Tabs open in the terminal `sessions open` picks (iTerm2 or WezTerm on macOS, tmux session `foremain` elsewhere) | written |
+| Boot | The keeper notes the boot's start time in its folder, so restore runs once per boot whatever the keeper's restarts | written |
+
+Exit 1 when a worktree could not be recreated; every skipped or failed entry is named with its reason.
 
 ### 36.4 Work in progress and the worktree guard (designed)
 
@@ -2856,7 +2868,7 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 |---|---|---|
 | CO0 | This section | written |
 | CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
-| CO2 | `sessions restore` and the keeper's restore after boot | designed |
+| CO2 | `sessions restore` and the keeper's restore after boot | written |
 | CO3 | The keeper's checkpoint pass and the worktree guard | designed |
 | CO4 | `sessions ledger run` | designed |
 | CO5 | The service-account token in restore's launchers | designed |
