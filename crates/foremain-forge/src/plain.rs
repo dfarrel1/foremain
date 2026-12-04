@@ -507,6 +507,9 @@ impl Forge for PlainGit {
             Op::IssuesGet | Op::IssuesList | Op::IssuesComment => {
                 Support::Unavailable("track records only")
             }
+            Op::IssuesAssign => Support::Degraded(
+                "a claim file on the foremain/claims branch (foremain issue take)",
+            ),
             Op::EventsPoll => Support::Unavailable("designed, not built (polling of refs)"),
             Op::IdentityLogin => Support::Unavailable("no forge login; the signer is user.email"),
         }
@@ -677,6 +680,14 @@ impl Forge for PlainGit {
             Kind::Git,
             Op::IssuesComment,
             "track records stand in for issues",
+        ))
+    }
+
+    fn issues_assign(&self, _number: u64, _logins: &[&str]) -> Result<()> {
+        Err(ForgeError::unsupported(
+            Kind::Git,
+            Op::IssuesAssign,
+            "claims live in claim files on the foremain/claims branch; foremain issue take writes them",
         ))
     }
 
