@@ -36,21 +36,21 @@ fn foremain_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_foremain"))
 }
 
-/// `abusd`, built beside `foremain` (a workspace test run builds both;
-/// `cargo test -p foremain` alone builds it here).
+/// `abusd`, built beside `foremain` from this same tree. `cargo test -p
+/// foremain` does not build another package's binary, and one left from an
+/// older tree would test the wrong daemon, so it is built once per run
+/// (a no-op when it is current).
 fn abusd_bin() -> PathBuf {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BUILT
         .get_or_init(|| {
+            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+            let st = Command::new(cargo)
+                .args(["build", "-q", "-p", "abusd"])
+                .status()
+                .unwrap();
+            assert!(st.success(), "cargo build -p abusd failed");
             let p = foremain_bin().with_file_name("abusd");
-            if !p.exists() {
-                let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-                let st = Command::new(cargo)
-                    .args(["build", "-q", "-p", "abusd"])
-                    .status()
-                    .unwrap();
-                assert!(st.success(), "cargo build -p abusd failed");
-            }
             assert!(p.exists(), "no abusd at {}", p.display());
             p
         })
