@@ -216,11 +216,6 @@ pub const SURFACE: &[Group] = &[
         verbs: &["new", "run", "status", "stop", "finish"],
     },
     Group {
-        name: "review",
-        about: "Read-only review of this change in a fresh headless turn (design 15.2)",
-        verbs: &[],
-    },
-    Group {
         name: "scan",
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
@@ -262,7 +257,7 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "review",
-        about: "Model reviews of the day's records against a doctrine (design 15.10)",
+        about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
         verbs: &["inchworm"],
     },
     Group {
@@ -450,7 +445,6 @@ pub fn command() -> Command {
             "hook" => sub = hook_args(sub),
             "adapter" => sub = adapter_cmd::command(),
             "run" => sub = run_cmd::command(),
-            "review" => sub = review::command(),
             "git-hook" => sub = git_hook_command(),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
@@ -668,7 +662,6 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
-        ("review", _) => review::run(gm),
         ("git-hook", _) => {
             let name = gm.get_one::<String>("name").map_or("", String::as_str);
             let args: Vec<OsString> = gm

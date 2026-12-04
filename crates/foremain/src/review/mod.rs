@@ -1,5 +1,6 @@
-//! `foremain review inchworm`: the daily inchworm doctrine review (design
-//! 15.10).
+//! `foremain review`: the read-only review of this change (design 15.2, in
+//! [`diff`]) and `foremain review inchworm`, the daily inchworm doctrine
+//! review (design 15.10).
 //!
 //! Inchworm is a doctrine, not a rule set: only judgment can tell a long run
 //! that was the effect from one run to learn one fact. So the review is a
@@ -11,6 +12,7 @@
 //! bus. The keeper starts it daily when `review.inchworm.at` is set.
 
 pub mod collect;
+pub mod diff;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -55,11 +57,13 @@ pub struct Config {
     pub sources: Vec<Source>,
 }
 
-/// The `review` command.
+/// The `review` command: `foremain review --harness <h>` reviews this
+/// change; `foremain review inchworm` runs the daily doctrine review.
 pub fn command() -> Command {
-    Command::new("review")
-        .about("Model reviews of the day's records against a doctrine (design 15.10)")
-        .subcommand_required(true)
+    diff::command()
+        .about("Read-only review of this change in a fresh headless turn (design 15.2); `review inchworm`: the daily doctrine review (design 15.10)")
+        .args_conflicts_with_subcommands(true)
+        .subcommand_negates_reqs(true)
         .subcommand(
             Command::new("inchworm")
                 .about("The daily inchworm doctrine review: collect the day's records, run a model with the inchworm-review skill, write the page, post its path on the bus")
@@ -330,7 +334,8 @@ fn fail(msg: &str) -> ExitCode {
 pub fn run(m: &ArgMatches) -> ExitCode {
     match m.subcommand() {
         Some(("inchworm", im)) => inchworm(im),
-        _ => ExitCode::from(2),
+        Some(_) => ExitCode::from(2),
+        None => diff::run(m),
     }
 }
 
