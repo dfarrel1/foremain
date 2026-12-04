@@ -5,7 +5,8 @@
 //! change that breaks a published version without moving to a new one.
 
 use crate::{
-    ask, bus, closeout, converge, doctor, lens, map, marker, peripheral, personal, recover, session,
+    ask, bus, closeout, config_scan, converge, doctor, lens, map, marker, peripheral, personal,
+    recover, session,
 };
 use crate::{session_view, team, track};
 
@@ -36,6 +37,7 @@ versioned! {
     bus::Envelope => "bus-envelope", 1;
     bus::Event => "bus-event", 2;
     closeout::CloseoutReport => "closeout-report", closeout::REPORT_SCHEMA_VERSION;
+    config_scan::Finding => "scan-finding", 1;
     converge::ConvergeConfig => "converge-config", 1;
     converge::ConvergeState => "converge-state", 1;
     converge::MachineFile => "desired-state-machine", 1;

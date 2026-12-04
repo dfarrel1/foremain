@@ -27,6 +27,7 @@ pub mod otel;
 pub mod peripheral;
 pub mod repo;
 pub mod run_cmd;
+pub mod scan_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
@@ -352,7 +353,10 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
+        [
+            "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
+            | "scan",
+        ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
@@ -401,6 +405,10 @@ pub fn command() -> Command {
         }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
+            continue;
+        }
+        if g.name == "scan" {
+            root = root.subcommand(scan_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -631,6 +639,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("otel", _) => otel::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("scan", _) => scan_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

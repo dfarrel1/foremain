@@ -143,6 +143,8 @@ jobs:
         run: cargo xtask languages
       - name: no personal material
         run: cargo run --quiet --locked -p foremain -- ci no-personal
+      - name: agent configuration (design 15.8)
+        run: cargo run --quiet --locked -p foremain -- scan skills adapters templates
       - name: schemas match the models, and no published version breaks
         shell: bash
         run: |
