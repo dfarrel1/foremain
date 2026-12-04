@@ -63,6 +63,9 @@ fn pump(mut from: TcpStream, mut to: TcpStream, stop: Option<Arc<AtomicBool>>) {
                 let _ = to.shutdown(std::net::Shutdown::Both);
                 return;
             }
+            // A read that was waiting when the direction froze is held,
+            // never forwarded.
+            Ok(_) if stop.as_ref().is_some_and(|s| s.load(Ordering::SeqCst)) => {}
             Ok(n) => {
                 if to.write_all(&buf[..n]).is_err() {
                     return;
