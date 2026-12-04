@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -402,6 +402,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
 | `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
 | `foremain sessions restore [--dry-run]` | Bring back the ledger's sessions that are not running: worktrees recreated, each resumed under its account with its next step; the keeper runs it once per boot with `sessions.restore_at_boot` (36.3) | `session-recover` after a restart |
+| `foremain sessions links [--hours 1] [--json]`, `foremain sessions open-link <url\|id>` | Each session's links and files of the last hour, and opening a link in the browser profile of the account that made it (37); designed | n/a |
 | `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
@@ -449,7 +450,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -487,6 +488,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
+| `tool.before` (shell) | `guard.links`: a command that opens a link in the person's browser is refused and the link recorded for the links view (37.4); designed | none | Off (`policies.links: route`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
@@ -649,6 +651,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Headless loop runs (any harness) | Refused | `runner: <harness>` plus `max_budget_usd` (and `max_turns`) in the program file, and `--headless` on the run |
 | Evals in CI (model calls) | Release and manual dispatch only, with a budget cap | `workflow_dispatch` |
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
+| Refusing links opened on the person's screen (37.4) | Off | `policies.links: route` |
 | Stale scratch sweep | Report only; removing another session's dir needs 72 h idle and no live process | `foremain scratch sweep --apply` |
 | `worktree reap` | Dry run | `--apply`, then a confirmation |
 | Autonomous worktree permissions | No allowlist; `--autonomous` refuses | `autonomous_allowlist`; an existing local settings file is never overwritten |
@@ -2021,7 +2024,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 | Accounts | One table: each account on each computer, its limits, the sessions using it; a used-up limit in red with its reset time |
 | Buses | One line: each bus's freshest peer and how long ago, red on a warning |
 
-Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps, folder, harness, account, tab, session id), `o` brings the selected session's terminal tab forward, `a` shows folded sessions, `m` one computer at a time, `v` summary, `u` accounts, `q` quit. `foremain top --once [--width N]` prints one frame as text.
+Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps, folder, harness, account, tab, session id), `o` brings the selected session's terminal tab forward, `a` shows folded sessions, `m` one computer at a time, `v` summary, `u` accounts, `l` links and files per session (37.2, designed), `q` quit. `foremain top --once [--width N]` prints one frame as text.
 
 ### 27.2 Rows: where they come from
 
@@ -2348,6 +2351,7 @@ Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry
 | MCP servers | `~/.claude.json` (or `.claude.json` inside a non-default config directory) and enabled plugins' `.mcp.json`: names | `[mcp_servers.*]`: names | `mcpServers`: names | | `mcp_servers`: names |
 | Account directories | `~/.claude` (`default`), each `~/.claude-acct-<name>`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs` | `CODEX_HOME` | | `PI_CODING_AGENT_DIR` | `HERMES_HOME` |
 | Session folders | each Claude Code registry's `sessions/*.json` (`cwd`, live by pid), foremAIn's registry for the other harnesses (worktree, else repository), and `--cwd` | | | | |
+| Browser profiles (37.3) | Chrome `Local State`: each profile's directory, name and Google sign-in; Playwright's user-data directory and whether it runs headless, from its MCP server config; designed | | | | |
 
 Machine resources (CPU, memory, disk) are read once per machine, not per harness, into the fingerprint's `resources` (30.8).
 
@@ -2874,6 +2878,7 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 | `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
 | `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
 | `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `links`, `files` | What the session made and opened in the last 24 hours, with the account (37.1) | The keeper from the transcript; `tool.before` (designed) |
 | `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
 | `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
 
@@ -2929,3 +2934,68 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 | CO4 | `sessions ledger run` | designed |
 | CO5 | The service-account token in restore's launchers | designed |
 | CO6 | The drill on a VM, weekly; once on a build machine | designed |
+
+## 37. Links and files per session
+
+A person who sees a pull request open in a browser, or a PDF appear in Downloads, can find out from foremAIn which session made it, which session opened it, and under which account. The same view opens a link in the browser profile signed in to the account that made it, and warns instead when no profile matches, as when a Claude artifact made by one Claude account would open in a browser signed in to another. This section adds no subsystem: links and files are fields of the session ledger (36.2), read by the existing per-harness transcript readers, shown as a view of `foremain top` (27), listed by `foremain sessions links` (8.1), and kept off the person's screen by a guard in the hook dispatcher (9, 13.3). Browser profiles are machine facts of the peripheral fingerprint (30.1). Every part is designed.
+
+### 37.1 What is recorded
+
+Each ledger entry gains `links` and `files`: what the session made or opened, with when, what kind, and the account that did it. The keeper fills them from each live session's transcript, read from the last offset it reached with the harness's transcript reader (`sessions/collect.rs`); the dispatcher's `tool.before` step records an opening as the command is about to run. Entries keep the last 24 hours, at most 200 links and 200 files; the ledger's bus copies carry them to the other computers, so a view on the laptop shows what a session on another computer made.
+
+| Record | Kind | Read from | Status |
+|---|---|---|---|
+| Link made | `pr`, `issue`, `release` | The URL `gh pr create`, `gh issue create`, `gh release create` or a forge API call printed (tool result) | designed |
+| Link made | `artifact`, `doc` | The URL a publishing tool returned (Claude artifacts, Claude Docs, other MCP publishing tools) | designed |
+| Link made | `posted` | A URL in text the session posted: a PR or issue comment, a bus message, a chat message | designed |
+| Link opened | `open` | `open <url>` (macOS), `xdg-open <url>`, `python -m webbrowser`, `gh ... --web` or `-w`, in a shell call | designed |
+| Link opened | `browser` | Browser tools: Playwright `browser_navigate`, Claude in Chrome navigation, the desktop app's built-in browser | designed |
+| File made | `pdf`, `pptx`, `docx`, `xlsx`, `image`, `html`, `archive`, `other` | A file the session wrote or exported outside any git checkout: the Write tool's path, a shell command's output path (`-o`, `--output`, `>`), an export tool's result. Kind from the extension; size and modification time read when recorded | designed |
+| File landed | the file's kind | The landing tool's records (`~/.claude/landing/ledger.json`, `moves.tsv`): the path, send or keep, the recipient and the `--why`. A landed file is joined to the file record for the same path, so the view and landing agree | designed |
+
+| Field | Holds |
+|---|---|
+| `at`, `kind`, `url` or `path` | When, what kind, the link or the file path. A URL's query parameters that look like credentials (`token`, `sig`, `key`, `code` and the `redact` patterns) are removed before it is stored |
+| `made_or_opened` | `made`, `opened` or `landed` |
+| `account` | The Claude account (the entry's config directory), and when known the GitHub login whose token made a forge link (the login `gh` used for that repository) or the account a publishing tool reports |
+| `opener` | For an opening: the command, or the browser tool and its profile or user-data directory |
+| `size`, `landing` | For a file: bytes, and the landing record (send or keep, area, recipient, why) |
+
+A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its folder) is not recorded: the repository already records its own files. A file in the session's scratchpad is recorded only when it has one of the document kinds above.
+
+### 37.2 The view
+
+`foremain top` key `l` switches to the links view: each session with what it made and opened in the last hour, newest first, one line per link or file, under the session's usual row. A session that opened more than one link in that hour, or made more than one file, carries a note with the count. `foremain sessions links [--hours 1] [--session <ref>] [--json]` prints the same.
+
+| Key in the view | Does | Status |
+|---|---|---|
+| `enter` | Open the selected link with `sessions open-link` (37.3), or the file with the system's opener | designed |
+| `f` | Reveal the file in its folder (`open -R` on macOS, the folder with `xdg-open` on Linux) | designed |
+| `r` | Show the file's landing record | designed |
+| `l` | Back to the sessions view | designed |
+
+### 37.3 Opening in the right browser profile
+
+`foremain sessions open-link <url | link id> [--profile <name>]` opens a link in the browser profile signed in to the account that made it. Profiles are machine facts (30.1); which account each profile is signed in to comes from `sessions.browser_profiles` in the config (8.2), and the Google account Chrome shows for a profile is read from Chrome's `Local State` (`profile.info_cache.<dir>.user_name`) to check it. A sign-in to Claude's web app or to GitHub inside a profile is not readable without its cookies, which foremAIn does not read, so those come only from the config.
+
+| Case | Result | Status |
+|---|---|---|
+| One profile is declared for the link's account | Opened there: `open -na "Google Chrome" --args --profile-directory=<dir> <url>` on macOS, `google-chrome --profile-directory=<dir> <url>` on Linux; Playwright profiles by their user-data directory | designed |
+| No profile matches, or more than one | Not opened. Exit 1 with the link, the account that made it, the profiles that exist and their accounts, and the fix: add the profile to `sessions.browser_profiles`, or pass `--profile` | designed |
+| `--profile` names a profile declared for another account | Not opened; the same message, naming the mismatch | designed |
+
+### 37.4 Keeping links off the person's screen
+
+`guard.links` (off by default, 13.1; on with `policies.links: route`) refuses a shell call that would open a link in the person's own browser (`open <url>`, `xdg-open <url>`, `gh ... --web`, `python -m webbrowser`). The refusal says the link is recorded and where to open it: `foremain top`, key `l`, or `foremain sessions open-link <id>`; the one-shot override is `FOREMAIN_ALLOW=links`. A browser tool's navigation (Playwright `browser_navigate`, Claude in Chrome) is refused the same way when its browser runs headed, which the fingerprint reads from the tool's MCP server config (Playwright's `--headless` argument, 30.1); a headless one is allowed, and every navigation is recorded either way.
+
+### 37.5 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| LV0 | This section | written |
+| LV1 | `links` and `files` in `continuity-entry` (schema v2), filled from Claude Code transcripts and `tool.before`; `sessions links` | designed |
+| LV2 | The `l` view in `top`, with the counts note | designed |
+| LV3 | Browser profiles in the fingerprint; `sessions.browser_profiles`; `sessions open-link` with the mismatch warning | designed |
+| LV4 | Landing records joined to files; `f` and `r` in the view | designed |
+| LV5 | `guard.links` | designed |
+| LV6 | The Codex, Gemini, pi and Hermes transcript readers' links and files | designed |
