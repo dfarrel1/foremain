@@ -346,14 +346,10 @@ fn a_new_ask_is_pushed_once_to_ntfy() {
     assert!(body.contains("#ask=ask1-sess0001"), "{body}");
 }
 
-/// Design 11.1 and the phase 10 gate: an ask raised on host-b reaches the
-/// page on host-a through the bus, and the phone's answer goes back as an
-/// `ask-resolved` event that host-b applies (`ask_bus::apply`).
-#[test]
-fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
+/// Post host-b's ask `mabc123-bsess001` on bus `team`, as host-b's
+/// `foremain` does when the ask is raised.
+fn post_host_b_ask(home: &Path) {
     use foremain_core::ask_bus;
-    let t = tempfile::tempdir().unwrap();
-    let home = t.path();
     let summary: ask_bus::AskSummary = serde_json::from_value(serde_json::json!({
         "schema": ask_bus::ASK_SCHEMA, "id": "mabc123-bsess001", "harness": "codex",
         "session_id": "bsess001", "session": "billing", "machine": "host-b",
@@ -370,6 +366,16 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", text(&o));
+}
+
+/// Design 11.1 and the phase 10 gate: an ask raised on host-b reaches the
+/// page on host-a through the bus, and the phone's answer goes back as an
+/// `ask-resolved` event that host-b applies (`ask_bus::apply`).
+#[test]
+fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    post_host_b_ask(home);
 
     let srv = Server::start(home, &["--bus", "team"]);
     let v = srv.state();
@@ -425,5 +431,43 @@ fn an_ask_from_another_computer_is_shown_and_answered_through_the_bus() {
         out.contains("deploy now") && out.contains("phone:"),
         "{}",
         text(&o)
+    );
+}
+
+/// A team directory file that is present but does not parse is an error on
+/// the asks screen. The bus's asks are not folded without it, because then
+/// anyone could resolve them; a resolution is refused until it is fixed.
+#[test]
+fn a_directory_that_does_not_parse_is_shown_and_nothing_is_folded_without_it() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    post_host_b_ask(home);
+    let dir = home.join("config/foremain/converged/team");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("directory.json"), "{ not json").unwrap();
+
+    let srv = Server::start(home, &["--bus", "team"]);
+    let v = srv.state();
+    assert!(
+        v["asks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["id"] != "mabc123-bsess001"),
+        "no unchecked fold: {v}"
+    );
+    let skipped = v["asks_skipped"].to_string();
+    assert!(
+        skipped.contains("directory.json"),
+        "the error names the file: {v}"
+    );
+    let (status, body) = srv.post(
+        "/api/asks/mabc123-bsess001/answer",
+        &serde_json::json!({"text": "1"}),
+    );
+    assert!(!status.contains("200"), "{status} {body}");
+    assert!(
+        body.to_string().contains("directory.json"),
+        "{status} {body}"
     );
 }

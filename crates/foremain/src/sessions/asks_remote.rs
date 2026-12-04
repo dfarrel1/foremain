@@ -29,35 +29,75 @@ pub struct Remote {
 }
 
 /// The team directory this computer applied (`converged/team/directory.json`
-/// under the foremAIn config directory), when there is one.
-pub fn directory(config_dir: &Path) -> Option<TeamDirectory> {
+/// under the foremAIn config directory): `None` only when there is no such
+/// file. A file that does not read, does not parse or has problems is an
+/// error naming it, so the bus's asks are never folded without the
+/// directory's check of who may resolve them.
+pub fn directory(config_dir: &Path) -> Result<Option<TeamDirectory>, String> {
     let p = config_dir
         .join("converged")
         .join(foremain_core::converge::TEAM_DIRECTORY);
-    let text = std::fs::read_to_string(p).ok()?;
-    serde_json::from_str(&text).ok()
+    let text = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("team directory {}: {e}", p.display())),
+    };
+    let d: TeamDirectory =
+        serde_json::from_str(&text).map_err(|e| format!("team directory {}: {e}", p.display()))?;
+    let problems = d.problems();
+    if !problems.is_empty() {
+        return Err(format!(
+            "team directory {}: {}",
+            p.display(),
+            problems.join("; ")
+        ));
+    }
+    Ok(Some(d))
 }
 
 /// Every ask on every bus of this computer, by ask id. An ask seen on two
-/// buses keeps the first bus in name order.
+/// buses keeps the first bus in name order. A bus or namespace that cannot
+/// be read is left out and said in `skipped`.
 pub fn fold_all(
     env: &foremain_bus::env::Env,
     directory: Option<&TeamDirectory>,
+    skipped: &mut Vec<String>,
 ) -> BTreeMap<String, Remote> {
     let mut out = BTreeMap::new();
-    let Ok(buses) = crate::bus_watch::buses(env, &[], true) else {
-        return out;
+    let buses = match crate::bus_watch::buses(env, &[], true) {
+        Ok(b) => b,
+        Err(e) => {
+            skipped.push(format!("buses: {e:#}"));
+            return out;
+        }
     };
     for name in buses {
-        let Ok(layout) = foremain_bus::file::Layout::new(env, &name, false) else {
-            continue;
+        let layout = match foremain_bus::file::Layout::new(env, &name, false) {
+            Ok(l) => l,
+            Err(e) => {
+                skipped.push(format!("bus {name}: {e:#}"));
+                continue;
+            }
         };
         let bus = foremain_bus::file::Bus::new(layout);
-        let mut events = Vec::new();
-        for ns in bus.namespaces().unwrap_or_default() {
-            let size = bus.size(&ns).unwrap_or(0);
-            let Ok((recs, _)) = bus.read(&ns, size.saturating_sub(WINDOW)) else {
+        let namespaces = match bus.namespaces() {
+            Ok(n) => n,
+            Err(e) => {
+                skipped.push(format!("bus {name}: {e:#}"));
                 continue;
+            }
+        };
+        let mut events = Vec::new();
+        for ns in namespaces {
+            let read = bus
+                .size(&ns)
+                .and_then(|size| bus.read(&ns, size.saturating_sub(WINDOW)));
+            let recs = match read {
+                Ok((recs, _)) => recs,
+                Err(e) => {
+                    skipped.push(format!("bus {name} namespace {ns}: {e:#}"));
+                    continue;
+                }
             };
             events.extend(
                 recs.into_iter().map(|r| r.event).filter(|e| {
@@ -236,6 +276,18 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn directory_is_none_only_when_absent() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(directory(t.path()), Ok(None));
+        let dir = t.path().join("converged");
+        let file = dir.join(foremain_core::converge::TEAM_DIRECTORY);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{ not json").unwrap();
+        let e = directory(t.path()).unwrap_err();
+        assert!(e.contains("directory.json"), "{e}");
     }
 
     #[test]
