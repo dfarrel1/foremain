@@ -11,9 +11,11 @@ use std::time::Duration;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod collect;
+pub mod fleet;
+pub mod telemetry;
 
 /// Verbs that run.
-pub const BUILT: &[&str] = &["fingerprint"];
+pub const BUILT: &[&str] = &["fingerprint", "diff", "fleet"];
 
 /// The command tree.
 pub fn command() -> Command {
@@ -38,9 +40,52 @@ pub fn command() -> Command {
                         .help("One line of JSON"),
                 ),
         )
-        .subcommand(Command::new("diff").about("Compare two fingerprints (designed, not built)").arg(rest()))
-        .subcommand(Command::new("fleet").about("Fingerprint every registered machine and report drift (designed, not built)").arg(rest()))
+        .subcommand(
+            Command::new("diff")
+                .about("Compare two fingerprints as a plain table: item, each side, the newer side, severity")
+                .arg(Arg::new("a").required(true).value_name("A").help("A fingerprint file, or - for standard input"))
+                .arg(Arg::new("b").required(true).value_name("B").help("A fingerprint file, or - for standard input"))
+                .arg(json_arg()),
+        )
+        .subcommand(
+            Command::new("fleet")
+                .about("Fingerprint this computer, every computer in sessions.machines (SSH) and each exec target, and report drift against this computer")
+                .arg(
+                    Arg::new("hosts")
+                        .long("hosts")
+                        .value_name("A,B")
+                        .value_delimiter(',')
+                        .help("Only these computers [default: sessions.machines]"),
+                )
+                .arg(
+                    Arg::new("exec")
+                        .long("exec")
+                        .value_name("NAME=PREFIX")
+                        .action(ArgAction::Append)
+                        .help("A container or VM: a command prefix that runs its foremain, e.g. box='docker exec box foremain' (adds to peripheral.exec)"),
+                )
+                .arg(
+                    Arg::new("against")
+                        .long("against")
+                        .value_name("MACHINE")
+                        .help("Compare with this machine instead of this computer"),
+                )
+                .arg(
+                    Arg::new("no-otel")
+                        .long("no-otel")
+                        .action(ArgAction::SetTrue)
+                        .help("Do not send the check to the OTLP endpoint"),
+                )
+                .arg(json_arg()),
+        )
         .subcommand(Command::new("converge").about("Bring this machine to the declared instructions, memory and plugins (designed, not built)").arg(rest()))
+}
+
+fn json_arg() -> Arg {
+    Arg::new("json")
+        .long("json")
+        .action(ArgAction::SetTrue)
+        .help("Print the result as JSON")
 }
 
 fn rest() -> Arg {
@@ -54,6 +99,14 @@ fn rest() -> Arg {
 pub fn run(gm: &ArgMatches) -> ExitCode {
     match gm.subcommand() {
         Some(("fingerprint", m)) => fingerprint_cmd(m),
+        Some(("diff", m)) => diff_cmd(m),
+        Some(("fleet", m)) => match fleet_cmd(m) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("foremain peripheral fleet: {e}");
+                ExitCode::from(1)
+            }
+        },
         Some((verb, _)) => {
             eprintln!(
                 "foremain peripheral {verb}: {} (design section 30)",
@@ -160,4 +213,156 @@ fn version_of(prog: &str, path_var: &str, home: &Path) -> Option<String> {
             .filter(|l| !l.is_empty()),
         _ => None,
     }
+}
+
+fn read_fp(arg: &str) -> Result<foremain_core::peripheral::Fingerprint, String> {
+    let text = if arg == "-" {
+        let mut t = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut t).map_err(|e| e.to_string())?;
+        t
+    } else {
+        std::fs::read_to_string(arg).map_err(|e| format!("{arg}: {e}"))?
+    };
+    serde_json::from_str(&text).map_err(|e| format!("{arg}: not a peripheral fingerprint: {e}"))
+}
+
+fn diff_cmd(m: &ArgMatches) -> ExitCode {
+    let get = |k: &str| m.get_one::<String>(k).map_or("", String::as_str);
+    let (a, b) = match (read_fp(get("a")), read_fp(get("b"))) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("foremain peripheral diff: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let rows = foremain_core::peripheral_drift::diff(&a, &b);
+    if m.get_flag("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).unwrap_or_default()
+        );
+    } else {
+        print!("{}", foremain_core::peripheral_drift::render(&rows));
+    }
+    ExitCode::SUCCESS
+}
+
+/// `peripheral.exec` from the user config: container and VM names and the
+/// command prefix that runs each one's `foremain`.
+fn exec_targets(config_dir: &Path) -> std::collections::BTreeMap<String, String> {
+    let text = std::fs::read_to_string(config_dir.join("foremain/config.yaml")).unwrap_or_default();
+    let v: serde_norway::Value = serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
+    v.get("peripheral")
+        .and_then(|p| p.get("exec"))
+        .and_then(serde_norway::Value::as_mapping)
+        .map_or_default(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.as_str()?.to_owned(), v.as_str()?.to_owned())))
+                .collect()
+        })
+}
+
+/// What a fleet check found and sent.
+#[derive(Debug)]
+pub struct FleetRun {
+    /// The record written to `fleet.json`.
+    pub state: fleet::FleetState,
+    /// The report.
+    pub text: String,
+}
+
+/// Run one fleet check: read every target, compare, write `fleet.json`, and
+/// send the check to the OTLP endpoint when one is set and `otel` is true.
+pub fn run_fleet(
+    hosts: Option<&[String]>,
+    extra_exec: &[String],
+    against: Option<&str>,
+    otel: bool,
+) -> Result<FleetRun, String> {
+    let ctx = crate::sessions::ctx::Ctx::from_process()?;
+    let config_dir = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    let mut exec = exec_targets(&config_dir);
+    for e in extra_exec {
+        let (k, v) = e
+            .split_once('=')
+            .ok_or_else(|| format!("--exec {e}: expected NAME=PREFIX"))?;
+        exec.insert(k.to_owned(), v.to_owned());
+    }
+    let targets = fleet::targets(&ctx.machine, &ctx.config, hosts, &exec);
+    let reader = fleet::Live {
+        config: ctx.config.clone(),
+    };
+    let got = fleet::collect_all(&targets, &ctx.home, &reader);
+    let reference = against.unwrap_or(&ctx.machine).to_owned();
+    let taken_at = foremain_core::time::Timestamp::from_unix(ctx.now).rfc3339_seconds();
+    let (state, per) = fleet::assess(&got, &reference, &taken_at);
+    fleet::save(&ctx.state, &state)?;
+    let mut text = fleet::render(&got, &per, &reference);
+    if otel
+        && let Some(base) = crate::otel::send::endpoint(
+            |k| ctx.env.get(k).map(str::to_owned),
+            Some(&config_dir.join("foremain")),
+        )
+    {
+        let taken: Vec<telemetry::Taken<'_>> = got
+            .iter()
+            .filter_map(|g| {
+                let fp = g.result.as_ref().ok()?;
+                Some(telemetry::Taken {
+                    fp,
+                    container: matches!(g.target.reach, fleet::Reach::Exec(_))
+                        .then(|| g.target.name.clone()),
+                })
+            })
+            .collect();
+        let now_ns = u64::try_from(ctx.now).unwrap_or(0) * 1_000_000_000;
+        let party = foremain_bus::location::load_config(&foremain_bus::Env::from_process())
+            .map_or_else(|_| String::new(), |c| c.party);
+        let sender = crate::otel::send::Sender::new(&base, Duration::from_secs(10));
+        let sent = sender
+            .post(
+                "/v1/traces",
+                &telemetry::traces(&ctx.machine, now_ns, &taken, &per, &party),
+            )
+            .and_then(|()| {
+                sender.post(
+                    "/v1/metrics",
+                    &telemetry::metrics(now_ns, &taken, &per, &party),
+                )
+            });
+        text.push_str(&match sent {
+            Ok(()) => format!(
+                "Sent to {base}: one trace, {} drift events, the drift gauge.\n",
+                state.drift.len()
+            ),
+            Err(e) => format!("Not sent to {base}: {e}\n"),
+        });
+    }
+    Ok(FleetRun { state, text })
+}
+
+fn fleet_cmd(m: &ArgMatches) -> Result<ExitCode, String> {
+    let hosts: Option<Vec<String>> = m.get_many::<String>("hosts").map(|v| v.cloned().collect());
+    let exec: Vec<String> = m
+        .get_many::<String>("exec")
+        .map_or_default(|v| v.cloned().collect());
+    let r = run_fleet(
+        hosts.as_deref(),
+        &exec,
+        m.get_one::<String>("against").map(String::as_str),
+        !m.get_flag("no-otel"),
+    )?;
+    if m.get_flag("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&r.state).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", r.text);
+    }
+    Ok(ExitCode::SUCCESS)
 }

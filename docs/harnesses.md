@@ -26,7 +26,7 @@ Codex runs a hook only after the person trusts it: start `codex` and approve for
 | `SessionStart` | `session.start` | `source`: startup, resume, clear, compact, fork |
 | `UserPromptSubmit` | `prompt.submit` | |
 | `PreToolUse` (matcher `^(Bash\|apply_patch)$`) | `tool.before` | shell commands arrive as `Bash` (`tool_input.command`), file edits as `apply_patch` (the patch envelope in `tool_input.command`); a refusal exits 2 with the text on standard error |
-| `Stop` | `turn.end` | a send-back is `{"decision":"block","reason":...}` |
+| `Stop` | `turn.end` | a send-back is `{"decision":"block","reason":...}`; runs the repo's `check:` (`verify.check`, design 15.1) with a 660-second hook timeout |
 | `PreCompact` | `context.compact` | no added context: text goes to `systemMessage` |
 | `SessionEnd` | `session.end` | at most 3 seconds |
 

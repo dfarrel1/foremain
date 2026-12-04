@@ -30,6 +30,11 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
         "Time inside model turns polling or waiting on CI, per PR",
         include_str!("../../../../docs/observability/queries/ci-wait-per-pr.sql"),
     ),
+    (
+        "peripheral-drift",
+        "Peripheral drift per machine and day, beside weighted tokens and sessions (design 30.5)",
+        include_str!("../../../../docs/observability/queries/peripheral-drift.sql"),
+    ),
 ];
 
 /// The default `ClickHouse` HTTP address (the store recipe's).
