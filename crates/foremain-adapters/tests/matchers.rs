@@ -219,6 +219,7 @@ fn recorded_codex_events_parse() {
         ("user_prompt_submit.json", EventKind::PromptSubmit),
         ("pre_tool_use_bash.json", EventKind::ToolBefore),
         ("stop.json", EventKind::TurnEnd),
+        ("stop_continuing.json", EventKind::TurnEnd),
         ("session_end.json", EventKind::SessionEnd),
     ] {
         let text = std::fs::read_to_string(dir.join(file)).unwrap();
@@ -230,5 +231,24 @@ fn recorded_codex_events_parse() {
             "{file}"
         );
         assert!(e.transcript.is_some(), "{file}: transcript_path");
+    }
+}
+
+/// Recorded `Stop` inputs: the first stop of a turn, and the stop after a
+/// hook sent the agent back, which `verify.check` counts as one turn chain.
+#[test]
+fn recorded_stop_inputs_carry_the_turn_chain() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (file, continuing) in [("stop.json", false), ("stop_continuing.json", true)] {
+        let text = std::fs::read_to_string(base.join("claude-code/2.1.336").join(file)).unwrap();
+        let e = claude_code::parse_input(EventKind::TurnEnd, &text).unwrap();
+        assert_eq!(e.continuing, continuing, "claude-code {file}");
+        assert!(
+            e.session_id.is_some() && e.transcript.is_some(),
+            "claude-code {file}"
+        );
+        let text = std::fs::read_to_string(base.join("codex/0.172.0").join(file)).unwrap();
+        let e = codex::parse_input(EventKind::TurnEnd, &text).unwrap();
+        assert_eq!(e.continuing, continuing, "codex {file}");
     }
 }

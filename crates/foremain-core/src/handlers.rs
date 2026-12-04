@@ -14,6 +14,8 @@ pub mod names {
     pub const SCRATCH_REMOVE_OWN: &str = "scratch.remove-own";
     /// Handoff nudge.
     pub const HANDOFF_NUDGE: &str = "handoff.nudge";
+    /// The repo's check at the end of a turn (design 15.1).
+    pub const VERIFY_CHECK: &str = "verify.check";
 }
 
 /// `track.context`: when to pick up a track, and what a release says.

@@ -8,6 +8,7 @@
 pub mod ask;
 pub mod bus;
 pub mod bus_view;
+pub mod capacity;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;
@@ -27,6 +28,7 @@ pub mod memory;
 pub mod overlap;
 pub mod path;
 pub mod peripheral;
+pub mod peripheral_drift;
 pub mod personal;
 pub mod reap;
 pub mod records;
@@ -39,6 +41,7 @@ pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;
+pub mod verify;
 pub mod yaml;
 
 /// The foremAIn version, shared by the CLI, the daemon and the wasm module.
