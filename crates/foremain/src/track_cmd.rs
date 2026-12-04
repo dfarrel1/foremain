@@ -756,7 +756,7 @@ fn done_when_problems(repo: &Repo, items: &[DoneWhen]) -> Vec<(String, String)> 
                     Some(_) => None,
                 },
                 Ok(Evidence::Code(c)) => {
-                    foremain_core::claims::check(&c, file_at_head(repo, &c.path).as_deref())
+                    foremain_core::code_claims::check(&c, file_at_head(repo, &c.path).as_deref())
                 }
             };
             why.map(|w| (d.item.clone(), w))

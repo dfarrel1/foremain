@@ -332,8 +332,8 @@ pub enum Evidence {
     /// `read: <path>:<line>`: the file must have that line.
     Read { path: String, line: usize },
     /// A code claim (`` code: <path>:<line> `<quote>` <what it does> ``),
-    /// checked like `foremain claims check`.
-    Code(crate::claims::Claim),
+    /// checked like `foremain code-claims check`.
+    Code(crate::code_claims::Claim),
 }
 
 /// What a done-when item's evidence is, or why it is not evidence.
@@ -361,7 +361,7 @@ pub fn evidence(text: &str) -> Result<Evidence, String> {
         };
     }
     if let Some(r) = t.strip_prefix("read:") {
-        return match crate::claims::parse_cite(r.trim()) {
+        return match crate::code_claims::parse_cite(r.trim()) {
             Some((path, start, _)) => Ok(Evidence::Read { path, line: start }),
             None => {
                 Err("a read: line needs a repository path and line: read: <path>:<line>".to_owned())
@@ -369,7 +369,7 @@ pub fn evidence(text: &str) -> Result<Evidence, String> {
         };
     }
     if t.starts_with("code:") {
-        let (claims, bad) = crate::claims::parse(t);
+        let (claims, bad) = crate::code_claims::parse(t);
         return match (claims.into_iter().next(), bad.into_iter().next()) {
             (Some(c), _) => Ok(Evidence::Code(c)),
             (None, Some(b)) => Err(b.why),
