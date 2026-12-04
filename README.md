@@ -68,4 +68,8 @@ foremain doctor
 
 **From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
 
+## Contributing
+
+Take an issue before you start on it, so no two people or agents work on the same one. `foremain issue take <number>` assigns it to you, comments on it, and starts a track tied to it; when someone else holds it, the command names them and starts nothing. `foremain issue list --free` shows the issues nobody holds. Open one pull request per change from the track's branch; the pull request that closes the issue releases it.
+
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
