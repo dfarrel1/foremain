@@ -352,7 +352,10 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage" | "audit"]
+        [
+            "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
+            | "audit",
+        ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]

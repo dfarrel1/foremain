@@ -172,14 +172,26 @@ impl Style {
     /// Colour on or off.
     pub fn new(color: bool) -> Self {
         if color {
-            Self { bold: "\x1b[1m", dim: "\x1b[2m", accent: "\x1b[1;38;5;208m", reset: "\x1b[0m" }
+            Self {
+                bold: "\x1b[1m",
+                dim: "\x1b[2m",
+                accent: "\x1b[1;38;5;208m",
+                reset: "\x1b[0m",
+            }
         } else {
-            Self { bold: "", dim: "", accent: "", reset: "" }
+            Self {
+                bold: "",
+                dim: "",
+                accent: "",
+                reset: "",
+            }
         }
     }
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// `27 Nov – 4 Dec 2026` from two RFC 3339 times.
 pub fn span_text(since: &str, until: &str) -> String {
@@ -208,7 +220,7 @@ fn dots(label: &str, width: usize) -> String {
 }
 
 /// The terminal receipt. `width` is the terminal's columns.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
     let w = width.clamp(40, 72);
     let wide = w >= 68;
@@ -217,55 +229,127 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
     let rule = |c: char| format!("  {}\n", c.to_string().repeat(inner));
     let title = "FOREMAIN AUDIT";
     let when = span_text(&r.window.since, &r.window.until);
-    let pad = inner.saturating_sub(title.len() + when.chars().count()).max(1);
-    o.push_str(&format!("\n  {}{title}{}{}{when}\n", st.bold, st.reset, " ".repeat(pad)));
-    let who: Vec<String> = r.harnesses.iter().map(|h| format!("{} {}", h.name, count(h.sessions))).collect();
+    let pad = inner
+        .saturating_sub(title.len() + when.chars().count())
+        .max(1);
+    o.push_str(&format!(
+        "\n  {}{title}{}{}{when}\n",
+        st.bold,
+        st.reset,
+        " ".repeat(pad)
+    ));
+    let who: Vec<String> = r
+        .harnesses
+        .iter()
+        .map(|h| format!("{} {}", h.name, count(h.sessions)))
+        .collect();
     o.push_str(&format!(
         "  {}{} sessions ({}) · {} model calls{}\n",
         st.dim,
         count(r.sessions),
-        if who.is_empty() { "none".to_owned() } else { who.join(", ") },
+        if who.is_empty() {
+            "none".to_owned()
+        } else {
+            who.join(", ")
+        },
         count(r.model_calls),
         st.reset
     ));
     o.push_str(&rule('─'));
-    let cost_head = if r.billing == "api-equivalent" { "API-equiv" } else { "cost" };
+    let cost_head = if r.billing == "api-equivalent" {
+        "API-equiv"
+    } else {
+        "cost"
+    };
     if wide {
-        o.push_str(&format!("  {}{:>44}{:>10}{:>10}{}\n", st.dim, "count", "time", cost_head, st.reset));
+        o.push_str(&format!(
+            "  {}{:>44}{:>10}{:>10}{}\n",
+            st.dim, "count", "time", cost_head, st.reset
+        ));
     }
     let shown: Vec<&Line> = r.categories.iter().filter(|l| l.count > 0).collect();
     if shown.is_empty() {
         o.push_str("  Nothing on the receipt: no waste found by any rule.\n");
     }
     for l in &shown {
-        let time = if l.seconds > 0 { duration(l.seconds) } else { String::new() };
-        let cost = if l.usd >= 0.005 { money(l.usd) } else { String::new() };
+        let time = if l.seconds > 0 {
+            duration(l.seconds)
+        } else {
+            String::new()
+        };
+        let cost = if l.usd >= 0.005 {
+            money(l.usd)
+        } else {
+            String::new()
+        };
         let (time, cost) = if l.key == "destructive" {
-            let note = if l.refused == Some(l.count) { "(refused by foremAIn)" } else { "(would be refused)" };
-            (String::new(), note.to_owned())
+            let note = match l.refused {
+                Some(r) if r == l.count => "(all refused by a hook)".to_owned(),
+                Some(r) if r > 0 => format!("({} already refused)", count(r)),
+                _ => "(would be refused)".to_owned(),
+            };
+            (String::new(), note)
         } else {
             (time, cost)
         };
         if wide {
             if l.key == "destructive" {
-                o.push_str(&format!("  {}{:>8}  {:>18}\n", dots(l.label, 36), count(l.count), cost));
+                o.push_str(&format!(
+                    "  {}{:>8}  {:>22}\n",
+                    dots(l.label, 36),
+                    count(l.count),
+                    cost
+                ));
             } else {
-                o.push_str(&format!("  {}{:>8}{:>10}{:>10}\n", dots(l.label, 36), count(l.count), time, cost));
+                o.push_str(&format!(
+                    "  {}{:>8}{:>10}{:>10}\n",
+                    dots(l.label, 36),
+                    count(l.count),
+                    time,
+                    cost
+                ));
             }
         } else {
             o.push_str(&format!("  {}\n", l.label));
-            o.push_str(&format!("    {} {}  {time}  {cost}\n", count(l.count), l.unit));
+            o.push_str(&format!(
+                "    {} {}  {time}  {cost}\n",
+                count(l.count),
+                l.unit
+            ));
         }
-        let status = if l.fix_status == "built" { String::new() } else { format!(" ({})", l.fix_status) };
-        o.push_str(&format!("  {}    fix: {}{status}{}\n", st.dim, l.fix, st.reset));
+        let status = if l.fix_status == "built" {
+            String::new()
+        } else {
+            format!(" ({})", l.fix_status)
+        };
+        o.push_str(&format!(
+            "  {}    fix: {}{status}{}\n",
+            st.dim, l.fix, st.reset
+        ));
     }
     o.push_str(&rule('═'));
     let t = r.wasted;
-    let total_time = if t.seconds > 0 { duration(t.seconds) } else { "0m".into() };
-    if wide {
-        o.push_str(&format!("  {}{:<44}{:>10}{:>10}{}\n", st.bold, "WASTED", total_time, money(t.usd), st.reset));
+    let total_time = if t.seconds > 0 {
+        duration(t.seconds)
     } else {
-        o.push_str(&format!("  {}WASTED  {total_time}  {}{}\n", st.bold, money(t.usd), st.reset));
+        "0m".into()
+    };
+    if wide {
+        o.push_str(&format!(
+            "  {}{:<44}{:>10}{:>10}{}\n",
+            st.bold,
+            "WASTED",
+            total_time,
+            money(t.usd),
+            st.reset
+        ));
+    } else {
+        o.push_str(&format!(
+            "  {}WASTED  {total_time}  {}{}\n",
+            st.bold,
+            money(t.usd),
+            st.reset
+        ));
     }
     if r.spend_usd > 0.0 {
         let share = 100.0 * t.usd / r.spend_usd;
@@ -284,24 +368,54 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
         let a = format!("{}{}", sign(dt as f64), duration(dt.abs()));
         let b = format!("{}{}", sign(dm), money(dm.abs()));
         if wide {
-            o.push_str(&format!("  {}{label:<44}{a:>10}{b:>10}{}\n", st.dim, st.reset));
+            o.push_str(&format!(
+                "  {}{label:<44}{a:>10}{b:>10}{}\n",
+                st.dim, st.reset
+            ));
         } else {
             o.push_str(&format!("  {}{label}: {a} {b}{}\n", st.dim, st.reset));
         }
     }
     o.push('\n');
-    o.push_str(&format!("  OPERATOR TYPE  {}{}{}\n", st.accent, r.operator_type.name, st.reset));
+    o.push_str(&format!(
+        "  OPERATOR TYPE  {}{}{}\n",
+        st.accent, r.operator_type.name, st.reset
+    ));
     o.push_str(&format!("  {}\n\n", r.operator_type.line));
     o.push_str(&format!("  \u{201c}{}\u{201d}\n\n", r.closing));
-    let read: Vec<String> = r.harnesses.iter().map(|h| format!("{} ({} files)", h.name, count(h.files))).collect();
-    o.push_str(&format!("  {}Read: {}.{}\n", st.dim, if read.is_empty() { "nothing".into() } else { read.join(", ") }, st.reset));
-    let not_read: Vec<String> = r.skipped.iter().filter(|s| s.reason != "not found").map(|s| format!("{} ({})", s.name, s.reason)).collect();
+    let read: Vec<String> = r
+        .harnesses
+        .iter()
+        .map(|h| format!("{} ({} files)", h.name, count(h.files)))
+        .collect();
+    let mut notes = vec![format!(
+        "Read: {}.",
+        if read.is_empty() {
+            "nothing".into()
+        } else {
+            read.join(", ")
+        }
+    )];
+    let not_read: Vec<&str> = r
+        .skipped
+        .iter()
+        .filter(|s| s.reason != "not found")
+        .map(|s| s.name)
+        .collect();
     if !not_read.is_empty() {
-        o.push_str(&format!("  {}Not read: {}.{}\n", st.dim, not_read.join(", "), st.reset));
+        notes.push(format!("Found, no reader yet: {}.", not_read.join(", ")));
     }
     let unpriced = r.model_calls - r.priced_calls;
     if unpriced > 0 {
-        o.push_str(&format!("  {}{} calls on models with no list price are counted, not priced.{}\n", st.dim, count(unpriced), st.reset));
+        notes.push(format!(
+            "{} calls on models with no list price are counted, not priced.",
+            count(unpriced)
+        ));
+    }
+    for n in notes {
+        for chunk in wrap(&n, inner) {
+            o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
+        }
     }
     let billing = if r.billing == "api-equivalent" {
         "Dollars are API list prices for these tokens (read 4 Dec 2026). You have a subscription sign-in, so this is the API-equivalent, not your bill."
@@ -311,9 +425,18 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
     for chunk in wrap(billing, inner) {
         o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
     }
-    o.push_str(&format!("  {}Read-only. Nothing left this computer.{}\n\n", st.dim, st.reset));
-    o.push_str(&format!("  Share it   {}foremain audit --share{}\n", st.bold, st.reset));
-    o.push_str(&format!("  Fix it     {}github.com/dfarrel1/foremain{}\n\n", st.bold, st.reset));
+    o.push_str(&format!(
+        "  {}Read-only. Nothing left this computer.{}\n\n",
+        st.dim, st.reset
+    ));
+    o.push_str(&format!(
+        "  Share it   {}foremain audit --share{}\n",
+        st.bold, st.reset
+    ));
+    o.push_str(&format!(
+        "  Fix it     {}github.com/dfarrel1/foremain{}\n\n",
+        st.bold, st.reset
+    ));
     o
 }
 
@@ -342,8 +465,14 @@ mod tests {
 
     #[test]
     fn window_text() {
-        assert_eq!(span_text("2026-11-27T10:00:00Z", "2026-12-04T10:00:00Z"), "27 Nov – 4 Dec 2026");
-        assert_eq!(span_text("2025-12-28T10:00:00Z", "2026-01-04T10:00:00Z"), "28 Dec 2025 – 4 Jan 2026");
+        assert_eq!(
+            span_text("2026-11-27T10:00:00Z", "2026-12-04T10:00:00Z"),
+            "27 Nov – 4 Dec 2026"
+        );
+        assert_eq!(
+            span_text("2025-12-28T10:00:00Z", "2026-01-04T10:00:00Z"),
+            "28 Dec 2025 – 4 Jan 2026"
+        );
     }
 
     #[test]

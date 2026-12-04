@@ -52,6 +52,8 @@ pub struct Opts {
     pub since: i64,
     /// Local UTC offset in seconds.
     pub offset: i64,
+    /// Show a progress line on standard error.
+    pub progress: bool,
 }
 
 fn parse_since(s: &str, now: i64) -> Option<i64> {
@@ -59,7 +61,9 @@ fn parse_since(s: &str, now: i64) -> Option<i64> {
         let d: i64 = d.parse().ok()?;
         return (d > 0 && d <= 366).then_some(now - d * 86_400);
     }
-    foremain_core::time::Timestamp::parse(&format!("{s}T00:00:00Z")).map(|t| t.unix).filter(|t| *t < now)
+    foremain_core::time::Timestamp::parse(&format!("{s}T00:00:00Z"))
+        .map(|t| t.unix)
+        .filter(|t| *t < now)
 }
 
 /// The local UTC offset, from `date +%z` (`+0100`), so `TZ` is honoured.
@@ -80,25 +84,68 @@ fn local_offset() -> i64 {
 
 /// Read every file of every store, in parallel, and merge the streams of
 /// one session (a main transcript and its subagents) into one.
-pub fn gather(stores: &[Store]) -> (Vec<Session>, Vec<(&'static str, u64, u64)>) {
+pub fn gather(
+    stores: &[Store],
+    not_before: i64,
+    progress: bool,
+) -> (Vec<Session>, Vec<(&'static str, u64, u64)>) {
     let files: Vec<(&'static str, &PathBuf, Format)> = stores
         .iter()
         .flat_map(|s| s.files.iter().map(move |(p, f)| (s.harness, p, *f)))
         .collect();
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).min(16);
-    let chunk = files.len().div_ceil(threads).max(1);
+    // Largest first from a shared queue, so one big file does not hold up
+    // a thread that was handed several.
+    let mut files: Vec<(&'static str, &PathBuf, Format, u64)> = files
+        .into_iter()
+        .map(|(h, p, f)| (h, p, f, std::fs::metadata(p).map_or(0, |m| m.len())))
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.3));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let bytes: u64 = files.iter().map(|f| f.3).sum();
+    let threads = std::thread::available_parallelism()
+        .map_or(4, std::num::NonZero::get)
+        .min(32);
     let mut read: Vec<(&'static str, Session)> = std::thread::scope(|sc| {
-        let handles: Vec<_> = files
-            .chunks(chunk)
-            .map(|part| {
-                sc.spawn(move || {
-                    part.iter()
-                        .filter_map(|(h, p, f)| readers::read(p, *f).ok().map(|s| (*h, s)))
-                        .collect::<Vec<_>>()
+        if progress && !files.is_empty() {
+            sc.spawn(|| {
+                let total = files.len();
+                let gb = bytes as f64 / 1e9;
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let n = next.load(std::sync::atomic::Ordering::Relaxed).min(total);
+                    eprint!(
+                        "\r  Reading {} of {} agent session files ({gb:.1} GB) on this computer...",
+                        persona::count(n as u64),
+                        persona::count(total as u64)
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                eprint!("\r{}\r", " ".repeat(78));
+            });
+        }
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((h, p, f, _)) = files.get(i) else {
+                            break;
+                        };
+                        if let Ok(s) = readers::read(p, *f, not_before) {
+                            out.push((*h, s));
+                        }
+                    }
+                    out
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        let all = handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        all
     });
     let mut counts: Vec<(&'static str, u64, u64)> = Vec::new();
     for s in stores.iter().filter(|s| s.skipped.is_none()) {
@@ -124,7 +171,8 @@ pub fn gather(stores: &[Store]) -> (Vec<Session>, Vec<(&'static str, u64, u64)>)
 
 /// Whether a subscription sign-in is on this computer (design 35.4).
 fn subscription(h: &Homes) -> bool {
-    let has = |p: PathBuf, needle: &str| std::fs::read_to_string(p).is_ok_and(|t| t.contains(needle));
+    let has =
+        |p: PathBuf, needle: &str| std::fs::read_to_string(p).is_ok_and(|t| t.contains(needle));
     h.claude.join(".credentials.json").exists()
         || has(h.home.join(".claude.json"), "\"oauthAccount\"")
         || has(h.codex.join("auth.json"), "\"tokens\"")
@@ -141,11 +189,20 @@ fn from_history(path: &Path, before: i64) -> Option<Totals> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v.get("until_unix").and_then(Value::as_i64).is_some_and(|u| u <= before))
-        .last()
+        .rfind(|v| {
+            v.get("until_unix")
+                .and_then(Value::as_i64)
+                .is_some_and(|u| u <= before)
+        })
         .map(|v| Totals {
-            seconds: v.pointer("/wasted/seconds").and_then(Value::as_i64).unwrap_or(0),
-            usd: v.pointer("/wasted/usd").and_then(Value::as_f64).unwrap_or(0.0),
+            seconds: v
+                .pointer("/wasted/seconds")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            usd: v
+                .pointer("/wasted/usd")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
         })
 }
 
@@ -187,27 +244,44 @@ fn clipped(sessions: &[Session], since: i64, until: i64) -> Vec<Session> {
 pub fn audit(o: &Opts) -> Receipt {
     let len = o.now - o.since;
     let stores = readers::discover(&o.homes, o.since - len);
-    let (sessions, counts) = gather(&stores);
+    let (sessions, counts) = gather(&stores, o.since - len, o.progress);
     let current = clipped(&sessions, o.since, o.now);
     let m = rules::measure(&current, o.offset);
-    let reaches_back = sessions.iter().any(|s| s.calls.first().is_some_and(|c| c.ts < o.since - len / 2));
+    let reaches_back = sessions
+        .iter()
+        .any(|s| s.calls.first().is_some_and(|c| c.ts < o.since - len / 2));
     let previous = if reaches_back {
         let p = rules::measure(&clipped(&sessions, o.since - len, o.since - 1), o.offset);
-        Some(Previous { totals: render::totals(&p), from: "logs" })
+        Some(Previous {
+            totals: render::totals(&p),
+            from: "logs",
+        })
     } else {
-        from_history(&history_path(&o.homes.home), o.since + 3600).map(|t| Previous { totals: t, from: "history" })
+        from_history(&history_path(&o.homes.home), o.since + 3600).map(|t| Previous {
+            totals: t,
+            from: "history",
+        })
     };
     let harnesses = counts
         .iter()
         .map(|(name, files, _)| Read {
             name,
             files: *files,
-            sessions: m.sessions.iter().find(|(h, _)| h == name).map_or(0, |x| x.1),
+            sessions: m
+                .sessions
+                .iter()
+                .find(|(h, _)| h == name)
+                .map_or(0, |x| x.1),
         })
         .collect();
     let skipped = stores
         .iter()
-        .filter_map(|s| s.skipped.as_ref().map(|r| Skipped { name: s.harness, reason: r.clone() }))
+        .filter_map(|s| {
+            s.skipped.as_ref().map(|r| Skipped {
+                name: s.harness,
+                reason: r.clone(),
+            })
+        })
         .collect();
     let p = persona::pick(&m);
     Receipt {
@@ -224,12 +298,19 @@ pub fn audit(o: &Opts) -> Receipt {
         model_calls: m.calls,
         priced_calls: m.priced_calls,
         spend_usd: m.spend,
-        billing: if subscription(&o.homes) { "api-equivalent" } else { "api" },
+        billing: if subscription(&o.homes) {
+            "api-equivalent"
+        } else {
+            "api"
+        },
         prices_read_on: prices::READ_ON,
         categories: render::lines(&m),
         wasted: render::totals(&m),
         previous,
-        operator_type: OperatorType { name: p.name, line: p.line },
+        operator_type: OperatorType {
+            name: p.name,
+            line: p.line,
+        },
         closing: persona::closing(&m),
     }
 }
@@ -248,7 +329,10 @@ pub fn explain() -> String {
     ];
     let mut o = String::new();
     for (i, meta) in rules::META.iter().enumerate() {
-        o.push_str(&format!("{}\n  rule: {}\n  fix:  {} ({})\n\n", meta.label, rules[i], meta.fix, meta.status));
+        o.push_str(&format!(
+            "{}\n  rule: {}\n  fix:  {} ({})\n\n",
+            meta.label, rules[i], meta.fix, meta.status
+        ));
     }
     o.push_str("Every number is read from the agent logs on this computer. Nothing leaves it.\n");
     o
@@ -258,7 +342,11 @@ fn terminal_width() -> usize {
     std::env::var("COLUMNS")
         .ok()
         .and_then(|c| c.parse().ok())
-        .or_else(|| ratatui::crossterm::terminal::size().ok().map(|(w, _)| usize::from(w)))
+        .or_else(|| {
+            ratatui::crossterm::terminal::size()
+                .ok()
+                .map(|(w, _)| usize::from(w))
+        })
         .unwrap_or(80)
 }
 
@@ -269,44 +357,54 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let now = match m.get_one::<String>("now") {
-        Some(s) => match foremain_core::time::Timestamp::parse(s) {
-            Some(t) => t.unix,
-            None => {
+        Some(s) => {
+            let Some(t) = foremain_core::time::Timestamp::parse(s) else {
                 eprintln!("foremain audit: --now {s} is not an RFC 3339 time");
                 return ExitCode::from(2);
-            }
-        },
+            };
+            t.unix
+        }
         None => std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64),
     };
     let since_s = m.get_one::<String>("since").map_or("7d", String::as_str);
     let Some(since) = parse_since(since_s, now) else {
-        eprintln!("foremain audit: --since {since_s}: give a number of days (7d, 30d) up to 366, or a past date (2026-11-01)");
+        eprintln!(
+            "foremain audit: --since {since_s}: give a number of days (7d, 30d) up to 366, or a past date (2026-11-01)"
+        );
         return ExitCode::from(2);
     };
-    let homes = match m.get_one::<String>("home") {
-        Some(h) => Homes::at(Path::new(h)),
-        None => match Homes::from_env() {
-            Some(h) => h,
-            None => {
-                eprintln!("foremain audit: HOME is not set");
-                return ExitCode::from(2);
-            }
-        },
+    let Some(homes) = m
+        .get_one::<String>("home")
+        .map(|h| Homes::at(Path::new(h)))
+        .or_else(Homes::from_env)
+    else {
+        eprintln!("foremain audit: HOME is not set");
+        return ExitCode::from(2);
     };
     let offset = m
         .get_one::<String>("tz-offset")
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(local_offset);
-    let o = Opts { homes, now, since, offset };
+    let progress = !m.get_flag("json") && std::io::stderr().is_terminal();
+    let o = Opts {
+        homes,
+        now,
+        since,
+        offset,
+        progress,
+    };
     let r = audit(&o);
     if m.get_flag("json") {
         println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
     } else {
         let tty = std::io::stdout().is_terminal();
         let color = tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-        let width = m.get_one::<String>("width").and_then(|w| w.parse().ok()).unwrap_or_else(terminal_width);
+        let width = m
+            .get_one::<String>("width")
+            .and_then(|w| w.parse().ok())
+            .unwrap_or_else(terminal_width);
         print!("{}", render::terminal(&r, width, Style::new(color)));
     }
     if !m.get_flag("no-save")
@@ -323,7 +421,9 @@ mod tests {
 
     #[test]
     fn since_forms() {
-        let now = foremain_core::time::Timestamp::parse("2026-12-04T12:00:00Z").unwrap().unix;
+        let now = foremain_core::time::Timestamp::parse("2026-12-04T12:00:00Z")
+            .unwrap()
+            .unix;
         assert_eq!(parse_since("7d", now), Some(now - 7 * 86_400));
         assert_eq!(
             parse_since("2026-11-01", now),

@@ -14,15 +14,42 @@ pub struct Persona {
 
 /// Every type, in rule order.
 pub const PERSONAS: [Persona; 9] = [
-    Persona { name: "THE QUIET FOREMAN", line: "Your agents work, you answer, nothing burns. This is the screenshot other people frame." },
-    Persona { name: "THE DEMOLITION ENTHUSIAST", line: "Your agents reach for --force the way other people reach for coffee." },
-    Persona { name: "THE ABSENTEE LANDLORD", line: "Lots of tenants, all knocking, nobody home." },
-    Persona { name: "THE PEN PAL", line: "Your agents write back in seconds. You write back by the next tide." },
-    Persona { name: "THE KETTLE WATCHER", line: "Your agents stare at CI like it owes them money." },
-    Persona { name: "THE SLOT MACHINE", line: "Same lever, same command, one more pull." },
-    Persona { name: "THE ONE LONG CONVERSATION", line: "Every session is the same session, and it remembers everything." },
-    Persona { name: "THE NIGHT SHIFT", line: "The agents keep the lights on. Somebody should tell the landlord." },
-    Persona { name: "THE FOREMAN IN TRAINING", line: "Some waste, no single villain. The receipt has a line for each." },
+    Persona {
+        name: "THE QUIET FOREMAN",
+        line: "Your agents work, you answer, nothing burns. This is the screenshot other people frame.",
+    },
+    Persona {
+        name: "THE DEMOLITION ENTHUSIAST",
+        line: "Your agents reach for --force the way other people reach for coffee.",
+    },
+    Persona {
+        name: "THE ABSENTEE LANDLORD",
+        line: "Lots of tenants, all knocking, nobody home.",
+    },
+    Persona {
+        name: "THE PEN PAL",
+        line: "Your agents write back in seconds. You write back by the next tide.",
+    },
+    Persona {
+        name: "THE KETTLE WATCHER",
+        line: "Your agents stare at CI like it owes them money.",
+    },
+    Persona {
+        name: "THE SLOT MACHINE",
+        line: "Same lever, same command, one more pull.",
+    },
+    Persona {
+        name: "THE ONE LONG CONVERSATION",
+        line: "Every session is the same session, and it remembers everything.",
+    },
+    Persona {
+        name: "THE NIGHT SHIFT",
+        line: "The agents keep the lights on. Somebody should tell the landlord.",
+    },
+    Persona {
+        name: "THE FOREMAN IN TRAINING",
+        line: "Some waste, no single villain. The receipt has a line for each.",
+    },
 ];
 
 fn secs(m: &Measured, k: &str) -> f64 {
@@ -31,7 +58,10 @@ fn secs(m: &Measured, k: &str) -> f64 {
 
 /// Agent waste: time agents spent on reruns, CI and limits.
 pub fn agent_waste(m: &Measured) -> f64 {
-    ["rerun-failed", "rerun-slow", "ci-babysit", "limit-wait"].iter().map(|k| secs(m, k)).sum()
+    ["rerun-failed", "rerun-slow", "ci-babysit", "limit-wait"]
+        .iter()
+        .map(|k| secs(m, k))
+        .sum()
 }
 
 /// Total wasted dollars.
@@ -45,9 +75,13 @@ pub fn pick(m: &Measured) -> Persona {
     let idle = secs(m, "idle-on-you");
     let all = agent + idle;
     let money = waste_money(m);
-    let quiet_time = agent < 0.05 * m.active_secs as f64;
+    let quiet_time = agent <= 0.05 * m.active_secs as f64;
     let quiet_money = money < 0.05 * m.spend || m.spend == 0.0;
-    let rule = if quiet_time && quiet_money && idle < 0.05 * m.active_secs as f64 && m.get("destructive").count == 0 {
+    let rule = if quiet_time
+        && quiet_money
+        && idle <= 0.05 * m.active_secs as f64
+        && m.get("destructive").count == 0
+    {
         0
     } else if m.get("destructive").count >= 10 {
         1
@@ -55,11 +89,18 @@ pub fn pick(m: &Measured) -> Persona {
         2
     } else if idle > 0.5 * all {
         3
-    } else if agent > 0.0 && secs(m, "ci-babysit") >= secs(m, "rerun-failed") + secs(m, "rerun-slow") && secs(m, "ci-babysit") >= secs(m, "limit-wait") {
+    } else if agent > 0.0
+        && secs(m, "ci-babysit") >= secs(m, "rerun-failed") + secs(m, "rerun-slow")
+        && secs(m, "ci-babysit") >= secs(m, "limit-wait")
+    {
         4
-    } else if agent > 0.0 && secs(m, "rerun-failed") + secs(m, "rerun-slow") >= secs(m, "limit-wait") {
+    } else if agent > 0.0
+        && secs(m, "rerun-failed") + secs(m, "rerun-slow") >= secs(m, "limit-wait")
+    {
         5
-    } else if money > 0.0 && m.get("context-over-200k").money + m.get("cache-expired").money > 0.5 * money {
+    } else if money > 0.0
+        && m.get("context-over-200k").money + m.get("cache-expired").money > 0.5 * money
+    {
         6
     } else if m.night_share > 0.3 {
         7
@@ -69,51 +110,83 @@ pub fn pick(m: &Measured) -> Persona {
     PERSONAS[rule]
 }
 
-const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
 
 /// Templates per category; `{day}`, `{n}`, `{runs}`, `{time}`, `{money}`,
 /// `{program}` are filled from the receipt.
 pub const TEMPLATES: [(&str, [&str; 3]); 8] = [
-    ("rerun-failed", [
-        "The same failing {program} ran {runs} times in a row, unchanged, still failing.",
-        "{n} re-runs of commands nobody had touched since they failed.",
-        "Your agents asked one broken command the same question {runs} times.",
-    ]),
-    ("rerun-slow", [
-        "One slow {program} ran {runs} times hoping for a different ending.",
-        "{time} spent re-running slow commands to learn one more fact.",
-        "Your agents' favourite command this week was the one they had just run.",
-    ]),
-    ("ci-babysit", [
-        "Your agents spent {day} watching CI like it owed them money.",
-        "{time} of agents refreshing CI. The checks finished at the same speed.",
-        "CI got {n} visits this week. It did not get any faster.",
-    ]),
-    ("limit-wait", [
-        "Your agents spent {time} staring at a usage limit.",
-        "{day} was mostly a usage limit.",
-        "{n} stops at a usage limit, each one waiting for a reset.",
-    ]),
-    ("idle-on-you", [
-        "Your agents spent {day} waiting for you to look up.",
-        "{time} of agents sitting on a finished answer, waiting.",
-        "Answer ready, person away: {n} times this week.",
-    ]),
-    ("cache-expired", [
-        "{n} coffee breaks, each one paid for by re-reading the whole context.",
-        "Every pause over five minutes bought a full re-read: {money} this week.",
-        "The cache expired {n} times while the agents waited for a reply.",
-    ]),
-    ("context-over-200k", [
-        "{n} model calls carried more than 200k tokens of memory into every turn.",
-        "{money} spent re-reading context past the 200k line.",
-        "Some sessions never let go of anything: {money} of memory past 200k.",
-    ]),
-    ("destructive", [
-        "{n} destructive commands tried this week. The guards would have said no to each.",
-        "{n} attempts at the kind of git command that ends weekends.",
-        "Force pushes and hard resets: {n} tries, zero needed.",
-    ]),
+    (
+        "rerun-failed",
+        [
+            "The same failing {program} ran {runs} times in a row, unchanged, still failing.",
+            "{n} re-runs of commands nobody had touched since they failed.",
+            "Your agents asked one broken command the same question {runs} times.",
+        ],
+    ),
+    (
+        "rerun-slow",
+        [
+            "One slow {program} ran {runs} times hoping for a different ending.",
+            "{time} spent re-running slow commands to learn one more fact.",
+            "Your agents' favourite command this week was the one they had just run.",
+        ],
+    ),
+    (
+        "ci-babysit",
+        [
+            "Your agents spent {day} watching CI like it owed them money.",
+            "{time} of agents refreshing CI. The checks finished at the same speed.",
+            "CI got {n} visits this week. It did not get any faster.",
+        ],
+    ),
+    (
+        "limit-wait",
+        [
+            "Your agents spent {time} staring at a usage limit.",
+            "{day} was mostly a usage limit.",
+            "{n} stops at a usage limit, each one waiting for a reset.",
+        ],
+    ),
+    (
+        "idle-on-you",
+        [
+            "Your agents spent {day} waiting for you to look up.",
+            "{time} of agents sitting on a finished answer, waiting.",
+            "Answer ready, person away: {n} times this week.",
+        ],
+    ),
+    (
+        "cache-expired",
+        [
+            "{n} coffee breaks, each one paid for by re-reading the whole context.",
+            "Every pause over five minutes bought a full re-read: {money} this week.",
+            "The cache expired {n} times while the agents waited for a reply.",
+        ],
+    ),
+    (
+        "context-over-200k",
+        [
+            "{n} model calls carried more than 200k tokens of memory into every turn.",
+            "{money} spent re-reading context past the 200k line.",
+            "Some sessions never let go of anything: {money} of memory past 200k.",
+        ],
+    ),
+    (
+        "destructive",
+        [
+            "{n} destructive commands tried this week. The guards would have said no to each.",
+            "{n} attempts at the kind of git command that ends weekends.",
+            "Force pushes and hard resets: {n} tries, zero needed.",
+        ],
+    ),
 ];
 
 /// The line when nothing was wasted.
@@ -141,7 +214,7 @@ pub fn money(x: f64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -151,7 +224,10 @@ pub fn money(x: f64) -> String {
 
 /// `1,234`.
 pub fn count(n: u64) -> String {
-    money(n as f64).trim_start_matches('$').trim_end_matches(".00").to_owned()
+    money(n as f64)
+        .trim_start_matches('$')
+        .trim_end_matches(".00")
+        .to_owned()
 }
 
 fn fnv(parts: &[i64]) -> u64 {
@@ -172,14 +248,21 @@ pub fn closing(m: &Measured) -> String {
         .filter(|&i| m.tallies[i].count > 0 && KEYS[i] != "destructive")
         .max_by(|&a, &b| {
             let (ta, tb) = (&m.tallies[a], &m.tallies[b]);
-            ta.secs.cmp(&tb.secs).then(ta.money.total_cmp(&tb.money)).then(b.cmp(&a))
+            ta.secs
+                .cmp(&tb.secs)
+                .then(ta.money.total_cmp(&tb.money))
+                .then(b.cmp(&a))
         })
         .or_else(|| (m.get("destructive").count > 0).then_some(KEYS.len() - 1));
     let Some(i) = lead else {
         return QUIET_LINE.to_owned();
     };
     let t = &m.tallies[i];
-    let numbers: Vec<i64> = m.tallies.iter().flat_map(|t| [t.count as i64, t.secs, t.money as i64]).collect();
+    let numbers: Vec<i64> = m
+        .tallies
+        .iter()
+        .flat_map(|t| [t.count as i64, t.secs, t.money as i64])
+        .collect();
     let mut choices: Vec<&str> = TEMPLATES[i].1.to_vec();
     // A template needing a number the receipt lacks is not a choice.
     choices.retain(|c| {
@@ -197,11 +280,15 @@ pub fn closing(m: &Measured) -> String {
 
 fn worst_day(m: &Measured, i: usize) -> &'static str {
     let t = &m.tallies[i];
-    let by_secs = (0..7).max_by_key(|&d| (t.day_secs[d], std::cmp::Reverse(d))).unwrap_or(0);
+    let by_secs = (0..7)
+        .max_by_key(|&d| (t.day_secs[d], std::cmp::Reverse(d)))
+        .unwrap_or(0);
     let d = if t.day_secs[by_secs] > 0 {
         by_secs
     } else {
-        (0..7).max_by(|&a, &b| t.day_money[a].total_cmp(&t.day_money[b]).then(b.cmp(&a))).unwrap_or(0)
+        (0..7)
+            .max_by(|&a, &b| t.day_money[a].total_cmp(&t.day_money[b]).then(b.cmp(&a)))
+            .unwrap_or(0)
     };
     DAYS[d]
 }
@@ -215,7 +302,14 @@ pub fn fill(template: &str, m: &Measured, i: usize) -> String {
         .replace("{runs}", &count(t.max_runs))
         .replace("{time}", &duration(t.secs))
         .replace("{money}", &money(t.money))
-        .replace("{program}", if t.program.is_empty() { "command" } else { t.program })
+        .replace(
+            "{program}",
+            if t.program.is_empty() {
+                "command"
+            } else {
+                t.program
+            },
+        )
 }
 
 #[cfg(test)]
@@ -246,20 +340,44 @@ mod tests {
     fn every_type_is_reachable_by_its_rule() {
         let cases: Vec<(Measured, &str)> = vec![
             (measured(|_| {}), "THE QUIET FOREMAN"),
-            (measured(|m| set(m, "destructive", 0, 0.0, 12)), "THE DEMOLITION ENTHUSIAST"),
-            (measured(|m| {
-                set(m, "idle-on-you", 50_000, 0.0, 30);
-                m.peak_sessions = 8;
-            }), "THE ABSENTEE LANDLORD"),
-            (measured(|m| set(m, "idle-on-you", 50_000, 0.0, 30)), "THE PEN PAL"),
-            (measured(|m| set(m, "ci-babysit", 20_000, 5.0, 300)), "THE KETTLE WATCHER"),
-            (measured(|m| set(m, "rerun-slow", 20_000, 5.0, 30)), "THE SLOT MACHINE"),
-            (measured(|m| set(m, "context-over-200k", 0, 400.0, 3000)), "THE ONE LONG CONVERSATION"),
-            (measured(|m| {
-                set(m, "limit-wait", 20_000, 0.0, 2);
-                m.night_share = 0.5;
-            }), "THE NIGHT SHIFT"),
-            (measured(|m| set(m, "limit-wait", 20_000, 0.0, 2)), "THE FOREMAN IN TRAINING"),
+            (
+                measured(|m| set(m, "destructive", 0, 0.0, 12)),
+                "THE DEMOLITION ENTHUSIAST",
+            ),
+            (
+                measured(|m| {
+                    set(m, "idle-on-you", 50_000, 0.0, 30);
+                    m.peak_sessions = 8;
+                }),
+                "THE ABSENTEE LANDLORD",
+            ),
+            (
+                measured(|m| set(m, "idle-on-you", 50_000, 0.0, 30)),
+                "THE PEN PAL",
+            ),
+            (
+                measured(|m| set(m, "ci-babysit", 20_000, 5.0, 300)),
+                "THE KETTLE WATCHER",
+            ),
+            (
+                measured(|m| set(m, "rerun-slow", 20_000, 5.0, 30)),
+                "THE SLOT MACHINE",
+            ),
+            (
+                measured(|m| set(m, "context-over-200k", 0, 400.0, 3000)),
+                "THE ONE LONG CONVERSATION",
+            ),
+            (
+                measured(|m| {
+                    set(m, "limit-wait", 20_000, 0.0, 2);
+                    m.night_share = 0.5;
+                }),
+                "THE NIGHT SHIFT",
+            ),
+            (
+                measured(|m| set(m, "limit-wait", 20_000, 0.0, 2)),
+                "THE FOREMAN IN TRAINING",
+            ),
         ];
         for (m, want) in cases {
             assert_eq!(pick(&m).name, want);
@@ -272,7 +390,11 @@ mod tests {
             target: Some("receipt".into()),
             kind: Some("irony".into()),
         };
-        assert!(validate(&d, &["receipt"], &[]).is_ok(), "{text}: {:?}", validate(&d, &["receipt"], &[]));
+        assert!(
+            validate(&d, &["receipt"], &[]).is_ok(),
+            "{text}: {:?}",
+            validate(&d, &["receipt"], &[])
+        );
     }
 
     #[test]

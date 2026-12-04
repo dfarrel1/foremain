@@ -49,9 +49,11 @@ fn result_text(c: &Value) -> String {
     }
 }
 
-/// foremAIn's refusal text ends with its one-shot override line (13.3).
+/// A guard hook refused the call: foremAIn's refusal ends with its one-shot
+/// override line (13.3); its predecessor's with `AGENT_ALLOW_...=1`.
 fn refused_by_foremain(text: &str) -> bool {
     text.contains("FOREMAIN_ALLOW=")
+        || (text.contains("PreToolUse") && text.contains("AGENT_ALLOW_"))
 }
 
 fn tool_of(name: &str, input: &Value) -> (ToolKind, &'static str) {
@@ -81,6 +83,7 @@ fn shell_tool(cmd: &str, start: i64, call: Option<usize>) -> ToolCall {
 
 /// Read one Claude Code transcript. `subagent` drops its prompts: a
 /// subagent's brief is not its person speaking.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn claude(text: &str, file_id: &str, subagent: bool) -> Session {
     let mut s = Session::new("claude-code", file_id);
     let mut keys: HashMap<String, usize> = HashMap::new();
@@ -95,7 +98,7 @@ pub fn claude(text: &str, file_id: &str, subagent: bool) -> Session {
             && s.id == file_id
             && !id.is_empty()
         {
-            s.id = id.to_owned();
+            id.clone_into(&mut s.id);
         }
         let Some(m) = v.get("message") else { continue };
         let content = m.get("content");
@@ -141,7 +144,8 @@ pub fn claude(text: &str, file_id: &str, subagent: bool) -> Session {
                     if str_of(b, "type") != "tool_use" {
                         continue;
                     }
-                    let (kind, activity) = tool_of(str_of(b, "name"), b.get("input").unwrap_or(&Value::Null));
+                    let (kind, activity) =
+                        tool_of(str_of(b, "name"), b.get("input").unwrap_or(&Value::Null));
                     s.tools.push(ToolCall {
                         start: ts,
                         end: None,
@@ -175,7 +179,10 @@ pub fn claude(text: &str, file_id: &str, subagent: bool) -> Session {
                     last_agent = Some(ts);
                     continue;
                 }
-                if subagent || v.get("isMeta").and_then(Value::as_bool) == Some(true) || v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+                if subagent
+                    || v.get("isMeta").and_then(Value::as_bool) == Some(true)
+                    || v.get("isSidechain").and_then(Value::as_bool) == Some(true)
+                {
                     continue;
                 }
                 let text = match content {
@@ -210,8 +217,15 @@ fn exec_script_commands(js: &str) -> Vec<String> {
     while let Some(i) = rest.find("exec_command(") {
         rest = &rest[i + "exec_command(".len()..];
         let Some(j) = rest.find("cmd") else { break };
-        let after = rest[j + 3..].trim_start().trim_start_matches(':').trim_start();
-        let Some(q) = after.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+        let after = rest[j + 3..]
+            .trim_start()
+            .trim_start_matches(':')
+            .trim_start();
+        let Some(q) = after
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '"' | '\'' | '`'))
+        else {
             continue;
         };
         let mut cmd = String::new();
@@ -254,6 +268,7 @@ fn codex_exit_failed(text: &str) -> bool {
 }
 
 /// Read one Codex rollout file.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn codex(text: &str, file_id: &str) -> Session {
     let mut s = Session::new("codex", file_id);
     let mut model = String::new();
@@ -272,17 +287,17 @@ pub fn codex(text: &str, file_id: &str) -> Session {
             ("session_meta", _) => {
                 let id = str_of(p, "id");
                 if !id.is_empty() {
-                    s.id = id.to_owned();
+                    id.clone_into(&mut s.id);
                 }
             }
             ("turn_context", _) => {
                 if let Some(m) = p.get("model").and_then(Value::as_str) {
-                    model = m.to_owned();
+                    m.clone_into(&mut model);
                 }
             }
             ("event_msg", "thread_settings_applied") => {
                 if let Some(m) = p.pointer("/thread_settings/model").and_then(Value::as_str) {
-                    model = m.to_owned();
+                    m.clone_into(&mut model);
                 }
             }
             ("token_usage_record", _) => {
@@ -315,7 +330,8 @@ pub fn codex(text: &str, file_id: &str) -> Session {
             ("event_msg", "task_complete") => last_end = Some(ts),
             ("response_item", "function_call") => {
                 let name = str_of(p, "name");
-                let args: Value = serde_json::from_str(str_of(p, "arguments")).unwrap_or(Value::Null);
+                let args: Value =
+                    serde_json::from_str(str_of(p, "arguments")).unwrap_or(Value::Null);
                 let cmd = match (args.get("cmd"), args.get("command")) {
                     (Some(Value::String(c)), _) | (None, Some(Value::String(c))) => Some(c.clone()),
                     (None, Some(Value::Array(a))) => Some(
@@ -331,7 +347,9 @@ pub fn codex(text: &str, file_id: &str) -> Session {
                         let c = c
                             .strip_prefix("bash -lc ")
                             .or_else(|| c.strip_prefix("bash -c "))
-                            .map_or(c.clone(), |x| x.trim_matches(|ch| ch == '\'' || ch == '"').to_owned());
+                            .map_or(c.clone(), |x| {
+                                x.trim_matches(|ch| ch == '\'' || ch == '"').to_owned()
+                            });
                         shell_tool(&c, ts, None)
                     }
                     ("apply_patch", _) => ToolCall {
@@ -354,7 +372,10 @@ pub fn codex(text: &str, file_id: &str) -> Session {
                     },
                 };
                 s.tools.push(tool);
-                by_call.entry(str_of(p, "call_id").to_owned()).or_default().push(s.tools.len() - 1);
+                by_call
+                    .entry(str_of(p, "call_id").to_owned())
+                    .or_default()
+                    .push(s.tools.len() - 1);
             }
             ("response_item", "custom_tool_call") => {
                 let input = str_of(p, "input");
@@ -375,7 +396,10 @@ pub fn codex(text: &str, file_id: &str) -> Session {
                     s.tools.push(shell_tool(&c, ts, None));
                     idxs.push(s.tools.len() - 1);
                 }
-                by_call.entry(str_of(p, "call_id").to_owned()).or_default().extend(idxs);
+                by_call
+                    .entry(str_of(p, "call_id").to_owned())
+                    .or_default()
+                    .extend(idxs);
             }
             ("response_item", "function_call_output" | "custom_tool_call_output") => {
                 let text = match p.get("output") {
@@ -418,6 +442,7 @@ fn codex_call(ts: i64, model: &str, us: &Value) -> ModelCall {
 }
 
 /// Read one pi session file.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn pi(text: &str, file_id: &str) -> Session {
     let mut s = Session::new("pi", file_id);
     let mut uses: HashMap<String, usize> = HashMap::new();
@@ -430,7 +455,7 @@ pub fn pi(text: &str, file_id: &str) -> Session {
         if str_of(&v, "type") == "session" {
             let id = str_of(&v, "id");
             if !id.is_empty() {
-                s.id = id.to_owned();
+                id.clone_into(&mut s.id);
             }
             continue;
         }
@@ -468,7 +493,12 @@ pub fn pi(text: &str, file_id: &str) -> Session {
                     activity: None,
                 });
                 let ci = s.calls.len() - 1;
-                for b in m.get("content").and_then(Value::as_array).into_iter().flatten() {
+                for b in m
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
                     if str_of(b, "type") != "toolCall" {
                         continue;
                     }
@@ -520,7 +550,8 @@ pub fn pi(text: &str, file_id: &str) -> Session {
                     let t = &mut s.tools[i];
                     t.end = Some(ts);
                     t.refused = refused_by_foremain(&text);
-                    t.failed = t.refused || m.get("isError").and_then(Value::as_bool).unwrap_or(false);
+                    t.failed =
+                        t.refused || m.get("isError").and_then(Value::as_bool).unwrap_or(false);
                 }
             }
             _ => {}
@@ -546,7 +577,11 @@ impl Homes {
     /// From the environment.
     pub fn from_env() -> Option<Self> {
         let home = PathBuf::from(std::env::var_os("HOME")?);
-        let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let env = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
         Some(Self {
             claude: env("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
             codex: env("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
@@ -683,18 +718,45 @@ pub fn discover(h: &Homes, since: i64) -> Vec<Store> {
             stores.push(Store {
                 harness,
                 files: Vec::new(),
-                skipped: Some("found; this version has no reader for it yet".to_owned()),
+                skipped: Some("no reader yet".to_owned()),
             });
         }
     }
     stores
 }
 
-/// Read one file with its reader. The file id is its stem, used when the
-/// file names no session.
-pub fn read(path: &Path, format: Format) -> std::io::Result<Session> {
+/// Drop the lines whose `"timestamp"` is before `not_before`, without
+/// parsing them: a line goes only when its first and its last
+/// `"timestamp":` value are both older (the top-level one is one of the
+/// two in every store read here). A line with no timestamp is kept.
+fn recent_lines(text: &str, not_before: i64) -> String {
+    let cut = foremain_core::time::utc_seconds(not_before);
+    let cut = cut.get(..19).unwrap_or("");
+    let value = |line: &str, i: usize| -> Option<bool> {
+        let rest = line[i + 12..].trim_start_matches([' ', '"']);
+        let ts = rest.get(..19)?;
+        (ts.as_bytes()[4] == b'-').then(|| ts < cut)
+    };
+    let mut out = String::with_capacity(text.len() / 2);
+    for line in text.lines() {
+        let key = "\"timestamp\":";
+        let old = match (line.find(key), line.rfind(key)) {
+            (Some(a), Some(b)) => value(line, a) == Some(true) && value(line, b) == Some(true),
+            _ => false,
+        };
+        if !old {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Read one file with its reader, skipping lines older than `not_before`.
+/// The file id is its stem, used when the file names no session.
+pub fn read(path: &Path, format: Format, not_before: i64) -> std::io::Result<Session> {
     let bytes = std::fs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = recent_lines(&String::from_utf8_lossy(&bytes), not_before);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     Ok(match format {
         Format::Claude => claude(&text, stem, false),
@@ -743,7 +805,12 @@ not json"#;
     }
 
     fn t0(h: i64, m: i64, sec: i64) -> i64 {
-        foremain_core::time::Timestamp::parse("2026-12-01T00:00:00Z").unwrap().unix + h * 3600 + m * 60 + sec
+        foremain_core::time::Timestamp::parse("2026-12-01T00:00:00Z")
+            .unwrap()
+            .unix
+            + h * 3600
+            + m * 60
+            + sec
     }
 
     #[test]
@@ -786,8 +853,23 @@ not json"#;
     }
 
     #[test]
+    fn old_lines_are_dropped_before_parsing() {
+        let t = "{\"timestamp\":\"2026-11-01T00:00:00.000Z\",\"a\":1}\n{\"timestamp\":\"2026-12-02T00:00:00Z\",\"a\":2}\n{\"x\":3}\n";
+        let cut = foremain_core::time::Timestamp::parse("2026-12-01T00:00:00Z")
+            .unwrap()
+            .unix;
+        assert_eq!(
+            recent_lines(t, cut),
+            "{\"timestamp\":\"2026-12-02T00:00:00Z\",\"a\":2}\n{\"x\":3}\n"
+        );
+    }
+
+    #[test]
     fn exec_scripts_yield_their_commands() {
         let js = "await tools.exec_command({cmd:\"a \\\"b\\\"\"}); await tools.exec_command({ cmd: 'c' });";
-        assert_eq!(exec_script_commands(js), vec!["a \"b\"".to_owned(), "c".to_owned()]);
+        assert_eq!(
+            exec_script_commands(js),
+            vec!["a \"b\"".to_owned(), "c".to_owned()]
+        );
     }
 }

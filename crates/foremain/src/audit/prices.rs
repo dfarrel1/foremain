@@ -24,7 +24,13 @@ pub struct Price {
     pub long_over: Option<u64>,
 }
 
-const fn p(model: &'static str, input: f64, cache_write: f64, cache_read: f64, output: f64) -> Price {
+const fn p(
+    model: &'static str,
+    input: f64,
+    cache_write: f64,
+    cache_read: f64,
+    output: f64,
+) -> Price {
     Price {
         model,
         input,
@@ -78,7 +84,10 @@ pub const PRICES: &[Price] = &[
     p("gpt-5", 1.25, 1.25, 0.125, 10.00),
     p("gpt-5-mini", 0.25, 0.25, 0.025, 2.00),
     p("gpt-5-nano", 0.05, 0.05, 0.005, 0.40),
-    tiered(p("gemini-3.1-pro-preview", 2.00, 2.00, 0.20, 12.00), 200_000),
+    tiered(
+        p("gemini-3.1-pro-preview", 2.00, 2.00, 0.20, 12.00),
+        200_000,
+    ),
     p("gemini-3.8-flash", 0.75, 0.75, 0.075, 3.75),
     p("gemini-3.6-flash", 0.75, 0.75, 0.075, 3.75),
     p("gemini-3-flash-preview", 0.50, 0.50, 0.05, 3.00),
@@ -196,7 +205,9 @@ mod tests {
     use super::*;
 
     fn num(s: &str) -> f64 {
-        s.trim().parse().unwrap_or_else(|_| panic!("not a number: {s}"))
+        s.trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("not a number: {s}"))
     }
 
     #[test]
@@ -205,7 +216,11 @@ mod tests {
         let mut seen = 0;
         for line in doc.lines() {
             let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-            if cells.len() < 7 || !(cells[1].starts_with("claude") || cells[1].starts_with("gpt") || cells[1].starts_with("gemini")) {
+            if cells.len() < 7
+                || !(cells[1].starts_with("claude")
+                    || cells[1].starts_with("gpt")
+                    || cells[1].starts_with("gemini"))
+            {
                 continue;
             }
             let (id, long) = match cells[1].split_once(" (over") {
@@ -224,13 +239,20 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, PRICES.len() + LONG.len(), "every row in prices.rs is in prices.md");
+        assert_eq!(
+            seen,
+            PRICES.len() + LONG.len(),
+            "every row in prices.rs is in prices.md"
+        );
     }
 
     #[test]
     fn ids_are_normalized() {
         assert_eq!(normalize("claude-opus-4-5-20251101"), "claude-opus-4-5");
-        assert_eq!(normalize("anthropic/claude-sonnet-4-6"), "claude-sonnet-4-6");
+        assert_eq!(
+            normalize("anthropic/claude-sonnet-4-6"),
+            "claude-sonnet-4-6"
+        );
         assert_eq!(normalize("claude-opus-5-5[1m]"), "claude-opus-5-5");
         assert_eq!(normalize("claude-opus-4-5@20251101"), "claude-opus-4-5");
         assert_eq!(normalize("gpt-5.5"), "gpt-5.5");

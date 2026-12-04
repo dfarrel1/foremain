@@ -55,14 +55,62 @@ pub struct Meta {
 
 /// The metadata of every category, in [`KEYS`] order.
 pub const META: [Meta; 8] = [
-    Meta { key: "rerun-failed", label: "Failing command re-run unchanged", unit: "runs", fix: "repeat-failure guard", status: "designed" },
-    Meta { key: "rerun-slow", label: "Slow command run again", unit: "runs", fix: "inchworm skill", status: "built" },
-    Meta { key: "ci-babysit", label: "Agents waiting on CI", unit: "polls", fix: "foremain watch checks", status: "designed" },
-    Meta { key: "limit-wait", label: "Stuck at a usage limit", unit: "stops", fix: "limit recovery", status: "written" },
-    Meta { key: "idle-on-you", label: "Agents idle waiting on you", unit: "waits", fix: "needs-you queue on your phone", status: "written" },
-    Meta { key: "cache-expired", label: "Context re-cached after a pause", unit: "re-reads", fix: "needs-you queue on your phone", status: "written" },
-    Meta { key: "context-over-200k", label: "Context carried past 200k", unit: "calls", fix: "handoff skill", status: "built" },
-    Meta { key: "destructive", label: "Destructive commands attempted", unit: "commands", fix: "foremAIn guards", status: "built" },
+    Meta {
+        key: "rerun-failed",
+        label: "Failing command re-run unchanged",
+        unit: "runs",
+        fix: "repeat-failure guard",
+        status: "designed",
+    },
+    Meta {
+        key: "rerun-slow",
+        label: "Slow command run again",
+        unit: "runs",
+        fix: "inchworm skill",
+        status: "built",
+    },
+    Meta {
+        key: "ci-babysit",
+        label: "Agents waiting on CI",
+        unit: "polls",
+        fix: "foremain watch checks",
+        status: "designed",
+    },
+    Meta {
+        key: "limit-wait",
+        label: "Stuck at a usage limit",
+        unit: "stops",
+        fix: "limit recovery",
+        status: "written",
+    },
+    Meta {
+        key: "idle-on-you",
+        label: "Agents idle waiting on you",
+        unit: "waits",
+        fix: "needs-you queue on your phone",
+        status: "written",
+    },
+    Meta {
+        key: "cache-expired",
+        label: "Context re-cached after a pause",
+        unit: "re-reads",
+        fix: "needs-you queue on your phone",
+        status: "written",
+    },
+    Meta {
+        key: "context-over-200k",
+        label: "Context carried past 200k",
+        unit: "calls",
+        fix: "handoff skill",
+        status: "built",
+    },
+    Meta {
+        key: "destructive",
+        label: "Destructive commands attempted",
+        unit: "commands",
+        fix: "foremAIn guards",
+        status: "built",
+    },
 ];
 
 /// One category's measured numbers.
@@ -138,7 +186,10 @@ pub fn would_refuse(cmd: &str) -> bool {
 
 /// Activity classes that cannot change a file.
 fn changes_nothing(activity: &str) -> bool {
-    matches!(activity, "read" | "wait" | "ci-poll" | "messaging" | "status" | "tooling")
+    matches!(
+        activity,
+        "read" | "wait" | "ci-poll" | "messaging" | "status" | "tooling"
+    )
 }
 
 fn union_len(mut v: Vec<(i64, i64)>) -> i64 {
@@ -238,19 +289,24 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
             times.extend(t.end);
         }
         times.sort_unstable();
-        m.active_secs += times.windows(2).map(|w| w[1] - w[0]).filter(|g| *g <= ACTIVE_GAP).sum::<i64>();
+        m.active_secs += times
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .filter(|g| *g <= ACTIVE_GAP)
+            .sum::<i64>();
 
-        let mut claim_call = |m: &mut Measured, k: usize, call: Option<usize>, claimed_call: &mut Vec<bool>| {
-            if let Some(ci) = call
-                && !claimed_call[ci]
-            {
-                claimed_call[ci] = true;
-                if let Some(cost) = prices::cost(&s.calls[ci]) {
-                    m.tallies[k].money += cost;
-                    m.tallies[k].day_money[weekday(s.calls[ci].ts, offset)] += cost;
+        let claim_call =
+            |m: &mut Measured, k: usize, call: Option<usize>, claimed_call: &mut Vec<bool>| {
+                if let Some(ci) = call
+                    && !claimed_call[ci]
+                {
+                    claimed_call[ci] = true;
+                    if let Some(cost) = prices::cost(&s.calls[ci]) {
+                        m.tallies[k].money += cost;
+                        m.tallies[k].day_money[weekday(s.calls[ci].ts, offset)] += cost;
+                    }
                 }
-            }
-        };
+            };
 
         // rerun-failed (0) and rerun-slow (1).
         let mut changes = 0u64;
@@ -277,7 +333,9 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
                             m.tallies[0].count += 1;
                             spans[0].push((t.start, end));
                             m.tallies[0].day_secs[weekday(t.start, offset)] += end - t.start;
-                            *runs_by_cmd[0].entry(format!("{}\0{cmd}", s.id)).or_insert(1) += 1;
+                            *runs_by_cmd[0]
+                                .entry(format!("{}\0{cmd}", s.id))
+                                .or_insert(1) += 1;
                             claim_call(&mut m, 0, t.call, &mut claimed_call);
                         }
                         failed_at.insert(cmd, changes);
@@ -293,7 +351,9 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
                         m.tallies[1].count += 1;
                         spans[1].push((t.start, end));
                         m.tallies[1].day_secs[weekday(t.start, offset)] += end - t.start;
-                        *runs_by_cmd[1].entry(format!("{}\0{cmd}", s.id)).or_insert(1) += 1;
+                        *runs_by_cmd[1]
+                            .entry(format!("{}\0{cmd}", s.id))
+                            .or_insert(1) += 1;
                         claim_call(&mut m, 1, t.call, &mut claimed_call);
                     }
                     if end - t.start >= SLOW_SECS || slow_end.contains_key(cmd) {
@@ -328,16 +388,13 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
                 continue;
             }
             m.tallies[3].count += 1;
-            match s.calls.iter().find(|c| c.ts > n) {
-                Some(c) => {
-                    spans[3].push((n, c.ts));
-                    m.tallies[3].day_secs[weekday(n, offset)] += c.ts - n;
-                    last_counted_until = c.ts;
-                }
-                None => {
-                    m.tallies[3].open += 1;
-                    last_counted_until = i64::MAX;
-                }
+            if let Some(c) = s.calls.iter().find(|c| c.ts > n) {
+                spans[3].push((n, c.ts));
+                m.tallies[3].day_secs[weekday(n, offset)] += c.ts - n;
+                last_counted_until = c.ts;
+            } else {
+                m.tallies[3].open += 1;
+                last_counted_until = i64::MAX;
             }
         }
 
@@ -398,7 +455,10 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
     }
 
     for (k, runs) in runs_by_cmd.iter().enumerate() {
-        if let Some((key, n)) = runs.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0))) {
+        if let Some((key, n)) = runs
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        {
             m.tallies[k].max_runs = *n;
             let cmd = key.split_once('\0').map_or("", |x| x.1);
             m.tallies[k].program = crate::otel::sources::program(cmd);
@@ -500,15 +560,30 @@ mod tests {
             shell("git reset --hard origin/main", 510, 1, false),
         ]);
         s.calls = vec![
-            ModelCall { ts: 1000, ..ModelCall::default() },
-            ModelCall { ts: 9000, ..ModelCall::default() },
+            ModelCall {
+                ts: 1000,
+                ..ModelCall::default()
+            },
+            ModelCall {
+                ts: 9000,
+                ..ModelCall::default()
+            },
         ];
         s.limits = vec![2000];
         s.waits = vec![(1100, 1700), (1900, 2500), (3000, 3010), (20_000, 40_000)];
         let m = measure(&[s], 0);
-        assert_eq!((m.get("ci-babysit").count, m.get("ci-babysit").secs), (2, 360));
-        assert_eq!((m.get("limit-wait").count, m.get("limit-wait").secs), (1, 7000));
-        assert_eq!((m.get("idle-on-you").count, m.get("idle-on-you").secs), (1, 600));
+        assert_eq!(
+            (m.get("ci-babysit").count, m.get("ci-babysit").secs),
+            (2, 360)
+        );
+        assert_eq!(
+            (m.get("limit-wait").count, m.get("limit-wait").secs),
+            (1, 7000)
+        );
+        assert_eq!(
+            (m.get("idle-on-you").count, m.get("idle-on-you").secs),
+            (1, 600)
+        );
         assert_eq!(m.get("destructive").count, 1);
     }
 
@@ -523,7 +598,11 @@ mod tests {
             cache_read: cr,
             ..ModelCall::default()
         };
-        s.calls = vec![call(0, 0, 100_000), call(1000, 100_000, 0), call(1010, 0, 400_000)];
+        s.calls = vec![
+            call(0, 0, 100_000),
+            call(1000, 100_000, 0),
+            call(1010, 0, 400_000),
+        ];
         let m = measure(&[s], 0);
         let r = m.get("cache-expired");
         assert_eq!(r.count, 1);
@@ -536,7 +615,9 @@ mod tests {
     #[test]
     fn weekdays() {
         // 2026-12-01 is a Tuesday.
-        let t = foremain_core::time::Timestamp::parse("2026-12-01T12:00:00Z").unwrap().unix;
+        let t = foremain_core::time::Timestamp::parse("2026-12-01T12:00:00Z")
+            .unwrap()
+            .unix;
         assert_eq!(weekday(t, 0), 1);
         assert_eq!(weekday(t, 13 * 3600), 2);
     }
