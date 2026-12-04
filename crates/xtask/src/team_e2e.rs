@@ -1142,19 +1142,13 @@ fn live_scenarios(
     record(
         "5. delivery holds across a partition and catches up after it",
         (|| {
-            let Place::SshDocker(host, cont) = &c.place else {
-                return Ok("needs a container machine".into());
+            let (host, cont) = match &c.place {
+                Place::SshDocker(h, x) => (Some(h.as_str()), x.as_str()),
+                Place::Docker(x) => (None, x.as_str()),
+                Place::Local | Place::Ssh(_) => return Ok("needs a container machine".into()),
             };
-            let net = |verb: &str| {
-                Command::new("ssh")
-                    .args([
-                        host.as_str(),
-                        "--",
-                        &format!("docker network {verb} bridge {}", shq(cont)),
-                    ])
-                    .status()
-            };
-            net("disconnect").map_err(|e| e.to_string())?;
+            let net = |verb: &str| docker_on(host, &["network", verb, "bridge", cont]);
+            net("disconnect")?;
             let from_a = a.post("a-live", "a during the partition", "")?;
             let from_c = c.post("", "c during the partition", "")?;
             wait("A's event on B", || b.team_file().contains(&from_a), logs)?;
@@ -1163,7 +1157,7 @@ fn live_scenarios(
                 let _ = net("connect");
                 return Err("an event crossed the partition".into());
             }
-            net("connect").map_err(|e| e.to_string())?;
+            net("connect")?;
             for p in [a, b, c] {
                 wait(
                     "catch-up",
