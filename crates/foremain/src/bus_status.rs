@@ -25,6 +25,7 @@ pub fn status_command() -> Command {
         .about("Who is up on each bus and whether each direction of each link delivers; exit 1 when anything is degraded")
         .arg(Arg::new("bus").long("bus").value_name("NAME").help("Only this bus"))
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print JSON"))
+        .arg(Arg::new("line").long("line").action(ArgAction::SetTrue).conflicts_with("json").help("One line for a status bar: each degraded bus in red, else \"bus ok\""))
 }
 
 pub fn repair_command() -> Command {
@@ -80,10 +81,339 @@ pub fn lane_degraded(h: &Health, now: i64) -> bool {
     !abusd_fresh(h, now) || h.degraded(now)
 }
 
+/// One short phrase for a lane, and whether it is degraded: what `foremain
+/// top`, `foremain bus watch` and `foremain bus status --line` show. A late
+/// direction is named with how long, and the repair under way with it.
+pub fn short(h: &Health, now: i64) -> (String, bool) {
+    let name = lane_name(h);
+    if !abusd_fresh(h, now) {
+        return (
+            format!(
+                "{name}: abusd not running ({} since its last write)",
+                ago(now, h.updated)
+            ),
+            true,
+        );
+    }
+    let mut late = vec![];
+    let mut newest: Option<(String, i64)> = None;
+    for l in h.links(now) {
+        if let Dir::Late { since, .. } = l.from {
+            late.push(format!("from {} NOT ARRIVING {}", l.peer, ago(now, since)));
+        }
+        if let Dir::Late { since, .. } = l.to {
+            late.push(format!("to {} NOT ARRIVING {}", l.peer, ago(now, since)));
+        }
+        if let Dir::Ok { last } = l.from
+            && newest.as_ref().is_none_or(|(_, t)| last > *t)
+        {
+            newest = Some((l.peer.clone(), last));
+        }
+    }
+    if late.is_empty() {
+        return match newest {
+            Some((peer, t)) => (
+                format!("{name}: live, last from {peer} {}", ago(now, t)),
+                false,
+            ),
+            None if h.peers.is_empty() => (format!("{name}: no other computer"), false),
+            None => (format!("{name}: waiting to hear a peer"), false),
+        };
+    }
+    let mut s = format!("{name}: {}", late.join(", "));
+    if h.mode(now) == Mode::Ssh {
+        s.push_str("; carried by ssh");
+    }
+    if let Some(r) = &h.repair
+        && now - r.at <= h.degraded_after * 2
+        && r.step != "healed"
+    {
+        s.push_str(&format!("; repair {} {} ago", r.step, ago(now, r.at)));
+    }
+    (s, true)
+}
+
+/// Every lane's short phrase from the health directory.
+pub fn shorts(env: &Env, now: i64) -> Vec<(String, bool)> {
+    health_dir(env).map_or_else(
+        |_| vec![],
+        |d| load(&d).iter().map(|h| short(h, now)).collect(),
+    )
+}
+
 fn lane_name(h: &Health) -> String {
     match h.ns.strip_prefix("shared/") {
         Some(space) => format!("{}@{space}", h.bus),
         None => h.bus.clone(),
+    }
+}
+
+/// How one piece of a bus row is drawn: green delivering, amber slow,
+/// red not arriving or broken, grey not known yet (a peer that has not
+/// joined, a direction nobody reports). `Label` is the bus and peer name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Label,
+    Good,
+    Slow,
+    Bad,
+    Idle,
+}
+
+/// Between the pieces of a bus row's text.
+pub const SEP: &str = " · ";
+
+/// Text and level of each piece of one row.
+pub type Row = Vec<(String, Level)>;
+
+const NOT_JOINED: &str = "not joined yet";
+
+/// Reconnects in an hour from which a link counts as flapping (red).
+const FLAPPING: usize = 6;
+
+/// One delivering direction: green while its last delivery is within half
+/// the degraded limit, amber after that.
+fn delivering(dir: &str, now: i64, last: i64, limit: i64) -> (String, Level) {
+    // `dir` names both ends, "desktop → laptop", so a row read on another
+    // computer's screen cannot be taken the wrong way round.
+    if now - last <= limit / 2 {
+        (format!("{dir} {} ago", ago(now, last)), Level::Good)
+    } else {
+        (format!("{dir} {} ago (slow)", ago(now, last)), Level::Slow)
+    }
+}
+
+fn dir_piece(dir: &str, d: &Dir, now: i64, limit: i64) -> (String, Level) {
+    match d {
+        Dir::Ok { last } => delivering(dir, now, *last, limit),
+        Dir::Late { since, .. } => (
+            format!("{dir} NOT ARRIVING {}", ago(now, *since)),
+            Level::Bad,
+        ),
+        Dir::Unknown(_) => (format!("{dir} unknown"), Level::Idle),
+    }
+}
+
+/// The rows for one lane of a `health.v2` file: one per peer, with both
+/// directions. A configured peer never heard and never seen on the link is
+/// "not joined yet", in grey: waiting for it is not a bus fault.
+pub fn rows(h: &Health, now: i64) -> Vec<Row> {
+    let name = (lane_name(h), Level::Label);
+    if !abusd_fresh(h, now) {
+        return vec![vec![
+            name,
+            (
+                format!(
+                    "abusd not running ({} since its last write)",
+                    ago(now, h.updated)
+                ),
+                Level::Bad,
+            ),
+        ]];
+    }
+    if h.peers.is_empty() {
+        return vec![vec![name, ("no other computer".into(), Level::Idle)]];
+    }
+    let mut out = vec![];
+    for l in h.links(now) {
+        let p = &h.peers[&l.peer];
+        let mut row = vec![name.clone(), (l.peer.clone(), Level::Label)];
+        if p.last_heard().is_none() && p.appeared.is_empty() && p.up != Some(true) {
+            row.push((NOT_JOINED.into(), Level::Idle));
+            out.push(row);
+            continue;
+        }
+        let from = format!("{} → {}", l.peer, h.me);
+        let to = format!("{} → {}", h.me, l.peer);
+        row.push(dir_piece(&from, &l.from, now, h.degraded_after));
+        row.push(dir_piece(&to, &l.to, now, h.degraded_after));
+        let flaps = p.reconnects(now);
+        if flaps > 0 {
+            row.push((
+                format!("{flaps} reconnect(s) in 1h"),
+                if flaps >= FLAPPING {
+                    Level::Bad
+                } else {
+                    Level::Slow
+                },
+            ));
+        }
+        if p.drift.is_some() {
+            row.push(("config drift".into(), Level::Bad));
+        }
+        if l.from.is_late() || l.to.is_late() {
+            if h.mode(now) == Mode::Ssh {
+                row.push(("carried by ssh".into(), Level::Slow));
+            }
+            if let Some(r) = &h.repair
+                && now - r.at <= h.degraded_after * 2
+                && r.step != "healed"
+            {
+                row.push((
+                    format!("repair {} {} ago", r.step, ago(now, r.at)),
+                    Level::Bad,
+                ));
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// The rows for a version 1 health file (the agent-bus daemon): it records
+/// only what arrived here, so the outgoing direction is unknown.
+pub fn rows_v1(v: &Value, me: &str, now: i64) -> Vec<Row> {
+    let bus = v.get("bus").and_then(Value::as_str).unwrap_or("?");
+    let label = match v.get("ns").and_then(Value::as_str) {
+        Some(ns) if ns != "internal" && !ns.is_empty() => {
+            format!("{bus}@{}", ns.strip_prefix("shared/").unwrap_or(ns))
+        }
+        _ => bus.to_owned(),
+    };
+    let name = (label, Level::Label);
+    let stale = v.get("stale_after").and_then(Value::as_i64).unwrap_or(900);
+    let updated = v.get("updated").and_then(Value::as_i64).unwrap_or(0);
+    if now - updated > stale {
+        return vec![vec![
+            name,
+            (
+                format!(
+                    "abusd not running ({} since its last write)",
+                    ago(now, updated)
+                ),
+                Level::Bad,
+            ),
+        ]];
+    }
+    let Some(peers) = v
+        .get("peers")
+        .and_then(Value::as_object)
+        .filter(|p| !p.is_empty())
+    else {
+        return vec![vec![name, ("no other computer".into(), Level::Idle)]];
+    };
+    peers
+        .iter()
+        .map(|(peer, p)| {
+            let mut row = vec![name.clone(), (peer.clone(), Level::Label)];
+            let last = ["last_event", "last_canary"]
+                .iter()
+                .filter_map(|k| p.get(*k).and_then(Value::as_i64))
+                .max();
+            let from = format!("{peer} → {me}");
+            let to = (format!("{me} → {peer} unknown"), Level::Idle);
+            let started = v.get("started").and_then(Value::as_i64);
+            match last {
+                None if started.is_none_or(|s| now - s <= stale) => {
+                    row.push((NOT_JOINED.into(), Level::Idle));
+                }
+                // Nothing since the daemon started: what came before its
+                // restart says nothing about the link now.
+                Some(t)
+                    if started.is_some_and(|s| t < s) && now - started.unwrap_or(0) <= stale =>
+                {
+                    row.push((
+                        format!(
+                            "{from} nothing since abusd start {} ago",
+                            ago(now, started.unwrap_or(0))
+                        ),
+                        Level::Idle,
+                    ));
+                    row.push(to);
+                }
+                None => {
+                    row.push((
+                        format!("{from} NOT ARRIVING {}", ago(now, started.unwrap_or(now))),
+                        Level::Bad,
+                    ));
+                    row.push(to);
+                }
+                Some(t) if now - t > stale => {
+                    row.push((format!("{from} NOT ARRIVING {}", ago(now, t)), Level::Bad));
+                    row.push(to);
+                }
+                Some(t) => {
+                    row.push(delivering(&from, now, t, stale));
+                    row.push(to);
+                }
+            }
+            if p.get("drift")
+                .is_some_and(|d| !d.is_null() && d != &Value::Bool(false))
+            {
+                row.push(("config drift".into(), Level::Bad));
+            }
+            row
+        })
+        .collect()
+}
+
+/// A row as one line of text, for `sessions --json`, `serve` and other
+/// computers' `top`: the pieces joined by [`SEP`], prefixed `WARN ` when a
+/// piece is red.
+pub fn row_line(row: &Row) -> String {
+    let text = row
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(SEP);
+    if row.iter().any(|(_, l)| *l == Level::Bad) {
+        format!("WARN {text}")
+    } else {
+        text
+    }
+}
+
+/// The pieces of a line [`row_line`] wrote, with their levels, so another
+/// computer's rows draw in the same colours. A line from an older foremain
+/// (no [`SEP`]) is one piece, red when it starts `WARN`.
+pub fn parse_line(line: &str) -> Row {
+    let warn = line.starts_with("WARN ");
+    let text = line.strip_prefix("WARN ").unwrap_or(line);
+    if !text.contains(SEP) {
+        let text = text.strip_prefix("bus ").unwrap_or(text);
+        let level = if warn { Level::Bad } else { Level::Label };
+        return vec![(text.to_owned(), level)];
+    }
+    text.split(SEP)
+        .enumerate()
+        .map(|(i, piece)| {
+            let level = if i < 2 && !is_state(piece) {
+                Level::Label
+            } else {
+                piece_level(piece)
+            };
+            (piece.to_owned(), level)
+        })
+        .collect()
+}
+
+fn is_state(piece: &str) -> bool {
+    piece == NOT_JOINED || piece == "no other computer" || piece.starts_with("abusd not running")
+}
+
+fn piece_level(piece: &str) -> Level {
+    if piece.contains("NOT ARRIVING")
+        || piece.starts_with("abusd not running")
+        || piece == "config drift"
+        || piece.starts_with("repair ")
+    {
+        Level::Bad
+    } else if let Some(n) = piece.strip_suffix(" reconnect(s) in 1h") {
+        if n.parse::<usize>().is_ok_and(|n| n >= FLAPPING) {
+            Level::Bad
+        } else {
+            Level::Slow
+        }
+    } else if piece.ends_with("(slow)") || piece == "carried by ssh" {
+        Level::Slow
+    } else if piece == NOT_JOINED
+        || piece.ends_with(" unknown")
+        || piece.contains(" nothing since abusd start ")
+        || piece == "no other computer"
+    {
+        Level::Idle
+    } else {
+        Level::Good
     }
 }
 
@@ -325,7 +655,23 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
     let sessions = sessions();
     let parties = parties(env);
     let degraded = lanes.is_empty() || lanes.iter().any(|h| lane_degraded(h, now));
-    if m.get_flag("json") {
+    if m.get_flag("line") {
+        let paint =
+            Paint(std::io::stdout().is_terminal() || std::env::var_os("FOREMAIN_COLOR").is_some());
+        let bad: Vec<String> = lanes
+            .iter()
+            .map(|h| short(h, now))
+            .filter(|(_, d)| *d)
+            .map(|(t, _)| paint.red(&format!("bus {t}")))
+            .collect();
+        if lanes.is_empty() {
+            println!("{}", paint.red("bus: no health (abusd not installed?)"));
+        } else if bad.is_empty() {
+            println!("bus ok");
+        } else {
+            println!("{}", bad.join("  "));
+        }
+    } else if m.get_flag("json") {
         let v = json!({
             "degraded": degraded,
             "health_dir": dir,
@@ -567,6 +913,44 @@ mod tests {
     /// The 4 Dec screen on the laptop: from the desktop delivers, to the
     /// desktop does not, the ssh fallback carries it.
     #[test]
+    fn a_row_line_reads_back_with_its_colours() {
+        let row: Row = vec![
+            ("ops".into(), Level::Label),
+            ("desktop".into(), Level::Label),
+            ("from 6m ago (slow)".into(), Level::Slow),
+            ("to NOT ARRIVING 18m".into(), Level::Bad),
+            ("repair redial 10s ago".into(), Level::Bad),
+            ("2 reconnect(s) in 1h".into(), Level::Slow),
+            ("9 reconnect(s) in 1h".into(), Level::Bad),
+            (
+                "desktop → laptop nothing since abusd start 1m ago".into(),
+                Level::Idle,
+            ),
+        ];
+        let line = row_line(&row);
+        assert!(line.starts_with("WARN ops · desktop"), "{line}");
+        assert_eq!(parse_line(&line), row);
+        let idle: Row = vec![
+            ("ops".into(), Level::Label),
+            ("cloud".into(), Level::Label),
+            ("not joined yet".into(), Level::Idle),
+        ];
+        assert_eq!(parse_line(&row_line(&idle)), idle);
+        let down: Row = vec![
+            ("ops".into(), Level::Label),
+            (
+                "abusd not running (20m since its last write)".into(),
+                Level::Bad,
+            ),
+        ];
+        assert_eq!(parse_line(&row_line(&down)), down);
+        assert_eq!(
+            parse_line("WARN bus ops: last from x 28s (y never heard)"),
+            vec![("ops: last from x 28s (y never heard)".into(), Level::Bad)]
+        );
+    }
+
+    #[test]
     fn the_4_dec_outage_reads_plainly() {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
@@ -617,6 +1001,44 @@ mod tests {
         // Red on a terminal.
         let red = lane_lines(&h, t, &sessions, &parties, Paint(true)).join("\n");
         assert!(red.contains("\x1b[31;1mNOT ARRIVING"), "{red}");
+    }
+
+    #[test]
+    fn the_short_phrase_names_the_late_direction_and_the_repair() {
+        let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
+        h.dials = true;
+        let t = 18 * 60 + 100;
+        h.canary(
+            &canary("desktop", t),
+            Some(&report("laptop", 100)),
+            t,
+            (&[], "t"),
+        );
+        h.updated = t;
+        h.repair = Some(foremain_core::bus::health::Repair {
+            step: "redial".into(),
+            peer: "desktop".into(),
+            at: t - 120,
+            detail: String::new(),
+        });
+        assert_eq!(
+            short(&h, t),
+            (
+                "ops: to desktop NOT ARRIVING 18m; repair redial 2m ago".into(),
+                true
+            )
+        );
+        h.canary(
+            &canary("desktop", t + 5),
+            Some(&report("laptop", t + 4)),
+            t + 5,
+            (&[], "t"),
+        );
+        h.updated = t + 5;
+        assert_eq!(
+            short(&h, t + 5),
+            ("ops: live, last from desktop 0s".into(), false)
+        );
     }
 
     #[test]
