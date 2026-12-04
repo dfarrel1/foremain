@@ -493,7 +493,11 @@ pub fn port_holders(log: &str) -> String {
         .split("Address already in use")
         .next()
         .and_then(|head| head.rsplit(':').nth(1))
-        .and_then(|p| p.trim_end_matches(|c: char| !c.is_ascii_digit()).parse::<u16>().ok())
+        .and_then(|p| {
+            p.trim_end_matches(|c: char| !c.is_ascii_digit())
+                .parse::<u16>()
+                .ok()
+        })
     else {
         return String::new();
     };
@@ -501,8 +505,7 @@ pub fn port_holders(log: &str) -> String {
     let ss = Command::new("ss")
         .args(["-tanp", &format!("( sport = :{port} or dport = :{port} )")])
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+        .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     format!("\n--- port {port}: ephemeral range {range}--- sockets on it\n{ss}")
 }
 
