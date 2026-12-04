@@ -33,6 +33,8 @@ serde_norway.workspace = true
 flate2 = "1.1.11"
 hex.workspace = true
 sha2.workspace = true
+# Terminal column widths for the `fun` card frame.
+unicode-width = "0.2"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(unix)'.dependencies]

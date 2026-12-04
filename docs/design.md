@@ -323,7 +323,7 @@ foremAIn/
     codex/                   hooks.json and AGENTS.md block templates
     gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
   web/                       phone page: index.html, style.css, glue.js (designed, phase 10)
-  packs/                     card packs (designed, phase 7)
+  packs/                     card packs built into `foremain fun`: sample-minds.json, 24 public-domain quotations (built, phase 7)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
   practices/                 doctrine pages (section 16; designed)
   templates/                 remote-workers/ (example Terraform for hosts; foremAIn never runs it);
