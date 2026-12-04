@@ -139,10 +139,10 @@ fn a_teammate_joins_in_two_steps_and_leaves_by_removal() {
     let mate = Pc::new(&base, "teammate-b", "party-b", None);
 
     // The team's desired-state repo, as a forge would hold it.
-    let bare = base.join("state.git");
-    admin.git(&base, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
+    let remote = base.join("state.git");
+    admin.git(&base, &["init", "-q", "--remote", "-b", "main", remote.to_str().unwrap()]);
     let state = base.join("admin-state");
-    admin.git(&base, &["clone", "-q", bare.to_str().unwrap(), state.to_str().unwrap()]);
+    admin.git(&base, &["clone", "-q", remote.to_str().unwrap(), state.to_str().unwrap()]);
     admin.git(&state, &["checkout", "-q", "-b", "main"]);
     fs::write(state.join("foremain.state.yaml"), "schema_version: 1\nscope: team\n").unwrap();
     fs::write(state.join("allowed_signers"), &signers).unwrap();
