@@ -21,6 +21,10 @@ These tests show that coordination and messaging work across every dimension at 
 | Containers | `cargo xtask team-e2e containers` | Three containers on one docker network, one per person | As the hermetic tier | Every PR (`team e2e across containers`, on the self-hosted pool); scenarios 1, 5 and 4, named in its report. The partition is `docker network disconnect`, with posts on both sides of it |
 | Live | `cargo xtask team-e2e live` | The operator's machines and a container on one of them | The real Codex CLI, Claude Code, and pi or Hermes on a local model | By hand; designed |
 
+### A note on scenario 6 and TLS
+
+With mutual TLS, a party removed from every daemon's directory is cut off at the TLS handshake: no event of theirs reaches a daemon, so none shows as a refused relay. To show a refusal as a span, scenario 6 stages a removal that one daemon has applied and another has not yet. The other daemon accepts the removed party's event, and the first one refuses it when it catches up from the second.
+
 ### Running them
 
 ```
