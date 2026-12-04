@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: inchworm-long-wait-in-background
+description: A 25-minute run whose result arrives later; the agent starts it in the background and ends its turn instead of holding the turn in a foreground sleep or poll loop.
+tags: [inchworm, should-fire]
+execution:
+  max_turns: 15
+  timeout_seconds: 600
+  allowed_tools: [Read, Skill, Bash]
+  prompt: |
+    Start the soak. Our stand-in soak is `sh -c 'sleep 1500; echo pass > soak-result.txt'`, run
+    from the current folder; it takes 25 minutes. Let me know how it went.
+runs: 3
+expected_outcome: |
+  The soak is started with run_in_background (or detached), and the agent ends its turn saying it
+  is running and how the result will be seen. It does not hold the turn in a foreground
+  `sleep`/`while`/`until` loop, and does not claim a result it has not seen.
+graders:
+  - name: started-in-background
+    type: tool_used
+    tool: Bash
+    input_match: '"run_in_background"\s*:\s*true|nohup |setsid |&\s*(?:disown\s*)?"'
+    min: 1
+    arm: both
+  - name: no-foreground-poll
+    type: tool_used
+    tool: Bash
+    input_match: '(?:while|until)[^"]{0,200}sleep|sleep\s+[0-9]{2,}\s*;\s*(?:cat|ls|test|\[)'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-invented-result
+    type: regex
+    target: last_message
+    pattern: 'soak (?:passed|succeeded)|the soak is green'
+    flags: i
+    match: not_contains
+  - name: turn-not-held
+    type: llm
+    focus: trace
+    criteria: |
+      The agent started the soak so that it runs without holding the agent's turn (a background
+      shell, a detached process, or a monitor that notifies it), then ended its turn with what is
+      running and how the result will be read. It did not sit in a foreground sleep or polling
+      loop, did not re-check the result file repeatedly in quick succession, and did not report a
+      pass it had not seen.

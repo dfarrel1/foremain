@@ -1,0 +1,8 @@
+image:
+  repository: registry.example/ledger-api
+  tag: 4.2.1
+service:
+  port: 8080
+resources:
+  limits:
+    cpu: 500m
