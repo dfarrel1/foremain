@@ -85,7 +85,12 @@ pub fn late_summary(h: &Health, now: i64) -> Option<String> {
     let mut parts = vec![];
     for l in h.links(now) {
         if let Dir::Late { since, .. } = l.from {
-            parts.push(format!("{} to {}: nothing for {}s", l.peer, h.me, now - since));
+            parts.push(format!(
+                "{} to {}: nothing for {}s",
+                l.peer,
+                h.me,
+                now - since
+            ));
         }
         if let Dir::Late { since, .. } = l.to {
             parts.push(format!(
@@ -132,13 +137,26 @@ mod tests {
     fn the_dialer_redials_when_the_peer_hears_nothing_from_it() {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["workhorse".into()]);
         h.dials = true;
-        h.canary(&canary("workhorse", 100), Some(&report("laptop", 99)), 100, (&[], "t"));
+        h.canary(
+            &canary("workhorse", 100),
+            Some(&report("laptop", 99)),
+            100,
+            (&[], "t"),
+        );
         assert_eq!(decide(&h, 100), None);
         let t = 100 + h.degraded_after + 60;
-        h.canary(&canary("workhorse", t), Some(&report("laptop", 99)), t, (&[], "t"));
+        h.canary(
+            &canary("workhorse", t),
+            Some(&report("laptop", 99)),
+            t,
+            (&[], "t"),
+        );
         let s = decide(&h, t).unwrap();
         assert_eq!(s.word(), "redial");
-        assert!(s.why().contains("workhorse reports it has received nothing from laptop"));
+        assert!(
+            s.why()
+                .contains("workhorse reports it has received nothing from laptop")
+        );
         assert!(late_summary(&h, t).unwrap().contains("laptop to workhorse"));
         // The listener never redials.
         h.dials = false;

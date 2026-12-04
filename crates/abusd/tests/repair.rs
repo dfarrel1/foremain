@@ -77,7 +77,11 @@ fn pump(mut from: TcpStream, mut to: TcpStream, stop: Option<&AtomicBool>) {
 
 /// Restarts any daemon that exited, the way launchd and systemd do, until
 /// `ok` holds or `limit` passes. Returns how many restarts each needed.
-fn supervise(nodes: &mut [&mut Node], limit: Duration, mut ok: impl FnMut(&[&mut Node]) -> bool) -> Vec<usize> {
+fn supervise(
+    nodes: &mut [&mut Node],
+    limit: Duration,
+    mut ok: impl FnMut(&[&mut Node]) -> bool,
+) -> Vec<usize> {
     let start = Instant::now();
     let mut restarts = vec![0; nodes.len()];
     while start.elapsed() < limit {
@@ -114,7 +118,10 @@ fn now_secs() -> i64 {
 
 fn id(n: usize) -> String {
     const B32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let suffix: String = (0..4).rev().map(|k| B32[(n >> (5 * k)) & 31] as char).collect();
+    let suffix: String = (0..4)
+        .rev()
+        .map(|k| B32[(n >> (5 * k)) & 31] as char)
+        .collect();
     format!("01JCD4ZQ8N3W5X7Y9A2B4C{suffix}")
 }
 
@@ -154,11 +161,21 @@ fn one_direction_stalled_is_detected_and_repaired() {
     lap.set_config(&cl);
     work.start();
     lap.start();
-    let before = v2(&id(1), &ts_at(now_secs()), "internal", "p1", "update", "before the outage");
+    let before = v2(
+        &id(1),
+        &ts_at(now_secs()),
+        "internal",
+        "p1",
+        "update",
+        "before the outage",
+    );
     lap.append("internal", &before);
     work.wait_for("internal", &before, &lap);
     wait_until(
-        || lap.health(BUS).is_some_and(|h| h["peers"]["workhorse"]["heard_me"].is_i64()),
+        || {
+            lap.health(BUS)
+                .is_some_and(|h| h["peers"]["workhorse"]["heard_me"].is_i64())
+        },
         "the laptop to learn the workhorse receives it",
         || lap.log_text(),
     );
@@ -167,13 +184,27 @@ fn one_direction_stalled_is_detected_and_repaired() {
     proxy.freeze_upstream();
     let during: Vec<String> = (2..12)
         .map(|i| {
-            let l = v2(&id(i), &ts_at(now_secs()), "internal", "p1", "update", &format!("during the outage {i}"));
+            let l = v2(
+                &id(i),
+                &ts_at(now_secs()),
+                "internal",
+                "p1",
+                "update",
+                &format!("during the outage {i}"),
+            );
             lap.append("internal", &l);
             l
         })
         .collect();
     // The workhorse's events still reach the laptop meanwhile.
-    let from_work = v2(&id(40), &ts_at(now_secs()), "internal", "p1", "update", "workhorse to laptop still works");
+    let from_work = v2(
+        &id(40),
+        &ts_at(now_secs()),
+        "internal",
+        "p1",
+        "update",
+        "workhorse to laptop still works",
+    );
     work.append("internal", &from_work);
     lap.wait_for("internal", &from_work, &work);
 
@@ -193,7 +224,11 @@ fn one_direction_stalled_is_detected_and_repaired() {
     // Detection, posted on the direction that still worked: the workhorse's
     // "nothing from laptop" line reached the laptop.
     wait_until(
-        || link_lines(lap).iter().any(|l| l.contains("abusd workhorse: link degraded: laptop to workhorse")),
+        || {
+            link_lines(lap)
+                .iter()
+                .any(|l| l.contains("abusd workhorse: link degraded: laptop to workhorse"))
+        },
         "the workhorse's degraded line on the laptop",
         || format!("{:#?}\n{}", link_lines(lap), work.log_text()),
     );
@@ -204,15 +239,22 @@ fn one_direction_stalled_is_detected_and_repaired() {
                 || l.contains("abusd workhorse: repair drop-session: nothing from laptop")
         })
     };
-    wait_until(|| repaired(work) && repaired(lap), "the repair line on both computers", || {
-        format!("{:#?}\n{:#?}", link_lines(work), link_lines(lap))
-    });
+    wait_until(
+        || repaired(work) && repaired(lap),
+        "the repair line on both computers",
+        || format!("{:#?}\n{:#?}", link_lines(work), link_lines(lap)),
+    );
 
     // No event lost or doubled, both ways.
     std::thread::sleep(Duration::from_secs(2));
     let (w, l) = (work.content("internal"), lap.content("internal"));
     for e in during.iter().chain([&before, &from_work]) {
-        assert_eq!(count(&w, e), 1, "workhorse holds {e} {} times", count(&w, e));
+        assert_eq!(
+            count(&w, e),
+            1,
+            "workhorse holds {e} {} times",
+            count(&w, e)
+        );
         assert_eq!(count(&l, e), 1, "laptop holds {e} {} times", count(&l, e));
     }
     // And the link is live again in both directions.
@@ -259,7 +301,14 @@ fn a_reconnect_asks_only_for_what_it_missed() {
     let day: Vec<String> = (0..N)
         .map(|i| {
             let ts = now - 3600 - 20 * 3600 + i64::try_from(i).unwrap() * 36;
-            let l = v2(&id(i), &ts_at(ts), "internal", "p1", "update", &format!("day {i}"));
+            let l = v2(
+                &id(i),
+                &ts_at(ts),
+                "internal",
+                "p1",
+                "update",
+                &format!("day {i}"),
+            );
             a.append("internal", &l);
             l
         })
@@ -275,7 +324,10 @@ fn a_reconnect_asks_only_for_what_it_missed() {
         || b.log_text(),
     );
     wait_until(
-        || b.health(BUS).is_some_and(|h| h["peers"]["alpha"]["last_canary"].is_i64()),
+        || {
+            b.health(BUS)
+                .is_some_and(|h| h["peers"]["alpha"]["last_canary"].is_i64())
+        },
         "B to hear A",
         || b.log_text(),
     );
@@ -311,8 +363,15 @@ fn a_reconnect_asks_only_for_what_it_missed() {
         .skip(a_mark)
         .filter_map(|l| l.split(' ').rev().nth(2).and_then(|n| n.parse().ok()))
         .collect();
-    assert!(a_received.iter().all(|n| *n < 50), "{a_received:?}\n{}", a.log_text());
+    assert!(
+        a_received.iter().all(|n| *n < 50),
+        "{a_received:?}\n{}",
+        a.log_text()
+    );
     // Nothing doubled.
     let t = b.content("internal");
-    assert_eq!(t.lines().filter(|l| l.contains(r#""msg":"day "#)).count(), N);
+    assert_eq!(
+        t.lines().filter(|l| l.contains(r#""msg":"day "#)).count(),
+        N
+    );
 }

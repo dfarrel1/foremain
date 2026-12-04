@@ -176,7 +176,8 @@ pub fn spawn(limit: Duration, ports: Vec<u16>, on_stall: impl FnOnce(&str) + Sen
                     pending_since,
                 };
                 if let Some(why) = stalled(s, limit) {
-                    let line = format!("stalled: {why}; exiting so the service manager restarts abusd");
+                    let line =
+                        format!("stalled: {why}; exiting so the service manager restarts abusd");
                     eprintln!("abusd: {line}");
                     on_stall(&line);
                     std::process::exit(EXIT_STALL);

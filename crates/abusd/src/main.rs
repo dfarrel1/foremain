@@ -674,9 +674,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             loop {
                 for lc in &lanes {
                     let stale = send_canary(lc, &shared).await;
-                    if let Some(reason) =
-                        ladder.step(lc, &shared, fallback.as_ref(), stale).await
-                    {
+                    if let Some(reason) = ladder.step(lc, &shared, fallback.as_ref(), stale).await {
                         let _ = died_w.send(reason);
                     }
                 }
@@ -717,7 +715,13 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 // No lane lock: a stalled daemon may hold one. The line is
                 // appended raw and published by the next start's scan.
                 for (bus, f) in &files {
-                    let line = link_line(&party, &machine, bus, "warn", &format!("abusd {machine}: {why}"));
+                    let line = link_line(
+                        &party,
+                        &machine,
+                        bus,
+                        "warn",
+                        &format!("abusd {machine}: {why}"),
+                    );
                     if let Ok(mut fh) = std::fs::OpenOptions::new().append(true).open(f) {
                         let _ = std::io::Write::write_all(&mut fh, format!("{line}\n").as_bytes());
                     }
