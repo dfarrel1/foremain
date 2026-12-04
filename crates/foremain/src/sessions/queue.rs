@@ -203,7 +203,9 @@ mod tests {
                 .all(|r| r.machine == "runner" && r.harness == "job")
         );
         // A relay that stopped writing STATUS is down.
-        touch(&q.join("STATUS"), "up running=1/6\n", 600);
+        // `now` was read above; a busy runner can take seconds to get here,
+        // so 630 s keeps the age at 10 whole minutes either way.
+        touch(&q.join("STATUS"), "up running=1/6\n", 630);
         let r = &super::rows(q, "runner", now)[0];
         assert_eq!(r.state, View::Idle);
         assert!(
