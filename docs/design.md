@@ -1961,7 +1961,7 @@ One trace per agent session. Its spans nest: the session holds its model calls, 
 | Hook | span `hook <event>`, its duration the hook's own run time | live: the spool line the hook writes; backfill: the activity stream (`sessions/<harness>-<id>.events.jsonl`), without durations | `foremain.hook.event`, `foremain.hook.decision` (`allow`, `deny`, `send-back`, `info`), `foremain.guard`, `foremain.activity`, `foremain.command.hash`, `foremain.hook.latency_us` | written |
 | Usage limit | span `usage_limit.wait`, from the harness's limit notice to the same session's next model call (the lane resumed, under the same or another account) | Claude Code transcript notice (the text the accounts view reads) and the usage ledger | `foremain.limit.name`, `foremain.limit.open` (the session has not resumed) | written |
 | Coordination | CI waits: the tool-call spans of class `ci-poll` and `wait`, with `foremain.pr.number`; bus health: gauges `foremain.bus.peer.age` and `foremain.bus.daemon.age` (seconds) per bus and peer | transcripts; `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` | `foremain.bus`, `foremain.bus.peer`, `foremain.bus.drift` | written |
-| Machine resources | gauges `foremain.resource.load` (5-minute average), `foremain.resource.cores`, `foremain.resource.mem.available`, `foremain.resource.disk.available` and `foremain.resource.disk.full_in` (seconds) per computer and mount, beside the bus gauges; saved query `resource-headroom.sql` | the resource history of 30.8 (`${XDG_STATE_HOME}/foremain/peripheral/resources.jsonl`) | `host.name`, `foremain.mount` | designed (30.8) |
+| Machine resources | gauges `foremain.resource.load` (5-minute average), `foremain.resource.cores`, `foremain.resource.mem.available`, `foremain.resource.disk.available` and `foremain.resource.disk.full_in` (seconds) per computer and mount, beside the bus gauges, sent by the keeper every 5 minutes; saved query `resource-headroom.sql` | the keeper's reading of this computer (30.8) | `host.name`, `foremain.mount` | written (30.8) |
 | Work item | span per track or PR, from claim to merge | track records and the forge (21) | project, owner, outcome, wall time | designed, later step |
 | Model latency and finish reason | `gen_ai.response.finish_reasons` and a turn duration | the transcript's `stop_reason` and line times | | designed, later step; until then a turn span has zero duration |
 
@@ -2006,7 +2006,7 @@ The export is written directly against the OTLP JSON encoding with the HTTP clie
 
 ### 26.5 Saved queries
 
-SQL files in `docs/observability/queries/`, run by `foremain otel report [--days 30] [--query <name>]` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:18123`, the store recipe's address), printed as tables. Each counts a span id once. Written.
+SQL files in `docs/observability/queries/`, run by `foremain otel report [--days 30] [--query <name>]` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:18123`, the store recipe's address), printed as tables. Each query over spans counts a span id once. Written.
 
 | Query | Answers |
 |---|---|
@@ -2016,6 +2016,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | `context-over-200k.sql` | Sessions whose context (all input of one call) passed 200,000 tokens, with the largest context and the calls past the line |
 | `ci-wait-per-pr.sql` | Time spent inside model turns polling or waiting on CI, per PR number |
 | `peripheral-drift.sql` | Peripheral drift (30.5) per machine and day, beside weighted tokens and sessions |
+| `resource-headroom.sql` | Machine headroom (30.8) per machine and hour: the highest load against cores, the least memory free, and per mount the least free space and the shortest forecast to full |
 
 ### 26.6 Build order
 
@@ -2386,7 +2387,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint`, `diff`, `fleet`, the OpenTelemetry export, the `top` badge, the keeper's daily check and the converge entries are written; machine resources (30.8) are written as far as the model, the history with its disk forecast, and the headroom line in `top`. Designed: the resource gauges, warnings, admission and placement of 30.8. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet`, the OpenTelemetry export, the `top` badge, the keeper's daily check and the converge entries are written; machine resources (30.8) are written as far as the model, the history with its disk forecast, the headroom line in `top`, the gauges and the keeper's warnings. Designed: admission and placement, network and GPUs (30.8). Rows below say which.
 
 ### 30.1 What is read
 
@@ -2473,7 +2474,7 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA4 | Converge entries for instructions, memory sets and plugin lists | written |
 | PA5 | `top` drift badge; the keeper's daily check | written |
 | PA6 | `foremain_core::peripheral_resources` (the resource model, parsers, disk forecast, headroom levels); the reader and history (`peripheral/resources.rs`); `resources` in the fingerprint and in `top --json`; the headroom line in `top` | written |
-| PA7 | Resource gauges and `resource-headroom.sql` (26.1); the keeper's warning line and routed ask | designed |
+| PA7 | Resource gauges and `resource-headroom.sql` (26.1); the keeper's warning line and routed ask | written |
 | PA8 | Admission and placement guards (30.8) | designed |
 | PA9 | Network reachability and latency between computers; GPUs | designed |
 
@@ -2502,8 +2503,8 @@ Where the rest goes, each in an existing place:
 
 | Part | Where | Status |
 |---|---|---|
-| History and forecasts as time series | Gauges beside `foremain.bus.peer.age` (26.1), saved query `resource-headroom.sql` (26.5) | designed |
-| Warnings | Reported like drift: the keeper posts one bus line when a computer goes yellow or red that was not before (30.6), to its owner as a routed ask (20) when red; the line names the fix | designed |
+| History and forecasts as time series | Gauges beside `foremain.bus.peer.age` (26.1), sent by the keeper every 5 minutes; saved query `resource-headroom.sql` (26.5, `foremain otel report --query resource-headroom`) | written |
+| Warnings | Reported like drift: every 5 minutes the keeper compares each reading's level (load, memory, each disk) with its last pass (`${XDG_STATE_HOME}/foremain/peripheral/resource-levels.json`) and posts one bus line (topic `peripheral`, level warn) for those that turned yellow or red, each with its fix; a reading that stays yellow is said once, and again when it turns red. A red one is also an ask to the computer's owner (`foremain asks`, route `self`, 20) | written |
 | Admission and placement | Guards: the hook dispatcher refuses a local `cargo` build, and the job runner a job, when the computer is red on load or memory, and names the computer with room (`foremain top`), as other guards refuse with their fix (13); a new session is placed on the computer with the most headroom | designed |
 | Declared fixes | Where a fix changes a computer (a build-job cap, a scratch cleanup timer), it is desired state applied by converge (22) | designed |
 

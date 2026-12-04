@@ -7,6 +7,8 @@
 //! `df`) live in `foremain::peripheral::resources` and hand their text to
 //! the parsers below.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -77,7 +79,7 @@ impl Disk {
 }
 
 /// How much a reading needs a person.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
     /// Room.
     Ok,
@@ -90,6 +92,8 @@ pub enum Level {
 /// One part of a machine's headroom line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// What it measures: `load`, `mem` or `disk:<mount>`.
+    pub key: String,
     /// `load 9/16`, `mem 41G free`, `/ 87%`, `/ full in 1h40m`.
     pub text: String,
     /// Its colour.
@@ -151,6 +155,7 @@ impl Resources {
                 Level::Ok
             };
             v.push(Item {
+                key: "load".into(),
                 text: format!("load {:.0}/{}", self.load1, self.cores),
                 level,
             });
@@ -172,7 +177,11 @@ impl Resources {
             if self.swap_total > 0 && swap_used * 4 >= self.swap_total {
                 text.push_str(&format!(" swap {}%", swap_used * 100 / self.swap_total));
             }
-            v.push(Item { text, level });
+            v.push(Item {
+                key: "mem".into(),
+                text,
+                level,
+            });
         }
         if let Some(d) = self.worst_disk() {
             v.push(disk_item(d));
@@ -192,36 +201,92 @@ impl Resources {
         })
     }
 
-    /// Warnings worth a bus line: every item past `Ok`, each disk filling
-    /// within a day included.
+    /// Every reading past `Ok`: load, memory, and each disk on its own.
     pub fn warnings(&self) -> Vec<Item> {
         let mut v: Vec<Item> = self
             .headroom()
             .into_iter()
-            .filter(|i| i.level > Level::Ok && !i.text.starts_with('/'))
+            .filter(|i| !i.key.starts_with("disk:"))
             .collect();
-        v.extend(
-            self.disks
-                .iter()
-                .map(disk_item)
-                .filter(|i| i.level > Level::Ok),
-        );
+        v.extend(self.disks.iter().map(disk_item));
+        v.retain(|i| i.level > Level::Ok);
         v
     }
+}
+
+/// The warnings whose level rose since the last pass (`last` holds each
+/// key's level then), for the keeper's one bus line (30.8): a reading
+/// that stays yellow is said once, and again only when it turns red.
+pub fn rising<'a>(last: &BTreeMap<String, Level>, now: &'a [Item]) -> Vec<&'a Item> {
+    now.iter()
+        .filter(|i| last.get(&i.key).is_none_or(|l| i.level > *l))
+        .collect()
+}
+
+/// Each key's level now, to keep for the next pass.
+pub fn levels(now: &[Item]) -> BTreeMap<String, Level> {
+    now.iter().map(|i| (i.key.clone(), i.level)).collect()
+}
+
+/// What a person does about it.
+pub fn fix(key: &str) -> &'static str {
+    match key {
+        "load" => {
+            "start no more builds or sessions here; `foremain top` shows the computer with room"
+        }
+        "mem" => "close idle sessions or move them to the computer with room in `foremain top`",
+        _ => {
+            "free space: `foremain scratch report`, then old build target folders and container images"
+        }
+    }
+}
+
+/// One bus line for the warnings that rose, with the fix for each kind.
+pub fn warning_line(machine: &str, rose: &[&Item]) -> Option<String> {
+    if rose.is_empty() {
+        return None;
+    }
+    let what: Vec<String> = rose
+        .iter()
+        .map(|i| {
+            let word = if i.level == Level::Critical {
+                "red"
+            } else {
+                "yellow"
+            };
+            format!("{} ({word})", i.text)
+        })
+        .collect();
+    let mut fixes: Vec<&str> = Vec::new();
+    for i in rose {
+        let kind = i.key.split(':').next().unwrap_or("");
+        let f = fix(kind);
+        if !fixes.contains(&f) {
+            fixes.push(f);
+        }
+    }
+    Some(format!(
+        "resources on {machine}: {}. Fix: {}.",
+        what.join(", "),
+        fixes.join("; ")
+    ))
 }
 
 fn disk_item(d: &Disk) -> Item {
     let pct = d.used_pct();
     match d.full_in_secs {
         Some(s) if s <= DISK_FULL_SOON_SECS => Item {
+            key: format!("disk:{}", d.mount),
             text: format!("{} full in {}", d.mount, span(s)),
             level: Level::Critical,
         },
         Some(s) if s <= DISK_FULL_DAY_SECS => Item {
+            key: format!("disk:{}", d.mount),
             text: format!("{} {pct}% full in {}", d.mount, span(s)),
             level: Level::Warn.max(pct_level(pct)),
         },
         _ => Item {
+            key: format!("disk:{}", d.mount),
             text: format!("{} {pct}%", d.mount),
             level: pct_level(pct),
         },
@@ -534,6 +599,33 @@ tmpfs 6553600 0 6553600 0% /run\n\
         let mounts: Vec<String> = parse_df(df).into_iter().map(|d| d.mount).collect();
         assert_eq!(mounts, ["/", "/", "/mnt/my disk"]);
         assert_eq!(parse_df(df)[0].used_pct(), 87);
+    }
+
+    #[test]
+    fn a_warning_is_said_once_and_again_when_it_turns_red() {
+        let mut r = buildbox();
+        let first = r.warnings();
+        let rose = rising(&BTreeMap::new(), &first);
+        assert_eq!(
+            warning_line("buildbox", &rose).unwrap(),
+            "resources on buildbox: / 87% (yellow). Fix: free space: `foremain scratch report`, then old build target folders and container images."
+        );
+        let last = levels(&first);
+        assert_eq!(rising(&last, &r.warnings()).len(), 0);
+        r.disks[0].available = 50 * GB;
+        r.cores = 4;
+        r.load5 = 9.5;
+        let now = r.warnings();
+        let rose = rising(&last, &now);
+        let keys: Vec<&str> = rose.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(keys, ["load", "disk:/"]);
+        let line = warning_line("buildbox", &rose).unwrap();
+        assert!(
+            line.contains("load 9/4 (red)") && line.contains("/ 98% (red)"),
+            "{line}"
+        );
+        assert!(line.contains("computer with room"), "{line}");
+        assert_eq!(warning_line("buildbox", &[]), None);
     }
 
     #[test]
