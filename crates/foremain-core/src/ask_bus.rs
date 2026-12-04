@@ -344,7 +344,11 @@ pub fn fold_in<'a>(
         let verdict = if f.ns == ns_of(e) {
             may_resolve(&f.ask, r.kind, &f.ns, &e.owner, &e.party, directory)
         } else {
-            Err(format!("posted on {}, not on the ask's namespace {}", ns_of(e), f.ns))
+            Err(format!(
+                "posted on {}, not on the ask's namespace {}",
+                ns_of(e),
+                f.ns
+            ))
         };
         let ignore = |reason: String| Ignored {
             resolution: r.clone(),
@@ -355,7 +359,8 @@ pub fn fold_in<'a>(
         match verdict {
             Err(why) => f.ignored.push(ignore(why)),
             Ok(()) if f.resolution.is_some() => {
-                f.ignored.push(ignore("the ask was already resolved".into()));
+                f.ignored
+                    .push(ignore("the ask was already resolved".into()));
             }
             Ok(()) => {
                 f.resolution = Some(r.clone());
@@ -417,7 +422,10 @@ pub fn may_resolve(
     };
     match kind {
         Kind::Answer if target => Ok(()),
-        Kind::Answer => Err(format!("{owner}@{party} is not who the ask is for ({})", s.route)),
+        Kind::Answer => Err(format!(
+            "{owner}@{party} is not who the ask is for ({})",
+            s.route
+        )),
         Kind::Dismiss if target || asker => Ok(()),
         Kind::Dismiss => Err(format!(
             "{owner}@{party} is neither who the ask is for ({}) nor its asker",
@@ -637,7 +645,11 @@ mod tests {
         assert_eq!(one.ns, "internal");
         assert_eq!(one.resolution.as_ref().unwrap().by, "phone:dev1");
         assert_eq!(one.ignored.len(), 2, "{:?}", one.ignored);
-        assert!(one.ignored.iter().any(|i| i.reason.contains("not on the ask's namespace")));
+        assert!(
+            one.ignored
+                .iter()
+                .any(|i| i.reason.contains("not on the ask's namespace"))
+        );
         assert!(!one.open());
 
         let mut mine = vec![a.clone()];
@@ -661,7 +673,15 @@ mod tests {
         .unwrap()
     }
 
-    fn resolution(id: &str, ts: &str, ask: &str, kind: Kind, text: &str, owner: &str, party: &str) -> Event {
+    fn resolution(
+        id: &str,
+        ts: &str,
+        ask: &str,
+        kind: Kind,
+        text: &str,
+        owner: &str,
+        party: &str,
+    ) -> Event {
         Event {
             owner: owner.into(),
             party: party.into(),
@@ -683,19 +703,58 @@ mod tests {
         let ask_ev = Event {
             owner: "admin-a".into(),
             party: "party-a".into(),
-            ..event("01A", "2026-12-04T10:00:00Z", "shared/team-acme", TOPIC_ASK, &ask_event(&a), &a.id)
+            ..event(
+                "01A",
+                "2026-12-04T10:00:00Z",
+                "shared/team-acme",
+                TOPIC_ASK,
+                &ask_event(&a),
+                &a.id,
+            )
         };
         // Party C answers first, then party C posts as teammate-b, then
         // teammate-b answers: only the last counts.
-        let by_c = resolution("01B", "2026-12-04T10:01:00Z", &a.id, Kind::Answer, "no", "teammate-c", "party-c");
-        let forged = resolution("01C", "2026-12-04T10:02:00Z", &a.id, Kind::Answer, "no", "teammate-b", "party-c");
-        let by_b = resolution("01D", "2026-12-04T10:03:00Z", &a.id, Kind::Answer, "yes", "teammate-b", "party-b");
+        let by_c = resolution(
+            "01B",
+            "2026-12-04T10:01:00Z",
+            &a.id,
+            Kind::Answer,
+            "no",
+            "teammate-c",
+            "party-c",
+        );
+        let forged = resolution(
+            "01C",
+            "2026-12-04T10:02:00Z",
+            &a.id,
+            Kind::Answer,
+            "no",
+            "teammate-b",
+            "party-c",
+        );
+        let by_b = resolution(
+            "01D",
+            "2026-12-04T10:03:00Z",
+            &a.id,
+            Kind::Answer,
+            "yes",
+            "teammate-b",
+            "party-b",
+        );
         let f = &fold_in([&ask_ev, &by_c, &forged, &by_b], Some(&d))[&a.id];
         assert_eq!(f.resolution.as_ref().unwrap().text, "yes");
         assert_eq!(f.resolved_by, Some(("teammate-b".into(), "party-b".into())));
         assert_eq!(f.ignored.len(), 2);
-        assert!(f.ignored[0].reason.contains("is not who the ask is for"), "{:?}", f.ignored);
-        assert!(f.ignored[1].reason.contains("belongs to party party-b"), "{:?}", f.ignored);
+        assert!(
+            f.ignored[0].reason.contains("is not who the ask is for"),
+            "{:?}",
+            f.ignored
+        );
+        assert!(
+            f.ignored[1].reason.contains("belongs to party party-b"),
+            "{:?}",
+            f.ignored
+        );
         // Without a directory nothing on the team space can be checked.
         assert!(fold([&ask_ev, &by_b])[&a.id].open());
 
@@ -705,8 +764,24 @@ mod tests {
         assert_eq!(mine[0].answer.as_deref(), Some("yes"));
 
         // The asker may dismiss; a third party may not.
-        let dismiss_c = resolution("01E", "2026-12-04T10:04:00Z", &a.id, Kind::Dismiss, "", "teammate-c", "party-c");
-        let dismiss_a = resolution("01F", "2026-12-04T10:05:00Z", &a.id, Kind::Dismiss, "moot", "admin-a", "party-a");
+        let dismiss_c = resolution(
+            "01E",
+            "2026-12-04T10:04:00Z",
+            &a.id,
+            Kind::Dismiss,
+            "",
+            "teammate-c",
+            "party-c",
+        );
+        let dismiss_a = resolution(
+            "01F",
+            "2026-12-04T10:05:00Z",
+            &a.id,
+            Kind::Dismiss,
+            "moot",
+            "admin-a",
+            "party-a",
+        );
         let f = &fold_in([&ask_ev, &dismiss_c, &dismiss_a], Some(&d))[&a.id];
         assert_eq!(f.resolution.as_ref().unwrap().kind, Kind::Dismiss);
         assert_eq!(f.resolved_by.as_ref().unwrap().0, "admin-a");
