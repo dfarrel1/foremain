@@ -317,7 +317,7 @@ pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
         .clone()
         .unwrap_or_else(|| ctx.state.join("overwatch").display().to_string());
     let pid = pid_path(ctx).display().to_string();
-    let base = recover::launcher_script(&dir, argv, None);
+    let base = recover::launcher_script(&dir, argv, None, None);
     // Turn cold start off for Overwatch and record the shell's pid while the
     // harness runs.
     base.replacen(
@@ -381,6 +381,12 @@ pub fn run(
             Ok(ctx) => {
                 let names = ctx.tab_names();
                 term.keep_names(&names);
+                // Once after each boot, with sessions.restore_at_boot (36.3).
+                if let Some(lines) = super::restore::keeper_pass(&ctx, term) {
+                    for l in &lines {
+                        eprintln!("keeper: {l}");
+                    }
+                }
                 if overwatch_state(&ctx).enabled
                     && last_overwatch.is_none_or(|t| t.elapsed() >= Duration::from_secs(120))
                     && !overwatch_running(&ctx)

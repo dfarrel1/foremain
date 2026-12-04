@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod collect;
 pub mod fleet;
+pub mod resources;
 pub mod telemetry;
 
 /// Verbs that run.
@@ -171,6 +172,7 @@ pub fn process_inputs(extra_cwds: Vec<PathBuf>) -> Result<collect::Inputs, Strin
         extra_cwds,
         version: Box::new(move |prog| version_of(prog, &path_var, &search_home)),
         alive: Box::new(crate::tools::procs_pid_alive),
+        resources: Some(resources::sample(&ctx.state, ctx.now)),
         home,
     })
 }
