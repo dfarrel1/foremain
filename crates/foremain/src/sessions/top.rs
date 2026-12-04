@@ -99,7 +99,11 @@ impl TopState {
     /// Lines of the session list.
     pub fn lines(&self, width: usize) -> Vec<VLine> {
         let mut v = if self.opts.show_summary {
-            session_view::digest_lines(&self.overview, self.now)
+            session_view::digest_lines_with(
+                &self.overview,
+                self.now,
+                &session_view::repeat_failures(&self.rows),
+            )
         } else {
             Vec::new()
         };
@@ -226,6 +230,60 @@ fn pad(s: &str, w: usize) -> String {
 fn rpad(s: &str, w: usize) -> String {
     let c = session_view::clip(s, w);
     format!("{}{c}", " ".repeat(w.saturating_sub(c.chars().count())))
+}
+
+/// One line per bus and peer, the columns aligned across every computer's
+/// rows: bus, peer, then each direction coloured by its state (green
+/// delivering, amber slow, red not arriving, grey not joined or unknown).
+fn bus_rows(st: &TopState) -> Vec<Line<'static>> {
+    use crate::bus_status::{Level, parse_line};
+    let rows: Vec<(String, crate::bus_status::Row)> = st
+        .buses
+        .iter()
+        .map(|(m, b)| {
+            let who = if *m == st.me {
+                String::new()
+            } else {
+                format!("{m}: ")
+            };
+            (who, parse_line(b))
+        })
+        .collect();
+    let who_w = rows
+        .iter()
+        .map(|(w, _)| w.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut widths = [0usize; 4];
+    for (_, r) in &rows {
+        if r.len() > 1 {
+            for (i, (t, _)) in r.iter().take(4).enumerate() {
+                widths[i] = widths[i].max(t.chars().count());
+            }
+        }
+    }
+    rows.into_iter()
+        .map(|(who, r)| {
+            let mut spans = vec![Span::styled(format!("   {who:<who_w$}"), dim())];
+            let n = r.len();
+            for (i, (t, level)) in r.into_iter().enumerate() {
+                let style = match level {
+                    Level::Label => Style::new(),
+                    Level::Good => Style::new().fg(Color::Green),
+                    Level::Slow => Style::new().fg(Color::Yellow),
+                    Level::Bad => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+                    Level::Idle => Style::new().fg(Color::DarkGray),
+                };
+                let text = if i < 4 && i + 1 < n && n > 1 {
+                    format!("{t:<w$}  ", w = widths[i])
+                } else {
+                    format!("{t}  ")
+                };
+                spans.push(Span::styled(text, style));
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
 fn dim() -> Style {
@@ -638,26 +696,11 @@ pub fn render(f: &mut Frame, st: &TopState) {
     }
     if !st.buses.is_empty() {
         body.push(Line::from(""));
-        let mut spans = vec![Span::styled(" BUSES ", Style::new().add_modifier(bold))];
-        for (m, b) in &st.buses {
-            let warn = b.starts_with("WARN");
-            let text = b.strip_prefix("WARN ").unwrap_or(b);
-            let text = text.strip_prefix("bus ").unwrap_or(text);
-            let who = if *m == st.me {
-                String::new()
-            } else {
-                format!("{m}: ")
-            };
-            spans.push(Span::styled(
-                format!("  {who}{text}"),
-                if warn {
-                    Style::new().fg(Color::Red)
-                } else {
-                    dim()
-                },
-            ));
-        }
-        body.push(Line::from(spans));
+        body.push(Line::styled(
+            " BUSES",
+            Style::new().add_modifier(Modifier::BOLD),
+        ));
+        body.extend(bus_rows(st));
     }
 
     let room = h.saturating_sub(3);
@@ -1031,6 +1074,64 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn buses_draw_one_row_per_bus_and_peer_coloured_by_direction() {
+        let st = TopState {
+            me: "laptop".into(),
+            now: NOW,
+            buses: vec![
+                ("laptop".into(), "ops · cloud · not joined yet".into()),
+                ("laptop".into(), "ops · desktop · desktop → laptop 28s ago · laptop → desktop 40s ago · 2 reconnect(s) in 1h".into()),
+                (
+                    "laptop".into(),
+                    "WARN docs · desktop · desktop → laptop 6m ago (slow) · laptop → desktop NOT ARRIVING 18m · repair redial 10s ago".into(),
+                ),
+                ("buildbox".into(), "bus team-bus: last from buildbox 1m".into()),
+            ],
+            ..TopState::default()
+        };
+        let s = screen(&st, 120, 12);
+        let at = pos(&s, " BUSES");
+        let rows = &s[at + 1..at + 5];
+        assert!(
+            rows[0].contains("ops")
+                && rows[0].contains("cloud")
+                && rows[0].contains("not joined yet"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[1].contains("desktop → laptop 28s ago")
+                && rows[1].contains("laptop → desktop 40s ago"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[2].contains("laptop → desktop NOT ARRIVING 18m")
+                && rows[2].contains("repair redial"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[3].contains("buildbox:") && rows[3].contains("team-bus"),
+            "{rows:?}"
+        );
+        // Columns line up: each "from" starts at the same place.
+        assert_eq!(rows[1].find('→'), rows[2].find('→'), "{rows:?}");
+
+        let lines = bus_rows(&st);
+        let colour = |row: usize, text: &str| {
+            lines[row]
+                .spans
+                .iter()
+                .find(|sp| sp.content.contains(text))
+                .and_then(|sp| sp.style.fg)
+        };
+        assert_eq!(colour(0, "not joined yet"), Some(Color::DarkGray));
+        assert_eq!(colour(1, "desktop → laptop 28s"), Some(Color::Green));
+        assert_eq!(colour(1, "laptop → desktop 40s"), Some(Color::Green));
+        assert_eq!(colour(1, "reconnect(s)"), Some(Color::Yellow));
+        assert_eq!(colour(2, "(slow)"), Some(Color::Yellow));
+        assert_eq!(colour(2, "NOT ARRIVING"), Some(Color::Red));
     }
 
     fn pos(s: &[String], needle: &str) -> usize {

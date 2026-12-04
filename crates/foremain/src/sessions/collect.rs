@@ -6,7 +6,7 @@
 //! 3. foremAIn's session registry, for every other harness (Codex, pi,
 //!    Hermes, ...), with the harness's transcript where a reader exists.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use foremain_core::session_view::{self, LabelFacts, Row};
 use foremain_core::time::Timestamp;
 use serde_json::Value;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, account_name};
 
 /// Bytes read from the end of a transcript for the last prompt and reply.
 pub const TAIL_BYTES: u64 = 2_000_000;
@@ -175,10 +175,19 @@ fn entry_of(d: &Value) -> Option<ClaudeEntry> {
 }
 
 /// Live entries of Claude Code's registry (and `claude agents --json`).
+/// A registry shared by several config directories is read once. Each
+/// session's account is the one named by its process's `CLAUDE_CONFIG_DIR`
+/// (unset: `default`); when that environment cannot be read, the first
+/// config directory whose registry holds the session.
 pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
     let mut out = BTreeMap::new();
+    let mut registries = BTreeSet::new();
     for (account, dir) in ctx.claude_dirs() {
-        let Ok(rd) = fs::read_dir(dir.join("sessions")) else {
+        let reg = dir.join("sessions");
+        if !registries.insert(fs::canonicalize(&reg).unwrap_or_else(|_| reg.clone())) {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&reg) else {
             continue;
         };
         let mut files: Vec<PathBuf> = rd
@@ -196,8 +205,14 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
             else {
                 continue;
             };
-            if e.pid.is_some_and(|pid| ctx.probe.alive(pid)) && !out.contains_key(&e.session_id) {
-                e.account = Some(account.clone());
+            if let Some(pid) = e.pid.filter(|pid| ctx.probe.alive(*pid))
+                && !out.contains_key(&e.session_id)
+            {
+                e.account = Some(match ctx.probe.config_dir(pid) {
+                    Some(d) if d.is_empty() => "default".to_owned(),
+                    Some(d) => account_name(Path::new(&d), &ctx.home),
+                    None => account.clone(),
+                });
                 out.insert(e.session_id.clone(), e);
             }
         }

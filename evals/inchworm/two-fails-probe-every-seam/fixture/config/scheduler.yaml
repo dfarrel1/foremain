@@ -1,0 +1,3 @@
+database: ${DB_URL}
+timezone: ${TZ_NAME}
+tick_seconds: 30
