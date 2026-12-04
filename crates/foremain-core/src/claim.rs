@@ -3,7 +3,7 @@
 //! machine before anything is pushed, and `track context` and `pickup` can
 //! warn when another person's claim covers the same paths.
 //!
-//! A subject is a track (`track:<name>`), an issue (`issue:<n>`) or a
+//! A subject is a track (`track:<name>`), an issue (`issue:<number or name>`) or a
 //! resource lock (`lock:<name>`, such as a shared dev environment), which
 //! may carry an `expires` time after which nobody holds it.
 //!
@@ -56,7 +56,7 @@ pub struct Holder {
 pub struct Claim {
     /// Always [`SCHEMA`].
     pub schema: String,
-    /// `track:<name>`, `issue:<number>` or `lock:<name>`.
+    /// `track:<name>`, `issue:<number or name>` or `lock:<name>`.
     pub subject: String,
     /// Take, release or nudge.
     pub action: Action,
@@ -106,13 +106,14 @@ impl Claim {
     pub fn problem(&self) -> Option<String> {
         let ok = match self.subject.split_once(':') {
             Some(("track", n)) => !n.is_empty() && !n.contains(char::is_whitespace),
-            Some(("issue", n)) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            // A forge numbers issues; a plain-git issue has a name.
+            Some(("issue", n)) => crate::bus::valid_bus(n),
             Some(("lock", n)) => crate::bus::valid_name(n),
             _ => false,
         };
         if !ok {
             return Some(format!(
-                "claim subject {:?} must be track:<name>, issue:<number> or lock:<name>",
+                "claim subject {:?} must be track:<name>, issue:<number or name> or lock:<name>",
                 self.subject
             ));
         }
@@ -430,7 +431,9 @@ mod tests {
     fn a_bad_subject_is_not_a_claim() {
         assert!(Claim::new("lock:Dev Env", Action::Take).problem().is_some());
         assert!(Claim::new("lock:dev-env", Action::Take).problem().is_none());
-        assert!(Claim::new("issue:x", Action::Take).problem().is_some());
+        assert!(Claim::new("issue:x y", Action::Take).problem().is_some());
+        assert!(Claim::new("issue:", Action::Take).problem().is_some());
+        assert!(Claim::new("issue:dev-env.fix_2", Action::Take).problem().is_none());
         assert!(Claim::new("pr:1", Action::Take).problem().is_some());
         assert!(Claim::new("issue:12", Action::Take).problem().is_none());
     }

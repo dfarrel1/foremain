@@ -97,6 +97,15 @@ pub struct PostOpts {
     pub shared_ok: bool,
 }
 
+/// A message that is one JSON object (`claim.v1`, `ask-event.v1`, ...): its
+/// readers parse it, so the version 1 `TO ...:` prefix, which names the
+/// recipients in the text for version 1 readers, would break it. The
+/// recipients stay in the event's `to` field either way.
+fn structured(msg: &str) -> bool {
+    msg.trim_start().starts_with('{')
+        && serde_json::from_str::<serde_json::Map<String, Value>>(msg).is_ok()
+}
+
 /// Build, validate and append one event; returns it as written.
 pub fn post(bus: &Bus, id: &Identity, o: &PostOpts) -> Result<Event> {
     check_shared(&o.ns, o.shared_ok)?;
@@ -122,7 +131,11 @@ pub fn post(bus: &Bus, id: &Identity, o: &PostOpts) -> Result<Event> {
         ev.reference.clone_from(&orig.event.ts);
         ev.ref_id = orig.effective_id();
     }
-    ev.msg = format!("{}{}", legacy_prefix(&ev.to), o.msg);
+    ev.msg = if structured(&o.msg) {
+        o.msg.clone()
+    } else {
+        format!("{}{}", legacy_prefix(&ev.to), o.msg)
+    };
     if ev.ns != INTERNAL {
         ev.host.clear();
         ev.cwd.clear();
