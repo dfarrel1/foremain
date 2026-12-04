@@ -2886,7 +2886,7 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 
 ## 37. Links and files per session
 
-A person who sees a pull request open in a browser, or a PDF appear in Downloads, can find out from foremAIn which session made it, which session opened it, and under which account. The same view opens a link in the browser profile signed in to the account that made it, and warns instead when no profile matches, as when a claude.ai artifact made by one Claude account would open in a browser signed in to another. This section adds no subsystem: links and files are fields of the session ledger (36.2), read by the existing per-harness transcript readers, shown as a view of `foremain top` (27), listed by `foremain sessions links` (8.1), and kept off the person's screen by a guard in the hook dispatcher (9, 13.3). Browser profiles are machine facts of the peripheral fingerprint (30.1). Every part is designed.
+A person who sees a pull request open in a browser, or a PDF appear in Downloads, can find out from foremAIn which session made it, which session opened it, and under which account. The same view opens a link in the browser profile signed in to the account that made it, and warns instead when no profile matches, as when a Claude artifact made by one Claude account would open in a browser signed in to another. This section adds no subsystem: links and files are fields of the session ledger (36.2), read by the existing per-harness transcript readers, shown as a view of `foremain top` (27), listed by `foremain sessions links` (8.1), and kept off the person's screen by a guard in the hook dispatcher (9, 13.3). Browser profiles are machine facts of the peripheral fingerprint (30.1). Every part is designed.
 
 ### 37.1 What is recorded
 
@@ -2895,7 +2895,7 @@ Each ledger entry gains `links` and `files`: what the session made or opened, wi
 | Record | Kind | Read from | Status |
 |---|---|---|---|
 | Link made | `pr`, `issue`, `release` | The URL `gh pr create`, `gh issue create`, `gh release create` or a forge API call printed (tool result) | designed |
-| Link made | `artifact`, `doc` | The URL a publishing tool returned (claude.ai artifacts, Claude Docs, other MCP publishing tools) | designed |
+| Link made | `artifact`, `doc` | The URL a publishing tool returned (Claude artifacts, Claude Docs, other MCP publishing tools) | designed |
 | Link made | `posted` | A URL in text the session posted: a PR or issue comment, a bus message, a chat message | designed |
 | Link opened | `open` | `open <url>` (macOS), `xdg-open <url>`, `python -m webbrowser`, `gh ... --web` or `-w`, in a shell call | designed |
 | Link opened | `browser` | Browser tools: Playwright `browser_navigate`, Claude in Chrome navigation, the desktop app's built-in browser | designed |
@@ -2925,7 +2925,7 @@ A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its f
 
 ### 37.3 Opening in the right browser profile
 
-`foremain sessions open-link <url | link id> [--profile <name>]` opens a link in the browser profile signed in to the account that made it. Profiles are machine facts (30.1); which account each profile is signed in to comes from `sessions.browser_profiles` in the config (8.2), and the Google account Chrome shows for a profile is read from Chrome's `Local State` (`profile.info_cache.<dir>.user_name`) to check it. A claude.ai or GitHub sign-in inside a profile is not readable without its cookies, which foremAIn does not read, so those come only from the config.
+`foremain sessions open-link <url | link id> [--profile <name>]` opens a link in the browser profile signed in to the account that made it. Profiles are machine facts (30.1); which account each profile is signed in to comes from `sessions.browser_profiles` in the config (8.2), and the Google account Chrome shows for a profile is read from Chrome's `Local State` (`profile.info_cache.<dir>.user_name`) to check it. A sign-in to Claude's web app or to GitHub inside a profile is not readable without its cookies, which foremAIn does not read, so those come only from the config.
 
 | Case | Result | Status |
 |---|---|---|
