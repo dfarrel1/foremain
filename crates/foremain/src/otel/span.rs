@@ -153,6 +153,21 @@ pub fn trace_id(harness: &str, session: &str) -> [u8; 16] {
     out
 }
 
+/// The trace of one bus event (design 26.1, coordination): derived from the
+/// event id alone, so every machine's hops of the event join one trace.
+pub fn bus_trace_id(event_id: &str) -> [u8; 16] {
+    let d = digest(&["foremain/bus", event_id]);
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&d[..16]);
+    out
+}
+
+/// The post span of a bus event: the root of its trace, which every other
+/// hop names as its parent.
+pub fn bus_post_span_id(event_id: &str) -> [u8; 8] {
+    span_id(&["bus-post", event_id])
+}
+
 /// A span id from the parts that name it uniquely.
 pub fn span_id(parts: &[&str]) -> [u8; 8] {
     let mut all = vec!["foremain/span"];
