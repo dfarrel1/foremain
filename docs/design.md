@@ -408,6 +408,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
+| `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
@@ -475,6 +476,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
+| `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
@@ -1081,7 +1083,7 @@ foremAIn coordinates through two planes. The bus carries live, short-lived coord
 | Signed commits and DCO | `foremain git-hook commit-msg` adds and checks `Signed-off-by:` where `git.require_dco` is set; `pre-push` refuses unsigned commits where `git.require_signed` is set. Agents sign with the person's own git signing setup; foremAIn never handles key material |
 | Merge queues and trains | The forge's merge queue where it has one; otherwise the merge-train skill with `pr overlap` and one merge slot claimed on the bus |
 | Ownership | A `CODEOWNERS`-style file is read for ask routing (`route: owners-of:<path>`) and claim-conflict context |
-| Issues as tracked work | `foremain track pickup --issue <ref>` links a track to an issue; `release` can comment on it with an explicit flag |
+| Issues as tracked work | `foremain issue take <ref>` gives an issue one holder and starts a track tied to it; `foremain track start --issue <ref>` ties a track to an issue after checking who holds it (21.5) |
 | Track records in the repo | Unchanged: claims are reviewable and travel with the code |
 | Contributor trust gate | A required check that passes only for listed contributors or after a maintainer's approval; fork PRs never see secrets |
 | Public core, private overlay | A public open-community repo plus a private repo that pins one public commit and overlays private files onto an assembled tree. foremAIn supports tracks in both, pin bumps as their own PR, and a leak gate before any public push |
@@ -1109,7 +1111,8 @@ foremAIn needs these operations from a forge. Each implementation declares which
 | `reviews.list`, `reviews.request` | PR → reviews with author and state; request a reviewer |
 | `checks.list` | Commit → each check's name, state, conclusion; required checks marked |
 | `protection.get` | Branch → required reviews, required checks, signed-commit rule, who may push |
-| `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels; comment |
+| `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels, assignees, last update; comment |
+| `issues.assign` | Issue reference, logins → exactly those assignees (empty clears them) |
 | `events.poll` / `events.webhook` | Since a cursor → PR, review, check and push events; a webhook receiver is opt-in |
 | `identity.login` | Forge login → team directory handle |
 
@@ -1131,8 +1134,34 @@ Everything that matters still works over plain git: tracks and their merge proof
 | Required checks | `foremain check run` results written as signed notes under `refs/notes/checks`, read by `release` and merge-train |
 | Branch protection | The SSH access list; the commit-signature check in convergence remains the trust root |
 | Merge queue | Merge-train with a bus merge slot |
-| Issues | Track records |
+| Issues | Claim files on the remote's `foremain/claims` branch (21.5); track records for the work |
 | Outside contributions | Patches or bundles sent to a maintainer |
+
+### 21.5 Taking an issue
+
+**Written**; the Forgejo path is measured in CI against Forgejo 17.0.1 (`forge_live`).
+
+One issue has one holder, so teammates and their agents never work on the same thing. A person or their agent takes an issue before starting on it; everyone else is refused, and every refusal names the holder and how to ask them.
+
+| Command | What it does |
+|---|---|
+| `foremain issue take <issue> [--eta <when>] [--track <name>] [--no-track]` | Refuses when someone else holds the issue (naming them) or it is closed; taking your own again changes nothing. Otherwise assigns it, comments `taking: <owner>@<party> (<login>)[, session <harness> <id>], expected <eta>` (eta defaults to the stale window), posts a `claim` event on the bus, and runs `track start issue-<issue> --issue <issue> --no-launch`, printing the worktree |
+| `foremain issue release <issue> [--note <text>]` | The holder only: unassigns, comments `released: <who>: <note>`, posts a `claim` event |
+| `foremain issue list [--free\|--mine]` | Open issues with holder, idle time, and `STALE` past the window |
+| `foremain issue check <issue> [--quiet]` | Exit 1 when someone else holds it, naming them; 0 when free, yours or closed. A forge that cannot be reached allows, with a note |
+
+Exit status for every `foremain issue` command: 0 done (including nothing to change); 1 refused or failed (held by someone else, closed, not yours to release, forge or git failure), with what, why and the fix on standard error; 2 usage errors only.
+| `foremain track start <name> --issue <issue>` | Runs the check first and refuses before any worktree exists; records `issue: <key>` on the track record |
+
+**Who holds it.** On a forge the holder is the issue's one assignee, the person's forge login (`identity.login`). An agent's take assigns its person and names its session in the comment, so a person is accountable for their agents (20.1). Without a forge the holder is a claim file `<issue>.yaml` (the claim.v1 holder: owner, party, session; plus harness, track, expected, taken and last-activity times) on the remote's `foremain/claims` branch, written with git plumbing and pushed without force; trunk and worktrees are untouched. A closed issue is free: a pull request that closes it releases the claim.
+
+**Two takes at once.** On the claims branch the second push is rejected as a non-fast-forward; the taker re-reads and sees the first claim. On a forge each taker re-reads the assignees after assigning: GitHub keeps both, Forgejo the last; the lowest login keeps the issue and the others step back.
+
+**Stale claims.** A claim with no activity for `policies.issue_stale_after` (default `48h`) is stale. Activity is the issue's last update on a forge (a comment refreshes it) and a re-take by the holder on the claims branch. A take refused on a stale claim posts a `warn` nudge naming the holder and is still refused; the holder releases, or answers the nudge. A takeover raised as a routed ask to the holder (20.2) is designed.
+
+**Agent hooks.** `guard.issue-claim` (section 9) reads the holder last seen by `issue take|check|list` or `track start --issue`, kept per repository under `${XDG_STATE_HOME}/foremain/issues/`; hooks never call the forge. An answer older than 15 minutes is renewed at session start by a detached `foremain issue check --quiet`. No answer allows. The override is `FOREMAIN_ALLOW=issue-claim`.
+
+**Bus.** Take, release and stale nudges are `claim.v1` events (subject `issue:<number>`; a plain-git claim name `issue:<name>` goes on the bus once claim.v1 accepts names, and until then is held on the claims branch alone; a nudge is addressed to the holder's party when the claim names it) on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
 
 ## 22. Pull-based operations
 

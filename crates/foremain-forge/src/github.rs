@@ -14,6 +14,8 @@ use crate::{
     mark_required,
 };
 
+const ISSUE_FIELDS: &str = "number,title,state,labels,assignees,updatedAt,url";
+
 const PR_FIELDS: &str =
     "number,title,state,headRefName,headRefOid,baseRefName,url,author,mergeable,mergeCommit";
 
@@ -157,16 +159,39 @@ fn pr_from(v: &Value) -> Pr {
 }
 
 fn issue_from(v: &Value) -> Issue {
+    let names = |x: &Value, k: &str| -> Vec<String> {
+        x.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|l| l[k].as_str().map(str::to_owned))
+                .collect()
+        })
+    };
+    let s = |x: &Value| x.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     Issue {
         number: v["number"].as_u64().unwrap_or(0),
         title: v["title"].as_str().unwrap_or_default().to_owned(),
         state: v["state"].as_str().unwrap_or_default().to_ascii_lowercase(),
-        labels: v["labels"].as_array().map_or_default(|a| {
-            a.iter()
-                .filter_map(|l| l["name"].as_str().map(str::to_owned))
-                .collect()
-        }),
+        labels: names(&v["labels"], "name"),
+        assignees: names(&v["assignees"], "login"),
+        updated_at: s(&v["updatedAt"]),
+        url: s(&v["url"]),
     }
+}
+
+/// The comma-separated logins to add and to remove so the assignees become
+/// exactly `want` (GitHub edits assignees by difference).
+fn assignee_changes(current: &[String], want: &[&str]) -> (String, String) {
+    let add: Vec<&str> = want
+        .iter()
+        .copied()
+        .filter(|w| !current.iter().any(|c| c.eq_ignore_ascii_case(w)))
+        .collect();
+    let remove: Vec<&str> = current
+        .iter()
+        .map(String::as_str)
+        .filter(|c| !want.iter().any(|w| w.eq_ignore_ascii_case(c)))
+        .collect();
+    (add.join(","), remove.join(","))
 }
 
 /// `owner/name` without a host, for `gh api repos/...` paths.
@@ -464,7 +489,7 @@ impl Forge for GitHub {
             "--repo",
             &self.slug,
             "--json",
-            "number,title,state,labels",
+            ISSUE_FIELDS,
         ])?;
         Ok(issue_from(&v))
     }
@@ -481,7 +506,7 @@ impl Forge for GitHub {
             "--limit",
             &l,
             "--json",
-            "number,title,state,labels",
+            ISSUE_FIELDS,
         ])?;
         Ok(items.iter().map(issue_from).collect())
     }
@@ -489,6 +514,23 @@ impl Forge for GitHub {
     fn issues_comment(&self, number: u64, body: &str) -> Result<()> {
         let n = number.to_string();
         self.gh(&["issue", "comment", &n, "--repo", &self.slug, "--body", body])?;
+        Ok(())
+    }
+
+    fn issues_assign(&self, number: u64, logins: &[&str]) -> Result<()> {
+        let n = number.to_string();
+        let current = self.issues_get(number)?.assignees;
+        let (add, remove) = assignee_changes(&current, logins);
+        let mut args = vec!["issue", "edit", &n, "--repo", &self.slug];
+        if !add.is_empty() {
+            args.extend(["--add-assignee", &add]);
+        }
+        if !remove.is_empty() {
+            args.extend(["--remove-assignee", &remove]);
+        }
+        if args.len() > 5 {
+            self.gh(&args)?;
+        }
         Ok(())
     }
 
@@ -521,6 +563,27 @@ mod tests {
         assert_eq!(p.merge_commit.as_deref(), Some("m"));
         let sparse = pr_from(&serde_json::json!({"number": 1, "headRefName": "x"}));
         assert_eq!((sparse.state, sparse.head_sha), (PrState::Open, None));
+    }
+
+    #[test]
+    fn assignees_change_by_difference() {
+        let cur = vec!["a".to_owned(), "B".to_owned()];
+        assert_eq!(assignee_changes(&cur, &["b"]), (String::new(), "a".into()));
+        assert_eq!(assignee_changes(&cur, &["c"]), ("c".into(), "a,B".into()));
+        assert_eq!(assignee_changes(&cur, &[]), (String::new(), "a,B".into()));
+        assert_eq!(assignee_changes(&[], &["c"]), ("c".into(), String::new()));
+    }
+
+    #[test]
+    fn issue_fields_parse() {
+        let v: Value = serde_json::from_str(
+            r#"{"number":4,"title":"t","state":"OPEN","labels":[{"name":"bug"}],"assignees":[{"login":"login-a"}],"updatedAt":"2026-12-04T14:48:54Z","url":"https://github.com/o/r/issues/4"}"#,
+        )
+        .unwrap();
+        let i = issue_from(&v);
+        assert_eq!((i.number, i.state.as_str()), (4, "open"));
+        assert_eq!(i.assignees, ["login-a"]);
+        assert_eq!(i.updated_at.as_deref(), Some("2026-12-04T14:48:54Z"));
     }
 
     #[test]
