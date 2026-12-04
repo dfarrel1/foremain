@@ -13,6 +13,7 @@ use crate::core::Trust;
 use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+pub use foremain_core::bus::health::{CANARY_SECONDS, Canary, Health, Heard, STALE_SECONDS};
 use foremain_core::bus::envelope::{decode_public, key_id};
 pub use foremain_core::bus::health::{CANARY_SECONDS, Canary, Health, Heard, STALE_SECONDS};
 use serde::{Deserialize, Serialize};
@@ -76,8 +77,7 @@ pub fn sign_canary(key: &SigningKey, c: &Canary, heard: &BTreeMap<String, Heard>
 }
 
 fn check(key: &VerifyingKey, msg: &[u8], sig_b64: &str) -> Result<()> {
-    let sig =
-        Signature::from_slice(&B64.decode(sig_b64)?).map_err(|e| anyhow!("bad signature: {e}"))?;
+    let sig = Signature::from_slice(&B64.decode(sig_b64)?).map_err(|e| anyhow!("bad signature: {e}"))?;
     key.verify(msg, &sig)
         .map_err(|_| anyhow!("signature does not verify"))
 }
@@ -172,7 +172,7 @@ mod tests {
             machine: machine.into(),
             party: "p".into(),
             ts: 0,
-            buses: vec!["ops".into()],
+            buses: vec!["goat".into()],
             trust_hash: "h".into(),
         }
     }
@@ -211,12 +211,7 @@ mod tests {
         let kx = SigningKey::from_bytes(&[3u8; 32]);
         assert!(verify_canary(&sign_canary(&kx, &cy, &report()), &trust, &parties).is_err());
         assert!(
-            verify_canary(
-                &sign_canary(&ka, &cy, &report()),
-                &trust,
-                &["q".to_string()]
-            )
-            .is_err()
+            verify_canary(&sign_canary(&ka, &cy, &report()), &trust, &["q".to_string()]).is_err()
         );
     }
 
@@ -226,11 +221,6 @@ mod tests {
     /// keys ignored).
     #[test]
     fn agent_bus_canaries_verify_both_ways() {
-        #[derive(Deserialize)]
-        struct AgentBusSigned {
-            canary: Canary,
-            sig: String,
-        }
         let ka = SigningKey::from_bytes(&[1u8; 32]);
         let trust = trust_of(&[(&ka, "p", "alpha")]);
         let parties = vec!["p".to_string()];
@@ -244,6 +234,11 @@ mod tests {
         let v = verify_canary(&theirs, &trust, &parties).unwrap();
         assert_eq!((v.canary, v.heard), (cy.clone(), None));
 
+        #[derive(Deserialize)]
+        struct AgentBusSigned {
+            canary: Canary,
+            sig: String,
+        }
         let ours: AgentBusSigned =
             serde_json::from_slice(&sign_canary(&ka, &cy, &report())).unwrap();
         check(&ka.verifying_key(), &canonical(&ours.canary), &ours.sig).unwrap();
@@ -252,11 +247,11 @@ mod tests {
     #[test]
     fn health_file_round_trips() {
         let d = tempfile::tempdir().unwrap();
-        let mut h = Health::new("ops", "internal", "alpha", 5, &["beta".into()]);
+        let mut h = Health::new("goat", "internal", "alpha", 5, &["beta".into()]);
         h.event("beta", "E", 9);
         write(&h, d.path()).unwrap();
         let back: Health =
-            serde_json::from_slice(&std::fs::read(d.path().join("ops.json")).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(d.path().join("goat.json")).unwrap()).unwrap();
         assert_eq!(back, h);
     }
 
