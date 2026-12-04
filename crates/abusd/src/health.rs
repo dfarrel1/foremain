@@ -14,7 +14,9 @@ use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use foremain_core::bus::envelope::{decode_public, key_id};
-pub use foremain_core::bus::health::{CANARY_SECONDS, Canary, Health, Heard, STALE_SECONDS};
+pub use foremain_core::bus::health::{
+    CANARY_SECONDS, Canary, Health, Heard, PeerHealth, STALE_SECONDS,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
