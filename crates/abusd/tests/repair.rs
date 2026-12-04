@@ -193,7 +193,7 @@ fn one_direction_stalled_is_detected_and_repaired() {
     // Detection, posted on the direction that still worked: the workhorse's
     // "nothing from laptop" line reached the laptop.
     wait_until(
-        || link_lines(lap).iter().any(|l| l.contains("abusd workhorse: link degraded: laptop -> workhorse")),
+        || link_lines(lap).iter().any(|l| l.contains("abusd workhorse: link degraded: laptop to workhorse")),
         "the workhorse's degraded line on the laptop",
         || format!("{:#?}\n{}", link_lines(lap), work.log_text()),
     );
@@ -283,6 +283,7 @@ fn a_reconnect_asks_only_for_what_it_missed() {
     // B restarts: its first catch-up starts where it last heard A.
     b.stop();
     let mark = occurrences(&b.log_text(), "catch-up b internal");
+    let a_mark = occurrences(&a.log_text(), "catch-up b internal");
     b.start();
     wait_until(
         || occurrences(&b.log_text(), "catch-up b internal") > mark + 1,
@@ -307,7 +308,7 @@ fn a_reconnect_asks_only_for_what_it_missed() {
         .log_text()
         .lines()
         .filter(|l| l.contains("catch-up b internal"))
-        .skip(1)
+        .skip(a_mark)
         .filter_map(|l| l.split(' ').rev().nth(2).and_then(|n| n.parse().ok()))
         .collect();
     assert!(a_received.iter().all(|n| *n < 50), "{a_received:?}\n{}", a.log_text());

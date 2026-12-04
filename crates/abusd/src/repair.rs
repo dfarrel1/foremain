@@ -85,11 +85,11 @@ pub fn late_summary(h: &Health, now: i64) -> Option<String> {
     let mut parts = vec![];
     for l in h.links(now) {
         if let Dir::Late { since, .. } = l.from {
-            parts.push(format!("{} -> {}: nothing for {}s", l.peer, h.me, now - since));
+            parts.push(format!("{} to {}: nothing for {}s", l.peer, h.me, now - since));
         }
         if let Dir::Late { since, .. } = l.to {
             parts.push(format!(
-                "{} -> {}: {} reports nothing for {}s",
+                "{} to {}: {} reports nothing for {}s",
                 h.me,
                 l.peer,
                 l.peer,
@@ -139,7 +139,7 @@ mod tests {
         let s = decide(&h, t).unwrap();
         assert_eq!(s.word(), "redial");
         assert!(s.why().contains("workhorse reports it has received nothing from laptop"));
-        assert!(late_summary(&h, t).unwrap().contains("laptop -> workhorse"));
+        assert!(late_summary(&h, t).unwrap().contains("laptop to workhorse"));
         // The listener never redials.
         h.dials = false;
         assert_eq!(decide(&h, t), None);
