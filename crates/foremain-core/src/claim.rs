@@ -189,7 +189,10 @@ pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String,
 
 /// [`fold`] at `now` (Unix seconds): a take whose `expires` is at or
 /// before `now` holds nothing.
-pub fn fold_at<'a>(events: impl IntoIterator<Item = &'a Event>, now: i64) -> BTreeMap<String, Held> {
+pub fn fold_at<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
+    now: i64,
+) -> BTreeMap<String, Held> {
     let mut v: Vec<&Event> = events.into_iter().collect();
     v.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
     let mut out: BTreeMap<String, Held> = BTreeMap::new();
@@ -406,9 +409,16 @@ mod tests {
         c.title = Some("changing the dev environment".into());
         c.expires = Some("2026-12-04T12:00:00Z".into());
         let a = ev("01", "2026-12-04T10:00:00Z", "admin-a", "party-a", &c);
-        let before = crate::time::Timestamp::parse("2026-12-04T11:59:59Z").unwrap().unix;
-        let after = crate::time::Timestamp::parse("2026-12-04T12:00:00Z").unwrap().unix;
-        assert_eq!(fold_at([&a], before)["lock:dev-env"].holders[0].owner, "admin-a");
+        let before = crate::time::Timestamp::parse("2026-12-04T11:59:59Z")
+            .unwrap()
+            .unix;
+        let after = crate::time::Timestamp::parse("2026-12-04T12:00:00Z")
+            .unwrap()
+            .unix;
+        assert_eq!(
+            fold_at([&a], before)["lock:dev-env"].holders[0].owner,
+            "admin-a"
+        );
         assert!(!fold_at([&a], after).contains_key("lock:dev-env"));
         assert!(fold([&a]).contains_key("lock:dev-env"));
         let mut bad = c.clone();
