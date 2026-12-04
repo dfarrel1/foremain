@@ -68,6 +68,10 @@ fn set_directory(n: &Node, d: &serde_json::Value) {
     std::fs::rename(tmp, p).unwrap();
 }
 
+/// `own` is the own-party session's endpoint. No other daemon in these
+/// tests connects to it, so it is port 0, which the kernel fills at bind
+/// time, rather than a probed port that another process can take between
+/// the probe and the bind.
 fn team_config(own: &str, team_listen: &str, tls: bool) -> serde_json::Value {
     let mut v = serde_json::json!({
         "buses": [BUS], "listen": [own], "poll_ms": 50, "repair_seconds": 3600,
@@ -126,11 +130,7 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
     let all = directory(&[&ma, &mb, &mc], None);
     for (n, ep) in [(&a, &ea), (&b, &eb), (&c, &ec)] {
         set_directory(n, &all);
-        n.set_config(&team_config(
-            &format!("tcp/127.0.0.1:{}", free_port()),
-            ep,
-            false,
-        ));
+        n.set_config(&team_config("tcp/127.0.0.1:0", ep, false));
     }
     let check = a.run_ok(&["check"]);
     assert!(check.contains("members party-a party-b party-c"), "{check}");
@@ -236,11 +236,7 @@ fn tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party() {
     let both = directory(&[&ma, &mb], None);
     for (n, ep) in [(&a, &ea), (&b, &eb)] {
         set_directory(n, &both);
-        n.set_config(&team_config(
-            &format!("tls/127.0.0.1:{}", free_port()),
-            ep,
-            true,
-        ));
+        n.set_config(&team_config("tls/127.0.0.1:0", ep, true));
     }
     let check = a.run_ok(&["check"]);
     assert!(
