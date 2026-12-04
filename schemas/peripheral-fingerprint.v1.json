@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fingerprint",
+  "description": "Everything sessions on one machine start with.",
+  "type": "object",
+  "properties": {
+    "foremain_version": {
+      "description": "The foremAIn that took it.",
+      "type": "string"
+    },
+    "harnesses": {
+      "description": "User-level context per harness and config directory.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HarnessContext"
+      }
+    },
+    "machine": {
+      "description": "The machine, VM or container's name.",
+      "type": "string"
+    },
+    "projects": {
+      "description": "Per-folder context for every folder a session runs in.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProjectContext"
+      }
+    },
+    "schema": {
+      "description": "`peripheral-fingerprint`.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "[`SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "sessions": {
+      "description": "Sessions and their folders.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionCwd"
+      }
+    },
+    "taken_at": {
+      "description": "When it was taken, RFC 3339 UTC.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "schema_version",
+    "machine",
+    "taken_at",
+    "foremain_version",
+    "harnesses",
+    "projects",
+    "sessions"
+  ],
+  "$defs": {
+    "FileSig": {
+      "description": "One file, by name, hash and size.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "Size in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "headings": {
+          "description": "Its Markdown headings (`#` to `###`), in order, as written.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lines": {
+          "description": "Lines.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "modified": {
+          "description": "Last modified, Unix seconds.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "path": {
+          "description": "Where it is, with the home directory written `~`.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "[`short_hash`] of its bytes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha",
+        "bytes",
+        "lines"
+      ]
+    },
+    "HarnessContext": {
+      "description": "One harness's user-level context, for one config directory.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account a Claude Code config directory serves (`default` for\n`~/.claude`, `<name>` for `~/.claude-acct-<name>`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_dir": {
+          "description": "The config directory, `~`-relative.",
+          "type": "string"
+        },
+        "effort": {
+          "description": "The configured effort or reasoning level.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "description": "`claude-code`, `codex`, `gemini`, `pi`, `hermes`.",
+          "type": "string"
+        },
+        "hooks": {
+          "description": "Hooks per event.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/HookEvent"
+          },
+          "default": {}
+        },
+        "instructions": {
+          "description": "User instruction files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FileSig"
+          }
+        },
+        "marketplaces": {
+          "description": "Marketplaces the harness knows.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcp_servers": {
+          "description": "MCP server names.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "description": "The configured model.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plugins": {
+          "description": "Plugins and extensions.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Plugin"
+          }
+        },
+        "present": {
+          "description": "The config directory exists.",
+          "type": "boolean"
+        },
+        "skills": {
+          "description": "Skills.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Skill"
+          }
+        },
+        "version": {
+          "description": "`<harness> --version`, first line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "harness",
+        "config_dir",
+        "present"
+      ]
+    },
+    "HookEvent": {
+      "description": "The handlers of one hook event.",
+      "type": "object",
+      "properties": {
+        "handlers": {
+          "description": "Handlers registered.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "sha": {
+          "description": "[`short_hash`] of the handlers' commands, joined in order.",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Where they come from: `settings`, or `plugin:<id>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "handlers",
+        "sources",
+        "sha"
+      ]
+    },
+    "MemorySig": {
+      "description": "A memory directory: how many entries and how much of its index loads.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "The directory, `~`-relative.",
+          "type": "string"
+        },
+        "entries": {
+          "description": "Each memory file's name and [`short_hash`], for a merge by file.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "description": "Memory files, the index not counted.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "index_bytes": {
+          "description": "The index's size in bytes (0 when there is none).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "index_lines": {
+          "description": "The index's lines.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha": {
+          "description": "[`short_hash`] over every file's name and hash, sorted: equal when\nthe two sets are the same.",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "The index is longer than the harness loads, so its tail is dropped.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "dir",
+        "files",
+        "index_bytes",
+        "index_lines",
+        "truncated",
+        "sha"
+      ]
+    },
+    "Plugin": {
+      "description": "A plugin a harness knows about.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit it was installed from, where recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "description": "Enabled in the settings.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "`<name>@<marketplace>`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Installed version, where recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "enabled"
+      ]
+    },
+    "ProjectContext": {
+      "description": "What a session starting in one folder loads, beyond the user level.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The Claude Code account, where there is more than one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "description": "The folder, `~`-relative.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "The harness.",
+          "type": "string"
+        },
+        "instructions": {
+          "description": "Instruction files found from the folder up to the filesystem root.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FileSig"
+          }
+        },
+        "memory": {
+          "description": "The project memory directory, when it exists.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemorySig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "cwd",
+        "harness"
+      ]
+    },
+    "SessionCwd": {
+      "description": "A session and the folder it runs in.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The Claude Code account.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "description": "The folder, `~`-relative.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "The harness.",
+          "type": "string"
+        },
+        "live": {
+          "description": "Its process is alive.",
+          "type": "boolean"
+        },
+        "session_id": {
+          "description": "The session id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "harness",
+        "session_id",
+        "cwd",
+        "live"
+      ]
+    },
+    "Skill": {
+      "description": "One skill a harness loads.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name (the folder).",
+          "type": "string"
+        },
+        "sha": {
+          "description": "[`short_hash`] of its `SKILL.md`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "`user`, or `plugin:<id>` for a plugin's skill.",
+          "type": "string"
+        },
+        "version": {
+          "description": "`version:` from its front matter, else the plugin's version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "sha"
+      ]
+    }
+  }
+}
