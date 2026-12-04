@@ -1143,8 +1143,8 @@ fn live_scenarios(
         "5. delivery holds across a partition and catches up after it",
         (|| {
             let (host, cont) = match &c.place {
-                Place::SshDocker(h, x) => (Some(h.as_str()), x.as_str()),
-                Place::Docker(x) => (None, x.as_str()),
+                Place::SshDocker(on, name) => (Some(on.as_str()), name.as_str()),
+                Place::Docker(name) => (None, name.as_str()),
                 Place::Local | Place::Ssh(_) => return Ok("needs a container machine".into()),
             };
             let net = |verb: &str| docker_on(host, &["network", verb, "bridge", cont]);
