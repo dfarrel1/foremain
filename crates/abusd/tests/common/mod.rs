@@ -150,6 +150,9 @@ impl Node {
     pub fn start(&mut self) {
         let start = Instant::now();
         let mut attempts = 0;
+        // A restarted daemon appends to the same log: wait for one more
+        // ready line than it holds now.
+        let readies = occurrences(&self.log_text(), "abusd: ready");
         loop {
             attempts += 1;
             let log = OpenOptions::new()
@@ -169,7 +172,7 @@ impl Node {
             // a busy host) still holds is retried for a while; any other exit
             // fails at once instead of waiting out the deadline.
             loop {
-                if self.log_text().contains("abusd: ready") {
+                if occurrences(&self.log_text(), "abusd: ready") > readies {
                     return;
                 }
                 if let Some(status) = self.exited() {

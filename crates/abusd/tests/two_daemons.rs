@@ -496,7 +496,7 @@ fn stale_lane_syncs_over_ssh_both_ways() {
         .push(("FOREMAIN_SSH".into(), fake.display().to_string()));
     b.set_config(&serde_json::json!({
         "buses": [BUS], "tls": false, "connect": [format!("tcp/127.0.0.1:{dead}")], "poll_ms": 50,
-        "repair_seconds": 3600, "canary_seconds": 1, "stale_seconds": 2,
+        "repair_seconds": 3600, "canary_seconds": 1, "stale_seconds": 2, "degraded_seconds": 2,
         "fallback_ssh": {"host": "other-computer"}
     }));
     b.start();
