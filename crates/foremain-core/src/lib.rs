@@ -8,22 +8,27 @@
 pub mod ask;
 pub mod bus;
 pub mod bus_view;
+pub mod cards;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;
 pub mod converge;
 pub mod doctor;
+pub mod edit_diff;
 pub mod event;
+pub mod fun;
 pub mod gates;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;
+pub mod js;
 pub mod lab;
 pub mod lens;
 pub mod map;
 pub mod marker;
 pub mod marker_keys;
 pub mod memory;
+pub mod narrate;
 pub mod overlap;
 pub mod path;
 pub mod personal;
@@ -38,6 +43,7 @@ pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;
+pub mod transcript;
 pub mod yaml;
 
 /// The foremAIn version, shared by the CLI, the daemon and the wasm module.
