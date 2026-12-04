@@ -667,8 +667,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         "checkpoint" => {
             let only: Vec<String> = m
                 .get_many::<String>("only")
-                .map(|v| v.cloned().collect())
-                .unwrap_or_default();
+                .map_or_default(|v| v.cloned().collect());
             let (lines, failed) = checkpoint::run(ctx, &only, !m.get_flag("no-push"));
             for l in &lines {
                 println!("{l}");
