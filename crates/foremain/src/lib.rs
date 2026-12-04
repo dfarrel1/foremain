@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
 pub mod bus;
+pub mod bus_status;
 pub mod bus_watch;
 pub mod config_cmd;
 pub mod converge_cmd;
