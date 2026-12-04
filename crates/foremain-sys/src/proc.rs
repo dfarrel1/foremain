@@ -100,6 +100,7 @@ pub struct Cmd {
     input: Option<Vec<u8>>,
     attached: bool,
     timeout: Duration,
+    own_timeout: bool,
 }
 
 impl Cmd {
@@ -115,6 +116,7 @@ impl Cmd {
             input: None,
             attached: false,
             timeout: Duration::from_secs(30),
+            own_timeout: false,
         }
     }
 
@@ -175,12 +177,23 @@ impl Cmd {
         self
     }
 
+    /// Bound the child by its own timeout only, not by the process deadline
+    /// a hook set: for work that is the hook's purpose and has its own time
+    /// limit, such as the repo's `check:` at the end of a turn.
+    #[must_use]
+    pub fn own_timeout(mut self) -> Self {
+        self.own_timeout = true;
+        self
+    }
+
     /// Run it.
     pub fn run(mut self) -> Outcome {
-        let Some(timeout) = bounded(self.timeout) else {
-            return Outcome::TimedOut(Duration::ZERO);
-        };
-        self.timeout = timeout;
+        if !self.own_timeout {
+            let Some(timeout) = bounded(self.timeout) else {
+                return Outcome::TimedOut(Duration::ZERO);
+            };
+            self.timeout = timeout;
+        }
         let mut cmd = Command::new(&self.program);
         for k in &self.removed {
             cmd.env_remove(k);

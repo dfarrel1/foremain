@@ -46,6 +46,12 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "opensource.org",
     "spdx.org",
     "json-schema.org",
+    // The Web Push services `foremain serve` accepts subscriptions for
+    // (design 11.4).
+    "fcm.googleapis.com",
+    "push.apple.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
 ];
 
 /// Private words, as `(length, FNV-1a 64 of the lower-cased word)`. Print the

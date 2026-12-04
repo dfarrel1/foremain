@@ -41,7 +41,7 @@
           {
             "type": "command",
             "command": "foremain hook --harness claude-code --from-plugin turn.end",
-            "timeout": 10
+            "timeout": 660
           }
         ]
       }

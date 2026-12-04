@@ -177,9 +177,12 @@ fn ensure_worktree(
     branch: &str,
     io: &mut Io<'_>,
 ) -> Result<bool, String> {
+    // A worktree whose directory is gone (git lists it as prunable) cannot be
+    // canonicalized; it must not match a target that does not exist yet.
+    let target = std::fs::canonicalize(wt).ok();
     let existing = worktrees(main)
         .into_iter()
-        .find(|w| std::fs::canonicalize(&w.path).ok() == std::fs::canonicalize(wt).ok());
+        .find(|w| target.is_some() && std::fs::canonicalize(&w.path).ok() == target);
     let resumed = match existing {
         Some(w) if w.branch.as_deref() == Some(branch) => true,
         Some(w) => {

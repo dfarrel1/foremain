@@ -258,7 +258,7 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind, u32)> {
             EventKind::ToolBefore,
             30,
         ),
-        ("Stop", None, EventKind::TurnEnd, 600),
+        ("Stop", None, EventKind::TurnEnd, 660),
         ("PreCompact", None, EventKind::ContextCompact, 30),
         ("SessionEnd", None, EventKind::SessionEnd, 3),
     ]

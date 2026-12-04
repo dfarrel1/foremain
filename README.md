@@ -6,7 +6,9 @@ The project page is in [site/](site/index.html); it is served on GitHub Pages on
 
 **Status: partly built.** The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
 
-| Built | Commands |
+Each row is built unless it says written (code and tests on fixture input, not yet measured against the real tool).
+
+| Area | Commands |
 |---|---|
 | Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>`; the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
 | Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale`; the binary also answers as `work` for the track verbs |
@@ -14,7 +16,10 @@ The project page is in [site/](site/index.html); it is served on GitHub Pages on
 | Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch` |
 | Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
 | Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
+| Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
+| Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
+| Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
 
 | Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
 

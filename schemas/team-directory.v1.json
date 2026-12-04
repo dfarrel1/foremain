@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "TeamDirectory",
-  "description": "The signed team directory, `team-directory.v1` (design 20.4). Defined in\nphase T0 so its format is fixed before launch; no code reads it yet.",
+  "description": "The signed team directory, `team-directory.v1` (design 20.4). It reaches\na machine through convergence (design 22), which applies it only from a\nverified commit; `abusd` reads the applied file and reloads it when it\nchanges.",
   "type": "object",
   "properties": {
     "admins": {
@@ -76,6 +76,13 @@
         "party": {
           "description": "The owning person's party.",
           "type": "string"
+        },
+        "public": {
+          "description": "The machine's ed25519 public key (base64), whose key ID is `key_id`:\nwhat teammates' daemons verify this machine's event signatures with.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -89,6 +96,13 @@
       "description": "One person in a team directory.",
       "type": "object",
       "properties": {
+        "authority_certificate": {
+          "description": "That authority's certificate (PEM), which teammates' daemons trust\nfor the team's link session. Its SHA-256 must be\n`authority_fingerprint`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "authority_fingerprint": {
           "description": "SHA-256 fingerprint of that authority's certificate.",
           "type": "string"
