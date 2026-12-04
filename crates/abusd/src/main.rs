@@ -1090,6 +1090,9 @@ impl Reloader {
         shared: &Arc<Shared>,
     ) {
         let mut changed = false;
+        // Said once the new trust and members are in force, not when the
+        // file is read: a reader of the log may act on it at once.
+        let mut applied = None;
         let bytes = std::fs::read(&self.trust_path).ok();
         if bytes != self.trust_bytes {
             self.trust_bytes = bytes;
@@ -1117,7 +1120,7 @@ impl Reloader {
                 let before = old.parties(&shared.machine.party);
                 match team_state(cfg, &shared.machine) {
                     Ok(Some(new)) => {
-                        eprintln!("abusd: {}", team_summary(&new, &before));
+                        applied = Some(team_summary(&new, &before));
                         self.team = Some(new);
                         changed = true;
                     }
@@ -1149,6 +1152,9 @@ impl Reloader {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone_from(&parties);
+        }
+        if let Some(line) = applied {
+            eprintln!("abusd: {line}");
         }
         let plan = match ts.plan(cfg) {
             Ok(p) => p,
