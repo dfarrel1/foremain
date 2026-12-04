@@ -78,6 +78,8 @@ jobs:
       - run: cargo xtask wasm-check target/wasm32-unknown-unknown/release/foremain_wasm.wasm
       - name: phase 7 parity vectors against the built module (design 17)
         run: FOREMAIN_WASM="$PWD/target/wasm32-unknown-unknown/release/foremain_wasm.wasm" cargo test --locked -p foremain-wasm --test vectors
+      - name: the committed adapters/claude-code/lens/foremain.wasm is this tree's build, and its SHA-256 file agrees
+        run: cargo xtask wasm-build --check
 
   typescript:
     name: type-check the pi extension
@@ -295,6 +297,7 @@ jobs:
               export HOME=/tmp/home && mkdir -p "$HOME"
               sh /install.sh | tee /tmp/out
               test -x "$HOME/.local/bin/foremain" && test -x "$HOME/.local/bin/abusd"
+              test -f "$HOME/.local/bin/foremain.wasm"
               "$HOME/.local/bin/foremain" --version
               "$HOME/.local/bin/abusd" 2>&1 | grep -q "abusd: usage"
               grep -q "SHA-256 matches SHA256SUMS" /tmp/out

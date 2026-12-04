@@ -1246,6 +1246,7 @@ dependencies = [
  "sha2",
  "signal-hook",
  "tempfile",
+ "unicode-width",
  "ureq",
 ]
 

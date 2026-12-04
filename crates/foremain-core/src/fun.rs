@@ -10,7 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
+use serde::Deserialize;
+
 use crate::cards::{DECKS, Deal};
+use crate::js::Json;
 
 const N: usize = 624;
 const M: usize = 397;
@@ -154,6 +158,66 @@ impl PyRandom {
     }
 }
 
+/// Schema version of a card pack file.
+pub const PACK_SCHEMA_VERSION: u32 = 1;
+
+/// A card pack: `packs/*.json` in the release, and a person's own packs in
+/// `~/.config/fun/packs/` (design 12). `kind` names the deck its items join:
+/// `mind`, `custom` or `card`; a pack of any other kind is not read.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct Pack {
+    /// On-disk schema version (`1`); packs written before it was stamped
+    /// carry none.
+    #[serde(default)]
+    pub schema_version: Option<u32>,
+    /// The deck the items join.
+    pub kind: String,
+    /// The cards. A `mind` card has `who`, `source`, `quote` and optionally
+    /// `english`, `concept`, `field`, `tier`, `verdict`, `art`; a `custom`
+    /// card `name`, `rarity`, `type`, `stats`, `ability`, `flavor`, `art`;
+    /// a flashcard `title`, `idea`, `art`, and for withholding `repo`,
+    /// `source`, `blob`, `status`, `checked`.
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub items: Vec<Json>,
+}
+
+impl Pack {
+    /// The deck this pack's cards join, when `foremain fun` reads its kind.
+    pub fn deck(&self) -> Option<&'static str> {
+        fun_decks().find(|d| *d == self.kind)
+    }
+}
+
+/// `mind` card tiers, mildest first. The first three are clean; `mild`,
+/// `spicy` and `scorching` are profane.
+pub const TIERS: [&str; 6] = [
+    "classic",
+    "deep-cut",
+    "unusual",
+    "mild",
+    "spicy",
+    "scorching",
+];
+
+/// The tier limit when `fun.max_tier` is not set (design 12, defaults).
+pub const DEFAULT_MAX_TIER: &str = "unusual";
+
+/// A tier's place in [`TIERS`].
+pub fn tier_rank(tier: &str) -> Option<usize> {
+    TIERS.iter().position(|t| *t == tier)
+}
+
+/// Whether a card is within the tier limit `max` (a rank in [`TIERS`]). A
+/// card with no tier is `classic`; a card with a tier not in [`TIERS`] is
+/// over every limit.
+pub fn within_tier(card: &Json, max: usize) -> bool {
+    match card.get("tier") {
+        None | Some(Json::Null) => true,
+        Some(Json::Str(t)) => tier_rank(t).is_some_and(|r| r <= max),
+        Some(_) => false,
+    }
+}
+
 /// The decks `foremain fun` draws from, in order: lens's decks without
 /// `fresh`, which only lens can make.
 pub fn fun_decks() -> impl Iterator<Item = &'static str> {
@@ -250,5 +314,28 @@ mod tests {
         let mut r = PyRandom::new(3);
         assert_eq!(r.choice_weighted(&[4.0, 1.0, 1.0]), Some(0));
         assert!((r.random() - 0.544_229_225_295_951_9).abs() < 1e-16);
+    }
+
+    #[test]
+    fn tiers_limit_mind_cards() {
+        let card = |t: &str| Json::parse(t).unwrap();
+        let max = tier_rank(DEFAULT_MAX_TIER).unwrap();
+        assert!(within_tier(&card("{}"), max));
+        assert!(within_tier(&card(r#"{"tier":"deep-cut"}"#), max));
+        assert!(!within_tier(&card(r#"{"tier":"spicy"}"#), max));
+        assert!(!within_tier(&card(r#"{"tier":"loud"}"#), TIERS.len()));
+        assert!(within_tier(
+            &card(r#"{"tier":"scorching"}"#),
+            TIERS.len() - 1
+        ));
+    }
+
+    #[test]
+    fn packs_without_a_version_still_read() {
+        let p: Pack = serde_json::from_str(r#"{"kind":"custom","items":[{"name":"x"}]}"#).unwrap();
+        assert_eq!(p.deck(), Some("custom"));
+        assert_eq!(p.schema_version, None);
+        let p: Pack = serde_json::from_str(r#"{"kind":"fresh","items":[]}"#).unwrap();
+        assert_eq!(p.deck(), None);
     }
 }
