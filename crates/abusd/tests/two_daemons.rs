@@ -399,7 +399,8 @@ fn canary_health_and_watchdog() {
     b.start();
     let heard = |n: &Node, peer: &str| {
         n.health(BUS).is_some_and(|h| {
-            h["peers"][peer]["last_canary"].as_i64().is_some() && h["peers"][peer]["drift"].is_null()
+            h["peers"][peer]["last_canary"].as_i64().is_some()
+                && h["peers"][peer]["drift"].is_null()
         })
     };
     wait_until(
@@ -441,10 +442,27 @@ fn stale_lane_syncs_over_ssh_both_ways() {
     let rfile = remote.join(format!(".local/state/agent-bus/buses/{BUS}/internal.jsonl"));
     fs::create_dir_all(rfile.parent().unwrap()).unwrap();
     let now = now_secs();
-    let theirs = v2("01JCD4ZQ8N3W5X7Y9A2B4C7D01", &ts_at(now - 60), "internal", "p1", "update", "from the other computer");
-    let refused = format!(r#"{{"ts":"{}","level":"shout","msg":"refused level","owner":"o"}}"#, ts_at(now - 60));
+    let theirs = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C7D01",
+        &ts_at(now - 60),
+        "internal",
+        "p1",
+        "update",
+        "from the other computer",
+    );
+    let refused = format!(
+        r#"{{"ts":"{}","level":"shout","msg":"refused level","owner":"o"}}"#,
+        ts_at(now - 60)
+    );
     fs::write(&rfile, format!("{theirs}\n{refused}\n")).unwrap();
-    let mine = v2("01JCD4ZQ8N3W5X7Y9A2B4C7D02", &ts_at(now - 30), "internal", "p1", "update", "from beta");
+    let mine = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C7D02",
+        &ts_at(now - 30),
+        "internal",
+        "p1",
+        "update",
+        "from beta",
+    );
     b.append("internal", &mine);
     let fake = b.home.join("fake-ssh");
     fs::write(
@@ -460,7 +478,8 @@ fn stale_lane_syncs_over_ssh_both_ways() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    b.env.push(("FOREMAIN_SSH".into(), fake.display().to_string()));
+    b.env
+        .push(("FOREMAIN_SSH".into(), fake.display().to_string()));
     b.set_config(&serde_json::json!({
         "buses": [BUS], "tls": false, "connect": [format!("tcp/127.0.0.1:{dead}")], "poll_ms": 50,
         "repair_seconds": 3600, "canary_seconds": 1, "stale_seconds": 2,
@@ -469,23 +488,37 @@ fn stale_lane_syncs_over_ssh_both_ways() {
     b.start();
     b.wait_for("internal", &theirs, &a);
     wait_until(
-        || fs::read_to_string(&rfile).unwrap_or_default().contains("from beta"),
+        || {
+            fs::read_to_string(&rfile)
+                .unwrap_or_default()
+                .contains("from beta")
+        },
         "beta's line on the other computer",
         || b.log_text(),
     );
     wait_until(
-        || b.log_text().contains("abusd: fallback: sync-ssh b other-computer: pulled 1, pushed 1"),
+        || {
+            b.log_text()
+                .contains("abusd: fallback: sync-ssh b other-computer: pulled 1, pushed 1")
+        },
         "the fallback result in the log",
         || b.log_text(),
     );
     assert!(!b.content("internal").contains("refused level"));
-    assert!(fs::read_to_string(b.home.join("ssh-hosts")).unwrap().contains("other-computer"));
+    assert!(
+        fs::read_to_string(b.home.join("ssh-hosts"))
+            .unwrap()
+            .contains("other-computer")
+    );
     b.stop();
 }
 
 fn backlog_id(i: usize) -> String {
     const B32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let suffix: String = (0..4).rev().map(|k| B32[(i >> (5 * k)) & 31] as char).collect();
+    let suffix: String = (0..4)
+        .rev()
+        .map(|k| B32[(i >> (5 * k)) & 31] as char)
+        .collect();
     format!("01JCD4ZQ8N3W5X7Y9A2B4C{suffix}")
 }
 

@@ -27,14 +27,21 @@ pub fn ssh_program() -> String {
 /// needs a password or has an unknown key fails fast.
 pub fn remote_run(ssh: &str, host: &str, command: &str, stdin: Option<&[u8]>) -> Result<Vec<u8>> {
     let mut c = Command::new(ssh);
-    c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, command])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
+    c.args([
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        host,
+        command,
+    ])
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     let mut child = c
         .spawn()
         .map_err(|e| anyhow!("ssh {host}: cannot run {ssh}: {e}"))?;
@@ -182,7 +189,8 @@ mod tests {
         let here = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D81", "here only");
         let there = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D82", "there only");
         let both = v2("01JCD4ZQ8N3W5X7Y9A2B4C6D83", "both");
-        let refused = r#"{"ts":"2026-12-04T10:00:00Z","level":"shout","msg":"bad level","owner":"o"}"#;
+        let refused =
+            r#"{"ts":"2026-12-04T10:00:00Z","level":"shout","msg":"bad level","owner":"o"}"#;
         std::fs::write(&local, format!("{here}\n{both}\n")).unwrap();
         std::fs::write(&rfile, format!("{there}\n{both}\n{refused}\n")).unwrap();
         let now = foremain_core::bus::time::parse_ts("2026-12-04T10:05:00Z").unwrap();
@@ -197,19 +205,29 @@ mod tests {
         );
         let lt = std::fs::read_to_string(&local).unwrap();
         let rt = std::fs::read_to_string(&rfile).unwrap();
-        assert!(lt.contains("there only") && !lt.contains("bad level"), "{lt}");
+        assert!(
+            lt.contains("there only") && !lt.contains("bad level"),
+            "{lt}"
+        );
         assert!(rt.contains("here only"), "{rt}");
-        assert_eq!(run("h").unwrap(), SyncResult::default(), "second run copies nothing");
+        assert_eq!(
+            run("h").unwrap(),
+            SyncResult::default(),
+            "second run copies nothing"
+        );
         let failing = dir.path().join("failing-ssh");
-        std::fs::write(&failing, "#!/bin/sh\necho 'connect: timed out' >&2\nexit 255\n").unwrap();
+        std::fs::write(
+            &failing,
+            "#!/bin/sh\necho 'connect: timed out' >&2\nexit 255\n",
+        )
+        .unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let err = sync_ssh(&failing.display().to_string(), &local, "b", "h", &rel, now)
-            .unwrap_err();
+        let err =
+            sync_ssh(&failing.display().to_string(), &local, "b", "h", &rel, now).unwrap_err();
         assert!(format!("{err:#}").contains("timed out"), "{err:#}");
     }
-
 }

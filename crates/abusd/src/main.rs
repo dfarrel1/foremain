@@ -13,10 +13,10 @@ mod tls;
 
 use crate::core::{
     DaemonConfig, DigestReply, Envelope, FallbackSsh, INTERNAL, KEY_ROOT, Lane, LegacySource,
-    LogQuery, Machine, Page, Policy, SHARED_PREFIX, Trust, check_not_writable_by_others, check_wire_line, config_dir,
-    format_ts, line_topic, load_daemon_config, load_machine, load_or_create_key,
-    load_team_directory, load_trust, lock, merged_trust, now_secs, page_key, parse_line, parse_ts,
-    trust_entry, verify,
+    LogQuery, Machine, Page, Policy, SHARED_PREFIX, Trust, check_not_writable_by_others,
+    check_wire_line, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
+    load_or_create_key, load_team_directory, load_trust, lock, merged_trust, now_secs, page_key,
+    parse_line, parse_ts, trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -228,7 +228,13 @@ impl Shared {
 
     /// A fresh health record for a lane, expecting the trusted machines of
     /// its parties.
-    fn new_health(&self, bus: &str, ns: &str, parties: &[String], stale_after: i64) -> Mutex<health::Health> {
+    fn new_health(
+        &self,
+        bus: &str,
+        ns: &str,
+        parties: &[String],
+        stale_after: i64,
+    ) -> Mutex<health::Health> {
         let mut h = health::Health::new(
             bus,
             ns,
@@ -618,9 +624,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         let dials = !cfg.connect.is_empty() || cfg.links.iter().any(|l| !l.connect.is_empty());
         let fallback = cfg.fallback_ssh.clone();
         if fallback.as_ref().is_some_and(|f| f.abus.is_some()) {
-            eprintln!(
-                "abusd: fallback_ssh.abus is not used: abusd copies over ssh itself"
-            );
+            eprintln!("abusd: fallback_ssh.abus is not used: abusd copies over ssh itself");
         }
         supervised(&died, "canary".into(), async move {
             let mut reported: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -708,7 +712,10 @@ async fn send_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared) -> Option<S
     };
     let payload = health::sign_canary(&shared.key, &c);
     for (_, t) in lc.all_carriers() {
-        if let Err(e) = t.publish(format!("{}/@canary", lc.base), payload.clone()).await {
+        if let Err(e) = t
+            .publish(format!("{}/@canary", lc.base), payload.clone())
+            .await
+        {
             eprintln!("abusd: canary {} {}: {e:#}", lc.bus, lc.ns);
         }
     }
@@ -754,7 +761,10 @@ async fn sync_over_ssh(fb: &FallbackSsh, shared: &Shared, bus: &str) {
         ),
         Ok(Ok(Err(e))) => eprintln!("abusd: fallback: sync-ssh {bus} {} failed: {e:#}", fb.host),
         Ok(Err(e)) => eprintln!("abusd: fallback: sync-ssh {bus}: {e}"),
-        Err(_) => eprintln!("abusd: fallback: sync-ssh {bus} {} timed out after 60s", fb.host),
+        Err(_) => eprintln!(
+            "abusd: fallback: sync-ssh {bus} {} timed out after 60s",
+            fb.host
+        ),
     }
 }
 
@@ -1191,7 +1201,11 @@ async fn ingest<T: Transport>(
         }
     };
     if new {
-        let machine = shared.trust().keys.get(&env.signer).map(|e| e.machine.clone());
+        let machine = shared
+            .trust()
+            .keys
+            .get(&env.signer)
+            .map(|e| e.machine.clone());
         if let Some(m) = machine {
             lock(&lc.health).event(&m, now_secs());
         }

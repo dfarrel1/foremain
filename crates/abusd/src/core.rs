@@ -1111,7 +1111,10 @@ mod tests {
             let ts = format!("2026-11-11T14:{:02}:{:02}Z", (i / 3) / 60, (i / 3) % 60);
             assert!(lane.remember(held_env(&format!("id{i:04}"), &ts)));
         }
-        assert_eq!(lane.answer(&LogQuery::All, &Page::parse("")).len(), MAX_PAGE);
+        assert_eq!(
+            lane.answer(&LogQuery::All, &Page::parse("")).len(),
+            MAX_PAGE
+        );
         assert_eq!(Page::parse("limit=100000").limit, MAX_PAGE);
         let mut page = Page {
             limit: 64,

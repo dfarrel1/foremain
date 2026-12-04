@@ -8,10 +8,10 @@
 //! `state/agent-bus/health/<bus>.json` is what `abus health` reads.
 
 use crate::core::Trust;
-use foremain_core::bus::envelope::{decode_public, key_id};
 use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
+use foremain_core::bus::envelope::{decode_public, key_id};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -85,9 +85,13 @@ pub fn verify_canary(payload: &[u8], trust: &Trust, parties: &[String]) -> Resul
         );
     }
     if !parties.contains(&entry.party) {
-        bail!("canary from party {}, not a member of this lane", entry.party);
+        bail!(
+            "canary from party {}, not a member of this lane",
+            entry.party
+        );
     }
-    let sig = Signature::from_slice(&B64.decode(&s.sig)?).map_err(|e| anyhow!("bad signature: {e}"))?;
+    let sig =
+        Signature::from_slice(&B64.decode(&s.sig)?).map_err(|e| anyhow!("bad signature: {e}"))?;
     decode_public(&entry.public)
         .map_err(|e| anyhow!("{}", e.0))?
         .verify(&canonical(&s.canary), &sig)
@@ -129,7 +133,10 @@ impl Health {
             started,
             updated: started,
             stale_after: STALE_SECONDS,
-            peers: expected.iter().map(|m| (m.clone(), PeerHealth::default())).collect(),
+            peers: expected
+                .iter()
+                .map(|m| (m.clone(), PeerHealth::default()))
+                .collect(),
         }
     }
 
@@ -150,7 +157,10 @@ impl Health {
 
     /// Record an event that arrived from a machine.
     pub fn event(&mut self, machine: &str, now: i64) {
-        self.peers.entry(machine.to_string()).or_default().last_event = Some(now);
+        self.peers
+            .entry(machine.to_string())
+            .or_default()
+            .last_event = Some(now);
         self.updated = now;
     }
 
@@ -251,7 +261,10 @@ mod tests {
         let trust = trust_of(&[(&ka, "p", "alpha"), (&kb, "p", "beta")]);
         let parties = vec!["p".to_string()];
         let cy = canary("alpha", &["goat"], "h");
-        assert_eq!(verify_canary(&sign_canary(&ka, &cy), &trust, &parties).unwrap(), cy);
+        assert_eq!(
+            verify_canary(&sign_canary(&ka, &cy), &trust, &parties).unwrap(),
+            cy
+        );
         // Signed by beta's key but claiming to be alpha.
         assert!(verify_canary(&sign_canary(&kb, &cy), &trust, &parties).is_err());
         // Tampered after signing.
@@ -271,7 +284,11 @@ mod tests {
     fn staleness_and_drift_come_from_what_arrives() {
         let mine = vec!["goat".to_string(), "lens".to_string()];
         let mut h = Health::new("goat", "internal", "alpha", 1_000, &["beta".into()]);
-        assert_eq!(h.stale(1_000 + STALE_SECONDS), None, "grace period from start-up");
+        assert_eq!(
+            h.stale(1_000 + STALE_SECONDS),
+            None,
+            "grace period from start-up"
+        );
         assert!(h.stale(1_001 + STALE_SECONDS).unwrap().contains("beta"));
         h.canary(&canary("beta", &["goat", "lens"], "t"), 2_000, &mine, "t");
         assert_eq!(h.stale(2_000 + STALE_SECONDS), None);
@@ -287,7 +304,10 @@ mod tests {
         let d = h.peers["beta"].drift.clone().unwrap();
         assert!(d.contains("buses") && d.contains("trust"), "{d}");
         // No peer to hear from: never stale.
-        assert_eq!(Health::new("solo", "internal", "alpha", 0, &[]).stale(1 << 40), None);
+        assert_eq!(
+            Health::new("solo", "internal", "alpha", 0, &[]).stale(1 << 40),
+            None
+        );
     }
 
     #[test]
@@ -296,7 +316,8 @@ mod tests {
         let mut h = Health::new("goat", "internal", "alpha", 5, &["beta".into()]);
         h.event("beta", 9);
         h.write(&d).unwrap();
-        let back: Health = serde_json::from_slice(&std::fs::read(d.join("goat.json")).unwrap()).unwrap();
+        let back: Health =
+            serde_json::from_slice(&std::fs::read(d.join("goat.json")).unwrap()).unwrap();
         assert_eq!(back, h);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -307,6 +328,9 @@ mod tests {
         let kb = SigningKey::from_bytes(&[2u8; 32]);
         let cy = SigningKey::from_bytes(&[3u8; 32]);
         let trust = trust_of(&[(&ka, "p", "alpha"), (&kb, "p", "beta"), (&cy, "q", "gamma")]);
-        assert_eq!(expected_peers(&trust, &["p".into()], "alpha"), vec!["beta".to_string()]);
+        assert_eq!(
+            expected_peers(&trust, &["p".into()], "alpha"),
+            vec!["beta".to_string()]
+        );
     }
 }
