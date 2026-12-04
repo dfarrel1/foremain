@@ -203,7 +203,7 @@ mod tests {
             v: 2,
             id: "01J".into(),
             msg: "MARKER-secret-text".into(),
-            cwd: "/home/MARKER-path".into(),
+            cwd: "~/MARKER-path".into(),
             host: "MARKER-host".into(),
             ..foremain_core::bus::Event::default()
         };
@@ -214,7 +214,10 @@ mod tests {
     #[test]
     fn refusals_become_classes() {
         assert_eq!(reason_class("unknown signer k_1"), "unknown-signer");
-        assert_eq!(reason_class("party c is not a member of shared/x"), "not-a-member");
+        assert_eq!(
+            reason_class("party c is not a member of shared/x"),
+            "not-a-member"
+        );
         assert_eq!(reason_class("signature does not verify"), "bad-signature");
     }
 

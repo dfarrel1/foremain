@@ -110,7 +110,7 @@ fn no_text_content_leaves_the_bus_hops() {
         session_id: "sa".into(),
         track: "MARKER_TRACK".into(),
         host: "MARKER_HOST".into(),
-        cwd: "/home/MARKER_PATH".into(),
+        cwd: "~/MARKER_PATH".into(),
         branch: "MARKER_BRANCH".into(),
         ..foremain_core::bus::Event::default()
     };

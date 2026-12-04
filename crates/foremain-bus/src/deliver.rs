@@ -286,7 +286,16 @@ fn deliver_text(
         } else {
             &HashSet::new()
         };
-        match deliver_ns(&bus, ns, &id, session_start, pol, skip, &mut budget, &mut delivered) {
+        match deliver_ns(
+            &bus,
+            ns,
+            &id,
+            session_start,
+            pol,
+            skip,
+            &mut budget,
+            &mut delivered,
+        ) {
             Ok(t) if !t.is_empty() => blocks.push(t),
             Ok(_) => {}
             Err(e) => errs.push(format!("{name} {ns}: {e}")),
@@ -317,7 +326,8 @@ fn record_deliveries(
     }
     let owner = identity::owner(env, dir);
     for ev in delivered {
-        let mut hop = crate::hops::of_event(ev, crate::hops::Hop::Deliver, &identity::hostname(env));
+        let mut hop =
+            crate::hops::of_event(ev, crate::hops::Hop::Deliver, &identity::hostname(env));
         hop.party.clone_from(&id.party);
         hop.owner.clone_from(&owner);
         hop.session.clone_from(&id.session_id);

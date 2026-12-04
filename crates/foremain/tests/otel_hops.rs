@@ -132,7 +132,14 @@ fn sandbox(endpoint: String) -> Sb {
         assert!(o.status.success(), "git {args:?}");
     };
     git(&["init", "-q"]);
-    git(&["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "init"]);
+    git(&[
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-gpg-sign",
+        "-m",
+        "init",
+    ]);
     fs::write(repo.join(".agent-bus.yaml"), "bus: b\n").unwrap();
     Sb {
         _dir: dir,
@@ -186,7 +193,14 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
     let id = sb
         .ok(
             &a,
-            &["bus", "post", "warn", "MARKER_MESSAGE", "--to", "session:sb"],
+            &[
+                "bus",
+                "post",
+                "warn",
+                "MARKER_MESSAGE",
+                "--to",
+                "session:sb",
+            ],
             None,
         )
         .trim()
@@ -198,7 +212,11 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
         })
         .to_string()
     };
-    sb.ok(&b, &["bus", "deliver", "--harness", "claude-code"], Some(&hook("SessionStart")));
+    sb.ok(
+        &b,
+        &["bus", "deliver", "--harness", "claude-code"],
+        Some(&hook("SessionStart")),
+    );
     let shown = sb.ok(
         &b,
         &["bus", "deliver", "--harness", "claude-code"],
@@ -208,7 +226,10 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
     sb.ok(&b, &["bus", "ack", &id, "--note", "MARKER_NOTE"], None);
 
     let spool = fs::read_to_string(hop_file(&sb.root)).unwrap();
-    assert!(!spool.contains("MARKER"), "message text in the hop spool:\n{spool}");
+    assert!(
+        !spool.contains("MARKER"),
+        "message text in the hop spool:\n{spool}"
+    );
     assert!(spool.contains("\"hop\":\"deliver\""), "{spool}");
 
     sb.ok(&[], &["otel", "flush"], None);
@@ -219,7 +240,10 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
         .into_iter()
         .filter(|s| attr(s, "foremain.hop").is_some())
         .collect();
-    let kinds: Vec<&str> = hops.iter().filter_map(|s| attr(s, "foremain.hop")).collect();
+    let kinds: Vec<&str> = hops
+        .iter()
+        .filter_map(|s| attr(s, "foremain.hop"))
+        .collect();
     for k in ["post", "deliver", "ack"] {
         assert!(kinds.contains(&k), "no {k} hop in {kinds:?}");
     }
@@ -228,7 +252,10 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
         hops.iter().all(|s| s["traceId"] == trace),
         "the hops are not one trace: {hops:#?}"
     );
-    let post = hops.iter().find(|s| attr(s, "foremain.hop") == Some("post")).unwrap();
+    let post = hops
+        .iter()
+        .find(|s| attr(s, "foremain.hop") == Some("post"))
+        .unwrap();
     for s in &hops {
         assert_eq!(attr(s, "foremain.party"), Some("party-a"), "{s}");
         if attr(s, "foremain.hop") != Some("post") {
@@ -238,7 +265,10 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
     assert_eq!(attr(post, "foremain.owner"), Some("admin-a"));
     assert_eq!(attr(post, "foremain.harness"), Some("codex"));
     assert_eq!(attr(post, "messaging.message.id"), Some(id.as_str()));
-    let deliver = hops.iter().find(|s| attr(s, "foremain.hop") == Some("deliver")).unwrap();
+    let deliver = hops
+        .iter()
+        .find(|s| attr(s, "foremain.hop") == Some("deliver"))
+        .unwrap();
     assert_eq!(attr(deliver, "foremain.owner"), Some("teammate-b"));
     assert_eq!(attr(deliver, "gen_ai.conversation.id"), Some("sb"));
     assert_eq!(attr(deliver, "foremain.bus.origin_owner"), Some("admin-a"));

@@ -215,17 +215,27 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
                     || l.contains("\"reason\":\"not-a-member\""))
         })
     });
-    assert!(refused_somewhere, "no refused relay hop:\n{}\n---\n{}", hops(&a), hops(&b));
+    assert!(
+        refused_somewhere,
+        "no refused relay hop:\n{}\n---\n{}",
+        hops(&a),
+        hops(&b)
+    );
     let ha = hops(&a);
     assert!(
-        ha.lines().any(|l| l.contains("\"event_id\":\"01JCD4ZQ8N3W5X7Y9A2B4C7002\"")
-            && l.contains("\"hop\":\"relay\"")
-            && l.contains("\"outcome\":\"accepted\"")
-            && l.contains("\"party\":\"party-a\"")
-            && l.contains("\"origin_party\":\"party-c\"")),
+        ha.lines().any(
+            |l| l.contains("\"event_id\":\"01JCD4ZQ8N3W5X7Y9A2B4C7002\"")
+                && l.contains("\"hop\":\"relay\"")
+                && l.contains("\"outcome\":\"accepted\"")
+                && l.contains("\"party\":\"party-a\"")
+                && l.contains("\"origin_party\":\"party-c\"")
+        ),
         "{ha}"
     );
-    assert!(!ha.contains("c to the team"), "message text in the hop spool");
+    assert!(
+        !ha.contains("c to the team"),
+        "message text in the hop spool"
+    );
 
     // A directory that does not verify is refused and the last one kept.
     let mut bad = without_c.clone();

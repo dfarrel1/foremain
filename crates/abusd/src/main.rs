@@ -975,7 +975,11 @@ async fn ingest<T: Transport>(
     };
     let verdict = verify(&env, &shared.trust(), &policy, topic);
     if let Err(e) = verdict {
-        relay_hop(shared, &env, Some(foremain_bus::hops::reason_class(&e.to_string())));
+        relay_hop(
+            shared,
+            &env,
+            Some(foremain_bus::hops::reason_class(&e.to_string())),
+        );
         eprintln!(
             "abusd: {} {}: dropped {} from {}: {e:#}",
             lc.bus, lc.ns, env.id, env.signer
@@ -1012,7 +1016,8 @@ async fn ingest<T: Transport>(
 fn relay_hop(shared: &Shared, env: &Envelope, refused: Option<&str>) {
     let Some(path) = &shared.hops else { return };
     let ev: foremain_core::bus::Event = serde_json::from_str(&env.line).unwrap_or_default();
-    let mut hop = foremain_bus::hops::of_event(&ev, foremain_bus::hops::Hop::Relay, &shared.machine.machine);
+    let mut hop =
+        foremain_bus::hops::of_event(&ev, foremain_bus::hops::Hop::Relay, &shared.machine.machine);
     hop.event_id.clone_from(&env.id);
     hop.ns.clone_from(&env.ns);
     hop.bus.clone_from(&env.bus);
