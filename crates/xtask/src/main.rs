@@ -56,6 +56,8 @@ fn main() -> ExitCode {
         }
         ["languages"] => languages(&root),
         ["wasm-check", file] => wasm_check(Path::new(file)),
+        ["wasm-build"] => wasm_build(&root, false),
+        ["wasm-build", "--check"] => wasm_build(&root, true),
         ["fuzz-seeds", dir] => fuzz_seeds(Path::new(dir)),
         ["vectors", "--lens", lens, "--fun", fun, "--deck", deck] => vectors::capture(
             Path::new(lens),
@@ -64,7 +66,7 @@ fn main() -> ExitCode {
             &root.join("crates/foremain-wasm/tests/vectors"),
         ),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name>"
                 .into(),
         ),
     };
@@ -418,6 +420,103 @@ fn wasm_check(file: &Path) -> Result<String, String> {
     }
 }
 
+/// Where the lens plugin carries `foremain.wasm`, and its SHA-256 beside it.
+const LENS_WASM: &str = "adapters/claude-code/lens/foremain.wasm";
+const LENS_WASM_SHA: &str = "adapters/claude-code/lens/foremain.wasm.sha256";
+
+/// The `.sha256` file for `foremain.wasm`: `sha256sum` output.
+fn sha_line(bytes: &[u8]) -> String {
+    format!("{}  foremain.wasm\n", vectors::sha256_hex(bytes))
+}
+
+/// Why the committed module and its `.sha256` do not match a fresh build.
+fn wasm_mismatch(built: &[u8], committed: Option<&[u8]>, sha: Option<&str>) -> Vec<String> {
+    let want = sha_line(built);
+    let mut out = Vec::new();
+    match committed {
+        None => out.push(format!("{LENS_WASM} is missing")),
+        Some(c) if c != built => out.push(format!(
+            "{LENS_WASM} has SHA-256 {}, a build from this tree {}",
+            vectors::sha256_hex(c),
+            vectors::sha256_hex(built)
+        )),
+        Some(_) => {}
+    }
+    if sha != Some(want.as_str()) {
+        out.push(format!(
+            "{LENS_WASM_SHA} says {:?}, a build from this tree {:?}",
+            sha.unwrap_or("nothing").trim_end(),
+            want.trim_end()
+        ));
+    }
+    out
+}
+
+/// Build `foremain.wasm` reproducibly (source paths remapped, so the bytes do
+/// not depend on where the tree or the cargo home is) and write it with its
+/// SHA-256 into the lens plugin; with `check`, compare instead of writing.
+fn wasm_build(root: &Path, check: bool) -> Result<String, String> {
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cargo")))
+        .ok_or("neither CARGO_HOME nor HOME is set")?;
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), PathBuf::from)
+        .join("wasm-build");
+    let flags = format!(
+        "target.wasm32-unknown-unknown.rustflags=[\"--remap-path-prefix={}=/foremain\", \"--remap-path-prefix={}=/cargo\"]",
+        root.display(),
+        cargo_home.display()
+    );
+    let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .args([
+            "build",
+            "-p",
+            "foremain-wasm",
+            "--target",
+            "wasm32-unknown-unknown",
+        ])
+        .args(["--release", "--locked", "--config", &flags])
+        .env("CARGO_TARGET_DIR", &target)
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .current_dir(root)
+        .status()
+        .map_err(|e| format!("cargo build: {e}"))?;
+    if !status.success() {
+        return Err(format!("wasm-build: cargo build failed ({status})"));
+    }
+    let built_path = target.join("wasm32-unknown-unknown/release/foremain_wasm.wasm");
+    let built = std::fs::read(&built_path).map_err(|e| format!("{}: {e}", built_path.display()))?;
+    let problems = wasm_problems(&built);
+    if !problems.is_empty() {
+        return Err(format!("wasm-build: {}", problems.join("; ")));
+    }
+    if check {
+        let committed = std::fs::read(root.join(LENS_WASM)).ok();
+        let sha = std::fs::read_to_string(root.join(LENS_WASM_SHA)).ok();
+        let bad = wasm_mismatch(&built, committed.as_deref(), sha.as_deref());
+        return if bad.is_empty() {
+            Ok(format!(
+                "wasm-build: {LENS_WASM} matches a build from this tree ({})",
+                vectors::sha256_hex(&built)
+            ))
+        } else {
+            Err(format!(
+                "wasm-build:\n  {}\nwhy: the lens plugin ships the committed module, so it must be the one this source builds (design 7.1)\nfix: run `cargo xtask wasm-build` and commit both files",
+                bad.join("\n  ")
+            ))
+        };
+    }
+    std::fs::write(root.join(LENS_WASM), &built).map_err(|e| format!("{LENS_WASM}: {e}"))?;
+    std::fs::write(root.join(LENS_WASM_SHA), sha_line(&built))
+        .map_err(|e| format!("{LENS_WASM_SHA}: {e}"))?;
+    Ok(format!(
+        "wasm-build: wrote {LENS_WASM} ({} bytes) and {LENS_WASM_SHA}",
+        built.len()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,6 +529,22 @@ mod tests {
             listed(MD),
             vec![".rs", ".toml", ".json", "Cargo.lock", ".gitignore"]
         );
+    }
+
+    #[test]
+    fn wasm_mismatch_names_each_stale_file() {
+        let built = b"\0asm-new".as_slice();
+        let sha = sha_line(built);
+        assert_eq!(
+            wasm_mismatch(built, Some(built), Some(&sha)),
+            Vec::<String>::new()
+        );
+        let bad = wasm_mismatch(built, Some(b"\0asm-old"), Some(&sha));
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("foremain.wasm has SHA-256"), "{bad:?}");
+        let bad = wasm_mismatch(built, None, None);
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(sha.ends_with("  foremain.wasm\n") && sha.len() == 64 + 16);
     }
 
     #[test]
