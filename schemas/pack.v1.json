@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pack",
+  "description": "A card pack: `packs/*.json` in the release, and a person's own packs in\n`~/.config/fun/packs/` (design 12). `kind` names the deck its items join:\n`mind`, `custom` or `card`; a pack of any other kind is not read.",
+  "type": "object",
+  "properties": {
+    "items": {
+      "description": "The cards. A `mind` card has `who`, `source`, `quote` and optionally\n`english`, `concept`, `field`, `tier`, `verdict`, `art`; a `custom`\ncard `name`, `rarity`, `type`, `stats`, `ability`, `flavor`, `art`;\na flashcard `title`, `idea`, `art`, and for withholding `repo`,\n`source`, `blob`, `status`, `checked`.",
+      "type": "array",
+      "items": true
+    },
+    "kind": {
+      "description": "The deck the items join.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "On-disk schema version (`1`); packs written before it was stamped\ncarry none.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "default": null,
+      "minimum": 0
+    }
+  },
+  "required": [
+    "kind",
+    "items"
+  ]
+}

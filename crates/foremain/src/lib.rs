@@ -19,6 +19,7 @@ pub mod converge_cmd;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod forge_cmd;
+pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
@@ -373,9 +374,9 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "audit",
+            | "review" | "fun" | "audit",
         ]
-        | ["adapter" | "bus" | "forge" | "serve", _]
+        | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
         | ["review", "inchworm"]
@@ -439,6 +440,10 @@ pub fn command() -> Command {
             root = root.subcommand(lab::command());
             continue;
         }
+        if g.name == "fun" {
+            root = root.subcommand(fun_cmd::command());
+            continue;
+        }
         if let Some(built) = sessions::command(g.name) {
             root = root.subcommand(built.about(g.about));
             continue;
@@ -462,11 +467,7 @@ pub fn command() -> Command {
                 };
             }
             _ => {
-                // `foremain fun` alone draws a card; every other group needs a verb.
-                sub = sub.subcommand_required(g.name != "fun");
-                if g.name == "fun" {
-                    sub = sub.arg(rest());
-                }
+                sub = sub.subcommand_required(true);
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
@@ -670,6 +671,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

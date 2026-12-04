@@ -13,6 +13,11 @@
         "ref": "v0.0.0"
       },
       "description": "Guards, tracks, the agent bus, session registry and skills for Claude Code, decided by the foremain binary."
+    },
+    {
+      "name": "foremain-lens",
+      "source": "./adapters/claude-code/lens",
+      "description": "A timed step log and the fun card rotation for a Claude Code session, over foremain.wasm. Starts in watch mode with no model calls."
     }
   ]
 }
