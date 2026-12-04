@@ -168,9 +168,14 @@ pub type Row = Vec<(String, Level)>;
 
 const NOT_JOINED: &str = "not joined yet";
 
+/// Reconnects in an hour from which a link counts as flapping (red).
+const FLAPPING: usize = 6;
+
 /// One delivering direction: green while its last delivery is within half
 /// the degraded limit, amber after that.
 fn delivering(dir: &str, now: i64, last: i64, limit: i64) -> (String, Level) {
+    // `dir` names both ends, "desktop → laptop", so a row read on another
+    // computer's screen cannot be taken the wrong way round.
     if now - last <= limit / 2 {
         (format!("{dir} {} ago", ago(now, last)), Level::Good)
     } else {
@@ -218,8 +223,21 @@ pub fn rows(h: &Health, now: i64) -> Vec<Row> {
             out.push(row);
             continue;
         }
-        row.push(dir_piece("from", &l.from, now, h.degraded_after));
-        row.push(dir_piece("to", &l.to, now, h.degraded_after));
+        let from = format!("{} → {}", l.peer, h.me);
+        let to = format!("{} → {}", h.me, l.peer);
+        row.push(dir_piece(&from, &l.from, now, h.degraded_after));
+        row.push(dir_piece(&to, &l.to, now, h.degraded_after));
+        let flaps = p.reconnects(now);
+        if flaps > 0 {
+            row.push((
+                format!("{flaps} reconnect(s) in 1h"),
+                if flaps >= FLAPPING {
+                    Level::Bad
+                } else {
+                    Level::Slow
+                },
+            ));
+        }
         if p.drift.is_some() {
             row.push(("config drift".into(), Level::Bad));
         }
@@ -244,7 +262,7 @@ pub fn rows(h: &Health, now: i64) -> Vec<Row> {
 
 /// The rows for a version 1 health file (the agent-bus daemon): it records
 /// only what arrived here, so the outgoing direction is unknown.
-pub fn rows_v1(v: &Value, now: i64) -> Vec<Row> {
+pub fn rows_v1(v: &Value, me: &str, now: i64) -> Vec<Row> {
     let bus = v.get("bus").and_then(Value::as_str).unwrap_or("?");
     let label = match v.get("ns").and_then(Value::as_str) {
         Some(ns) if ns != "internal" && !ns.is_empty() => {
@@ -282,15 +300,41 @@ pub fn rows_v1(v: &Value, now: i64) -> Vec<Row> {
                 .iter()
                 .filter_map(|k| p.get(*k).and_then(Value::as_i64))
                 .max();
+            let from = format!("{peer} → {me}");
+            let to = (format!("{me} → {peer} unknown"), Level::Idle);
+            let started = v.get("started").and_then(Value::as_i64);
             match last {
-                None => row.push((NOT_JOINED.into(), Level::Idle)),
+                None if started.is_none_or(|s| now - s <= stale) => {
+                    row.push((NOT_JOINED.into(), Level::Idle));
+                }
+                // Nothing since the daemon started: what came before its
+                // restart says nothing about the link now.
+                Some(t)
+                    if started.is_some_and(|s| t < s) && now - started.unwrap_or(0) <= stale =>
+                {
+                    row.push((
+                        format!(
+                            "{from} nothing since abusd start {} ago",
+                            ago(now, started.unwrap_or(0))
+                        ),
+                        Level::Idle,
+                    ));
+                    row.push(to);
+                }
+                None => {
+                    row.push((
+                        format!("{from} NOT ARRIVING {}", ago(now, started.unwrap_or(now))),
+                        Level::Bad,
+                    ));
+                    row.push(to);
+                }
                 Some(t) if now - t > stale => {
-                    row.push((format!("from NOT ARRIVING {}", ago(now, t)), Level::Bad));
-                    row.push(("to unknown".into(), Level::Idle));
+                    row.push((format!("{from} NOT ARRIVING {}", ago(now, t)), Level::Bad));
+                    row.push(to);
                 }
                 Some(t) => {
-                    row.push(delivering("from", now, t, stale));
-                    row.push(("to unknown".into(), Level::Idle));
+                    row.push(delivering(&from, now, t, stale));
+                    row.push(to);
                 }
             }
             if p.get("drift")
@@ -354,9 +398,19 @@ fn piece_level(piece: &str) -> Level {
         || piece.starts_with("repair ")
     {
         Level::Bad
+    } else if let Some(n) = piece.strip_suffix(" reconnect(s) in 1h") {
+        if n.parse::<usize>().is_ok_and(|n| n >= FLAPPING) {
+            Level::Bad
+        } else {
+            Level::Slow
+        }
     } else if piece.ends_with("(slow)") || piece == "carried by ssh" {
         Level::Slow
-    } else if piece == NOT_JOINED || piece.ends_with(" unknown") || piece == "no other computer" {
+    } else if piece == NOT_JOINED
+        || piece.ends_with(" unknown")
+        || piece.contains(" nothing since abusd start ")
+        || piece == "no other computer"
+    {
         Level::Idle
     } else {
         Level::Good
@@ -866,6 +920,12 @@ mod tests {
             ("from 6m ago (slow)".into(), Level::Slow),
             ("to NOT ARRIVING 18m".into(), Level::Bad),
             ("repair redial 10s ago".into(), Level::Bad),
+            ("2 reconnect(s) in 1h".into(), Level::Slow),
+            ("9 reconnect(s) in 1h".into(), Level::Bad),
+            (
+                "desktop → laptop nothing since abusd start 1m ago".into(),
+                Level::Idle,
+            ),
         ];
         let line = row_line(&row);
         assert!(line.starts_with("WARN ops · desktop"), "{line}");

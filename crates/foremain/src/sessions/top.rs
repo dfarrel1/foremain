@@ -1079,10 +1079,10 @@ mod tests {
             now: NOW,
             buses: vec![
                 ("laptop".into(), "ops · cloud · not joined yet".into()),
-                ("laptop".into(), "ops · desktop · from 28s ago · to 40s ago".into()),
+                ("laptop".into(), "ops · desktop · desktop → laptop 28s ago · laptop → desktop 40s ago · 2 reconnect(s) in 1h".into()),
                 (
                     "laptop".into(),
-                    "WARN docs · desktop · from 6m ago (slow) · to NOT ARRIVING 18m · repair redial 10s ago".into(),
+                    "WARN docs · desktop · desktop → laptop 6m ago (slow) · laptop → desktop NOT ARRIVING 18m · repair redial 10s ago".into(),
                 ),
                 ("buildbox".into(), "bus team-bus: last from buildbox 1m".into()),
             ],
@@ -1098,11 +1098,13 @@ mod tests {
             "{rows:?}"
         );
         assert!(
-            rows[1].contains("from 28s ago") && rows[1].contains("to 40s ago"),
+            rows[1].contains("desktop → laptop 28s ago")
+                && rows[1].contains("laptop → desktop 40s ago"),
             "{rows:?}"
         );
         assert!(
-            rows[2].contains("to NOT ARRIVING 18m") && rows[2].contains("repair redial"),
+            rows[2].contains("laptop → desktop NOT ARRIVING 18m")
+                && rows[2].contains("repair redial"),
             "{rows:?}"
         );
         assert!(
@@ -1110,7 +1112,7 @@ mod tests {
             "{rows:?}"
         );
         // Columns line up: each "from" starts at the same place.
-        assert_eq!(rows[1].find("from"), rows[2].find("from"), "{rows:?}");
+        assert_eq!(rows[1].find('→'), rows[2].find('→'), "{rows:?}");
 
         let lines = bus_rows(&st);
         let colour = |row: usize, text: &str| {
@@ -1121,8 +1123,9 @@ mod tests {
                 .and_then(|sp| sp.style.fg)
         };
         assert_eq!(colour(0, "not joined yet"), Some(Color::DarkGray));
-        assert_eq!(colour(1, "from 28s"), Some(Color::Green));
-        assert_eq!(colour(1, "to 40s"), Some(Color::Green));
+        assert_eq!(colour(1, "desktop → laptop 28s"), Some(Color::Green));
+        assert_eq!(colour(1, "laptop → desktop 40s"), Some(Color::Green));
+        assert_eq!(colour(1, "reconnect(s)"), Some(Color::Yellow));
         assert_eq!(colour(2, "(slow)"), Some(Color::Yellow));
         assert_eq!(colour(2, "NOT ARRIVING"), Some(Color::Red));
     }
