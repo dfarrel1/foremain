@@ -8,6 +8,7 @@
 pub mod ask;
 pub mod bus;
 pub mod bus_view;
+pub mod capacity;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;

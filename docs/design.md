@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -428,6 +428,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
+| (keeper) | Capacity awareness: limit recovery, account balancing and the capacity planner run in `foremain sessions keeper` (31) | `acct-rotate.sh` |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
 Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`. During the transition the binary also answers to `work` and `fun` when invoked by those names (a symlink); the aliases go at 1.0.
@@ -2279,3 +2280,83 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
 | PA5 | `top` drift badge; the keeper's daily check | designed |
+
+## 31. Capacity awareness
+
+Capacity awareness is the counterpart of the token economy (24). Efficiency spends less per task; capacity awareness makes sure the allocation a person already has is used when there is parallel work waiting, and that a session stopped at a usage limit goes on without a person pressing keys. On 4 Dec 2026 38 sessions on one machine sat on one Claude account at 90% of its week while three accounts on the same machine were at 0%, Codex had used 3% of its month, and a VM runner was idle while gate runs waited; the same morning four laptop sessions stopped at Claude Code's limit menu until a person signed in to another account and sent each one "continue".
+
+Status: limit detection, the recovery plan, the key safety check (`foremain_core::capacity`) and the keeper's limit recovery (`sessions/limits.rs`) are written; `top` no longer shows a stale limit after a re-login (written). The capacity planner, its inputs beyond accounts, the OpenTelemetry signals and the `top` headroom view are designed. Rows below say which.
+
+### 31.1 Rules
+
+| Rule | Where it is enforced |
+|---|---|
+| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line and a fixed continue text; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and the actuator sends nothing it refuses |
+| Keep headroom for leads and reviewers | Leads move last; an account is a target only below the ceiling (default 90%) and under the lane cap (default 12 live sessions) |
+| Balance before the limit, not at it | Sessions leave an account at the pre-emption line (default 95%) at their next quiet moment |
+| Name the bottleneck; add no lanes upstream of it | The planner (31.4) does not add coding lanes while their reviewer's queue is at its cap; it proposes relieving the constraint instead |
+| A person stays in charge | A plan is an ask with a one-line recommendation; only the policies a person pre-approved in config run without asking (31.5) |
+
+### 31.2 Inputs
+
+| Input | Source | Status |
+|---|---|---|
+| Each account's usage per limit window and its reset | `accounts.json` per computer (27.4): `claude -p /usage` per config directory; Codex rollout files | written (27.4) |
+| The sign-in an account directory holds | `oauthAccount.emailAddress` in the directory's `.claude.json`; a change since the usage read drops that usage (31.6) | written |
+| Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript's last notice where no pane is readable | written (panes); designed (transcript fallback) |
+| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; disk free on the job host | designed |
+| Machine CPU and RAM | `sysinfo` on each computer, in its `top --json` | designed |
+| Backlog | Open track records (status, `blocked_on`), gate rows, queued asks, with what each waits for | designed |
+
+### 31.3 Limit recovery
+
+| Machine's sign-in | When a session stops at a limit | Status |
+|---|---|---|
+| One per config directory (`~/.claude-acct-<name>`, Linux) | Escape closes the menu (never an option), `/exit` ends the client, and the same session id resumes under the account with the most room below the ceiling and under the lane cap (`export CLAUDE_CONFIG_DIR=<dir>; claude --resume <id>`); then the continue text. No account with room: the session waits for its reset and the keeper says so once | written |
+| Shared (the macOS keychain) | One ask to the person per full account ("account X is full; sign in to another account"); when the signed-in account has room again, Escape and the continue text to each stopped session | written |
+| Before the limit | Sessions on an account at 95% or more move to an account with room at their next quiet moment, workers before leads (only with `balance-accounts`) | written |
+
+The continue text: "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing."
+
+A build machine's `acct-rotate.sh` (a bash loop over named tmux windows, ceiling 90%, a lane cap) does the per-directory case today; the keeper replaces it once it has handled one limit on every computer with no person's keys (cut-over, 31.8).
+
+### 31.4 The planner
+
+| Step | What it does | Status |
+|---|---|---|
+| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: CPU and RAM headroom | designed |
+| Ready work | Backlog items whose dependencies are met and that nobody holds | designed |
+| Constraint | The stage with the longest queue against its capacity (most often one reviewer or lead); its WIP cap per reviewer (default 3 open PRs waiting on one reviewer) | designed |
+| Proposal | Lanes for ready items downstream of no saturated constraint, on the account and computer with the most room; runner jobs up to free slots; where the constraint is a person or a lead, a proposal to relieve it (a second reviewer lane, a smaller batch) instead of more lanes | designed |
+
+### 31.5 Acting
+
+`capacity.policy` in the user config lists what runs without asking: `recover-limits` (31.3 resumes, the sign-in ask and continues; written), `balance-accounts` (moves before the limit; written), `queue-runner-jobs` (jobs up to free slots; designed). With none listed the keeper does nothing here. Anything else is posted as an ask (`foremain asks raise`) carrying the plan and a one-line recommendation (designed). The keeper (`foremain sessions keeper`) runs limit recovery every 5 minutes (`sessions/limits.rs`: tmux panes on Linux, where each config directory holds its own sign-in; iTerm2 on macOS, where the keychain sign-in is shared) and would run the planner every 30 minutes (designed).
+
+### 31.6 Accounts after a re-login
+
+An account directory's usage belongs to the account signed in when it was read. When the directory's sign-in has changed since (`/login` with another account), `accounts::read` drops that usage and the account's limits until the next read, and `accounts::refresh` treats the cache as stale, so `top` stops showing sessions as stopped by a limit that belonged to the old account. Written.
+
+### 31.7 Observability and `top`
+
+| Signal | What it carries | Status |
+|---|---|---|
+| Span events `foremain.capacity.limit.stop` and `foremain.capacity.limit.resume` | Session, machine, account from and to, limit, reset, the action taken; the existing `usage_limit.wait` span (26.1) measures the time lost | designed |
+| Gauges `foremain.capacity.used` and `foremain.capacity.available` | Per account, provider and runner, at each keeper pass | designed |
+| Idle capacity while unblocked backlog exists | A gauge, and one bus line when it lasts 30 minutes | designed |
+| Review reports | Utilization, the named bottleneck and time lost to limits, in the 24-hour and 1-week reports beside token use (24) and drift (30.5) | designed |
+| `foremain top` | Headroom per account and runner in the accounts table; a flag on a computer whose capacity is idle while ready work waits | designed |
+| Bus | One line per resume, continue, wait and sign-in ask, topic `capacity` | written |
+
+### 31.8 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| CA0 | This section | written |
+| CA1 | `foremain_core::capacity`: limit detection, the recovery plan per sign-in kind, the pre-emptive move, keys and `keys_are_free`; the re-login fix in `accounts` | written |
+| CA2 | The keeper's limit recovery: pane reading (tmux, iTerm2), key sending through `keys_are_free`, resume under another config directory, the sign-in ask, bus lines | written |
+| CA2b | OpenTelemetry stop and resume events; the transcript fallback where no pane is readable | designed |
+| CA3 | Inputs: runner status, CPU and RAM, the backlog with dependencies | designed |
+| CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
+| CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
+| CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |
