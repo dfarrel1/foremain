@@ -253,6 +253,7 @@ jobs:
     timeout-minutes: 45
     env:
       ALPINE_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+      NODE_IMAGE: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
       DEBIAN_IMAGE: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
       RUST_IMAGE: rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
       DIST_ASSET: cargo-dist-x86_64-unknown-linux-musl.tar.xz
@@ -305,6 +306,16 @@ jobs:
               grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
               # Nothing but ~/.local/bin was written in HOME: no startup file edited.
               test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
+            '
+      - name: install.sh --audit and the npm runner run foremain once and leave nothing
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -v "$PWD/npm:/npm:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel -e FOREMAIN_NO_ATTESTATION=1 "$NODE_IMAGE" sh -euc '
+              export HOME=/tmp/home && mkdir -p "$HOME"
+              sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v1\"" /tmp/a.json
+              test ! -e "$HOME/.local/bin/foremain"
+              node /npm/foremain/bin/foremain.js audit --no-save --json > /tmp/b.json && grep -q "\"schema\": \"audit.v1\"" /tmp/b.json
+              test -z "$(ls -d /tmp/foremain-* 2>/dev/null)"
             '
       - name: install.sh refuses a checksum mismatch (Alpine)
         run: |
