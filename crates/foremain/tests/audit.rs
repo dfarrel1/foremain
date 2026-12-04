@@ -451,6 +451,11 @@ fn share_images_carry_numbers_only_in_both_sizes() {
             assert!(
                 !png.windows(m.len()).any(|w| w == m.as_bytes()),
                 "{m} in the PNG bytes"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_narrow_terminal_gets_a_receipt_that_fits() {
     let d = tempfile::tempdir().unwrap();
