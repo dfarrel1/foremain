@@ -571,7 +571,7 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
 /// Publish a newly raised ask. Without a declared bus it stays on this
 /// machine, as before; a routed ask without a team, or on the team space
 /// without the person's approval, is refused with the fix.
-fn publish_raised(ctx: &Ctx, cwd: &std::path::Path, a: &foremain_core::ask::Ask) -> Result<(), String> {
+fn publish_raised(ctx: &Ctx, cwd: &Path, a: &foremain_core::ask::Ask) -> Result<(), String> {
     let Some(opened) = ask_sync::open(&ctx.env, cwd) else {
         if a.route == foremain_core::team::Route::Own {
             return Ok(());

@@ -754,6 +754,7 @@ fn dispatch(run: &Run) -> Outcome {
                 && !run.deferred(&["Concurrency governance", "context-concurrency.sh"])
             {
                 out.context.push(handlers::track_context(&k.tracker_dir));
+                claim_warnings(run, &k.tracker_dir, &mut out);
             }
             if !run.deferred(&["session-start-coldstart.sh"]) && run.in_budget("coldstart.fire") {
                 let fired = crate::tools::coldstart::fire_for(&run.cwd);
@@ -834,6 +835,31 @@ fn dispatch(run: &Run) -> Outcome {
         }
     }
     out
+}
+
+/// Other people's claims on the paths of this branch's track (design 20.2),
+/// read from the bus at session start.
+fn claim_warnings(run: &Run, tracker_dir: &str, out: &mut Outcome) {
+    let Some(name) = run
+        .branch()
+        .and_then(|b| handlers::track_of_branch(&b).map(str::to_owned))
+    else {
+        return;
+    };
+    let Some((top, _)) = foremain_bus::location::git_roots(&run.cwd) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(top.join(tracker_dir).join(format!("{name}.yaml"))) else {
+        return;
+    };
+    let Ok(t) = foremain_core::track::Track::parse(&bytes) else {
+        return;
+    };
+    let paths = if t.paths.is_empty() { t.scope } else { t.paths };
+    let env = foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    for w in crate::claims::context_warnings(&env, &run.cwd, &paths) {
+        out.context.push(format!("Claim overlap: {w}"));
+    }
 }
 
 /// `asks.deliver` (design 9): answers to this session's asks, delivered
