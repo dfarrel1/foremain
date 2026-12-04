@@ -414,3 +414,52 @@ fn ops_refuses_shared_posts_without_approval() {
         "1"
     )])));
 }
+
+/// A structured message (one JSON object, such as `claim.v1`) posted with
+/// recipients keeps its text: the recipients go in `to`, and the version 1
+/// `TO ...:` prefix, which would break the JSON, is only for plain text.
+#[test]
+fn a_structured_message_with_recipients_keeps_its_text() {
+    use foremain_bus::ops::{self, PostOpts};
+    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let b = bus(&sb.env, "structured");
+    let id = Identity {
+        owner: "o".into(),
+        session_id: "s1".into(),
+        party: "acme".into(),
+        ..Identity::default()
+    };
+    let mut c = foremain_core::claim::Claim::new("issue:7", foremain_core::claim::Action::Nudge);
+    c.idle_secs = Some(90);
+    let msg = foremain_core::claim::claim_event(&c);
+    let ev = ops::post(
+        &b,
+        &id,
+        &PostOpts {
+            topic: "claim".into(),
+            msg: msg.clone(),
+            to: vec!["session:s2".into(), "party:acme".into()],
+            ..PostOpts::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(ev.msg, msg);
+    assert_eq!(ev.to, ["session:s2", "party:acme"]);
+    let (recs, _) = b.read(INTERNAL, 0).unwrap();
+    let back = foremain_core::claim::claim_of(&recs[0].event).expect("still a claim");
+    assert_eq!(back, c);
+
+    // Plain text keeps the version 1 prefix its readers look for.
+    let plain = ops::post(
+        &b,
+        &id,
+        &PostOpts {
+            msg: "hello".into(),
+            to: vec!["session:s2".into()],
+            force: true,
+            ..PostOpts::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(plain.msg, "TO session s2: hello");
+}
