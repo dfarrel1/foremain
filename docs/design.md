@@ -816,20 +816,20 @@ A read-only review in a fresh context: compare the diff against the spec, plan o
 
 ### 15.3 Keep/discard loop
 
-**Designed**, except the model, which is built: `foremain_core::loops` parses the program file, reads the results table and the state, and builds `LoopView` (`schemas/loop.v1.json`), tested in its unit tests.
+**Built** for the interactive runner and the Codex CLI headless runner: `foremain loop new|run|status|stop|finish` (`crates/foremain/src/loop_cmd.rs`) over the model in `foremain_core::loops` (program file, results table, state, `LoopView` exported as `schemas/loop.v1.json` and printed by `foremain loop status --json`). Tested in `crates/foremain/tests/loop_cmd.rs` and the model's unit tests, and run live with codex-cli 0.172.0 as the runner: two loops of two iterations, each kept and committed with its score. **Written** (not yet run live): the Claude Code headless runner (`claude -p --permission-mode acceptEdits --max-budget-usd --max-turns`). **Designed:** `guard.loop-scope` before each write, `finish --open-pr`, and runners for the other harnesses.
 
 A bounded, unattended improvement loop that is safe because a person fixes its program, scope, metric and budget in advance. Shape from Karpathy's `autoresearch` (a person edits `program.md`, the agent edits one file, fixed time per run, one metric, keep or discard); fresh context per iteration from Geoffrey Huntley's Ralph loop. New here: scope enforced by the tool, any harness as runner, budget required.
 
 | Element | foremAIn form |
 |---|---|
 | Program file | `.foremain/loops/<name>.md`, written by a person: goal, `editable` paths, `metric` (a command printing one number, with direction), `guard` (a command that must still pass), `timebox` per iteration, `max_iterations` or wall-clock cap, `runner` (a harness name or `interactive`), `max_budget_usd` and `max_turns` (required for headless) |
-| One editable surface | Enforced twice: before each write by `guard.loop-scope` where the harness has a pre-tool hook, and after each iteration for every harness, where any change outside `editable` (or to the program file) is reverted before scoring and recorded as a violation |
-| Keep or discard | `foremain loop run <name>` per iteration: run `guard`, then `metric` under `timeout`; better than the best so far → commit with the score in the message; otherwise restore the `editable` paths from the last kept commit |
+| One editable surface | Enforced twice: before each write by `guard.loop-scope` where the harness has a pre-tool hook (designed), and after each iteration for every harness (built): a change outside `editable`, or to the program file, restores the whole iteration without scoring it and records a violation |
+| Keep or discard | `foremain loop run <name>`: the first run records the baseline from a clean tree (the guard must pass and the metric print a number); then per iteration run `guard`, then `metric`, each under `timebox`; the score is the last number on the metric's last line; better than the best so far → commit with the score in the message; otherwise restore each changed path from the last kept commit, path by path, so the restore passes the destructive-git guard. Interactive: the session makes one change, then runs `foremain loop run <name> --idea <text>`. Headless: one turn per iteration (`codex exec --sandbox workspace-write`; Claude Code with `--max-budget-usd` and `--max-turns` per turn) until `max_iterations`, `max_minutes` or `foremain loop stop`; a runner that fails stops the loop |
 | Record | One row per iteration in `.foremain/loops/<name>.results.tsv`: iteration, runner, score, baseline/kept/reverted/violation, the kept commit, one-line idea |
 | State | `<name>.lock` holds the running process's pid and start time; the loop is running while that pid is alive, stopping when `<name>.stop` also exists, idle otherwise. `<name>.started.md` is the program as it was at the baseline, and the loop runs by it. `loop.v1` carries the program, every row, the baseline, the best score and the state, for the phone's Loops screen |
-| Isolation | The loop runs in its own worktree, so a revert never touches a shared checkout |
+| Isolation | The loop runs only in a linked worktree, never the main checkout, so a revert never touches a shared checkout; one run at a time per loop, held by `<name>.lock` |
 | Fresh context | Headless runner per adapter (section 4.3), one turn per iteration; or interactive (under `/goal` in Claude Code) |
-| Sign-off | `foremain loop finish` prints the results table and the kept commits as one branch; it opens a PR only with `--open-pr` and never merges |
+| Sign-off | `foremain loop finish` prints the results table and the kept commits, which are the worktree's branch; `--open-pr` (designed) opens a PR from it; it never merges |
 
 ### 15.4 Harness reconciliation
 

@@ -22,6 +22,7 @@ pub mod hook;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
@@ -357,6 +358,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
         | ["lab", "plan" | "run" | "report"]
+        | ["loop", "new" | "run" | "status" | "stop" | "finish"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -401,6 +403,10 @@ pub fn command() -> Command {
         }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
+            continue;
+        }
+        if g.name == "loop" {
+            root = root.subcommand(loop_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -631,6 +637,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("otel", _) => otel::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("loop", _) => loop_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {
