@@ -226,6 +226,11 @@ mod tests {
     /// keys ignored).
     #[test]
     fn agent_bus_canaries_verify_both_ways() {
+        #[derive(Deserialize)]
+        struct AgentBusSigned {
+            canary: Canary,
+            sig: String,
+        }
         let ka = SigningKey::from_bytes(&[1u8; 32]);
         let trust = trust_of(&[(&ka, "p", "alpha")]);
         let parties = vec!["p".to_string()];
@@ -239,11 +244,6 @@ mod tests {
         let v = verify_canary(&theirs, &trust, &parties).unwrap();
         assert_eq!((v.canary, v.heard), (cy.clone(), None));
 
-        #[derive(Deserialize)]
-        struct AgentBusSigned {
-            canary: Canary,
-            sig: String,
-        }
         let ours: AgentBusSigned =
             serde_json::from_slice(&sign_canary(&ka, &cy, &report())).unwrap();
         check(&ka.verifying_key(), &canonical(&ours.canary), &ours.sig).unwrap();
