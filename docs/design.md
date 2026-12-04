@@ -816,7 +816,7 @@ A read-only review in a fresh context: compare the diff against the spec, plan o
 
 ### 15.3 Keep/discard loop
 
-**Designed.**
+**Designed**, except the model, which is built: `foremain_core::loops` parses the program file, reads the results table and the state, and builds `LoopView` (`schemas/loop.v1.json`), tested in its unit tests.
 
 A bounded, unattended improvement loop that is safe because a person fixes its program, scope, metric and budget in advance. Shape from Karpathy's `autoresearch` (a person edits `program.md`, the agent edits one file, fixed time per run, one metric, keep or discard); fresh context per iteration from Geoffrey Huntley's Ralph loop. New here: scope enforced by the tool, any harness as runner, budget required.
 
@@ -825,7 +825,8 @@ A bounded, unattended improvement loop that is safe because a person fixes its p
 | Program file | `.foremain/loops/<name>.md`, written by a person: goal, `editable` paths, `metric` (a command printing one number, with direction), `guard` (a command that must still pass), `timebox` per iteration, `max_iterations` or wall-clock cap, `runner` (a harness name or `interactive`), `max_budget_usd` and `max_turns` (required for headless) |
 | One editable surface | Enforced twice: before each write by `guard.loop-scope` where the harness has a pre-tool hook, and after each iteration for every harness, where any change outside `editable` (or to the program file) is reverted before scoring and recorded as a violation |
 | Keep or discard | `foremain loop run <name>` per iteration: run `guard`, then `metric` under `timeout`; better than the best so far → commit with the score in the message; otherwise restore the `editable` paths from the last kept commit |
-| Record | One row per iteration in `.foremain/loops/<name>.results.tsv`: iteration, runner, score, kept/reverted/violation, one-line idea |
+| Record | One row per iteration in `.foremain/loops/<name>.results.tsv`: iteration, runner, score, baseline/kept/reverted/violation, the kept commit, one-line idea |
+| State | `<name>.lock` holds the running process's pid and start time; the loop is running while that pid is alive, stopping when `<name>.stop` also exists, idle otherwise. `<name>.started.md` is the program as it was at the baseline, and the loop runs by it. `loop.v1` carries the program, every row, the baseline, the best score and the state, for the phone's Loops screen |
 | Isolation | The loop runs in its own worktree, so a revert never touches a shared checkout |
 | Fresh context | Headless runner per adapter (section 4.3), one turn per iteration; or interactive (under `/goal` in Claude Code) |
 | Sign-off | `foremain loop finish` prints the results table and the kept commits as one branch; it opens a PR only with `--open-pr` and never merges |

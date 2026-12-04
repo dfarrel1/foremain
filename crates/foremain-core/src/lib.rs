@@ -24,6 +24,7 @@ pub mod handlers;
 pub mod issue_claim;
 pub mod lab;
 pub mod lens;
+pub mod loops;
 pub mod map;
 pub mod marker;
 pub mod marker_keys;
