@@ -1,0 +1,15 @@
+{
+  "background_tasks": [],
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "last_assistant_message": "ok",
+  "permission_mode": "auto",
+  "prompt_id": "00000000-0000-4000-8000-000000000002",
+  "session_crons": [],
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "stop_hook_active": false,
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/00000000-0000-4000-8000-000000000001.jsonl"
+}
