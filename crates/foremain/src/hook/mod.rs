@@ -7,6 +7,7 @@
 //! internally allows and writes one line to `foremain.log` (design 13.3).
 
 pub(crate) mod facts;
+mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod state;
 mod verify;
@@ -647,6 +648,17 @@ fn contain(run: &Run, what: &str, f: impl FnOnce()) {
     }
 }
 
+/// Run `f` and keep its value; a panic is logged and gives `None`.
+fn contained_value<T>(run: &Run, what: &str, f: impl FnOnce() -> T) -> Option<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Some(v),
+        Err(p) => {
+            run.log(what, &format!("panicked: {}", panic_text(&*p)));
+            None
+        }
+    }
+}
+
 /// Run `f`; the panic message when it panicked.
 fn contained(f: impl FnOnce()) -> Option<String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
@@ -930,11 +942,21 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                         "pretooluse-agent-reference-guard.sh",
                         "pretooluse-destructive-git-guard.sh",
                     ],
-                    guard::GuardId::IssueClaim | guard::GuardId::HookInput => &[],
+                    guard::GuardId::IssueClaim
+                    | guard::GuardId::Inchworm
+                    | guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {
                     r = None;
                 }
+            }
+            // guard.inchworm runs after the safety guards, and a fault in it
+            // allows (design 13.3).
+            if r.is_none() && !run.deferred(&["inchworm-gate.py"]) {
+                r = contained_value(run, "guard.inchworm", || {
+                    inchworm::check(run, command, &parsed)
+                })
+                .flatten();
             }
             r
         }
