@@ -5,7 +5,10 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use foremain_serve::devices::Store;
+use foremain_serve::push::{Push, Web};
 use foremain_serve::server::{Backend, Settings, router};
+use foremain_serve::webpush::PushRequest;
+use foremain_serve::webpush::Vapid;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -15,6 +18,7 @@ const ORIGIN: &str = "https://host-a.example.com";
 #[derive(Default)]
 struct Fake {
     calls: Mutex<Vec<String>>,
+    pushes: Mutex<Vec<PushRequest>>,
 }
 
 impl Backend for Fake {
@@ -59,6 +63,14 @@ impl Backend for Fake {
             .push(format!("notify {url} {body}"));
         Ok(())
     }
+    fn send_push(&self, req: &PushRequest) -> Result<u16, String> {
+        self.pushes.lock().unwrap().push(req.clone());
+        Ok(if req.endpoint.contains("/gone") {
+            410
+        } else {
+            201
+        })
+    }
 }
 
 fn now() -> i64 {
@@ -75,14 +87,26 @@ struct T {
 
 impl T {
     fn new() -> T {
+        Self::with_push(false)
+    }
+
+    fn with_push(web: bool) -> T {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("serve");
         let fake = Arc::new(Fake::default());
+        let push = web.then(|| Push {
+            ntfy: None,
+            web: Some(Web {
+                vapid: Vapid::load_or_create(&dir).unwrap(),
+                hosts: Vec::new(),
+            }),
+            include_text: false,
+        });
         let settings = Settings {
             listen: "127.0.0.1:0".parse().unwrap(),
             origin: ORIGIN.into(),
             dir: dir.clone(),
-            push: None,
+            push,
         };
         let app = router(settings, fake.clone(), now);
         T {
@@ -292,4 +316,240 @@ async fn writes_are_rate_limited_per_device() {
         }
     }
     assert!(limited);
+}
+
+/// A browser's side of RFC 8291: its key pair and auth secret, and the
+/// decryption of what the push service would hand it.
+struct Browser {
+    secret: p256::SecretKey,
+    auth: [u8; 16],
+}
+
+fn b64(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    use hkdf::hmac::{Hmac, KeyInit, Mac};
+    let mut m = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key).unwrap();
+    for p in parts {
+        m.update(p);
+    }
+    m.finalize().into_bytes().into()
+}
+
+impl Browser {
+    fn new() -> Browser {
+        Browser {
+            secret: p256::SecretKey::from_slice(&[0x42; 32]).unwrap(),
+            auth: [9; 16],
+        }
+    }
+
+    fn public(&self) -> Vec<u8> {
+        use p256::elliptic_curve::sec1::ToSec1Point;
+        self.secret
+            .public_key()
+            .as_affine()
+            .to_sec1_point(false)
+            .as_bytes()
+            .to_vec()
+    }
+
+    fn subscription(&self, endpoint: &str) -> Value {
+        json!({"endpoint": endpoint, "keys": {"p256dh": b64(&self.public()), "auth": b64(&self.auth)}})
+    }
+
+    fn decrypt(&self, body: &[u8]) -> Vec<u8> {
+        use aes_gcm::aead::{Aead, KeyInit};
+        let (salt, rest) = body.split_at(16);
+        assert_eq!(&rest[..4], &4096u32.to_be_bytes());
+        let idlen = rest[4] as usize;
+        let as_public = &rest[5..5 + idlen];
+        let sealed = &rest[5 + idlen..];
+        let sender = p256::PublicKey::from_sec1_bytes(as_public).unwrap();
+        let ecdh = p256::ecdh::diffie_hellman(self.secret.to_nonzero_scalar(), sender.as_affine());
+        let prk_key = hmac(&self.auth, &[ecdh.raw_secret_bytes().as_slice()]);
+        let ikm = hmac(
+            &prk_key,
+            &[b"WebPush: info\0", &self.public(), as_public, &[1]],
+        );
+        let prk = hmac(salt, &[&ikm]);
+        let cek = hmac(&prk, &[b"Content-Encoding: aes128gcm\0", &[1]]);
+        let nonce = hmac(&prk, &[b"Content-Encoding: nonce\0", &[1]]);
+        let mut plain = aes_gcm::Aes128Gcm::new_from_slice(&cek[..16])
+            .unwrap()
+            .decrypt(&aes_gcm::Nonce::try_from(&nonce[..12]).unwrap(), sealed)
+            .unwrap();
+        assert_eq!(plain.pop(), Some(2), "last-record delimiter");
+        plain
+    }
+}
+
+fn get(path: &str, key: &str) -> Request<Body> {
+    Request::get(path)
+        .header("x-foremain-device", key)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn web_push_off_says_how_to_turn_it_on() {
+    let t = T::new();
+    let key = t.paired().await;
+    let (s, v, _) = t.send(get("/api/push", &key)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["enabled"], false);
+    assert!(v["why"].as_str().unwrap().contains("serve.push.web: true"));
+    let sub = Browser::new().subscription("https://fcm.googleapis.com/fcm/send/x");
+    let (s, v, _) = t.send(t.post("/api/push/subscribe", &key, &sub)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+}
+
+#[tokio::test]
+#[allow(clippy::many_single_char_names)] // status, value, request, header: the file's test names
+async fn a_new_ask_is_pushed_encrypted_to_each_paired_phone() {
+    let t = T::with_push(true);
+    assert_eq!(
+        t.send(Request::get("/api/push").body(Body::empty()).unwrap())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED,
+        "the key is for paired devices"
+    );
+    let key = t.paired().await;
+    let (s, v, _) = t.send(get("/api/push", &key)).await;
+    assert_eq!(s, StatusCode::OK);
+    let vapid = v["key"].as_str().unwrap().to_owned();
+
+    let phone = Browser::new();
+    let endpoint = "https://fcm.googleapis.com/fcm/send/phone-a";
+    let (s, v, _) = t
+        .send(t.post("/api/push/subscribe", &key, &phone.subscription(endpoint)))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        t.calls()
+            .iter()
+            .any(|c| c.starts_with("announce turned on notifications"))
+    );
+
+    // An endpoint inside the private network is refused.
+    let (s, v, _) = t
+        .send(t.post(
+            "/api/push/subscribe",
+            &key,
+            &phone.subscription("https://10.0.0.5/x"),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+
+    let push = Push {
+        ntfy: None,
+        web: Some(Web {
+            vapid: Vapid::load_or_create(&t.dir).unwrap(),
+            hosts: Vec::new(),
+        }),
+        include_text: false,
+    };
+    let state = json!({"asks": [{"id": "a7", "session": "api", "title": "Ship it?"}]});
+    let mut sent = std::collections::BTreeSet::new();
+    let errors = foremain_serve::push::round(
+        &push,
+        ORIGIN,
+        &t.dir,
+        t.fake.as_ref(),
+        &state,
+        &mut sent,
+        now(),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    let pushes = t.fake.pushes.lock().unwrap().clone();
+    assert_eq!(pushes.len(), 1);
+    let r = &pushes[0];
+    assert_eq!(r.endpoint, endpoint);
+    let h = |k: &str| {
+        r.headers
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap()
+    };
+    assert_eq!(h("Content-Encoding"), "aes128gcm");
+    assert!(h("Authorization").ends_with(&format!(", k={vapid}")));
+    let payload: Value = serde_json::from_slice(&phone.decrypt(&r.body)).unwrap();
+    assert_eq!(
+        payload["body"], "new ask from api",
+        "no ask text without include_text"
+    );
+    assert_eq!(payload["url"], format!("{ORIGIN}/#ask=a7"));
+
+    // Sent once.
+    let again = foremain_serve::push::round(
+        &push,
+        ORIGIN,
+        &t.dir,
+        t.fake.as_ref(),
+        &state,
+        &mut sent,
+        now(),
+    );
+    assert_eq!(again, Vec::<String>::new());
+    assert_eq!(t.fake.pushes.lock().unwrap().len(), 1);
+
+    // A revoked phone gets nothing more.
+    Store::new(&t.dir).revoke("phone a", now()).unwrap();
+    let state = json!({"asks": [{"id": "a8", "session": "api"}]});
+    foremain_serve::push::round(
+        &push,
+        ORIGIN,
+        &t.dir,
+        t.fake.as_ref(),
+        &state,
+        &mut sent,
+        now(),
+    );
+    assert_eq!(t.fake.pushes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_subscription_the_push_service_calls_gone_is_dropped() {
+    let t = T::with_push(true);
+    let key = t.paired().await;
+    let phone = Browser::new();
+    let (s, _, _) = t
+        .send(t.post(
+            "/api/push/subscribe",
+            &key,
+            &phone.subscription("https://web.push.apple.com/gone"),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let p = Push {
+        ntfy: None,
+        web: Some(Web {
+            vapid: Vapid::load_or_create(&t.dir).unwrap(),
+            hosts: Vec::new(),
+        }),
+        include_text: true,
+    };
+    let state = json!({"asks": [{"id": "a1", "session": "api", "title": "Ship it?"}]});
+    let mut sent = std::collections::BTreeSet::new();
+    let errors = foremain_serve::push::round(
+        &p,
+        ORIGIN,
+        &t.dir,
+        t.fake.as_ref(),
+        &state,
+        &mut sent,
+        now(),
+    );
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].contains("gone (410)"), "{errors:?}");
+    let file = foremain_serve::webpush::Subs::new(&t.dir).load().unwrap();
+    assert_eq!(file.subscriptions.len(), 0);
+    let r = t.fake.pushes.lock().unwrap()[0].clone();
+    let payload: Value = serde_json::from_slice(&phone.decrypt(&r.body)).unwrap();
+    assert_eq!(payload["body"], "new ask from api: Ship it?");
 }

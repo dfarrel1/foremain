@@ -1,11 +1,9 @@
 // foremAIn phone page glue (design 11.2): fetch /api/state, render it, send
-// the actions design 11.1 allows. No decision logic lives here. Every value
-// from the server is placed with textContent, never parsed as HTML.
+// the actions design 11.1 allows, register Web Push. No decision logic lives
+// here. Every value from the server is placed with textContent, never HTML.
 "use strict";
 
-const KEY = "foremain.device";
-const CACHE = "foremain.state";
-const POLL_MS = 5000;
+const KEY = "foremain.device", CACHE = "foremain.state", POLL_MS = 5000;
 let online = false;
 
 const $ = (id) => document.getElementById(id);
@@ -20,24 +18,19 @@ function el(tag, text, cls) {
 function ago(secs) {
   if (secs < 90) return Math.max(0, Math.round(secs)) + "s ago";
   if (secs < 5400) return Math.round(secs / 60) + "m ago";
-  if (secs < 129600) return Math.round(secs / 3600) + "h ago";
-  return Math.round(secs / 86400) + "d ago";
+  return secs < 129600 ? Math.round(secs / 3600) + "h ago" : Math.round(secs / 86400) + "d ago";
 }
 
 function headers(write) {
   const h = { "X-Foremain-Device": load(KEY) || "" };
-  if (write) {
-    h["Content-Type"] = "application/json";
-    h["X-Foremain-Nonce"] = crypto.randomUUID();
-    h["X-Foremain-Time"] = String(Math.floor(Date.now() / 1000));
-  }
+  if (write) Object.assign(h, { "Content-Type": "application/json", "X-Foremain-Nonce": crypto.randomUUID(), "X-Foremain-Time": String(Math.floor(Date.now() / 1000)) });
   return h;
 }
-
-async function write(path, body) {
-  const r = await fetch(path, { method: "POST", headers: headers(true), body: JSON.stringify(body), credentials: "omit" });
+async function call(path, body) {
+  const init = body === undefined ? { headers: headers(false) } : { method: "POST", headers: headers(true), body: JSON.stringify(body) };
+  const r = await fetch(path, Object.assign(init, { credentials: "omit" }));
   const v = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(v.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(v.error || r.statusText), { status: r.status });
   return v;
 }
 
@@ -46,19 +39,13 @@ async function pairFromHash() {
   if (!m) return;
   history.replaceState(null, "", "/");
   try {
-    const v = await write("/api/pair", { code: m[1] });
+    const v = await call("/api/pair", { code: m[1] });
     store(KEY, v.key);
     banner("Paired as " + v.name, false);
-  } catch (e) {
-    banner("Pairing failed: " + e.message, true);
-  }
+  } catch (e) { banner("Pairing failed: " + e.message, true); }
 }
 
-function banner(text, warn) {
-  const b = $("banner");
-  b.textContent = text;
-  b.className = warn ? "offline" : "";
-}
+function banner(text, warn) { const b = $("banner"); b.textContent = text; b.className = warn ? "offline" : ""; }
 
 function act(button, fn) {
   button.addEventListener("click", async () => {
@@ -76,31 +63,29 @@ function renderAsks(asks) {
   $("asks-count").textContent = asks.length ? "(" + asks.length + ")" : "";
   if (!asks.length) { s.append(el("p", "Nothing needs you right now.", "meta")); return; }
   for (const a of asks) {
-    const c = el("div", null, "card");
-    c.append(el("h2", a.title));
-    c.append(el("div", [a.session || a.session_id, a.harness, a.machine].filter(Boolean).join(" · "), "meta"));
+    const c = el("div", null, "card"), path = "/api/asks/" + encodeURIComponent(a.id);
+    c.id = "ask-" + a.id;
+    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine].filter(Boolean).join(" · "), "meta"));
     if (a.why) c.append(el("p", a.why, "why"));
     if (a.if_silent) c.append(el("p", "If silent: " + a.if_silent, "meta"));
     const opts = el("div", null, "options");
     (a.options || []).forEach((o, i) => {
       const b = el("button", o.name, o.recommended ? "rec" : "");
       if (o.consequence) b.title = o.consequence;
-      opts.append(act(b, () => write("/api/asks/" + encodeURIComponent(a.id) + "/answer", { text: String(i + 1) })));
+      opts.append(act(b, () => call(path + "/answer", { text: String(i + 1) })));
     });
-    c.append(opts);
-    const row = el("div", null, "row");
-    const input = el("input");
+    const row = el("div", null, "row"), input = el("input");
     input.placeholder = "typed answer";
     input.maxLength = 1000;
-    row.append(input);
-    row.append(act(el("button", "Answer"), () => {
+    row.append(input, act(el("button", "Answer"), () => {
       if (!input.value.trim()) throw new Error("type an answer first");
-      return write("/api/asks/" + encodeURIComponent(a.id) + "/answer", { text: input.value });
-    }));
-    row.append(act(el("button", "Dismiss"), () => write("/api/asks/" + encodeURIComponent(a.id) + "/dismiss", { reason: "dismissed from phone" })));
-    c.append(row);
+      return call(path + "/answer", { text: input.value });
+    }), act(el("button", "Dismiss"), () => call(path + "/dismiss", { reason: "dismissed from phone" })));
+    c.append(opts, row);
     s.append(c);
   }
+  const m = location.hash.match(/^#ask=(.+)$/), target = m && $("ask-" + decodeURIComponent(m[1]));
+  if (target) { show("asks"); target.classList.add("focus"); target.scrollIntoView(); history.replaceState(null, "", "/"); }
 }
 
 function renderSessions(rows, now) {
@@ -109,8 +94,7 @@ function renderSessions(rows, now) {
   if (!rows.length) { s.append(el("p", "No sessions.", "meta")); return; }
   for (const r of rows) {
     const c = el("div", null, "card");
-    c.append(el("h2", r.label || r.session_id));
-    c.append(el("div", [r.state, r.harness, r.machine, r.active ? ago(now - r.active) : ""].filter(Boolean).join(" · "), "meta"));
+    c.append(el("h2", r.label || r.session_id), el("div", [r.state, r.harness, r.machine, r.active ? ago(now - r.active) : ""].filter(Boolean).join(" · "), "meta"));
     if (r.waiting_for) c.append(el("p", "Waiting: " + r.waiting_for, "warn"));
     if (r.repo || r.cwd) c.append(el("div", r.repo || r.cwd, "meta"));
     if (r.last_said) c.append(el("p", r.last_said, "why"));
@@ -119,30 +103,23 @@ function renderSessions(rows, now) {
 }
 
 function renderBus(bus) {
-  const ol = $("bus-lines");
+  const ol = $("bus-lines"), lines = (bus && bus.lines) || [];
   ol.replaceChildren();
-  const lines = (bus && bus.lines) || [];
   if (!lines.length) ol.append(el("li", bus && bus.error ? bus.error : "No recent messages.", "meta"));
   for (const l of lines) {
     const li = el("li", null, l.level === "warn" ? "warn" : "");
-    li.append(el("span", (l.ts || "").replace("T", " ").slice(0, 16) + " " + (l.from || "") + ": ", "meta"));
-    li.append(document.createTextNode(l.msg || ""));
+    li.append(el("span", (l.ts || "").replace("T", " ").slice(0, 16) + " " + (l.from || "") + ": ", "meta"), document.createTextNode(l.msg || ""));
     ol.append(li);
   }
   $("post").querySelector("button").disabled = !online;
 }
 
 function renderStatus(status, loops) {
-  const s = $("status");
-  s.replaceChildren();
   const dl = el("dl");
-  for (const [k, v] of Object.entries(status || {})) {
-    dl.append(el("dt", k));
-    dl.append(el("dd", typeof v === "string" ? v : JSON.stringify(v)));
-  }
-  dl.append(el("dt", "loops"));
-  dl.append(el("dd", loops && loops.built ? "" : "designed, not built"));
-  s.append(dl);
+  for (const [k, v] of Object.entries(status || {})) dl.append(el("dt", k), el("dd", typeof v === "string" ? v : JSON.stringify(v)));
+  dl.append(el("dt", "loops"), el("dd", loops && loops.built ? "" : "designed, not built"));
+  $("status-list").replaceChildren(dl);
+  $("notify").disabled = !online;
 }
 
 function render(v, fetchedAt) {
@@ -159,39 +136,49 @@ async function refresh() {
   if (!load(KEY)) { $("pair").hidden = false; return; }
   $("pair").hidden = true;
   try {
-    const r = await fetch("/api/state", { headers: headers(false), credentials: "omit" });
-    if (r.status === 401) { store(KEY, null); $("pair").hidden = false; banner("This phone is not paired (or was revoked).", true); return; }
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
-    const v = await r.json();
+    const v = await call("/api/state");
     online = true;
     store(CACHE, JSON.stringify({ at: Date.now(), v }));
     render(v, Date.now());
-  } catch (_) {
+  } catch (e) {
+    if (e.status === 401) { store(KEY, null); $("pair").hidden = false; banner("This phone is not paired (or was revoked).", true); return; }
     online = false;
     const c = JSON.parse(load(CACHE) || "null");
     if (c) render(c.v, c.at); else banner("Offline, and no saved state yet.", true);
   }
 }
 
-function tabs() {
-  for (const b of document.querySelectorAll("nav button")) {
-    b.addEventListener("click", () => {
-      for (const o of document.querySelectorAll("nav button")) o.classList.toggle("on", o === b);
-      for (const id of ["asks", "sessions", "bus", "status"]) $(id).hidden = id !== b.dataset.tab;
-    });
-  }
+// Web Push (design 11.4). iOS offers PushManager only to a page added to the
+// home screen, so its absence is reported with that fix.
+async function notifications() {
+  const info = await call("/api/push");
+  if (!info.enabled) throw new Error(info.why);
+  if (!("PushManager" in window)) throw new Error("No Web Push in this browser; on an iPhone (iOS 16.4+), add this page to the home screen and open it from there");
+  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications were not allowed for this page");
+  const key = Uint8Array.from(atob(info.key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await call("/api/push/subscribe", sub.toJSON());
+  banner("Notifications on: a new ask will reach this phone", false);
+}
+
+function show(tab) {
+  for (const o of document.querySelectorAll("nav button")) o.classList.toggle("on", o.dataset.tab === tab);
+  for (const id of ["asks", "sessions", "bus", "status"]) $(id).hidden = id !== tab;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  tabs();
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.tab));
   $("post").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      await write("/api/bus", { level: $("post-level").value, msg: $("post-msg").value, to: $("post-to").value || null });
+      await call("/api/bus", { level: $("post-level").value, msg: $("post-msg").value, to: $("post-to").value || null });
       $("post-msg").value = "";
       await refresh();
     } catch (err) { banner(err.message, true); }
   });
+  $("notify").addEventListener("click", () => notifications().catch((e) => banner(e.message, true)));
+  window.addEventListener("hashchange", refresh);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   await pairFromHash();
   await refresh();

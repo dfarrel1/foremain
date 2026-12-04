@@ -372,6 +372,7 @@ pub fn run(
 ) -> Result<(), String> {
     let mut last_overwatch: Option<Instant> = None;
     let mut last_publish: Option<Instant> = None;
+    let mut last_limits: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -392,6 +393,23 @@ pub fn run(
                     last_publish = Some(Instant::now());
                     if let Err(e) = super::recover::publish_once(&ctx, &bus, false) {
                         eprintln!("keeper: publish: {e}");
+                    }
+                }
+                let words = ctx
+                    .env
+                    .get("XDG_CONFIG_HOME")
+                    .filter(|s| s.starts_with('/'))
+                    .map_or_else(
+                        || super::limits::policy_words(&ctx.home.join(".config")),
+                        |d| super::limits::policy_words(Path::new(d)),
+                    );
+                if words.iter().any(|w| w == "recover-limits")
+                    && last_limits.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
+                {
+                    last_limits = Some(Instant::now());
+                    match super::limits::recover_once(&ctx, &words) {
+                        Ok(lines) => lines.iter().for_each(|l| eprintln!("keeper: {l}")),
+                        Err(e) => eprintln!("keeper: limit recovery: {e}"),
                     }
                 }
             }

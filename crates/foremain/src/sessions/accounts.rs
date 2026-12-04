@@ -523,22 +523,60 @@ pub fn collect(ctx: &Ctx) -> Cache {
     }
 }
 
+/// Forget the usage of every Claude Code account whose config directory
+/// is now signed in to another account (a `/login` since the read): its
+/// limits were the old account's. The new account's name is taken and its
+/// usage is unknown until the next read. True when any changed.
+pub fn forget_changed_sign_ins(c: &mut Cache) -> bool {
+    let mut changed = false;
+    for a in &mut c.accounts {
+        if a.harness != "claude-code" {
+            continue;
+        }
+        let Some(now_in) = claude_account_name(Path::new(&a.home)) else {
+            continue;
+        };
+        if now_in != a.account {
+            a.account = now_in;
+            a.limits.clear();
+            a.usage_at = 0;
+            a.usage_error = None;
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn cache_path(ctx: &Ctx) -> PathBuf {
     ctx.state.join("accounts.json")
 }
 
 /// The cache as stored.
+/// The cache as stored, without the usage of any account whose directory
+/// has been signed in to another account since ([`forget_changed_sign_ins`]).
 pub fn read(ctx: &Ctx) -> Option<Cache> {
     let b = fs::read(cache_path(ctx)).ok()?;
-    serde_json::from_slice::<Cache>(&b)
+    let mut c = serde_json::from_slice::<Cache>(&b)
         .ok()
-        .filter(|c| c.schema == SCHEMA)
+        .filter(|c| c.schema == SCHEMA)?;
+    forget_changed_sign_ins(&mut c);
+    Some(c)
 }
 
 /// Collect and write the cache when it is older than [`EVERY_SECS`] (or
 /// `force`), under a lock so only one collector runs; returns the cache.
 pub fn refresh(ctx: &Ctx, force: bool) -> Result<Cache, String> {
-    if !force && let Some(c) = read(ctx).filter(|c| ctx.now - c.collected_at < EVERY_SECS) {
+    if !force
+        && let Some(c) = read(ctx).filter(|c| {
+            ctx.now - c.collected_at < EVERY_SECS
+                && c.accounts.iter().all(|a| {
+                    a.harness != "claude-code"
+                        || a.usage_at > 0
+                        || a.usage_error.is_some()
+                        || !ctx.accounts_on()
+                })
+        })
+    {
         return Ok(c);
     }
     foremain_sys::fsx::ensure_private_dir(&ctx.state).map_err(|e| e.to_string())?;
@@ -914,6 +952,58 @@ mod tests {
         .unwrap();
         let a = claude_account(&dir, "default", now).unwrap();
         assert!(!a.maxed());
+    }
+
+    #[test]
+    fn a_new_sign_in_drops_the_old_accounts_usage_and_makes_the_cache_stale() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(".claude");
+        fs::create_dir_all(&dir).unwrap();
+        let signed_in = |who: &str| {
+            fs::write(
+                dir.join(".claude.json"),
+                format!("{{\"oauthAccount\":{{\"emailAddress\":\"{who}\"}}}}"),
+            )
+            .unwrap();
+        };
+        signed_in("alice@example.com");
+        let full = Limit {
+            name: "week".into(),
+            used_percent: Some(100.0),
+            maxed: true,
+            resets: "Dec 8".into(),
+            seen_at: 100,
+        };
+        let mut c = Cache {
+            schema: SCHEMA.into(),
+            machine: "host-a".into(),
+            collected_at: 100,
+            accounts: vec![Account {
+                harness: "claude-code".into(),
+                account: "alice@example.com".into(),
+                home: dir.display().to_string(),
+                sessions: vec!["s1".into()],
+                limits: vec![full],
+                name: "default".into(),
+                usage_at: 100,
+                usage_error: None,
+            }],
+        };
+        assert!(!forget_changed_sign_ins(&mut c));
+        assert!(c.accounts[0].maxed());
+
+        // The person runs /login with another account: the 100% belongs to
+        // the old one, so it is dropped until the new account is read.
+        signed_in("bob@example.com");
+        assert!(forget_changed_sign_ins(&mut c));
+        let a = &c.accounts[0];
+        assert_eq!(a.account, "bob@example.com");
+        assert!(!a.maxed());
+        assert_eq!(a.usage_at, 0);
+        let st = states(std::slice::from_ref(&c), 150);
+        let s = &st[&("host-a".to_owned(), "default".to_owned())];
+        assert!(!s.known);
+        assert_eq!(s.maxed, None);
     }
 
     #[test]

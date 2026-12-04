@@ -40,7 +40,7 @@
           {
             "type": "command",
             "command": "foremain hook --harness codex turn.end",
-            "timeout": 600
+            "timeout": 660
           }
         ]
       }

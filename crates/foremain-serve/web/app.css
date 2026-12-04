@@ -17,6 +17,8 @@ h2 { font-size: 17px; margin: 8px 0; }
 nav { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; }
 nav button { flex: 1; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; }
 nav button.on { border-color: var(--accent); color: var(--accent); }
+#notify { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); margin-top: 12px; }
+.card.focus { border-color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
 .meta { color: var(--muted); font-size: 13px; }
 .why { margin: 6px 0; }
