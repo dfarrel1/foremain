@@ -178,6 +178,8 @@ pub fn command() -> Command {
                 .arg(Arg::new("width").long("width").value_name("COLUMNS").default_value("160").value_parser(clap::value_parser!(u16)).help("With --once: the frame's width")),
         )
         .subcommand(service_command())
+        .subcommand(crate::bus_status::status_command())
+        .subcommand(crate::bus_status::repair_command())
         .subcommand(
             Command::new("deliver")
                 .hide(true)
@@ -215,6 +217,11 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     if verb == "deliver" {
         return run_deliver(&env, s(vm, "harness").unwrap_or_default(), s(vm, "bus"));
+    }
+    match verb {
+        "status" => return crate::bus_status::run_status(&env, vm),
+        "repair" => return crate::bus_status::run_repair(&env, vm),
+        _ => {}
     }
     let r = match verb {
         "post" => post(&env, vm),

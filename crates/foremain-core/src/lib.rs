@@ -14,6 +14,7 @@ pub mod claim;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;
+pub mod continuity;
 pub mod converge;
 pub mod doctor;
 pub mod event;
