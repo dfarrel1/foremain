@@ -2347,7 +2347,7 @@ Each difference is one row: the machine, the harness and account, the item, each
 | Severity | Differences |
 |---|---|
 | matters | A user or project instruction file missing or different; a section heading present on one side only; memory files missing on one side; a memory index truncated on one side; an enabled plugin, a skill or a hook event missing; a different model or effort; a different harness version; a session whose folder loads no project instructions and no memory |
-| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side |
+| minor | The same item at a different hash with the same headings; a skill or plugin at another version; a hook event with a different handler hash; an MCP server present on one side; a Claude Code account directory (other than `default`) present on one machine only |
 | ignored | Modification times alone; marketplaces known but no plugin from them enabled |
 
 ### 30.4 Converge
