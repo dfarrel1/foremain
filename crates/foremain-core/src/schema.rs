@@ -8,7 +8,7 @@ use crate::{
     ask, bus, closeout, continuity, converge, doctor, lens, map, marker, peripheral, personal,
     recover, session,
 };
-use crate::{session_view, team, track};
+use crate::{fun, session_view, team, track};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -43,6 +43,7 @@ versioned! {
     converge::MachineFile => "desired-state-machine", 1;
     converge::StateFile => "desired-state", 1;
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;
+    fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     map::WorkMap => "map", map::SCHEMA_VERSION;
     marker::MarkerV2 => "marker", 2;

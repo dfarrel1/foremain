@@ -1,0 +1,605 @@
+//! `foremain fun`: a card in a dotted frame, for any terminal (design 8.1,
+//! 12; phase 7). It replaces today's `fun` script and keeps its files:
+//! `${XDG_CONFIG_HOME}/fun/{off,weights.json,packs/}` and
+//! `${XDG_STATE_HOME}/fun/{deal.json,last.json}`, so lens and this command
+//! share one switch, one set of odds and one deal. The draw rules live in
+//! `foremain_core::fun` and the card faces in `foremain_core::cards`.
+//!
+//! Packs come from `$FUN_PACKS` (colon-separated directories),
+//! `${XDG_CONFIG_HOME}/fun/packs`, and the packs built into the binary
+//! (`packs/*.json` in the repository). `mind` cards above `fun.max_tier` in
+//! `${XDG_CONFIG_HOME}/foremain/config.yaml` (default `unusual`) are left out.
+
+use std::collections::BTreeMap;
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::cards::{self, CardState, Deal};
+use foremain_core::fun::{self, Pack, PyRandom};
+use foremain_core::js::{self, Json};
+use foremain_git::Outcome;
+use foremain_sys::paths::{Base, Paths};
+use unicode_width::UnicodeWidthStr;
+
+/// The packs built into the binary.
+const BUILT_IN: &[(&str, &str)] = &[(
+    "sample-minds.json",
+    include_str!("../../../packs/sample-minds.json"),
+)];
+
+/// How long `git rev-parse` may take for one flashcard.
+const GIT_TIMEOUT: Duration = Duration::from_secs(5);
+
+const DECK_HELP: &str = "Draw from this deck only (mind, custom or card)";
+
+fn draw_args(c: Command) -> Command {
+    c.arg(
+        Arg::new("deck")
+            .value_parser(["mind", "custom", "card"])
+            .help(DECK_HELP),
+    )
+    .arg(
+        Arg::new("at-most")
+            .long("at-most")
+            .value_name("WINDOW")
+            .help("Draw only when fun is on and no card was shown within WINDOW (30m, 2h, 1d): for shell start-up"),
+    )
+    .arg(
+        Arg::new("seed")
+            .long("seed")
+            .value_name("N")
+            .value_parser(clap::value_parser!(u64))
+            .help("Seed the draw, so the same state and seed give the same card"),
+    )
+}
+
+/// The `fun` command tree.
+pub fn command() -> Command {
+    draw_args(
+        Command::new("fun")
+            .about("Draw a card; check flashcards against their source docs")
+            .args_conflicts_with_subcommands(true),
+    )
+    .subcommand(draw_args(Command::new("deal").about("Draw one card, by the decks' odds")))
+    .subcommand(Command::new("check").about(
+        "Check each flashcard against the doc it was checked on: ok, changed, gone or not here; write the withheld list",
+    ))
+    .subcommand(
+        Command::new("weights")
+            .about("Show or set the decks' odds (mind=4 custom=1 card=1)")
+            .arg(Arg::new("odds").action(ArgAction::Append).value_name("DECK=N")),
+    )
+    .subcommand(Command::new("off").about("Turn cards off, here and in lens"))
+    .subcommand(Command::new("on").about("Turn cards back on"))
+    .subcommand(Command::new("stats").about("Deck sizes and how many cards are left before a repeat"))
+}
+
+/// Run `foremain fun`.
+pub fn run(m: &ArgMatches) -> ExitCode {
+    let env = match Env::from_process() {
+        Ok(e) => e,
+        Err(msg) => {
+            eprintln!("foremain fun: {msg}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = match m.subcommand() {
+        Some(("deal", dm)) => deal(&env, dm),
+        Some(("check", _)) => check(&env),
+        Some(("weights", wm)) => weights_cmd(&env, wm),
+        Some(("off", _)) => off(&env),
+        Some(("on", _)) => on(&env),
+        Some(("stats", _)) => stats(&env),
+        _ => deal(&env, m),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Fail::Usage(msg)) => {
+            eprintln!("foremain fun: {msg}");
+            ExitCode::from(2)
+        }
+        Err(Fail::Io(msg)) => {
+            eprintln!("foremain fun: {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+enum Fail {
+    /// A bad argument or setting: exit 2.
+    Usage(String),
+    /// A file could not be read or written: exit 1.
+    Io(String),
+}
+
+struct Env {
+    conf: PathBuf,
+    state: PathBuf,
+    pack_dirs: Vec<PathBuf>,
+    src: PathBuf,
+    color: bool,
+    max_tier: usize,
+}
+
+impl Env {
+    fn from_process() -> Result<Env, String> {
+        let paths = Paths::from_process();
+        let config = paths.base(Base::Config).map_err(|e| e.to_string())?;
+        let state = paths.base(Base::State).map_err(|e| e.to_string())?;
+        let conf = config.join("fun");
+        let mut pack_dirs: Vec<PathBuf> = std::env::var("FUN_PACKS")
+            .unwrap_or_default()
+            .split(':')
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        pack_dirs.push(conf.join("packs"));
+        let src = match std::env::var_os("FUN_SRC") {
+            Some(s) if !s.is_empty() => PathBuf::from(s),
+            _ => paths
+                .home()
+                .ok_or("HOME is not an absolute path")?
+                .join("src/github.com"),
+        };
+        let max_tier = max_tier(&config.join("foremain/config.yaml"))?;
+        Ok(Env {
+            state: state.join("fun"),
+            pack_dirs: pack_dirs.into_iter().filter(|d| d.is_dir()).collect(),
+            conf,
+            src,
+            color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+            max_tier,
+        })
+    }
+}
+
+/// `fun.max_tier` from `config.yaml`, as a rank in [`fun::TIERS`].
+fn max_tier(config: &Path) -> Result<usize, String> {
+    let text = match std::fs::read_to_string(config) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", config.display())),
+    };
+    let v: serde_norway::Value = if text.trim().is_empty() {
+        serde_norway::Value::Null
+    } else {
+        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", config.display()))?
+    };
+    let tier = v
+        .get("fun")
+        .and_then(|f| f.get("max_tier"))
+        .and_then(serde_norway::Value::as_str)
+        .unwrap_or(fun::DEFAULT_MAX_TIER);
+    fun::tier_rank(tier).ok_or_else(|| {
+        format!(
+            "{}: fun.max_tier {tier:?} is not a tier; use one of {}",
+            config.display(),
+            fun::TIERS.join(", ")
+        )
+    })
+}
+
+/// Each deck's cards, from every pack, in pack order.
+fn load(env: &Env) -> BTreeMap<&'static str, Vec<Json>> {
+    let mut decks: BTreeMap<&'static str, Vec<Json>> =
+        fun::fun_decks().map(|d| (d, Vec::new())).collect();
+    let mut add = |name: &str, text: &str| match serde_json::from_str::<Pack>(text) {
+        Ok(p) => {
+            if let Some(d) = p.deck() {
+                let keep = |c: &Json| d != "mind" || fun::within_tier(c, env.max_tier);
+                decks
+                    .entry(d)
+                    .or_default()
+                    .extend(p.items.into_iter().filter(keep));
+            }
+        }
+        Err(e) => eprintln!("foremain fun: {name}: not a card pack ({e}); skipped"),
+    };
+    for (name, text) in BUILT_IN {
+        add(name, text);
+    }
+    for dir in &env.pack_dirs {
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                eprintln!("foremain fun: {}: {e}; skipped", dir.display());
+                continue;
+            }
+        };
+        let mut files: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        files.sort();
+        for f in files {
+            match std::fs::read_to_string(&f) {
+                Ok(t) => add(&f.display().to_string(), &t),
+                Err(e) => eprintln!("foremain fun: {}: {e}; skipped", f.display()),
+            }
+        }
+    }
+    decks
+}
+
+fn read_json(path: &Path) -> Result<Option<Json>, Fail> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Json::parse(&t)
+            .map(Some)
+            .ok_or_else(|| Fail::Io(format!("{}: not JSON", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Fail::Io(format!("{}: {e}", path.display()))),
+    }
+}
+
+fn write_text(path: &Path, text: &str) -> Result<(), Fail> {
+    let io = |e: std::io::Error| Fail::Io(format!("{}: {e}", path.display()));
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(io)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(io)
+}
+
+/// The decks' odds: the defaults, then `weights.json`.
+fn weights(env: &Env) -> Result<BTreeMap<String, f64>, Fail> {
+    let mut w: BTreeMap<String, f64> = fun::fun_decks()
+        .map(|d| (d.to_owned(), fun::default_weight(d)))
+        .collect();
+    if let Some(Json::Obj(es)) = read_json(&env.conf.join("weights.json"))? {
+        for (k, v) in es {
+            if let Json::Num(n) = v {
+                w.insert(k, n);
+            }
+        }
+    }
+    Ok(w)
+}
+
+fn deals(env: &Env) -> Result<BTreeMap<String, Deal>, Fail> {
+    let mut out = BTreeMap::new();
+    if let Some(Json::Obj(es)) = read_json(&env.state.join("deal.json"))? {
+        for (k, v) in es {
+            if let Some(d) = Deal::from_json(Some(&v)) {
+                out.insert(k, d);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A flashcard's state against its doc at `origin/main`.
+fn card_state(env: &Env, card: &Json) -> CardState {
+    let Some((repo, source)) = cards::card_doc(card) else {
+        return CardState::Unchecked;
+    };
+    let dir = env.src.join(&repo);
+    if !dir.join(".git").exists() {
+        return cards::card_state(card, false, None);
+    }
+    let spec = format!("origin/main:{source}");
+    match foremain_git::git(["rev-parse", spec.as_str()], Some(&dir), GIT_TIMEOUT) {
+        Outcome::Success(o) => cards::card_state(card, true, Some(o.stdout.trim())),
+        Outcome::Failed(_) => cards::card_state(card, true, None),
+        Outcome::NotFound | Outcome::TimedOut(_) | Outcome::Error(_) => CardState::NotHere,
+    }
+}
+
+fn parse_window(s: &str) -> Result<u64, Fail> {
+    let (num, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let scale = match unit {
+        "" | "m" => 60,
+        "s" => 1,
+        "h" => 3600,
+        "d" => 86_400,
+        _ => 0,
+    };
+    match num.parse::<u64>() {
+        Ok(n) if scale > 0 => Ok(n * scale),
+        _ => Err(Fail::Usage(format!("bad window {s:?}; use e.g. 30m, 2h"))),
+    }
+}
+
+fn now_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn fresh_seed() -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    #[allow(clippy::cast_possible_truncation)]
+    let low = nanos as u64;
+    low ^ (u64::from(std::process::id()) << 32)
+}
+
+fn deal(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
+    if let Some(w) = m.get_one::<String>("at-most") {
+        let window = parse_window(w)?;
+        if env.conf.join("off").exists() {
+            return Ok(());
+        }
+        let last = read_json(&env.state.join("last.json"))?
+            .and_then(|v| v.get("at").cloned())
+            .map_or(0.0, |v| js::number(Some(&v)));
+        #[allow(clippy::cast_precision_loss)]
+        if now_secs() - last < window as f64 {
+            return Ok(());
+        }
+    }
+    let decks = load(env);
+    let sizes: BTreeMap<String, usize> = decks
+        .iter()
+        .map(|(d, v)| ((*d).to_owned(), v.len()))
+        .collect();
+    let w = weights(env)?;
+    let mut ds = deals(env)?;
+    let only = m.get_one::<String>("deck").map(String::as_str);
+    let mut rng = PyRandom::new(m.get_one::<u64>("seed").copied().unwrap_or_else(fresh_seed));
+    let shown = |d: &str, i: usize| card_state(env, &decks[d][i]).shown();
+    let drawn = fun::draw(&sizes, &w, only, &mut ds, &shown, &mut rng);
+    if !ds.is_empty() {
+        let all = Json::object(ds.iter().map(|(k, d)| (k.clone(), d.json())).collect());
+        write_text(&env.state.join("deal.json"), &all.stringify())?;
+    }
+    let Some((deck, i)) = drawn else {
+        if !sizes
+            .iter()
+            .any(|(d, n)| *n > 0 && only.is_none_or(|o| o == d))
+        {
+            eprintln!(
+                "foremain fun: no cards found. Packs go in {} (see `foremain fun --help`).",
+                env.conf.join("packs").display()
+            );
+        }
+        return Ok(());
+    };
+    let Some(face) = cards::face(&deck, &decks[deck.as_str()][i]) else {
+        return Ok(());
+    };
+    println!(
+        "{}",
+        frame(
+            &rows(&deck, &face),
+            &js::string(face.get("caption")),
+            env.color
+        )
+    );
+    write_text(
+        &env.state.join("last.json"),
+        &Json::object(vec![("at".into(), Json::Num(now_secs()))]).stringify(),
+    )
+}
+
+fn lines(v: Option<&Json>) -> Vec<String> {
+    v.and_then(Json::as_array).map_or_else(Vec::new, |xs| {
+        xs.iter().map(|l| js::string(Some(l))).collect()
+    })
+}
+
+/// A face's rows as (text, ANSI style), laid out as today's `fun` lays them.
+fn rows(deck: &str, face: &Json) -> Vec<(String, &'static str)> {
+    let art: Vec<(String, &'static str)> = match face.get("art").and_then(Json::as_str) {
+        Some(a) if !a.is_empty() => a.split('\n').map(|l| (l.to_owned(), "36")).collect(),
+        _ => vec![],
+    };
+    let blank = || (String::new(), "");
+    let text = lines(face.get("text")).into_iter().map(|l| (l, ""));
+    let foot = lines(face.get("foot")).into_iter().map(|l| (l, "2;3"));
+    let mut out = Vec::new();
+    match deck {
+        "mind" => {
+            out.extend(art);
+            out.push(blank());
+        }
+        "custom" => {
+            out.push((js::string(face.get("title")), "1;33"));
+            out.push((js::string(face.get("sub")), "2"));
+            out.push(blank());
+            out.extend(art);
+            let stats = face.get("stats").and_then(Json::as_array).unwrap_or(&[]);
+            if !stats.is_empty() {
+                out.push(blank());
+            }
+            for s in stats {
+                let pair = s.as_array().unwrap_or(&[]);
+                let k = js::string(pair.first());
+                let v = js::number(pair.get(1));
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let full = v.trunc() as usize;
+                let bar = format!("{}{}", "▰".repeat(full), "▱".repeat(10 - full));
+                out.push((format!("{k:<9} {bar} {}", js::number_to_string(v)), "35"));
+            }
+            out.push(blank());
+        }
+        _ => {
+            out.push((js::string(face.get("title")), "1;34"));
+            out.push(blank());
+            out.extend(art);
+            out.push(blank());
+        }
+    }
+    out.extend(text);
+    out.extend(foot);
+    out
+}
+
+fn paint(color: bool, code: &str, s: &str) -> String {
+    if color && !code.is_empty() && !s.is_empty() {
+        format!("\x1b[{code}m{s}\x1b[0m")
+    } else {
+        s.to_owned()
+    }
+}
+
+/// Rows in a dotted frame, the caption under it.
+fn frame(rows: &[(String, &str)], caption: &str, color: bool) -> String {
+    let inner = rows
+        .iter()
+        .map(|(t, _)| t.width())
+        .max()
+        .unwrap_or(0)
+        .max(20);
+    let edge = paint(color, "2", &format!("·{}·", "┈".repeat(inner + 2)));
+    let mut out = vec![edge.clone()];
+    for (t, code) in rows {
+        out.push(format!(
+            "{}{}{}{}",
+            paint(color, "2", "┊ "),
+            paint(color, code, t),
+            " ".repeat(inner - t.width()),
+            paint(color, "2", " ┊")
+        ));
+    }
+    out.push(edge);
+    out.push(paint(color, "2;3", &format!("  {caption}")));
+    out.join("\n")
+}
+
+fn check(env: &Env) -> Result<(), Fail> {
+    let decks = load(env);
+    let mut tally: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut withheld = Vec::new();
+    for c in &decks["card"] {
+        let st = card_state(env, c);
+        *tally.entry(st.name()).or_default() += 1;
+        if matches!(st, CardState::Ok | CardState::Unchecked) {
+            continue;
+        }
+        println!(
+            "{:<9} {}  ({} {})",
+            st.name(),
+            js::string_or(c.get("title"), "?"),
+            js::string_or(c.get("repo"), ""),
+            js::string_or(c.get("source"), "")
+        );
+        if !st.shown() {
+            withheld.push(serde_json::json!({
+                "repo": js::string(c.get("repo")),
+                "source": js::string(c.get("source")),
+                "blob": js::string(c.get("blob")),
+                "state": st.name(),
+            }));
+        }
+    }
+    if tally.is_empty() {
+        println!("no flashcards");
+    } else {
+        let parts: Vec<String> = tally.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        println!("{}", parts.join(" "));
+    }
+    let doc = serde_json::json!({"schema_version": 1, "checked_at": now_secs(), "cards": withheld});
+    write_text(&env.state.join("withheld.json"), &doc.to_string())
+}
+
+fn weights_cmd(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
+    let mut odds = weights(env)?;
+    let given: Vec<&String> = m
+        .get_many::<String>("odds")
+        .map_or_else(Vec::new, Iterator::collect);
+    for kv in &given {
+        let (deck, n) = kv.split_once('=').unwrap_or((kv, ""));
+        match (fun::fun_decks().find(|d| *d == deck), n.parse::<u32>()) {
+            (Some(d), Ok(weight)) => {
+                odds.insert(d.to_owned(), f64::from(weight));
+            }
+            _ => {
+                return Err(Fail::Usage(format!(
+                    "{kv:?}: give DECK=N, DECK one of mind, custom, card and N a whole number"
+                )));
+            }
+        }
+    }
+    let shown: Vec<String> = fun::fun_decks()
+        .map(|d| {
+            format!(
+                "{d}={}",
+                js::number_to_string(odds.get(d).copied().unwrap_or(0.0))
+            )
+        })
+        .collect();
+    if !given.is_empty() {
+        let o = Json::object(
+            fun::fun_decks()
+                .map(|d| (d.to_owned(), Json::Num(odds.get(d).copied().unwrap_or(0.0))))
+                .collect(),
+        );
+        write_text(&env.conf.join("weights.json"), &o.stringify())?;
+    }
+    println!("{}", shown.join(" "));
+    Ok(())
+}
+
+fn off(env: &Env) -> Result<(), Fail> {
+    write_text(&env.conf.join("off"), "")?;
+    println!("fun is off here and in lens. `foremain fun on` turns it back on.");
+    Ok(())
+}
+
+fn on(env: &Env) -> Result<(), Fail> {
+    let p = env.conf.join("off");
+    match std::fs::remove_file(&p) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Fail::Io(format!("{}: {e}", p.display()))),
+    }
+    println!("fun is on, here and in lens.");
+    Ok(())
+}
+
+fn stats(env: &Env) -> Result<(), Fail> {
+    let decks = load(env);
+    let ds = deals(env)?;
+    for d in fun::fun_decks() {
+        let n = decks[d].len();
+        let left = ds.get(d).map_or(0, |s| s.order.len());
+        let left = if left == 0 { n } else { left };
+        println!("{d:<6} {n:>5} cards, {left} before a repeat");
+    }
+    let mut from: Vec<String> = env
+        .pack_dirs
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect();
+    from.push("built in".into());
+    println!("packs: {}", from.join(", "));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows() {
+        assert!(matches!(parse_window("30m"), Ok(1800)));
+        assert!(matches!(parse_window("45"), Ok(2700)));
+        assert!(matches!(parse_window("2h"), Ok(7200)));
+        assert!(matches!(parse_window("1w"), Err(Fail::Usage(_))));
+        assert!(matches!(parse_window("m"), Err(Fail::Usage(_))));
+    }
+
+    #[test]
+    fn the_built_in_packs_parse_and_hold_no_private_deck() {
+        for (name, text) in BUILT_IN {
+            let p: Pack = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(p.deck(), Some("mind"), "{name}");
+            assert!(!p.items.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_frame_pads_wide_characters_by_columns() {
+        let rows = vec![("日本".to_owned(), ""), ("abc".to_owned(), "")];
+        let f = frame(&rows, "cap", false);
+        let ls: Vec<&str> = f.lines().collect();
+        assert_eq!(ls[1].width(), ls[2].width());
+        assert_eq!(ls[0].width(), ls[1].width());
+        assert_eq!(ls[4], "  cap");
+    }
+}

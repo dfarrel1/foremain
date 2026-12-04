@@ -155,3 +155,93 @@ fn launchers_record_hooks_keep_and_a_person_ending_closes() {
     );
     assert!(out(&o).contains("2 entries"), "{}", out(&o));
 }
+
+/// A transcript as Claude Code writes it, under an account's config dir.
+fn transcript(config: &Path, sid: &str, cwd: &str) {
+    let dir = config.join("projects").join(cwd.replace('/', "-"));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join(format!("{sid}.jsonl")),
+        format!(
+            "{{\"type\":\"user\",\"sessionId\":\"{sid}\",\"cwd\":\"{cwd}\",\"message\":{{\"content\":\"go\"}}}}\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn restore_plans_coordinators_first_under_their_accounts_and_says_what_it_skips() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (acct_a, acct_b) = (home.join(".claude-acct-a"), home.join(".claude-acct-b"));
+    let work = home.join("work");
+    fs::create_dir_all(&work).unwrap();
+    let w = work.display().to_string();
+    let record = |sid: &str, role: &str, config: &Path, cwd: &str| {
+        let c = config.display().to_string();
+        let o = fm(
+            &home,
+            &[
+                "sessions",
+                "ledger",
+                "record",
+                "--session",
+                sid,
+                "--cwd",
+                cwd,
+                "--role",
+                role,
+                "--next",
+                "carry on",
+            ],
+            None,
+            &[("CLAUDE_CONFIG_DIR", c.as_str())],
+        );
+        assert!(o.status.success(), "{}", out(&o));
+    };
+    record("worker-1", "worker", &acct_a, &w);
+    transcript(&acct_a, "worker-1", &w);
+    record("coord-1", "coordinator", &acct_b, &w);
+    transcript(&acct_b, "coord-1", &w);
+    let gone = home.join("gone").display().to_string();
+    fs::create_dir_all(&gone).unwrap();
+    record("lost-1", "lead", &acct_a, &gone);
+    fs::remove_dir_all(&gone).unwrap();
+
+    let o = fm(&home, &["sessions", "restore", "--dry-run"], None, &[]);
+    let text = out(&o);
+    assert!(o.status.success(), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    let pos = |needle: &str| {
+        lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no line with {needle:?} in:\n{text}"))
+    };
+    let (coord, worker) = (pos("resume coord-1"), pos("resume worker-1"));
+    assert!(coord < worker, "coordinator first:\n{text}");
+    assert!(
+        lines[coord].contains("coordinator") && lines[coord].contains(" b "),
+        "{text}"
+    );
+    assert!(lines[worker].contains(" a "), "{text}");
+    assert!(
+        lines[pos("skip lost-1")].contains("is gone and there is no pushed branch"),
+        "{text}"
+    );
+
+    // Only one session, and nothing written by a dry run.
+    let o = fm(
+        &home,
+        &["sessions", "restore", "--dry-run", "--only", "worker"],
+        None,
+        &[],
+    );
+    assert!(!out(&o).contains("coord-1"), "{}", out(&o));
+    assert!(
+        !home
+            .join("state/foremain/sessions/launch")
+            .join("restore-worker-1.txt")
+            .exists()
+    );
+}
