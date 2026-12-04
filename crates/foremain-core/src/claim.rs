@@ -433,7 +433,11 @@ mod tests {
         assert!(Claim::new("lock:dev-env", Action::Take).problem().is_none());
         assert!(Claim::new("issue:x y", Action::Take).problem().is_some());
         assert!(Claim::new("issue:", Action::Take).problem().is_some());
-        assert!(Claim::new("issue:dev-env.fix_2", Action::Take).problem().is_none());
+        assert!(
+            Claim::new("issue:dev-env.fix_2", Action::Take)
+                .problem()
+                .is_none()
+        );
         assert!(Claim::new("pr:1", Action::Take).problem().is_some());
         assert!(Claim::new("issue:12", Action::Take).problem().is_none());
     }

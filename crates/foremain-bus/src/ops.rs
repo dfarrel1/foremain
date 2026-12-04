@@ -103,7 +103,7 @@ pub struct PostOpts {
 /// recipients stay in the event's `to` field either way.
 fn structured(msg: &str) -> bool {
     msg.trim_start().starts_with('{')
-        && serde_json::from_str::<serde_json::Map<String, Value>>(msg).is_ok()
+        && serde_json::from_str::<Map<String, Value>>(msg).is_ok()
 }
 
 /// Build, validate and append one event; returns it as written.
