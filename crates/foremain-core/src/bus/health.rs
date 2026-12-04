@@ -272,7 +272,6 @@ impl Health {
                 p.heard_me = None;
                 p.heard_me_event = None;
             }
-            }
         }
         self.updated = now;
     }
