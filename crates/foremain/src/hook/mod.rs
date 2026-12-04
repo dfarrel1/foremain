@@ -10,7 +10,7 @@ pub(crate) mod facts;
 mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod state;
-mod verify;
+pub(crate) mod verify;
 mod wired;
 
 use std::collections::HashMap;
@@ -757,6 +757,7 @@ fn dispatch(run: &Run) -> Outcome {
     match run.event.kind {
         EventKind::SessionStart => {
             heartbeat(run);
+            continuity_record(run);
             if run.in_budget(names::VERIFY_CHECK) {
                 contain(run, names::VERIFY_CHECK, || verify::remember_start(run));
             }
@@ -806,6 +807,7 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::PromptSubmit => {
             heartbeat(run);
+            continuity_record(run);
             if !run.deferred(&["session-bus-tail.sh"]) && run.in_budget(names::BUS_DELIVER) {
                 wired::bus_deliver(run, &mut out);
             }
@@ -845,6 +847,7 @@ fn dispatch(run: &Run) -> Outcome {
         }
         EventKind::SessionEnd => {
             heartbeat(run);
+            continuity_record(run);
             if !run.deferred(&["scratch-sweep-hook.sh"]) {
                 wired::scratch_remove_own(run);
             }
@@ -876,6 +879,30 @@ fn claim_warnings(run: &Run, tracker_dir: &str, out: &mut Outcome) {
         foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     for w in crate::claims::context_warnings(&env, &run.cwd, &paths) {
         out.context.push(format!("Claim overlap: {w}"));
+    }
+}
+
+/// `continuity.record` (design 36.2): keep this session's ledger entry.
+fn continuity_record(run: &Run) {
+    // A session's end is recorded even past the budget: it is the last
+    // chance to close the entry.
+    if run.event.kind != EventKind::SessionEnd && !run.in_budget("continuity.record") {
+        return;
+    }
+    contain(run, "continuity.record", || continuity_record_inner(run));
+}
+
+fn continuity_record_inner(run: &Run) {
+    let sid = run.session_id();
+    let cwd = run.event.cwd.clone();
+    if let Err(e) = crate::sessions::ledger::from_hook_event(
+        run.event.kind,
+        sid.as_deref(),
+        cwd.as_deref(),
+        run.input,
+        run.harness,
+    ) {
+        run.log("continuity.record", &e);
     }
 }
 
