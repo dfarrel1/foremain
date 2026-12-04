@@ -9,12 +9,14 @@
     clippy::cast_possible_wrap
 )]
 
+pub mod image;
 pub mod model;
 pub mod persona;
 pub mod prices;
 pub mod readers;
 pub mod render;
 pub mod rules;
+pub mod share;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -35,6 +37,9 @@ pub fn command() -> Command {
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the receipt as JSON (audit.v1)"))
         .arg(Arg::new("no-save").long("no-save").action(ArgAction::SetTrue).help("Do not append this receipt's numbers to the local history file"))
         .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue).help("Print each category's rule and what removes it"))
+        .arg(Arg::new("image").long("image").value_name("FILE.png").help("Also write the share image to this file (SVG when the name ends in .svg)"))
+        .arg(Arg::new("size").long("size").value_name("landscape|portrait").default_value("landscape").help("The image's shape: landscape 1200x630 (X, LinkedIn) or portrait 1080x1350 (phones)"))
+        .arg(Arg::new("share").long("share").action(ArgAction::SetTrue).help("Write both images, copy one to the clipboard and open a prefilled post; foremAIn uploads nothing"))
         .arg(Arg::new("now").long("now").hide(true).value_name("RFC3339"))
         .arg(Arg::new("home").long("home").hide(true).value_name("DIR"))
         .arg(Arg::new("tz-offset").long("tz-offset").hide(true).value_name("SECONDS"))
@@ -409,6 +414,37 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             .and_then(|w| w.parse().ok())
             .unwrap_or_else(terminal_width);
         print!("{}", render::terminal(&r, width, Style::new(color)));
+    }
+    let size_s = m
+        .get_one::<String>("size")
+        .map_or("landscape", String::as_str);
+    let Some(size) = image::Size::parse(size_s) else {
+        eprintln!("foremain audit: --size {size_s}: give landscape or portrait");
+        return ExitCode::from(2);
+    };
+    if let Some(file) = m.get_one::<String>("image") {
+        let svg = image::svg(&r, size);
+        let bytes = if Path::new(file)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        {
+            Ok(svg.into_bytes())
+        } else {
+            image::png(&svg)
+        };
+        match bytes.and_then(|b| std::fs::write(file, b).map_err(|e| e.to_string())) {
+            Ok(()) => eprintln!("  Image written: {file}"),
+            Err(e) => {
+                eprintln!("foremain audit: could not write the image to {file}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if m.get_flag("share")
+        && let Err(e) = share::share(&r, size)
+    {
+        eprintln!("foremain audit: --share: {e}");
+        return ExitCode::FAILURE;
     }
     if !m.get_flag("no-save")
         && let Err(e) = save_history(&history_path(&o.homes.home), &r, now)
