@@ -287,6 +287,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
 | **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
 | **HTML, CSS, JavaScript (site)** | `site/`: the landing page and the inchworm page (`site/inchworm/`), their stylesheets, an SVG icon, a 15-line script for the copy buttons, and two scripts with no dependencies for the inchworm page's animation (`assets/viz.js`, the timeline engine; `inchworm/inchworm.js`, the scene); the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these; an animation you can scrub needs a script in the page. The terminal captures and the numbers are written into the page by `site/tools`, and the scripts only draw, so no script fetches or decides anything |
+| **JavaScript (npm runner)** | `npm/foremain/bin/foremain.js`: the `npx foremain` runner, one file with no dependencies and no install script (35.10) | `npx` runs a package's JavaScript; the script only downloads the release archive, checks its SHA-256 and runs the Rust binary, so nothing is decided in it |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
@@ -2867,10 +2868,10 @@ The image is the receipt, drawn: an SVG built from the receipt's numbers and ren
 
 | Path | Command | What stays on the computer |
 |---|---|---|
-| npm | `npx foremain audit` | npm's package cache (`~/.npm/_npx`); the package is cargo-dist's npm installer, which downloads the release archive for the platform and checks its SHA-256 |
+| npm | `npx foremain audit` | npm's cache of the `foremain` package (`npm/foremain/`): one script, no dependencies, no install script. The script downloads the release archive for the platform and `SHA256SUMS` into a temporary directory, checks the archive's SHA-256, runs `foremain` with the arguments, and removes the directory. The release workflow publishes the package at the tag's version when an `NPM_TOKEN` secret is set |
 | shell | `curl -fsSL <install.sh URL> \| sh -s -- --audit` | nothing: `install.sh --audit` downloads `foremain` into a temporary directory, checks its SHA-256 (and its build attestation when `gh` is installed), runs `foremain audit` with the remaining arguments, and removes the directory |
 
-The gate is a measured cold start under 30 seconds from the command to the printed receipt, on a computer with no foremAIn and an empty npm cache, with a week of real logs.
+The gate is a measured cold start under 30 seconds from the command to the printed receipt, on a computer with no foremAIn and an empty npm cache, with a week of real logs. Measured on the build machine on 4 December 2026, over 3.9 GB of logs with the archive served from a local directory: `npx` 22.2 s and 20.5 s, `install.sh --audit` 29.2 s and 26.0 s.
 
 ### 35.11 Build order
 
@@ -2879,7 +2880,7 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | AU0 | This section | |
 | AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
-| AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
+| AU3 (written) | `install.sh --audit`, the npm runner package and its publish step in the release | Cold start under 30 seconds, measured on the build machine; the CI install job runs both paths in a clean container and checks nothing stays |
 | AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
 
 ## 36. Continuity through disruption
