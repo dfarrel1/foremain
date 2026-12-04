@@ -598,11 +598,11 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("from desktop  delivering; last 0s ago"),
+            text.contains("from desktop    delivering; last 0s ago"),
             "{text}"
         );
         assert!(
-            text.contains("to   desktop  NOT ARRIVING for 18m (desktop's own report)"),
+            text.contains("to   desktop    NOT ARRIVING for 18m (desktop's own report)"),
             "{text}"
         );
         assert!(
@@ -634,7 +634,7 @@ mod tests {
         let text = lane_lines(&h, 110, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("link live"), "{text}");
         assert!(
-            text.contains("to   desktop  arriving; desktop heard laptop 15s ago"),
+            text.contains("to   desktop    arriving; desktop heard laptop 15s ago"),
             "{text}"
         );
         assert!(!lane_degraded(&h, 110));
