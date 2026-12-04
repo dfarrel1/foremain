@@ -250,7 +250,7 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
     assert_eq!(t.code, Some(0), "{}", t.all());
     let claim = fx.git(&origin, &["show", "foremain/claims:login-timeout.yaml"]);
     assert!(
-        claim.contains("owner: teammate-b") && claim.contains("session: s-b"),
+        claim.contains("owner: teammate-b") && claim.contains("session_id: s-b"),
         "{claim}"
     );
 

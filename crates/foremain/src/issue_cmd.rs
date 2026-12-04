@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::claim;
 use foremain_core::issue_claim::{
-    self, CHECK_POLICY, Claim, Claimant, DEFAULT_STALE_AFTER, Decision, IssueRef, NS_POLICY,
+    self, CHECK_POLICY, ClaimFile, Claimant, DEFAULT_STALE_AFTER, Decision, IssueRef, NS_POLICY,
     STALE_POLICY, Seen,
 };
 use foremain_forge::claims::{ClaimsBranch, Written};
@@ -263,7 +263,7 @@ fn seen_of(i: &Issue) -> Seen {
     }
 }
 
-fn seen_of_claim(text: Option<&str>, key: &str) -> Result<(Seen, Option<Claim>), String> {
+fn seen_of_claim(text: Option<&str>, key: &str) -> Result<(Seen, Option<ClaimFile>), String> {
     match text {
         None => Ok((
             Seen {
@@ -273,7 +273,7 @@ fn seen_of_claim(text: Option<&str>, key: &str) -> Result<(Seen, Option<Claim>),
             None,
         )),
         Some(t) => {
-            let c = Claim::parse(t).map_err(|e| {
+            let c = ClaimFile::parse(t).map_err(|e| {
                 format!(
                     "the claim file {key}.yaml on {} does not read: {e}\n  fix: correct or remove it on that branch",
                     issue_claim::CLAIMS_BRANCH
@@ -618,12 +618,12 @@ fn take_plain(
     let written = cb.update::<Stop>(&key, &format!("claim {key}: {}", me.who()), |cur| {
         let (seen, claim) = seen_of_claim(cur, &key)?;
         match issue_claim::decide(&seen, &me.login, t, o.stale_after) {
-            Decision::Free | Decision::Closed => {
-                Ok(Some(Some(Claim::new(&key, me, track, eta, t).to_yaml())))
-            }
+            Decision::Free | Decision::Closed => Ok(Some(Some(
+                ClaimFile::new(&key, me, track, eta, t).to_yaml(),
+            ))),
             Decision::Mine { .. } => {
                 already = true;
-                let mut c = claim.unwrap_or_else(|| Claim::new(&key, me, track, eta, t));
+                let mut c = claim.unwrap_or_else(|| ClaimFile::new(&key, me, track, eta, t));
                 c.last_activity_at = foremain_core::time::utc_seconds(t);
                 Ok(Some(Some(c.to_yaml())))
             }
@@ -633,11 +633,7 @@ fn take_plain(
                 stale,
             } => {
                 held = Some(Holding {
-                    holder: claim.map(|c| claim::Holder {
-                        owner: c.owner,
-                        party: c.party,
-                        session_id: c.session,
-                    }),
+                    holder: claim.map(|c| c.holder),
                     ..Holding::new(holders, idle, stale)
                 });
                 Ok(None)

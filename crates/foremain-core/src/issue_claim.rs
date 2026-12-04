@@ -5,7 +5,7 @@
 //! One issue has one holder. On a forge the holder is the issue's assignee,
 //! the person's forge login (an agent's take assigns its person). Without a
 //! forge the holder is a claim file on the `foremain/claims` branch
-//! ([`Claim`]). A closed issue is released: a pull request that closes it
+//! ([`ClaimFile`]). A closed issue is released: a pull request that closes it
 //! releases the claim with it.
 
 use serde::{Deserialize, Serialize};
@@ -169,24 +169,24 @@ impl Claimant {
     }
 }
 
-/// A plain-git claim file, `<key>.yaml` on [`CLAIMS_BRANCH`].
+/// A plain-git claim file, `<key>.yaml` on [`CLAIMS_BRANCH`]. The holder
+/// is `claim.v1`'s [`Holder`](crate::claim::Holder), flattened, so the file
+/// and a claim event name a person the same way. The file adds what a
+/// durable record needs and an event does not: when it was taken and last
+/// active (for staleness), the harness and track, and `expected` as the
+/// person wrote it (claim.v1's `eta` is an RFC 3339 time).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Claim {
+pub struct ClaimFile {
     /// Always 1.
     pub v: u32,
     /// The claim name.
     pub issue: String,
-    /// The holder's handle; this is what [`Claimant::login`] is compared with.
-    pub owner: String,
-    /// The holder's party.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub party: String,
+    /// The holder; `owner` is what [`Claimant::login`] is compared with.
+    #[serde(flatten)]
+    pub holder: crate::claim::Holder,
     /// The harness, when an agent took it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub harness: String,
-    /// The session, when an agent took it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub session: String,
     /// The track working on it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub track: String,
@@ -199,17 +199,19 @@ pub struct Claim {
     pub last_activity_at: String,
 }
 
-impl Claim {
+impl ClaimFile {
     /// A new claim by `c` at `now`.
     pub fn new(key: &str, c: &Claimant, track: &str, expected: &str, now: i64) -> Self {
         let at = crate::time::utc_seconds(now);
         Self {
             v: 1,
             issue: key.to_owned(),
-            owner: c.login.clone(),
-            party: c.party.clone(),
+            holder: crate::claim::Holder {
+                owner: c.login.clone(),
+                party: c.party.clone(),
+                session_id: c.session.clone(),
+            },
             harness: c.harness.clone(),
-            session: c.session.clone(),
             track: track.to_owned(),
             expected: expected.to_owned(),
             taken_at: at.clone(),
@@ -235,7 +237,7 @@ impl Claim {
     pub fn seen(&self) -> Seen {
         Seen {
             open: true,
-            holders: vec![self.owner.clone()],
+            holders: vec![self.holder.owner.clone()],
             last_activity: parse_rfc3339(&self.last_activity_at),
         }
     }
@@ -507,19 +509,20 @@ mod tests {
             harness: "claude-code".into(),
             session: "s".into(),
         };
-        let claim = Claim::new(
+        let claim = ClaimFile::new(
             "login-timeout",
             &c,
             "issue-login-timeout",
             "Friday",
             1_000 * H,
         );
-        let back = Claim::parse(&claim.to_yaml()).unwrap();
+        let back = ClaimFile::parse(&claim.to_yaml()).unwrap();
         assert_eq!(back, claim);
         assert_eq!(back.seen().last_activity, Some(1_000 * H));
         assert_eq!(back.seen().holders, ["teammate-b"]);
         assert!(
-            Claim::parse("v: 2\nissue: x\nowner: y\ntaken_at: a\nlast_activity_at: b\n").is_err()
+            ClaimFile::parse("v: 2\nissue: x\nowner: y\ntaken_at: a\nlast_activity_at: b\n")
+                .is_err()
         );
     }
 
