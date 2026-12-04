@@ -180,6 +180,10 @@ struct LaneCtx<T: Transport> {
     /// When this lane last heard from every peer before this start, from
     /// the previous health file: where the first catch-up starts.
     resume_from: Option<i64>,
+    /// Held while a catch-up runs, so the start-up catch-up and one for a
+    /// peer that appeared do not ask the same peer for the same pages at
+    /// once.
+    catching: tokio::sync::Mutex<()>,
 }
 
 struct TeamSlot<T> {
@@ -532,6 +536,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 stale_after,
             ),
             resume_from: shared.resume_from(bus, INTERNAL),
+            catching: tokio::sync::Mutex::new(()),
         }));
     }
     for (space, sp) in &cfg.spaces {
@@ -555,6 +560,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 team: None,
                 health: shared.new_health(bus, &ns, &sp.parties, stale_after),
                 resume_from: shared.resume_from(bus, &ns),
+                catching: tokio::sync::Mutex::new(()),
             }));
         }
     }
@@ -577,6 +583,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                 }),
                 health: shared.new_health(bus, &ns, &ts.parties(&machine.party), stale_after),
                 resume_from: shared.resume_from(bus, &ns),
+                catching: tokio::sync::Mutex::new(()),
             });
             team_lanes.push(lc.clone());
             lanes.push(lc);
@@ -1517,6 +1524,10 @@ async fn publish_all<T: Transport>(lc: &LaneCtx<T>, env: &Envelope, except: Opti
 /// Most pages one catch-up or repair of one day asks for: 200 pages of 200.
 const MAX_PAGES: usize = 200;
 
+/// How many times in a row a page may come back empty because the query
+/// timed out before the paging stops.
+const CUT_RETRIES: usize = 3;
+
 /// Asks every peer for a query's answer one page at a time, ingesting each
 /// page before asking for the next, so no reply burst outgrows the link.
 /// Returns the number of envelopes received.
@@ -1531,21 +1542,42 @@ async fn fetch_paged<T: Transport>(
     let key = format!("{}/@log", lc.base);
     let mut page = Page::default();
     let mut total = 0;
+    let mut cut = 0;
     for _ in 0..MAX_PAGES {
         let params = format!("{};{}", q.params(), page.params());
-        let replies = match t.query_log(key.clone(), params).await {
+        let answers = match t.query_log(key.clone(), params).await {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("abusd: {what} {} {}: {e:#}", lc.bus, lc.ns);
                 return total;
             }
         };
-        let n = replies.len();
-        let last = replies.iter().filter_map(|p| page_key(p)).max();
-        for p in replies {
+        let n = answers.replies.len();
+        let last = answers.replies.iter().filter_map(|p| page_key(p)).max();
+        for p in answers.replies {
             ingest(lc, shared, idx, &p, None).await;
         }
         total += n;
+        if !answers.complete {
+            // The query timed out while a peer was still answering: ask on
+            // from the last envelope received, or for the same page again
+            // when none arrived.
+            match last {
+                Some(k) if page.after.as_ref() != Some(&k) => {
+                    page.after = Some(k);
+                    cut = 0;
+                }
+                _ => cut += 1,
+            }
+            if cut >= CUT_RETRIES {
+                eprintln!(
+                    "abusd: {what} {} {}: no answer within the query timeout {CUT_RETRIES} times; stopping",
+                    lc.bus, lc.ns
+                );
+                return total;
+            }
+            continue;
+        }
         // A full page (from any peer) may have more behind it.
         match last {
             Some(k) if n >= page.limit && page.after.as_ref() != Some(&k) => page.after = Some(k),
@@ -1570,6 +1602,7 @@ const CATCH_UP_MARGIN: i64 = 600;
 /// time, and the link dropped under that load and reconnected, which asked
 /// again (4 Dec 2026).
 async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
+    let _one = lc.catching.lock().await;
     let heard = {
         let h = lock(&lc.health);
         h.peers
@@ -1615,7 +1648,7 @@ async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &
         )
         .await
     {
-        Ok(r) => r,
+        Ok(r) => r.replies,
         Err(e) => {
             eprintln!("abusd: repair {} {}: {e:#}", lc.bus, lc.ns);
             return;
