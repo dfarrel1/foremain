@@ -7,6 +7,8 @@
 //! | `GET /api/state` | a paired device | sessions, asks, bus, status |
 //! | `POST /api/asks/{id}/answer`, `/dismiss` | a paired device | answer or dismiss an ask |
 //! | `POST /api/bus` | a paired device | post `info` or `warn` |
+//! | `GET /api/push` | a paired device | whether Web Push is on, and the VAPID public key |
+//! | `POST /api/push/subscribe`, `/unsubscribe` | a paired device | store or drop this browser's push subscription |
 //!
 //! Every `/api` request names its device key in `X-Foremain-Device`. Every
 //! write (a POST) carries the declared origin in `Origin`, a nonce in
@@ -53,6 +55,9 @@ pub trait Backend: Send + Sync + 'static {
     fn announce(&self, text: &str, by: &str);
     /// POST one ntfy notification to `url` (design 11.4).
     fn notify(&self, url: &str, title: &str, body: &str, click: &str) -> Result<(), String>;
+    /// POST one encrypted Web Push message (design 11.4); returns the push
+    /// service's HTTP status.
+    fn send_push(&self, req: &crate::webpush::PushRequest) -> Result<u16, String>;
 }
 
 /// How the server runs.
@@ -65,10 +70,11 @@ pub struct Settings {
     /// `${XDG_STATE_HOME}/foremain/serve`.
     pub dir: PathBuf,
     /// New-ask notifications, when configured.
-    pub push: Option<crate::push::Ntfy>,
+    pub push: Option<crate::push::Push>,
 }
 
 struct App {
+    subs: crate::webpush::Subs,
     settings: Settings,
     backend: Arc<dyn Backend>,
     gate: Gate,
@@ -374,6 +380,99 @@ async fn bus_post(State(app): State<Shared>, h: HeaderMap, body: axum::Json<Post
     }
 }
 
+fn web_push(app: &App) -> Option<&crate::push::Web> {
+    app.settings.push.as_ref().and_then(|p| p.web.as_ref())
+}
+
+async fn push_info(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(f) = app.device(&h) {
+        return f.into_response();
+    }
+    match web_push(&app) {
+        Some(w) => axum::Json(json!({ "enabled": true, "key": w.vapid.public_b64() })).into_response(),
+        None => axum::Json(json!({
+            "enabled": false,
+            "why": "Web Push is off on this computer; fix: set serve.push.web: true in config.yaml and restart foremain serve",
+        }))
+        .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SubKeys {
+    p256dh: String,
+    auth: String,
+}
+
+/// `PushSubscription.toJSON()`.
+#[derive(Deserialize)]
+struct SubBody {
+    endpoint: String,
+    keys: SubKeys,
+}
+
+async fn push_subscribe(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    body: axum::Json<SubBody>,
+) -> Response {
+    let d = match app.writer(&h) {
+        Ok(d) => d,
+        Err(f) => return f.into_response(),
+    };
+    let Some(web) = web_push(&app) else {
+        return fail(
+            StatusCode::CONFLICT,
+            "Web Push is off on this computer; fix: set serve.push.web: true in config.yaml and restart foremain serve",
+        );
+    };
+    let SubBody { endpoint, keys } = body.0;
+    if let Err(e) = crate::webpush::check(&endpoint, &keys.p256dh, &keys.auth, &web.hosts) {
+        return fail(StatusCode::BAD_REQUEST, &e);
+    }
+    let sub = crate::webpush::Subscription {
+        device: d.id.clone(),
+        endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        created: (app.now)(),
+    };
+    let shared = app.clone();
+    match blocking(move || shared.subs.add(sub)).await {
+        Ok(Ok(())) => {
+            app.record(&d, "turned on notifications", "", "");
+            axum::Json(json!({ "ok": "notifications on" })).into_response()
+        }
+        Ok(Err(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        Err(f) => f.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct UnsubBody {
+    endpoint: String,
+}
+
+async fn push_unsubscribe(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    body: axum::Json<UnsubBody>,
+) -> Response {
+    let d = match app.writer(&h) {
+        Ok(d) => d,
+        Err(f) => return f.into_response(),
+    };
+    let (a, endpoint, id) = (app.clone(), body.0.endpoint, d.id.clone());
+    match blocking(move || a.subs.remove(&endpoint, Some(&id))).await {
+        Ok(Ok(())) => {
+            app.record(&d, "turned off notifications", "", "");
+            axum::Json(json!({ "ok": "notifications off" })).into_response()
+        }
+        Ok(Err(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        Err(f) => f.into_response(),
+    }
+}
+
 async fn secure_headers(mut r: Response) -> Response {
     let h = r.headers_mut();
     h.insert(
@@ -398,6 +497,7 @@ async fn secure_headers(mut r: Response) -> Response {
 pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -> Router {
     let app = Arc::new(App {
         devices: Store::new(settings.dir.clone()),
+        subs: crate::webpush::Subs::new(settings.dir.clone()),
         settings,
         backend,
         gate: Gate::default(),
@@ -409,6 +509,9 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         .route("/api/asks/{id}/answer", post(answer))
         .route("/api/asks/{id}/dismiss", post(dismiss))
         .route("/api/bus", post(bus_post))
+        .route("/api/push", get(push_info))
+        .route("/api/push/subscribe", post(push_subscribe))
+        .route("/api/push/unsubscribe", post(push_unsubscribe))
         .fallback(get(shell))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(secure_headers))
@@ -426,9 +529,9 @@ pub fn run(settings: Settings, backend: Arc<dyn Backend>) -> Result<(), String> 
         let listener = tokio::net::TcpListener::bind(settings.listen)
             .await
             .map_err(|e| format!("serve: could not listen on {}: {e}", settings.listen))?;
-        if let Some(n) = settings.push.clone() {
+        if let Some(p) = settings.push.clone() {
             crate::push::spawn(
-                n,
+                p,
                 settings.origin.clone(),
                 settings.dir.clone(),
                 backend.clone(),

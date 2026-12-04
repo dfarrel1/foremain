@@ -1,9 +1,9 @@
-// foremAIn phone page service worker (design 11.2): keeps the app shell for
-// offline use. API responses are never cached here; the page keeps its own
-// last state and shows its age.
+// foremAIn phone page service worker (design 11.2, 11.4): keeps the app
+// shell for offline use and shows Web Push notifications. API responses are
+// never cached here; the page keeps its own last state and shows its age.
 "use strict";
 
-const SHELL = "foremain-shell-v1";
+const SHELL = "foremain-shell-v2";
 const FILES = ["/", "/app.js", "/app.css", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -34,4 +34,15 @@ self.addEventListener("fetch", (e) => {
       })
       .catch(() => caches.match(url.pathname === "" ? "/" : url.pathname))
   );
+});
+
+// The payload is {title, body, url}, encrypted by serve for this browser only.
+self.addEventListener("push", (e) => {
+  const m = e.data ? e.data.json() : { title: "foremAIn", body: "new ask", url: "/" };
+  e.waitUntil(self.registration.showNotification(m.title, { body: m.body, data: m.url, tag: m.url, icon: "/icon.svg" }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow(e.notification.data || "/"));
 });

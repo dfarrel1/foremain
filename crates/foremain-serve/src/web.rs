@@ -52,3 +52,32 @@ pub const ASSETS: &[Asset] = &[
 pub fn asset(path: &str) -> Option<&'static Asset> {
     ASSETS.iter().find(|a| a.path == path)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Design section 6: the page's JavaScript is glue under 250 lines
+    /// (DOM, fetch, the service worker, Web Push registration); logic
+    /// belongs in Rust.
+    #[test]
+    fn javascript_glue_stays_under_250_lines() {
+        let lines: usize = ["/app.js", "/sw.js"]
+            .iter()
+            .map(|p| asset(p).expect("embedded").body.lines().count())
+            .sum();
+        assert!(
+            lines < 250,
+            "web/app.js and web/sw.js are {lines} lines; the budget is under 250 (design 6)"
+        );
+    }
+
+    #[test]
+    fn the_service_worker_shows_pushes_and_opens_their_link() {
+        let sw = asset("/sw.js").unwrap().body;
+        assert!(sw.contains("\"push\"") && sw.contains("showNotification"));
+        assert!(sw.contains("\"notificationclick\"") && sw.contains("openWindow"));
+        let app = asset("/app.js").unwrap().body;
+        assert!(app.contains("pushManager.subscribe") && app.contains("/api/push/subscribe"));
+    }
+}

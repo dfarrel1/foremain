@@ -562,10 +562,10 @@ A PWA requires HTTPS with a certificate the phone trusts, so `foremain serve` ne
 
 A new ask sends a push with a link straight to that ask. Off by default.
 
-| Channel | Detail |
-|---|---|
-| Web Push (primary) | VAPID keys generated locally; works on Android and on iOS 16.4+ home-screen installs. The payload carries "new ask from <session name>" and the link; the ask text only with `notify.include_text: true` |
-| ntfy (fallback) | Where Web Push is unavailable: a self-hosted ntfy server, or a public topic whose name is 128 random bits; same minimal payload |
+| Channel | Detail | Status |
+|---|---|---|
+| Web Push (primary) | VAPID keys generated locally; works on Android and on iOS 16.4+ home-screen installs. The payload carries "new ask from <session name>" and the link; the ask text only with `notify.include_text: true`. On with `serve.push.web: true`; the phone turns it on from the Status screen. VAPID JWTs are ES256 (RFC 8292) and payloads are encrypted per subscription (RFC 8291, `aes128gcm`) in `foremain-serve` with no push library; subscription endpoints are accepted only on the known push services' hosts (plus `serve.push.web.hosts`), so a paired phone cannot make `serve` POST inside the private network | Written: the RFC 8291 example encrypts byte for byte, JWTs verify, and a test decrypts what a subscribed browser would receive; not yet measured against a real push service and phone |
+| ntfy (fallback) | Where Web Push is unavailable: a self-hosted ntfy server, or a public topic whose name is 128 random bits; same minimal payload. On with `serve.push.ntfy.url` | Written |
 
 ### 11.5 Other phone paths
 
@@ -590,7 +590,7 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Bus config and keys | `${XDG_CONFIG_HOME}/agent-bus/{config.yaml,abusd.json,trust.json,machine.key,tls/}` | Yes | Same paths; legacy mode off by default | `abusd-config.v1` |
 | Desired-state repo | New | Yes, from a verified commit only | Never written by `converge`; changed by people through commits | `desired-state.v1` (22.2) |
 | Convergence state | New | Yes | `${XDG_STATE_HOME}/foremain/converge/state.json`: repo, applied commit, applied time, managed entries and their hashes, drift | `converge-state.v1` |
-| Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB | `serve-devices.v1` |
+| Phone devices and actions | New | Yes | `${XDG_STATE_HOME}/foremain/serve/devices.json` (device name, key hash, created, last use, revoked), `actions.log` capped at 256 KB; `push-subscriptions.json` (per device: push endpoint, browser key, auth secret; at most 4 per device; dropped when the device is revoked or the push service answers 404 or 410); `vapid.json` (this server's VAPID key pair) | `serve-devices.v1`, `serve-push.v1`, `serve-vapid.v1` |
 | Session publish fields | Last prompt and last reply (240 chars) every 5 minutes | n/a | `harness`, `name`, `state`, `machine`, `repo`, timestamps; prompt and reply text only with `sessions.publish_text: true` | `session-summary.v1` |
 | Harness session stores | Claude Code's read today | Read-only, tolerant, one reader per harness; fixtures pinned per harness version | Never | Not ours |
 | Harness configs | Hand-edited | Yes | Only entries foremAIn added, found by what they are: in JSON hook files, a hook group whose command starts with `foremain hook --harness <h> ` (Codex, Gemini CLI) or the named `foremain` entry (Antigravity, which keeps a person's `"enabled": false`); in YAML, lines ending `# foremain:managed` (Hermes); `uninstall` removes exactly those | Not ours |

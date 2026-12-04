@@ -8,8 +8,10 @@
 //! | `foremain serve status [--json]` | Listener, origin and paired devices |
 //!
 //! Settings come from the `serve:` section of
-//! `${XDG_CONFIG_HOME}/foremain/config.yaml` (`listen`, `origin`, `tls`),
-//! and the command line overrides them. The HTTP side, pairing and request
+//! `${XDG_CONFIG_HOME}/foremain/config.yaml` (`listen`, `origin`, `tls`,
+//! `push`), and the command line overrides them. New-ask notifications are
+//! off until `serve.push.web: true` (Web Push to paired phones) or
+//! `serve.push.ntfy.url` is set. The HTTP side, pairing and request
 //! checks are in `foremain-serve`; this module supplies the data (session
 //! registry, asks, bus) and the actions, as its `Backend`.
 
@@ -110,6 +112,10 @@ struct Conf {
     tls: bool,
     /// `serve.push.ntfy.url`.
     ntfy: Option<String>,
+    /// `serve.push.web: true`, or `serve.push.web.hosts: [...]`.
+    web: bool,
+    /// `serve.push.web.hosts`: self-hosted push services' hosts.
+    web_hosts: Vec<String>,
     /// `serve.push.include_text` (or `notify.include_text`).
     include_text: bool,
 }
@@ -150,6 +156,18 @@ fn parse_conf(text: &str) -> Result<Conf, String> {
         include_text: include(push)
             .or_else(|| include(v.get("notify")))
             .unwrap_or(false),
+        web: push
+            .and_then(|p| p.get("web"))
+            .is_some_and(|w| w.as_bool().unwrap_or(false) || w.as_mapping().is_some()),
+        web_hosts: push
+            .and_then(|p| p.get("web"))
+            .and_then(|w| w.get("hosts"))
+            .and_then(|h| h.as_sequence())
+            .map_or_default(|h| {
+                h.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            }),
     })
 }
 
@@ -213,19 +231,14 @@ fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCo
         Ok(s) => s.dir().to_path_buf(),
         Err(e) => return fail("", &e),
     };
-    let push = match &c.ntfy {
-        Some(u) => match foremain_serve::push::check_url(u) {
-            Ok(url) => Some(foremain_serve::push::Ntfy {
-                url,
-                include_text: c.include_text,
-            }),
-            Err(e) => return fail("", &e),
-        },
-        None => None,
+    let push = match push_settings(c, &dir) {
+        Ok(p) => p,
+        Err(e) => return fail("", &e),
     };
     let backend = Local {
         bus: m.get_one::<String>("bus").cloned(),
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
+        push: push_text(c),
     };
     eprintln!(
         "foremain serve: listening on http://{listen} for {origin}\n  publish it to your private network with its HTTPS front end (for example `tailscale serve --bg {}`), then pair a phone: foremain serve pair --name <device>",
@@ -245,20 +258,46 @@ fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCo
     }
 }
 
-fn push_text(c: &Conf) -> String {
-    c.ntfy.as_ref().map_or_else(
-        || "off (set serve.push.ntfy.url); Web Push is designed, not built".to_owned(),
-        |u| {
-            format!(
-                "ntfy {u}{}",
-                if c.include_text {
-                    ", with ask text"
-                } else {
-                    ""
-                }
-            )
-        },
+/// The notification channels the config turns on; the VAPID key is made
+/// in `dir` on first use.
+fn push_settings(c: &Conf, dir: &Path) -> Result<Option<foremain_serve::push::Push>, String> {
+    let ntfy = c
+        .ntfy
+        .as_deref()
+        .map(foremain_serve::push::check_url)
+        .transpose()?;
+    let web = if c.web {
+        Some(foremain_serve::push::Web {
+            vapid: foremain_serve::webpush::Vapid::load_or_create(dir)?,
+            hosts: c.web_hosts.clone(),
+        })
+    } else {
+        None
+    };
+    Ok(
+        (ntfy.is_some() || web.is_some()).then_some(foremain_serve::push::Push {
+            ntfy,
+            web,
+            include_text: c.include_text,
+        }),
     )
+}
+
+fn push_text(c: &Conf) -> String {
+    let mut on = Vec::new();
+    if c.web {
+        on.push("Web Push to paired phones that turned notifications on".to_owned());
+    }
+    if let Some(u) = &c.ntfy {
+        on.push(format!("ntfy {u}"));
+    }
+    if on.is_empty() {
+        return "off (set serve.push.web: true, or serve.push.ntfy.url)".to_owned();
+    }
+    if c.include_text {
+        on.push("with ask text".to_owned());
+    }
+    on.join(", ")
 }
 
 fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths) -> ExitCode {
@@ -417,6 +456,8 @@ fn status(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitC
 struct Local {
     bus: Option<String>,
     cwd: PathBuf,
+    /// The push line of the Status screen.
+    push: String,
 }
 
 impl Local {
@@ -533,7 +574,7 @@ impl Backend for Local {
                 "computer": ctx.machine,
                 "overwatch": if ow.enabled { format!("on ({})", ow.harness) } else { "off".to_owned() },
                 "cold start pending": coldstart,
-                "push": "ntfy when serve.push.ntfy.url is set; Web Push designed, not built",
+                "push": self.push.clone(),
             },
             "loops": { "built": false },
         })
@@ -580,6 +621,31 @@ impl Backend for Local {
         }
     }
 
+    fn send_push(&self, req: &foremain_serve::webpush::PushRequest) -> Result<u16, String> {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                    .build(),
+            )
+            .user_agent(concat!("foremain/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .new_agent();
+        let mut r = agent.post(&req.endpoint);
+        for (k, v) in &req.headers {
+            r = r.header(k, v);
+        }
+        let resp = r.send(&req.body[..]).map_err(|e| {
+            format!(
+                "push: {}: {e}",
+                foremain_serve::webpush::audience(&req.endpoint).unwrap_or_default()
+            )
+        })?;
+        Ok(resp.status().as_u16())
+    }
+
     fn announce(&self, text: &str, by: &str) {
         if let Err(e) = self.post_as("info", "phone", text, None, by) {
             eprintln!("foremain serve: could not post to the bus: {e}");
@@ -606,5 +672,25 @@ mod tests {
                 .tls
         );
         assert!(parse_conf("serve: [").is_err());
+    }
+
+    #[test]
+    fn push_section_turns_on_web_push_and_ntfy() {
+        let c = parse_conf("serve:\n  push:\n    web: true\n").unwrap();
+        assert!(c.web && c.ntfy.is_none() && !c.include_text);
+        let c = parse_conf(
+            "serve:\n  push:\n    web:\n      hosts: [push.example.com]\n    ntfy:\n      url: https://ntfy.example.com/t\nnotify:\n  include_text: true\n",
+        )
+        .unwrap();
+        assert!(c.web && c.include_text);
+        assert_eq!(c.web_hosts, vec!["push.example.com".to_owned()]);
+        assert_eq!(c.ntfy.as_deref(), Some("https://ntfy.example.com/t"));
+        assert!(!parse_conf("serve:\n  push:\n    web: false\n").unwrap().web);
+        let t = tempfile::tempdir().unwrap();
+        assert!(push_settings(&Conf::default(), t.path()).unwrap().is_none());
+        let p = push_settings(&c, t.path()).unwrap().unwrap();
+        assert!(p.web.is_some() && p.ntfy.is_some());
+        assert!(t.path().join("vapid.json").is_file());
+        assert!(push_text(&c).starts_with("Web Push"));
     }
 }
