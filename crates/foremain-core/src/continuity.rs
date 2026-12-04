@@ -328,34 +328,31 @@ impl Entry {
 
     /// Record a long run's start or progress; `done`/`failed` end it.
     pub fn record_run(&mut self, run: Run, now: &str) {
-        match self.runs.iter_mut().find(|r| r.id == run.id) {
-            Some(r) => {
-                if !run.what.is_empty() {
-                    r.what = run.what;
-                }
-                if !run.phase.is_empty() {
-                    r.phase = run.phase;
-                }
-                if run.resume.is_some() {
-                    r.resume = run.resume;
-                }
-                if run.restart.is_some() {
-                    r.restart = run.restart;
-                }
-                if run.record.is_some() {
-                    r.record = run.record;
-                }
-                r.state = run.state;
-                r.updated = now.into();
+        if let Some(r) = self.runs.iter_mut().find(|r| r.id == run.id) {
+            if !run.what.is_empty() {
+                r.what = run.what;
             }
-            None => {
-                let mut run = run;
-                if run.started.is_empty() {
-                    run.started = now.into();
-                }
-                run.updated = now.into();
-                self.runs.push(run);
+            if !run.phase.is_empty() {
+                r.phase = run.phase;
             }
+            if run.resume.is_some() {
+                r.resume = run.resume;
+            }
+            if run.restart.is_some() {
+                r.restart = run.restart;
+            }
+            if run.record.is_some() {
+                r.record = run.record;
+            }
+            r.state = run.state;
+            r.updated = now.into();
+        } else {
+            let mut run = run;
+            if run.started.is_empty() {
+                run.started = now.into();
+            }
+            run.updated = now.into();
+            self.runs.push(run);
         }
         // Keep the open runs and the last five ended ones.
         let ended: Vec<usize> = self
@@ -770,27 +767,29 @@ mod tests {
 
     #[test]
     fn plan_recreates_a_missing_worktree_from_its_branch_or_says_why_not() {
-        let mut l = Ledger::default();
-        let mut a = e("a", Role::Worker, "2026-12-04T12:00:00Z");
-        a.repo = Some("/src/r".into());
-        a.branch = Some("track/x".into());
-        a.worktree = true;
-        let mut b = e("b", Role::Worker, "2026-12-04T11:00:00Z");
-        b.repo = Some("/src/r".into());
-        b.branch = Some("HEAD".into());
-        b.worktree = true;
-        l.fold(a);
-        l.fold(b);
-        let f = F {
+        let mut ledger = Ledger::default();
+        let mut on_branch = e("a", Role::Worker, "2026-12-04T12:00:00Z");
+        on_branch.repo = Some("/src/r".into());
+        on_branch.branch = Some("track/x".into());
+        on_branch.worktree = true;
+        let mut detached = e("b", Role::Worker, "2026-12-04T11:00:00Z");
+        detached.repo = Some("/src/r".into());
+        detached.branch = Some("HEAD".into());
+        detached.worktree = true;
+        ledger.fold(on_branch);
+        ledger.fold(detached);
+        let facts = F {
             dirs: ["/src/r".to_owned()].into(),
             live: BTreeSet::new(),
         };
-        let p = plan(&l, "wh", &f);
-        assert!(matches!(&p[0], Step::Worktree { branch, path, wip_ref, .. }
-            if branch == "track/x" && path == "/w/a" && wip_ref == "refs/foremain/wip/a"));
-        assert!(matches!(&p[1], Step::Resume(e) if e.session_id == "a"));
-        assert!(matches!(&p[2], Step::Skip { why, .. } if why.contains("no pushed branch")));
-        assert_eq!(p.len(), 3);
+        let steps = plan(&ledger, "wh", &facts);
+        assert!(
+            matches!(&steps[0], Step::Worktree { branch, path, wip_ref, .. }
+            if branch == "track/x" && path == "/w/a" && wip_ref == "refs/foremain/wip/a")
+        );
+        assert!(matches!(&steps[1], Step::Resume(x) if x.session_id == "a"));
+        assert!(matches!(&steps[2], Step::Skip { why, .. } if why.contains("no pushed branch")));
+        assert_eq!(steps.len(), 3);
     }
 
     #[test]
@@ -806,7 +805,7 @@ mod tests {
             dirs: BTreeSet::new(),
             live: BTreeSet::new(),
         };
-        assert!(plan(&l, "wh", &f).is_empty());
+        assert_eq!(plan(&l, "wh", &f).len(), 0);
         assert_eq!(l.by_machine().keys().collect::<Vec<_>>(), ["laptop"]);
     }
 
@@ -915,7 +914,7 @@ mod tests {
         assert!(reboot_cleared("/tmpfoo/x", Os::Linux, None).is_none());
         assert!(reboot_cleared("/private/tmp/x", Os::Mac, None).is_some());
         assert!(reboot_cleared("/var/folders/ab/T/x", Os::Mac, None).is_some());
-        assert!(reboot_cleared("/home/u/.cache/foremain/worktrees/x", Os::Linux, None).is_none());
+        assert!(reboot_cleared("~/.cache/foremain/worktrees/x", Os::Linux, None).is_none());
         assert!(reboot_cleared("/scratch/t/x", Os::Linux, Some("/scratch/t/")).is_some());
         let r = worktree_refusal("/tmp/a/b/wt1", "why");
         assert!(r.contains("fix: put it under ~/.cache/foremain/worktrees/wt1"));
@@ -931,8 +930,8 @@ mod tests {
             worktree_adds_in("git worktree add --detach /tmp/a; git worktree add ~/w HEAD"),
             ["/tmp/a", "~/w"]
         );
-        assert!(worktree_adds_in("git worktree list").is_empty());
-        assert!(worktree_adds_in("echo git worktree").is_empty());
+        assert_eq!(worktree_adds_in("git worktree list").len(), 0);
+        assert_eq!(worktree_adds_in("echo git worktree").len(), 0);
     }
 
     #[test]

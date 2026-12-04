@@ -1,13 +1,14 @@
-//! `foremain continuity` (design 36): the session ledger and what reads it.
+//! `foremain sessions ledger` (design 36.1): the declared list of sessions
+//! that should be running, which `sessions restore` reads after a restart.
 //!
-//! The ledger is one JSON file per session under
-//! `${XDG_STATE_HOME}/foremain/continuity/ledger/`, written by hooks and
-//! launchers and copied to the bus (topic `continuity`) so every computer
-//! knows the others' sets. Decisions are in `foremain_core::continuity`.
+//! One JSON file per session under
+//! `${XDG_STATE_HOME}/foremain/continuity/ledger/`, written by the hook
+//! dispatcher's `continuity.record` step and by launchers, and copied to
+//! `sessions.bus` (topic `continuity`) so every computer knows the others'
+//! sets. Decisions are in `foremain_core::continuity`.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -16,26 +17,9 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::continuity::{self, Entry, EntryState, Ledger, Role, Update};
 use foremain_core::session_view::clip;
 
+use super::collect;
+use super::ctx::Ctx;
 use crate::hook::state;
-use crate::sessions::collect;
-use crate::sessions::ctx::Ctx;
-
-/// Every verb this module builds.
-pub const BUILT: &[&str] = &["record", "close", "list", "hook", "seed"];
-
-/// Every verb of the group (design 36); those not in [`BUILT`] are designed.
-pub const SURFACE: &[&str] = &[
-    "record",
-    "close",
-    "list",
-    "hook",
-    "seed",
-    "restore",
-    "checkpoint",
-    "run",
-    "install",
-    "drill",
-];
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -50,18 +34,6 @@ fn opt(name: &'static str, value: &'static str, help: &'static str) -> Arg {
     Arg::new(name).long(name).value_name(value).help(help)
 }
 
-fn designed(name: &'static str) -> Command {
-    Command::new(name)
-        .about("designed, not built (design 36)")
-        .arg(
-            Arg::new("args")
-                .num_args(0..)
-                .trailing_var_arg(true)
-                .allow_hyphen_values(true)
-                .help("Arguments (this command is designed, not built)"),
-        )
-}
-
 fn bus_arg() -> Arg {
     opt(
         "bus",
@@ -70,18 +42,10 @@ fn bus_arg() -> Arg {
     )
 }
 
-/// The `continuity` command.
+/// The `sessions ledger` command.
 pub fn command() -> Command {
-    let mut c = built_command();
-    for v in SURFACE.iter().filter(|v| !BUILT.contains(v)) {
-        c = c.subcommand(designed(v));
-    }
-    c
-}
-
-fn built_command() -> Command {
-    Command::new("continuity")
-        .about("Continuity through disruption: the session ledger, restore after a restart, work-in-progress checkpoints (design 36)")
+    Command::new("ledger")
+        .about("The session ledger: which sessions should be running, where, under which account, from which brief (design 36.1)")
         .subcommand_required(true)
         .subcommand(
             Command::new("record")
@@ -119,12 +83,6 @@ fn built_command() -> Command {
                 .arg(flag("json", "Print the entries as JSON")),
         )
         .subcommand(
-            Command::new("hook")
-                .about("Hook entry point: reads the harness's hook input on standard input and records or closes the entry; never blocks the session")
-                .arg(opt("harness", "HARNESS", "The harness whose hook input this is").default_value("claude-code"))
-                .arg(bus_arg()),
-        )
-        .subcommand(
             Command::new("seed")
                 .about("Record every session running on this computer now (Claude Code's live registry), with its account, folder and tmux window")
                 .arg(flag("dry-run", "Print what would be recorded"))
@@ -133,33 +91,18 @@ fn built_command() -> Command {
 }
 
 /// Run `continuity <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let ctx = match Ctx::from_process() {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("foremain continuity: {e}");
-            return ExitCode::from(1);
-        }
-    };
+pub fn run(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     let r = match m.subcommand() {
-        Some(("record", a)) => record_cmd(&ctx, a),
-        Some(("close", a)) => close_cmd(&ctx, a),
-        Some(("list", a)) => list_cmd(&ctx, a),
-        Some(("hook", a)) => {
-            // A hook never fails the session: errors go to the log.
-            if let Err(e) = hook_cmd(&ctx, a) {
-                log(&ctx, &format!("hook: {e}"));
-            }
-            Ok(())
-        }
-        Some(("seed", a)) => seed_cmd(&ctx, a),
-        Some((v, _)) => Err(format!("continuity {v}: {}", foremain_core::NOT_BUILT)),
-        None => Err("continuity: a verb is required".into()),
+        Some(("record", a)) => record_cmd(ctx, a),
+        Some(("close", a)) => close_cmd(ctx, a),
+        Some(("list", a)) => list_cmd(ctx, a),
+        Some(("seed", a)) => seed_cmd(ctx, a),
+        _ => Err("a verb is required: record, close, list or seed".into()),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("foremain continuity: {e}");
+            eprintln!("foremain sessions ledger: {e}");
             ExitCode::from(1)
         }
     }
@@ -180,7 +123,7 @@ fn entry_path(ctx: &Ctx, sid: &str) -> PathBuf {
 
 fn log(ctx: &Ctx, msg: &str) {
     let line = format!(
-        "{} continuity {msg}",
+        "{} sessions.ledger {msg}",
         foremain_core::session::rfc3339(ctx.now)
     );
     let _ = state::append_log(&ctx.state.join("foremain.log"), &line);
@@ -619,23 +562,7 @@ pub fn hook_act(input: &str) -> HookAct {
 /// and the terminal are read at most this often per session.
 const REFRESH_SECS: i64 = 600;
 
-fn hook_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
-    let mut input = String::new();
-    std::io::stdin()
-        .take(1024 * 1024)
-        .read_to_string(&mut input)
-        .map_err(|e| e.to_string())?;
-    let bus = bus_name(ctx, a);
-    apply_hook(
-        ctx,
-        &hook_act(&input),
-        s(a, "harness").as_deref(),
-        bus.as_deref(),
-    )
-}
-
-/// The ledger step of `foremain hook` (design 36.2): the same as
-/// `continuity hook`, from the event the hook already parsed.
+/// The ledger step of `foremain hook` (`continuity.record`, design 36.1).
 pub fn from_hook_event(
     kind: foremain_core::event::EventKind,
     session_id: Option<&str>,
@@ -732,7 +659,12 @@ pub fn brief_in(prompt: &str) -> Option<String> {
                 matches!(c, ',' | '.' | ';' | ':' | '(' | ')' | '\'' | '"' | '`')
             })
         })
-        .find(|w| (w.starts_with('/') || w.starts_with("~/")) && w.ends_with(".md"))
+        .find(|w| {
+            (w.starts_with('/') || w.starts_with("~/"))
+                && Path::new(w)
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+        })
         .map(str::to_owned)
 }
 
@@ -752,13 +684,11 @@ fn proc_env(_pid: i64, _key: &str) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn proc_args(pid: i64) -> Vec<String> {
-    fs::read(format!("/proc/{pid}/cmdline"))
-        .map(|raw| {
-            raw.split(|b| *b == 0)
-                .map(|a| String::from_utf8_lossy(a).into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+    fs::read(format!("/proc/{pid}/cmdline")).map_or_default(|raw| {
+        raw.split(|b| *b == 0)
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect()
+    })
 }
 
 #[cfg(not(target_os = "linux"))]

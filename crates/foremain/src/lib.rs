@@ -13,7 +13,6 @@ pub mod adapter_cmd;
 pub mod bus;
 pub mod bus_watch;
 pub mod config_cmd;
-pub mod continuity;
 pub mod converge_cmd;
 pub mod doctor;
 pub mod doctor_codex;
@@ -258,11 +257,6 @@ pub const SURFACE: &[Group] = &[
         verbs: &["fingerprint", "diff", "fleet", "converge"],
     },
     Group {
-        name: "continuity",
-        about: "Continuity through disruption: the session ledger, restore after a restart, work-in-progress checkpoints (design 36)",
-        verbs: continuity::SURFACE,
-    },
-    Group {
         name: "doctor",
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
@@ -367,7 +361,6 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
-        ["continuity", verb] => continuity::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
@@ -400,10 +393,6 @@ pub fn command() -> Command {
         }
         if g.name == "peripheral" {
             root = root.subcommand(peripheral::command());
-            continue;
-        }
-        if g.name == "continuity" {
-            root = root.subcommand(continuity::command());
             continue;
         }
         if g.name == "otel" {
@@ -641,10 +630,6 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
         ("peripheral", _) => peripheral::run(gm),
-        ("continuity", Some((verb, _))) if !continuity::BUILT.contains(&verb) => {
-            not_built(&format!("continuity {verb}"))
-        }
-        ("continuity", _) => continuity::run(gm),
         ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
