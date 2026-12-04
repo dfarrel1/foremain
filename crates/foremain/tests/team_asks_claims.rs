@@ -36,7 +36,11 @@ fn person(owner: &'static str, party: &str) -> Person {
     let root = fs::canonicalize(dir.path()).unwrap();
     let cfg = root.join("config/agent-bus");
     fs::create_dir_all(&cfg).unwrap();
-    fs::write(cfg.join("config.yaml"), format!("party: {party}\nmachine: {owner}-host\n")).unwrap();
+    fs::write(
+        cfg.join("config.yaml"),
+        format!("party: {party}\nmachine: {owner}-host\n"),
+    )
+    .unwrap();
     let team = root.join("config/foremain/converged/team");
     fs::create_dir_all(&team).unwrap();
     fs::write(team.join("directory.json"), directory()).unwrap();
@@ -49,7 +53,14 @@ fn person(owner: &'static str, party: &str) -> Person {
         owner,
     };
     p.git(&["init", "-q"]);
-    p.git(&["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "init"]);
+    p.git(&[
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-gpg-sign",
+        "-m",
+        "init",
+    ]);
     fs::write(p.repo.join(".agent-bus.yaml"), "bus: b\n").unwrap();
     p
 }
@@ -141,7 +152,18 @@ fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
     // Without the person's approval the ask stays on A's machine and says why.
     let o = a.run(
         &[("FOREMAIN_SESSION_ID", "s-a")],
-        &["asks", "raise", "Review the bus change?", "--route", "person:teammate-b", "-o", "*yes", "-o", "no", "--json"],
+        &[
+            "asks",
+            "raise",
+            "Review the bus change?",
+            "--route",
+            "person:teammate-b",
+            "-o",
+            "*yes",
+            "-o",
+            "no",
+            "--json",
+        ],
     );
     assert!(o.status.success());
     assert!(
@@ -152,14 +174,28 @@ fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
 
     let (out, _) = a.ok(
         &SHARED,
-        &["asks", "raise", "Merge the bus change?", "--route", "person:teammate-b", "-o", "*yes", "-o", "no", "--json"],
+        &[
+            "asks",
+            "raise",
+            "Merge the bus change?",
+            "--route",
+            "person:teammate-b",
+            "-o",
+            "*yes",
+            "-o",
+            "no",
+            "--json",
+        ],
     );
     let id = serde_json::from_str::<Value>(&out).unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
     let posted = lines(&a.team_file());
-    let ev = posted.iter().find(|e| e["topic"] == "ask").expect("ask event");
+    let ev = posted
+        .iter()
+        .find(|e| e["topic"] == "ask")
+        .expect("ask event");
     assert_eq!(ev["ref_id"], id.as_str());
     assert_eq!(ev["party"], "party-a");
     assert!(ev.get("host").is_none() && ev.get("cwd").is_none(), "{ev}");
@@ -174,9 +210,15 @@ fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
     assert!(list_b.contains("Merge the bus change?"), "{list_b}");
     assert!(list_b.contains("admin-a@party-a"), "{list_b}");
 
-    let (ans, _) = b.ok(&[("FOREMAIN_BUS_SHARED", "1")], &["asks", "answer", &id, "1"]);
+    let (ans, _) = b.ok(
+        &[("FOREMAIN_BUS_SHARED", "1")],
+        &["asks", "answer", &id, "1"],
+    );
     assert!(ans.contains("answered") && ans.contains("yes"), "{ans}");
-    let again = b.run(&[("FOREMAIN_BUS_SHARED", "1")], &["asks", "answer", &id, "no"]);
+    let again = b.run(
+        &[("FOREMAIN_BUS_SHARED", "1")],
+        &["asks", "answer", &id, "no"],
+    );
     assert_eq!(again.status.code(), Some(1), "a second answer is refused");
 
     // The answer comes back and is applied to A's own ask.
@@ -195,18 +237,30 @@ fn a_routed_ask_reaches_its_person_and_the_answer_comes_back() {
 fn claims_cross_people_with_conflict_warnings() {
     let a = person("admin-a", "party-a");
     let b = person("teammate-b", "party-b");
-    let (_, err) = a.ok(&SHARED, &["track", "pickup", "bus-link", "--scope", "crates/abusd"]);
+    let (_, err) = a.ok(
+        &SHARED,
+        &["track", "pickup", "bus-link", "--scope", "crates/abusd"],
+    );
     assert!(err.contains("claim posted on shared/team-acme"), "{err}");
     relay(&a, &b);
 
-    let o = b.run(&[("FOREMAIN_BUS_SHARED", "1")], &["track", "pickup", "bus-link"]);
+    let o = b.run(
+        &[("FOREMAIN_BUS_SHARED", "1")],
+        &["track", "pickup", "bus-link"],
+    );
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(!o.status.success(), "{err}");
     assert!(err.contains("claimed by admin-a@party-a"), "{err}");
 
     let (_, err) = b.ok(
         &[("FOREMAIN_BUS_SHARED", "1")],
-        &["track", "pickup", "tls-fix", "--scope", "crates/abusd/src/tls.rs"],
+        &[
+            "track",
+            "pickup",
+            "tls-fix",
+            "--scope",
+            "crates/abusd/src/tls.rs",
+        ],
     );
     assert!(
         err.contains("warning: track:bus-link held by admin-a@party-a claims crates/abusd"),
@@ -215,8 +269,14 @@ fn claims_cross_people_with_conflict_warnings() {
     relay(&b, &a);
 
     // A sees B's claim too.
-    let (_, err) = a.ok(&SHARED, &["track", "pickup", "tls-docs", "--scope", "crates/abusd/src"]);
-    assert!(err.contains("track:tls-fix held by teammate-b@party-b"), "{err}");
+    let (_, err) = a.ok(
+        &SHARED,
+        &["track", "pickup", "tls-docs", "--scope", "crates/abusd/src"],
+    );
+    assert!(
+        err.contains("track:tls-fix held by teammate-b@party-b"),
+        "{err}"
+    );
 
     // Without approval a claim stays on internal and says so.
     let (_, err) = a.ok(&[], &["track", "pickup", "solo", "--scope", "docs"]);
