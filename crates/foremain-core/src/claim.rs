@@ -3,6 +3,10 @@
 //! machine before anything is pushed, and `track context` and `pickup` can
 //! warn when another person's claim covers the same paths.
 //!
+//! A subject is a track (`track:<name>`), an issue (`issue:<n>`) or a
+//! resource lock (`lock:<name>`, such as a shared dev environment), which
+//! may carry an `expires` time after which nobody holds it.
+//!
 //! The event's `msg` is a [`Claim`] (`claim.v1`); who claimed rides on the
 //! event's own `owner`, `party` and `session_id`. Claims go on the team space
 //! when there is one, else on `internal`. [`fold`] gives who holds each
@@ -52,7 +56,7 @@ pub struct Holder {
 pub struct Claim {
     /// Always [`SCHEMA`].
     pub schema: String,
-    /// `track:<name>` or `issue:<number>`.
+    /// `track:<name>`, `issue:<number>` or `lock:<name>`.
     pub subject: String,
     /// Take, release or nudge.
     pub action: Action,
@@ -75,6 +79,10 @@ pub struct Claim {
     /// Seconds idle, on a nudge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_secs: Option<u64>,
+    /// When a take lapses by itself (RFC 3339); after it, [`fold_at`]
+    /// counts nobody as holding it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
 }
 
 impl Claim {
@@ -90,6 +98,7 @@ impl Claim {
             reason: None,
             holder: None,
             idle_secs: None,
+            expires: None,
         }
     }
 
@@ -98,14 +107,21 @@ impl Claim {
         let ok = match self.subject.split_once(':') {
             Some(("track", n)) => !n.is_empty() && !n.contains(char::is_whitespace),
             Some(("issue", n)) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            Some(("lock", n)) => crate::bus::valid_name(n),
             _ => false,
         };
-        (!ok).then(|| {
-            format!(
-                "claim subject {:?} must be track:<name> or issue:<number>",
+        if !ok {
+            return Some(format!(
+                "claim subject {:?} must be track:<name>, issue:<number> or lock:<name>",
                 self.subject
-            )
-        })
+            ));
+        }
+        if let Some(e) = &self.expires
+            && crate::time::Timestamp::parse(e).is_none()
+        {
+            return Some(format!("claim expires {e:?} is not an RFC 3339 time"));
+        }
+        None
     }
 }
 
@@ -166,8 +182,14 @@ impl Held {
 
 /// Who holds each subject, by subject, from claim events in any order. A
 /// person's later take replaces their earlier one; their release ends it. A
-/// subject nobody holds is left out.
+/// subject nobody holds is left out. Nothing expires: see [`fold_at`].
 pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String, Held> {
+    fold_at(events, i64::MIN)
+}
+
+/// [`fold`] at `now` (Unix seconds): a take whose `expires` is at or
+/// before `now` holds nothing.
+pub fn fold_at<'a>(events: impl IntoIterator<Item = &'a Event>, now: i64) -> BTreeMap<String, Held> {
     let mut v: Vec<&Event> = events.into_iter().collect();
     v.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
     let mut out: BTreeMap<String, Held> = BTreeMap::new();
@@ -190,6 +212,15 @@ pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String,
             Action::Release => held.holders.retain(|h| !same(h)),
             Action::Nudge => held.nudged = Some((c, e.ts.clone())),
         }
+    }
+    for h in out.values_mut() {
+        h.holders.retain(|x| {
+            x.claim
+                .expires
+                .as_deref()
+                .and_then(crate::time::Timestamp::parse)
+                .is_none_or(|t| t.unix > now)
+        });
     }
     out.retain(|_, h| !h.holders.is_empty());
     out
@@ -370,7 +401,25 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_lapses_at_its_expiry() {
+        let mut c = take("lock:dev-env", &[]);
+        c.title = Some("changing the dev environment".into());
+        c.expires = Some("2026-12-04T12:00:00Z".into());
+        let a = ev("01", "2026-12-04T10:00:00Z", "admin-a", "party-a", &c);
+        let before = crate::time::Timestamp::parse("2026-12-04T11:59:59Z").unwrap().unix;
+        let after = crate::time::Timestamp::parse("2026-12-04T12:00:00Z").unwrap().unix;
+        assert_eq!(fold_at([&a], before)["lock:dev-env"].holders[0].owner, "admin-a");
+        assert!(!fold_at([&a], after).contains_key("lock:dev-env"));
+        assert!(fold([&a]).contains_key("lock:dev-env"));
+        let mut bad = c.clone();
+        bad.expires = Some("soon".into());
+        assert!(bad.problem().is_some());
+    }
+
+    #[test]
     fn a_bad_subject_is_not_a_claim() {
+        assert!(Claim::new("lock:Dev Env", Action::Take).problem().is_some());
+        assert!(Claim::new("lock:dev-env", Action::Take).problem().is_none());
         assert!(Claim::new("issue:x", Action::Take).problem().is_some());
         assert!(Claim::new("pr:1", Action::Take).problem().is_some());
         assert!(Claim::new("issue:12", Action::Take).problem().is_none());
