@@ -148,6 +148,221 @@ fn lane_name(h: &Health) -> String {
     }
 }
 
+/// How one piece of a bus row is drawn: green delivering, amber slow,
+/// red not arriving or broken, grey not known yet (a peer that has not
+/// joined, a direction nobody reports). `Label` is the bus and peer name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Label,
+    Good,
+    Slow,
+    Bad,
+    Idle,
+}
+
+/// Between the pieces of a bus row's text.
+pub const SEP: &str = " · ";
+
+/// Text and level of each piece of one row.
+pub type Row = Vec<(String, Level)>;
+
+const NOT_JOINED: &str = "not joined yet";
+
+/// One delivering direction: green while its last delivery is within half
+/// the degraded limit, amber after that.
+fn delivering(dir: &str, now: i64, last: i64, limit: i64) -> (String, Level) {
+    if now - last <= limit / 2 {
+        (format!("{dir} {} ago", ago(now, last)), Level::Good)
+    } else {
+        (format!("{dir} {} ago (slow)", ago(now, last)), Level::Slow)
+    }
+}
+
+fn dir_piece(dir: &str, d: &Dir, now: i64, limit: i64) -> (String, Level) {
+    match d {
+        Dir::Ok { last } => delivering(dir, now, *last, limit),
+        Dir::Late { since, .. } => (
+            format!("{dir} NOT ARRIVING {}", ago(now, *since)),
+            Level::Bad,
+        ),
+        Dir::Unknown(_) => (format!("{dir} unknown"), Level::Idle),
+    }
+}
+
+/// The rows for one lane of a `health.v2` file: one per peer, with both
+/// directions. A configured peer never heard and never seen on the link is
+/// "not joined yet", in grey: waiting for it is not a bus fault.
+pub fn rows(h: &Health, now: i64) -> Vec<Row> {
+    let name = (lane_name(h), Level::Label);
+    if !abusd_fresh(h, now) {
+        return vec![vec![
+            name,
+            (
+                format!(
+                    "abusd not running ({} since its last write)",
+                    ago(now, h.updated)
+                ),
+                Level::Bad,
+            ),
+        ]];
+    }
+    if h.peers.is_empty() {
+        return vec![vec![name, ("no other computer".into(), Level::Idle)]];
+    }
+    let mut out = vec![];
+    for l in h.links(now) {
+        let p = &h.peers[&l.peer];
+        let mut row = vec![name.clone(), (l.peer.clone(), Level::Label)];
+        if p.last_heard().is_none() && p.appeared.is_empty() && p.up != Some(true) {
+            row.push((NOT_JOINED.into(), Level::Idle));
+            out.push(row);
+            continue;
+        }
+        row.push(dir_piece("from", &l.from, now, h.degraded_after));
+        row.push(dir_piece("to", &l.to, now, h.degraded_after));
+        if p.drift.is_some() {
+            row.push(("config drift".into(), Level::Bad));
+        }
+        if l.from.is_late() || l.to.is_late() {
+            if h.mode(now) == Mode::Ssh {
+                row.push(("carried by ssh".into(), Level::Slow));
+            }
+            if let Some(r) = &h.repair
+                && now - r.at <= h.degraded_after * 2
+                && r.step != "healed"
+            {
+                row.push((
+                    format!("repair {} {} ago", r.step, ago(now, r.at)),
+                    Level::Bad,
+                ));
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// The rows for a version 1 health file (the agent-bus daemon): it records
+/// only what arrived here, so the outgoing direction is unknown.
+pub fn rows_v1(v: &Value, now: i64) -> Vec<Row> {
+    let bus = v.get("bus").and_then(Value::as_str).unwrap_or("?");
+    let label = match v.get("ns").and_then(Value::as_str) {
+        Some(ns) if ns != "internal" && !ns.is_empty() => {
+            format!("{bus}@{}", ns.strip_prefix("shared/").unwrap_or(ns))
+        }
+        _ => bus.to_owned(),
+    };
+    let name = (label, Level::Label);
+    let stale = v.get("stale_after").and_then(Value::as_i64).unwrap_or(900);
+    let updated = v.get("updated").and_then(Value::as_i64).unwrap_or(0);
+    if now - updated > stale {
+        return vec![vec![
+            name,
+            (
+                format!(
+                    "abusd not running ({} since its last write)",
+                    ago(now, updated)
+                ),
+                Level::Bad,
+            ),
+        ]];
+    }
+    let Some(peers) = v
+        .get("peers")
+        .and_then(Value::as_object)
+        .filter(|p| !p.is_empty())
+    else {
+        return vec![vec![name, ("no other computer".into(), Level::Idle)]];
+    };
+    peers
+        .iter()
+        .map(|(peer, p)| {
+            let mut row = vec![name.clone(), (peer.clone(), Level::Label)];
+            let last = ["last_event", "last_canary"]
+                .iter()
+                .filter_map(|k| p.get(*k).and_then(Value::as_i64))
+                .max();
+            match last {
+                None => row.push((NOT_JOINED.into(), Level::Idle)),
+                Some(t) if now - t > stale => {
+                    row.push((format!("from NOT ARRIVING {}", ago(now, t)), Level::Bad));
+                    row.push(("to unknown".into(), Level::Idle));
+                }
+                Some(t) => {
+                    row.push(delivering("from", now, t, stale));
+                    row.push(("to unknown".into(), Level::Idle));
+                }
+            }
+            if p.get("drift")
+                .is_some_and(|d| !d.is_null() && d != &Value::Bool(false))
+            {
+                row.push(("config drift".into(), Level::Bad));
+            }
+            row
+        })
+        .collect()
+}
+
+/// A row as one line of text, for `sessions --json`, `serve` and other
+/// computers' `top`: the pieces joined by [`SEP`], prefixed `WARN ` when a
+/// piece is red.
+pub fn row_line(row: &Row) -> String {
+    let text = row
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(SEP);
+    if row.iter().any(|(_, l)| *l == Level::Bad) {
+        format!("WARN {text}")
+    } else {
+        text
+    }
+}
+
+/// The pieces of a line [`row_line`] wrote, with their levels, so another
+/// computer's rows draw in the same colours. A line from an older foremain
+/// (no [`SEP`]) is one piece, red when it starts `WARN`.
+pub fn parse_line(line: &str) -> Row {
+    let warn = line.starts_with("WARN ");
+    let text = line.strip_prefix("WARN ").unwrap_or(line);
+    if !text.contains(SEP) {
+        let text = text.strip_prefix("bus ").unwrap_or(text);
+        let level = if warn { Level::Bad } else { Level::Label };
+        return vec![(text.to_owned(), level)];
+    }
+    text.split(SEP)
+        .enumerate()
+        .map(|(i, piece)| {
+            let level = if i < 2 && !is_state(piece) {
+                Level::Label
+            } else {
+                piece_level(piece)
+            };
+            (piece.to_owned(), level)
+        })
+        .collect()
+}
+
+fn is_state(piece: &str) -> bool {
+    piece == NOT_JOINED || piece == "no other computer" || piece.starts_with("abusd not running")
+}
+
+fn piece_level(piece: &str) -> Level {
+    if piece.contains("NOT ARRIVING")
+        || piece.starts_with("abusd not running")
+        || piece == "config drift"
+        || piece.starts_with("repair ")
+    {
+        Level::Bad
+    } else if piece.ends_with("(slow)") || piece == "carried by ssh" {
+        Level::Slow
+    } else if piece == NOT_JOINED || piece.ends_with(" unknown") || piece == "no other computer" {
+        Level::Idle
+    } else {
+        Level::Good
+    }
+}
+
 /// Colours a degraded piece red on a terminal.
 #[derive(Debug, Clone, Copy)]
 pub struct Paint(pub bool);
@@ -644,6 +859,38 @@ mod tests {
     /// The 4 Dec screen on the laptop: from the desktop delivers, to the
     /// desktop does not, the ssh fallback carries it.
     #[test]
+    fn a_row_line_reads_back_with_its_colours() {
+        let row: Row = vec![
+            ("ops".into(), Level::Label),
+            ("desktop".into(), Level::Label),
+            ("from 6m ago (slow)".into(), Level::Slow),
+            ("to NOT ARRIVING 18m".into(), Level::Bad),
+            ("repair redial 10s ago".into(), Level::Bad),
+        ];
+        let line = row_line(&row);
+        assert!(line.starts_with("WARN ops · desktop"), "{line}");
+        assert_eq!(parse_line(&line), row);
+        let idle: Row = vec![
+            ("ops".into(), Level::Label),
+            ("cloud".into(), Level::Label),
+            ("not joined yet".into(), Level::Idle),
+        ];
+        assert_eq!(parse_line(&row_line(&idle)), idle);
+        let down: Row = vec![
+            ("ops".into(), Level::Label),
+            (
+                "abusd not running (20m since its last write)".into(),
+                Level::Bad,
+            ),
+        ];
+        assert_eq!(parse_line(&row_line(&down)), down);
+        assert_eq!(
+            parse_line("WARN bus ops: last from x 28s (y never heard)"),
+            vec![("ops: last from x 28s (y never heard)".into(), Level::Bad)]
+        );
+    }
+
+    #[test]
     fn the_4_dec_outage_reads_plainly() {
         let mut h = Health::new("ops", "internal", "laptop", 0, &["desktop".into()]);
         h.dials = true;
@@ -675,11 +922,11 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("from desktop  delivering; last 0s ago"),
+            text.contains("from desktop    delivering; last 0s ago"),
             "{text}"
         );
         assert!(
-            text.contains("to   desktop  NOT ARRIVING for 18m (desktop's own report)"),
+            text.contains("to   desktop    NOT ARRIVING for 18m (desktop's own report)"),
             "{text}"
         );
         assert!(
@@ -749,7 +996,7 @@ mod tests {
         let text = lane_lines(&h, 110, &none, &nobody, Paint(false)).join("\n");
         assert!(text.contains("link live"), "{text}");
         assert!(
-            text.contains("to   desktop  arriving; desktop heard laptop 15s ago"),
+            text.contains("to   desktop    arriving; desktop heard laptop 15s ago"),
             "{text}"
         );
         assert!(!lane_degraded(&h, 110));

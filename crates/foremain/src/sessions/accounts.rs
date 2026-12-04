@@ -699,11 +699,9 @@ pub fn lines(c: &Cache, now: i64) -> Vec<String> {
         .collect()
 }
 
-/// One line per bus from the health files the bus daemon writes
-/// (`${XDG_STATE_HOME}/agent-bus/health/<bus>.json`): the freshest peer and
-/// its age, prefixed `WARN ` past the file's `stale_after` (default 15
-/// minutes), on config drift, for a peer never heard, or when the daemon has
-/// stopped updating the file. Read directly; nothing is spawned.
+/// One line per bus and peer from the health files the bus daemon writes
+/// (`${XDG_STATE_HOME}/agent-bus/health/<bus>.json`), each direction with
+/// its age (`crate::bus_status::rows`). Read directly; nothing is spawned.
 pub fn bus_lines(ctx: &Ctx) -> Vec<String> {
     let Ok(dir) = foremain_sys::paths::Paths::from_lookup(|k| ctx.env.get(k).map(str::to_owned))
         .app(foremain_sys::paths::Base::State, "agent-bus")
@@ -724,75 +722,22 @@ pub fn bus_lines(ctx: &Ctx) -> Vec<String> {
         .iter()
         .filter_map(|p| fs::read(p).ok())
         .filter_map(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|v| bus_line(&v, ctx.now))
+        .flat_map(|v| bus_rows(&v, ctx.now))
         .collect()
 }
 
-/// The line for one health file. A `health.v2` file (foremain's abusd)
-/// names each late direction and the repair under way
-/// (`crate::bus_status::short`); a version 1 file (the agent-bus daemon)
-/// gives the freshest peer.
-pub fn bus_line(v: &Value, now: i64) -> String {
-    if v.get("schema").and_then(Value::as_u64).unwrap_or(1) >= 2
+/// The lines for one health file: a `health.v2` file (foremain's abusd)
+/// gives both directions per peer; a version 1 file (the agent-bus daemon)
+/// only what arrived here.
+pub fn bus_rows(v: &Value, now: i64) -> Vec<String> {
+    let rows = if v.get("schema").and_then(Value::as_u64).unwrap_or(1) >= 2
         && let Ok(h) = serde_json::from_value::<foremain_core::bus::health::Health>(v.clone())
     {
-        let (text, degraded) = crate::bus_status::short(&h, now);
-        return if degraded {
-            format!("WARN bus {text}")
-        } else {
-            format!("bus {text}")
-        };
-    }
-    let name = v.get("bus").and_then(Value::as_str).unwrap_or("?");
-    // A shared space's file (`<bus>@<space>.json`) names its namespace.
-    let bus = match v.get("ns").and_then(Value::as_str) {
-        Some(ns) if ns != "internal" && !ns.is_empty() => {
-            format!("{name}@{}", ns.strip_prefix("shared/").unwrap_or(ns))
-        }
-        _ => name.to_owned(),
-    };
-    let stale = v.get("stale_after").and_then(Value::as_i64).unwrap_or(900);
-    let updated = v.get("updated").and_then(Value::as_i64).unwrap_or(0);
-    let mut warn: Vec<String> = Vec::new();
-    if now - updated > stale {
-        warn.push("abusd stopped updating".into());
-    }
-    let mut best: Option<(&str, i64)> = None;
-    if let Some(peers) = v.get("peers").and_then(Value::as_object) {
-        for (name, p) in peers {
-            let last = ["last_event", "last_canary"]
-                .iter()
-                .filter_map(|k| p.get(*k).and_then(Value::as_i64))
-                .max();
-            match last {
-                None => warn.push(format!("{name} never heard")),
-                Some(t) if best.is_none_or(|(_, b)| t > b) => best = Some((name.as_str(), t)),
-                Some(_) => {}
-            }
-            if p.get("drift")
-                .is_some_and(|d| !d.is_null() && d != &Value::Bool(false))
-            {
-                warn.push(format!("config drift with {name}"));
-            }
-        }
-    }
-    let body = match best {
-        Some((peer, t)) => {
-            if now - t > stale {
-                warn.push("no peer within 15 minutes".into());
-            }
-            format!(
-                "bus {bus}: last from {peer} {}",
-                foremain_core::session_view::ago(now, t)
-            )
-        }
-        None => format!("bus {bus}: no peer heard"),
-    };
-    if warn.is_empty() {
-        body
+        crate::bus_status::rows(&h, now)
     } else {
-        format!("WARN {body} ({})", warn.join("; "))
-    }
+        crate::bus_status::rows_v1(v, now)
+    };
+    rows.iter().map(crate::bus_status::row_line).collect()
 }
 
 /// Current usage older than this is no longer trusted (seconds).
@@ -883,41 +828,49 @@ mod tests {
     }
 
     #[test]
-    fn a_v2_health_file_names_the_late_direction() {
+    fn a_v2_health_file_gives_both_directions_per_peer() {
         let v = serde_json::json!({
             "schema": 2, "bus": "team", "ns": "internal", "me": "host-a", "started": 0,
             "updated": 2000, "stale_after": 900, "degraded_after": 300, "dials": true,
-            "peers": {"host-b": {"last_canary": 2000, "last_event": null, "drift": null,
-                "reports_heard": true, "report_at": 2000, "heard_me": 900}},
+            "peers": {
+                "host-b": {"last_canary": 2000, "last_event": null, "drift": null,
+                    "reports_heard": true, "report_at": 2000, "heard_me": 900},
+                "host-c": {"last_canary": 1980, "last_event": null, "drift": null,
+                    "reports_heard": true, "report_at": 1980, "heard_me": 1960},
+                "cloud": {"last_canary": null, "last_event": null, "drift": null}},
             "repair": {"step": "redial", "peer": "host-b", "at": 1990, "detail": ""}
         });
         assert_eq!(
-            bus_line(&v, 2000),
-            "WARN bus team: to host-b NOT ARRIVING 18m; repair redial 10s ago"
+            bus_rows(&v, 2000),
+            [
+                "team · cloud · not joined yet",
+                "WARN team · host-b · from 0s ago · to NOT ARRIVING 18m · repair redial 10s ago",
+                "team · host-c · from 20s ago · to 40s ago",
+            ]
         );
     }
 
     #[test]
-    fn bus_health_lines_warn_when_quiet_drifting_or_stale() {
+    fn a_v1_health_file_gives_one_row_per_peer() {
         let v = serde_json::json!({"bus": "team", "updated": 1000, "stale_after": 900,
-            "peers": {"host-a": {"last_canary": 990, "last_event": null, "drift": null}}});
-        assert_eq!(bus_line(&v, 1100), "bus team: last from host-a 1m");
+            "peers": {"host-a": {"last_canary": 990, "last_event": null, "drift": null},
+                      "cloud": {"last_canary": null, "last_event": null, "drift": null}}});
+        assert_eq!(
+            bus_rows(&v, 1100),
+            [
+                "team · cloud · not joined yet",
+                "team · host-a · from 1m ago · to unknown"
+            ]
+        );
         let mut shared = v.clone();
         shared["ns"] = serde_json::json!("shared/ops");
-        assert_eq!(bus_line(&shared, 1100), "bus team@ops: last from host-a 1m");
-        assert!(
-            bus_line(&v, 2000).starts_with("WARN bus team"),
-            "{}",
-            bus_line(&v, 2000)
-        );
-        let v = serde_json::json!({"bus": "b", "updated": 1000, "stale_after": 900,
-            "peers": {"x": {"last_canary": null, "last_event": null, "drift": null},
-                      "y": {"last_canary": 995, "last_event": 999, "drift": "abusd.json differs"}}});
-        let l = bus_line(&v, 1000);
-        assert!(l.starts_with("WARN bus b: last from y"), "{l}");
-        assert!(
-            l.contains("x never heard") && l.contains("config drift with y"),
-            "{l}"
+        assert!(bus_rows(&shared, 1100)[1].starts_with("team@ops · host-a"));
+        assert!(bus_rows(&v, 2000)[0].starts_with("WARN team · abusd not running"));
+        let v = serde_json::json!({"bus": "b", "updated": 1500, "stale_after": 900,
+            "peers": {"y": {"last_canary": 995, "last_event": 1100, "drift": "abusd.json differs"}}});
+        assert_eq!(
+            bus_rows(&v, 1600),
+            ["WARN b · y · from 8m ago (slow) · to unknown · config drift"]
         );
     }
 
