@@ -36,6 +36,7 @@ pub mod personal;
 pub mod reap;
 pub mod records;
 pub mod recover;
+pub mod resubmit;
 pub mod schema;
 pub mod scratch;
 pub mod session;
