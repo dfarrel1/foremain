@@ -1911,6 +1911,7 @@ One trace per agent session. Its spans nest: the session holds its model calls, 
 | Hook | span `hook <event>`, its duration the hook's own run time | live: the spool line the hook writes; backfill: the activity stream (`sessions/<harness>-<id>.events.jsonl`), without durations | `foremain.hook.event`, `foremain.hook.decision` (`allow`, `deny`, `send-back`, `info`), `foremain.guard`, `foremain.activity`, `foremain.command.hash`, `foremain.hook.latency_us` | written |
 | Usage limit | span `usage_limit.wait`, from the harness's limit notice to the same session's next model call (the lane resumed, under the same or another account) | Claude Code transcript notice (the text the accounts view reads) and the usage ledger | `foremain.limit.name`, `foremain.limit.open` (the session has not resumed) | written |
 | Coordination | CI waits: the tool-call spans of class `ci-poll` and `wait`, with `foremain.pr.number`; bus health: gauges `foremain.bus.peer.age` and `foremain.bus.daemon.age` (seconds) per bus and peer | transcripts; `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` | `foremain.bus`, `foremain.bus.peer`, `foremain.bus.drift` | written |
+| Machine resources | gauges `foremain.resource.load` (5-minute average), `foremain.resource.cores`, `foremain.resource.mem.available`, `foremain.resource.disk.available` and `foremain.resource.disk.full_in` (seconds) per computer and mount, beside the bus gauges; saved query `resource-headroom.sql` | the resource history of 30.8 (`${XDG_STATE_HOME}/foremain/peripheral/resources.jsonl`) | `host.name`, `foremain.mount` | designed (30.8) |
 | Work item | span per track or PR, from claim to merge | track records and the forge (21) | project, owner, outcome, wall time | designed, later step |
 | Model latency and finish reason | `gen_ai.response.finish_reasons` and a turn duration | the transcript's `stop_reason` and line times | | designed, later step; until then a turn span has zero duration |
 
@@ -1986,7 +1987,8 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 
 ```
  foremain top  12:58:31 UTC   ◆ 1 need you   ● 4 working   ⏸ 3 stopped   ○ 4 waiting
- ▌laptop 6 · live (this computer)   ▌buildbox 4 · 4s ago   ▌runner 2 · 4s ago
+ ▌laptop 6 · live (this computer) · load 3/8 · mem 5.1G free · / 41%   ▌runner 2 · 4s ago · load 1/4 · mem 6.2G free · / 22%
+ ▌buildbox 4 · 4s ago · load 9/16 · mem 41G free · /scratch full in 1h40m
  SUMMARY  2 min ago   v hides
    needs you  release prep: approve the push
 
@@ -2011,7 +2013,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 | Part | What it shows |
 |---|---|
 | Header | Clock, then the count in each group across every computer |
-| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count and how fresh its rows are; an SSH failure shows here in red |
+| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count, how fresh its rows are, and its headroom (30.8): load against cores, memory free, and the disk that most needs a person, yellow when close and red when out of room or filling within two hours. A computer's chip moves whole to the next line when it does not fit; an SSH failure shows here in red |
 | Summary | The digest the lens writes (`overview.json`): one line per category, item names shortened the same way as session names (27.3) |
 | Groups | Needs you (longest waiting first), working (latest first), stuck or stopped, waiting for your next message (latest first). Every computer's rows share one list per group |
 | Session line | Mark, computer, project, name, account (only when a computer has more than one), what it is doing, time since its last real exchange, the last ten minutes of activity (`█` working, `▁` idle). Narrow screens drop the activity strip, then the project, then shorten the name; rows never wrap |
@@ -2329,7 +2331,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written. Designed: the converge entries, the `top` badge and the keeper check. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written; machine resources (30.8) are written as far as the model, the history with its disk forecast, and the headroom line in `top`. Designed: the converge entries, the `top` badge, the keeper check, and the resource gauges, warnings, admission and placement of 30.8. Rows below say which.
 
 ### 30.1 What is read
 
@@ -2346,6 +2348,8 @@ Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry
 | MCP servers | `~/.claude.json` (or `.claude.json` inside a non-default config directory) and enabled plugins' `.mcp.json`: names | `[mcp_servers.*]`: names | `mcpServers`: names | | `mcp_servers`: names |
 | Account directories | `~/.claude` (`default`), each `~/.claude-acct-<name>`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs` | `CODEX_HOME` | | `PI_CODING_AGENT_DIR` | `HERMES_HOME` |
 | Session folders | each Claude Code registry's `sessions/*.json` (`cwd`, live by pid), foremAIn's registry for the other harnesses (worktree, else repository), and `--cwd` | | | | |
+
+Machine resources (CPU, memory, disk) are read once per machine, not per harness, into the fingerprint's `resources` (30.8).
 
 **Rule:** a fingerprint carries names, hashes, sizes, line counts, modification times and Markdown headings. It never carries a file's body, a hook's command text, an MCP server's settings or an environment value. A test plants marker strings in each of those and fails if one reaches the output.
 
@@ -2412,6 +2416,40 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
 | PA5 | `top` drift badge; the keeper's daily check | designed |
+| PA6 | `foremain_core::peripheral_resources` (the resource model, parsers, disk forecast, headroom levels); the reader and history (`peripheral/resources.rs`); `resources` in the fingerprint and in `top --json`; the headroom line in `top` | written |
+| PA7 | Resource gauges and `resource-headroom.sql` (26.1); the keeper's warning line and routed ask | designed |
+| PA8 | Admission and placement guards (30.8) | designed |
+| PA9 | Network reachability and latency between computers; GPUs | designed |
+
+### 30.8 Machine resources
+
+Peripheral awareness owns the one model of each computer's resources; capacity (31.2, 31.4), the repeat-failure guard's placement and blocker triage, and the session ledger read it from `top --json` or the fingerprint rather than measuring again. The model is `foremain_core::peripheral_resources::Resources`.
+
+| What | Source | Status |
+|---|---|---|
+| CPU cores and load (1, 5, 15 minutes) | the machine's logical CPUs (`/proc/cpuinfo`, macOS `sysctl -n hw.logicalcpu`), not the process's CPU quota; `/proc/loadavg`, macOS `sysctl -n vm.loadavg` | written |
+| Memory available, swap | `/proc/meminfo` (`MemAvailable`, `SwapTotal`, `SwapFree`); macOS `hw.memsize` and `vm_stat` (free, inactive, speculative, purgeable pages) | written |
+| Disk per mount | `df -kP`: devices under `/dev` only, one row per device, no loop, snap, boot, `/run` or macOS `/System/Volumes/*` rows (on macOS `/` reports its APFS container's free space) | written |
+| History | `${XDG_STATE_HOME}/foremain/peripheral/resources.jsonl`: free space per mount, at most one sample a minute, a day kept; written by whatever reads this computer (`top`, `top --json`, `peripheral fingerprint`) | written |
+| Disk forecast | A least-squares line through the last hour's samples (at least 10 minutes of them); `full_in_secs` when free space is falling | written |
+| Network: tailnet reachability and latency between computers | | designed |
+| GPUs | | designed |
+
+| Level | Load (5-minute average) | Memory available | Disk |
+|---|---|---|---|
+| Yellow | above the core count | under 10% | 85% used, or full within a day |
+| Red | above twice the core count | under 5% | 95% used, or full within two hours |
+
+Swap is shown beside memory once a quarter of it is used. `top` shows each computer's headroom on its computers-line chip (27.1): load, memory, and the disk that most needs a person (filling soonest, else fullest).
+
+Where the rest goes, each in an existing place:
+
+| Part | Where | Status |
+|---|---|---|
+| History and forecasts as time series | Gauges beside `foremain.bus.peer.age` (26.1), saved query `resource-headroom.sql` (26.5) | designed |
+| Warnings | Reported like drift: the keeper posts one bus line when a computer goes yellow or red that was not before (30.6), to its owner as a routed ask (20) when red; the line names the fix | designed |
+| Admission and placement | Guards: the hook dispatcher refuses a local `cargo` build, and the job runner a job, when the computer is red on load or memory, and names the computer with room (`foremain top`), as other guards refuse with their fix (13); a new session is placed on the computer with the most headroom | designed |
+| Declared fixes | Where a fix changes a computer (a build-job cap, a scratch cleanup timer), it is desired state applied by converge (22) | designed |
 
 ## 31. Capacity awareness
 
@@ -2436,8 +2474,8 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 | Each account's usage per limit window and its reset | `accounts.json` per computer (27.4): `claude -p /usage` per config directory; Codex rollout files | written (27.4) |
 | The sign-in an account directory holds | `oauthAccount.emailAddress` in the directory's `.claude.json`; a change since the usage read drops that usage (31.6) | written |
 | Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript's last notice where no pane is readable | written (panes); designed (transcript fallback) |
-| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; disk free on the job host | designed |
-| Machine CPU and RAM | `sysinfo` on each computer, in its `top --json` | designed |
+| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; the job host's disk and memory come from 30.8 (`top --json --queue` carries them) | designed (slots); written (disk and memory, 30.8) |
+| Machine CPU, memory and disk | The resource model of 30.8, in each computer's `top --json` and fingerprint | written (30.8) |
 | Backlog | Open track records (status, `blocked_on`), gate rows, queued asks, with what each waits for | designed |
 
 ### 31.3 Limit recovery
@@ -2456,7 +2494,7 @@ A build machine's `acct-rotate.sh` (a bash loop over named tmux windows, ceiling
 
 | Step | What it does | Status |
 |---|---|---|
-| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: CPU and RAM headroom | designed |
+| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: the headroom of 30.8 | designed |
 | Ready work | Backlog items whose dependencies are met and that nobody holds | designed |
 | Constraint | The stage with the longest queue against its capacity (most often one reviewer or lead); its WIP cap per reviewer (default 3 open PRs waiting on one reviewer) | designed |
 | Proposal | Lanes for ready items downstream of no saturated constraint, on the account and computer with the most room; runner jobs up to free slots; where the constraint is a person or a lead, a proposal to relieve it (a second reviewer lane, a smaller batch) instead of more lanes | designed |
@@ -2488,7 +2526,7 @@ An account directory's usage belongs to the account signed in when it was read. 
 | CA1 | `foremain_core::capacity`: limit detection, the recovery plan per sign-in kind, the pre-emptive move, keys and `keys_are_free`; the re-login fix in `accounts` | written |
 | CA2 | The keeper's limit recovery: pane reading (tmux, iTerm2), key sending through `keys_are_free`, resume under another config directory, the sign-in ask, bus lines | written |
 | CA2b | OpenTelemetry stop and resume events; the transcript fallback where no pane is readable | designed |
-| CA3 | Inputs: runner status, CPU and RAM, the backlog with dependencies | designed |
+| CA3 | Inputs: runner status and the backlog with dependencies (CPU, memory and disk are 30.8, written) | designed |
 | CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
 | CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
 | CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |

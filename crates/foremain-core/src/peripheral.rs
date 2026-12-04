@@ -265,7 +265,7 @@ pub struct SessionCwd {
 }
 
 /// Everything sessions on one machine start with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Fingerprint {
     /// `peripheral-fingerprint`.
     pub schema: String,
@@ -283,6 +283,9 @@ pub struct Fingerprint {
     pub projects: Vec<ProjectContext>,
     /// Sessions and their folders.
     pub sessions: Vec<SessionCwd>,
+    /// CPU, memory and disk when it was taken (30.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<crate::peripheral_resources::Resources>,
 }
 
 impl Fingerprint {
@@ -388,6 +391,7 @@ mod tests {
                     live: true,
                 },
             ],
+            resources: None,
         };
         let bare: Vec<&str> = fp
             .bare_sessions()

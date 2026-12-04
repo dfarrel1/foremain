@@ -38,6 +38,7 @@ pub mod overlap;
 pub mod path;
 pub mod peripheral;
 pub mod peripheral_drift;
+pub mod peripheral_resources;
 pub mod personal;
 pub mod reap;
 pub mod records;
