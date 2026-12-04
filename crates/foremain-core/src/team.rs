@@ -573,6 +573,17 @@ impl TeamDirectory {
                 req.team, self.team
             ));
         }
+        let name = req
+            .machine
+            .certificate_name
+            .strip_prefix(&format!("{}.", req.machine.party))
+            .unwrap_or_default();
+        if !valid_party(name) {
+            return Err(format!(
+                "the request's machine {:?} has no valid machine name; it must be {}.<machine>",
+                req.machine.certificate_name, req.machine.party
+            ));
+        }
         if req.machine.party != req.person.party {
             return Err(format!(
                 "the request's machine is party {}'s, its person is party {}",
@@ -817,6 +828,13 @@ mod tests {
             })
             .unwrap_err();
         assert!(e.contains("team \"other\""), "{e}");
+        // A join request with no machine name is refused before anything is added.
+        let before = d.clone();
+        let mut nameless = req("teammate-c", "party-c", 6);
+        nameless.machine.certificate_name = "party-c.".into();
+        let e = d.admit(&nameless).unwrap_err();
+        assert!(e.contains("no valid machine name"), "{e}");
+        assert_eq!(d, before);
 
         let gone = d.remove("teammate-b").unwrap();
         assert_eq!(gone.party, "party-b");

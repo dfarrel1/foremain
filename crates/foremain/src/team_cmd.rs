@@ -209,7 +209,10 @@ fn me(endpoints: Vec<String>, make: bool) -> Result<(Person, Machine), String> {
             "your handle {handle:?} is not a valid handle\n  fix: set FOREMAIN_OWNER to your handle (letters, digits, '.', '_', '-')"
         ));
     }
-    let machine = e["machine"].as_str().unwrap_or_default();
+    let machine = e["machine"]
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .ok_or("abusd keygen printed a trust entry with no machine field")?;
     Ok((
         Person {
             handle,
