@@ -214,6 +214,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["new", "run", "status", "stop", "finish"],
     },
     Group {
+        name: "review",
+        about: "Read-only review of this change in a fresh headless turn (design 15.2)",
+        verbs: &[],
+    },
+    Group {
         name: "scan",
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
@@ -359,7 +364,10 @@ fn git_hook_command() -> Command {
 /// True when `path` (a group and optionally a verb) is a built command.
 pub fn is_built(path: &[&str]) -> bool {
     match path {
-        ["doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"]
+        [
+            "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
+            | "review",
+        ]
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
@@ -430,6 +438,7 @@ pub fn command() -> Command {
             "hook" => sub = hook_args(sub),
             "adapter" => sub = adapter_cmd::command(),
             "run" => sub = run_cmd::command(),
+            "review" => sub = review::command(),
             "git-hook" => sub = git_hook_command(),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
@@ -646,6 +655,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
+        ("review", _) => review::run(gm),
         ("git-hook", _) => {
             let name = gm.get_one::<String>("name").map_or("", String::as_str);
             let args: Vec<OsString> = gm

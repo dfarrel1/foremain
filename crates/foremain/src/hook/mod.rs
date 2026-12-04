@@ -10,7 +10,7 @@ pub(crate) mod facts;
 mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod state;
-mod verify;
+pub(crate) mod verify;
 mod wired;
 
 use std::collections::HashMap;
