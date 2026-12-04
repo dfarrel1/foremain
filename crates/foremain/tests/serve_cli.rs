@@ -107,10 +107,9 @@ fn http(port: u16, req: &str) -> (String, String) {
     )
 }
 
-#[test]
-fn a_paired_phone_reads_state_from_the_running_server() {
-    let t = tempfile::tempdir().unwrap();
-    let home = t.path();
+/// Start `foremain serve` (with `extra` arguments) in `home`, pair a phone
+/// and return what `/api/state` gives it.
+fn state_from_server(home: &Path, extra: &[&str]) -> serde_json::Value {
     let port = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap().port()
@@ -130,6 +129,7 @@ fn a_paired_phone_reads_state_from_the_running_server() {
             "--origin",
             &origin,
         ])
+        .args(extra)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -170,10 +170,57 @@ fn a_paired_phone_reads_state_from_the_running_server() {
     let _ = child.kill();
     let _ = child.wait();
     assert!(status.contains("200"), "{status} {body}");
-    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn a_paired_phone_reads_state_from_the_running_server() {
+    let t = tempfile::tempdir().unwrap();
+    let v = state_from_server(t.path(), &[]);
     assert_eq!(v["device"]["name"], "p");
     assert!(v["sessions"].is_array() && v["asks"].is_array(), "{v}");
     assert_eq!(v["loops"]["built"], false);
+}
+
+/// Design 11.1: one page shows every computer's sessions. host-b's
+/// summary arrives on the bus, as `foremain sessions publish` posts it.
+#[test]
+fn sessions_published_by_another_computer_are_on_the_page() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let at = foremain_core::time::Timestamp::from_unix(i64::try_from(now).unwrap()).to_string();
+    let summary = serde_json::json!({
+        "schema_version": 1, "harness": "codex", "session_id": "b-sess-1",
+        "name": "billing on host-b", "state": "ask", "machine": "host-b",
+        "last_activity": at, "spoke_at": at,
+    })
+    .to_string();
+    let o = cmd(home)
+        .args([
+            "bus", "post", "--bus", "team", "info", &summary, "--topic", "session", "--force",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let v = state_from_server(home, &["--bus", "team"]);
+    let rows = v["sessions"].as_array().unwrap();
+    let b = rows
+        .iter()
+        .find(|r| r["machine"] == "host-b")
+        .unwrap_or_else(|| panic!("host-b's session is missing: {v}"));
+    assert_eq!(b["session_id"], "b-sess-1");
+    assert_eq!(b["state"], "ask");
+    assert!(
+        v["status"]["computers"]
+            .as_str()
+            .unwrap()
+            .contains("host-b (via bus team)"),
+        "{v}"
+    );
 }
 
 #[test]
