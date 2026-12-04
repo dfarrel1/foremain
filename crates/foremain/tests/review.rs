@@ -169,3 +169,31 @@ fn nothing_to_review_is_refused_with_a_fix() {
         "{err}"
     );
 }
+
+/// The final message of a real `codex exec` review turn (codex-cli 0.172.0)
+/// on a change that makes a token check always pass.
+const CODEX_NOT_READY: &str = "should: src/lib.rs:4: `|| true` makes `valid` return true for every token, including expired tokens, contrary to `SPEC.md:3`.\nverdict: not ready";
+
+#[test]
+fn the_verdict_sets_the_exit_code() {
+    let (t, r) = repo();
+    let run = |body: &str| {
+        let p = fake(t.path(), body);
+        review(
+            &r,
+            &["--harness", "codex", "--base", "base", "--program", &p],
+        )
+    };
+
+    let o = run(&format!("cat <<'X'\n{CODEX_NOT_READY}\nX"));
+    assert_eq!(o.status.code(), Some(2), "not ready fails the gate");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("src/lib.rs:4"));
+
+    let o = run("echo 'must: a.txt:1: says two'; echo 'verdict: ready'");
+    assert_eq!(o.status.code(), Some(2), "a must finding blocks");
+
+    let o = run("echo 'looks fine to me'");
+    assert_eq!(o.status.code(), Some(1), "no verdict is not a pass");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("no verdict") && err.contains("fix:"), "{err}");
+}
