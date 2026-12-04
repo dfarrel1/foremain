@@ -319,7 +319,7 @@ foremAIn/
   evals/                     eval suites per harness that can run them (designed)
   adapters/
     claude-code/plugin/      hooks/hooks.json, named by the plugin manifest at the repo root
-    claude-code/lens/        hooks/register.tsx, render/*.tsx, foremain.wasm (designed, phase 7)
+    claude-code/lens/        foremain-lens: hooks/register.tsx and tests/ (written, phase 7), foremain.wasm (designed)
     codex/                   hooks.json and AGENTS.md block templates
     gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
   web/                       phone page: index.html, style.css, glue.js (designed, phase 10)

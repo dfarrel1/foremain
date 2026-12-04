@@ -275,12 +275,38 @@ fn git_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// lens's TypeScript: entry and renderers, held to a line budget.
+const LENS_HOOKS: &str = "adapters/claude-code/lens/hooks/";
+const LENS_MAX_LINES: usize = 400;
+
+/// Lines in the `.ts` and `.tsx` files under [`LENS_HOOKS`].
+fn lens_lines(files: &[String], read: &dyn Fn(&str) -> String) -> usize {
+    files
+        .iter()
+        .filter(|f| {
+            f.starts_with(LENS_HOOKS)
+                && Path::new(f.as_str())
+                    .extension()
+                    .is_some_and(|x| x == "ts" || x == "tsx")
+        })
+        .map(|f| read(f).lines().count())
+        .sum()
+}
+
 fn languages(root: &Path) -> Result<String, String> {
     let md = std::fs::read_to_string(root.join("docs/languages.md"))
         .map_err(|e| format!("docs/languages.md: {e}"))?;
     let listed = listed(&md);
     let files = git_files(root)?;
     let bad = unlisted(&files, &listed);
+    let lens = lens_lines(&files, &|f| {
+        std::fs::read_to_string(root.join(f)).unwrap_or_default()
+    });
+    if lens > LENS_MAX_LINES {
+        return Err(format!(
+            "languages: {lens} TypeScript lines under {LENS_HOOKS}, over the budget of {LENS_MAX_LINES}\nwhy: lens only wires events and draws; its rules live in foremain.wasm (docs/languages.md)\nfix: move the logic into foremain-core and call it through foremain.wasm"
+        ));
+    }
     if bad.is_empty() {
         Ok(format!(
             "languages: {} files, every extension listed in docs/languages.md",
@@ -404,6 +430,20 @@ mod tests {
             listed(MD),
             vec![".rs", ".toml", ".json", "Cargo.lock", ".gitignore"]
         );
+    }
+
+    #[test]
+    fn lens_lines_count_only_lens_typescript() {
+        let files: Vec<String> = [
+            "adapters/claude-code/lens/hooks/register.tsx",
+            "adapters/claude-code/lens/hooks/draw.ts",
+            "adapters/claude-code/lens/hooks/hooks.json",
+            "adapters/claude-code/lens/tests/lens.test.tsx",
+            "adapters/pi/foremain.ts",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(lens_lines(&files, &|_| "a\nb\n".to_owned()), 4);
     }
 
     #[test]
