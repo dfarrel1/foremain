@@ -359,7 +359,20 @@ pub fn check(endpoint: &str, p256dh: &str, auth: &str, hosts: &[String]) -> Resu
         .filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit()))
         .map_or(authority, |(h, _)| h)
         .to_ascii_lowercase();
-    let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
+    // A loopback endpoint reaches this computer's own services, so it is
+    // refused unless the person listed that exact host (a local test push
+    // service); only then is plain http allowed.
+    let loopback = host == "localhost"
+        || host == "[::1]"
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    let listed = hosts.iter().any(|h| h.eq_ignore_ascii_case(&host));
+    if loopback && !listed {
+        return Err(format!(
+            "push endpoint {host:?} is on this computer\nwhy: serve POSTs to the endpoint, and a loopback address would reach local services\nfix: list {host:?} in serve.push.web.hosts only for a local test push service"
+        ));
+    }
     match scheme {
         "https" => {}
         "http" if loopback => {}
@@ -589,6 +602,20 @@ mod tests {
             "fcm.googleapis.com",
         ] {
             assert!(ok(bad).is_err(), "{bad} accepted");
+        }
+        // Loopback is refused by default, on either scheme.
+        for local in [
+            "http://127.0.0.1:9000/p/1",
+            "https://127.0.0.1/p/1",
+            "http://127.9.9.9/p/1",
+            "http://localhost:8737/api/state",
+            "http://[::1]:8737/p",
+        ] {
+            let e = ok(local).unwrap_err();
+            assert!(
+                e.contains("is on this computer") || e.contains("not a known"),
+                "{local}: {e}"
+            );
         }
         let local = vec!["127.0.0.1".to_owned()];
         assert!(check("http://127.0.0.1:9000/p/1", &key, &auth, &local).is_ok());
