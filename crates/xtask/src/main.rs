@@ -109,6 +109,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<foremain_core::map::WorkMap>(),
         entry::<MarkerV2>(),
         entry::<Finding>(),
+        entry::<foremain_core::peripheral::Fingerprint>(),
         entry::<foremain_core::recover::Summary>(),
         entry::<SessionRecord>(),
         entry::<foremain_core::session_view::Snapshot>(),
