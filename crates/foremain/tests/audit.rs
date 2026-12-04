@@ -37,7 +37,7 @@ fn at(hms: &str) -> String {
 fn claude_line(v: &Value) -> String {
     let mut v = v.clone();
     v["sessionId"] = json!("c-1");
-    v["cwd"] = json!("/home/u/MARKERPATH/MARKERREPO");
+    v["cwd"] = json!("/srv/u/MARKERPATH/MARKERREPO");
     v["gitBranch"] = json!("MARKERBRANCH");
     serde_json::to_string(&v).unwrap()
 }
@@ -79,7 +79,7 @@ fn fixture(home: &Path) {
         claude_line(&json!({"type":"summary","summary":"MARKERTITLE"})),
         prompt(
             "10:00:00",
-            "MARKERPROMPT fix the tests in /home/u/MARKERPATH/MARKERFILE.rs",
+            "MARKERPROMPT fix the tests in /srv/u/MARKERPATH/MARKERFILE.rs",
         ),
         assistant(
             "10:00:05",
@@ -115,7 +115,7 @@ fn fixture(home: &Path) {
             "r4",
             opus,
             small(),
-            json!([{"type":"tool_use","id":"t4","name":"Edit","input":{"file_path":"/home/u/MARKERPATH/MARKERFILE.rs","old_string":"MARKERREPLY","new_string":"MARKERPROMPT"}}]),
+            json!([{"type":"tool_use","id":"t4","name":"Edit","input":{"file_path":"/srv/u/MARKERPATH/MARKERFILE.rs","old_string":"MARKERREPLY","new_string":"MARKERPROMPT"}}]),
         ),
         result("10:04:51", "t4", false, "ok"),
         assistant(
@@ -153,7 +153,7 @@ fn fixture(home: &Path) {
             "r9",
             opus,
             json!({"input_tokens":5,"cache_creation_input_tokens":0,"cache_read_input_tokens":300000,"output_tokens":10}),
-            bash("t9", "MARKERPROG --flag /home/u/MARKERPATH"),
+            bash("t9", "MARKERPROG --flag /srv/u/MARKERPATH"),
         ),
         result("10:18:41", "t9", false, "MARKERREPLY"),
         claude_line(
@@ -167,7 +167,7 @@ fn fixture(home: &Path) {
             json!([{"type":"text","text":"MARKERREPLY"}]),
         ),
     ];
-    let dir = ".claude/projects/-home-u-MARKERPATH-MARKERREPO";
+    let dir = ".claude/projects/-srv-u-MARKERPATH-MARKERREPO";
     write(
         home,
         &format!("{dir}/c-1.jsonl"),
@@ -191,8 +191,8 @@ fn fixture(home: &Path) {
     );
 
     let cx = [
-        json!({"timestamp":at("09:00:00"),"type":"session_meta","payload":{"id":"x-1","cwd":"/home/u/MARKERPATH"}}),
-        json!({"timestamp":at("09:00:00"),"type":"turn_context","payload":{"model":"gpt-5.5","cwd":"/home/u/MARKERPATH"}}),
+        json!({"timestamp":at("09:00:00"),"type":"session_meta","payload":{"id":"x-1","cwd":"/srv/u/MARKERPATH"}}),
+        json!({"timestamp":at("09:00:00"),"type":"turn_context","payload":{"model":"gpt-5.5","cwd":"/srv/u/MARKERPATH"}}),
         json!({"timestamp":at("09:00:01"),"type":"event_msg","payload":{"type":"user_message","message":"MARKERPROMPT"}}),
         json!({"timestamp":at("09:00:02"),"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"npm test MARKERCMD\"}","call_id":"a"}}),
         json!({"timestamp":at("09:00:32"),"type":"response_item","payload":{"type":"function_call_output","call_id":"a","output":"MARKERREPLY\nexit_code: 1"}}),
@@ -209,15 +209,15 @@ fn fixture(home: &Path) {
     );
 
     let pi = [
-        json!({"type":"session","id":"p-1","timestamp":at("08:00:00"),"cwd":"/home/u/MARKERPATH"}),
+        json!({"type":"session","id":"p-1","timestamp":at("08:00:00"),"cwd":"/srv/u/MARKERPATH"}),
         json!({"type":"message","timestamp":at("08:00:01"),"message":{"role":"user","content":[{"type":"text","text":"MARKERPROMPT"}]}}),
-        json!({"type":"message","timestamp":at("08:00:02"),"message":{"role":"assistant","provider":"ollama","model":"MARKERMODEL","content":[{"type":"toolCall","id":"k","name":"bash","arguments":{"command":"ls /home/u/MARKERPATH"}}],"usage":{"input":5,"output":1,"cacheRead":0,"cacheWrite":0}}}),
+        json!({"type":"message","timestamp":at("08:00:02"),"message":{"role":"assistant","provider":"ollama","model":"MARKERMODEL","content":[{"type":"toolCall","id":"k","name":"bash","arguments":{"command":"ls /srv/u/MARKERPATH"}}],"usage":{"input":5,"output":1,"cacheRead":0,"cacheWrite":0}}}),
         json!({"type":"message","timestamp":at("08:00:03"),"message":{"role":"toolResult","toolCallId":"k","isError":false,"content":[{"type":"text","text":"MARKERFILE.rs"}]}}),
     ];
     let pi: Vec<String> = pi.iter().map(Value::to_string).collect();
     write(
         home,
-        ".pi/agent/sessions/--home-u-MARKERPATH--/2026-12-02T08-00-00-000Z_p-1.jsonl",
+        ".pi/agent/sessions/--srv-u-MARKERPATH--/2026-12-02T08-00-00-000Z_p-1.jsonl",
         &pi.join("\n"),
     );
 
