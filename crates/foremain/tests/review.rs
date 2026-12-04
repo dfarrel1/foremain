@@ -174,6 +174,10 @@ fn nothing_to_review_is_refused_with_a_fix() {
 /// on a change that makes a token check always pass.
 const CODEX_NOT_READY: &str = "should: src/lib.rs:4: `|| true` makes `valid` return true for every token, including expired tokens, contrary to `SPEC.md:3`.\nverdict: not ready";
 
+/// The final message of a real `claude -p` review turn on the same change:
+/// prose before the findings, a blank line before the verdict.
+const CLAUDE_NOT_READY: &str = "I found two problems in the one-line change to `valid`, and one of them blocks the PR.\n\nmust: src/lib.rs:4: `t.expires_at < now || true` always evaluates to `true`, so `valid` accepts every token, including expired ones.\nshould: src/lib.rs:3: No test covers `valid`.\n\nverdict: not ready";
+
 #[test]
 fn the_verdict_sets_the_exit_code() {
     let (t, r) = repo();
@@ -188,6 +192,13 @@ fn the_verdict_sets_the_exit_code() {
     let o = run(&format!("cat <<'X'\n{CODEX_NOT_READY}\nX"));
     assert_eq!(o.status.code(), Some(2), "not ready fails the gate");
     assert!(String::from_utf8_lossy(&o.stdout).contains("src/lib.rs:4"));
+
+    let o = run(&format!("cat <<'X'\n{CLAUDE_NOT_READY}\nX"));
+    assert_eq!(
+        o.status.code(),
+        Some(2),
+        "Claude Code's answer reads the same"
+    );
 
     let o = run("echo 'must: a.txt:1: says two'; echo 'verdict: ready'");
     assert_eq!(o.status.code(), Some(2), "a must finding blocks");
