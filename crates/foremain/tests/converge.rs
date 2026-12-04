@@ -466,6 +466,36 @@ fn a_revert_converges_back() {
     );
 }
 
+/// The team directory reaches the path abusd's `team.directory` names only
+/// from a verified commit, and a commit whose directory has problems
+/// changes nothing: the last applied directory stays.
+#[test]
+fn the_team_directory_is_applied_only_when_valid() {
+    let Some(w) = world() else { return };
+    w.first();
+    let dir = r#"{"schema_version":1,"team":"acme","admins":["admin-a"],"people":[{"handle":"admin-a","party":"party-a","authority_fingerprint":"sha256:00"}],"machines":[],"spaces":[]}"#;
+    w.commit(Some(&w.alice), &[("team/directory.json", dir)], "team");
+    w.init();
+    w.ok(&["converge", "--apply"]);
+    assert_eq!(w.read("team/directory.json").as_deref(), Some(dir));
+    let applied = w.applied();
+    let broken = dir.replace(r#""admins":["admin-a"]"#, r#""admins":["nobody"]"#);
+    w.commit(
+        Some(&w.alice),
+        &[("team/directory.json", &broken)],
+        "broken",
+    );
+    let r = w.run(&["converge", "--apply"]);
+    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert!(
+        r.err.contains("admin nobody is not one of the people"),
+        "{}",
+        r.err
+    );
+    assert_eq!(w.read("team/directory.json").as_deref(), Some(dir));
+    assert_eq!(w.applied(), applied);
+}
+
 #[test]
 fn offline_keeps_the_last_applied_state() {
     let Some(w) = world() else { return };
