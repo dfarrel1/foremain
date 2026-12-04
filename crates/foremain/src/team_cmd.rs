@@ -359,7 +359,7 @@ fn join(m: &ArgMatches) -> Result<String, String> {
     if !m.get_flag("no-converge") {
         let paths = foremain_sys::paths::Paths::from_process();
         let cfg = paths.config().map_err(|e| e.to_string())?;
-        let signers = cfg.join("foremain/team").join(format!("{}.allowed_signers", inv.team));
+        let signers = cfg.join("team").join(format!("{}.allowed_signers", inv.team));
         if let Some(d) = signers.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
@@ -394,7 +394,7 @@ fn join(m: &ArgMatches) -> Result<String, String> {
     let directory = foremain_sys::paths::Paths::from_process()
         .config()
         .map_err(|e| e.to_string())?
-        .join("foremain/converged/team/directory.json");
+        .join("converged/team/directory.json");
     out.push_str(&format!(
         "wrote the join request {file} (public keys and certificates only); send it to a team admin\n\
          add to {}:\n  \"team\": {{\"name\": \"{}\", \"directory\": \"{}\", \"buses\": [\"<bus>\"], \"listen\": {}}}\n\
@@ -450,7 +450,7 @@ fn status(m: &ArgMatches) -> Result<String, String> {
     let p = paths
         .config()
         .map_err(|e| e.to_string())?
-        .join("foremain/converged/team/directory.json");
+        .join("converged/team/directory.json");
     let text = std::fs::read_to_string(&p).map_err(|e| {
         format!(
             "no team directory applied at {}: {e}\n  fix: foremain team join <invite>, then foremain converge --apply once admitted",
