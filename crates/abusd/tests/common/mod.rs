@@ -64,12 +64,24 @@ pub struct Node {
 impl Node {
     /// A node with the default layout (version 1 layout off).
     pub fn new(tag: &str, party: &str, machine: &str) -> Node {
-        Node::make(tag, party, machine, false, env!("CARGO_BIN_EXE_abusd").into())
+        Node::make(
+            tag,
+            party,
+            machine,
+            false,
+            env!("CARGO_BIN_EXE_abusd").into(),
+        )
     }
 
     /// A node with `legacy: true` in config.yaml.
     pub fn new_legacy(tag: &str, party: &str, machine: &str) -> Node {
-        Node::make(tag, party, machine, true, env!("CARGO_BIN_EXE_abusd").into())
+        Node::make(
+            tag,
+            party,
+            machine,
+            true,
+            env!("CARGO_BIN_EXE_abusd").into(),
+        )
     }
 
     /// A node running another abusd binary (the agent-bus daemon), in the

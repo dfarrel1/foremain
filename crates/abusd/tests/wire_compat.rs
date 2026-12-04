@@ -223,8 +223,18 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
         .chain([&live_f, &live_l])
         .collect();
     for line in &all {
-        assert_eq!(count(&tf, line), 1, "foremain holds {line} {} times", count(&tf, line));
-        assert_eq!(count(&tl, line), 1, "agent-bus holds {line} {} times", count(&tl, line));
+        assert_eq!(
+            count(&tf, line),
+            1,
+            "foremain holds {line} {} times",
+            count(&tf, line)
+        );
+        assert_eq!(
+            count(&tl, line),
+            1,
+            "agent-bus holds {line} {} times",
+            count(&tl, line)
+        );
     }
     let signer_of = |n: &Node| {
         n.envelopes("internal")
@@ -239,14 +249,29 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
     };
     let (on_f, on_l) = (signer_of(&f), signer_of(&l));
     for n in 0..BACKLOG {
-        assert_eq!(on_f.get(&id(sl, n)), Some(&lk), "foremain: signer of agent-bus line {n}");
-        assert_eq!(on_l.get(&id(sf, n)), Some(&fk), "agent-bus: signer of foremain line {n}");
+        assert_eq!(
+            on_f.get(&id(sl, n)),
+            Some(&lk),
+            "foremain: signer of agent-bus line {n}"
+        );
+        assert_eq!(
+            on_l.get(&id(sf, n)),
+            Some(&fk),
+            "agent-bus: signer of foremain line {n}"
+        );
     }
     assert_eq!(on_f.get(&id(4, 1)), Some(&lk));
     assert_eq!(on_l.get(&id(3, 1)), Some(&fk));
     for (who, log) in [("foremain", f.log_text()), ("agent-bus", l.log_text())] {
-        let drops: Vec<&str> = log.lines().filter(|x| x.contains(": dropped 01JCD4ZQ")).collect();
-        assert!(drops.is_empty(), "{who} dropped test events:\n{}", drops.join("\n"));
+        let drops: Vec<&str> = log
+            .lines()
+            .filter(|x| x.contains(": dropped 01JCD4ZQ"))
+            .collect();
+        assert!(
+            drops.is_empty(),
+            "{who} dropped test events:\n{}",
+            drops.join("\n")
+        );
         assert!(!log.contains("not encrypted"), "{who}:\n{log}");
     }
 
@@ -255,14 +280,25 @@ fn wire_compat(foremain_listens: bool, foremain_ids_first: bool) {
          {backlog_secs:.1}s; live foremain->agent-bus {f_to_l:?}, agent-bus->foremain {l_to_f:?}; \
          total {:.1}s",
         if foremain_listens { "listens" } else { "dials" },
-        if foremain_ids_first { "first" } else { "second" },
+        if foremain_ids_first {
+            "first"
+        } else {
+            "second"
+        },
         started.elapsed().as_secs_f64()
     );
     for (who, n) in [("foremain", &f), ("agent-bus", &l)] {
         let log = n.log_text();
-        let other: Vec<&str> = log.lines().filter(|x| x.contains("dropped")).take(5).collect();
+        let other: Vec<&str> = log
+            .lines()
+            .filter(|x| x.contains("dropped"))
+            .take(5)
+            .collect();
         if !other.is_empty() {
-            eprintln!("wire_compat: {who} log drop lines (first 5):\n{}", other.join("\n"));
+            eprintln!(
+                "wire_compat: {who} log drop lines (first 5):\n{}",
+                other.join("\n")
+            );
         }
     }
 }
