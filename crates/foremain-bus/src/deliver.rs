@@ -364,7 +364,11 @@ fn deliver_ns(
 ) -> anyhow::Result<String> {
     let (since, cutoff, trunc) = if bus.has_cursor(ns, &id.session_id) {
         (bus.load_cursor(ns, &id.session_id)?, None, 0)
-    } else if session_start {
+    } else if session_start || (ns != INTERNAL && bus.has_cursor(INTERNAL, &id.session_id)) {
+        // A session start, or a shared namespace that appeared after this
+        // session started (a team space the daemon created once the team
+        // directory arrived): read its recent events as a start would,
+        // rather than skip to its end and miss the first messages.
         let cutoff = format_ts(pol.now_ms.div_euclid(1000) - pol.catchup_hours * 3600);
         (0, Some(cutoff), pol.catchup_trunc)
     } else {
