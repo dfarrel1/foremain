@@ -702,6 +702,26 @@ fn spoke_of(r: &Row) -> i64 {
     if r.spoke > 0 { r.spoke } else { r.active }
 }
 
+/// Sort rows the way the session list shows them, flat: group by group in
+/// [`Group::ALL`] order (needs-you first, then working, stopped, idle);
+/// longest-waiting first among those that need the person, most recent
+/// first elsewhere. The phone page lists sessions in this order.
+pub fn list_order(rows: &mut [Row]) {
+    rows.sort_by_key(|r| {
+        let g = r.state.group();
+        let rank = Group::ALL
+            .iter()
+            .position(|x| *x == g)
+            .unwrap_or(Group::ALL.len());
+        let when = if g == Group::NeedsYou {
+            spoke_of(r)
+        } else {
+            -spoke_of(r)
+        };
+        (rank, when, key(r))
+    });
+}
+
 /// True when `r` folds into the quiet count unless the person shows
 /// everything: an unnamed session waiting for a message with no question or
 /// reply for [`QUIET_FOLD_SECS`].
@@ -1209,6 +1229,23 @@ mod tests {
             tab: None,
             note: None,
         }
+    }
+
+    #[test]
+    fn list_order_puts_waiting_first_longest_waiting_first() {
+        let mut rows = vec![
+            row("idle-new", View::Idle, 10, true),
+            row("busy-old", View::Busy, 500, true),
+            row("ask-new", View::Ask, 30, true),
+            row("busy-new", View::Busy, 20, true),
+            row("ask-old", View::Ask, 900, true),
+        ];
+        list_order(&mut rows);
+        let ids: Vec<&str> = rows.iter().map(|r| r.session_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["ask-old", "ask-new", "busy-new", "busy-old", "idle-new"]
+        );
     }
 
     #[test]
