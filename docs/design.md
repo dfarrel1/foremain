@@ -2006,7 +2006,7 @@ The export is written directly against the OTLP JSON encoding with the HTTP clie
 
 ### 26.5 Saved queries
 
-SQL files in `docs/observability/queries/`, run by `foremain otel report [--days 30] [--query <name>]` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:18123`, the store recipe's address), printed as tables. Each counts a span id once. Written.
+SQL files in `docs/observability/queries/`, run by `foremain otel report [--days 30] [--query <name>]` against ClickHouse over HTTP (`FOREMAIN_CLICKHOUSE_URL`, default `http://127.0.0.1:18123`, the store recipe's address), printed as tables. Each query over spans counts a span id once. Written.
 
 | Query | Answers |
 |---|---|

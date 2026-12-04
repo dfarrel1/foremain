@@ -611,7 +611,7 @@ tmpfs 6553600 0 6553600 0% /run\n\
             "resources on buildbox: / 87% (yellow). Fix: free space: `foremain scratch report`, then old build target folders and container images."
         );
         let last = levels(&first);
-        assert!(rising(&last, &r.warnings()).is_empty());
+        assert_eq!(rising(&last, &r.warnings()).len(), 0);
         r.disks[0].available = 50 * GB;
         r.cores = 4;
         r.load5 = 9.5;
