@@ -6,6 +6,7 @@
 //! (design section 7.1).
 
 pub mod ask;
+pub mod ask_bus;
 pub mod bus;
 pub mod bus_view;
 pub mod capacity;
