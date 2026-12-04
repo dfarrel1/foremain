@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet` and its OpenTelemetry export, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -369,6 +369,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | Command | Purpose | Replaces |
 |---|---|---|
 | `foremain adapter install\|uninstall\|status <harness>` | Write, remove or show one harness's wiring; dry run by default | Hand-edited settings; `git-hooks/install-global` for `git` |
+| `foremain audit [--since 7d] [--json] [--explain] [--no-save]` | A receipt of the time and money agents spent on waste a foremAIn feature removes, read from the session logs on this computer; read-only, no network (section 35) | New |
 | `foremain run <harness> -- <args>` | Start any agent with session registration, cold start and a post-exit check | New |
 | `foremain hook --harness <h> <event>` | Every hook, for every harness | 16 hook scripts; `abus deliver --hook <kind>` |
 | `foremain git-hook <name>` | Git hook dispatcher: foremAIn's checks, then the repo's own hook with stdin preserved | `git-hooks/dispatch` |
@@ -402,6 +403,8 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain sessions name` | Set and keep tab names | `session-recover name` |
 | `foremain sessions publish` | Post session summaries to the bus (fields in section 12) | `session-recover publish` |
 | `foremain sessions ledger record\|close\|list\|seed` | The session ledger: which sessions should be running, where, under which account, from which brief; the keeper restores it after a restart (36) | `session-recover` after a restart; cold-start markers |
+| `foremain sessions restore [--dry-run]` | Bring back the ledger's sessions that are not running: worktrees recreated, each resumed under its account with its next step; the keeper runs it once per boot with `sessions.restore_at_boot` (36.3) | `session-recover` after a restart |
+| `foremain sessions links [--hours 1] [--json]`, `foremain sessions open-link <url\|id>` | Each session's links and files of the last hour, and opening a link in the browser profile of the account that made it (37); designed | n/a |
 | `foremain sessions keeper install\|uninstall\|status\|run` | The background keeper as a launchd/systemd unit; after a boot it restores the session ledger (36.3) | Keeper started as a side effect of `open` |
 | `foremain sessions overwatch enable\|disable\|status [--harness <h>]` | The supervising session; the keeper respawns it only while enabled | Overwatch respawn |
 | `foremain worktree reap [--apply]` | Remove worktrees whose branch is proven merged; dry run by default | `worktree-reap` |
@@ -449,7 +452,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -487,6 +490,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell, write) | `guard.main-checkout`: no writes or mutating git in the main worktree of a repo with `master_readonly: true`; the effective directory is resolved from the parsed command, including a persisted `cd`. Also in `pre-commit` | `pretooluse-master-worktree-{git,write}-guard.sh` | On in marker repos |
 | `tool.before` (shell) | `guard.container-vm` | `pretooluse-docker-desktop-guard.sh` | Off (`policies.container_vm: refuse`) |
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
+| `tool.before` (shell) | `guard.links`: a command that opens a link in the person's browser is refused and the link recorded for the links view (37.4); designed | none | Off (`policies.links: route`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
@@ -669,9 +673,11 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | MCP `bus_post` to a shared (cross-party) namespace | Refused | `FOREMAIN_BUS_MCP_SHARED=1` |
 | `cwd`, `host` on shared-namespace events | Omitted | n/a |
 | Session summaries with prompt text on the bus | Off | `sessions.publish_text: true` |
+| Restoring the session ledger after a boot (36.3) | Off | `sessions.restore_at_boot: true` |
 | Headless loop runs (any harness) | Refused | `runner: <harness>` plus `max_budget_usd` (and `max_turns`) in the program file, and `--headless` on the run |
 | Evals in CI (model calls) | Release and manual dispatch only, with a budget cap | `workflow_dispatch` |
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
+| Refusing links opened on the person's screen (37.4) | Off | `policies.links: route` |
 | Stale scratch sweep | Report only; removing another session's dir needs 72 h idle and no live process | `foremain scratch sweep --apply` |
 | `worktree reap` | Dry run | `--apply`, then a confirmation |
 | Autonomous worktree permissions | No allowlist; `--autonomous` refuses | `autonomous_allowlist`; an existing local settings file is never overwritten |
@@ -1934,6 +1940,7 @@ One trace per agent session. Its spans nest: the session holds its model calls, 
 | Hook | span `hook <event>`, its duration the hook's own run time | live: the spool line the hook writes; backfill: the activity stream (`sessions/<harness>-<id>.events.jsonl`), without durations | `foremain.hook.event`, `foremain.hook.decision` (`allow`, `deny`, `send-back`, `info`), `foremain.guard`, `foremain.activity`, `foremain.command.hash`, `foremain.hook.latency_us` | written |
 | Usage limit | span `usage_limit.wait`, from the harness's limit notice to the same session's next model call (the lane resumed, under the same or another account) | Claude Code transcript notice (the text the accounts view reads) and the usage ledger | `foremain.limit.name`, `foremain.limit.open` (the session has not resumed) | written |
 | Coordination | CI waits: the tool-call spans of class `ci-poll` and `wait`, with `foremain.pr.number`; bus health: gauges `foremain.bus.peer.age` and `foremain.bus.daemon.age` (seconds) per bus and peer | transcripts; `${XDG_STATE_HOME}/agent-bus/health/<bus>.json` | `foremain.bus`, `foremain.bus.peer`, `foremain.bus.drift` | written |
+| Machine resources | gauges `foremain.resource.load` (5-minute average), `foremain.resource.cores`, `foremain.resource.mem.available`, `foremain.resource.disk.available` and `foremain.resource.disk.full_in` (seconds) per computer and mount, beside the bus gauges; saved query `resource-headroom.sql` | the resource history of 30.8 (`${XDG_STATE_HOME}/foremain/peripheral/resources.jsonl`) | `host.name`, `foremain.mount` | designed (30.8) |
 | Work item | span per track or PR, from claim to merge | track records and the forge (21) | project, owner, outcome, wall time | designed, later step |
 | Model latency and finish reason | `gen_ai.response.finish_reasons` and a turn duration | the transcript's `stop_reason` and line times | | designed, later step; until then a turn span has zero duration |
 
@@ -2011,7 +2018,8 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 
 ```
  foremain top  12:58:31 UTC   ◆ 1 need you   ● 4 working   ⏸ 3 stopped   ○ 4 waiting
- ▌laptop 6 · live (this computer)   ▌buildbox 4 · 4s ago   ▌runner 2 · 4s ago
+ ▌laptop 6 · live (this computer) · load 3/8 · mem 5.1G free · / 41%   ▌runner 2 · 4s ago · load 1/4 · mem 6.2G free · / 22%
+ ▌buildbox 4 · 4s ago · load 9/16 · mem 41G free · /scratch full in 1h40m
  SUMMARY  2 min ago   v hides
    needs you  release prep: approve the push
 
@@ -2036,7 +2044,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 | Part | What it shows |
 |---|---|
 | Header | Clock, then the count in each group across every computer |
-| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count and how fresh its rows are; an SSH failure shows here in red |
+| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count, how fresh its rows are, and its headroom (30.8): load against cores, memory free, and the disk that most needs a person, yellow when close and red when out of room or filling within two hours. A computer's chip moves whole to the next line when it does not fit; an SSH failure shows here in red |
 | Summary | The digest the lens writes (`overview.json`): one line per category, item names shortened the same way as session names (27.3) |
 | Groups | Needs you (longest waiting first), working (latest first), stuck or stopped, waiting for your next message (latest first). Every computer's rows share one list per group |
 | Session line | Mark, computer, project, name, account (only when a computer has more than one), what it is doing, time since its last real exchange, the last ten minutes of activity (`█` working, `▁` idle). Narrow screens drop the activity strip, then the project, then shorten the name; rows never wrap |
@@ -2044,7 +2052,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 | Accounts | One table: each account on each computer, its limits, the sessions using it; a used-up limit in red with its reset time |
 | Buses | One line: each bus's freshest peer and how long ago, red on a warning |
 
-Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps, folder, harness, account, tab, session id), `o` brings the selected session's terminal tab forward, `a` shows folded sessions, `m` one computer at a time, `v` summary, `u` accounts, `q` quit. `foremain top --once [--width N]` prints one frame as text.
+Keys: `↑↓` select, `enter` details (last prompt, last reply, work-map steps, folder, harness, account, tab, session id), `o` brings the selected session's terminal tab forward, `a` shows folded sessions, `m` one computer at a time, `v` summary, `u` accounts, `l` links and files per session (37.2, designed), `q` quit. `foremain top --once [--width N]` prints one frame as text.
 
 ### 27.2 Rows: where they come from
 
@@ -2357,7 +2365,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 
 Peripheral awareness is foremAIn knowing everything outside a session that shapes how its agent behaves, on every machine, VM and container a session can run from, and saying where two of them differ. The same harness version, model and effort can behave worse on one machine because its sessions start with less: an older user instruction file, a smaller memory set, a plugin not enabled, hook events missing, or a session started in a folder that loads no project context at all. Peripheral awareness reads all of it, compares it across the fleet, reports the drift, and brings each machine to a declared state through pull-based convergence (22).
 
-Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written. Designed: the converge entries, the `top` badge and the keeper check. Rows below say which.
+Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry export are written; machine resources (30.8) are written as far as the model, the history with its disk forecast, and the headroom line in `top`. Designed: the converge entries, the `top` badge, the keeper check, and the resource gauges, warnings, admission and placement of 30.8. Rows below say which.
 
 ### 30.1 What is read
 
@@ -2374,6 +2382,9 @@ Status: `foremain peripheral fingerprint`, `diff`, `fleet` and the OpenTelemetry
 | MCP servers | `~/.claude.json` (or `.claude.json` inside a non-default config directory) and enabled plugins' `.mcp.json`: names | `[mcp_servers.*]`: names | `mcpServers`: names | | `mcp_servers`: names |
 | Account directories | `~/.claude` (`default`), each `~/.claude-acct-<name>`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs` | `CODEX_HOME` | | `PI_CODING_AGENT_DIR` | `HERMES_HOME` |
 | Session folders | each Claude Code registry's `sessions/*.json` (`cwd`, live by pid), foremAIn's registry for the other harnesses (worktree, else repository), and `--cwd` | | | | |
+| Browser profiles (37.3) | Chrome `Local State`: each profile's directory, name and Google sign-in; Playwright's user-data directory and whether it runs headless, from its MCP server config; designed | | | | |
+
+Machine resources (CPU, memory, disk) are read once per machine, not per harness, into the fingerprint's `resources` (30.8).
 
 **Rule:** a fingerprint carries names, hashes, sizes, line counts, modification times and Markdown headings. It never carries a file's body, a hook's command text, an MCP server's settings or an environment value. A test plants marker strings in each of those and fails if one reaches the output.
 
@@ -2440,6 +2451,40 @@ The privacy rule of 26.2 holds: names, hashes and counts only.
 | PA3 | OpenTelemetry span events, the drift gauges, `peripheral-drift.sql` | written |
 | PA4 | Converge entries for instructions, memory sets and plugin lists | designed |
 | PA5 | `top` drift badge; the keeper's daily check | designed |
+| PA6 | `foremain_core::peripheral_resources` (the resource model, parsers, disk forecast, headroom levels); the reader and history (`peripheral/resources.rs`); `resources` in the fingerprint and in `top --json`; the headroom line in `top` | written |
+| PA7 | Resource gauges and `resource-headroom.sql` (26.1); the keeper's warning line and routed ask | designed |
+| PA8 | Admission and placement guards (30.8) | designed |
+| PA9 | Network reachability and latency between computers; GPUs | designed |
+
+### 30.8 Machine resources
+
+Peripheral awareness owns the one model of each computer's resources; capacity (31.2, 31.4), the repeat-failure guard's placement and blocker triage, and the session ledger read it from `top --json` or the fingerprint rather than measuring again. The model is `foremain_core::peripheral_resources::Resources`.
+
+| What | Source | Status |
+|---|---|---|
+| CPU cores and load (1, 5, 15 minutes) | the machine's logical CPUs (`/proc/cpuinfo`, macOS `sysctl -n hw.logicalcpu`), not the process's CPU quota; `/proc/loadavg`, macOS `sysctl -n vm.loadavg` | written |
+| Memory available, swap | `/proc/meminfo` (`MemAvailable`, `SwapTotal`, `SwapFree`); macOS `hw.memsize` and `vm_stat` (free, inactive, speculative, purgeable pages) | written |
+| Disk per mount | `df -kP`: devices under `/dev` only, one row per device, no loop, snap, boot, `/run` or macOS `/System/Volumes/*` rows (on macOS `/` reports its APFS container's free space) | written |
+| History | `${XDG_STATE_HOME}/foremain/peripheral/resources.jsonl`: free space per mount, at most one sample a minute, a day kept; written by whatever reads this computer (`top`, `top --json`, `peripheral fingerprint`) | written |
+| Disk forecast | A least-squares line through the last hour's samples (at least 10 minutes of them); `full_in_secs` when free space is falling | written |
+| Network: tailnet reachability and latency between computers | | designed |
+| GPUs | | designed |
+
+| Level | Load (5-minute average) | Memory available | Disk |
+|---|---|---|---|
+| Yellow | above the core count | under 10% | 85% used, or full within a day |
+| Red | above twice the core count | under 5% | 95% used, or full within two hours |
+
+Swap is shown beside memory once a quarter of it is used. `top` shows each computer's headroom on its computers-line chip (27.1): load, memory, and the disk that most needs a person (filling soonest, else fullest).
+
+Where the rest goes, each in an existing place:
+
+| Part | Where | Status |
+|---|---|---|
+| History and forecasts as time series | Gauges beside `foremain.bus.peer.age` (26.1), saved query `resource-headroom.sql` (26.5) | designed |
+| Warnings | Reported like drift: the keeper posts one bus line when a computer goes yellow or red that was not before (30.6), to its owner as a routed ask (20) when red; the line names the fix | designed |
+| Admission and placement | Guards: the hook dispatcher refuses a local `cargo` build, and the job runner a job, when the computer is red on load or memory, and names the computer with room (`foremain top`), as other guards refuse with their fix (13); a new session is placed on the computer with the most headroom | designed |
+| Declared fixes | Where a fix changes a computer (a build-job cap, a scratch cleanup timer), it is desired state applied by converge (22) | designed |
 
 ## 31. Capacity awareness
 
@@ -2464,8 +2509,8 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 | Each account's usage per limit window and its reset | `accounts.json` per computer (27.4): `claude -p /usage` per config directory; Codex rollout files | written (27.4) |
 | The sign-in an account directory holds | `oauthAccount.emailAddress` in the directory's `.claude.json`; a change since the usage read drops that usage (31.6) | written |
 | Sessions stopped at a limit | The pane's last 30 lines (tmux `capture-pane`, iTerm2 `contents`): the menu (`Stop and wait for limit to reset`, `Switch to usage credits`, `/usage-credits`) or the notice (`You've hit your … limit · resets …`); the transcript's last notice where no pane is readable | written (panes); designed (transcript fallback) |
-| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; disk free on the job host | designed |
-| Machine CPU and RAM | `sysinfo` on each computer, in its `top --json` | designed |
+| Runner slots and headroom | A job queue's `STATUS` (27.2): running and queued per architecture, host state; the job host's disk and memory come from 30.8 (`top --json --queue` carries them) | designed (slots); written (disk and memory, 30.8) |
+| Machine CPU, memory and disk | The resource model of 30.8, in each computer's `top --json` and fingerprint | written (30.8) |
 | Backlog | Open track records (status, `blocked_on`), gate rows, queued asks, with what each waits for | designed |
 
 ### 31.3 Limit recovery
@@ -2484,7 +2529,7 @@ A build machine's `acct-rotate.sh` (a bash loop over named tmux windows, ceiling
 
 | Step | What it does | Status |
 |---|---|---|
-| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: CPU and RAM headroom | designed |
+| Free capacity | Per account: the room left before the ceiling in each window, against its reset; per runner: free slots per architecture; per computer: the headroom of 30.8 | designed |
 | Ready work | Backlog items whose dependencies are met and that nobody holds | designed |
 | Constraint | The stage with the longest queue against its capacity (most often one reviewer or lead); its WIP cap per reviewer (default 3 open PRs waiting on one reviewer) | designed |
 | Proposal | Lanes for ready items downstream of no saturated constraint, on the account and computer with the most room; runner jobs up to free slots; where the constraint is a person or a lead, a proposal to relieve it (a second reviewer lane, a smaller batch) instead of more lanes | designed |
@@ -2516,7 +2561,7 @@ An account directory's usage belongs to the account signed in when it was read. 
 | CA1 | `foremain_core::capacity`: limit detection, the recovery plan per sign-in kind, the pre-emptive move, keys and `keys_are_free`; the re-login fix in `accounts` | written |
 | CA2 | The keeper's limit recovery: pane reading (tmux, iTerm2), key sending through `keys_are_free`, resume under another config directory, the sign-in ask, bus lines | written |
 | CA2b | OpenTelemetry stop and resume events; the transcript fallback where no pane is readable | designed |
-| CA3 | Inputs: runner status, CPU and RAM, the backlog with dependencies | designed |
+| CA3 | Inputs: runner status and the backlog with dependencies (CPU, memory and disk are 30.8, written) | designed |
 | CA4 | The planner and `capacity.policy`; asks with a recommendation | designed |
 | CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
 | CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |
@@ -2720,7 +2765,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 ## 35. `foremain audit`
 
-**Status:** designed. This section is the design; the build order (35.10) says what is built.
+**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, operator type, closing line, terminal receipt, `--json`, history). Designed: AU2 to AU4. The build order (35.11) says which.
 
 `foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
 
@@ -2739,14 +2784,14 @@ One reader per harness turns its store into one event stream per session: model 
 
 | Harness | Store read | Token counts | Status |
 |---|---|---|---|
-| Claude Code | `~/.claude/projects/*/*.jsonl` and `*/subagents/*.jsonl` (`CLAUDE_CONFIG_DIR` respected) | per call, from `message.usage`, deduplicated on (`requestId`, `message.id`) as in 24.2 | designed |
-| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` respected) | per call, from `token_usage_record` or `event_msg`/`token_count` `last_token_usage` | designed |
-| pi | `~/.pi/agent/sessions/*/*.jsonl` | per call, from an assistant message's `usage` | designed |
-| Gemini CLI, Antigravity | `~/.gemini/tmp/*/chats/session-*.json` | per message `tokens` | designed |
+| Claude Code | `~/.claude/projects/*/*.jsonl` and `*/subagents/*.jsonl` (`CLAUDE_CONFIG_DIR` respected) | per call, from `message.usage`, deduplicated on (`requestId`, `message.id`) as in 24.2 | built |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` respected) | per call, from `token_usage_record` or `event_msg`/`token_count` `last_token_usage`; shell commands from `exec_command` calls and from the `exec_command` calls inside `exec` scripts | built |
+| pi | `~/.pi/agent/sessions/*/*.jsonl` | per call, from an assistant message's `usage`; a local provider (`ollama`, `lmstudio`) is counted, not priced | built |
+| Gemini CLI, Antigravity | `~/.gemini/tmp/*/chats/session-*.json` | per message `tokens` | designed (AU4); listed as found and not read |
 | Hermes | `~/.hermes/state.db` (SQLite, opened read-only and immutable) | per session totals | designed; counted as `granularity: session` |
 | Cursor agent, Grok Build, OpenClaw | their local session stores, when found | as each records them | designed: listed as found and not read until a reader exists |
 
-The window is the last 7 days by default (`--since 7d`, `--since 30d`, or a date). A session belongs to the window by the time of each event, so a session that started earlier counts only its events inside the window.
+Every file last changed inside the window (and the previous window, 35.7) is read, largest first, from a shared queue across all cores; a line whose timestamp is older than the earlier window is dropped before it is parsed. The window is the last 7 days by default (`--since 7d`, `--since 30d`, or a date). A session belongs to the window by the time of each event, so a session that started earlier counts only its events inside the window.
 
 ### 35.3 Waste categories
 
@@ -2761,9 +2806,9 @@ Each category is one rule over the event streams. A second of agent time and a t
 | `idle-on-you`: agents idle waiting on you | From the end of an agent's turn to the person's next prompt in the same session, for gaps from 1 minute to 4 hours that contain no limit notice. A longer gap is a parked session and is not counted | the gap | none | the needs-you queue on the phone with push (`foremain serve`, 11) and `foremain top` (27), which put the waiting question in front of the person | written |
 | `cache-expired`: context re-cached after a pause | A model call that follows a pause of over 5 minutes in its session and writes 50,000 tokens or more to the cache | none | its cache-write tokens at the write price minus the same tokens at the cache-read price: what the pause cost over a cache hit | the same needs-you queue: an answer within the cache lifetime keeps the cache | written |
 | `context-over-200k`: context carried past 200k | A model call whose context (input + cache write + cache read) is over 200,000 tokens, the default context budget of 25.1 | none | the call's input-side cost times (context − 200,000) / context | the `handoff` skill (built); the automatic context budget and handoff (25.1, designed) | built |
-| `destructive`: destructive commands attempted | A shell command that `foremain_core::guard::check_shell` refuses with the default context (destructive-git guard), plus a command a foremAIn hook already refused in the session (its result carries the refusal) | none | none | the guards (13.3) | built |
+| `destructive`: destructive commands attempted | A shell command that `foremain_core::guard::check_shell` refuses with the default context (destructive-git guard), plus a command a guard hook already refused in the session (its result carries foremAIn's override line, or its predecessor's `AGENT_ALLOW_` line), counted once per distinct command per session | none | none | the guards (13.3) | built |
 
-`destructive` prints its count and either `(would be refused)` or `(refused by foremAIn)` when every attempt was already refused. Durations come from the tool call's request and result times; a tool call whose result is missing (the session ended) has no duration and is not counted for time.
+`destructive` prints its count and `(would be refused)`, `(N already refused)` or `(all refused by a hook)`. Durations come from the tool call's request and result times; a tool call whose result is missing (the session ended) has no duration and is not counted for time.
 
 ### 35.4 Cost
 
@@ -2787,7 +2832,7 @@ One label for the person behind the fleet, from measured ratios over the window,
 | 8 | THE NIGHT SHIFT | over 30% of model calls between 00:00 and 05:00 local time | The agents keep the lights on. Somebody should tell the landlord. |
 | 9 | THE FOREMAN IN TRAINING | none of the above | Some waste, no single villain. The receipt has a line for each. |
 
-"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
+"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. "Active agent time" is the sum, per session, of the gaps of at most 10 minutes between its model calls and tool events. "At once" counts the sessions with a model call in the same 10-minute slot. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
 
 ### 35.6 The closing line
 
@@ -2795,13 +2840,13 @@ One sentence under the operator type, about the work, from fixed templates: thre
 
 ### 35.7 Week over week
 
-After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when they reach back that far (Claude Code keeps 30 days by default), else from the newest history line at least 6 days old. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
+After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
 
 ### 35.8 Output
 
 | Form | What it is |
 |---|---|
-| Terminal | The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
+| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
 | `--json` | Schema `audit.v1`: window, harnesses read and skipped with reasons, per-category count, seconds, money, the rule's parameters, totals, the operator type, the closing line, the previous window, the price table's date and the billing kind. No other fields |
 | `--image <file.png>` | The share image (35.9) |
 | `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
@@ -2827,10 +2872,10 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | Step | Built | Gate |
 |---|---|---|
 | AU0 | This section | |
-| AU1 | Readers for Claude Code, Codex, pi and Gemini; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
+| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
 | AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 | `install.sh --audit` and the npm installer in the release | Cold start under 30 seconds, measured |
-| AU4 | Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+| AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
 
 ## 36. Continuity through disruption
 
@@ -2842,7 +2887,7 @@ A restart, a power loss or a closed terminal stops every session on a computer a
 |---|---|---|---|
 | The ledger: which sessions should run, where, under which account, from which brief | `foremain sessions` (8.1) | `foremain sessions ledger record\|close\|list\|seed`; the dispatcher step `continuity.record` (9) | written |
 | Copies of the ledger on other computers | `sessions.bus`, as `sessions publish` does for summaries (12) | Each write posts the entry, topic `continuity`; `sessions ledger list --all` folds them | written |
-| Bringing sessions back | `foremain sessions open` (8.1) and the keeper unit | `foremain sessions restore`; the keeper's first pass after a boot runs it | designed |
+| Bringing sessions back | `foremain sessions open` (8.1) and the keeper | `foremain sessions restore`; with `sessions.restore_at_boot: true` the keeper runs it once after each boot | written |
 | Work in progress never lost | The keeper's periodic passes | A checkpoint pass every 15 minutes to `refs/foremain/wip/<session>` | designed |
 | No worktree in a folder a restart empties | The guards (13.3) | A guard in the hook dispatcher, refusing with the fix as guards do, and in `foremain track start` | designed |
 | Long runs | The ledger entry | `foremain sessions ledger run start\|phase\|end` | designed |
@@ -2864,6 +2909,7 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 | `loop_cadence`, `watchers` | Its `/loop` (interval or `dynamic`, and the prompt) and the background watchers it armed | The session (`--loop`, `--watcher`) |
 | `doing`, `next_step` | One line each | The session and the handoff skill (`--doing`, `--next`) |
 | `runs` | Long runs: id, what, phase reached, resume and restart commands | `sessions ledger run` (designed) |
+| `links`, `files` | What the session made and opened in the last 24 hours, with the account (37.1) | The keeper from the transcript; `tool.before` (designed) |
 | `state`, `closed_reason` | `active` or `closed`, and why | `close`, the close-out, `SessionEnd` |
 | `since`, `updated` | RFC 3339; the newest copy wins when copies meet | Every write |
 
@@ -2882,9 +2928,19 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 | Coordinators first, then leads, reviewers and workers | The sessions that direct others are back to direct them |
 | No credential in an entry or on the bus | Entries name a config directory and a brief path, never their contents |
 
-### 36.3 Restore (designed)
+### 36.3 Restore (written)
 
-`foremain sessions restore [--dry-run]`, run by the keeper on its first pass after a boot and by hand: for every active entry for this computer that is not running (a registry file from before the boot does not count), coordinators first: when its folder is gone and it was a linked worktree on a branch, recreate the worktree at the same path from the local branch (or the pushed one) and take back its checkpoint when it was made on the same commit; then resume the session by id under its config directory, in its tmux window (Linux) or iTerm2 tab (macOS), as `sessions open` does, with a preamble naming what it was doing, its next step, its brief, who it reports to, the loop and watchers to re-arm, its open runs and where its checkpoint is. Entries idle over 72 hours are skipped with the reason. The keeper unit is ordered after the computer's persistent tmux units.
+`foremain sessions restore [--dry-run] [--only <session>] [--max-idle-hours 72] [--terminal ...]`, by hand, and by the keeper once after each boot when `sessions.restore_at_boot: true` (off by default, 13.1). It reads the ledger (with the bus copies) and takes every active entry for this computer that is not running, coordinators first, then leads, reviewers and workers.
+
+| Step | What happens | Status |
+|---|---|---|
+| Running? | Live in Claude Code's registry, or named on a running command line. A registry file last written before this boot does not count: after a restart its process id belongs to another process | written |
+| Idle | A session whose transcript is older than `--max-idle-hours` (72; 0 for no limit) is skipped with the reason and left to `sessions open` | written |
+| Folder gone | A linked worktree on a branch is recreated at the same path, from the local branch when the repository has it, else from `origin`; the session's checkpoint (36.4) is taken back as uncommitted changes when it was made on the same commit. Otherwise the entry is skipped with the reason | written |
+| Resume | Through `sessions open`: the launcher clears the caller's harness variables, exports the entry's `CLAUDE_CONFIG_DIR` so it resumes under its own account, `cd`s to its folder and resumes it by id, started with its preamble: what it was doing, its next step, its brief, who it reports to, the `/loop` and watchers to re-arm, its open runs and its checkpoint ref. Tabs open in the terminal `sessions open` picks (iTerm2 or WezTerm on macOS, tmux session `foremain` elsewhere) | written |
+| Boot | The keeper notes the boot's start time in its folder, so restore runs once per boot whatever the keeper's restarts | written |
+
+Exit 1 when a worktree could not be recreated; every skipped or failed entry is named with its reason.
 
 ### 36.4 Work in progress and the worktree guard (designed)
 
@@ -2904,8 +2960,73 @@ Before a restart, `foremain sessions restore --drill-prepare` checkpoints and no
 |---|---|---|
 | CO0 | This section | written |
 | CO1 | The ledger: `continuity-entry.v1`, `sessions ledger record\|close\|list\|seed`, the dispatcher step, bus copies | written |
-| CO2 | `sessions restore` and the keeper's restore after boot | designed |
+| CO2 | `sessions restore` and the keeper's restore after boot | written |
 | CO3 | The keeper's checkpoint pass and the worktree guard | designed |
 | CO4 | `sessions ledger run` | designed |
 | CO5 | The service-account token in restore's launchers | designed |
 | CO6 | The drill on a VM, weekly; once on a build machine | designed |
+
+## 37. Links and files per session
+
+A person who sees a pull request open in a browser, or a PDF appear in Downloads, can find out from foremAIn which session made it, which session opened it, and under which account. The same view opens a link in the browser profile signed in to the account that made it, and warns instead when no profile matches, as when a Claude artifact made by one Claude account would open in a browser signed in to another. This section adds no subsystem: links and files are fields of the session ledger (36.2), read by the existing per-harness transcript readers, shown as a view of `foremain top` (27), listed by `foremain sessions links` (8.1), and kept off the person's screen by a guard in the hook dispatcher (9, 13.3). Browser profiles are machine facts of the peripheral fingerprint (30.1). Every part is designed.
+
+### 37.1 What is recorded
+
+Each ledger entry gains `links` and `files`: what the session made or opened, with when, what kind, and the account that did it. The keeper fills them from each live session's transcript, read from the last offset it reached with the harness's transcript reader (`sessions/collect.rs`); the dispatcher's `tool.before` step records an opening as the command is about to run. Entries keep the last 24 hours, at most 200 links and 200 files; the ledger's bus copies carry them to the other computers, so a view on the laptop shows what a session on another computer made.
+
+| Record | Kind | Read from | Status |
+|---|---|---|---|
+| Link made | `pr`, `issue`, `release` | The URL `gh pr create`, `gh issue create`, `gh release create` or a forge API call printed (tool result) | designed |
+| Link made | `artifact`, `doc` | The URL a publishing tool returned (Claude artifacts, Claude Docs, other MCP publishing tools) | designed |
+| Link made | `posted` | A URL in text the session posted: a PR or issue comment, a bus message, a chat message | designed |
+| Link opened | `open` | `open <url>` (macOS), `xdg-open <url>`, `python -m webbrowser`, `gh ... --web` or `-w`, in a shell call | designed |
+| Link opened | `browser` | Browser tools: Playwright `browser_navigate`, Claude in Chrome navigation, the desktop app's built-in browser | designed |
+| File made | `pdf`, `pptx`, `docx`, `xlsx`, `image`, `html`, `archive`, `other` | A file the session wrote or exported outside any git checkout: the Write tool's path, a shell command's output path (`-o`, `--output`, `>`), an export tool's result. Kind from the extension; size and modification time read when recorded | designed |
+| File landed | the file's kind | The landing tool's records (`~/.claude/landing/ledger.json`, `moves.tsv`): the path, send or keep, the recipient and the `--why`. A landed file is joined to the file record for the same path, so the view and landing agree | designed |
+
+| Field | Holds |
+|---|---|
+| `at`, `kind`, `url` or `path` | When, what kind, the link or the file path. A URL's query parameters that look like credentials (`token`, `sig`, `key`, `code` and the `redact` patterns) are removed before it is stored |
+| `made_or_opened` | `made`, `opened` or `landed` |
+| `account` | The Claude account (the entry's config directory), and when known the GitHub login whose token made a forge link (the login `gh` used for that repository) or the account a publishing tool reports |
+| `opener` | For an opening: the command, or the browser tool and its profile or user-data directory |
+| `size`, `landing` | For a file: bytes, and the landing record (send or keep, area, recipient, why) |
+
+A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its folder) is not recorded: the repository already records its own files. A file in the session's scratchpad is recorded only when it has one of the document kinds above.
+
+### 37.2 The view
+
+`foremain top` key `l` switches to the links view: each session with what it made and opened in the last hour, newest first, one line per link or file, under the session's usual row. A session that opened more than one link in that hour, or made more than one file, carries a note with the count. `foremain sessions links [--hours 1] [--session <ref>] [--json]` prints the same.
+
+| Key in the view | Does | Status |
+|---|---|---|
+| `enter` | Open the selected link with `sessions open-link` (37.3), or the file with the system's opener | designed |
+| `f` | Reveal the file in its folder (`open -R` on macOS, the folder with `xdg-open` on Linux) | designed |
+| `r` | Show the file's landing record | designed |
+| `l` | Back to the sessions view | designed |
+
+### 37.3 Opening in the right browser profile
+
+`foremain sessions open-link <url | link id> [--profile <name>]` opens a link in the browser profile signed in to the account that made it. Profiles are machine facts (30.1); which account each profile is signed in to comes from `sessions.browser_profiles` in the config (8.2), and the Google account Chrome shows for a profile is read from Chrome's `Local State` (`profile.info_cache.<dir>.user_name`) to check it. A sign-in to Claude's web app or to GitHub inside a profile is not readable without its cookies, which foremAIn does not read, so those come only from the config.
+
+| Case | Result | Status |
+|---|---|---|
+| One profile is declared for the link's account | Opened there: `open -na "Google Chrome" --args --profile-directory=<dir> <url>` on macOS, `google-chrome --profile-directory=<dir> <url>` on Linux; Playwright profiles by their user-data directory | designed |
+| No profile matches, or more than one | Not opened. Exit 1 with the link, the account that made it, the profiles that exist and their accounts, and the fix: add the profile to `sessions.browser_profiles`, or pass `--profile` | designed |
+| `--profile` names a profile declared for another account | Not opened; the same message, naming the mismatch | designed |
+
+### 37.4 Keeping links off the person's screen
+
+`guard.links` (off by default, 13.1; on with `policies.links: route`) refuses a shell call that would open a link in the person's own browser (`open <url>`, `xdg-open <url>`, `gh ... --web`, `python -m webbrowser`). The refusal says the link is recorded and where to open it: `foremain top`, key `l`, or `foremain sessions open-link <id>`; the one-shot override is `FOREMAIN_ALLOW=links`. A browser tool's navigation (Playwright `browser_navigate`, Claude in Chrome) is refused the same way when its browser runs headed, which the fingerprint reads from the tool's MCP server config (Playwright's `--headless` argument, 30.1); a headless one is allowed, and every navigation is recorded either way.
+
+### 37.5 Build order
+
+| Step | Built | Status |
+|---|---|---|
+| LV0 | This section | written |
+| LV1 | `links` and `files` in `continuity-entry` (schema v2), filled from Claude Code transcripts and `tool.before`; `sessions links` | designed |
+| LV2 | The `l` view in `top`, with the counts note | designed |
+| LV3 | Browser profiles in the fingerprint; `sessions.browser_profiles`; `sessions open-link` with the mismatch warning | designed |
+| LV4 | Landing records joined to files; `f` and `r` in the view | designed |
+| LV5 | `guard.links` | designed |
+| LV6 | The Codex, Gemini, pi and Hermes transcript readers' links and files | designed |
