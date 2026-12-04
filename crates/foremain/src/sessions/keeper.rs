@@ -411,6 +411,7 @@ pub fn run(
     let mut last_publish: Option<Instant> = None;
     let mut last_limits: Option<Instant> = None;
     let mut last_fleet: Option<Instant> = None;
+    let mut last_resources: Option<Instant> = None;
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
     loop {
@@ -467,6 +468,14 @@ pub fn run(
                 if last_fleet.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
                     last_fleet = Some(Instant::now());
                     fleet_once(&ctx);
+                }
+                // This computer's headroom: gauges, and a warning when a
+                // reading turns yellow or red (30.8).
+                if last_resources.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
+                    last_resources = Some(Instant::now());
+                    if let Some(l) = crate::peripheral::resources::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
+                    }
                 }
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {

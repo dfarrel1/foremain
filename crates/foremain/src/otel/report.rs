@@ -35,6 +35,11 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
         "Peripheral drift per machine and day, beside weighted tokens and sessions (design 30.5)",
         include_str!("../../../../docs/observability/queries/peripheral-drift.sql"),
     ),
+    (
+        "resource-headroom",
+        "Load against cores, memory and disk free, and disk forecasts per machine and hour (design 30.8)",
+        include_str!("../../../../docs/observability/queries/resource-headroom.sql"),
+    ),
 ];
 
 /// The default `ClickHouse` HTTP address (the store recipe's).
