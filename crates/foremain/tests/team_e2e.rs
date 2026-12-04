@@ -464,12 +464,77 @@ impl Drop for Person {
 
 const SHARED: (&str, &str) = ("FOREMAIN_BUS_SHARED", "1");
 
+// ---------- links the test can cut ----------
+
+/// A TCP relay in front of one person's team link, used by one other
+/// person: the directory each person's daemon reads names the relays, so
+/// every link between two people runs through one the test can cut (close
+/// every connection and refuse new ones) and restore. A cut is a partition:
+/// both sides keep running and accepting their own sessions' posts.
+struct Relay {
+    port: u16,
+    cut: Arc<std::sync::atomic::AtomicBool>,
+    conns: Arc<Mutex<Vec<std::net::TcpStream>>>,
+}
+
+fn relay(target: u16) -> Relay {
+    use std::sync::atomic::Ordering;
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let cut = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let conns: Arc<Mutex<Vec<std::net::TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+    let (c2, k2) = (cut.clone(), conns.clone());
+    std::thread::spawn(move || {
+        for inbound in l.incoming().flatten() {
+            if c2.load(Ordering::SeqCst) {
+                let _ = inbound.shutdown(std::net::Shutdown::Both);
+                continue;
+            }
+            let Ok(outbound) = std::net::TcpStream::connect(("127.0.0.1", target)) else {
+                continue;
+            };
+            let pipe = |mut from: std::net::TcpStream, mut to: std::net::TcpStream| {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                });
+            };
+            {
+                let mut k = k2.lock().unwrap();
+                k.push(inbound.try_clone().unwrap());
+                k.push(outbound.try_clone().unwrap());
+            }
+            pipe(inbound.try_clone().unwrap(), outbound.try_clone().unwrap());
+            pipe(outbound, inbound);
+        }
+    });
+    Relay { port, cut, conns }
+}
+
+impl Relay {
+    fn cut(&self) {
+        self.cut.store(true, std::sync::atomic::Ordering::SeqCst);
+        for s in self.conns.lock().unwrap().drain(..) {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn restore(&self) {
+        self.cut.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+// ---------- the team ----------
+
 /// Three people, their daemons running, every directory listing them all.
 struct Team {
     a: Person,
     b: Person,
     c: Person,
     members: Vec<(Value, Value)>,
+    /// `relays[v][t]`: the relay person `v`'s daemon reaches person `t`
+    /// through (`None` on the diagonal).
+    relays: Vec<Vec<Option<Relay>>>,
     otel: Collector,
 }
 
@@ -503,30 +568,69 @@ fn team() -> Team {
     );
     let c = Person::new("teammate-c", "party-c", "pi", "ollama-qwen", &otel.endpoint);
     let members = vec![a.member(), b.member(), c.member()];
-    let d = directory(
-        &members.iter().collect::<Vec<_>>(),
-        &[("teammate-c", "reviewer")],
-    );
+    let ports = [a.team_port, b.team_port, c.team_port];
+    let relays = (0..3)
+        .map(|v| {
+            (0..3)
+                .map(|t| (v != t).then(|| relay(ports[t])))
+                .collect()
+        })
+        .collect();
     let mut t = Team {
         a,
         b,
         c,
         members,
+        relays,
         otel,
     };
-    for p in [&t.a, &t.b, &t.c] {
-        p.set_directory(&d);
-    }
+    t.set_directories(&[0, 1, 2], &[0, 1, 2]);
     t.a.start();
     t.b.start();
     t.c.start();
-    // Linked: a line from each reaches the others.
     t
 }
 
 impl Team {
     fn all(&self) -> [&Person; 3] {
         [&self.a, &self.b, &self.c]
+    }
+
+    /// Write, for each of `viewers`, the directory of `members`, with every
+    /// other person's endpoint replaced by the viewer's relay to them: the
+    /// same people, machines and keys, reached through links the test owns.
+    fn set_directories(&self, viewers: &[usize], members: &[usize]) {
+        for &v in viewers {
+            let mut list: Vec<(Value, Value)> = members.iter().map(|&i| self.members[i].clone()).collect();
+            for (m, &i) in list.iter_mut().zip(members) {
+                if let Some(r) = &self.relays[v][i] {
+                    m.1["endpoints"] = json!([format!("tls/127.0.0.1:{}", r.port)]);
+                }
+            }
+            let d = directory(&list.iter().collect::<Vec<_>>(), &[("teammate-c", "reviewer")]);
+            self.all()[v].set_directory(&d);
+        }
+    }
+
+    /// Cut every link to and from person `i`.
+    fn partition(&self, i: usize) {
+        for v in 0..3 {
+            for t in 0..3 {
+                if (v == i || t == i) && v != t {
+                    self.relays[v][t].as_ref().unwrap().cut();
+                }
+            }
+        }
+    }
+
+    fn heal(&self, i: usize) {
+        for v in 0..3 {
+            for t in 0..3 {
+                if (v == i || t == i) && v != t {
+                    self.relays[v][t].as_ref().unwrap().restore();
+                }
+            }
+        }
     }
 
     fn logs(&self) -> String {
@@ -546,6 +650,24 @@ impl Team {
             );
         }
     }
+
+    /// Every hop span the collector has received.
+    fn hops(&self) -> Vec<(String, String, String, String, bool, String)> {
+        self.otel
+            .spans()
+            .iter()
+            .filter_map(|s| {
+                Some((
+                    attr(s, "foremain.hop")?.to_owned(),
+                    attr(s, "foremain.party").unwrap_or("").to_owned(),
+                    attr(s, "foremain.owner").unwrap_or("").to_owned(),
+                    attr(s, "messaging.message.id").unwrap_or("").to_owned(),
+                    attr(s, "foremain.hop.outcome") == Some("refused"),
+                    s["traceId"].as_str().unwrap_or("").to_owned(),
+                ))
+            })
+            .collect()
+    }
 }
 
 fn post(p: &Person, session: &str, msg: &str, to: &str) -> String {
@@ -556,114 +678,52 @@ fn post(p: &Person, session: &str, msg: &str, to: &str) -> String {
     p.ok(session, &[SHARED], &args).trim().to_owned()
 }
 
-/// A message from party A's Codex session reaches party B's Claude Code
-/// session (its prompt hook delivers it), B acknowledges it, the ack comes
-/// back to A; every hop is a span in one trace with the party and person
-/// who acted (design 26.1).
+/// The ids of the team-space events in a file, in file order.
+fn ids(file: &str) -> Vec<String> {
+    file.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v["id"].as_str().map(String::from))
+        .collect()
+}
+
+/// Scenario 1: a message from party A's Codex session on machine 1 reaches
+/// party B's Claude Code session on machine 2 (its prompt hook puts it in
+/// the session's context) and is acknowledged; the acknowledgement comes
+/// back to A.
 #[test]
-fn a_message_crosses_parties_and_is_acked_with_every_hop_observed() {
+fn scenario_1_a_message_from_party_a_codex_on_machine_1_reaches_party_b_claude_on_machine_2_and_is_acked() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
-    // B's session exists before the message (it has had its first turn).
     b.deliver("b-claude", "SessionStart");
-    // The person runs `otel flush` once to set its cursors (history is
-    // the backfill's).
-    for p in t.all() {
-        p.ok("", &[], &["otel", "flush"]);
-    }
-
     let id = post(a, "a-codex", "hello from party-a codex", "party:party-b");
     t.wait_all(&id, &[b, c]);
     let shown = b.deliver("b-claude", "UserPromptSubmit");
-    assert!(
-        shown.contains("hello from party-a codex"),
-        "delivered: {shown:?}\nB's team file:\n{}\ndeliver.log:\n{}",
-        b.team_file(),
-        fs::read_to_string(b.root.join("state/foremain/deliver.log")).unwrap_or_default()
+    assert!(shown.contains("hello from party-a codex"), "delivered: {shown:?}");
+    b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS, "--note", "seen"]);
+    wait_until(
+        || a.team_file().lines().any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id)),
+        "the ack on A",
+        || t.logs(),
     );
-    assert!(
-        shown.contains("external=true") || shown.contains(NS),
-        "{shown}"
-    );
-    b.ok(
-        "b-claude",
-        &[SHARED],
-        &["bus", "ack", &id, "--ns", NS, "--note", "seen"],
-    );
-    let back: Vec<Value> = {
-        wait_until(
-            || {
-                a.team_file()
-                    .lines()
-                    .any(|l| l.contains("\"topic\":\"ack\"") && l.contains(&id))
-            },
-            "the ack on A",
-            || t.logs(),
-        );
-        a.team_file()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .filter(|v: &Value| v["topic"] == "ack")
-            .collect()
-    };
-    assert_eq!(back[0]["ref_id"], id.as_str());
-    assert_eq!(back[0]["party"], "party-b");
-    assert_eq!(back[0]["owner"], "teammate-b");
-    assert_eq!(back[0]["provider"], "claude-code");
-
-    // Observability: every hop, on every machine, in one trace.
-    std::thread::sleep(Duration::from_millis(500));
-    for p in t.all() {
-        p.ok("", &[], &["otel", "flush"]);
-    }
-    let spans: Vec<Value> = t
-        .otel
-        .spans()
-        .into_iter()
-        .filter(|s| attr(s, "foremain.hop").is_some())
-        .filter(|s| {
-            attr(s, "messaging.message.id") == Some(id.as_str())
-                || attr(s, "foremain.bus.ref_id") == Some(id.as_str())
-        })
-        .collect();
-    let seen: Vec<(String, String, String)> = spans
-        .iter()
-        .map(|s| {
-            (
-                attr(s, "foremain.hop").unwrap().to_owned(),
-                attr(s, "foremain.party").unwrap_or("").to_owned(),
-                attr(s, "foremain.owner").unwrap_or("").to_owned(),
-            )
-        })
-        .collect();
-    for want in [
-        ("post", "party-a", "admin-a"),
-        ("relay", "party-b", "teammate-b"),
-        ("relay", "party-c", "teammate-c"),
-        ("deliver", "party-b", "teammate-b"),
-        ("ack", "party-b", "teammate-b"),
-        ("relay", "party-a", "admin-a"),
-    ] {
-        assert!(
-            seen.iter()
-                .any(|(h, p, o)| (h.as_str(), p.as_str(), o.as_str()) == want),
-            "no {want:?} hop in {seen:?}"
-        );
-    }
-    let trace = &spans[0]["traceId"];
-    assert!(spans.iter().all(|s| &s["traceId"] == trace), "{spans:#?}");
-    let all = serde_json::to_string(&*t.otel.bodies.lock().unwrap()).unwrap();
-    assert!(
-        !all.contains("hello from party-a codex"),
-        "message text exported"
-    );
+    let ack: Value = a
+        .team_file()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|v| v["topic"] == "ack")
+        .unwrap();
+    assert_eq!(ack["ref_id"], id.as_str());
+    assert_eq!(ack["party"], "party-b");
+    assert_eq!(ack["owner"], "teammate-b");
+    assert_eq!(ack["provider"], "claude-code");
+    assert_eq!(ack["agent"], "anthropic-claude");
 }
 
-/// An ask routed to a person arrives on that person's queue, not the
-/// sender's and not a third teammate's; the third teammate may not answer
+/// Scenario 2: an ask routed to the owning human of the target arrives on
+/// that person's surface (their `asks list`), not the sender's and not a
+/// third teammate's; the third teammate may not answer
 /// it; the person's answer comes back to the asking session's next prompt.
 #[test]
-fn a_routed_ask_reaches_its_person_and_only_them() {
+fn scenario_2_an_ask_routed_to_the_owning_human_of_the_target_arrives_on_that_persons_surface_not_the_senders() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     let out = a.ok(
@@ -726,10 +786,10 @@ fn a_routed_ask_reaches_its_person_and_only_them() {
     assert!(!hook("a-codex").contains("answered"), "delivered twice");
 }
 
-/// Claims and conflict warnings cross parties: a track claimed by A is
+/// Scenario 3: claims and conflict warnings across parties: a track claimed by A is
 /// refused to B by name, and a claim overlapping A's paths warns on C.
 #[test]
-fn claims_and_conflicts_cross_parties() {
+fn scenario_3_claims_and_conflict_warnings_across_parties() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     let o = a.run(
@@ -771,18 +831,16 @@ fn claims_and_conflicts_cross_parties() {
     );
 }
 
-/// A removed teammate's events are refused on every daemon, without a
-/// restart; the remaining two keep working.
+/// Scenario 4: a removed teammate's events are refused on every daemon,
+/// without a restart; the remaining two keep working.
 #[test]
-fn a_removed_teammate_is_refused_everywhere_without_restart() {
+fn scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     let before = post(c, "c-pi", "c before removal", "");
     t.wait_all(&before, &[a, b]);
 
-    let without_c = directory(&[&t.members[0], &t.members[1]], &[]);
-    a.set_directory(&without_c);
-    b.set_directory(&without_c);
+    t.set_directories(&[0, 1], &[0, 1]);
     for p in [a, b] {
         wait_until(
             || p.log().contains("removed party-c"),
@@ -810,36 +868,122 @@ fn a_removed_teammate_is_refused_everywhere_without_restart() {
     assert!(a.holds(&before), "what arrived before the removal stays");
 }
 
-/// Delivery holds across a partition: B's daemon is frozen (it neither
-/// sends nor answers, as when its network is cut), A and C keep talking,
-/// and when B comes back it catches up on everything it missed.
+/// Scenario 5: delivery holds across a partition and catches up after it.
+/// Every link to and from B is cut (B's daemon keeps running); both sides
+/// keep accepting their own sessions' posts during the cut; once the links
+/// are back every machine holds every event exactly once, in each sender's
+/// order.
 #[test]
-fn delivery_holds_across_a_partition_and_catches_up() {
+fn scenario_5_delivery_holds_across_a_partition_and_catches_up_after_it() {
     let t = team();
     let (a, b, c) = (&t.a, &t.b, &t.c);
     let warm = post(a, "a-codex", "before the partition", "");
     t.wait_all(&warm, &[b, c]);
 
-    b.signal("-STOP");
-    let during: Vec<String> = (0..3)
-        .map(|i| {
-            post(
-                a,
-                "a-codex",
-                &format!("during the partition {i}"),
-                "party:party-b",
-            )
-        })
+    t.partition(1);
+    let from_a: Vec<String> = (0..3)
+        .map(|i| post(a, "a-codex", &format!("a during the partition {i}"), ""))
+        .collect();
+    let from_b: Vec<String> = (0..3)
+        .map(|i| post(b, "b-claude", &format!("b during the partition {i}"), ""))
         .collect();
     let from_c = post(c, "c-pi", "c during the partition", "");
-    t.wait_all(&during[2], &[c]);
+    // A and C still talk; B's posts stay on B.
+    t.wait_all(&from_a[2], &[c]);
     t.wait_all(&from_c, &[a]);
-    assert!(!b.holds(&during[0]), "a frozen daemon received an event");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!b.holds(&from_a[0]) && !a.holds(&from_b[0]) && !c.holds(&from_b[0]), "the cut leaked");
 
-    b.signal("-CONT");
-    for id in during.iter().chain([&from_c]) {
-        t.wait_all(id, &[b]);
+    t.heal(1);
+    let everything: Vec<&String> = from_a.iter().chain(&from_b).chain([&from_c, &warm]).collect();
+    for id in &everything {
+        t.wait_all(id, &[a, b, c]);
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    for p in t.all() {
+        let held = ids(&p.team_file());
+        for id in &everything {
+            assert_eq!(held.iter().filter(|h| h == id).count(), 1, "{} holds {id} not once", p.party);
+        }
+        for sender in [&from_a, &from_b] {
+            let pos: Vec<usize> = sender
+                .iter()
+                .map(|id| held.iter().position(|h| h == id).unwrap())
+                .collect();
+            assert!(pos.windows(2).all(|w| w[0] < w[1]), "{} has a sender's events out of order: {pos:?}", p.party);
+        }
     }
     let shown = b.deliver("b-claude", "SessionStart");
-    assert!(shown.contains("during the partition 2"), "{shown}");
+    assert!(shown.contains("a during the partition 2"), "{shown}");
+}
+
+/// Scenario 6: observability shows every hop with its party and owner: a
+/// message's post, each daemon's relay, the delivery into the session and
+/// the acknowledgement are spans in one trace, each with `foremain.party`
+/// and `foremain.owner`, on all three parties' machines; a removed party's
+/// event shows as refused relays; no message text is exported.
+#[test]
+fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
+    let t = team();
+    let (a, b, c) = (&t.a, &t.b, &t.c);
+    b.deliver("b-claude", "SessionStart");
+    // Each person's first flush sets its cursors.
+    for p in t.all() {
+        p.ok("", &[], &["otel", "flush"]);
+    }
+    let id = post(a, "a-codex", "hello from party-a codex", "party:party-b");
+    t.wait_all(&id, &[b, c]);
+    b.deliver("b-claude", "UserPromptSubmit");
+    b.ok("b-claude", &[SHARED], &["bus", "ack", &id, "--ns", NS]);
+    wait_until(|| a.holds("\"topic\":\"ack\""), "the ack on A", || t.logs());
+
+    // A removed party's event: refused on A and B.
+    t.set_directories(&[0, 1], &[0, 1]);
+    for p in [a, b] {
+        wait_until(|| p.log().contains("removed party-c"), "the removal", || t.logs());
+    }
+    let late = post(c, "c-pi", "after the removal", "");
+    wait_until(
+        || [a, b].iter().all(|p| {
+            fs::read_to_string(p.root.join("state/foremain/otel/bus-hops.jsonl"))
+                .unwrap_or_default()
+                .contains(&late)
+        }),
+        "the refusals to be recorded",
+        || t.logs(),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    for p in t.all() {
+        p.ok("", &[], &["otel", "flush"]);
+    }
+    let hops = t.hops();
+    // The message's trace: its post's, which every other hop of it (the
+    // ack and the ack's relays included) joins.
+    let trace = hops
+        .iter()
+        .find(|h| h.3 == id && h.0 == "post")
+        .map(|h| h.5.clone())
+        .expect("no post span");
+    let of_msg: Vec<_> = hops.iter().filter(|h| h.5 == trace).collect();
+    for want in [
+        ("post", "party-a", "admin-a"),
+        ("relay", "party-b", "teammate-b"),
+        ("relay", "party-c", "teammate-c"),
+        ("deliver", "party-b", "teammate-b"),
+        ("ack", "party-b", "teammate-b"),
+        ("relay", "party-a", "admin-a"),
+    ] {
+        assert!(
+            of_msg.iter().any(|h| (h.0.as_str(), h.1.as_str(), h.2.as_str()) == want && !h.4),
+            "no {want:?} hop in {of_msg:?}"
+        );
+    }
+    for (party, owner) in [("party-a", "admin-a"), ("party-b", "teammate-b")] {
+        assert!(
+            hops.iter().any(|h| h.3 == late && h.0 == "relay" && h.4 && h.1 == party && h.2 == owner),
+            "no refused relay by {party}: {hops:?}"
+        );
+    }
+    let all = serde_json::to_string(&*t.otel.bodies.lock().unwrap()).unwrap();
+    assert!(!all.contains("hello from party-a codex") && !all.contains("after the removal"), "message text exported");
 }
