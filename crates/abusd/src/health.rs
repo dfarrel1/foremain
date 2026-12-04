@@ -246,22 +246,22 @@ mod tests {
 
     #[test]
     fn canaries_verify_only_from_the_named_machine() {
-        let a = SigningKey::from_bytes(&[1u8; 32]);
-        let b = SigningKey::from_bytes(&[2u8; 32]);
-        let trust = trust_of(&[(&a, "p", "alpha"), (&b, "p", "beta")]);
+        let ka = SigningKey::from_bytes(&[1u8; 32]);
+        let kb = SigningKey::from_bytes(&[2u8; 32]);
+        let trust = trust_of(&[(&ka, "p", "alpha"), (&kb, "p", "beta")]);
         let parties = vec!["p".to_string()];
-        let c = canary("alpha", &["goat"], "h");
-        assert_eq!(verify_canary(&sign_canary(&a, &c), &trust, &parties).unwrap(), c);
+        let cy = canary("alpha", &["goat"], "h");
+        assert_eq!(verify_canary(&sign_canary(&ka, &cy), &trust, &parties).unwrap(), cy);
         // Signed by beta's key but claiming to be alpha.
-        assert!(verify_canary(&sign_canary(&b, &c), &trust, &parties).is_err());
+        assert!(verify_canary(&sign_canary(&kb, &cy), &trust, &parties).is_err());
         // Tampered after signing.
-        let mut v: serde_json::Value = serde_json::from_slice(&sign_canary(&a, &c)).unwrap();
-        v["canary"]["buses"] = serde_json::json!(["other"]);
-        assert!(verify_canary(&serde_json::to_vec(&v).unwrap(), &trust, &parties).is_err());
+        let mut val: serde_json::Value = serde_json::from_slice(&sign_canary(&ka, &cy)).unwrap();
+        val["canary"]["buses"] = serde_json::json!(["other"]);
+        assert!(verify_canary(&serde_json::to_vec(&val).unwrap(), &trust, &parties).is_err());
         // Unknown key, foreign lane.
-        let x = SigningKey::from_bytes(&[3u8; 32]);
-        assert!(verify_canary(&sign_canary(&x, &c), &trust, &parties).is_err());
-        assert!(verify_canary(&sign_canary(&a, &c), &trust, &["q".to_string()]).is_err());
+        let kx = SigningKey::from_bytes(&[3u8; 32]);
+        assert!(verify_canary(&sign_canary(&kx, &cy), &trust, &parties).is_err());
+        assert!(verify_canary(&sign_canary(&ka, &cy), &trust, &["q".to_string()]).is_err());
     }
 
     /// Regression for the 29 Nov outage: both daemons ran and said ready for
@@ -303,10 +303,10 @@ mod tests {
 
     #[test]
     fn expected_peers_are_other_trusted_machines_of_the_lane() {
-        let a = SigningKey::from_bytes(&[1u8; 32]);
-        let b = SigningKey::from_bytes(&[2u8; 32]);
-        let c = SigningKey::from_bytes(&[3u8; 32]);
-        let trust = trust_of(&[(&a, "p", "alpha"), (&b, "p", "beta"), (&c, "q", "gamma")]);
+        let ka = SigningKey::from_bytes(&[1u8; 32]);
+        let kb = SigningKey::from_bytes(&[2u8; 32]);
+        let cy = SigningKey::from_bytes(&[3u8; 32]);
+        let trust = trust_of(&[(&ka, "p", "alpha"), (&kb, "p", "beta"), (&cy, "q", "gamma")]);
         assert_eq!(expected_peers(&trust, &["p".into()], "alpha"), vec!["beta".to_string()]);
     }
 }

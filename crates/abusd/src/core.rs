@@ -143,7 +143,7 @@ pub struct DaemonConfig {
     pub poll_ms: u64,
     #[serde(default = "default_repair_seconds")]
     pub repair_seconds: u64,
-    /// Seconds between canaries (crate::health).
+    /// Seconds between canaries (`crate::health`).
     #[serde(default = "default_canary_seconds")]
     pub canary_seconds: u64,
     /// Seconds without a canary or event from any peer before a lane is
@@ -160,7 +160,7 @@ pub struct DaemonConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FallbackSsh {
-    /// An ssh destination that works without a prompt (BatchMode).
+    /// An ssh destination that works without a prompt (`BatchMode`).
     pub host: String,
     /// The `abus` program the agent-bus daemon ran for this. abusd copies
     /// in-process instead; the key is accepted so an agent-bus abusd.json
@@ -508,7 +508,7 @@ impl Page {
 /// The (ts, id) of a reply payload, for the next page's `after`.
 pub fn page_key(payload: &[u8]) -> Option<(String, String)> {
     let env: Envelope = serde_json::from_slice(payload).ok()?;
-    let ts = parse_line(&env.line).map(|v| v.ts).unwrap_or_default();
+    let ts = parse_line(&env.line).map_or_else(String::new, |v| v.ts);
     Some((ts, env.id))
 }
 
