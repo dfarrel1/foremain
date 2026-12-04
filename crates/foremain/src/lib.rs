@@ -26,6 +26,7 @@ pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
+pub mod review;
 pub mod run_cmd;
 pub mod serve_cmd;
 pub mod sessions;
@@ -247,6 +248,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["export", "flush", "report"],
     },
     Group {
+        name: "review",
+        about: "Model reviews of the day's records against a doctrine (design 15.10)",
+        verbs: &["inchworm"],
+    },
+    Group {
         name: "lab",
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
@@ -356,6 +362,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["adapter" | "bus" | "forge" | "serve", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
+        | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
@@ -397,6 +404,10 @@ pub fn command() -> Command {
         }
         if g.name == "otel" {
             root = root.subcommand(otel::command());
+            continue;
+        }
+        if g.name == "review" {
+            root = root.subcommand(review::command());
             continue;
         }
         if g.name == "lab" {
@@ -629,6 +640,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("serve", _) => serve_cmd::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
+        ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
