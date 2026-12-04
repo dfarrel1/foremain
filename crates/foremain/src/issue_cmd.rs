@@ -114,7 +114,7 @@ enum Stop {
     Held,
     /// A refusal with its full text (exit 1).
     Refused(String),
-    /// The forge, git or the repository failed (exit 2).
+    /// The forge, git or the repository failed (exit 1, like a refusal).
     Failed(String),
 }
 
@@ -145,13 +145,9 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     match result {
         Ok(code) => code,
         Err(Stop::Held) => 1,
-        Err(Stop::Refused(t)) => {
+        Err(Stop::Refused(t) | Stop::Failed(t)) => {
             say!(io.err, "{TOOL} {verb}: {t}");
             1
-        }
-        Err(Stop::Failed(t)) => {
-            say!(io.err, "{TOOL} {verb}: {t}");
-            2
         }
     }
 }
@@ -336,17 +332,35 @@ fn remember(ctx: &Ctx, o: &Opened, issue: &IssueRef, d: &Decision, io: &mut Io<'
 /// Post one event on the bus, on `policies.issue_bus_ns` (the team space
 /// in a team) or `internal`. The claim is already on the forge or the
 /// claims branch, so a bus failure is reported, not fatal.
-/// The `claim.v1` subject of an issue: `issue:<number>` on a forge, and
-/// `lock:<name>` for a claim name without one.
+/// The `claim.v1` subject of an issue: `issue:<number>`, or
+/// `issue:<name>` for a claim name without a forge.
 fn subject(issue: &IssueRef) -> String {
-    match issue {
-        IssueRef::Number(n) => format!("issue:{n}"),
-        IssueRef::Name(name) => format!("lock:{name}"),
-    }
+    format!("issue:{}", issue.key())
 }
 
-fn post(ctx: &Ctx, o: &Opened, level: &str, track: &str, claim: &claim::Claim, io: &mut Io<'_>) {
+/// Post one `claim.v1` event on the bus, on `policies.issue_bus_ns` (the
+/// team space in a team) or `internal`. A claim the claim.v1 rules refuse
+/// stays off the bus: today `issue:` takes only numbers, so a plain-git
+/// claim name is held on the claims branch alone. The claim is already on
+/// the forge or the claims branch, so a bus failure is reported, not fatal.
+fn post(
+    ctx: &Ctx,
+    o: &Opened,
+    level: &str,
+    track: &str,
+    to: Vec<String>,
+    claim: &claim::Claim,
+    io: &mut Io<'_>,
+) {
     use foremain_bus::ops::{self, PostOpts};
+    if let Some(why) = claim.problem() {
+        say!(
+            io.err,
+            "note: not posted on the bus: {why}; teammates see the claim on the {} branch",
+            issue_claim::CLAIMS_BRANCH
+        );
+        return;
+    }
     let msg = claim::claim_event(claim);
     let env =
         foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -368,6 +382,7 @@ fn post(ctx: &Ctx, o: &Opened, level: &str, track: &str, claim: &claim::Claim, i
                 ns: ns.clone(),
                 track: track.into(),
                 msg: msg.clone(),
+                to,
                 force: true,
                 ..PostOpts::default()
             },
@@ -428,9 +443,12 @@ fn held_stop(
             me.who(),
             issue.key()
         ));
-        // No `to`: the bus prefixes addressed text, which would break the
-        // claim.v1 JSON; `holder` names who the nudge is for.
-        post(ctx, o, "warn", "", &c, io);
+        let to = h
+            .holder
+            .as_ref()
+            .filter(|x| !x.party.is_empty())
+            .map_or_else(Vec::new, |x| vec![format!("party:{}", x.party)]);
+        post(ctx, o, "warn", "", to, &c, io);
     }
     say!(
         io.err,
@@ -463,7 +481,7 @@ fn take(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, Stop> {
         // claim.v1 carries an RFC 3339 eta; a free-form one stays in the
         // issue comment.
         c.eta = foremain_core::time::Timestamp::parse(&eta).map(|_| eta.clone());
-        post(ctx, &o, "info", &track, &c, io);
+        post(ctx, &o, "info", &track, Vec::new(), &c, io);
     }
     say!(
         io.err,
@@ -712,7 +730,7 @@ fn release(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, Stop> {
     if released {
         let mut c = claim::Claim::new(&subject(&issue), claim::Action::Release);
         c.reason = (!note.trim().is_empty()).then(|| note.trim().to_owned());
-        post(ctx, &o, "info", "", &c, io);
+        post(ctx, &o, "info", "", Vec::new(), &c, io);
         say!(io.err, "released issue {issue}");
     } else {
         say!(io.err, "issue {issue} was not held; nothing to release");

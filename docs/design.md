@@ -1148,6 +1148,8 @@ One issue has one holder, so teammates and their agents never work on the same t
 | `foremain issue release <issue> [--note <text>]` | The holder only: unassigns, comments `released: <who>: <note>`, posts a `claim` event |
 | `foremain issue list [--free\|--mine]` | Open issues with holder, idle time, and `STALE` past the window |
 | `foremain issue check <issue> [--quiet]` | Exit 1 when someone else holds it, naming them; 0 when free, yours or closed. A forge that cannot be reached allows, with a note |
+
+Exit status for every `foremain issue` command: 0 done (including nothing to change); 1 refused or failed (held by someone else, closed, not yours to release, forge or git failure), with what, why and the fix on standard error; 2 usage errors only.
 | `foremain track start <name> --issue <issue>` | Runs the check first and refuses before any worktree exists; records `issue: <key>` on the track record |
 
 **Who holds it.** On a forge the holder is the issue's one assignee, the person's forge login (`identity.login`). An agent's take assigns its person and names its session in the comment, so a person is accountable for their agents (20.1). Without a forge the holder is a claim file `<issue>.yaml` (the claim.v1 holder: owner, party, session; plus harness, track, expected, taken and last-activity times) on the remote's `foremain/claims` branch, written with git plumbing and pushed without force; trunk and worktrees are untouched. A closed issue is free: a pull request that closes it releases the claim.
@@ -1158,7 +1160,7 @@ One issue has one holder, so teammates and their agents never work on the same t
 
 **Agent hooks.** `guard.issue-claim` (section 9) reads the holder last seen by `issue take|check|list` or `track start --issue`, kept per repository under `${XDG_STATE_HOME}/foremain/issues/`; hooks never call the forge. An answer older than 15 minutes is renewed at session start by a detached `foremain issue check --quiet`. No answer allows. The override is `FOREMAIN_ALLOW=issue-claim`.
 
-**Bus.** Take, release and stale nudges are `claim.v1` events (subject `issue:<number>`, or `lock:<name>` for a claim name without a forge) on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
+**Bus.** Take, release and stale nudges are `claim.v1` events (subject `issue:<number>`; a plain-git claim name `issue:<name>` goes on the bus once claim.v1 accepts names, and until then is held on the claims branch alone; a nudge is addressed to the holder's party when the claim names it) on `policies.issue_bus_ns` (the team space, `shared/team-<name>`, in a team), else `internal`; a failed post is reported and does not undo the claim.
 
 ## 22. Pull-based operations
 

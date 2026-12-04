@@ -124,52 +124,40 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
         &fx,
         &a,
         &a.clone,
-        &["issue", "take", "login-timeout", "--eta", "Friday"],
+        &["issue", "take", "7", "--eta", "Friday"],
     );
     assert_eq!(took.code, Some(0), "{}", took.all());
-    assert!(
-        claims(&fx, &origin).contains("login-timeout.yaml"),
-        "{}",
-        took.all()
-    );
+    assert!(claims(&fx, &origin).contains("7.yaml"), "{}", took.all());
     let wt = PathBuf::from(took.out.trim());
+    assert!(wt.ends_with(".foremain/worktrees/issue-7"), "{}", took.out);
+    let rec = std::fs::read_to_string(wt.join(".foremain/tracks/tracks/issue-7.yaml")).unwrap();
     assert!(
-        wt.ends_with(".foremain/worktrees/issue-login-timeout"),
-        "{}",
-        took.out
+        rec.lines()
+            .any(|l| l.starts_with("issue:") && l.contains('7')),
+        "{rec}"
     );
-    let rec = std::fs::read_to_string(wt.join(".foremain/tracks/tracks/issue-login-timeout.yaml"))
-        .unwrap();
-    assert!(rec.contains("issue: login-timeout"), "{rec}");
     let bus = bus_text(&state_of(&a));
     assert!(
-        bus.contains(
-            r#"\"schema\":\"claim.v1\",\"subject\":\"lock:login-timeout\",\"action\":\"take\""#
-        ),
+        bus.contains(r#"\"schema\":\"claim.v1\",\"subject\":\"issue:7\",\"action\":\"take\""#),
         "a claim.v1 take: {bus}"
     );
-    let claim = fx.git(&origin, &["show", "foremain/claims:login-timeout.yaml"]);
+    let claim = fx.git(&origin, &["show", "foremain/claims:7.yaml"]);
     assert!(
         claim.contains("owner: teammate-a") && claim.contains("party: party-a"),
         "{claim}"
     );
 
     // Taking your own again changes nothing.
-    let again = run(
-        &fx,
-        &a,
-        &a.clone,
-        &["issue", "take", "login-timeout", "--no-track"],
-    );
+    let again = run(&fx, &a, &a.clone, &["issue", "take", "7", "--no-track"]);
     assert_eq!(again.code, Some(0), "{}", again.all());
     assert!(
-        again.err.contains("you already hold issue login-timeout"),
+        again.err.contains("you already hold issue #7"),
         "{}",
         again.err
     );
 
     // B's agent is refused by every door, and each names A.
-    let t = run(&fx, &b, &b.clone, &["issue", "take", "login-timeout"]);
+    let t = run(&fx, &b, &b.clone, &["issue", "take", "7"]);
     assert_eq!(t.code, Some(1), "{}", t.all());
     assert!(t.err.contains("held by teammate-a"), "{}", t.err);
     assert!(
@@ -177,11 +165,11 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
         "{}",
         t.err
     );
-    let c = run(&fx, &b, &b.clone, &["issue", "check", "login-timeout"]);
+    let c = run(&fx, &b, &b.clone, &["issue", "check", "7"]);
     assert_eq!(c.code, Some(1), "{}", c.all());
     assert!(
         c.err
-            .contains("work on issue login-timeout refused: it is held by teammate-a"),
+            .contains("work on issue #7 refused: it is held by teammate-a"),
         "{}",
         c.err
     );
@@ -189,14 +177,7 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
         &fx,
         &b,
         &b.clone,
-        &[
-            "track",
-            "start",
-            "mine",
-            "--issue",
-            "login-timeout",
-            "--no-launch",
-        ],
+        &["track", "start", "mine", "--issue", "7", "--no-launch"],
     );
     assert_ne!(s.code, Some(0), "{}", s.all());
     assert!(s.err.contains("held by teammate-a"), "{}", s.err);
@@ -208,12 +189,12 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
     // B sees who holds what.
     let l = run(&fx, &b, &b.clone, &["issue", "list"]);
     assert_eq!(l.code, Some(0), "{}", l.all());
-    assert!(l.out.contains("login-timeout\tteammate-a"), "{}", l.out);
+    assert!(l.out.contains("7\tteammate-a"), "{}", l.out);
     let free = run(&fx, &b, &b.clone, &["issue", "list", "--free"]);
-    assert!(!free.out.contains("login-timeout"), "{}", free.out);
+    assert!(!free.out.contains("7\t"), "{}", free.out);
 
     // Only the holder releases.
-    let r = run(&fx, &b, &b.clone, &["issue", "release", "login-timeout"]);
+    let r = run(&fx, &b, &b.clone, &["issue", "release", "7"]);
     assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(
         r.err.contains("held by teammate-a, not by you"),
@@ -224,16 +205,10 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
         &fx,
         &a,
         &a.clone,
-        &[
-            "issue",
-            "release",
-            "login-timeout",
-            "--note",
-            "handing over",
-        ],
+        &["issue", "release", "7", "--note", "handing over"],
     );
     assert_eq!(r.code, Some(0), "{}", r.all());
-    assert!(!claims(&fx, &origin).contains("login-timeout.yaml"));
+    assert!(!claims(&fx, &origin).contains("7.yaml"));
     let bus = bus_text(&state_of(&a));
     assert!(
         bus.contains(r#"\"action\":\"release\",\"reason\":\"handing over\""#),
@@ -241,14 +216,9 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
     );
 
     // Now B's agent takes it; its claim names the session.
-    let t = run(
-        &fx,
-        &b,
-        &b.clone,
-        &["issue", "take", "login-timeout", "--no-track"],
-    );
+    let t = run(&fx, &b, &b.clone, &["issue", "take", "7", "--no-track"]);
     assert_eq!(t.code, Some(0), "{}", t.all());
-    let claim = fx.git(&origin, &["show", "foremain/claims:login-timeout.yaml"]);
+    let claim = fx.git(&origin, &["show", "foremain/claims:7.yaml"]);
     assert!(
         claim.contains("owner: teammate-b") && claim.contains("session_id: s-b"),
         "{claim}"
@@ -256,12 +226,7 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
 
     // A's agent, still on A's track for the issue, learns the new holder
     // and its writes and commits are refused, naming B. Reads are not.
-    let c = run(
-        &fx,
-        &a,
-        &wt,
-        &["issue", "check", "login-timeout", "--quiet"],
-    );
+    let c = run(&fx, &a, &wt, &["issue", "check", "7", "--quiet"]);
     assert_eq!(c.code, Some(1), "{}", c.all());
     let hook = |input: serde_json::Value| {
         fx.run_env_stdin(
@@ -313,15 +278,10 @@ fn one_holder_per_issue_across_teammates_and_their_agents() {
 #[test]
 fn a_stale_claim_nudges_its_holder() {
     let (fx, _origin, a, b) = setup("1s");
-    let took = run(
-        &fx,
-        &a,
-        &a.clone,
-        &["issue", "take", "flaky-test", "--no-track"],
-    );
+    let took = run(&fx, &a, &a.clone, &["issue", "take", "8", "--no-track"]);
     assert_eq!(took.code, Some(0), "{}", took.all());
     std::thread::sleep(std::time::Duration::from_secs(2));
-    let t = run(&fx, &b, &b.clone, &["issue", "take", "flaky-test"]);
+    let t = run(&fx, &b, &b.clone, &["issue", "take", "8"]);
     assert_eq!(t.code, Some(1), "a stale claim is still held: {}", t.all());
     assert!(
         t.err
@@ -335,10 +295,14 @@ fn a_stale_claim_nudges_its_holder() {
             && bus.contains(r#"\"holder\":{\"owner\":\"teammate-a\",\"party\":\"party-a\"}"#),
         "the nudge names A as holder: {bus}"
     );
+    assert!(
+        bus.contains(r#""to":["party:party-a"]"#),
+        "addressed to A's party: {bus}"
+    );
 }
 
 #[test]
-fn a_forge_issue_number_is_refused_on_plain_git_only_when_unparseable() {
+fn plain_git_claims_take_numbers_and_names() {
     let (fx, _origin, a, _b) = setup("48h");
     let bad = run(&fx, &a, &a.clone, &["issue", "take", "Not An Issue"]);
     assert_eq!(bad.code, Some(1), "{}", bad.all());
@@ -346,4 +310,15 @@ fn a_forge_issue_number_is_refused_on_plain_git_only_when_unparseable() {
     // A number is a fine claim name without a forge.
     let n = run(&fx, &a, &a.clone, &["issue", "take", "#12", "--no-track"]);
     assert_eq!(n.code, Some(0), "{}", n.all());
+    // So is a name: held on the claims branch whether or not the bus
+    // takes `issue:<name>` yet.
+    let n = run(
+        &fx,
+        &a,
+        &a.clone,
+        &["issue", "take", "login-timeout", "--no-track"],
+    );
+    assert_eq!(n.code, Some(0), "{}", n.all());
+    let c = run(&fx, &a, &a.clone, &["issue", "check", "login-timeout"]);
+    assert_eq!(c.code, Some(0), "{}", c.all());
 }
