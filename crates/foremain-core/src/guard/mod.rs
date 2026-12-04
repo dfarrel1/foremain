@@ -8,6 +8,7 @@
 mod agent_refs;
 mod container_vm;
 mod destructive_git;
+pub mod inchworm;
 mod main_checkout;
 
 use crate::command::{ParsedCommand, SimpleCommand};
@@ -27,6 +28,9 @@ pub enum GuardId {
     /// Refuse writes on a track whose issue someone else holds (design
     /// 21.5); on when a track names an issue, `policies.issue_check`.
     IssueClaim,
+    /// Refuse starting a long run in an area of the person's stable without
+    /// a fresh probe record (on when a stable is configured).
+    Inchworm,
     /// Refuse a tool call whose hook input could not be read or parsed. Not
     /// in [`GuardId::ALL`]: it is not a policy and has no override.
     HookInput,
@@ -34,11 +38,12 @@ pub enum GuardId {
 
 impl GuardId {
     /// Every guard, in the order they run.
-    pub const ALL: [GuardId; 5] = [
+    pub const ALL: [GuardId; 6] = [
         GuardId::DestructiveGit,
         GuardId::MainCheckout,
         GuardId::ContainerVm,
         GuardId::AgentRefs,
+        GuardId::Inchworm,
         GuardId::IssueClaim,
     ];
 
@@ -50,6 +55,7 @@ impl GuardId {
             GuardId::ContainerVm => "container-vm",
             GuardId::AgentRefs => "agent-refs",
             GuardId::IssueClaim => "issue-claim",
+            GuardId::Inchworm => "inchworm",
             GuardId::HookInput => "hook-input",
         }
     }
@@ -62,6 +68,7 @@ impl GuardId {
             GuardId::MainCheckout => &["AGENT_ALLOW_MASTER_GIT_MUTATE", "AGENT_ALLOW_MASTER_WRITE"],
             GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP"],
             GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
+            GuardId::Inchworm => &["INCHWORM_OK"],
             GuardId::IssueClaim | GuardId::HookInput => &[],
         }
     }
@@ -302,6 +309,10 @@ mod tests {
             vec![GuardId::MainCheckout]
         );
         assert_eq!(overrides_in([("AGENT_ALLOW_DESTRUCTIVE_GIT", "0")]), vec![]);
+        assert_eq!(
+            overrides_in([("INCHWORM_OK", "1")]),
+            vec![GuardId::Inchworm]
+        );
         assert_eq!(AgentRefsMode::parse("Refuse"), AgentRefsMode::On);
         assert_eq!(AgentRefsMode::parse("off"), AgentRefsMode::Off);
     }
