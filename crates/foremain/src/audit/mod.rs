@@ -243,8 +243,11 @@ fn clipped(sessions: &[Session], since: i64, until: i64) -> Vec<Session> {
 /// Build the receipt.
 pub fn audit(o: &Opts) -> Receipt {
     let len = o.now - o.since;
-    let stores = readers::discover(&o.homes, o.since - len);
-    let (sessions, counts) = gather(&stores, o.since - len, o.progress);
+    let stores = readers::discover(&o.homes, o.since - len - rules::IDLE_MAX);
+    // Lines from before the earlier window are read back as far as a counted
+    // wait can reach, so a wait across a window's start is seen whatever the
+    // window (rules::IDLE_MAX).
+    let (sessions, counts) = gather(&stores, o.since - len - rules::IDLE_MAX, o.progress);
     let current = clipped(&sessions, o.since, o.now);
     let m = rules::measure(&current, o.offset);
     let reaches_back = sessions
