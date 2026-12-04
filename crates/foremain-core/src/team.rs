@@ -513,6 +513,128 @@ impl TeamDirectory {
     }
 }
 
+/// An invitation (`team-invite.v1`): what an admin sends a new teammate
+/// through any channel. It names the team, the team's desired-state repo
+/// and the allowed signers its commits are verified against (design 22.4:
+/// the first signer list comes out of band).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Invite {
+    /// Always 1.
+    pub schema_version: u32,
+    /// The team's name.
+    pub team: String,
+    /// The handle the invite is for.
+    pub handle: String,
+    /// The team's desired-state repo (URL or path).
+    pub state: String,
+    /// The allowed-signers file's text at the time of the invite.
+    pub signers: String,
+}
+
+/// A join request (`team-join.v1`): what the new teammate sends back to
+/// an admin. It carries only public material: the person's handle, party,
+/// authority certificate and fingerprint, and their machine's key and
+/// certificate name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinRequest {
+    /// Always 1.
+    pub schema_version: u32,
+    /// The team asked to join.
+    pub team: String,
+    /// The person.
+    pub person: Person,
+    /// Their machine.
+    pub machine: Machine,
+}
+
+impl TeamDirectory {
+    /// A new team with its creator as the first person and admin.
+    pub fn create(team: &str, admin: Person, machine: Machine) -> TeamDirectory {
+        TeamDirectory {
+            schema_version: DIRECTORY_SCHEMA_VERSION,
+            team: team.to_owned(),
+            admins: vec![admin.handle.clone()],
+            people: vec![admin],
+            machines: vec![machine],
+            spaces: vec![],
+        }
+    }
+
+    /// Add the person and machine of a join request. A request for a
+    /// handle already in the team adds the machine, when it is that
+    /// person's party; a party or key already taken by someone else is
+    /// refused. The result must have no problems.
+    pub fn admit(&mut self, req: &JoinRequest) -> Result<(), String> {
+        if req.team != self.team {
+            return Err(format!(
+                "the request is to join team {:?}, this directory is team {:?}",
+                req.team, self.team
+            ));
+        }
+        if req.machine.party != req.person.party {
+            return Err(format!(
+                "the request's machine is party {}'s, its person is party {}",
+                req.machine.party, req.person.party
+            ));
+        }
+        match self.person(&req.person.handle) {
+            Some(p) if p.party != req.person.party => {
+                return Err(format!(
+                    "{} is already in the team as party {}; a person keeps one party",
+                    p.handle, p.party
+                ));
+            }
+            Some(_) => {}
+            None => {
+                if let Some(h) = self.handle_of(&req.person.party) {
+                    return Err(format!(
+                        "party {} already belongs to {h}; each person has their own party",
+                        req.person.party
+                    ));
+                }
+                self.people.push(req.person.clone());
+            }
+        }
+        if self.machines.iter().any(|m| m.key_id == req.machine.key_id) {
+            return Err(format!("machine key {} is already listed", req.machine.key_id));
+        }
+        self.machines.push(req.machine.clone());
+        for s in &mut self.spaces {
+            if s.name == format!("team-{}", self.team) && !s.parties.contains(&req.person.party) {
+                s.parties.push(req.person.party.clone());
+            }
+        }
+        let problems = self.problems();
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("; "))
+        }
+    }
+
+    /// Remove a person: their entry, their machines, their party from every
+    /// space and their admin role. The last admin cannot be removed.
+    pub fn remove(&mut self, handle: &str) -> Result<Person, String> {
+        let Some(i) = self.people.iter().position(|p| p.handle == handle) else {
+            return Err(format!("{handle} is not in team {}", self.team));
+        };
+        if self.admins == [handle] {
+            return Err(format!(
+                "{handle} is the team's only admin; make someone else an admin first"
+            ));
+        }
+        let gone = self.people.remove(i);
+        self.machines.retain(|m| m.party != gone.party);
+        for s in &mut self.spaces {
+            s.parties.retain(|p| *p != gone.party);
+        }
+        self.admins.retain(|a| a != handle);
+        Ok(gone)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,6 +779,42 @@ mod tests {
         let c = d.view("party-c");
         assert!(!c.member);
         assert!(c.trust.is_empty() && c.others.is_empty() && c.parties.is_empty());
+    }
+
+    #[test]
+    fn admit_and_remove_keep_the_directory_valid() {
+        let mut d = TeamDirectory::create(
+            "acme",
+            person("admin-a", "party-a"),
+            machine("party-a", "host-a", 1, "tls/host-a:7448"),
+        );
+        let req = |h: &str, p: &str, seed: u8| JoinRequest {
+            schema_version: 1,
+            team: "acme".into(),
+            person: person(h, p),
+            machine: machine(p, "host-x", seed, "tls/host-x:7448"),
+        };
+        d.admit(&req("teammate-b", "party-b", 2)).unwrap();
+        assert_eq!(d.view("party-a").parties, ["party-a", "party-b"]);
+        // A second machine for the same person.
+        d.admit(&JoinRequest {
+            machine: machine("party-b", "host-y", 3, "tls/host-y:7448"),
+            ..req("teammate-b", "party-b", 3)
+        })
+        .unwrap();
+        assert_eq!(d.machines.len(), 3);
+        let e = d.admit(&req("teammate-z", "party-b", 4)).unwrap_err();
+        assert!(e.contains("already belongs to teammate-b"), "{e}");
+        let e = d.admit(&req("teammate-c", "party-c", 2)).unwrap_err();
+        assert!(e.contains("already listed"), "{e}");
+        let e = d.admit(&JoinRequest { team: "other".into(), ..req("c", "party-c", 5) }).unwrap_err();
+        assert!(e.contains("team \"other\""), "{e}");
+
+        let gone = d.remove("teammate-b").unwrap();
+        assert_eq!(gone.party, "party-b");
+        assert!(d.machines.iter().all(|m| m.party != "party-b"));
+        assert_eq!(d.problems(), Vec::<String>::new());
+        assert!(d.remove("admin-a").unwrap_err().contains("only admin"));
     }
 
     #[test]
