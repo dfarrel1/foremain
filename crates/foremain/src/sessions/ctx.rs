@@ -21,6 +21,10 @@ pub trait Probe {
     fn command_lines(&self) -> String;
     /// `claude agents --json`, when asked for and available.
     fn claude_agents(&self) -> Option<String>;
+    /// The process's `CLAUDE_CONFIG_DIR`: `Some("")` when its environment
+    /// was read and the variable is unset or empty, `None` when the
+    /// environment cannot be read.
+    fn config_dir(&self, pid: i64) -> Option<String>;
     /// When this computer last started, Unix milliseconds, when known.
     fn booted_ms(&self) -> Option<i64> {
         None
@@ -103,6 +107,41 @@ impl Probe for System {
             _ => None,
         }
     }
+
+    #[cfg(target_os = "linux")]
+    fn config_dir(&self, pid: i64) -> Option<String> {
+        let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        Some(config_dir_in(&environ))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn config_dir(&self, _pid: i64) -> Option<String> {
+        None
+    }
+}
+
+/// `CLAUDE_CONFIG_DIR` in a NUL-separated environment block
+/// (`/proc/<pid>/environ`); empty when unset.
+pub fn config_dir_in(environ: &[u8]) -> String {
+    environ
+        .split(|b| *b == 0)
+        .find_map(|kv| kv.strip_prefix(b"CLAUDE_CONFIG_DIR="))
+        .map_or_default(|v| String::from_utf8_lossy(v).into_owned())
+}
+
+/// The account name of a Claude Code config directory: `default` for
+/// `~/.claude`, `<name>` for `.claude-acct-<name>`, otherwise the
+/// directory's own name.
+pub fn account_name(dir: &Path, home: &Path) -> String {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if canon(dir) == canon(&home.join(".claude")) {
+        return "default".to_owned();
+    }
+    let n = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    n.strip_prefix(".claude-acct-")
+        .filter(|a| !a.is_empty())
+        .unwrap_or(n)
+        .to_owned()
 }
 
 /// The `sessions:` section of `${XDG_CONFIG_HOME}/foremain/config.yaml`.
@@ -300,43 +339,37 @@ impl Ctx {
     /// `CLAUDE_CONFIG_DIR` and `sessions.claude_config_dirs` (named by their
     /// folder). One entry per real directory.
     pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
-        let mut v = vec![("default".to_owned(), self.claude())];
+        let mut dirs = vec![self.claude()];
         if let Ok(rd) = std::fs::read_dir(&self.home) {
-            let mut acct: Vec<(String, PathBuf)> = rd
+            let mut acct: Vec<PathBuf> = rd
                 .flatten()
-                .filter_map(|e| {
-                    let n = e
-                        .file_name()
-                        .to_str()?
-                        .strip_prefix(".claude-acct-")?
-                        .to_owned();
-                    (!n.is_empty() && e.path().is_dir()).then(|| (n, e.path()))
+                .filter(|e| {
+                    e.file_name()
+                        .to_str()
+                        .and_then(|n| n.strip_prefix(".claude-acct-"))
+                        .is_some_and(|n| !n.is_empty())
+                        && e.path().is_dir()
                 })
+                .map(|e| e.path())
                 .collect();
             acct.sort();
-            v.extend(acct);
+            dirs.extend(acct);
         }
-        let extra = self
-            .env
-            .get("CLAUDE_CONFIG_DIR")
-            .map(str::to_owned)
-            .into_iter()
-            .chain(self.config.claude_config_dirs.iter().cloned());
-        for d in extra {
-            let p = PathBuf::from(&d);
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map_or_else(String::new, |n| {
-                    n.strip_prefix(".claude-acct-").unwrap_or(n).to_owned()
-                });
-            v.push((name, p));
-        }
+        dirs.extend(
+            self.env
+                .get("CLAUDE_CONFIG_DIR")
+                .map(str::to_owned)
+                .into_iter()
+                .chain(self.config.claude_config_dirs.iter().cloned())
+                .map(PathBuf::from),
+        );
         let mut seen = BTreeSet::new();
-        v.retain(|(_, p)| {
-            p.is_dir() && seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
-        });
-        v
+        dirs.into_iter()
+            .filter(|p| {
+                p.is_dir() && seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            })
+            .map(|p| (account_name(&p, &self.home), p))
+            .collect()
     }
 
     /// Account usage is read: `sessions.accounts` is not `false` and
