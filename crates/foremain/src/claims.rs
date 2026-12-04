@@ -50,7 +50,10 @@ impl ClaimBus {
         let mut namespaces = vec![INTERNAL.to_owned()];
         namespaces.extend(self.team_ns.clone());
         let events = ask_sync::events(&self.opened, &namespaces);
-        claim::fold(&events)
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        claim::fold_at(&events, now)
     }
 
     /// This reader's handle and party.
