@@ -363,8 +363,6 @@ impl Person {
         );
     }
 
-
-
     /// Run `foremain` as one of this person's sessions (`session` empty: by
     /// hand, no harness).
     fn run(
@@ -958,7 +956,11 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
     // A removal A has applied and B has not yet: C's next event reaches B,
     // which still trusts C, and B relays it to A, which refuses it.
     t.set_directories(&[0], &[0, 1]);
-    wait_until(|| a.log().contains("removed party-c"), "the removal on A", || t.logs());
+    wait_until(
+        || a.log().contains("removed party-c"),
+        "the removal on A",
+        || t.logs(),
+    );
     let late = post(c, "c-pi", "after the removal", "");
     t.wait_all(&late, &[b]);
     wait_until(
@@ -1004,8 +1006,14 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
             h.3 == late && h.0 == "relay" && h.4 == refused && h.1 == party && h.2 == owner
         })
     };
-    assert!(late_hop("party-a", "admin-a", true), "no refused relay by party-a: {hops:?}");
-    assert!(late_hop("party-b", "teammate-b", false), "no accepted relay by party-b: {hops:?}");
+    assert!(
+        late_hop("party-a", "admin-a", true),
+        "no refused relay by party-a: {hops:?}"
+    );
+    assert!(
+        late_hop("party-b", "teammate-b", false),
+        "no accepted relay by party-b: {hops:?}"
+    );
     let all = serde_json::to_string(&*t.otel.bodies.lock().unwrap()).unwrap();
     assert!(
         !all.contains("hello from party-a codex") && !all.contains("after the removal"),

@@ -394,10 +394,10 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
         }
     };
 
-    // 1. A message from A's codex session reaches B's claude-code session
+    // 1. A message from A's Codex session reaches B's claude-code session
     //    across containers and its acknowledgement comes back.
     record(
-        "message across parties and machines, acked",
+        "1. a message from party A's Codex session on machine 1 reaches party B's Claude session on machine 2 and is acked",
         (|| {
             b.ok_in(&b.repo(), "b-claude", &["foremain", "bus", "deliver", "--harness", "claude-code"],
             Some(&json!({"session_id": "b-claude", "hook_event_name": "SessionStart", "cwd": b.repo()}).to_string()))?;
@@ -421,27 +421,45 @@ pub fn containers(bin_dir: &str, image: &str) -> Result<String, String> {
         })(),
     );
 
-    // 2. A partition: B's container leaves the network; A and C keep
-    //    working; B catches up when it is back.
+    // 5. A partition: B's container leaves the network; both sides keep
+    //    accepting their own sessions' posts; when B is back every machine
+    //    holds every event exactly once.
     record(
-        "delivery across a partition, caught up after",
+        "5. delivery holds across a partition and catches up after it",
         (|| {
             docker(&["network", "disconnect", &network, &b.container])?;
-            let id = a.post("a-codex", "during the partition", "")?;
-            wait("the message on C", || c.team_file().contains(&id), logs)?;
+            let from_a = a.post("a-codex", "a during the partition", "")?;
+            let from_b = b.post("b-claude", "b during the partition", "")?;
+            wait("A's message on C", || c.team_file().contains(&from_a), logs)?;
             std::thread::sleep(Duration::from_secs(3));
-            if b.team_file().contains(&id) {
-                return Err("a disconnected machine received an event".into());
+            if b.team_file().contains(&from_a) || a.team_file().contains(&from_b) {
+                return Err("an event crossed the partition".into());
             }
             docker(&["network", "connect", &network, &b.container])?;
-            wait("B to catch up", || b.team_file().contains(&id), logs)
+            for p in [a, b, c] {
+                wait(
+                    "every machine to catch up",
+                    || p.team_file().contains(&from_a) && p.team_file().contains(&from_b),
+                    logs,
+                )?;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            for p in [a, b, c] {
+                let f = p.team_file();
+                for id in [&from_a, &from_b] {
+                    if f.matches(id.as_str()).count() != 1 {
+                        return Err(format!("{} holds {id} other than once", p.party));
+                    }
+                }
+            }
+            Ok(())
         })(),
     );
 
-    // 3. Removal: party C leaves the directory on A and B; its events are
+    // 4. Removal: party C leaves the directory on A and B; its events are
     //    refused on both daemons, which keep running.
     record(
-        "a removed party is refused everywhere, no restart",
+        "4. a removed teammate's events are refused on every daemon without a restart",
         (|| {
             let without_c = directory(&[&members[0], &members[1]]);
             let text = serde_json::to_string_pretty(&without_c).map_err(|e| e.to_string())?;

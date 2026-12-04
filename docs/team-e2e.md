@@ -10,15 +10,15 @@ These tests show that coordination and messaging work across every dimension at 
 | 2 | An ask routed to a person arrives on that person's queue | `asks list` shows it to the person it is for and to nobody else. A third party's answer is refused. The person's answer is delivered once, on the asking session's next prompt |
 | 3 | Claims and conflict warnings cross parties | A track claimed by A is refused to B with A named. C's claim on overlapping paths warns, naming A |
 | 4 | A removed teammate is refused on every daemon without a restart | After the directory change, the removed party's events are refused on every remaining daemon. Each daemon logged `ready` once |
-| 5 | Delivery holds across a partition and catches up after it | While B is cut off, A and C keep exchanging events and B gets none. After it is back, B has every event it missed |
-| 6 | Observability shows every hop with its party and owner | The post, each daemon's relay, the delivery into the session and the ack are spans in one trace, each with `foremain.party` and `foremain.owner`, and no message text (design 26.1) |
+| 5 | Delivery holds across a partition and catches up after it | While B is cut off, A and C keep exchanging events, and B's own sessions keep posting on B. Nothing crosses the cut. After it is healed, every machine holds every event exactly once, in each sender's order |
+| 6 | Observability shows every hop with its party and owner | The post, each daemon's relay, the delivery into the session and the ack are spans in one trace on all three parties' machines, each with `foremain.party` and `foremain.owner`. A daemon that refuses an event shows a refused relay with its reason class. No message text is exported (design 26.1) |
 
 ## The tiers
 
 | Tier | Where | Machines | Harnesses and providers | Runs |
 |---|---|---|---|---|
-| Hermetic | `crates/foremain/tests/team_e2e.rs` | Three `abusd` processes on 127.0.0.1, each with its own HOME, authority, keys and state | Sessions are the CLI and hook calls each harness makes, tagged `codex`/openai, `claude-code`/anthropic and `pi`/ollama | Every PR (`test (linux)`); scenarios 1 to 6. A partition there is a daemon frozen with `SIGSTOP` |
-| Containers | `cargo xtask team-e2e containers` | Three containers on one docker network, one per person | As the hermetic tier | Every PR (`team e2e across containers`); scenarios 1, 4 and 5. The partition is `docker network disconnect` |
+| Hermetic | `crates/foremain/tests/team_e2e.rs` | Three `abusd` processes on 127.0.0.1, each with its own HOME, authority, keys and state | Sessions are the CLI and hook calls each harness makes, tagged `codex`/openai, `claude-code`/anthropic and `pi`/ollama | Every PR (`test (linux)`); scenarios 1 to 6, one test each, named `scenario_<n>_...` after the scenario. Every link between two people runs through a TCP relay the test owns, so a partition cuts B's links while all three daemons keep running and accepting their own sessions' posts |
+| Containers | `cargo xtask team-e2e containers` | Three containers on one docker network, one per person | As the hermetic tier | Every PR (`team e2e across containers`, on the self-hosted pool); scenarios 1, 5 and 4, named in its report. The partition is `docker network disconnect`, with posts on both sides of it |
 | Live | `cargo xtask team-e2e live` | The operator's machines and a container on one of them | The real Codex CLI, Claude Code, and pi or Hermes on a local model | By hand; designed |
 
 ### Running them

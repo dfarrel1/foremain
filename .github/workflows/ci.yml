@@ -244,10 +244,12 @@ jobs:
 
   team-e2e-containers:
     name: team e2e across containers (three parties, a partition by network disconnect)
-    # GitHub-hosted: needs docker. The same scenarios run in process in the
-    # test job (crates/foremain/tests/team_e2e.rs); here each person's machine
-    # is its own container, so links cross a network and a partition is real.
-    runs-on: ubuntu-24.04
+    # The same scenarios run in process in the test job
+    # (crates/foremain/tests/team_e2e.rs); here each person's machine is its
+    # own container, so links cross a network and a partition is a real
+    # disconnect. The pool's VMs have docker and are reused, so everything
+    # the job makes is removed in the last step whatever happens.
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 30
     env:
       # Ubuntu 24.04 with git, the glibc the binaries are built against.
@@ -262,6 +264,12 @@ jobs:
         run: cargo build --locked -p foremain -p abusd
       - name: three parties in three containers on one docker network
         run: cargo xtask team-e2e containers --bin-dir target/debug --image "$E2E_IMAGE"
+      - name: remove every container and network the job made
+        if: always()
+        run: |
+          docker ps -aq --filter name=fm-e2e- | xargs -r docker rm -f
+          docker network ls -q --filter name=fm-e2e- | xargs -r docker network rm
+          docker volume prune -f --filter label=fm-e2e
 
   install-paths:
     name: install paths (install.sh and cargo install, in clean containers)
