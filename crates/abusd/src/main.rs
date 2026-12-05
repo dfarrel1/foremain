@@ -22,6 +22,7 @@ use crate::core::{
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use ed25519_dalek::SigningKey;
 use foremain_bus::file::Layout;
 use foremain_core::team::TeamView;
@@ -30,53 +31,131 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage:
-  abusd keygen
-  abusd run   [--config <abusd.json>]
-  abusd check [--config <abusd.json>] [--zenoh]
-  abusd tls ca
-  abusd tls request
-  abusd tls sign <request.csr> [--out <file>] [--days <n>]
-  abusd tls install <certificate> [--ca <ca.crt>]
-  abusd tls add-party <party> <ca.crt>";
+/// The command line. It is parsed before any configuration is read, so a
+/// usage mistake is reported as one (exit 2) rather than as a missing file.
+fn cli() -> Command {
+    let config = || {
+        Arg::new("config")
+            .long("config")
+            .value_name("abusd.json")
+            .value_parser(value_parser!(std::path::PathBuf))
+            .help("The daemon configuration [default: abusd.json in the agent-bus configuration directory]")
+    };
+    let path = |id: &'static str, name: &'static str| {
+        Arg::new(id)
+            .value_name(name)
+            .value_parser(value_parser!(std::path::PathBuf))
+            .required(true)
+    };
+    let tls = Command::new("tls")
+        .about("This party's certificate authority and this computer's certificate")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(Command::new("ca").about("Create this party's certificate authority"))
+        .subcommand(
+            Command::new("request")
+                .about("Create this computer's TLS key if absent, and a certificate request"),
+        )
+        .subcommand(
+            Command::new("sign")
+                .about("Sign a certificate request with this party's authority")
+                .arg(path("request", "request.csr").help("The request to sign"))
+                .arg(
+                    Arg::new("out")
+                        .long("out")
+                        .value_name("file")
+                        .value_parser(value_parser!(std::path::PathBuf))
+                        .help("Where to write the certificate [default: <party>.<machine>.crt]"),
+                )
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_name("n")
+                        .value_parser(value_parser!(i64))
+                        .help(format!(
+                            "Days the certificate is valid [default: {}]",
+                            tls::MACHINE_DAYS
+                        )),
+                ),
+        )
+        .subcommand(
+            Command::new("install")
+                .about("Check and install this computer's signed certificate")
+                .arg(path("certificate", "certificate").help("The signed certificate"))
+                .arg(
+                    Arg::new("ca")
+                        .long("ca")
+                        .value_name("ca.crt")
+                        .value_parser(value_parser!(std::path::PathBuf))
+                        .help("The authority that signed it, when this computer does not hold it"),
+                ),
+        )
+        .subcommand(
+            Command::new("add-party")
+                .about("Install another party's authority certificate")
+                .arg(
+                    Arg::new("party")
+                        .value_name("party")
+                        .required(true)
+                        .help("The other party's name"),
+                )
+                .arg(path("ca", "ca.crt").help("Its authority certificate")),
+        );
+    Command::new("abusd")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("The agent bus daemon: syncs bus files between computers over Zenoh with mutual TLS and signed events")
+        .after_help("Exit status: 0 on success, 1 on an error, 2 on a usage error or when abusd check finds a problem.")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            Command::new("keygen")
+                .about("Create machine.key if absent and print this computer's trust.json entry"),
+        )
+        .subcommand(
+            Command::new("run")
+                .about("Sync the buses and spaces named in abusd.json")
+                .arg(config()),
+        )
+        .subcommand(
+            Command::new("check")
+                .about("Validate abusd.json and the certificates and print each session; exits 2 when it finds a problem")
+                .arg(config())
+                .arg(
+                    Arg::new("zenoh")
+                        .long("zenoh")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the generated Zenoh configuration of every session as JSON instead"),
+                ),
+        )
+        .subcommand(tls)
+}
 
 #[tokio::main]
 async fn main() {
-    if let Err(e) = real_main().await {
+    let args = cli().get_matches();
+    if let Err(e) = real_main(&args).await {
         eprintln!("abusd: {e:#}");
         std::process::exit(1);
     }
 }
 
-async fn real_main() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let flag = |name: &str| -> Option<&String> {
-        args.iter()
-            .position(|a| a == name)
-            .and_then(|i| args.get(i + 1))
-    };
-    let config = || -> Result<std::path::PathBuf> {
-        match flag("--config") {
-            Some(p) => Ok(p.into()),
-            None if args.iter().any(|a| a == "--config") => bail!(USAGE),
+async fn real_main(args: &ArgMatches) -> Result<()> {
+    let config = |a: &ArgMatches| -> Result<std::path::PathBuf> {
+        match a.get_one::<std::path::PathBuf>("config") {
+            Some(p) => Ok(p.clone()),
             None => Ok(config_dir()?.join("abusd.json")),
         }
     };
-    match args.first().map(String::as_str) {
-        Some("keygen") => keygen(),
-        Some("run") => {
-            if args.len() > 1 && args.get(1).map(String::as_str) != Some("--config") {
-                bail!(USAGE);
-            }
-            run(&config()?).await
-        }
-        Some("check") => {
+    match args.subcommand() {
+        Some(("keygen", _)) => keygen(),
+        Some(("run", a)) => run(&config(a)?).await,
+        Some(("check", a)) => {
             let m = load_machine(&core::env())?;
             let trust = load_trust(&config_dir()?.join("trust.json"))?;
-            let cfg = load_daemon_config(&config()?)?;
+            let cfg = load_daemon_config(&config(a)?)?;
             let team = team_state(&cfg, &m)?;
             let trust = merged_trust(&trust, team.as_ref().and_then(|t| t.view.as_ref()));
-            if args.iter().any(|a| a == "--zenoh") {
+            if a.get_flag("zenoh") {
                 let mut plans = tls::plan(&cfg, &m, &trust)?;
                 if let Some(t) = &team {
                     plans.extend(t.plan(&cfg)?);
@@ -96,53 +175,33 @@ async fn real_main() -> Result<()> {
             }
             Ok(())
         }
-        Some("tls") => {
+        Some(("tls", t)) => {
+            let path = |a: &ArgMatches, id: &str| a.get_one::<std::path::PathBuf>(id).cloned();
             let m = load_machine(&core::env())?;
-            let pos: Vec<&String> = {
-                let mut v = vec![];
-                let mut i = 2;
-                while i < args.len() {
-                    if args[i].starts_with("--") {
-                        i += 2;
-                    } else {
-                        v.push(&args[i]);
-                        i += 1;
-                    }
+            match t.subcommand() {
+                Some(("ca", _)) => tls::cmd_ca(&m),
+                Some(("request", _)) => tls::cmd_request(&m),
+                Some(("sign", a)) => {
+                    let csr = path(a, "request").context("request.csr is required")?;
+                    let days = a
+                        .get_one::<i64>("days")
+                        .copied()
+                        .unwrap_or(tls::MACHINE_DAYS);
+                    tls::cmd_sign(&m, &csr, path(a, "out").as_deref(), days)
                 }
-                v
-            };
-            match args.get(1).map(String::as_str) {
-                Some("ca") => tls::cmd_ca(&m),
-                Some("request") => tls::cmd_request(&m),
-                Some("sign") => {
-                    let csr = pos.first().context(USAGE)?;
-                    let days = match flag("--days") {
-                        Some(d) => d.parse().context("--days takes a number")?,
-                        None => tls::MACHINE_DAYS,
-                    };
-                    tls::cmd_sign(
-                        &m,
-                        std::path::Path::new(csr),
-                        flag("--out").map(std::path::Path::new),
-                        days,
-                    )
+                Some(("install", a)) => {
+                    let cert = path(a, "certificate").context("certificate is required")?;
+                    tls::cmd_install(&m, &cert, path(a, "ca").as_deref())
                 }
-                Some("install") => {
-                    let c = pos.first().context(USAGE)?;
-                    tls::cmd_install(
-                        &m,
-                        std::path::Path::new(c),
-                        flag("--ca").map(std::path::Path::new),
-                    )
+                Some(("add-party", a)) => {
+                    let party = a.get_one::<String>("party").context("party is required")?;
+                    let ca = path(a, "ca").context("ca.crt is required")?;
+                    tls::cmd_add_party(party, &ca)
                 }
-                Some("add-party") => {
-                    let (p, c) = (pos.first().context(USAGE)?, pos.get(1).context(USAGE)?);
-                    tls::cmd_add_party(p, std::path::Path::new(c))
-                }
-                _ => bail!(USAGE),
+                _ => unreachable!("clap accepts only the tls subcommands defined in cli()"),
             }
         }
-        _ => bail!(USAGE),
+        _ => unreachable!("clap requires a subcommand"),
     }
 }
 
