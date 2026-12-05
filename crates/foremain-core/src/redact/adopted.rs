@@ -175,6 +175,9 @@ struct Allow {
 
 struct Rule {
     regex: Regex,
+    /// Microsoft's patterns name their secret `refine`; without it the
+    /// secret is the whole match less the boundary characters around it.
+    whole_trimmed: bool,
     secret_group: usize,
     entropy: Option<f64>,
     keywords: Vec<String>,
@@ -261,6 +264,7 @@ static SET: LazyLock<Set> = LazyLock::new(|| {
         };
         rules.push(Rule {
             regex,
+            whole_trimmed: false,
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             secret_group: get_num(r, "secretGroup").map_or(0, |g| g as usize),
             entropy: get_num(r, "entropy"),
@@ -276,6 +280,61 @@ static SET: LazyLock<Set> = LazyLock::new(|| {
         global: allow(&doc.global),
         skipped,
     }
+});
+
+/// Microsoft's security-utilities patterns (MIT License; copyright
+/// Microsoft Corporation; `security-utilities/LICENSE-MIT`), commit
+/// 72d0f960e74c9ac2c5f4e5e802b9f3e292a5b8ab, its `GeneratedRegexPatterns`
+/// files of the high- and medium-confidence models and the precisely
+/// classified keys, kept byte for byte. Its low-confidence and unclassified
+/// files are not used: they match any 32-character hexadecimal or base64
+/// string. Each pattern runs only when one of its signatures is in the text.
+static MS_FILES: [&str; 3] = [
+    include_str!("security-utilities/HighConfidenceSecurityModels.json"),
+    include_str!("security-utilities/MediumConfidenceSecurityModels.json"),
+    include_str!("security-utilities/PreciselyClassifiedSecurityKeys.json"),
+];
+
+static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
+    let mut rules = Vec::new();
+    let mut skipped = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for file in MS_FILES {
+        let doc: serde_json::Value =
+            serde_json::from_str(file).expect("security-utilities pattern file");
+        for p in doc.as_array().expect("a list of patterns") {
+            let id = p["Id"].as_str().unwrap_or("").to_owned();
+            let pattern = p["Pattern"].as_str().unwrap_or("");
+            if !seen.insert(pattern.to_owned()) {
+                continue;
+            }
+            let Ok(regex) = Regex::new(pattern) else {
+                skipped.push(id);
+                continue;
+            };
+            let refine = regex
+                .capture_names()
+                .position(|n| n == Some("refine"))
+                .unwrap_or(0);
+            let keywords = p["Signatures"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|k| k.as_str().map(str::to_lowercase))
+                        .collect()
+                })
+                .unwrap_or_default();
+            rules.push(Rule {
+                regex,
+                whole_trimmed: refine == 0,
+                secret_group: refine,
+                entropy: None,
+                keywords,
+                allows: Vec::new(),
+            });
+        }
+    }
+    (rules, skipped)
 });
 
 /// Shannon entropy of `s` in bits per byte, as gitleaks computes it.
@@ -330,19 +389,28 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
     let set = &*SET;
     let lower = text.to_lowercase();
     let mut out = Vec::new();
-    for rule in &set.rules {
+    for rule in set.rules.iter().chain(MS.0.iter()) {
         if !rule.keywords.is_empty() && !rule.keywords.iter().any(|k| lower.contains(k.as_str())) {
             continue;
         }
         for c in rule.regex.captures_iter(text) {
             let whole = c.get(0).expect("match");
-            let m = if rule.secret_group > 0 {
-                c.get(rule.secret_group)
+            let (start, end) = if rule.whole_trimmed {
+                let token = |ch: char| ch.is_ascii_alphanumeric() || "+/=_-.~".contains(ch);
+                let w = whole.as_str();
+                let a = w.len() - w.trim_start_matches(|ch: char| !token(ch)).len();
+                let b = w.trim_end_matches(|ch: char| !token(ch)).len();
+                (whole.start() + a, whole.start() + b.max(a))
             } else {
-                (1..c.len()).find_map(|i| c.get(i).filter(|g| !g.is_empty()))
-            }
-            .unwrap_or(whole);
-            let secret = m.as_str();
+                let m = if rule.secret_group > 0 {
+                    c.get(rule.secret_group)
+                } else {
+                    (1..c.len()).find_map(|i| c.get(i).filter(|g| !g.is_empty()))
+                }
+                .unwrap_or(whole);
+                (m.start(), m.end())
+            };
+            let secret = &text[start..end];
             if secret.is_empty() || rule.entropy.is_some_and(|e| entropy(secret) < e) {
                 continue;
             }
@@ -358,7 +426,7 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
             {
                 continue;
             }
-            out.push((m.start(), m.end(), whole.start()));
+            out.push((start, end, whole.start()));
         }
     }
     out
@@ -398,6 +466,12 @@ pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str, &str) -> bool) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_security_utilities_pattern_compiles() {
+        assert!(MS.1.is_empty(), "patterns not compiled: {:?}", MS.1);
+        assert_eq!(MS.0.len(), 77);
+    }
 
     #[test]
     fn every_adopted_rule_compiles() {
