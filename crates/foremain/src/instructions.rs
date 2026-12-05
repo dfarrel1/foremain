@@ -22,6 +22,7 @@ macro_rules! skill {
 
 /// Every shipped skill, with its `SKILL.md` text.
 pub const SKILLS: &[(&str, &str)] = &[
+    skill!("ascii-art"),
     skill!("bus"),
     skill!("closeout"),
     skill!("coldstart"),

@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
+pub mod ascii_art;
 pub mod audit;
 pub mod bus;
 pub mod bus_status;
@@ -210,6 +211,7 @@ pub const SURFACE: &[Group] = &[
             "agent-refs",
             "scan",
             "no-personal",
+            "ascii-art",
         ],
     },
     Group {
@@ -343,6 +345,24 @@ fn no_personal_command() -> Command {
         .arg(json_flag())
 }
 
+fn ascii_art_command() -> Command {
+    Command::new("ascii-art")
+        .about("Check text diagrams and card art: one column per character, strokes aligned, boxes closed, arrows on edges")
+        .arg(
+            Arg::new("as")
+                .long("as")
+                .value_parser(["markdown", "diagram", "card"])
+                .help("Read each file as Markdown (its fenced diagrams), one diagram, or one card picture [default: markdown for .md, else diagram]"),
+        )
+        .arg(
+            Arg::new("paths")
+                .num_args(1..)
+                .required(true)
+                .value_name("PATH")
+                .help("Files or directories (their .md files); - reads stdin"),
+        )
+}
+
 fn hook_args(sub: Command) -> Command {
     sub.arg(
         Arg::new("harness")
@@ -405,7 +425,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["lab", "plan" | "run" | "report"]
         | ["loop", "new" | "run" | "status" | "stop" | "finish"]
         | ["converge", "init" | "status"]
-        | ["ci", "no-personal" | "track-lint"] => true,
+        | ["ci", "no-personal" | "track-lint" | "ascii-art"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
@@ -478,6 +498,8 @@ pub fn command() -> Command {
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
+                    } else if (g.name, *v) == ("ci", "ascii-art") {
+                        ascii_art_command()
                     } else if (g.name, *v) == ("ci", "track-lint") {
                         Command::new("track-lint")
                             .about("Every track record parses, has no duplicate keys and is keyed by its file name")
@@ -692,6 +714,17 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
                 .get_many::<OsString>("args")
                 .map_or_else(Vec::new, |v| v.cloned().collect());
             git_hook::run(name, &args)
+        }
+        ("ci", Some(("ascii-art", am))) => {
+            let paths: Vec<String> = am
+                .get_many::<String>("paths")
+                .map_or_else(Vec::new, |v| v.cloned().collect());
+            let mode = am.get_one::<String>("as").map(|m| match m.as_str() {
+                "card" => ascii_art::Mode::Card,
+                "diagram" => ascii_art::Mode::Diagram,
+                _ => ascii_art::Mode::Markdown,
+            });
+            ascii_art::run_cli(&paths, mode)
         }
         ("ci", Some(("no-personal", nm))) => {
             if let Some(w) = nm.get_one::<String>("hash-word") {

@@ -22,6 +22,8 @@ use foremain_core::fun::{self, Pack, PyRandom};
 use foremain_core::js::{self, Json};
 use foremain_git::Outcome;
 use foremain_sys::paths::{Base, Paths};
+
+use crate::ascii_art;
 use unicode_width::UnicodeWidthStr;
 
 /// The packs built into the binary.
@@ -65,7 +67,7 @@ pub fn command() -> Command {
     )
     .subcommand(draw_args(Command::new("deal").about("Draw one card, by the decks' odds")))
     .subcommand(Command::new("check").about(
-        "Check each flashcard against the doc it was checked on: ok, changed, gone or not here; write the withheld list",
+        "Check every card's art (one column per character, strokes aligned, words clear of strokes) and each flashcard against the doc it was checked on; write the withheld list; exit 1 when any art fails",
     ))
     .subcommand(
         Command::new("weights")
@@ -105,6 +107,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             eprintln!("foremain fun: {msg}");
             ExitCode::FAILURE
         }
+        Err(Fail::Found) => ExitCode::FAILURE,
     }
 }
 
@@ -113,6 +116,8 @@ enum Fail {
     Usage(String),
     /// A file could not be read or written: exit 1.
     Io(String),
+    /// A check found cards that break a rule, already printed: exit 1.
+    Found,
 }
 
 struct Env {
@@ -182,18 +187,28 @@ fn max_tier(config: &Path) -> Result<usize, String> {
     })
 }
 
-/// Each deck's cards, from every pack, in pack order.
-fn load(env: &Env) -> BTreeMap<&'static str, Vec<Json>> {
-    let mut decks: BTreeMap<&'static str, Vec<Json>> =
-        fun::fun_decks().map(|d| (d, Vec::new())).collect();
+/// One card as read from a pack, with where it came from.
+struct Entry {
+    /// The pack file (or built-in pack name).
+    pack: String,
+    /// Its index in the pack's items.
+    index: usize,
+    deck: &'static str,
+    item: Json,
+}
+
+/// Every card of every pack, in pack order, tiers not applied.
+fn load_all(env: &Env) -> Vec<Entry> {
+    let mut out = Vec::new();
     let mut add = |name: &str, text: &str| match serde_json::from_str::<Pack>(text) {
         Ok(p) => {
-            if let Some(d) = p.deck() {
-                let keep = |c: &Json| d != "mind" || fun::within_tier(c, env.max_tier);
-                decks
-                    .entry(d)
-                    .or_default()
-                    .extend(p.items.into_iter().filter(keep));
+            if let Some(deck) = p.deck() {
+                out.extend(p.items.into_iter().enumerate().map(|(index, item)| Entry {
+                    pack: name.to_owned(),
+                    index,
+                    deck,
+                    item,
+                }));
             }
         }
         Err(e) => eprintln!("foremain fun: {name}: not a card pack ({e}); skipped"),
@@ -220,6 +235,56 @@ fn load(env: &Env) -> BTreeMap<&'static str, Vec<Json>> {
                 Err(e) => eprintln!("foremain fun: {}: {e}; skipped", f.display()),
             }
         }
+    }
+    out
+}
+
+/// A card's art as its lines, as written in the pack (an array of lines or
+/// one newline-separated string), or `None` when it has none.
+fn art_lines(item: &Json) -> Option<Vec<String>> {
+    let lines: Vec<String> = match item.get("art") {
+        Some(Json::Arr(xs)) => xs.iter().map(|l| js::string(Some(l))).collect(),
+        Some(Json::Str(s)) => s.split('\n').map(str::to_owned).collect(),
+        _ => return None,
+    };
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// What names a card in `withheld.json` and in `fun check`'s output: a mind
+/// card's `who: quote`, a custom card's `name`, a flashcard's `title`. lens
+/// builds the same string.
+fn card_name(deck: &str, item: &Json) -> String {
+    match deck {
+        "mind" => format!(
+            "{}: {}",
+            js::string_or(item.get("who"), ""),
+            js::string_or(item.get("quote"), "")
+        ),
+        "custom" => js::string_or(item.get("name"), ""),
+        _ => js::string_or(item.get("title"), ""),
+    }
+}
+
+/// The art findings of a card; empty when it has no art or the art passes.
+fn art_findings(item: &Json) -> Vec<ascii_art::Finding> {
+    art_lines(item).map_or_else(Vec::new, |l| {
+        ascii_art::check_art(&l, ascii_art::CARD_WIDTH)
+    })
+}
+
+/// Each deck's cards, from every pack, in pack order: `mind` cards within
+/// `fun.max_tier`, and no card whose art breaks a rule of `fun check`.
+fn load(env: &Env) -> BTreeMap<&'static str, Vec<Json>> {
+    let mut decks: BTreeMap<&'static str, Vec<Json>> =
+        fun::fun_decks().map(|d| (d, Vec::new())).collect();
+    for e in load_all(env) {
+        if e.deck == "mind" && !fun::within_tier(&e.item, env.max_tier) {
+            continue;
+        }
+        if !art_findings(&e.item).is_empty() {
+            continue;
+        }
+        decks.entry(e.deck).or_default().push(e.item);
     }
     decks
 }
@@ -493,8 +558,49 @@ fn check(env: &Env) -> Result<(), Fail> {
         let parts: Vec<String> = tally.iter().map(|(k, v)| format!("{k}={v}")).collect();
         println!("{}", parts.join(" "));
     }
-    let doc = serde_json::json!({"schema_version": 1, "checked_at": now_secs(), "cards": withheld});
-    write_text(&env.state.join("withheld.json"), &doc.to_string())
+    let (art, pictures) = art_check(env);
+    let failed = art.len();
+    let doc = serde_json::json!({"schema_version": 1, "checked_at": now_secs(), "cards": withheld, "art": art});
+    write_text(&env.state.join("withheld.json"), &doc.to_string())?;
+    if failed == 0 {
+        println!("art: {pictures} pictures, all pass");
+        Ok(())
+    } else {
+        println!(
+            "art: FAILED, {failed} of {pictures} pictures break a rule; they are withheld until fixed"
+        );
+        Err(Fail::Found)
+    }
+}
+
+/// Check every card's art; print each failing card and its findings; return
+/// the withheld entries (deck, name, art) and how many cards have art.
+fn art_check(env: &Env) -> (Vec<serde_json::Value>, usize) {
+    let mut held = Vec::new();
+    let mut pictures = 0;
+    for e in load_all(env) {
+        let Some(lines) = art_lines(&e.item) else {
+            continue;
+        };
+        pictures += 1;
+        let fs = ascii_art::check_art(&lines, ascii_art::CARD_WIDTH);
+        if fs.is_empty() {
+            continue;
+        }
+        let name = card_name(e.deck, &e.item);
+        let short: String = name.chars().take(60).collect();
+        println!("art FAILED  {}#{}  {} {short:?}", e.pack, e.index, e.deck);
+        for f in &fs {
+            println!("    {f}");
+        }
+        held.push(serde_json::json!({
+            "deck": e.deck,
+            "card": name,
+            "art": lines.join("\n"),
+            "findings": fs.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }));
+    }
+    (held, pictures)
 }
 
 fn weights_cmd(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
@@ -590,6 +696,17 @@ mod tests {
             let p: Pack = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(p.deck(), Some("mind"), "{name}");
             assert!(!p.items.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_built_in_card_s_art_passes_the_art_check() {
+        for (name, text) in BUILT_IN {
+            let p: Pack = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (i, item) in p.items.iter().enumerate() {
+                let fs = art_findings(item);
+                assert!(fs.is_empty(), "{name}#{i}: {fs:?}");
+            }
         }
     }
 
