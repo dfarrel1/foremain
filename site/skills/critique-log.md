@@ -35,6 +35,15 @@ tree, as the other pages' figure generators are.
 | Mechanics | `FOREMAIN_CLOSEOUT_PROTOCOL=off` ran past its column | Long words break |
 | Where it lives, 390 px | The term column took the width and squeezed the links to one letter a line | One column on a phone |
 
+## Round 3: the editor's caption read
+
+| Item | Defect | Fix |
+|---|---|---|
+| visualization gallery | The seed-library figure's alt text named five steps; the image has six, the last two "Volunteers sort" and "Back in cabinet" | The alt text lists the image's six steps |
+| team-lead | Item 5 rose through the "hidden by 5" placeholder for item 6 | The placeholder leaves before item 5 moves; item 6 appears once 5 has passed |
+| team-lead | The caption's "a fix with only a unit test does not move the count" showed only mid-animation | Once item 2 passes, a note under it stays: "sent back once: unit test only" |
+| closeout | The stamp turned Clean at 15 s of a 20 s cycle, after most readers had looked away | A 14 s cycle: sorted by 3 s, NOT CLEAN at 3.3 s, Clean at 6 s and held; the reduced-motion still is the Clean end state |
+
 ## Gates
 
 `site/tools check`: passes (design system, brand, nav, numbers, every page at 1440 and 390 px light and dark).

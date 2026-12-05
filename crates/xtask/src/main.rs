@@ -16,11 +16,15 @@
 //!   (`docs/team-e2e.md`).
 //! - `team-e2e live --config <file>`: the same scenarios across real
 //!   machines with real harness sessions (`docs/team-e2e.md`).
+//! - `isolation-e2e --bin-dir <dir> --image <image>`: two OS users in one
+//!   container; the second can read none of the first's foremAIn state
+//!   (design 39.8).
 //! - `eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]`:
 //!   run the `evals/` cases through Codex CLI, with and without the skills,
 //!   and grade them (design 15.5).
 
 mod eval_codex;
+mod isolation_e2e;
 mod seeds;
 mod team_e2e;
 mod vectors;
@@ -79,9 +83,10 @@ fn main() -> ExitCode {
             team_e2e::containers(bin, image)
         }
         ["team-e2e", "live", "--config", config] => team_e2e::live(config),
+        ["isolation-e2e", "--bin-dir", bin, "--image", image] => isolation_e2e::run(bin, image),
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
                 .into(),
         ),
     };
