@@ -663,6 +663,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             file_trust,
             team,
             applied_link,
+            revoked: died.clone(),
         };
         let every = Duration::from_millis(cfg.team.as_ref().map_or(1000, |t| t.reload_ms).max(50));
         supervised(&died, "reload".into(), async move {
@@ -1352,6 +1353,16 @@ struct Reloader {
     file_trust: Trust,
     team: Option<TeamState>,
     applied_link: Option<LinkKey>,
+    /// Ends the daemon when a machine leaves trust.json (design 39.5 C9).
+    revoked: mpsc::UnboundedSender<String>,
+}
+
+/// The certificate names (`<party>.<machine>`) a trust file admits.
+fn trusted_names(t: &Trust) -> std::collections::BTreeSet<String> {
+    t.keys
+        .values()
+        .map(|e| format!("{}.{}", e.party, e.machine))
+        .collect()
 }
 
 impl Reloader {
@@ -1377,8 +1388,29 @@ impl Reloader {
                         self.trust_path.display(),
                         t.keys.len()
                     );
+                    let now = trusted_names(&t);
+                    let gone: Vec<String> = trusted_names(&self.file_trust)
+                        .into_iter()
+                        .filter(|n| !now.contains(n))
+                        .collect();
                     self.file_trust = t;
                     changed = true;
+                    if !gone.is_empty() {
+                        // Signatures from the removed keys are refused from
+                        // the trust swap below. The access control of the
+                        // sessions this daemon opened still admits their
+                        // certificate names, so a removed machine would go
+                        // on receiving over its open session; the daemon
+                        // exits and its unit restarts it with access control
+                        // generated from the new trust.
+                        eprintln!(
+                            "abusd: trust.json no longer trusts {}; exiting so the restarted daemon's access control refuses them",
+                            gone.join(" ")
+                        );
+                        let _ = self
+                            .revoked
+                            .send("reload (a machine left trust.json)".into());
+                    }
                 }
                 Err(e) => eprintln!(
                     "abusd: {} changed but is not applied: {e:#}; keeping the trust applied before",
