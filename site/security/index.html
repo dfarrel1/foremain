@@ -58,7 +58,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <div><b>1,733</b><span>redaction samples in three sets</span></div>
 <div><b>98</b><span>samples missed: 0, 3 and 95 by set</span></div>
 <div><b>0 of 26</b><span>benign texts changed</span></div>
-<div><b>13 of 18</b><span>controls met, each with a passing test</span></div>
+<div><b>17 of 18</b><span>controls met, each with a passing test</span></div>
 </div>
 </div></header>
 
@@ -69,7 +69,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tbody>
 <tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code></td><td>Zero misses and zero benign texts changed over foremAIn's own corpus; on gitleaks' and Nosey Parker's sets, no more than 3 of 1,017 and 95 of 359 missed</td></tr>
 <tr><td>Redaction on the bus and the phone</td><td><span class="st ok">met</span></td><td><code>the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone</code></td><td>No corpus credential in the bus file; no corpus sample in anything a paired phone is shown, which push notifications are made from</td></tr>
-<tr><td>Telemetry, audit receipt and share image carry no text</td><td><span class="st ok">met</span></td><td><code>no_text_content_leaves</code>, <code>no_text_content_leaves_the_bus_hops</code>, <code>no_text_from_the_logs_reaches_any_output</code>, <code>share_images_carry_numbers_only_in_both_sizes</code></td><td>No marker string from any text field in the export, receipt, SVG or PNG</td></tr>
+<tr><td>Telemetry, audit receipt and share image carry no text</td><td><span class="st ok">met</span></td><td><code>no_text_content_leaves</code>, <code>no_text_content_leaves_the_bus_hops</code>, <code>no_text_from_the_logs_reaches_any_output</code>, <code>share_images_carry_the_biggest_finding_and_numbers_only</code>, and with the redaction corpus <code>no_corpus_sample_leaves_in_the_export</code>, <code>no_corpus_sample_reaches_any_audit_output</code></td><td>No marker string from any text field in the export, receipt, SVG or PNG</td></tr>
 <tr><td>Mutual TLS required between machines</td><td><span class="st ok">met</span></td><td><code>run_and_check_refusals</code>, <code>mutual_tls_own_party</code></td><td><code>abusd</code> refuses to run without a TLS key or on a plain endpoint; a certificate from another authority is refused</td></tr>
 <tr><td>Signed bus lines: only a well-signed line from a trusted key is written</td><td><span class="st ok">met</span></td><td><code>only_a_well_signed_line_from_a_trusted_key_reaches_the_bus_file</code></td><td>A forged signature, a valid signature from a key not in <code>trust.json</code> and a line changed after signing are each refused with their reason and never reach the bus file; a well-signed line from a trusted key is written</td></tr>
 <tr><td>Agent sandboxes preserved</td><td><span class="st ok">met</span></td><td><code>adapter_codex_dry_run_apply_status_uninstall</code>, <code>adapter_git_dry_run_apply_refuse_uninstall</code>, <code>gemini_project_install_status_uninstall_round_trip</code>, <code>pi_adapter_install_status_uninstall</code>, <code>hermes_adapter_install_status_uninstall</code></td><td>Dry run writes nothing; removal restores the file exactly; no permission-skipping or trust-bypass setting is written</td></tr>
@@ -81,10 +81,10 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tr><td>Team links refuse <code>"tls": false</code></td><td><span class="st ok">met</span></td><td><code>a_team_link_refuses_to_run_without_tls</code></td><td><code>abusd run</code> refuses with why and the fix; <code>abusd check</code> reports it and exits 2</td></tr>
 <tr><td>Forge token revocation fails closed</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
 <tr><td>Log retention over every store</td><td><span class="st ok">met</span></td><td><code>nothing_older_than_the_period_remains_in_any_store</code></td><td>With a period set, <code>foremain retention --apply</code> leaves no older line in any store and every newer one; without a period nothing is removed; a dry run changes nothing</td></tr>
-<tr><td>Organization-managed identities for team membership</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Separate OS user or VM, tested</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Warning or refusal on a personal home</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Fresh-install check on the release archive, no listening socket</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Team membership follows the organization on its forge</td><td><span class="st ok">met</span></td><td><code>membership_follows_the_organization</code>, <code>org_member_follows_the_organization_on_the_server</code></td><td><code>team admit</code> refuses a non-member or a request with no login, changing nothing; <code>team check-members</code> reports each person against the GitHub or Forgejo organization (a token not authorized for its single sign-on is an error, never a no) and exits 1 unless all are members</td></tr>
+<tr><td>A second OS user reads none of the first one's foremAIn state</td><td><span class="st ok">met</span></td><td><code>cargo xtask isolation-e2e</code> (CI job <code>team e2e across containers</code>)</td><td>With her home made world-readable, none of alice's 11 state, key and config files can be read, nor their directories listed, by bob</td></tr>
+<tr><td><code>foremain doctor</code> names the credentials in a personal home</td><td><span class="st ok">met</span></td><td><code>a_personal_home_is_named_by_class_and_never_read</code></td><td>Shell history, cloud, registry and kube credentials, <code>.netrc</code> and SSH private keys are named by class and path, never read; a warning, and a failure with <code>security.isolation: required</code></td></tr>
+<tr><td>The installed release archive turns nothing on and nothing listens</td><td><span class="st ok">met</span></td><td>CI step in <code>install paths</code></td><td>In a clean Alpine container, 13 commands leave no new listening socket, no running process and nothing outside <code>~/.local/bin</code> and foremAIn's state</td></tr>
 </tbody></table></div>
 </div></section>
 
