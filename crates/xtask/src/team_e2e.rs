@@ -956,7 +956,7 @@ fn live_scenarios(
         p.ok("", &["foremain", "otel", "flush"])?;
     }
     let (a, b, c) = (&people[0], &people[1], &people[2]);
-    let (la, lb) = (&cfg.people[0], &cfg.people[1]);
+    let (la, lb, lc) = (&cfg.people[0], &cfg.people[1], &cfg.people[2]);
     let logs = || {
         people
             .iter()
@@ -1036,22 +1036,22 @@ fn live_scenarios(
     );
 
     record(
-        "1b. party B's second session on a local model posts, and party A and C receive it",
+        "1b. party C's session on a local model posts, and party A and B receive it",
         (|| {
-            let Some(s2) = lb.sessions.get(1) else {
-                return Ok(Ran::Skipped("not configured".into()));
+            let Some(s2) = lc.sessions.first() else {
+                return Ok(Ran::Skipped("party C has no session".into()));
             };
             let t2 = format!("{token}-local");
             turn(
-                b,
+                c,
                 s2,
-                "b-local",
+                "c-local",
                 &format!(
                     "Use your bash tool to run exactly this command, then reply DONE: {}/foremain bus post info '{t2}' --ns {NS}",
-                    b.bin
+                    c.bin
                 ),
             )?;
-            for p in [a, c] {
+            for p in [a, b] {
                 wait(
                     "the local model's message",
                     || p.team_file().contains(&t2),
