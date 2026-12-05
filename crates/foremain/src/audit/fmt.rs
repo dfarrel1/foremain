@@ -49,10 +49,15 @@ pub fn count(n: u64) -> String {
 
 /// `1 call`, `2,140 calls`.
 pub fn pl(n: u64, one: &str) -> String {
+    pl_as(n, one, &format!("{one}s"))
+}
+
+/// [`pl`] for a word whose plural is not `one` + `s`: `reply`, `replies`.
+pub fn pl_as(n: u64, one: &str, many: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {
-        format!("{} {one}s", count(n))
+        format!("{} {many}", count(n))
     }
 }
 
