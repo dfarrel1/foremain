@@ -275,6 +275,7 @@ fn deliver_text(
         }
     }
     let mut blocks = vec![];
+    let mut delivered = vec![];
     // A session that has read this bus before: it has an internal cursor
     // (read before this delivery moves any cursor).
     let known = bus.has_cursor(INTERNAL, &id.session_id);
@@ -288,12 +289,23 @@ fn deliver_text(
         } else {
             &HashSet::new()
         };
-        match deliver_ns(&bus, ns, &id, session_start, pol, skip, &mut budget, known) {
+        match deliver_ns(
+            &bus,
+            ns,
+            &id,
+            session_start,
+            pol,
+            skip,
+            &mut budget,
+            known,
+            &mut delivered,
+        ) {
             Ok(t) if !t.is_empty() => blocks.push(t),
             Ok(_) => {}
             Err(e) => errs.push(format!("{name} {ns}: {e}")),
         }
     }
+    record_deliveries(env, dir, &bus, &id, &delivered);
     if !blocks.is_empty() {
         out.push_str(&format!(
             "<agent-bus-events bus={name:?}>\n{FRAMING}\nMessages from other agent sessions on the agent bus, delivered by hook (not inherited by subagents; pass excerpts in spawn prompts). Check for overlap with your current work; reply with foremain bus ack <id> or foremain bus post info|warn --to session:<id> \"<msg>\".\n\n{}</agent-bus-events>\n",
@@ -301,6 +313,31 @@ fn deliver_text(
         ));
     }
     out
+}
+
+/// One `deliver` hop per event put into this session's context (design
+/// 26.1): this session, its party and its person. The person is looked up
+/// only when something was delivered.
+fn record_deliveries(
+    env: &Env,
+    dir: &Path,
+    bus: &Bus,
+    id: &identity::Identity,
+    delivered: &[foremain_core::bus::Event],
+) {
+    if delivered.is_empty() {
+        return;
+    }
+    let owner = identity::owner(env, dir);
+    for ev in delivered {
+        let mut hop =
+            crate::hops::of_event(ev, crate::hops::Hop::Deliver, &identity::hostname(env));
+        hop.party.clone_from(&id.party);
+        hop.owner.clone_from(&owner);
+        hop.session.clone_from(&id.session_id);
+        hop.harness.clone_from(&id.provider);
+        crate::hops::record_for_bus(bus, &hop);
+    }
 }
 
 /// `msg` cut to `limit` characters, with a note saying where the full text is.
@@ -328,6 +365,7 @@ fn deliver_ns(
     skip: &HashSet<String>,
     budget: &mut usize,
     known: bool,
+    delivered: &mut Vec<foremain_core::bus::Event>,
 ) -> anyhow::Result<String> {
     let (since, cutoff, trunc) = if bus.has_cursor(ns, &id.session_id) {
         (bus.load_cursor(ns, &id.session_id)?, None, 0)
@@ -404,6 +442,7 @@ fn deliver_ns(
         }
         *budget -= text.len();
         rendered.push(text);
+        delivered.push(r.event.clone());
     }
     rendered.reverse();
     let mut sb = rendered.concat();

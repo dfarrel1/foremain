@@ -218,6 +218,11 @@ impl<T: Transport> LaneCtx<T> {
 struct Shared {
     machine: Machine,
     key: SigningKey,
+    /// Where relay hops are recorded (design 26.1); `None` without a state
+    /// directory.
+    hops: Option<std::path::PathBuf>,
+    /// The person this computer's daemon runs for, on relay hops.
+    owner: String,
     /// trust.json plus the team directory's keys; replaced when either
     /// changes, so a removed teammate's events are refused without a
     /// restart.
@@ -488,6 +493,8 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
     let mut buses = cfg.buses.clone();
     buses.sort();
     let shared = Arc::new(Shared {
+        hops: foremain_bus::hops::path(&env),
+        owner: foremain_bus::identity::owner(&env, &env.home().unwrap_or_default()),
         machine,
         key,
         trust: RwLock::new(trust),
@@ -1467,6 +1474,11 @@ async fn ingest<T: Transport>(
     };
     let verdict = verify(&env, &shared.trust(), &policy, topic);
     if let Err(e) = verdict {
+        relay_hop(
+            shared,
+            &env,
+            Some(foremain_bus::hops::reason_class(&e.to_string())),
+        );
         eprintln!(
             "abusd: {} {}: dropped {} from {}: {e:#}",
             lc.bus, lc.ns, env.id, env.signer
@@ -1477,6 +1489,7 @@ async fn ingest<T: Transport>(
     // bus accepts (level, size, ts, recipients) before it is appended,
     // forwarded and delivered into agents' context.
     if let Err(e) = check_wire_line(&env.line, &lc.ns, &lc.bus, now_secs()) {
+        relay_hop(shared, &env, Some("bad-line"));
         eprintln!(
             "abusd: {} {}: dropped {} from {}: {e}",
             lc.bus, lc.ns, env.id, env.signer
@@ -1491,6 +1504,7 @@ async fn ingest<T: Transport>(
         }
     };
     if new {
+        relay_hop(shared, &env, None);
         let machine = shared
             .trust()
             .keys
@@ -1501,6 +1515,31 @@ async fn ingest<T: Transport>(
         }
         publish_all(lc, &env, Some(from)).await;
     }
+}
+
+/// Record that an event from another computer was appended here, or
+/// refused with a reason class. Never fails: a hop record must not change
+/// what happens to the event.
+fn relay_hop(shared: &Shared, env: &Envelope, refused: Option<&str>) {
+    let Some(path) = &shared.hops else { return };
+    let ev: foremain_core::bus::Event = serde_json::from_str(&env.line).unwrap_or_default();
+    let mut hop =
+        foremain_bus::hops::of_event(&ev, foremain_bus::hops::Hop::Relay, &shared.machine.machine);
+    hop.event_id.clone_from(&env.id);
+    hop.ns.clone_from(&env.ns);
+    hop.bus.clone_from(&env.bus);
+    hop.party.clone_from(&shared.machine.party);
+    hop.owner.clone_from(&shared.owner);
+    hop.session.clear();
+    hop.harness.clear();
+    if hop.origin_party.is_empty() {
+        hop.origin_party.clone_from(&env.party);
+    }
+    if let Some(r) = refused {
+        hop.outcome = "refused".into();
+        r.clone_into(&mut hop.reason);
+    }
+    foremain_bus::hops::record_to(path, &hop);
 }
 
 async fn publish_all<T: Transport>(lc: &LaneCtx<T>, env: &Envelope, except: Option<usize>) {

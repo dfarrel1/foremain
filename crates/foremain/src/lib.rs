@@ -14,6 +14,7 @@ pub mod audit;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
+pub mod claims;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
@@ -25,12 +26,14 @@ pub mod hook;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
 pub mod review;
 pub mod run_cmd;
+pub mod scan_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
@@ -374,13 +377,14 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit",
+            | "review" | "fun" | "audit" | "scan",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
         | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
+        | ["loop", "new" | "run" | "status" | "stop" | "finish"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -438,6 +442,14 @@ pub fn command() -> Command {
         }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
+            continue;
+        }
+        if g.name == "scan" {
+            root = root.subcommand(scan_cmd::command());
+            continue;
+        }
+        if g.name == "loop" {
+            root = root.subcommand(loop_cmd::command());
             continue;
         }
         if g.name == "fun" {
@@ -671,6 +683,8 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("scan", _) => scan_cmd::run(gm),
+        ("loop", _) => loop_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),

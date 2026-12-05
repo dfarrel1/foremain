@@ -88,6 +88,58 @@ fn no_text_content_leaves() {
     }
 }
 
+/// The marker test extended to bus hops (26.2): an event with a marker in
+/// every text field, through every hop, leaves no marker in the spool lines
+/// or the encoded export.
+#[test]
+fn no_text_content_leaves_the_bus_hops() {
+    use foremain_bus::hops::{self, Hop};
+    let ev = foremain_core::bus::Event {
+        v: 2,
+        id: "01JCD4ZQ8N3W5X7Y9A2B4C6D80".into(),
+        ts: "2026-12-04T10:00:00Z".into(),
+        level: "info".into(),
+        topic: "update".into(),
+        msg: "MARKER_MESSAGE".into(),
+        ns: "shared/team-acme".into(),
+        bus: "b".into(),
+        to: vec!["track:MARKER_TRACK_TO".into()],
+        owner: "admin-a".into(),
+        party: "party-a".into(),
+        provider: "codex".into(),
+        session_id: "sa".into(),
+        track: "MARKER_TRACK".into(),
+        host: "MARKER_HOST".into(),
+        cwd: "~/MARKER_PATH".into(),
+        branch: "MARKER_BRANCH".into(),
+        ..foremain_core::bus::Event::default()
+    };
+    let mut lines = vec![];
+    for hop in [Hop::Post, Hop::Relay, Hop::Deliver, Hop::Ack] {
+        let mut l = hops::of_event(&ev, hop, "host-a");
+        if hop == Hop::Relay {
+            l.outcome = "refused".into();
+            l.reason = hops::reason_class("unknown signer k_MARKER_KEY").into();
+        }
+        lines.push(l);
+    }
+    let spool: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect();
+    let spans: Vec<span::Span> = lines.iter().filter_map(sources::hop_span).collect();
+    assert_eq!(spans.len(), 4);
+    let c = otel::Collected {
+        spans,
+        gauges: vec![],
+    };
+    let out = serde_json::to_string(&otel::requests(&c, "party-a")).unwrap();
+    for text in [&spool, &out] {
+        assert!(!text.contains("MARKER"), "a marker left: {text}");
+    }
+    assert!(out.contains("foremain.party") && out.contains("foremain.owner"));
+}
+
 #[test]
 fn the_export_carries_every_level() {
     let out = exported().to_string();
