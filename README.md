@@ -7,7 +7,7 @@ foremAIn runs coding agents on engineering work with a person in charge. It is o
 | | |
 |---|---|
 | **Proven** | One operator, every day, on Claude Code: the guards, tracks, the bus, sessions and the tools below |
-| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page; routing work to specialist AI tools |
+| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page |
 
 Experimental means not in daily use yet: expect rough edges and changes. The table below says which parts are built and which are only written.
 
