@@ -19,7 +19,7 @@ Does a team that receives playful, tactful remarks from a chopsbuster produce di
 | H7 | `escalations` differ | two-sided |
 | H8 | `self_corrections` (share of remarks followed by a `revises` from the target's author on their next turn) differs: delivered against shadow | two-sided |
 
-No direction is predicted: the operator's stated position is that the effect is unknown.
+No direction is predicted: the effect is unknown.
 
 ## Design
 

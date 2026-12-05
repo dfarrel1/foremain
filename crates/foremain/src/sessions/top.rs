@@ -1457,7 +1457,7 @@ mod tests {
         // Names are short and plain; never a raw prompt.
         assert!(text.contains("release prep"));
         assert!(text.contains("Parser rewrite for the widget DSL"));
-        assert!(!text.contains("verbatim"), "{text}");
+        assert!(!text.contains("User instruction"), "{text}");
         assert!(
             !text.contains("widgets-3f"),
             "no automatic <repo>-<hex> names"

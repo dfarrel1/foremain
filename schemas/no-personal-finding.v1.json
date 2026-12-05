@@ -57,6 +57,11 @@
           "description": "A word from the built-in private list.",
           "type": "string",
           "const": "private-word"
+        },
+        {
+          "description": "A person's chat message presented as their words.",
+          "type": "string",
+          "const": "quoted-words"
         }
       ]
     }
