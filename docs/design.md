@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test; the evidence page is designed. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test; the evidence page is designed. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -79,6 +79,7 @@ The owner's words, which this design has to satisfy:
 | Git coordination and git ops as a coordination plane, for one person, a team and the open community; private git in play | Sections 21, 5.2, 14.6 |
 | Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
 | Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
+| Work a specialist model makes better (illustration, animation, video, voice, music, research) is handed to it from a session | Section 40 |
 
 ## 3. Components
 
@@ -449,6 +450,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
 | (keeper) | Capacity awareness: limit recovery, account balancing and the capacity planner run in `foremain sessions keeper` (31) | `acct-rotate.sh` |
+| `foremain specialist list\|run` | The specialist registry; hand a brief to a configured specialist, get its files back, log the call (40; designed) | New |
 | `fm <word>` | The front door for people working by hand: a fixed rewrite onto the commands above (section 32) | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -716,6 +718,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Forge writes (PR, review, issue comments) | Only by an explicit command; no automatic comments | The command |
 | Webhook receiver | Off; forges are polled | `forge.webhook` |
 | Fewer unattended actions for sessions on smaller, local or unidentified models (29) | On: a session's tier comes from its model; unknown counts as limited; frontier sessions are unchanged | `capability.tier` or `capability.models` in the user config, or `foremain capability set` from a terminal |
+| Specialist calls (spend a subscription; send a brief off the machine) (40) | No entry exists; an entry with `private: false` refuses a call without `--public` | An entry in `specialists/`, then `foremain specialist run` |
 | Telemetry export (26) | Nothing exported; no endpoint set | `OTEL_EXPORTER_OTLP_ENDPOINT`, or `endpoint` in `${XDG_CONFIG_HOME}/foremain/otel.json` |
 
 ### 13.2 Deletion
@@ -1341,6 +1344,7 @@ skills/pins.yaml           skill set versions
 instructions/*.md          managed instruction blocks
 policies/*.yaml            guard policies, security extension-point references (never values)
 scan-rules/*.yaml          extra scan rules
+specialists/*.yaml         specialist registry entries (section 40)
 ```
 
 Built: one state repo holds one scope (`scope: person | team`), layered with the machine file (`machines/<machine>.yaml`); a key listed under `locked` cannot be excluded by the machine file. Designed, not built: layering across two repos, team state then the person's own state then the machine file, where a key listed under `locked` in the team state cannot be overridden by a person's state.
@@ -3419,3 +3423,68 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S6 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
 | S7 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
 | S8 | The pilot (39.11) | Its exit criteria |
+
+## 40. Specialist routing
+
+Some deliverables are made far better by a model built for them than by a coding agent: an illustration, an animation, a video, a voice-over, music, a deep-research report. A registry names each such specialist and the command that reaches it, and `foremain specialist run` hands one a brief, puts the files it returns in a folder, and records the call. Choosing the specialist is the session's judgment, prompted by one line in the skills (40.4). Status: designed, not built.
+
+The owner's words (5 Dec 2026):
+
+> "let's establish this coordinated ai specialization usage as a first class orchestration capability in foremain so that in the future if we need to do something that warrants the usage of a different ai tool, we can gracefully do that and continue momentum and velocity without failing multiple times at buidling an illustration or animation with a coding specialized agent"
+
+> "make sure that we are alwasy care to maintain the do-no-harm and net-positive rules. do not outsmart ourselves with clever rules and mechanisms that end up in complexity, sideeffects, and fragility, and inefficiencies"
+
+### 40.1 The registry
+
+A specialist is one YAML file, schema `specialists.v1`. Files come from the desired-state repo (`specialists/<name>.yaml`, 22.2, applied under `${XDG_CONFIG_HOME}/foremain/converged/specialists/`) and from the machine (`${XDG_CONFIG_HOME}/foremain/specialists/<name>.yaml`); a machine file replaces a pulled file of the same name. foremAIn ships none.
+
+```yaml
+schema_version: 1
+name: video-gen
+capabilities: [video, animation, image]
+run: ["ssh", "-o", "BatchMode=yes", "host-b", "video-gen", "--foremain"]
+account: video-subscription
+cost_unit: credits
+private: false
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Equals the file stem |
+| `capabilities` | Words for what it makes, the person's choice; `run` matches them exactly |
+| `run` | The argv that reaches it, run without a shell |
+| `account` | The subscription or account it spends, by a name; never a credential. The sign-in stays wherever the command runs |
+| `cost_unit` | What it spends (`credits`, `generations`, `minutes`, `usd`, `none`), recorded with each call |
+| `private` | `true` when private material may be sent to it. Required, no default |
+
+`foremain specialist list [--json]` prints the entries in force, and every file it refuses with the field and the fix; it exits 2 when any file is refused.
+
+### 40.2 `foremain specialist run`
+
+`foremain specialist run <capability> --brief <file> --out <dir> [--specialist <name>] [--public]` sends the brief to the first entry (in name order, or the one named) whose `capabilities` hold the word, waits for it, and unpacks the files it returns into `--out`. A session that wants to keep working runs the command in the background the way its harness runs any long command.
+
+| Step | Rule |
+|---|---|
+| Data | An entry with `private: false` is refused unless `--public` is given: the caller's statement that the brief is fit to leave the person's machines |
+| Out | `--out` must be missing or empty, so no file is overwritten |
+| Call | `run` is started with the brief on standard input. Its standard error is passed through as progress |
+| Return | Standard output is one uncompressed tar of the output files. Only regular files with relative names inside `--out` are unpacked; anything else fails the call. One stream each way means a local tool and a command over `ssh` behave the same |
+| Exit | The command's exit status; 2 for a refusal before the call |
+
+### 40.3 The call log
+
+Each call is one line in `${XDG_STATE_HOME}/foremain/specialist/calls.jsonl`, mode 0600, append-only: `ts`, `secs`, `session` (from `FOREMAIN_SESSION_ID` when set), `specialist`, `capability`, `account`, `cost_unit`, `public` (whether `--public` was given), `exit`, `brief_sha256` (never the brief's text), and `files` (each path under `--out`, bytes, SHA-256).
+
+### 40.4 Skills text
+
+The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
+
+> **Pick the right maker before the first attempt.** Code, diagrams and charts are coding-agent work. An illustration, animation, video, voice, music or deep-research report goes to a specialist when one is configured: `foremain specialist list`, then `foremain specialist run <capability> --brief <file> --out <dir>`.
+
+### 40.5 Build order
+
+| Step | Built | Gate | Status |
+|---|---|---|---|
+| SR0 | This section and the skills line | n/a | written |
+| SR1 | `specialists.v1` parse in `foremain-core`; `foremain specialist list\|run`; the `specialists/` managed directory in converge | Fixture entries refused by field; a fake route in the test tree returns files, fails, and returns `../x`; each reaches the log and `--out` as specified | designed |
+| SR2 | The person's first entry in their desired-state repo, reaching a video and image model over SSH; one real call from a session | Measured on the person's machines; nothing in this repo | designed |

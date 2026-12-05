@@ -47,6 +47,12 @@ exit non-zero on any name in the first list and not the second. Write it as a
 file beside your other output (a repository you cannot write to is no reason to
 skip it), and give "run the check, then the slow job" as the next step.
 
+**Pick the right maker before the first attempt.** Code, diagrams and charts are
+coding-agent work. An illustration, animation, video, voice, music or
+deep-research report goes to a specialist when one is configured:
+`foremain specialist list`, then
+`foremain specialist run <capability> --brief <file> --out <dir>`.
+
 ## Fast moves that are usually available
 
 | Instead of | Ask the narrow question directly |
