@@ -6,6 +6,7 @@
 <title>foremAIn history: what was built when, and where each idea came from</title>
 <meta name="description" content="A 3D map of foremAIn's components from January to December 2026: when each appeared, how much work it took, what it builds on, and the outside practices it borrowed.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../design/system.css">
 <style>
 :root { --bg:#05080c; --ink:#e6edf3; --quiet:#8f9bab; --rule:#1d2733; --mint:#6fd08f; --blue:#86b8f0; --panel:rgba(10,15,21,.82);
   --font:-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -45,6 +46,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 #panel { position: absolute; top: 0; right: 0; bottom: 0; width: 344px; z-index: 4; overflow-y: auto; padding: 16px 18px 22px; background: rgba(7,11,16,.95); border-left: 1px solid var(--rule);
   font: 12.5px/1.55 var(--font); color: #c3ccd6; transform: translateX(105%); transition: transform .22s ease; }
 #panel.open { transform: none; }
+#panel:not(.open) { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
 #panel .x { position: absolute; top: 8px; right: 10px; background: none; border: 1px solid var(--rule); color: var(--ink); font: 16px/1 var(--mono); width: 26px; height: 26px; border-radius: 3px; cursor: pointer; }
 #panel .kind { margin: 0; font: 12px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--quiet); }
@@ -102,7 +104,7 @@ footer:not(.fm-foot) a { margin: 0 9px; color: var(--quiet); }
 <!-- nav:start -->
 <link rel="stylesheet" href="../assets/nav.css">
 <header class="fm-nav">
-<a class="fm-home" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><span class="fm-here">History</span>
+<a class="fm-home" href="../index.html"><img class="fm-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><span class="fm-here">History</span>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
 <nav class="fm-groups" aria-label="foremAIn pages">
 <div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
@@ -125,6 +127,7 @@ footer:not(.fm-foot) a { margin: 0 9px; color: var(--quiet); }
 <li><a href="../history/index.html" aria-current="page"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
 <li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
 <li><a href="../security/index.html"><b>Security evidence</b><span>Each security and privacy control, its status and its test</span></a></li>
+<li><a href="../design/index.html"><b>Design system</b><span>The colours, type and components every page is built from</span></a></li>
 </ul></div>
 <a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
 </nav>
@@ -698,11 +701,11 @@ else three().catch(() => flatStart(false));
 <footer class="fm-foot">
 <p class="fm-next">Next in The story: <a href="../wip/index.html">Work in progress</a> <span>What is proven so far, and at what scale</span></p>
 <nav class="fm-map" aria-label="Every page">
-<div><a class="fm-lockup" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-foot-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><a class="fm-lockup" href="../index.html"><img class="fm-foot-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-foot-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
 <div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
 <div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
-<div><h2>The story</h2><ul><li><a href="../history/index.html" aria-current="page">History</a></li><li><a href="../wip/index.html">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html" aria-current="page">History</a></li><li><a href="../wip/index.html">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li><li><a href="../design/index.html">Design system</a></li></ul></div>
 </nav>
 </footer>
 <!-- foot:end -->

@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>foremAIn: work in progress</title>
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../design/system.css">
 <style>
 /* VOICE a public status note: plain, exact, modest; status per capability, no stories
    IDEA a field notebook page: dated, provisional, the code is the record
@@ -42,7 +43,7 @@ ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
 <!-- nav:start -->
 <link rel="stylesheet" href="../assets/nav.css">
 <header class="fm-nav">
-<a class="fm-home" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><span class="fm-here">Work in progress</span>
+<a class="fm-home" href="../index.html"><img class="fm-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><span class="fm-here">Work in progress</span>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
 <nav class="fm-groups" aria-label="foremAIn pages">
 <div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
@@ -65,6 +66,7 @@ ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
 <li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
 <li><a href="../wip/index.html" aria-current="page"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
 <li><a href="../security/index.html"><b>Security evidence</b><span>Each security and privacy control, its status and its test</span></a></li>
+<li><a href="../design/index.html"><b>Design system</b><span>The colours, type and components every page is built from</span></a></li>
 </ul></div>
 <a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
 </nav>
@@ -135,11 +137,11 @@ document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">
 <footer class="fm-foot">
 <p class="fm-next">Next in The story: <a href="../security/index.html">Security evidence</a> <span>Each security and privacy control, its status and its test</span></p>
 <nav class="fm-map" aria-label="Every page">
-<div><a class="fm-lockup" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-foot-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><a class="fm-lockup" href="../index.html"><img class="fm-foot-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-foot-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
 <div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
 <div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
-<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html" aria-current="page">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html" aria-current="page">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li><li><a href="../design/index.html">Design system</a></li></ul></div>
 </nav>
 </footer>
 <!-- foot:end -->

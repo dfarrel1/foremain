@@ -29,6 +29,7 @@ use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
+use crate::common::{self, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "pi";
@@ -58,33 +59,18 @@ pub fn parsed_tools() -> Vec<&'static str> {
         .collect()
 }
 
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 /// Parse the extension's JSON for `kind`. Unknown fields are ignored; empty
 /// input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
+    };
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
     ev.transcript = str_field(&v, "session_file");
     ev.source = str_field(&v, "reason");
-    ev.continuing = v
-        .get("stop_hook_active")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    ev.continuing = first_bool(&v, &["stop_hook_active"]);
     if kind == EventKind::ToolBefore {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
@@ -93,7 +79,7 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
                 command: str_field(&input, "command").unwrap_or_default(),
             }
         } else if WRITE_TOOLS.contains(&name.as_str()) {
-            match str_field(&input, "path").or_else(|| str_field(&input, "file_path")) {
+            match first_str(&input, &["path", "file_path"]) {
                 Some(path) => Tool::Write { tool: name, path },
                 None => Tool::Other { name },
             }

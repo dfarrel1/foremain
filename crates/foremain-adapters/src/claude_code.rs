@@ -18,9 +18,10 @@
 //! `{"decision":"block","reason":...}`.
 
 use foremain_core::event::{Event, EventKind, Outcome, ShellCall, Tool};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::Rendered;
+use crate::common::{self, Context, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "claude-code";
@@ -55,13 +56,6 @@ pub fn hook_name(kind: EventKind) -> &'static str {
     }
 }
 
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 /// How a `Bash` call will run: its `timeout` (milliseconds) and
 /// `run_in_background`. `None` when the timeout is there but is not a whole
 /// number of milliseconds: what cannot be read is not judged.
@@ -87,22 +81,14 @@ fn shell_call(input: &Value) -> Option<ShellCall> {
 /// empty input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
+    };
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
     ev.transcript = str_field(&v, "transcript_path");
-    ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
-    ev.continuing = v
-        .get("stop_hook_active")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    ev.source = first_str(&v, &["source", "trigger"]);
+    ev.continuing = first_bool(&v, &["stop_hook_active"]);
     if kind == EventKind::ToolBefore {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
@@ -125,42 +111,25 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     Ok(ev)
 }
 
+/// Claude Code's rules for its output: context on every event but
+/// `SessionEnd`, `systemMessage` on every event, `decision: block` to send
+/// the agent back.
+const STYLE: Style = Style {
+    hook_name,
+    context: |k| {
+        if k == EventKind::SessionEnd {
+            Context::Dropped
+        } else {
+            Context::Added
+        }
+    },
+    notices: |_| true,
+    send_back: "block",
+};
+
 /// Render an outcome as Claude Code expects it for `kind`.
 pub fn render(kind: EventKind, outcome: &Outcome) -> Rendered {
-    if let Some(r) = &outcome.refusal {
-        return Rendered {
-            stdout: String::new(),
-            stderr: format!("{}\n", r.text),
-            exit: 2,
-        };
-    }
-    let mut obj = Map::new();
-    if !outcome.context.is_empty() && kind != EventKind::SessionEnd {
-        obj.insert(
-            "hookSpecificOutput".into(),
-            json!({
-                "hookEventName": hook_name(kind),
-                "additionalContext": outcome.context.join("\n\n"),
-            }),
-        );
-    }
-    if let Some(reason) = &outcome.send_back
-        && kind == EventKind::TurnEnd
-    {
-        obj.insert("decision".into(), json!("block"));
-        obj.insert("reason".into(), json!(reason));
-    }
-    if !outcome.notices.is_empty() {
-        obj.insert("systemMessage".into(), json!(outcome.notices.join("\n")));
-    }
-    if obj.is_empty() {
-        return Rendered::default();
-    }
-    Rendered {
-        stdout: format!("{}\n", Value::Object(obj)),
-        stderr: String::new(),
-        exit: 0,
-    }
+    common::render_claude_style(&STYLE, kind, outcome)
 }
 
 /// The Claude Code hook a core event is wired to, and its matcher, for the

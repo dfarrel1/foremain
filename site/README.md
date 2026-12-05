@@ -1,8 +1,9 @@
 # site
 
 The landing page, published to GitHub Pages by `.github/workflows/pages.yml` once the
-repository is public. One static page: no framework, no external requests, no web fonts,
-light and dark through `prefers-color-scheme`.
+repository is public. Static pages: no framework, no external requests, fonts served from the site,
+light and dark through `prefers-color-scheme`. Every page is built on one design system,
+`design/system.css`; its rules are `design/README.md` and its reference page is `design/index.html`.
 
 ## Files
 
@@ -11,10 +12,11 @@ light and dark through `prefers-color-scheme`.
 | `index.html` | the home page, with the two terminal captures and the showcase written into it |
 | `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map draws with three.js r160, MIT, vendored in `history/vendor/three/`), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
 | `assets/nav.css` | the shared header, footer and home showcase |
-| `assets/page.css` | the layout shared by the bus, observability, fun, unschmuckify, lite and skills pages |
+| `design/system.css` | the design system: every colour, font, size and shared component; linked first by every page |
+| `design/README.md`, `design/index.html` | its rules (tokens, components, pictures, brand) and its reference page |
 | `assets/brand/` | the inchworm mascot from `docs/readme/`: the wordmark (light and dark WebP) that leads the home page, and `mascot-dark.svg` beside the inchworm page's title and in every footer; `assets/icon.svg` is its head in every header |
 | `assets/tiles/` | the showcase pictures: a screenshot of a real figure, capture or frame from each page, 600 x 375 JPEG |
-| `assets/site.css` | its styles, light and dark, and the sixteen terminal colours for each |
+| `assets/site.css` | the home page's own layout, on the design system's tokens |
 | `assets/site.js` | the copy buttons |
 | `assets/icon.svg` | the page icon |
 | `tools/` | a standalone Rust crate (standard library only, its own workspace): the captures, the numbers and the checks |

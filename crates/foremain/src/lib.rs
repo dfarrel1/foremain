@@ -35,6 +35,7 @@ pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
+pub mod retention_cmd;
 pub mod review;
 pub mod run_cmd;
 pub mod scan_cmd;
@@ -287,6 +288,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["scan"],
     },
     Group {
+        name: "retention",
+        about: "Remove what is older than the retention period from every store foremAIn writes (design 39.10)",
+        verbs: &[],
+    },
+    Group {
         name: "otel",
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
@@ -427,7 +433,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit" | "scan" | "status",
+            | "review" | "fun" | "audit" | "scan" | "status" | "retention",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun" | "wait", _]
         | ["usage", "scan"]
@@ -457,6 +463,7 @@ fn own_command(name: &str) -> Option<Command> {
         "serve" => serve_cmd::command(),
         "audit" => audit::command(),
         "usage" => usage::command(),
+        "retention" => retention_cmd::command(),
         "status" => status_cmd::command(),
         "peripheral" => peripheral::command(),
         "otel" => otel::command(),
@@ -709,6 +716,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("serve", _) => serve_cmd::run(gm),
         ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
+        ("retention", _) => retention_cmd::run(gm),
         ("status", _) => status_cmd::run(gm),
         ("otel", _) => otel::run(gm),
         ("review", _) => review::run(gm),
