@@ -1,12 +1,19 @@
 # foremAIn
 
-A toolkit for running coding agents on engineering work with a person in charge: guards that refuse destructive git before it runs, tracks that put each piece of work on its own branch and worktree, a bus between sessions and computers, and one view of every session. One Rust binary serves Claude Code, Codex CLI, Gemini CLI, Antigravity, pi, Hermes and plain git.
+foremAIn runs coding agents on engineering work with a person in charge. It is one Rust binary, wired into the agent's harness through hooks. It refuses destructive git before it runs, puts each piece of work on its own branch and worktree, passes messages between sessions and computers, and shows every session in one view.
 
-The project page is in [site/](site/index.html); it is served on GitHub Pages once the repository is public.
+**Status: 0.x, so formats may change.** Command output, configuration files and record formats can change between releases.
 
-**Status: partly built.** The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
+| | |
+|---|---|
+| **Proven** | One operator, every day, on Claude Code: the guards, tracks, the bus, sessions and the tools below |
+| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page; specialists |
 
-Each row is built unless it says written (code and tests on fixture input, not yet measured against the real tool).
+Experimental means not in daily use yet: expect rough edges and changes. The table below says which parts are built and which are only written.
+
+The project page is in [site/](site/index.html); it is served on GitHub Pages once the repository is public. The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
+
+What is in the binary today. Each row is built unless it says written (code and tests on fixture input, not yet measured against the real tool); how far each harness adapter has been checked is in [docs/harnesses.md](docs/harnesses.md).
 
 | Area | Commands |
 |---|---|
@@ -21,7 +28,6 @@ Each row is built unless it says written (code and tests on fixture input, not y
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
 | Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
 | Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
-
 | Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
 
 Every other command prints "designed, not built" and exits 2. No release has been published yet; the release workflow has run end to end on a private test tag.
