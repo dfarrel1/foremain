@@ -1,4 +1,4 @@
-//! Design 39.6 and 39.5 C1: redaction measured on six corpora foremAIn
+//! Design 39.6 and 39.5 C1: redaction measured on eight corpora foremAIn
 //! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
@@ -54,8 +54,8 @@
 //!   design and not counted). Of the 1,165 such inputs, 471 hold a secret
 //!   glued to letters or digits on either side (`aaaa...npm_x...`, the
 //!   detectors' buffer-boundary tests) and are left out; that rule was set
-//!   after the first measurement, which missed 240 of all 1,165. Not tuned
-//!   against.
+//!   after the first measurement, which missed 240 of all 1,165. Measured
+//!   untuned at 39 missed (the rules of #89), then tuned against.
 //! - `fixtures/titus/examples.json.gz`: 222 examples of 77 rules of Titus
 //!   (Apache License 2.0, `fixtures/titus/LICENSE-APACHE` and
 //!   `NOTICE.txt`), commit 98fe664eddd401832190f1333ffee193b4bea176, whose
@@ -63,8 +63,26 @@
 //!   Parker's). The secret is the rule's capture group; multi-group rules
 //!   use the roles assigned for the Nosey Parker set and are left out where
 //!   none were assigned; a capture with spaces, quotes or brackets inside
-//!   is a whole command or call, not a secret, and is left out. Not tuned
-//!   against.
+//!   is a whole command or call, not a secret, and is left out. Measured
+//!   untuned at 28 missed (the rules of #89), then tuned against.
+//! - `fixtures/whispers/fixtures.json.gz`: 196 secrets whispers (BSD
+//!   3-Clause License, `fixtures/whispers/LICENSE-BSD-3-CLAUSE`), commit
+//!   24ee0f03490c0a6607e4d6fd960a791d1a7ff50f, reports in its own test
+//!   fixtures under its credential rules, each with its whole fixture file
+//!   as the text (a miss is that value still in the file's output).
+//!   Identifier rules (AWS account and key ids), file names, comments,
+//!   credit cards and its low-confidence `apikey-maybe` rule are not used;
+//!   a value whispers decodes, and so is not in the file as written, is
+//!   left out. Measured once part-way through the rules of #PRN (48
+//!   missed; 52 by the rules of #81), then tuned against.
+//! - `fixtures/betterleaks/rule-tests.json.gz`: 513 true-positive tests of
+//!   237 betterleaks rules (MIT License, `fixtures/betterleaks/LICENSE-MIT`),
+//!   commit 641211421c9808df44769a74a96f8f854f771a81, from rules gitleaks'
+//!   set does not have (its id, without a `.N` suffix, is not a gitleaks
+//!   id), with the secrets each test expects. Component rules that only
+//!   identify (ids, user names, domains, URLs) and rules marked
+//!   `skipReport` are left out, and so is any input in the gitleaks set.
+//!   Not tuned against: measured once, after the whispers round.
 //!
 //! Samples whose secret is under 8 characters are left out of each. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -173,9 +191,9 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
 fn the_veles_corpus_is_measured_and_does_not_regress() {
     measure(
         "veles/detector-tests.json.gz",
-        "Veles detector tests (not tuned against)",
+        "Veles detector tests (tuned against)",
         694,
-        39,
+        14,
     );
 }
 
@@ -183,8 +201,28 @@ fn the_veles_corpus_is_measured_and_does_not_regress() {
 fn the_titus_corpus_is_measured_and_does_not_regress() {
     measure(
         "titus/examples.json.gz",
-        "Titus examples (not tuned against)",
+        "Titus examples (tuned against)",
         222,
-        28,
+        6,
+    );
+}
+
+#[test]
+fn the_whispers_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "whispers/fixtures.json.gz",
+        "whispers fixtures (tuned against)",
+        196,
+        10,
+    );
+}
+
+#[test]
+fn the_betterleaks_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "betterleaks/rule-tests.json.gz",
+        "betterleaks rule tests new to gitleaks (not tuned against)",
+        513,
+        11,
     );
 }

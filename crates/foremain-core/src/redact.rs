@@ -106,6 +106,12 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{22,}",
         r"|\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}",
         r"|tskey-[a-z]+-[A-Za-z0-9]{8,}-[A-Za-z0-9]{16,}",
+        r"|\bSG\.[\w-]{22}\.[\w-]{43}\b",
+        r"|\bA3-[A-Z0-9]{6}-[A-Z0-9]{5,6}(?:-[A-Z0-9]{5}){3}\b",
+        r"|\bPMAT-[0-9A-Z]{26}\b",
+        r"|/hooks/[A-Za-z0-9]{20,}",
+        r"|\b00D[0-9A-Za-z]{9,15}![0-9A-Za-z._]{40,}",
+        r"|\b[a-z]{2,10}_(?:live|test|prod|sandbox)_[A-Za-z0-9]{10,}",
         r"|\d{5,16}:[A-Za-z0-9_-]{35}\b",
         r"|\b[MNO][A-Za-z\d]{23,27}\.[\w-]{6}\.[\w-]{27,40}",
         r"|\b(?:AC|SK)[0-9a-fA-Fx]{32}\b",
@@ -243,14 +249,14 @@ static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
 /// `top-10-for-agentic-applications`) is an identifier, not a token, and
 /// is kept.
 static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\b([a-z][a-z0-9]{1,7}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{32,})")
+    re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{24,})")
 });
 
 fn is_word_body(body: &str) -> bool {
     body.split(['_', '-']).all(|w| {
         w.len() <= 15
-            && w.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            && (w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                || w.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
     })
 }
 
@@ -281,6 +287,56 @@ fn reads_random(v: &str) -> bool {
         && v.bytes().any(|b| b.is_ascii_alphabetic())
         && adopted::entropy(v) >= 3.5
 }
+
+/// Credentials that sit in a command, a call or a config line by position
+/// rather than after a name, each written as (what comes before)(value):
+/// Windows `cmdkey /pass:x`, `schtasks /rp x`, `net use ... /user:u x`;
+/// network-device lines (`enable secret x`, `username u password 7 x`,
+/// `snmp-server community x`, `pac key 0 x`); the third quoted argument of a
+/// `*connect*(...)` call and the second of a `*Credential(...)`; `--key x`
+/// and other key flags; an `$ANSIBLE_VAULT` block's body; a camel-case
+/// password name (`userPass`, `dbPwd`); a `{"name": "Authorization",
+/// "value": "x"}` pair; and an XML `<Value>` inside a password or key
+/// element.
+static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    [
+        r#"(?i)([ \t]/(?:pass|password|rp)(?::|[ \t]+))([^\s/"']+)"#,
+        r#"(?i)(\bnet[ \t]+use\b[^\n]*?/user:\S+[ \t]+)([^\s/"']+)"#,
+        r#"(?im)^([ \t]*(?:enable[ \t]+(?:password|secret)|username[ \t]+\S+[ \t]+(?:password|secret)|snmp-server[ \t]+community|pac[ \t]+key|key-string|(?:tacacs|radius)-server[ \t]+key|pre-shared-key(?:[ \t]+address[ \t]+\S+)?(?:[ \t]+key)?)(?:[ \t]+level[ \t]+\d+)?(?:[ \t]+[0-9])?[ \t]+)(\S+)"#,
+        r#"(?i)(\b\w*connect\w*(?:->\w+)?[ \t]*\([ \t]*(?:["'][^"'\n]*["'][ \t]*,[ \t]*){2}["'])([^"'\n]+)"#,
+        r#"(?i)(credential\]?(?:::new)?[ \t]*\([ \t]*["'][^"'\n]*["'][ \t]*,[ \t]*["'])([^"'\n]+)"#,
+        r#"(?i)(--(?:key|record-key|api-?key|secret|auth-token|access-token|token)(?:=|[ \t]+))([^\s"'-][^\s"']*)"#,
+        r#"(\$ANSIBLE_VAULT;[^\n]*\n)((?:[ \t]*[0-9a-f]{16,}[ \t]*\n?)+)"#,
+        r#"(?-i)(["']?\b[a-z][a-zA-Z0-9]*(?:Pass|Passwd|Pwd|Password|Secret)["']?[ \t]*[:=][ \t]*["']?)([^"'\s,;}]+)"#,
+        r#"(?i)("name"[ \t]*:[ \t]*"(?:authorization|proxy-authorization|cookie|[\w-]*(?:token|secret|password|passwd|api[_-]?key|auth)[\w-]*)"[ \t]*,[ \t]*"value"[ \t]*:[ \t]*")((?:Basic |Bearer |Token )?[^"]+)"#,
+        r#"(?is)(<\w*(?:password|secret|key)\w*>\s*<Value>)([^<]+)"#,
+        // A name-and-value record: {"key": "password", "value": "x"},
+        // <name>password</name><value>x</value>, key: password / value: x.
+        r#"(?is)((?:"(?:key|name)"[ \t]*:[ \t]*"[\w. -]*(?:pass|secret|token|apikey|api_key)[\w. -]*"[ \t]*,\s*"value"[ \t]*:[ \t]*"))([^"]+)"#,
+        r#"(?is)(<(?:key|name)>[\w. -]*(?:pass|secret|token|apikey|api_key)[\w. -]*</(?:key|name)>\s*<value>)([^<]+)"#,
+        r#"(?im)((?:key|name):[ \t]*["']?[\w.-]*(?:pass|secret|token|apikey|api_key)[\w.-]*["']?[ \t]*\n[ \t]*-?[ \t]*value:[ \t]*["']?)([^"'\s]+)"#,
+        // An element named for credentials, plural too: <static_passwords>x<.
+        r#"(?i)(<[\w.-]*(?:passwords?|passwd|passphrase|secrets|api[_-]?keys?)>)([^<\s][^<]*)"#,
+        // A list under a credential-named key, JSON or YAML.
+        r#"(?i)("[\w.-]*(?:passwords|secrets|tokens|passphrases)"[ \t]*:[ \t]*\[)([^\]]+)"#,
+        r#"(?im)^([ \t]*[\w.-]*(?:passwords|secrets|tokens|passphrases):[ \t]*\n)((?:[ \t]*-[ \t]*\S[^\n]*\n?)+)"#,
+        // nginx `set $apikey x;` and `proxy_set_header x-apikey x;`.
+        r#"(?i)(\bset[ \t]+\$\w*(?:key|token|secret|pass)\w*[ \t]+)([^;\s]+)"#,
+        r#"(?i)(\b(?:proxy_set_header|add_header|more_set_headers)[ \t]+[\w-]*(?:key|token|secret|auth)[\w-]*[ \t]+)([^;\s]+)"#,
+        // Dockerfile `ENV NAME value`, and a shell default `${TOKEN:-x}`.
+        r#"(?im)^([ \t]*ENV[ \t]+\w*(?:TOKEN|SECRET|PASS|PASSWORD|PWD|KEY)\w*[ \t]+)(\S+)"#,
+        r#"(?i)(\$\{\w*(?:token|secret|pass|password|pwd|key)\w*:?-)([^}\s]+)"#,
+        // htpasswd `user:$apr1$...`, and npm's `_auth` and `_authToken`.
+        r#"(?m)^([\w.@-]+:)(\$(?:apr1|2[aby]|1|5|6)\$\S+)"#,
+        r#"(?i)(\b_auth(?:Token)?[ \t]*=[ \t]*)(\S+)"#,
+        // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
+        r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
+        r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
+    ]
+    .iter()
+    .map(|r| re(r))
+    .collect()
+});
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -404,13 +460,23 @@ fn looks_random(s: &str) -> bool {
         && !s.contains('/')
         && longest_letters <= 10
         && entropy(s) >= 4.0;
-    mixed || one_case
+    // A URL or file path made of words (`com/ORG-NAME/repo/blob/main`).
+    let path = s.contains('/')
+        && s.split(['/', '-', '_']).all(|w| {
+            w.len() <= 15
+                && (!w.bytes().any(|b| b.is_ascii_uppercase())
+                    || !w.bytes().any(|b| b.is_ascii_lowercase()))
+        });
+    (mixed || one_case) && !path
 }
 
 /// Withhold credentials in `input`, keeping its layout.
 pub fn secrets(input: &str) -> String {
     let s = PRIVATE_KEY.replace_all(input, WITHHELD_KEY);
-    let s = JWT.replace_all(&s, WITHHELD);
+    let mut s = JWT.replace_all(&s, WITHHELD).into_owned();
+    for r in POSITIONAL.iter() {
+        s = r.replace_all(&s, keep_or_withhold).into_owned();
+    }
     let s = URL_PASSWORD.replace_all(&s, format!("${{1}}:{WITHHELD}@").as_str());
     let s = AUTHORIZATION.replace_all(&s, format!("${{1}}{WITHHELD}").as_str());
     let s = KNOWN_TOKEN.replace_all(&s, WITHHELD);
