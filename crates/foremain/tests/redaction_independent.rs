@@ -1,4 +1,4 @@
-//! Design 39.6 and 39.5 C1: redaction measured on eight corpora foremAIn
+//! Design 39.6 and 39.5 C1: redaction measured on ten corpora foremAIn
 //! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
@@ -82,7 +82,20 @@
 //!   id), with the secrets each test expects. Component rules that only
 //!   identify (ids, user names, domains, URLs) and rules marked
 //!   `skipReport` are left out, and so is any input in the gitleaks set.
-//!   Not tuned against: measured once, after the whispers round.
+//!   Measured untuned at 11 missed (the rules of #91), then tuned against.
+//! - `fixtures/trivy/secret-testdata.json.gz`: 47 secrets trivy's built-in
+//!   secret rules find in its own test data (Apache License 2.0,
+//!   `fixtures/trivy/LICENSE-APACHE` and `NOTICE.txt`), commit
+//!   4670659fafa2770aa1b3d27e06b10cd4b3f175e9: each whole test file with
+//!   one secret, read from where trivy's censored line differs from the
+//!   file's. Not tuned against.
+//! - `fixtures/security-utilities/examples.json.gz`: 380 true-positive
+//!   examples that Microsoft's security-utilities (MIT License,
+//!   `fixtures/security-utilities/LICENSE-MIT`), commit
+//!   72d0f960e74c9ac2c5f4e5e802b9f3e292a5b8ab, generates for 84 of its
+//!   patterns, at most five each, the secret being the pattern's `refine`
+//!   group. They are bare keys with no name beside them, most with
+//!   repeated-character bodies and a checksum. Not tuned against.
 //!
 //! Samples whose secret is under 8 characters are left out of each. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -183,7 +196,7 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
         "noseyparker/examples.json.gz",
         "Nosey Parker examples (tuned against)",
         356,
-        14,
+        13,
     );
 }
 
@@ -221,8 +234,28 @@ fn the_whispers_corpus_is_measured_and_does_not_regress() {
 fn the_betterleaks_corpus_is_measured_and_does_not_regress() {
     measure(
         "betterleaks/rule-tests.json.gz",
-        "betterleaks rule tests new to gitleaks (not tuned against)",
+        "betterleaks rule tests new to gitleaks (tuned against)",
         513,
-        11,
+        2,
+    );
+}
+
+#[test]
+fn the_trivy_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "trivy/secret-testdata.json.gz",
+        "trivy secret test data (not tuned against)",
+        47,
+        6,
+    );
+}
+
+#[test]
+fn the_security_utilities_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "security-utilities/examples.json.gz",
+        "security-utilities examples (not tuned against)",
+        380,
+        349,
     );
 }
