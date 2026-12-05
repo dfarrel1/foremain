@@ -106,15 +106,12 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{22,}",
         r"|\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}",
         r"|tskey-[a-z]+-[A-Za-z0-9]{8,}-[A-Za-z0-9]{16,}",
-<<<<<<< HEAD
         r"|\bSG\.[\w-]{22}\.[\w-]{43}\b",
         r"|\bA3-[A-Z0-9]{6}-[A-Z0-9]{5,6}(?:-[A-Z0-9]{5}){3}\b",
         r"|\bPMAT-[0-9A-Z]{26}\b",
         r"|/hooks/[A-Za-z0-9]{20,}",
         r"|\b00D[0-9A-Za-z]{9,15}![0-9A-Za-z._]{40,}",
         r"|\b[a-z]{2,10}_(?:live|test|prod|sandbox)_[A-Za-z0-9]{10,}",
-=======
->>>>>>> origin/main
         r"|\d{5,16}:[A-Za-z0-9_-]{35}\b",
         r"|\b[MNO][A-Za-z\d]{23,27}\.[\w-]{6}\.[\w-]{27,40}",
         r"|\b(?:AC|SK)[0-9a-fA-Fx]{32}\b",
@@ -252,26 +249,17 @@ static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
 /// `top-10-for-agentic-applications`) is an identifier, not a token, and
 /// is kept.
 static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-<<<<<<< HEAD
     re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{24,})")
-=======
-    re(r"\b([a-z][a-z0-9]{1,7}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{32,})")
->>>>>>> origin/main
 });
 
 fn is_word_body(body: &str) -> bool {
     body.split(['_', '-']).all(|w| {
         w.len() <= 15
-<<<<<<< HEAD
             && (w
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
                 || w.bytes()
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
-=======
-            && w.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
->>>>>>> origin/main
     })
 }
 
@@ -303,7 +291,6 @@ fn reads_random(v: &str) -> bool {
         && adopted::entropy(v) >= 3.5
 }
 
-<<<<<<< HEAD
 /// Credentials that sit in a command, a call or a config line by position
 /// rather than after a name, each written as (what comes before)(value):
 /// Windows `cmdkey /pass:x`, `schtasks /rp x`, `net use ... /user:u x`;
@@ -354,8 +341,6 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
-=======
->>>>>>> origin/main
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
 
