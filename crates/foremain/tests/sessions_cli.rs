@@ -547,3 +547,13 @@ fn map_and_publish_refusal() {
     assert_eq!(p.code, 1);
     assert!(p.err.contains("no bus") && p.err.contains("fix:"));
 }
+
+/// With nothing to report and stdout piped, `status` prints nothing: the
+/// "nothing to report" line is for a person at a terminal only.
+#[test]
+fn status_piped_with_nothing_to_report_is_empty() {
+    let w = W::new(false);
+    let o = w.run(&["status"]);
+    assert_eq!(o.code, 0, "stderr: {}", o.err);
+    assert!(o.out.is_empty(), "stdout: {:?}", o.out);
+}
