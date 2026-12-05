@@ -291,6 +291,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
 | **Fonts** | `crates/foremain/assets/fonts/`: two subsets of JetBrains Mono NL (SIL Open Font License, `LICENSE-OFL` beside them) compiled into the binary for the `foremain audit` share image (35.9) | The image must look the same on every computer with nothing fetched or installed; a font file is data the renderer reads |
+| **Plain text** | `crates/foremain/tests/ascii-art-corpus/*.txt`: good and bad text diagrams and card art that `foremain ci ascii-art` is tested on | A picture is checked as the characters a terminal shows; any wrapper format would add a parsing step the test does not need |
 | **SQL and ClickHouse configuration** | `docs/observability/queries/` (the saved queries of 26.5); `templates/observability/clickhouse/` (the store recipe of 26.4) | ClickHouse reads SQL and its own XML configuration; foremAIn sends the SQL over HTTP and never parses either |
 | **HCL (Terraform)** | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository, and the first-boot idle-stop script (`.tftpl`) rendered into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (23.13) |
 | **Images (README)** | `docs/readme/`: the README's wordmark, the inchworm mascot (traced SVG and PNG), the social preview and the terminal pictures (`.webp`, `.png`, `.svg`), each in a light and a dark version | GitHub shows a README's pictures from files in the repository; the terminal pictures are renders of the release binary's own output |
@@ -303,21 +304,21 @@ Go and Python leave the tree when their tools reach parity; nothing in foremAIn 
 foremAIn/
   Cargo.toml                 workspace; rust-toolchain.toml pins the toolchain
   crates/
-    foremain-core/            no I/O; compiles to native and wasm32
-    foremain-shell/           command parser for the guards (wraps brush-parser); no I/O
-    foremain-adapters/        per-harness hook input parsing, output formatting, config and
+    foremain-core/           no I/O; compiles to native and wasm32
+    foremain-shell/          command parser for the guards (wraps brush-parser); no I/O
+    foremain-adapters/       per-harness hook input parsing, output formatting, config and
                              instruction rendering, session store readers
-    foremain-git/             runs the git and gh CLIs with timeouts; parsers live in core
-    foremain-sys/             paths, atomic files, the process runner
-    foremain-bus/             bus files, location, delivery, MCP server; shared by CLI and daemon
-    foremAIn/                 the CLI binary: subcommands, hook dispatcher, git shim, TUI
+    foremain-git/            runs the git and gh CLIs with timeouts; parsers live in core
+    foremain-sys/            paths, atomic files, the process runner
+    foremain-bus/            bus files, location, delivery, MCP server; shared by CLI and daemon
+    foremAIn/                the CLI binary: subcommands, hook dispatcher, git shim, TUI
     abusd/                   bus daemon (Zenoh 1.10.2, mutual TLS, ed25519)
-    foremain-wasm/            cdylib over foremain-core for lens and the phone page
-    foremain-serve/           the phone page server: HTTP (axum), pairing, device keys, push (designed)
+    foremain-wasm/           cdylib over foremain-core for lens and the phone page
+    foremain-serve/          the phone page server: HTTP (axum), pairing, device keys, push (designed)
     xtask/                   exports and checks JSON schemas, checks the language list, checks the wasm
                              build, writes fuzz seeds
-    foremain-forge/           the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
-    foremain-converge/        desired state, plan, apply, drift (section 22)
+    foremain-forge/          the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
+    foremain-converge/       desired state, plan, apply, drift (section 22)
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md         (designed)
   memory-seeds/
@@ -328,7 +329,7 @@ foremAIn/
     claude-code/lens/        foremain-lens: hooks/register.tsx and tests/ (written, phase 7); foremain.wasm and
                              foremain.wasm.sha256, from `cargo xtask wasm-build`, checked by CI (built)
     codex/                   hooks.json and AGENTS.md block templates
-    gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
+    gemini/ antigravity/     shipped wiring files, as are pi/ and hermes/ (cursor/, opencode/, aider/ designed)
   web/                       phone page: index.html, style.css, glue.js (designed, phase 10)
   packs/                     card packs built into `foremain fun`: sample-minds.json, 24 public-domain quotations (built, phase 7)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
@@ -340,7 +341,7 @@ foremAIn/
   .claude-plugin/            plugin.json and marketplace.json: the Claude Code plugin is rooted
                              at the repository, so it loads skills/ in place (one source)
   install.sh                 (designed)
-  LICENSE-MIT  LICENSE-APACHE
+  LICENSE-MIT LICENSE-APACHE
 ```
 
 ### 7.1 Crates
@@ -424,7 +425,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
-| `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
+| `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal`, `ascii-art` (text diagrams in Markdown code blocks and card art: every character one column wide in every terminal, vertical strokes in one column, words clear of strokes, `+` corners with both edges, lines and arrows ending on box edges, columns of text aligned; prints `path:line:col: rule`; built) | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
 | `foremain code-claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
@@ -485,6 +486,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
 | `memory` | Generic index-budget skill |
 | `visualization` | `SKILL.md` and `references/` ship; the figure toolkit (patterns, scripts, evals) is designed, to ship as a release asset, since the language policy (6) does not admit its Python |
+| `ascii-art` | New: plan the grid, one-column ASCII only, a column for every vertical, labels in their own lanes, `foremain ci ascii-art`, then look; a picture that still fails is reported FAILED with the validator's output. Covers card art and text systems diagrams (built) |
 | `agents/reviewer.md` | New read-only reviewer (15.2): a Claude Code subagent; for other harnesses the `reviewer` skill runs the same brief in a fresh headless turn (`codex exec`, `gemini -p`) with read-only tools or sandbox |
 
 ## 9. Hook handlers
@@ -637,7 +639,7 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursor/rules/foremain.mdc`, `CONVENTIONS.md`) | Hand-written | Yes | Only between `<!-- foremain:begin -->` and `<!-- foremain:end -->` | `instructions-block.v1` |
 | lens config | `~/.claude/lens/config.json` | Fallback | Moves to the user config | `user-config.v1` |
 | Asks and maps | `~/.claude/lens/{asks,maps,decisions}/`, `overview.json` | Yes, one file at a time | `${XDG_STATE_HOME}/foremain/{asks,maps}/`, read by lens and the CLI alike; answered and dismissed asks pruned after 1 day, maps after 7 days | `ask.v1` (includes `party`, `owner`, `route`), `map.v1` |
-| Card packs | `packs/*.json`; user packs `~/.config/fun/packs/` | Yes. Flashcard fields `repo`, `source`, `blob`, `status`, `checked` kept; a card whose source doc changed at the remote trunk is withheld | `foremain fun check` writes `${XDG_STATE_HOME}/fun/withheld.json`, which lens reads | `pack.v1` |
+| Card packs | `packs/*.json`; user packs `~/.config/fun/packs/` | Yes. Flashcard fields `repo`, `source`, `blob`, `status`, `checked` kept; a card whose source doc changed at the remote trunk is withheld; a card of any deck whose art breaks a rule of `foremain ci ascii-art` (card width 56) is withheld until its art is fixed (built) | `foremain fun check` checks every card's art, prints each failing card with pack, index, line, column and rule, exits 1 when any fails, and writes `${XDG_STATE_HOME}/fun/withheld.json` (`cards`: flashcards; `art`: deck, card name and art of each failing card), which lens reads; `foremain fun` skips failing art without it | `pack.v1` |
 | fun state | `~/.config/fun/{off,weights.json}`, `~/.local/state/fun/` | Yes, CLI and lens alike | Same paths | `fun-state.v1` |
 | Cold-start marker | `<repo>/.claude/coldstart.md` | An in-repo file is never executed; `check` prints one line saying how to move it | `${XDG_STATE_HOME}/foremain/coldstart/<first 12 hex of SHA-256 of the main worktree path>.md` | `coldstart.v1` |
 | Handoff baton | Commit `wip(<track>): handoff baton` | Yes | Same | n/a |
@@ -1616,13 +1618,13 @@ The commands follow section 8.1: `--json` where the output is data, dry run befo
 A running job is never silent: the controller prints a line when each step starts and ends, and at least one line a minute for the step in progress, with its elapsed and usual time.
 
 ```
-12:41:07  build-1 test-all  1/2 build   start  (usual 6m)
-12:47:20  build-1 test-all  1/2 build   ok     6m 13s
-12:47:20  build-1 test-all  2/2 test    start  (usual 14m)
-12:48:20  build-1 test-all  2/2 test    running 1m 00s (usual 14m)
+12:41:07  build-1 test-all  1/2 build   start    (usual 6m)
+12:47:20  build-1 test-all  1/2 build   ok       6m 13s
+12:47:20  build-1 test-all  2/2 test    start    (usual 14m)
+12:48:20  build-1 test-all  2/2 test    running  1m 00s (usual 14m)
 ...
-13:08:25  build-1 test-all  2/2 test    SLOW    21m 05s (usual 14m; 1.5x)
-13:10:02  build-1 test-all  2/2 test    FAIL   exit 101, 22m 42s; log: foremain job follow j_01J...
+13:08:25  build-1 test-all  2/2 test    SLOW     21m 05s (usual 14m; 1.5x)
+13:10:02  build-1 test-all  2/2 test    FAIL     exit 101, 22m 42s; log: foremain job follow j_01J...
 ```
 
 | Element | Design |
@@ -2070,7 +2072,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
   ⏸ buildbox  2 sessions on account team: week 100% · resets Dec 4 3:59am UTC   Widget fuzzing, Docs sweep
   ? buildbox  widgets  Benchmarks                state not readable by this version of foremain
  ○ WAITING ON SOMETHING ALIVE  2
-  ○ laptop    widgets  Release notes             waits on background task: gh pr checks 212 · next when it ends   3m
+  ○ laptop    widgets  Release notes             waits on background task: gh pr checks 212 · next when it ends  3m
   ○ buildbox  widgets  Nightly soak              waits on wake · next 13:20Z                                     8m
  ✓ DONE  9
     + 9 closed out: widgets 6, gadgets 3   a shows them

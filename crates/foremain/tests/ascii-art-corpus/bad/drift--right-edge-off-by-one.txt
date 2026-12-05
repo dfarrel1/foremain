@@ -1,0 +1,11 @@
+┌─────────────────────────────────────────┐
+│ Operator / training tool                │
+│   queries: cmd/replay/start,             │
+│            sub: replay/<session_id>/**   │
+└────────────────┬────────────────────────┘
+                 │ pub/sub
+                 ▼
+┌─────────────────────────────────────────┐
+│ replay  (Rust binary, per site)          │
+│   - session manager (id, ttl)           │
+└─────────────────────────────────────────┘
