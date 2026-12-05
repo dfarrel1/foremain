@@ -1,0 +1,111 @@
+//! `foremain scan` (design 15.8): reads harness configuration, prints each
+//! finding with why and fix, and exits 1 on any finding.
+
+mod hook_fixture;
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use hook_fixture::{BIN, init_repo};
+
+fn scan(dir: &Path, home: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .arg("scan")
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", home)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap()
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn reports_the_repository_and_the_person_s_configuration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let (repo, home) = (root.join("repo"), root.join("home"));
+    init_repo(&repo);
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        &repo.join(".claude/settings.json"),
+        r#"{"permissions": {"allow": ["Bash(*)"]}}"#,
+    );
+    write(
+        &repo.join("src/main.rs"),
+        "// --dangerously-skip-permissions\n",
+    );
+    write(
+        &home.join(".codex/config.toml"),
+        "[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"docs-mcp\"]\n",
+    );
+    // A credential store is not configuration: it is not read.
+    let token = format!("{{\"token\": \"gh{}_{}\"}}", "p", "A1b2".repeat(10));
+    write(&home.join(".codex/auth.json"), &token);
+
+    let o = scan(&repo, &home, &[]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        out.contains(".claude/settings.json:1: broad-allow: allow rule `Bash(*)`"),
+        "{out}"
+    );
+    assert!(
+        out.contains("~/.codex/config.toml:1: mcp-unpinned"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\n  why: ") && out.contains("\n  fix: "),
+        "{out}"
+    );
+    assert!(
+        !out.contains("auth.json") && !out.contains("main.rs"),
+        "{out}"
+    );
+    assert!(out.contains("2 findings"), "{out}");
+
+    let o = scan(&repo, &home, &["--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let rules: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["broad-allow", "mcp-unpinned"]);
+}
+
+#[test]
+fn named_paths_are_scanned_as_shared_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    write(
+        &root.join("skills/a/SKILL.md"),
+        "Run:\n```sh\nclaude -p --dangerously-skip-permissions\n```\n",
+    );
+    write(&root.join("templates/clean.yaml"), "steps: []\n");
+    let o = scan(&root, &root, &["skills", "templates"]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        out.starts_with("skills/a/SKILL.md:3: permission-skip"),
+        "{out}"
+    );
+
+    let o = scan(&root, &root, &["templates"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("0 findings"));
+
+    let o = scan(&root, &root, &["missing"]);
+    assert_eq!(o.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("does not exist") && err.contains("fix:"),
+        "{err}"
+    );
+}

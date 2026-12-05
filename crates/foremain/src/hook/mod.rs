@@ -770,6 +770,7 @@ fn dispatch(run: &Run) -> Outcome {
                 && !run.deferred(&["Concurrency governance", "context-concurrency.sh"])
             {
                 out.context.push(handlers::track_context(&k.tracker_dir));
+                claim_warnings(run, &k.tracker_dir, &mut out);
             }
             if !run.deferred(&["session-start-coldstart.sh"]) && run.in_budget("coldstart.fire") {
                 let fired = crate::tools::coldstart::fire_for(&run.cwd);
@@ -857,6 +858,32 @@ fn dispatch(run: &Run) -> Outcome {
     out
 }
 
+/// Other people's claims on the paths of this branch's track (design 20.2),
+/// read from the bus at session start.
+fn claim_warnings(run: &Run, tracker_dir: &str, out: &mut Outcome) {
+    let Some(name) = run
+        .branch()
+        .and_then(|b| handlers::track_of_branch(&b).map(str::to_owned))
+    else {
+        return;
+    };
+    let Some((top, _)) = foremain_bus::location::git_roots(&run.cwd) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(top.join(tracker_dir).join(format!("{name}.yaml"))) else {
+        return;
+    };
+    let Ok(t) = foremain_core::track::Track::parse(&bytes) else {
+        return;
+    };
+    let paths = if t.paths.is_empty() { t.scope } else { t.paths };
+    let env =
+        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    for w in crate::claims::context_warnings(&env, &run.cwd, &paths) {
+        out.context.push(format!("Claim overlap: {w}"));
+    }
+}
+
 /// `continuity.record` (design 36.2): keep this session's ledger entry.
 fn continuity_record(run: &Run) {
     // A session's end is recorded even past the budget: it is the last
@@ -887,6 +914,35 @@ fn asks_deliver(run: &Run, out: &mut Outcome) {
     let (Some(dir), Some(id)) = (run.env.state_dir(), run.session_id()) else {
         return;
     };
+    // An answer given on another machine (the phone page, the person's
+    // other computer, the teammate the ask was routed to) is recorded here
+    // first, so it is delivered like a local one.
+    let env =
+        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let remote = crate::sessions::ask_sync::open(&env, &run.cwd).and_then(|o| {
+        o.map(|o| crate::sessions::ask_sync::team(&env).map(|t| (o, t)))
+            .transpose()
+    });
+    match remote {
+        Ok(Some((opened, team))) => {
+            let events = crate::sessions::ask_sync::events(
+                &opened,
+                &crate::sessions::ask_sync::namespaces(team.as_ref()),
+            );
+            crate::sessions::ask_sync::apply_remote(
+                &dir.join("asks"),
+                &events,
+                team.as_ref(),
+                run.env.now,
+            );
+        }
+        Ok(None) => {}
+        Err(e) => {
+            run.log(names::ASKS_DELIVER, &e);
+            out.context
+                .push(format!("Answers from other machines were not read: {e}"));
+        }
+    }
     match crate::sessions::asks::deliver(&dir.join("asks"), run.harness, &id, run.env.now) {
         Ok(Some(text)) => out.context.push(text),
         Ok(None) => {}
