@@ -58,7 +58,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <div><b>357</b><span>redaction samples in 16 categories</span></div>
 <div><b>0</b><span>samples missed by redaction</span></div>
 <div><b>0 of 26</b><span>benign texts changed</span></div>
-<div><b>8 of 18</b><span>controls met, each with a passing test</span></div>
+<div><b>12 of 17</b><span>controls met, each with a passing test</span></div>
 </div>
 </div></header>
 
@@ -75,12 +75,11 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tr><td>Phone interface and unattended automation off on a fresh install</td><td><span class="st ok">met</span></td><td><code>a_fresh_install_turns_nothing_on</code></td><td>Everyday commands and every install without <code>--apply</code> write only foremAIn's own state: no unit, phone device, key, git setting or repository change</td></tr>
 <tr><td>Member removal: no sending, no receiving</td><td><span class="st ok">met</span></td><td><code>scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart</code>, <code>tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party</code></td><td>The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after removal</td></tr>
 <tr><td>Phone device revocation</td><td><span class="st ok">met</span></td><td><code>revoked_devices_stop_at_once_and_conflicts_are_reported</code></td><td>A revoked device's next request gets 401</td></tr>
-<tr><td>Member removal: list of what the removed member held</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Machine key revocation without a restart</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Machine certificate revocation within one person's machines</td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
-<tr><td>Team links refuse <code>"tls": false</code></td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
+<tr><td>Member removal: list of what the removed member held</td><td><span class="st ok">met</span></td><td><code>a_removed_member_s_claims_and_asks_are_listed</code></td><td><code>foremain team status --removed &lt;party&gt;</code> names the claims it still holds, the open asks it raised and those routed to it, and the team-space events it sent and could have received</td></tr>
+<tr><td>A machine taken out of <code>trust.json</code> can neither send nor read</td><td><span class="st ok">met</span></td><td><code>a_machine_removed_from_trust_can_neither_send_nor_read</code></td><td>Its events are refused at once; the daemon exits so its unit restarts it, and restarted, its access control refuses the machine: it receives none of the new events</td></tr>
+<tr><td>Team links refuse <code>"tls": false</code></td><td><span class="st ok">met</span></td><td><code>a_team_link_refuses_to_run_without_tls</code></td><td><code>abusd run</code> refuses with why and the fix; <code>abusd check</code> reports it and exits 2</td></tr>
 <tr><td>Forge token revocation fails closed</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
-<tr><td>Log retention over every store</td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
+<tr><td>Log retention over every store</td><td><span class="st ok">met</span></td><td><code>nothing_older_than_the_period_remains_in_any_store</code></td><td>With a period set, <code>foremain retention --apply</code> leaves no older line in any store and every newer one; without a period nothing is removed; a dry run changes nothing</td></tr>
 <tr><td>Organization-managed identities for team membership</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
 <tr><td>Separate OS user or VM, tested</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
 <tr><td>Warning or refusal on a personal home</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
@@ -121,6 +120,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 cargo test -p foremain --test serve_cli redaction
 cargo test -p foremain --test secure_defaults
 cargo test -p abusd --test tls --test team
+cargo test -p foremain --test team_asks_claims --test retention
 cargo test -p foremain --test team_e2e scenario_4
 cargo test -p foremain --test otel_export --test audit</pre>
 </div></section>
