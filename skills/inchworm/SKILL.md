@@ -130,6 +130,9 @@ job, a headless agent run), check every line:
 - A complete solution to an unmeasured problem.
 - A fast probe that becomes permanent: the throwaway script left running.
 - A slow move with no fast move first: production code on an untested guess.
+- Waiting for a long run inside the turn, or with a hand-written `until` loop:
+  run `foremain wait file <log> --match '<done line>'` or
+  `foremain wait job <name>` in the background instead.
 - The slow move skipped: "figured it out, moving on", leaving the next person to
   re-derive it.
 
