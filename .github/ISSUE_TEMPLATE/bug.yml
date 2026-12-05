@@ -1,0 +1,46 @@
+name: Bug
+description: A command, hook or the bus does something other than what its help or the docs say.
+labels: [bug]
+body:
+  - type: input
+    id: foremain-version
+    attributes:
+      label: foremain version
+      description: The output of `foremain --version`.
+      placeholder: foremain 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: abusd-version
+    attributes:
+      label: abusd version
+      description: The output of `abusd --version`, if the bug involves the bus between computers.
+  - type: input
+    id: harness
+    attributes:
+      label: Harness and its version
+      description: The agent tool the session ran in and its version (for example Claude Code, Codex CLI, Gemini CLI, Antigravity, pi, Hermes), or "none" for a command run in a shell.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: foremain doctor --json
+      description: The output of `foremain doctor --json`, run in the repository where the bug happens. Remove anything you do not want public.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: The commands or agent actions that show the bug, from a fresh shell, each on its own line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened
+      description: Paste the output or error text as it appeared.
+    validations:
+      required: true

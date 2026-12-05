@@ -142,7 +142,7 @@ foremAIn is 0.x: command output, configuration files and record formats can chan
 
 ## Contributing
 
-Take an issue before you start on it, so no two people or agents work on the same one. `foremain issue take <number>` assigns it to you, comments on it, and starts a track tied to it; when someone else holds it, the command names them and starts nothing. `foremain issue list --free` shows the issues nobody holds. Open one pull request per change from the track's branch; the pull request that closes the issue releases it.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test foremAIn, which checks CI runs and how to run each one locally, and how commits and pull requests are written. Take an issue before you start on it, so no two people or agents work on the same one: `foremain issue take <number>` assigns it to you and starts a track tied to it, and `foremain issue list --free` shows the issues nobody holds.
 
 ## License
 
