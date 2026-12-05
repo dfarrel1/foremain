@@ -715,9 +715,9 @@ fn boilerplate_re() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(concat!(
             r#"(?i)^[\s"'“”‘’`*>#-]*(?:"#,
-            // "The operator's words, verbatim:", "User instruction:"
+            // "The operator's words, verbatim:", "User instruction:" no-personal: allow
             r"(?:the\s+)?(?:operator|user|human|person)(?:['’]s)?\s+(?:own\s+)?(?:words|instructions?|request|message|prompt|ask)[^:]{0,24}:",
-            // "Verbatim:", "Instruction:", "Task:"
+            // "Verbatim:", "Instruction:", "Task:" no-personal: allow
             r"|(?:verbatim|instructions?|task|prompt|request|context)\s*:",
             // "TO session 9d2b...:", "From laptop session 6866 to the ...:"
             r"|(?:to|from)\s+(?:\w+\s+)?session\b[^:]{0,80}:",
@@ -729,10 +729,10 @@ fn boilerplate_re() -> &'static Regex {
     })
 }
 
-/// A short title from a prompt: leading boilerplate ("The operator's words,
-/// verbatim:", "TO session ...:") and quotes removed, then the first words up
-/// to [`NAME_MAX`] characters, cut at a word boundary. Empty when nothing
-/// readable is left.
+/// A short title from a prompt: leading boilerplate (an attributed
+/// instruction prefix ending in a colon, "TO session ...:") and quotes
+/// removed, then the first words up to [`NAME_MAX`] characters, cut at a word
+/// boundary. Empty when nothing readable is left.
 pub fn title_from_prompt(prompt: &str) -> String {
     let mut t = one_line(prompt);
     // Tags (`<command-name>`, `<system-reminder>`) are not the person's words.
@@ -1028,7 +1028,7 @@ pub fn digest_name(s: &str) -> String {
         Some((p, rest)) => {
             let lower = rest.to_ascii_lowercase();
             let hex = rest.len() >= 6 && rest.chars().all(|c| c.is_ascii_hexdigit());
-            // A cut-off "The operator's words, verba…" or a bare session id
+            // A cut-off "The operator's words, verba…" or a bare session id no-personal: allow
             // says nothing: the project alone.
             let boiler = [
                 "the operator",
@@ -1884,11 +1884,11 @@ mod tests {
     fn titles_from_prompts_drop_boilerplate_and_stay_short() {
         let cases = [
             (
-                "The operator's words, verbatim: \"top is looking better but it needs some love ... the formatting could be better\"",
-                "Top is looking better but it needs…",
+                "The operator's words, verbatim: \"the release notes page needs a table of contents ... the anchors could be clearer\"", // no-personal: allow
+                "The release notes page needs a table…",
             ),
             (
-                "The operator's instruction, verbatim: fix the login redirect. Then run the tests.",
+                "The operator's instruction, verbatim: fix the login redirect. Then run the tests.", // no-personal: allow
                 "Fix the login redirect",
             ),
             (

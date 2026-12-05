@@ -3,7 +3,11 @@
 //! Structural checks, safe to run in public CI:
 //! - absolute home paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`);
 //! - email addresses, outside `LICENSE*` files and `Cargo.toml`;
-//! - host names outside the allow-list.
+//! - host names outside the allow-list;
+//! - a person's chat messages presented as their words: words attributed to
+//!   the owner, operator or maintainer, such an attribution with a date, or
+//!   text marked verbatim with a colon. A design states its requirements in
+//!   its own voice.
 //!
 //! A maintainer may also keep a private needles file (one string per line,
 //! matched case-insensitively). Findings from it name the needle by its line
@@ -117,6 +121,15 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid regex")
 });
 
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(?:owner|operator|maintainer)['’]s\s+words\b",
+        r"|\b(?:owner|operator|maintainer),\s+(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{4}-\d{2}-\d{2})",
+        r"|\bverbatim\s*:",
+    ))
+    .expect("valid regex")
+});
+
 static HOST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r"(?i-u)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:{HOST_TLDS})\b"
@@ -138,6 +151,8 @@ pub enum Kind {
     Needle,
     /// A word from the built-in private list.
     PrivateWord,
+    /// A person's chat message presented as their words.
+    QuotedWords,
 }
 
 impl Kind {
@@ -151,6 +166,9 @@ impl Kind {
             Kind::PrivateWord => {
                 "the word names the maintainer, an employer, a computer or another project"
             }
+            Kind::QuotedWords => {
+                "a quick chat message is not published as a person's words"
+            }
         }
     }
 
@@ -162,6 +180,9 @@ impl Kind {
             Kind::Host => "use host-a, host-b or a name under example.com",
             Kind::Needle => "remove or replace the string",
             Kind::PrivateWord => "use a neutral name: team, host-a, host-b, AGENT_*",
+            Kind::QuotedWords => {
+                "state the requirement or decision in the document's own voice (\"Decided 4 Dec 2026: ...\")"
+            }
         }
     }
 }
@@ -187,6 +208,7 @@ impl std::fmt::Display for Finding {
             Kind::Host => "host name",
             Kind::Needle => "private string",
             Kind::PrivateWord => "private word",
+            Kind::QuotedWords => "quoted words",
         };
         write!(f, "{}:{}: {kind}: {}", self.path, self.line, self.matched)
     }
@@ -291,6 +313,9 @@ pub fn scan_text_with(
                 push(Kind::Email, m.as_str());
             }
         }
+        for m in QUOTED.find_iter(line) {
+            push(Kind::QuotedWords, m.as_str());
+        }
         for m in HOST.find_iter(line) {
             let inside_email = email_spans
                 .iter()
@@ -377,6 +402,22 @@ mod tests {
         let f = scan_text("x.md", "bob@mail.acme.com", &[]); // no-personal: allow
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].kind, Kind::Email);
+    }
+
+    #[test]
+    fn quoted_words_are_found() {
+        for text in [
+            "The owner's words, which this design has to satisfy:", // no-personal: allow
+            "The operator’s words (5 Dec 2026): \"x\"", // no-personal: allow
+            "a rule (the operator, 28 Nov 2026)", // no-personal: allow
+            "(operator, 2026-11-19)", // no-personal: allow
+            "The hypothesis, verbatim: \"x\"", // no-personal: allow
+        ] {
+            assert_eq!(kinds("docs/x.md", text), vec![Kind::QuotedWords], "{text}");
+        }
+        assert_clean("x.md", "Decided 28 Nov 2026: the gate reads the file.");
+        assert_clean("x.md", "the operator's direction; an owner, a party; verbatim copies");
+        assert_clean("x.md", "One token: one owner, 30 days.");
     }
 
     #[test]

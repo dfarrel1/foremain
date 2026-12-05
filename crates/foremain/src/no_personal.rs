@@ -192,7 +192,7 @@ pub fn render(report: &Report, used_needles: bool) -> String {
         ));
         return s;
     }
-    for kind in [Kind::HomePath, Kind::Email, Kind::Host, Kind::Needle] {
+    for kind in [Kind::HomePath, Kind::Email, Kind::Host, Kind::Needle, Kind::QuotedWords] {
         if report.findings.iter().any(|f| f.kind == kind) {
             s.push_str(&format!("\nwhy: {}\nfix: {}\n", kind.why(), kind.fix()));
         }
