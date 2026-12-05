@@ -65,8 +65,10 @@ is committed with the score, every other change is reverted (`git restore`),
 and each row goes into `.foremain/loops/<name>.results.tsv`. The shape follows
 Andrej Karpathy's `autoresearch` and Geoffrey Huntley's Ralph loop.
 
-`foremain loop new <name>` writes the program file to fill in, and `foremain
-loop run <name>` runs it in the loop's own worktree (design 15.3). With
+Start a track for the loop first (`foremain track start <name>`), then work in
+its worktree: `foremain loop new <name>` writes the program file there to fill
+in and commit, and `foremain loop run <name>` runs it (design 15.3). The loop
+never runs in the main checkout, which the guards keep read-only. With
 `runner: interactive`, the first run records the baseline; after that, make one
 change and run `foremain loop run <name> --idea "<what you tried>"` to score it.
 With `runner: codex`, each iteration is one headless turn until the cap.

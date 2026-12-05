@@ -64,7 +64,7 @@ failing baseline was there already. Say which in your report.
 Every commit on `track/<name>` carries the trailer `[track: <name>]`.
 
 ```bash
-foremain track commit --paths <file>... -m "fix(scope): subject"   # commits exactly these paths, adds the trailer
+foremain track commit <name> --paths <file>[,<file>] -m "fix(scope): subject"   # commits exactly these paths (new files too), adds the trailer
 git -C <worktree> commit -s -F <msgfile>                            # by hand: msgfile ends with [track: <name>]
 ```
 
