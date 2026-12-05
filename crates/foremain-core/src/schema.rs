@@ -5,8 +5,8 @@
 //! change that breaks a published version without moving to a new one.
 
 use crate::{
-    ask, bus, closeout, config_scan, continuity, converge, doctor, lens, map, marker, peripheral,
-    personal, recover, session,
+    ask, bus, closeout, config_scan, continuity, converge, doctor, lens, loops, map, marker,
+    peripheral, personal, recover, session,
 };
 use crate::{fun, session_view, team, track};
 
@@ -46,6 +46,7 @@ versioned! {
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;
     fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
+    loops::LoopView => "loop", loops::SCHEMA_VERSION;
     map::WorkMap => "map", map::SCHEMA_VERSION;
     marker::MarkerV2 => "marker", 2;
     peripheral::Fingerprint => "peripheral-fingerprint", peripheral::SCHEMA_VERSION;

@@ -25,7 +25,8 @@ use foremain_serve::server::{self, Backend, Settings};
 use foremain_serve::{listen, unix_now};
 use serde_json::{Value, json};
 
-use crate::sessions::{asks, collect, ctx::Ctx, keeper};
+use crate::sessions::{asks, asks_remote, collect, ctx::Ctx, keeper};
+use foremain_core::ask_bus::Kind;
 
 /// Recent bus lines shown on the page.
 const BUS_LINES: usize = 20;
@@ -239,6 +240,7 @@ fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCo
         bus: m.get_one::<String>("bus").cloned(),
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
         push: push_text(c),
+        asks_skipped: std::sync::Mutex::default(),
     };
     eprintln!(
         "foremain serve: listening on http://{listen} for {origin}\n  publish it to your private network with its HTTPS front end (for example `tailscale serve --bg {}`), then pair a phone: foremain serve pair --name <device>",
@@ -458,6 +460,9 @@ struct Local {
     cwd: PathBuf,
     /// The push line of the Status screen.
     push: String,
+    /// What the asks screen last said it could not read, so the log says
+    /// each change once and not on every page refresh.
+    asks_skipped: std::sync::Mutex<Vec<String>>,
 }
 
 impl Local {
@@ -529,6 +534,81 @@ impl Local {
         Ok(ev.id)
     }
 
+    /// This computer's asks, every status.
+    fn local_asks(ctx: &Ctx, skipped: &mut Vec<String>) -> Vec<foremain_core::ask::Ask> {
+        asks::load_all(&ctx.asks(), &crate::sessions::lens_asks(ctx), skipped)
+            .into_iter()
+            .map(|l| l.ask)
+            .collect()
+    }
+
+    /// The team directory this computer applied: `None` when there is
+    /// none, an error naming the file when it is there but unusable.
+    fn directory() -> Result<Option<foremain_core::team::TeamDirectory>, String> {
+        let config = foremain_sys::paths::Paths::from_process()
+            .config()
+            .map_err(|e| format!("config directory: {e}"))?;
+        asks_remote::directory(&config)
+    }
+
+    /// Every ask the asks screen shows, and what it could not read. Without
+    /// a usable team directory file the bus's asks are not folded at all.
+    fn asks_queue(&self, ctx: &Ctx) -> (Vec<Value>, Vec<String>) {
+        let mut skipped = Vec::new();
+        let local = Self::local_asks(ctx, &mut skipped);
+        let remote = match Self::directory() {
+            Ok(d) => asks_remote::fold_all(&ctx.env, d.as_ref(), &mut skipped),
+            Err(e) => {
+                skipped.push(format!(
+                    "{e}; asks from other computers are not shown until it is fixed"
+                ));
+                std::collections::BTreeMap::new()
+            }
+        };
+        let mut last = self
+            .asks_skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *last != skipped {
+            for line in &skipped {
+                eprintln!("foremain serve: asks: {line}");
+            }
+            last.clone_from(&skipped);
+        }
+        (asks_remote::queue(&local, &remote), skipped)
+    }
+
+    /// `None` when `id` names an ask this computer holds a file for (it is
+    /// resolved here); otherwise the bus's ask of that id, from another
+    /// computer.
+    #[allow(clippy::type_complexity)] // used once, right here
+    fn remote(
+        id: &str,
+    ) -> Result<
+        Option<(
+            Ctx,
+            asks_remote::Remote,
+            Option<foremain_core::team::TeamDirectory>,
+        )>,
+        String,
+    > {
+        let ctx = Self::ctx()?;
+        if Self::local_asks(&ctx, &mut Vec::new())
+            .iter()
+            .any(|a| a.id == id || a.id.starts_with(id))
+        {
+            return Ok(None);
+        }
+        let d = Self::directory()?;
+        let mut all = asks_remote::fold_all(&ctx.env, d.as_ref(), &mut Vec::new());
+        match all.remove(id) {
+            Some(r) => Ok(Some((ctx, r, d))),
+            None => Err(format!(
+                "no ask {id:?} here or on any bus of this computer\nfix: refresh the page; it may have been answered and pruned"
+            )),
+        }
+    }
+
     fn with_ask(
         id: &str,
         f: impl FnOnce(&mut foremain_core::ask::Ask, i64) -> Result<(), String>,
@@ -568,21 +648,17 @@ impl Backend for Local {
             );
         }
         foremain_core::session_view::list_order(&mut sessions);
-        let mut skipped = Vec::new();
         asks::prune(&ctx.asks(), ctx.now);
-        let mut open: Vec<foremain_core::ask::Ask> =
-            asks::load_all(&ctx.asks(), &crate::sessions::lens_asks(&ctx), &mut skipped)
-                .into_iter()
-                .map(|l| l.ask)
-                .filter(|a| a.status == foremain_core::ask::AskStatus::Open)
-                .collect();
-        open.sort_by(foremain_core::ask::queue_order);
+        // Every computer's asks, as the bus carries them; this computer's
+        // own are shown from their files.
+        let (open, asks_skipped) = self.asks_queue(&ctx);
         let ow = keeper::overwatch_state(&ctx);
         let coldstart = crate::tools::coldstart::pending_for(&self.cwd)
             .map_or_else(|| "none".to_owned(), |p| p.display().to_string());
         json!({
             "sessions": sessions,
             "asks": open,
+            "asks_skipped": asks_skipped,
             "bus": Self::bus_lines(&ctx, &self.cwd, self.bus.as_deref()),
             "status": {
                 "computer": ctx.machine,
@@ -596,11 +672,39 @@ impl Backend for Local {
     }
 
     fn answer(&self, id: &str, text: &str, by: &str) -> Result<String, String> {
-        Self::with_ask(id, |a, now| foremain_core::ask::answer(a, text, by, now))
+        match Self::remote(id)? {
+            None => Self::with_ask(id, |a, now| foremain_core::ask::answer(a, text, by, now)),
+            Some((ctx, r, d)) => {
+                asks_remote::resolve(&ctx.env, &self.cwd, &r, Kind::Answer, text, by, d.as_ref())
+                    .map(|_| {
+                        format!(
+                            "{id}: answer posted to {} for {}",
+                            r.bus, r.folded.ask.machine
+                        )
+                    })
+            }
+        }
     }
 
     fn dismiss(&self, id: &str, reason: &str, by: &str) -> Result<String, String> {
-        Self::with_ask(id, |a, now| foremain_core::ask::dismiss(a, reason, by, now))
+        match Self::remote(id)? {
+            None => Self::with_ask(id, |a, now| foremain_core::ask::dismiss(a, reason, by, now)),
+            Some((ctx, r, d)) => asks_remote::resolve(
+                &ctx.env,
+                &self.cwd,
+                &r,
+                Kind::Dismiss,
+                reason,
+                by,
+                d.as_ref(),
+            )
+            .map(|_| {
+                format!(
+                    "{id}: dismissal posted to {} for {}",
+                    r.bus, r.folded.ask.machine
+                )
+            }),
+        }
     }
 
     fn post(&self, level: &str, msg: &str, to: Option<&str>, by: &str) -> Result<String, String> {

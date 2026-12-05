@@ -140,6 +140,10 @@ pub fn post(bus: &Bus, id: &Identity, o: &PostOpts) -> Result<Event> {
         ev.cwd.clear();
     }
     bus.append(&ev, o.force)?;
+    crate::hops::record_for_bus(
+        bus,
+        &crate::hops::of_event(&ev, crate::hops::Hop::Post, &id.host),
+    );
     Ok(ev)
 }
 
@@ -174,6 +178,10 @@ pub fn ack(
         ev.cwd.clear();
     }
     bus.append(&ev, false)?;
+    crate::hops::record_for_bus(
+        bus,
+        &crate::hops::of_event(&ev, crate::hops::Hop::Ack, &id.host),
+    );
     Ok((ev, orig))
 }
 

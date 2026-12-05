@@ -50,9 +50,9 @@ fn every_unbuilt_command_says_so_and_exits_2() {
         }
     }
     // Phase 6 built top, map, asks and sessions; phase 7 built `fun` and its
-    // six verbs; design 30.4 built `peripheral converge`; design 15.8 built
-    // `scan`.
-    assert!(count >= 10, "surface shrank: {count} stubs");
+    // six verbs; design 30.4 built `peripheral converge`; phase 8 built `loop`
+    // and its five verbs; design 15.8 built `scan`.
+    assert!(count >= 5, "surface shrank: {count} stubs");
 }
 
 #[test]
