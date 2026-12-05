@@ -337,3 +337,76 @@ fn a_team_directory_that_does_not_read_refuses_the_post_instead_of_going_interna
         );
     }
 }
+
+/// Design 39.5 C12: after party-c leaves the directory, `team status
+/// --removed party-c` on A's machine lists what it held there: the claim it
+/// still has, the open ask routed to it, and the team-space events it sent
+/// and could have received.
+#[test]
+fn a_removed_member_s_claims_and_asks_are_listed() {
+    let a = person("admin-a", "party-a");
+    let c = person("teammate-c", "party-c");
+    c.ok(
+        &[("FOREMAIN_BUS_SHARED", "1"), ("FOREMAIN_SESSION_ID", "s-c")],
+        &["track", "pickup", "c-work", "--scope", "crates/abusd"],
+    );
+    relay(&c, &a);
+    let (out, _) = a.ok(
+        &SHARED,
+        &[
+            "asks",
+            "raise",
+            "Review C's change?",
+            "--route",
+            "person:teammate-c",
+            "-o",
+            "*yes",
+            "-o",
+            "no",
+            "--json",
+        ],
+    );
+    let ask = serde_json::from_str::<Value>(&out).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // party-b is still a member: nothing to list.
+    let o = a.run(&[], &["team", "status", "--removed", "party-b"]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("still in team acme"));
+
+    // A's machine applies a directory without party-c.
+    let mut dir: Value = serde_json::from_str(&directory()).unwrap();
+    dir["people"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["party"] != "party-c");
+    fs::write(
+        a.root.join("config/foremain/converged/team/directory.json"),
+        dir.to_string(),
+    )
+    .unwrap();
+
+    let (out, _) = a.ok(&[], &["team", "status", "--removed", "party-c", "--json"]);
+    let held: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(held["handles"], serde_json::json!(["teammate-c"]), "{held}");
+    assert_eq!(
+        held["claims"],
+        serde_json::json!([["track:c-work", ["crates/abusd"]]]),
+        "{held}"
+    );
+    assert_eq!(held["asks_for_them"], serde_json::json!([ask]), "{held}");
+    assert!(held["sent"]["events"].as_u64().unwrap() >= 1, "{held}");
+    assert!(held["received"]["events"].as_u64().unwrap() >= 1, "{held}");
+    assert!(held["removed_at"].is_string(), "{held}");
+    let (text, _) = a.ok(&[], &["team", "status", "--removed", "party-c"]);
+    assert!(
+        text.contains("claim still held: track:c-work (crates/abusd)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("next: release or take over each claim"),
+        "{text}"
+    );
+}

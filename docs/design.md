@@ -1179,7 +1179,7 @@ Most of team mode is the existing design with a wider audience.
 | Join | `foremain team join <invite>` | Creates the person's authority and machine keys if absent and writes a join request (authority certificate, machine trust entries, handle) |
 | Admit | `foremain team admit <request>` (admin) | A signed commit to the team state repo adding the person (a PR where branch protection asks for review); a `team` bus event names the commit so every member converges at once |
 | Add or revoke a machine | `foremain team machine add\|revoke <machine>` (the person, countersigned by an admin) | A directory update for that machine only |
-| Leave or remove | `foremain team leave` / `foremain team remove <handle>` (admin) | A directory update removing the party; daemons drop its link session and trust entries on receipt |
+| Leave or remove | `foremain team leave` / `foremain team remove <handle>` (admin) | A directory update removing the party; daemons drop its link session and trust entries on receipt. `foremain team status --removed <party>` then lists what it held on this machine: the team-space events it could have received up to the removal, what it sent, the claims it still holds and its open asks (39.5 C12) |
 | Roles | `foremain team role <handle> <role>` (admin) | Roles used for ask routing and approvals; no role grants access to anyone's `internal` namespace |
 
 ### 20.4 The team directory
@@ -3599,7 +3599,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
 | 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | written |
 | 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
-| 5b. Member removal | C12 removed party can neither send nor read; what they held is listed | sending and reading written; listing designed |
+| 5b. Member removal | C12 removed party can neither send nor read; what they held is listed | written |
 | 5c. Credential revocation | C13 phone device revoke; C14 machine revoke; C15 forge tokens through the `secrets` interface | C13 written; C14 reload written (20.8), its test designed, and C9 for TLS; C15 designed (14.3) |
 | 5d. Log retention | C16 a set retention period enforced over every store foremAIn writes (39.10) | written |
 | 6. Privacy hardening before trusting across personal accounts | All of the above; the pilot's exit criteria (39.11) | designed |
@@ -3646,7 +3646,7 @@ Every control has a test that runs without a person, and the same result every r
 | C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
 | C11 secure defaults | `crates/foremain/tests/secure_defaults.rs` (`a_fresh_install_turns_nothing_on`): a new home runs the everyday commands and every install without `--apply` | Only files under `${XDG_STATE_HOME}/foremain/` written; no unit file, no phone device or VAPID key, no global git change, no change to the repository | every PR | written; passing |
 | C11 on the release archive | The `install paths` job: after `install.sh` in the clean Alpine container, the same commands, then `netstat -ltn` | No listening socket; nothing written outside `~/.local/bin` and foremAIn's state | every PR | designed |
-| C12 member removal | `scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart` in `crates/foremain/tests/team_e2e.rs` (send); `tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party` in `crates/abusd/tests/team.rs` (read); `foremain team status --removed <handle>` listing the namespaces, asks and claims the removed party held | The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after the removal; the list matches the fixture | every PR | send and read written; listing designed |
+| C12 member removal | `scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart` in `crates/foremain/tests/team_e2e.rs` (send); `tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party` in `crates/abusd/tests/team.rs` (read); `a_removed_member_s_claims_and_asks_are_listed` in `crates/foremain/tests/team_asks_claims.rs` (list): `foremain team status --removed <party>` | The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after the removal; the list names the claims it still holds with their paths, the open asks it raised and those routed to it, and the team-space events it sent and could have received up to when this machine applied the removal | every PR | written; passing |
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
 | C14 machine revoke | Two daemons of one party; a machine's key removed from `trust.json` while both run | Events signed by the removed key refused within `reload_ms`, no restart | every PR | reload written (20.8); this test designed |
 | C15 forge credential revocation | Forgejo job: a token used through `secrets` is revoked; the next forge command fails closed and names the fix | No retry with a cached value | every PR | designed |
@@ -3754,7 +3754,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 |---|---|---|
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
-| S2 | C8 (written); C12 list of what a removed party held; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
+| S2 | C8 and C12 (written); C14 test | `abusd` reload test |
 | S3 (written) | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C9 machine certificate revocation | Two-daemon revocation test |
