@@ -1,6 +1,9 @@
-//! The page in headless Chrome: in the light and the dark scheme, at 1440 and
-//! 390 px wide, it must
-//! - never scroll sideways;
+//! The pages (the landing page and the audit page) in headless Chrome: in
+//! the light and the dark scheme, at 1440, 1280 and 390 px wide, each must
+//! - never scroll sideways, and keep every element's right edge inside the
+//!   page (an element cut off by a clipping ancestor counts; one inside a box
+//!   that scrolls on its own, or hidden from screen readers as decoration,
+//!   does not);
 //! - show every command box (`data-box="command"`) whole, and every output
 //!   box (`data-box="output"`) whole at 1440 px (narrower, it may scroll
 //!   inside its own box);
@@ -23,7 +26,8 @@ use std::process::Command;
 
 const HARNESS: &str = r#"<!doctype html><meta charset="utf-8"><title>check</title>
 <body style="margin:0"><pre id="result">pending</pre><script>
-const widths = [1440, 390], out = [];
+const widths = [1440, 1280, 390], pages = ['/index.html', '/audit/index.html'], out = [];
+const jobs = pages.flatMap(p => widths.map(w => [p, w]));
 function rgba(c) {
   const m = /rgba?\(([^)]*)\)/.exec(c || '');
   if (!m) return null;
@@ -50,6 +54,18 @@ function measure(doc, w) {
   const root = doc.documentElement;
   if (root.scrollWidth > root.clientWidth + 1)
     bad.push('the page scrolls sideways at ' + w + ' px (' + root.scrollWidth + ' > ' + root.clientWidth + ')');
+  const edge = root.clientWidth;
+  for (const el of doc.body.querySelectorAll('*')) {
+    if (el.closest('[aria-hidden="true"]') || el.closest('script,style,noscript')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.right <= edge + 1) continue;
+    let scrolls = false;
+    for (let a = el.parentElement; a && a !== doc.body; a = a.parentElement) {
+      const o = win.getComputedStyle(a).overflowX;
+      if (o === 'auto' || o === 'scroll') { scrolls = true; break; }
+    }
+    if (!scrolls) { bad.push('past the right edge (' + Math.round(r.right) + ' > ' + edge + '): <' + el.tagName.toLowerCase() + (el.className ? ' class="' + el.className + '"' : '') + '> "' + label(el) + '"'); break; }
+  }
   const seen = new Set();
   for (const el of doc.querySelectorAll('pre, [data-box]')) {
     if (el.closest('[aria-hidden="true"]:not([data-contrast])')) continue;
@@ -92,23 +108,23 @@ function measure(doc, w) {
   return { bad, paper, checked };
 }
 function run(i) {
-  if (i >= widths.length) {
+  if (i >= jobs.length) {
     const lines = [];
     for (const r of out) {
       lines.push(['R', r.width, r.paper, r.checked].join('\t'));
-      for (const b of r.bad) lines.push(['B', r.width, b.replace(/[\t\n]/g, ' ')].join('\t'));
+      for (const b of r.bad) lines.push(['B', r.width, (r.page + ': ' + b).replace(/[\t\n]/g, ' ')].join('\t'));
     }
     document.getElementById('result').textContent = lines.join('\n');
     return;
   }
-  const w = widths[i], f = document.createElement('iframe');
+  const [page, w] = jobs[i], f = document.createElement('iframe');
   f.style.cssText = 'border:0;display:block;width:' + w + 'px;height:1000px';
   f.onload = () => setTimeout(() => {
-    try { const r = measure(f.contentDocument, w); r.width = w; out.push(r); }
-    catch (e) { out.push({ width: w, bad: ['could not read the page: ' + e], paper: -1, checked: 0 }); }
+    try { const r = measure(f.contentDocument, w); r.width = w; r.page = page; out.push(r); }
+    catch (e) { out.push({ width: w, page, bad: ['could not read the page: ' + e], paper: -1, checked: 0 }); }
     f.remove(); run(i + 1);
   }, 1500);
-  f.src = '/index.html';
+  f.src = page;
   document.body.appendChild(f);
 }
 run(0);
@@ -280,9 +296,9 @@ pub fn check(site: &Path) -> Result<(), String> {
         };
         let raw = unescape(raw);
         let (bad, runs) = parse(scheme, &raw);
-        if runs.len() != 2 {
+        if runs.len() != 6 {
             failures.push(format!(
-                "{scheme}: expected two widths, got {}: {raw}",
+                "{scheme}: expected two pages at three widths, got {}: {raw}",
                 runs.len()
             ));
         }
@@ -310,7 +326,7 @@ pub fn check(site: &Path) -> Result<(), String> {
     }
     if failures.is_empty() {
         println!(
-            "browser: light and dark, 1440 and 390 px: no sideways scroll, every box fits, every text passes contrast"
+            "browser: both pages, light and dark, 1440, 1280 and 390 px: no sideways scroll, nothing past the right edge, every box fits, every text passes contrast"
         );
         Ok(())
     } else {

@@ -125,3 +125,17 @@ rect { stroke: var(--panel); stroke-width: 1; }
 @media (max-width: 1000px) { .cast { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .cast { grid-template-columns: minmax(0, 1fr); } }
 .habh { margin-top: 48px; }
+
+/* The hero fits the page at every width: the shared .hero is a flex column,
+   where an auto-margined child sizes to its content, so the grid takes the
+   full width and both columns may shrink below their content. */
+.hero > .hero-grid { width: 100%; box-sizing: border-box; }
+.hero-grid > .pitch, .hero-grid > .example, .find > * { min-width: 0; }
+.sc img, .who img { max-width: 100%; }
+.exfind h2, .find h3, .meas, .fix, .act, .size { overflow-wrap: anywhere; }
+.act code { max-width: 100%; white-space: normal; }
+.sc figcaption { left: 0; right: 0; bottom: 0; padding: 8px 10px; background: rgba(12, 12, 12, 0.78); border-radius: 0 0 4px 4px; text-shadow: none; }
+.find .pair .sc.after figcaption { left: 0; bottom: 0; padding: 6px 8px; }
+.sc .tag { background: #9c3a12; color: #fff; }
+.sc.after .tag { background: #146c3f; color: #fff; }
+.tag.soon { background: var(--code-bg); color: var(--ink); }
