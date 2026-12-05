@@ -36,6 +36,7 @@ gives it back. A pull request that closes the issue releases it.
 | `foremain track pickup <name>` / `update <name>` | Claim a record, or change its status, notes or paths, without a worktree |
 | `foremain track list [--owner <handle>]` | Who holds what |
 | `foremain track release <name>` | Releases with a one-paragraph summary. Refuses until the branch is merged on some remote; `--allow-unmerged "<reason>"` records why it was not |
+| `foremain track update <name> --done-when "<item>" --evidence "<evidence>"` | Records what "done" means and the proof of each item: `ran: <command> -> <output>`, `test: <name>`, `read: <path>:<line>` or `` code: <path>:<line> `<code>` <what it does> ``. Release refuses while an item has no evidence that holds |
 
 Already inside a running session? Run `foremain track start <name>` from the
 main checkout; it prints the worktree path. From then on, use that absolute path

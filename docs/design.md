@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`, private until launch.
 
@@ -426,6 +426,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
+| `foremain code-claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
 | `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; exit 2 when not ready; fails if the reviewer changed the tree (15.2) | New |
 | `foremain scan [<path>...] [--json]` | Scan agent configuration of every installed harness, or the named paths; exit 1 on any finding (15.8) | New |
 | `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
@@ -440,6 +441,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
+| `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside the cloud-horse relay |
 | `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
@@ -867,7 +869,7 @@ Each works for every harness through the core; the adapter column in section 5 s
 
 **Built** for Claude Code and Codex CLI: tested on `Stop` inputs recorded from Claude Code 2.1.336 and Codex 0.172.0 (`crates/foremain/tests/verify_check.rs`) and measured in a live session of each, where a red check sent the agent back and the agent fixed it. Other harnesses: designed.
 
-An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: the `Stop` hook returns the harness's block decision, `{"decision":"block","reason":...}`, the JSON form of exit 2; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`. The shipped `Stop` wiring of both adapters allows 660 seconds, above the default `check_timeout` of 10 minutes; a longer `check_timeout` needs the harness's hook timeout raised to match.
+An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a command (for example `cargo test --workspace` or `make check`). On `turn.end`, `verify.check` runs it when the session changed files since the last passing run (compared by a hash of `git status --porcelain=v2` and the diff), under `check_timeout`. On failure it sends the agent back with the last 60 lines (Claude Code and Codex: the `Stop` hook exits 0 with the block decision `{"decision":"block","reason":...}` on standard output, the reason carrying the lines; Gemini CLI: `AfterAgent`; Cursor: `stop` follow-up; Aider: `--test-cmd` with `--auto-test`). After 3 consecutive failures in one turn chain it lets the turn end with a message that the check is red, so a broken check cannot trap a session. Harnesses without a turn-end event get the check at `pre-push` and after `foremain run` exits. Knob: `FOREMAIN_STOP_CHECK=off`. The shipped `Stop` wiring of both adapters allows 660 seconds, above the default `check_timeout` of 10 minutes; a longer `check_timeout` needs the harness's hook timeout raised to match.
 
 ### 15.2 Reviewer
 
@@ -931,7 +933,7 @@ Run from the repository root: `claude plugin eval . --allow-tools Bash Write Edi
 
 ### 15.6 Corrections become mechanisms
 
-**Designed.**
+**Built** for every harness that loads skills: part 2 of `skills/closeout/SKILL.md` and the "Corrections and mechanisms" section of its `report-template.html`, kept by `crates/foremain/tests/closeout_corrections.rs`.
 
 The `closeout` skill lists each correction the person made during the session and the mechanism it produced (hook, lint, instruction-file line, memory, loose end), or "none" with the reason. Attribution: Mitchell Hashimoto's "harness engineering", OpenAI's harness-engineering write-up, Every's compound engineering loop.
 
@@ -949,7 +951,7 @@ The `closeout` skill lists each correction the person made during the session an
 
 ### 15.9 Gate messages as fix instructions
 
-**Designed.**
+**Built** for guard refusals and CI gates. Every refusal in the guard parity suites (`crates/foremain/tests/parity_guards.rs`, `parity_inchworm.rs`), on every adapted harness, must carry `Why:` and `Instead:` or `fix:` (`assert_fix_instructions` in the shared hook fixture). The CI gates print `why:` and `fix:` on failure: `cargo xtask languages`, `cargo xtask schemas --check`, `cargo xtask wasm-check`, `foremain ci no-personal`, `foremain ci track-lint` (asserted in `crates/foremain/tests/track.rs`). A test that holds every other command's errors to the same what, why and fix form is designed.
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
@@ -996,6 +998,12 @@ Configuration, `review.inchworm` in `${XDG_CONFIG_HOME}/foremain/config.yaml` (o
 | `sources` | the three above |
 
 Designed: other harnesses (Gemini CLI, pi), publishing the page from the run where a publishing tool is reachable headless, and a comparison with the previous day's numbers computed by the collector rather than read by the model.
+
+### 15.11 Evidence for done-when items
+
+**Written** (code and tests on fixture repos: `crates/foremain/tests/track.rs` `release_refuses_done_when_items_without_evidence`).
+
+A track record may list `done_when` items, each with its `evidence` (record v2; a record without them reads and writes back unchanged). `foremain track update <name> --done-when "<item>" [--evidence "<evidence>"]` adds an item or sets its evidence. Evidence takes one of four forms: `ran: <command> -> <output>`, `test: <name>`, `read: <path>:<line>`, or a code claim `` code: <path>:<line> `<quoted code>` <what it does> `` (29.5). `foremain track release` refuses while any item has no evidence, evidence in none of the forms, a `read:` line past the file's end at `HEAD`, or a code claim whose cited lines at `HEAD` no longer contain the quote; the refusal lists each item with why, and the fix. `--allow-unmerged "<reason>"` (work abandoned or landed another way) skips the check and says so. The released record keeps the items and their evidence.
 
 ## 16. Practices
 
@@ -2202,7 +2210,7 @@ A sender checks delivery the same way: `foremain bus post ... --to <recipient> -
 
 ## 29. Autonomy by model capability
 
-**Status:** designed, not built. The build order (29.10) marks each step as it lands.
+**Status:** designed, not built, except code claims and their failure count (29.5), which are written. The build order (29.10) marks each step as it lands.
 
 How much a session may do without a person depends on the model running it. A session on a frontier model works as it does today. A session on a smaller, local or unidentified model gets fewer unattended actions, more points where a named person approves the next step, and a check that every "tests pass", "deployed", "verified" or "fixed" it writes is backed by a command and its output in its own transcript. The rules are enforced by the guards and hooks of section 9, not offered as advice.
 
@@ -2326,7 +2334,7 @@ A test or check command is one whose program and first argument are a test runne
 | `verified` | "verified", "confirmed working", "I confirmed" | Any shell command with a result that is not `is_error`, or a read of the file the claim names |
 | `fixed` | "fixed", "is fixed", "this fixes" | A test or check command that passed |
 
-A match preceded within three words by a negation or a condition (`not`, `n't`, `never`, `no`, `once`, `until`, `if`, `will be`, `to be`, `before`) is not a claim. A claim with no matching evidence sends the agent back at `turn.end` (Claude Code and Codex `Stop` exit 2, Gemini CLI `AfterAgent`) naming the claim, the evidence it needs, and the two ways out: run the command, or rewrite the reply without the claim. Before a PR command it refuses with the same text. After three consecutive send-backs in one step the turn ends with a notice to the person that the claim stands unchecked, so a broken check cannot trap a session (as 15.1).
+A match preceded within three words by a negation or a condition (`not`, `n't`, `never`, `no`, `once`, `until`, `if`, `will be`, `to be`, `before`) is not a claim. A claim with no matching evidence sends the agent back at `turn.end` (Claude Code and Codex: the `Stop` block decision, as in 15.1; Gemini CLI: `AfterAgent`) naming the claim, the evidence it needs, and the two ways out: run the command, or rewrite the reply without the claim. Before a PR command it refuses with the same text. After three consecutive send-backs in one step the turn ends with a notice to the person that the claim stands unchecked, so a broken check cannot trap a session (as 15.1).
 
 **Evidence before "done".** A limited session that changed files in a step must end the turn with an `Evidence:` block, and a strong session must when its reply claims done ("done", "complete", "finished", "ready to merge", or any claim above). Each line of the block is one of:
 
@@ -2342,8 +2350,11 @@ Evidence:
 | `ran: <command>` | That command (whitespace collapsed; a prefix of at least 12 characters matches) with a result, after the step's last edit |
 | `test: <name or command> failed before, passes after` | A test or check command naming it that failed before the step's first edit, and one that passed after its last |
 | `read: <path>:<line>` | A read of that path covering that line (a `Read` whose range includes it, or a shell read of the file) |
+| `` code: <path>:<line>[-<line>] `<quoted code>` <what it does> `` | The cited lines, read at the current commit, still contain the quoted code (whitespace runs collapsed) |
 
-A missing block, or a line that does not hold, sends the agent back naming the line. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
+A missing block, or a line that does not hold, sends the agent back naming the line.
+
+**Code claims** (written: `foremain_core::code_claims`, `foremain code-claims check`, tests in `crates/foremain/tests/code_claims.rs`). A claim about what code does ("X does Y") is written as a `code:` line: the citation, the code it rests on in backquotes, and the statement. `foremain code-claims check [FILE] [--rev <rev>]` reads every `code:` line in a reply, PR body or track record and re-reads the cited lines at the commit (default `HEAD`); a claim whose cited lines no longer contain the quote fails, and the message says where the quote is now, or that it is gone. The reviewer (15.2) re-reads the same claims for meaning. Failures are counted per claim (path, quote and statement, not line numbers) in `${XDG_STATE_HOME}/foremain/code-claims/<repo>.json`. The second failure of the same claim exits 3 and holds the repo: `foremain asks raise` is refused until a run of `claims check` in which every claim stands, so the session re-reads the code and re-plans (rewrites or drops the claim) instead of retrying, before it tells the person. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
 
 ### 29.6 Step size
 
@@ -2382,7 +2393,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 | C2 | Review asks (29.4): `kind`, `expert`, `action`, diff and evidence capture, terminal-only answers, delivery step, the pause | designed |
 | C3 | Tier policy in `guard.capability` (29.3): unattended runs, phase boundaries, live actions, writes outside the worktree, step size and holds (29.6) | designed |
 | C4 | Protected task classes (29.7) | designed |
-| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed |
+| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed; code claims, their failure count and the `asks raise` hold are written |
 | C6 | Codex rollout evidence reader; the other harnesses' readers after their transcript measurements | designed |
 | C7 | `foremain scan` sandbox finding for sessions below frontier (29.9) | designed |
 
@@ -3080,3 +3091,60 @@ A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its f
 | LV4 | Landing records joined to files; `f` and `r` in the view | designed |
 | LV5 | `guard.links` | designed |
 | LV6 | The Codex, Gemini, pi and Hermes transcript readers' links and files | designed |
+
+## 38. The inchworm gate for long runs
+
+A job or command expected to run longer than 30 minutes does not start until `foremain inchworm check` has passed it. The check answers in under 5 seconds from local records when the run is already approved, or when every failure since the class's last pass has a named fix and a passing probe of the failing step; otherwise it holds the run and names, for each unsolved failure, the step that failed and the short probe that would answer it. The full run is then the measuring run, not the way to learn the next fact. The section applies the inchworm practice (16) to the one place where it costs hours: a relay or runner that queues long jobs. Status: `check`, `fix` and `status` are **written** (`foremain_core::inchworm_gate`, `crates/foremain/src/inchworm_cmd.rs`; tests in `crates/foremain-core/tests/inchworm_gate.rs` and `crates/foremain/tests/inchworm_cli.rs`), and `check` was measured on a copy of the cloud-horse relay's records of 5 Dec 2026; the relay call, the `top` view and the hook are **designed**.
+
+The operator's words (5 Dec 2026): "anytime that a run takes more than 30 mins, there should be an inchworm assessment that should take five seconds or less that checks first if it has already been inchworm approved, secondly if it should be inchworm approved (any failures have been shown to be solved), or it goes into inchworm assessing piece by piece (more than 5 seconds, but fast still), and then if anythign is found it goes to pre run fixes."
+
+### 38.1 Terms
+
+| Term | Meaning |
+|---|---|
+| Job | A script a runner queues (the cloud-horse relay's `queue/<name>`), or one shell command a session is about to run in the foreground |
+| Class | The job's name without a trailing `-<digits>` run counter: `a-j15-founder-full-11` is class `a-j15-founder-full` |
+| Commits | The commits the script checks out, as `foremain_core::resubmit` and the relay guard's `ch_commits` read them: sorted, comma-joined. A job with no pinned commit has none, and no approval can match it |
+| Expected length | The script's `# cloud-horse-expect: <duration>` (or `# inchworm-expect:`) line; else the median `secs` of the class's runs in `runs.tsv`; else long. Durations are `90s`, `25m`, `3h` |
+| Long | Expected length over 30 minutes (`--long-after`). Only long jobs are gated |
+| Probe | A job whose name contains `probe`. Never gated, whatever its length; a probe is the answer the gate asks for |
+| Failure fingerprint | 12 hex digits of the relay guard's normalized failure tail (`failures.tsv` column 5); each line of the tail has a line fingerprint (column 9). A fix may name either |
+
+### 38.2 The four steps
+
+| Step | Time | Reads | Passes when |
+|---|---|---|---|
+| 1. Approved? | under 5 s | `approvals/<class>/`, `failures.tsv`, `git diff --name-only` in `--repo` | An approval names the job's commits, or earlier commits whose diff to the job's commits touches none of the approval's `path` globs; and `failures.tsv` has no line for the class newer than the approval |
+| 2. Should it be approved? | under 5 s | `failures.tsv`, `runs.tsv`, `fixes.tsv`, `git merge-base --is-ancestor`, `git rev-list --count` | (a) the class has never failed and has a passing run on an ancestor of the job's commit at most 20 commits back (`--max-behind`); or (a') the class has never run, and every probe class the script names in `# inchworm-probes: <probe class> ...` has a passing run on one of the job's commits; or (b) every distinct failure of the class since its last pass (one per failure fingerprint) is solved: a `fixes.tsv` line for the class (or for every class, `*`) names its failure fingerprint or one of its line fingerprints, its fix commit is an ancestor of the job's commit, and a run of its probe class passed on the job's commits or on commits whose diff to them touches none of the fix's paths. On a pass, step 2 writes the approval |
+| 3. Assess piece by piece | seconds to minutes | step 2's findings | Never passes the job itself. The job is held: `held/<name>` names each unsolved fingerprint, its step, and the probe class that answers it, or `no fix named`. The relay runs probe jobs first and caps them short (20 minutes) |
+| 4. Pre-run fixes | until fixed | a failed probe | When the latest run of a need's probe class failed, the hold is at step 4 (`step: 4` in `held/<name>`). A failed probe is a pre-run-fix item for the lane, posted on the bus to the lane and the coordinator: the class, the step, the probe job, the failure line. When the fix lands and its probe passes, step 2 approves on the next check and the held job is released |
+
+Exit status of `foremain inchworm check`: 0 run (steps 1 or 2, a probe, a short job, or an override), 3 held (step 3), 2 unreadable input. Every decision is one line on standard output, `inchworm: <decision> (<why>)`, and a line in `gate.log` in the root.
+
+An override, `# inchworm: override <reason>` in the script, passes the job and writes an approval with `by: override`; the relay posts it to the bus as a warning. Only the coordinator uses it.
+
+### 38.3 Records
+
+All records live in one root directory (`--root`; the relay's is its queue folder, `~/inbox/cloud-horse/`), so the relay's interim `inchworm-check` script and `foremain inchworm check` read and write the same files and the relay switches between them with one line. Tab-separated files are append-only, one record per line; `#` lines are skipped.
+
+| File | Written by | Format |
+|---|---|---|
+| `failures.tsv` | the relay, when a job fails (unchanged, 13.3) | `time name key commits failure-fp exit submitter reason line-fps` |
+| `runs.tsv` | the relay, when any job that ran ends, exit 143 included | `end-time name class key commits exit secs`. Exit `0` lines are the passes; `secs` gives the median, leaving out exit 143 (killed) |
+| `fixes.tsv` | a lane, by hand or with `foremain inchworm fix` | `time fingerprint class step fix probe-class paths by`. `fix` is a commit (a pull request is named by its merge commit). `paths` are comma-separated globs the failing step depends on |
+| `approvals/<class>/<commits>` | step 2, or an override | `key: value` lines: `class`, `commit` (one per commit), `approved` (RFC 3339), `by` (`step2` or `override`), `probe` (one per probe run relied on: `<job> <commits>`), `path` (one per glob). `<commits>` is the commits joined by `+`. An approval with no `path` line is valid only for the same commits |
+| `held/<name>` | step 3 | `key: value` lines: `class`, `commit`, `step` (`3`, or `4` once a needed probe failed), `since`, then one `need: <fingerprint> <step> <probe-class or "no fix named">` per unsolved fingerprint. Removed when the job passes the check |
+| `gate.log` | every check | `time name decision why`, tab-separated |
+
+### 38.4 Commands and where the gate is called
+
+| Caller | Call | Status |
+|---|---|---|
+| `foremain inchworm check <script> [--name <job>] [--root <dir>] [--repo <git dir>]` | The four steps over one job script; the name defaults to the file name. `--commits` names the job's commits when the caller has them; `--dry-run` writes nothing | written |
+| `foremain inchworm fix --fingerprint <fp> --class <c> --step <s> --fix <commit> --probe <probe-class> [--path <glob>]...` | Appends a `fixes.tsv` line | written |
+| `foremain inchworm status [--root <dir>] [--json]` | Lists held jobs with the step each waits on and what it needs | written |
+| The cloud-horse relay (`cloud-horse-relay.sh`, a private job queue for long test runs) | Before taking a job off the queue: exit 3 leaves it queued and held | designed; the relay's interim script is built by its owner on the same records |
+| `foremain top` | Held long runs, from `held/`, with the step each waits on | designed |
+| `~/.claude/hooks/inchworm-gate.py` and `guard.inchworm` (13.3) | Before a foreground command whose expected length is over 30 minutes | designed |
+
+Steps 1 and 2 read only local files and run a few `git` commands against local clones: the `--repo` clones and every clone under `<root>/inchworm/mirrors/` (the relay keeps bare, `--filter=blob:none` mirrors there, so diffs need no network). Measured on a copy of the relay's records of 5 Dec 2026 (178 failures, 702 finished jobs) with a clone of the jobs' repository: holding `a-j15-founder-full` (eight failures, no fix named) took under 0.01 s; approving a never-failed class at step 2, with its git calls, took 0.16 s. A test runs 300 checks over ten times that record set in under 5 seconds.

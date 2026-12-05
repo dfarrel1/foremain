@@ -58,6 +58,19 @@ pub struct SweepEntry {
     pub extra: Extra,
 }
 
+/// One done-when item of a track and the evidence that it is met (design
+/// 15.11). `track release` refuses while any item has no evidence.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
+pub struct DoneWhen {
+    /// What must be true for the track to be done.
+    pub item: String,
+    /// The evidence: `ran: <command> -> <output>`, `test: <name>`,
+    /// `read: <path>:<line>` or `` code: <path>:<line> `<quote>` <what it does> ``.
+    /// Empty until the item is met.
+    #[serde(default)]
+    pub evidence: String,
+}
+
 /// An active track: `<tracker_dir>/tracks/<name>.yaml` (`track-record.v2`:
 /// version 1 plus `party` and `paths`, both omitted when empty, so a version
 /// 1 record reads and writes back byte for byte).
@@ -103,6 +116,9 @@ pub struct Track {
     /// Paths the track claims, for overlap checks between people (design
     /// 20.2). Record v2.
     pub paths: Vec<String>,
+    /// What must be true for the track to be done, each with its evidence.
+    /// Record v2; omitted when empty.
+    pub done_when: Vec<DoneWhen>,
     /// Unknown fields, kept.
     #[schemars(skip)]
     pub extra: Extra,
@@ -138,6 +154,9 @@ pub struct Completed {
     pub commits_swept: Vec<SweepEntry>,
     /// The owner's party (design 20.1); empty outside team mode. Record v2.
     pub party: String,
+    /// The done-when items and their evidence, as released. Record v2;
+    /// omitted when empty.
+    pub done_when: Vec<DoneWhen>,
     /// Unknown fields, kept.
     #[schemars(skip)]
     pub extra: Extra,
@@ -272,6 +291,40 @@ struct TrackRaw {
     host: Option<String>,
     party: Option<String>,
     paths: Option<Vec<Option<String>>>,
+    done_when: Option<Vec<Option<DoneRaw>>>,
+}
+
+/// A done-when item as written: a bare string (no evidence yet), or a
+/// mapping with `item` and `evidence`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DoneRaw {
+    Bare(String),
+    Full(DoneMap),
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct DoneMap {
+    item: Option<String>,
+    evidence: Option<String>,
+}
+
+fn done_items(raw: Option<Vec<Option<DoneRaw>>>) -> Vec<DoneWhen> {
+    raw.unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .map(|d| match d {
+            DoneRaw::Bare(item) => DoneWhen {
+                item,
+                evidence: String::new(),
+            },
+            DoneRaw::Full(m) => DoneWhen {
+                item: m.item.unwrap_or_default(),
+                evidence: m.evidence.unwrap_or_default(),
+            },
+        })
+        .collect()
 }
 
 #[derive(Deserialize, Default)]
@@ -288,6 +341,7 @@ struct CompletedRaw {
     cluster: Option<String>,
     commits_swept: Option<Vec<Option<SweepRaw>>>,
     party: Option<String>,
+    done_when: Option<Vec<Option<DoneRaw>>>,
 }
 
 const SWEEP_FIELDS: &[&str] = &["commit", "annotation", "direction", "note"];
@@ -309,6 +363,7 @@ const TRACK_FIELDS: &[&str] = &[
     "host",
     "party",
     "paths",
+    "done_when",
 ];
 const COMPLETED_FIELDS: &[&str] = &[
     "name",
@@ -322,6 +377,7 @@ const COMPLETED_FIELDS: &[&str] = &[
     "cluster",
     "commits_swept",
     "party",
+    "done_when",
 ];
 
 /// A YAML value as read for keeping: mappings in order with duplicate keys
@@ -582,6 +638,7 @@ impl Track {
             host: raw.host.unwrap_or_default(),
             party: raw.party.unwrap_or_default(),
             paths: list(raw.paths),
+            done_when: done_items(raw.done_when),
             extra: extras(&top, TRACK_FIELDS)?,
         })
     }
@@ -606,6 +663,7 @@ impl Track {
         m.opt("host", &self.host);
         m.opt("party", &self.party);
         m.list("paths", &self.paths);
+        m.done_when(&self.done_when);
         m.extra(&self.extra);
         Node::Map(m.0)
     }
@@ -637,6 +695,7 @@ impl Completed {
             cluster: raw.cluster.unwrap_or_default(),
             commits_swept: sweeps(raw.commits_swept, lookup(&top, "commits_swept"))?,
             party: raw.party.unwrap_or_default(),
+            done_when: done_items(raw.done_when),
             extra: extras(&top, COMPLETED_FIELDS)?,
         })
     }
@@ -655,6 +714,7 @@ impl Completed {
         m.opt("cluster", &self.cluster);
         m.sweeps(&self.commits_swept);
         m.opt("party", &self.party);
+        m.done_when(&self.done_when);
         m.extra(&self.extra);
         Node::Map(m.0)
     }
@@ -708,6 +768,21 @@ impl Fields {
             .collect();
         self.0.push((Node::str("commits_swept"), Node::Seq(items)));
     }
+    fn done_when(&mut self, v: &[DoneWhen]) {
+        if v.is_empty() {
+            return;
+        }
+        let items = v
+            .iter()
+            .map(|d| {
+                let mut f = Fields::default();
+                f.req("item", &d.item);
+                f.opt("evidence", &d.evidence);
+                Node::Map(f.0)
+            })
+            .collect();
+        self.0.push((Node::str("done_when"), Node::Seq(items)));
+    }
     fn extra(&mut self, extra: &Extra) {
         for (k, v) in extra {
             self.0.push((Node::str(k.as_str()), v.clone()));
@@ -720,6 +795,38 @@ mod tests {
     use super::*;
 
     const DUP: &str = "name: budget\nowner: someone\nstatus: active\nnotes: first\nmode: master\nnotes: 'HANDOFF: second'\n";
+
+    #[test]
+    fn done_when_reads_bare_and_full_items_and_round_trips() {
+        let text = "name: k\nowner: a\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T13:00:00Z\nstatus: active\ndone_when:\n  - item: tests pass\n    evidence: 'test: verify::knob'\n  - docs updated\n";
+        let t = Track::parse(text.as_bytes()).unwrap();
+        assert_eq!(t.done_when.len(), 2);
+        assert_eq!(t.done_when[0].evidence, "test: verify::knob");
+        assert_eq!(
+            (
+                t.done_when[1].item.as_str(),
+                t.done_when[1].evidence.as_str()
+            ),
+            ("docs updated", "")
+        );
+        let again = Track::parse(t.to_yaml().as_bytes()).unwrap();
+        assert_eq!(again, t);
+        assert!(
+            !t.to_yaml().contains("evidence: ''"),
+            "a bare item writes no evidence"
+        );
+        let none = "name: k\nstatus: active\n";
+        assert!(
+            !Track::parse(none.as_bytes())
+                .unwrap()
+                .to_yaml()
+                .contains("done_when")
+        );
+        assert!(
+            Track::parse(b"name: k\ndone_when:\n  - item: a\n    proof: b\n").is_err(),
+            "unknown keys in an item are refused"
+        );
+    }
 
     #[test]
     fn parser_rejects_duplicate_keys() {

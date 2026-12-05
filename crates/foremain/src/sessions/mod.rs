@@ -570,7 +570,23 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         ])
         .unwrap_or("")
         .to_owned();
-    let repo = foremain_bus::location::git_roots(&cwd).map(|(_, main)| main.display().to_string());
+    let roots = foremain_bus::location::git_roots(&cwd);
+    // A claim that failed twice holds the repo: the session re-plans before
+    // it tells the person anything (design 29.5).
+    if let Some(tree) = crate::hook::facts::tree_of(&cwd) {
+        let held = crate::code_claims_cmd::held(&tree.main);
+        if !held.is_empty() {
+            eprintln!(
+                "foremain asks raise: refused while a code claim that failed twice is unresolved:\n{}\nwhy: a claim that fails twice means the plan rests on something untrue; telling the person now would pass that on.\nfix: re-read the cited code, re-plan, rewrite the claim to what the code does or drop it, and run foremain code-claims check until it passes; then raise the ask.",
+                held.iter()
+                    .map(|c| format!("  {c}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+            return ExitCode::from(1);
+        }
+    }
+    let repo = roots.map(|(_, main)| main.display().to_string());
     let names = ctx.tab_names();
     let session = names.get(&sid).cloned().unwrap_or_else(|| {
         let base = cwd

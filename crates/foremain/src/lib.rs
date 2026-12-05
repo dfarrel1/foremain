@@ -15,6 +15,7 @@ pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
 pub mod claims;
+pub mod code_claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
@@ -23,6 +24,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
@@ -220,6 +222,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["new", "run", "status", "stop", "finish"],
     },
     Group {
+        name: "code-claims",
+        about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
+        verbs: &["check"],
+    },
+    Group {
         name: "scan",
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
@@ -268,6 +275,11 @@ pub const SURFACE: &[Group] = &[
         name: "review",
         about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
         verbs: &["inchworm"],
+    },
+    Group {
+        name: "inchworm",
+        about: "The inchworm gate for runs over 30 minutes (design 38)",
+        verbs: &["check", "fix", "status"],
     },
     Group {
         name: "lab",
@@ -381,6 +393,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
+        | ["code-claims", "check"]
         | ["otel", "export" | "flush" | "report"]
         | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
@@ -389,11 +402,33 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
+        ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
+}
+
+/// The groups that build their own command tree.
+fn own_command(name: &str) -> Option<Command> {
+    Some(match name {
+        "bus" => bus::command(),
+        "forge" => forge_cmd::command(),
+        "team" => team_cmd::command(),
+        "serve" => serve_cmd::command(),
+        "audit" => audit::command(),
+        "usage" => usage::command(),
+        "peripheral" => peripheral::command(),
+        "otel" => otel::command(),
+        "review" => review::command(),
+        "inchworm" => inchworm_cmd::command(),
+        "lab" => lab::command(),
+        "scan" => scan_cmd::command(),
+        "loop" => loop_cmd::command(),
+        "fun" => fun_cmd::command(),
+        _ => return None,
+    })
 }
 
 /// Build the full command tree.
@@ -404,56 +439,8 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true);
     for g in SURFACE {
-        if g.name == "bus" {
-            root = root.subcommand(bus::command());
-            continue;
-        }
-        if g.name == "forge" {
-            root = root.subcommand(forge_cmd::command());
-            continue;
-        }
-        if g.name == "team" {
-            root = root.subcommand(team_cmd::command());
-            continue;
-        }
-        if g.name == "serve" {
-            root = root.subcommand(serve_cmd::command());
-            continue;
-        }
-        if g.name == "audit" {
-            root = root.subcommand(audit::command());
-            continue;
-        }
-        if g.name == "usage" {
-            root = root.subcommand(usage::command());
-            continue;
-        }
-        if g.name == "peripheral" {
-            root = root.subcommand(peripheral::command());
-            continue;
-        }
-        if g.name == "otel" {
-            root = root.subcommand(otel::command());
-            continue;
-        }
-        if g.name == "review" {
-            root = root.subcommand(review::command());
-            continue;
-        }
-        if g.name == "lab" {
-            root = root.subcommand(lab::command());
-            continue;
-        }
-        if g.name == "scan" {
-            root = root.subcommand(scan_cmd::command());
-            continue;
-        }
-        if g.name == "loop" {
-            root = root.subcommand(loop_cmd::command());
-            continue;
-        }
-        if g.name == "fun" {
-            root = root.subcommand(fun_cmd::command());
+        if let Some(own) = own_command(g.name) {
+            root = root.subcommand(own);
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -471,6 +458,7 @@ pub fn command() -> Command {
             "hook" => sub = hook_args(sub),
             "adapter" => sub = adapter_cmd::command(),
             "run" => sub = run_cmd::command(),
+            "code-claims" => sub = code_claims_cmd::command(),
             "git-hook" => sub = git_hook_command(),
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
@@ -685,9 +673,11 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("lab", _) => lab::run(gm),
         ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
+        ("inchworm", _) => inchworm_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
+        ("code-claims", _) => code_claims_cmd::run(gm),
         ("git-hook", _) => {
             let name = gm.get_one::<String>("name").map_or("", String::as_str);
             let args: Vec<OsString> = gm

@@ -207,6 +207,7 @@ fn lint_reports_every_problem_with_a_fix() {
         "clusters/c.yaml: record name \"other\" does not match",
         "_schema_version: layout version \"9\"",
         "6 problem(s)",
+        "\nwhy: ",
     ] {
         assert!(r.out.contains(want), "missing {want:?}:\n{}", r.out);
     }
@@ -371,4 +372,113 @@ fn release_with_no_merge_proof_needs_a_reason() {
         r.err
     );
     assert!(f.exists(&done("demo")));
+}
+
+const AUTH: &str = "fn a() {}\nfn check(t: &T) -> bool {\n    t.expires_at > now()\n}\n";
+const CLAIM: &str = "code: src/auth.rs:3 `t.expires_at > now()` rejects expired tokens";
+
+/// `track update demo --done-when <item> [--evidence <evidence>]`.
+fn done_when(f: &Fixture, item: &str, evidence: &str) -> inproc::Run {
+    let mut args = vec!["track", "update", "demo", "--done-when", item];
+    if !evidence.is_empty() {
+        args.extend(["--evidence", evidence]);
+    }
+    f.run(&args)
+}
+
+/// A fixture with `src/auth.rs` committed and an active `demo` track.
+fn with_auth() -> Fixture {
+    let f = Fixture::new();
+    f.write("src/auth.rs", AUTH);
+    f.git(&["add", "src/auth.rs"]);
+    f.git(&["commit", "-q", "-m", "auth"]);
+    f.write(&active("demo"), RECORD);
+    f
+}
+
+#[test]
+fn release_refuses_done_when_items_without_evidence() {
+    let f = with_auth();
+    for (item, evidence) in [
+        ("tests pass", ""),
+        ("expired tokens are rejected", CLAIM),
+        ("ci green", "ran: gh pr checks 7 -> all checks passed"),
+        ("docs", ""),
+    ] {
+        let r = done_when(&f, item, evidence);
+        assert_eq!(r.code, 0, "{}", r.err);
+    }
+    let text = f.read(&active("demo"));
+    assert!(
+        text.contains("done_when:\n  - item: tests pass\n  - item: expired tokens"),
+        "{text}"
+    );
+    let r = done_when(&f, "docs", "it works");
+    assert_eq!(r.code, 1, "evidence must have a checkable form");
+    assert!(
+        r.err.contains("not evidence") && r.err.contains("fix:"),
+        "{}",
+        r.err
+    );
+
+    let r = f.run(&["track", "release", "demo"]);
+    assert_eq!(r.code, 1);
+    assert!(r.err.contains("2 done-when item(s)"), "{}", r.err);
+    assert!(
+        r.err.contains("tests pass: no evidence") && r.err.contains("docs: no evidence"),
+        "{}",
+        r.err
+    );
+    assert!(
+        r.err.contains("why:") && r.err.contains("fix:"),
+        "{}",
+        r.err
+    );
+    assert!(!f.exists(&done("demo")));
+}
+
+#[test]
+fn release_rechecks_cited_evidence_at_head_and_keeps_it() {
+    let f = with_auth();
+    for (item, evidence) in [
+        ("tests pass", "test: auth::expired_is_rejected"),
+        ("expired tokens are rejected", CLAIM),
+        ("docs", "read: src/auth.rs:9"),
+    ] {
+        let r = done_when(&f, item, evidence);
+        assert_eq!(r.code, 0, "{}", r.err);
+    }
+    let r = f.run(&["track", "release", "demo"]);
+    assert!(
+        r.err.contains("docs: src/auth.rs has 4 lines"),
+        "a cited line must exist: {}",
+        r.err
+    );
+
+    done_when(&f, "docs", "read: src/auth.rs:2");
+    // A code claim whose cited lines changed no longer counts.
+    f.write("src/auth.rs", &format!("// header\n{AUTH}"));
+    f.git(&["commit", "-q", "-am", "header"]);
+    let r = f.run(&["track", "release", "demo"]);
+    assert!(
+        r.err.contains("expired tokens are rejected: lines 3-3"),
+        "{}",
+        r.err
+    );
+
+    done_when(
+        &f,
+        "expired tokens are rejected",
+        &CLAIM.replace(":3 ", ":4 "),
+    );
+    // Every item holds: the release goes on to the merge check.
+    let r = f.run(&["track", "release", "demo"]);
+    assert!(r.err.contains("the merge check could not run"), "{}", r.err);
+    let r = f.run(&["track", "release", "demo", "--allow-unmerged", "fixture"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        f.read(&done("demo"))
+            .contains("code: src/auth.rs:4 `t.expires_at > now()`"),
+        "the evidence is kept in the release"
+    );
 }

@@ -301,6 +301,7 @@ impl Fixture {
                         reason.contains("FOREMAIN_ALLOW=") || reason.contains("Refused"),
                         "{reason}"
                     );
+                    assert_fix_instructions(reason);
                     "deny"
                 }
                 other => panic!("unexpected antigravity decision {other:?}: {out}"),
@@ -313,6 +314,7 @@ impl Fixture {
                     err.contains("FOREMAIN_ALLOW=") || err.contains("Refused"),
                     "{err}"
                 );
+                assert_fix_instructions(&err);
                 "deny"
             }
             Some(0) => "allow",
@@ -333,6 +335,20 @@ impl Fixture {
         });
         self.decide(cwd, &input, env)
     }
+}
+
+/// A refusal is a fix instruction (design 15.9): it says why, and what to do
+/// instead, so an agent can act on it without a person.
+pub fn assert_fix_instructions(text: &str) {
+    let lower = text.to_ascii_lowercase();
+    assert!(
+        lower.contains("why:"),
+        "a refusal must say why (`Why:`):\n{text}"
+    );
+    assert!(
+        lower.contains("instead") || lower.contains("fix:"),
+        "a refusal must say what to do instead (`Instead:` or `fix:`):\n{text}"
+    );
 }
 
 /// The file a Claude Code edit tool call writes, if it is one.
