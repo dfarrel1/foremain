@@ -283,6 +283,15 @@ jobs:
             *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
           esac
           cargo xtask team-e2e containers --bin-dir target/debug --image "$image"
+      - name: two OS users on one computer; the second reads none of the first's foremAIn state (design 39.8)
+        run: |
+          . /etc/os-release
+          case "$VERSION_CODENAME" in
+            noble) image=$E2E_IMAGE_NOBLE ;;
+            resolute) image=$E2E_IMAGE_RESOLUTE ;;
+            *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
+          esac
+          cargo xtask isolation-e2e --bin-dir target/debug --image "$image"
       - name: remove every container and network the job made
         if: always()
         run: |
