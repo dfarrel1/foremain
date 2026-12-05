@@ -307,7 +307,8 @@ fn short(s: &str, n: usize) -> String {
 }
 
 /// One job folder: (result, failing step, why). Reads the last `result.json`
-/// under it; without one, the last line of `run.log`.
+/// under it; without one, the job's `exit` file (at its root or under
+/// `record/`) and the last line of `run.log`. With neither, "no result".
 pub fn job_summary(d: &Path) -> (String, String, String) {
     let mut all = Vec::new();
     walk(d, &mut all);
@@ -326,7 +327,20 @@ pub fn job_summary(d: &Path) -> (String, String, String) {
                 .unwrap_or("")
                 .to_owned()
         });
-        return ("no result".into(), String::new(), short(&tail, 160));
+        let code = [d.join("exit"), d.join("record/exit")]
+            .iter()
+            .find_map(|p| std::fs::read_to_string(p).ok())
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        return match code.as_deref() {
+            Some("0") => ("pass".into(), String::new(), short(&tail, 160)),
+            Some(c) => (
+                "fail".into(),
+                String::new(),
+                short(&format!("exit {c}; {tail}"), 160),
+            ),
+            None => ("no result".into(), String::new(), short(&tail, 160)),
+        };
     };
     let r: Value = match std::fs::read(last)
         .map_err(|e| e.to_string())
@@ -1074,6 +1088,12 @@ mod tests {
         }
         std::fs::create_dir_all(t.path().join("run-c-1")).unwrap();
         std::fs::write(t.path().join("run-c-1/run.log"), "start\nstill going\n").unwrap();
+        std::fs::create_dir_all(t.path().join("run-d-1")).unwrap();
+        std::fs::write(t.path().join("run-d-1/run.log"), "go\nok\n").unwrap();
+        std::fs::write(t.path().join("run-d-1/exit"), "0\n").unwrap();
+        std::fs::create_dir_all(t.path().join("run-e-1/record")).unwrap();
+        std::fs::write(t.path().join("run-e-1/run.log"), "go\nboom\n").unwrap();
+        std::fs::write(t.path().join("run-e-1/record/exit"), "143\n").unwrap();
         let w = Window {
             since: 0,
             now: 1_800_000_000,
@@ -1088,7 +1108,12 @@ mod tests {
             ..Source::default()
         };
         let out = jobs(&s, &w).unwrap();
-        assert!(out.starts_with("4 jobs touched"), "{out}");
+        assert!(out.starts_with("6 jobs touched"), "{out}");
+        assert!(out.contains("| run-d-1 | pass |  | ok |"), "{out}");
+        assert!(
+            out.contains("| run-e-1 | fail |  | exit 143; boom |"),
+            "{out}"
+        );
         assert!(
             out.contains("- 2x fail, step `plan`: refused # checks -- run-a-1, run-a-2"),
             "{out}"
