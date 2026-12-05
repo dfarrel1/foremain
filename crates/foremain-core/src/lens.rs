@@ -306,7 +306,7 @@ mod tests {
             "export DB_PASS=bao://secret/db/pass"
         );
         assert_eq!(
-            redact("curl -H 'Authorization: Bearer secret123' https://x"),
+            redact("curl -H 'Authorization: Bearer secret123' https://x"), // gitleaks:allow (a test of redaction)
             "curl -H 'Authorization: Bearer [withheld] https://x"
         );
         assert_eq!(

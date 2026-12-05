@@ -70,7 +70,7 @@ fn history() -> Line {
 fn script(commit: &str, expect: Option<&str>) -> String {
     let mut s = String::from("#!/usr/bin/env bash\n");
     if let Some(e) = expect {
-        s.push_str(&format!("# cloud-horse-expect: {e}\n"));
+        s.push_str(&format!("# inchworm-expect: {e}\n"));
     }
     s.push_str(&format!(
         "git clone https://github.com/o/r.git r\ngit -C r checkout {commit}\n./founder.sh --phase all\n"

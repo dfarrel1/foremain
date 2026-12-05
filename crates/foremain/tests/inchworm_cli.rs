@@ -1,5 +1,5 @@
 //! `foremain inchworm check`, `fix` and `status` (design 38) over a real git
-//! repository and a record root laid out as the cloud-horse relay writes it.
+//! repository and a record root laid out as a job runner's relay writes it.
 
 use std::fs;
 use std::path::Path;

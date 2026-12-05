@@ -2,7 +2,7 @@
 
 **Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built and proven on a private test tag; no release is published, attestations run once the repository is public, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Each section below marks what it describes when that differs from this line.
 
-**Repository:** `github.com/dfarrel1/foremain`, private until launch.
+**Repository:** `github.com/dfarrel1/foremain`.
 
 **Name:** written **foremAIn** (a foreman, with AI and the `main` branch inside the word); the package, crate and command are `foremain`, because registries ignore case.
 
@@ -441,7 +441,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
-| `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside the cloud-horse relay |
+| `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside a job runner's relay |
 | `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
@@ -3096,7 +3096,7 @@ A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its f
 
 ## 38. The inchworm gate for long runs
 
-A job or command expected to run longer than 30 minutes does not start until `foremain inchworm check` has passed it. The check answers in under 5 seconds from local records when the run is already approved, or when every failure since the class's last pass has a named fix and a passing probe of the failing step; otherwise it holds the run and names, for each unsolved failure, the step that failed and the short probe that would answer it. The full run is then the measuring run, not the way to learn the next fact. The section applies the inchworm practice (16) to the one place where it costs hours: a relay or runner that queues long jobs. Status: `check`, `fix` and `status` are **written** (`foremain_core::inchworm_gate`, `crates/foremain/src/inchworm_cmd.rs`; tests in `crates/foremain-core/tests/inchworm_gate.rs` and `crates/foremain/tests/inchworm_cli.rs`), and `check` was measured on a copy of the cloud-horse relay's records of 5 Dec 2026; the relay call, the `top` view and the hook are **designed**.
+A job or command expected to run longer than 30 minutes does not start until `foremain inchworm check` has passed it. The check answers in under 5 seconds from local records when the run is already approved, or when every failure since the class's last pass has a named fix and a passing probe of the failing step; otherwise it holds the run and names, for each unsolved failure, the step that failed and the short probe that would answer it. The full run is then the measuring run, not the way to learn the next fact. The section applies the inchworm practice (16) to the one place where it costs hours: a relay or runner that queues long jobs. Status: `check`, `fix` and `status` are **written** (`foremain_core::inchworm_gate`, `crates/foremain/src/inchworm_cmd.rs`; tests in `crates/foremain-core/tests/inchworm_gate.rs` and `crates/foremain/tests/inchworm_cli.rs`), and `check` was measured on a copy of a job runner relay's records of 5 Dec 2026; the relay call, the `top` view and the hook are **designed**.
 
 The operator's words (5 Dec 2026): "anytime that a run takes more than 30 mins, there should be an inchworm assessment that should take five seconds or less that checks first if it has already been inchworm approved, secondly if it should be inchworm approved (any failures have been shown to be solved), or it goes into inchworm assessing piece by piece (more than 5 seconds, but fast still), and then if anythign is found it goes to pre run fixes."
 
@@ -3104,10 +3104,10 @@ The operator's words (5 Dec 2026): "anytime that a run takes more than 30 mins, 
 
 | Term | Meaning |
 |---|---|
-| Job | A script a runner queues (the cloud-horse relay's `queue/<name>`), or one shell command a session is about to run in the foreground |
+| Job | A script a runner queues (a relay's `queue/<name>`), or one shell command a session is about to run in the foreground |
 | Class | The job's name without a trailing `-<digits>` run counter: `a-j15-founder-full-11` is class `a-j15-founder-full` |
 | Commits | The commits the script checks out, as `foremain_core::resubmit` and the relay guard's `ch_commits` read them: sorted, comma-joined. A job with no pinned commit has none, and no approval can match it |
-| Expected length | The script's `# cloud-horse-expect: <duration>` (or `# inchworm-expect:`) line; else the median `secs` of the class's runs in `runs.tsv`; else long. Durations are `90s`, `25m`, `3h` |
+| Expected length | The script's `# inchworm-expect: <duration>` line; else the median `secs` of the class's runs in `runs.tsv`; else long. Durations are `90s`, `25m`, `3h` |
 | Long | Expected length over 30 minutes (`--long-after`). Only long jobs are gated |
 | Probe | A job whose name contains `probe`. Never gated, whatever its length; a probe is the answer the gate asks for |
 | Failure fingerprint | 12 hex digits of the relay guard's normalized failure tail (`failures.tsv` column 5); each line of the tail has a line fingerprint (column 9). A fix may name either |
@@ -3127,7 +3127,7 @@ An override, `# inchworm: override <reason>` in the script, passes the job and w
 
 ### 38.3 Records
 
-All records live in one root directory (`--root`; the relay's is its queue folder, `~/inbox/cloud-horse/`), so the relay's interim `inchworm-check` script and `foremain inchworm check` read and write the same files and the relay switches between them with one line. Tab-separated files are append-only, one record per line; `#` lines are skipped.
+All records live in one root directory (`--root`; the relay's is its queue folder), so the relay's interim `inchworm-check` script and `foremain inchworm check` read and write the same files and the relay switches between them with one line. Tab-separated files are append-only, one record per line; `#` lines are skipped.
 
 | File | Written by | Format |
 |---|---|---|
@@ -3145,7 +3145,7 @@ All records live in one root directory (`--root`; the relay's is its queue folde
 | `foremain inchworm check <script> [--name <job>] [--root <dir>] [--repo <git dir>]` | The four steps over one job script; the name defaults to the file name. `--commits` names the job's commits when the caller has them; `--dry-run` writes nothing | written |
 | `foremain inchworm fix --fingerprint <fp> --class <c> --step <s> --fix <commit> --probe <probe-class> [--path <glob>]...` | Appends a `fixes.tsv` line | written |
 | `foremain inchworm status [--root <dir>] [--json]` | Lists held jobs with the step each waits on and what it needs | written |
-| The cloud-horse relay (`cloud-horse-relay.sh`, a private job queue for long test runs) | Before taking a job off the queue: exit 3 leaves it queued and held | designed; the relay's interim script is built by its owner on the same records |
+| A job runner's relay (a private job queue for long test runs) | Before taking a job off the queue: exit 3 leaves it queued and held | designed; the relay's interim script is built by its owner on the same records |
 | `foremain top` | Held long runs, from `held/`, with the step each waits on | designed |
 | `~/.claude/hooks/inchworm-gate.py` and `guard.inchworm` (13.3) | Before a foreground command whose expected length is over 30 minutes | designed |
 
