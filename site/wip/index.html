@@ -4,41 +4,18 @@
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
 <style>
-/* VOICE a public status note: plain, exact, modest; status per capability, no stories
-   IDEA a field notebook page: dated, provisional, the code is the record
-   PICTURE the four-step evidence bar on every row
-   COLOUR white ground, ink, one blue for evidence, a hatched grey for untested
-   TYPE system UI, monospace for names
-   LAYOUT disclaimer box first; the scale it holds at; the table; how to help */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1216);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#55606c,#a2acb8);--rule:light-dark(#dfe4ea,#262c34);--zone:light-dark(#f4f6f9,#161b21);--p:light-dark(#1d4ed8,#7aa2ff);--w:light-dark(#7c93c7,#4a6299);--hatch:light-dark(#c9d0da,#3a434f)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;overflow-x:clip}
-.wrap{max-width:1120px;margin:0 auto;padding:0 max(4vw,16px)}
-header{padding:40px 0 20px}
-h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:24ch}
-h2{font-size:22px;margin:0 0 10px}
-p{max-width:70ch;margin:0 0 12px}
-a{color:var(--p)}
-code{font:14px ui-monospace,Menlo,monospace}
-.note{background:var(--zone);border-left:4px solid var(--ink);padding:14px 18px;margin:8px 0 6px}
-.note p{margin:0 0 8px;max-width:none}.note p:last-child{margin:0}
-.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px;margin:18px 0 4px}
-.scale div{border-top:2px solid var(--ink);padding-top:8px}
-.scale b{display:block;font-size:24px;line-height:1.15}
-.scale span{color:var(--mute);font-size:14px}
-section{padding:26px 0;border-top:1px solid var(--rule)}
-.key{display:flex;flex-wrap:wrap;gap:8px 20px;color:var(--mute);font-size:14px;margin:4px 0 12px}
+/* Work in progress: dated status per capability. The design system's tokens; the evidence bar is the
+   page's one picture: four steps, green for proven, blue for built, hatched for not yet exercised. */
+.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:var(--s-4);margin:var(--s-5) 0 0}
+.scale div{border-top:2px solid var(--ink);padding-top:var(--s-2)}
+.scale b{display:block;font:600 28px/1.15 var(--mono);color:var(--accent)}
+.scale span{color:var(--quiet);font-size:var(--fs-2)}
+.key{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);color:var(--quiet);font-size:var(--fs-2);margin:var(--s-1) 0 var(--s-3)}
 .lv{display:inline-flex;gap:2px;vertical-align:middle}
 .lv i{display:block;width:15px;height:9px;background:var(--rule)}
-.lv.l4 i{background:var(--p)}.lv.l3 i:nth-child(-n+3){background:var(--p)}.lv.l2 i:nth-child(-n+2){background:var(--w)}.lv.l1 i:first-child{background:repeating-linear-gradient(45deg,var(--hatch) 0 3px,transparent 3px 6px)}
-table{width:100%;border-collapse:collapse;font-size:15px}
-th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
-th{color:var(--mute);font-weight:600;font-size:14px}
-td.c{font-weight:600}td small{display:block;color:var(--mute);font-weight:400}
-.scroll{overflow-x:auto}
-ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
-@media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
+.lv.l4 i{background:var(--accent)}.lv.l3 i:nth-child(-n+3){background:var(--accent)}.lv.l2 i:nth-child(-n+2){background:var(--link)}
+.lv.l1 i:first-child{background:repeating-linear-gradient(45deg,var(--line) 0 3px,transparent 3px 6px)}
+td.c{font-weight:600}td small{display:block;color:var(--quiet);font-weight:400}
 </style></head><body>
 <!-- nav:start -->
 <link rel="stylesheet" href="../assets/nav.css">
@@ -72,11 +49,10 @@ ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
 </nav>
 </header>
 <!-- nav:end -->
-<header><div class="wrap">
+<header class="intro"><div class="wrap">
+<p class="kicker">Work in progress</p>
 <h1>What's proven so far, and at what scale</h1>
-<div class="note">
-<p><b>Snapshot, 5 December 2026, evening.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
-</div>
+<p class="dek">Each capability, the evidence behind it, and where it still breaks. A snapshot of 5 December 2026; the code is the record.</p>
 <div class="scale">
 <div><b>1</b><span>person has used it so far</span></div>
 <div><b>1</b><span>agent tool in daily use (Claude Code)</span></div>
@@ -85,23 +61,23 @@ ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
 </div>
 </div></header>
 
-<section><div class="wrap">
+<section class="block"><div class="wrap">
 <h2>Capability by capability</h2>
 <div class="key"><span><span class="lv l4"><i></i><i></i><i></i><i></i></span> proven in daily use at the scale above</span><span><span class="lv l3"><i></i><i></i><i></i><i></i></span> proven, still breaking at the top of that scale</span><span><span class="lv l2"><i></i><i></i><i></i><i></i></span> built and tested, little real use</span><span><span class="lv l1"><i></i><i></i><i></i><i></i></span> not yet exercised</span></div>
-<div class="scroll"><table>
+<div class="scroll"><table class="stack">
 <thead><tr><th>Capability</th><th>Evidence</th><th>What the evidence is</th><th>Where it is still weak</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
 </div></section>
 
-<section><div class="wrap">
+<section class="block"><div class="wrap">
 <h2>What this means if you try it</h2>
-<ul>
+<ul class="plain">
 <li>Expect it to work for one person running Claude Code across a few machines.</li>
 <li>Treat team mode, other agent tools, the phone page and specialist routing as experimental. They have tests, not users.</li>
 <li>The version is 0.x: file formats and commands may still change.</li>
 </ul>
-<h2 style="margin-top:20px">How to help</h2>
-<ul>
+<h2>How to help</h2>
+<ul class="plain">
 <li>Open an issue on the <a href="https://github.com/dfarrel1/foremain/issues">issue tracker</a> with what you ran, what you expected and what happened.</li>
 <li>If telemetry is on, attach the output of <code>foremain otel report</code>. It carries counts and timings, never prompts, commands or file contents.</li>
 <li>Most wanted: a second person installing it and joining a team.</li>
@@ -130,7 +106,7 @@ const R=[
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const N={4:'proven in daily use',3:'proven, still breaking at scale',2:'built, little real use',1:'not yet exercised'};
-document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">${esc(c)}</td><td><span class="lv l${l}" title="${N[l]}"><i></i><i></i><i></i><i></i></span><small>${N[l]}</small></td><td>${esc(e)}</td><td>${esc(w)}</td></tr>`).join('');
+document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">${esc(c)}</td><td data-l="Evidence"><span class="lv l${l}" title="${N[l]}"><i></i><i></i><i></i><i></i></span><small>${N[l]}</small></td><td data-l="What the evidence is">${esc(e)}</td><td data-l="Where it is still weak">${esc(w)}</td></tr>`).join('');
 }
 </script>
 <!-- foot:start -->

@@ -5,36 +5,17 @@
 <meta name="description" content="Each security and privacy control of foremAIn for use by more than one person, its status, and the test that proves it.">
 <link rel="stylesheet" href="../design/system.css">
 <style>
-/* VOICE a public evidence register: each control, its status, the test that proves it; no claims without a test
-   COLOUR the site's paper ground and ink; green only for a control whose test passes; grey for designed or not built
-   TYPE system UI, monospace for test names and commands */
-:root{color-scheme:light dark;--bg:light-dark(#f4f4ef,#0c1117);--ink:light-dark(#15202b,#e6edf3);--mute:light-dark(#4a5562,#9eabb8);--rule:light-dark(#d3d6cf,#27323e);--zone:light-dark(#ffffff,#111821);--p:light-dark(#17663a,#6fd08f);--pbg:light-dark(#dcece1,#13301f);--gbg:light-dark(#ecebe6,#1f252c);--link:light-dark(#1d5594,#86bdf2)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;overflow-x:clip}
-.wrap{max-width:1120px;margin:0 auto;padding:0 max(4vw,16px)}
-header{padding:24px 0 20px}
-h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:26ch}
-h2{font-size:22px;margin:0 0 10px}
-p{max-width:72ch;margin:0 0 12px}
-a{color:var(--link)}
-code{font:14px ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;overflow-wrap:anywhere}
-.note{background:var(--zone);border-left:4px solid var(--ink);padding:14px 18px;margin:8px 0 6px}
-.note p{margin:0 0 8px;max-width:none}.note p:last-child{margin:0}
-.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px;margin:18px 0 4px}
-.scale div{border-top:2px solid var(--ink);padding-top:8px}
-.scale b{display:block;font-size:24px;line-height:1.15}
-.scale span{color:var(--mute);font-size:14px}
-section{padding:26px 0;border-top:1px solid var(--rule)}
-table{width:100%;border-collapse:collapse;font-size:15px}
-th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
-th{color:var(--mute);font-weight:600;font-size:14px}
+/* Security evidence: each control, its status and the test that proves it. The design system's tokens;
+   green only for a control whose test passes, grey for one designed or not built. */
+.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:var(--s-4);margin:var(--s-5) 0 0}
+.scale div{border-top:2px solid var(--ink);padding-top:var(--s-2)}
+.scale b{display:block;font:600 28px/1.15 var(--mono);color:var(--accent)}
+.scale span{color:var(--quiet);font-size:var(--fs-2)}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
-.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;white-space:nowrap}
-.st.ok{background:var(--pbg);color:var(--p)}.st.no{background:var(--gbg);color:var(--mute)}
-.scroll{overflow-x:auto}
-pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overflow-x:auto;font:14px/1.5 ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
-@media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
+td code{background:none;padding:0}
+.st.ok,.st.no{display:inline-block;padding:1px 8px;border-radius:var(--radius)}
+.st.ok{background:var(--accent-soft);color:var(--accent)}.st.no{background:var(--code-bg);color:var(--quiet)}
+pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--radius);padding:var(--s-3) var(--s-4);overflow-x:auto;font:var(--fs-2)/1.5 var(--mono)}
 </style></head><body>
 <!-- nav:start -->
 <link rel="stylesheet" href="../assets/nav.css">
@@ -68,12 +49,11 @@ pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overfl
 </nav>
 </header>
 <!-- nav:end -->
-<header><div class="wrap">
+<header class="intro"><div class="wrap">
+<p class="kicker">Security evidence</p>
 <h1>Security and privacy controls, and the test behind each</h1>
-<p>foremAIn coordinates agents across several people's machines. This page lists each control for that use, its status, and the test that proves it. A control is shown as met only when its test passes in CI on <code>main</code>. The threat model and the full evidence plan are in <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">design section 39</a>.</p>
-<div class="note">
-<p><b>Measured on 5 December 2026</b> from the tests named below. Rerun them with the commands at the end of the page.</p>
-</div>
+<p class="dek">foremAIn coordinates agents across several people's machines. This page lists each control for that use, its status, and the test that proves it. A control is shown as met only when its test passes in CI on <code>main</code>. The threat model and the full evidence plan are in <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">design section 39</a>.</p>
+<p class="note"><b>Measured on 5 December 2026</b> from the tests named below. Rerun them with the commands at the end of the page.</p>
 <div class="scale">
 <div><b>357</b><span>redaction samples in 16 categories</span></div>
 <div><b>0</b><span>samples missed by redaction</span></div>
@@ -82,7 +62,7 @@ pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overfl
 </div>
 </div></header>
 
-<section><div class="wrap">
+<section class="block"><div class="wrap">
 <h2>Controls</h2>
 <div class="scroll"><table>
 <thead><tr><th>Control</th><th>Status</th><th>Test</th><th>Passing means</th></tr></thead>
@@ -108,7 +88,7 @@ pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overfl
 </tbody></table></div>
 </div></section>
 
-<section><div class="wrap">
+<section class="block"><div class="wrap">
 <h2>Redaction, per category</h2>
 <p>Every value is generated from a fixed seed, so no credential-shaped string is stored in the repository and each run measures the same samples. Each value appears in up to eleven carrier texts: bare, in a sentence, in JSON, in a shell command, in a log line, in Markdown, across lines, and in the forms natural to its kind (an environment variable, an <code>Authorization</code> header, a YAML key). A miss is a sample whose secret is still in the output.</p>
 <div class="scroll"><table>
@@ -135,7 +115,7 @@ pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overfl
 <p>"Before" is the redaction foremAIn used for its activity stream until this change, over the same corpus; it also changed 3 of the 26 benign texts. Through the real surfaces (posted with <code>foremain bus post</code>, read back by a paired phone from a running <code>foremain serve</code>) the misses are 0 of 189 credentials in the bus file and 0 of 357 samples on the phone.</p>
 </div></section>
 
-<section><div class="wrap">
+<section class="block"><div class="wrap">
 <h2>Rerun the evidence</h2>
 <pre>cargo test -p foremain-core --test redaction_corpus -- --nocapture
 cargo test -p foremain --test serve_cli redaction
