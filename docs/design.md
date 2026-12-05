@@ -3740,7 +3740,7 @@ A second person uses foremAIn with the first on repositories that hold nothing s
 | 7 | Drill: credential revocation | A phone device revoked (401 on every route), a machine revoked (its events refused), and a forge token revoked (the next forge command fails closed) (C13, C14, C15) |
 | 8 | Drill: retention | With `retention.days` set, `foremain retention --apply` leaves nothing older than the period in any store of 39.10 on either machine (C16) |
 
-Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/team-e2e.md`'s live tier, and the evidence page shows each as passing. Sensitive repositories, the phone interface and the keeper are turned on only after that.
+Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/team-e2e.md`'s live tier, and the evidence page shows each as passing. Steps 6, 7 and 8 are scripted as `cargo xtask team-e2e drills` (`crates/xtask/src/team_e2e.rs`): two people in two containers, each with their own party and the team link over mutual TLS, and a Forgejo in a third. The script runs in the `team e2e across containers` CI job, and on 5 December 2026 all five drills (member removal, phone device, machine and forge token revocation, retention) passed on the build machine, recorded in the live tier of `docs/team-e2e.md` (written). Steps 1 to 5 are a week of work by two people and are not scripted. Sensitive repositories, the phone interface and the keeper are turned on only after that.
 
 ### 39.12 Evidence page
 

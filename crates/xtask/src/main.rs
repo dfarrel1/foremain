@@ -16,6 +16,10 @@
 //!   (`docs/team-e2e.md`).
 //! - `team-e2e live --config <file>`: the same scenarios across real
 //!   machines with real harness sessions (`docs/team-e2e.md`).
+//! - `team-e2e drills --bin-dir <dir> --image <image> --forge-image <image>`:
+//!   the pilot's drills (member removal, credential revocation, retention)
+//!   between two people in two containers, with a Forgejo in a third
+//!   (`docs/team-e2e.md`, design 39.11).
 //! - `isolation-e2e --bin-dir <dir> --image <image>`: two OS users in one
 //!   container; the second can read none of the first's foremAIn state
 //!   (design 39.8).
@@ -83,10 +87,20 @@ fn main() -> ExitCode {
             team_e2e::containers(bin, image)
         }
         ["team-e2e", "live", "--config", config] => team_e2e::live(config),
+        [
+            "team-e2e",
+            "drills",
+            "--bin-dir",
+            bin,
+            "--image",
+            image,
+            "--forge-image",
+            forge,
+        ] => team_e2e::drills(bin, image, forge),
         ["isolation-e2e", "--bin-dir", bin, "--image", image] => isolation_e2e::run(bin, image),
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
                 .into(),
         ),
     };
