@@ -119,3 +119,29 @@ fn foremains_own_documents_are_left_alone() {
     assert!(lines > 1000, "the documents were not read");
     assert!(changed.len() <= 1, "lines changed: {changed:#?}");
 }
+
+/// Most UUIDs are identifiers. `fixtures/uuid-logs.txt` is 400 entries of
+/// ordinary log and config output (request, trace, session, user, client,
+/// token, key, order and job ids, `X-Request-ID`, Kubernetes uids), made by
+/// a seeded generator; redaction changes none of them. A UUID after a
+/// credential name or a vendor whose UUIDs are credentials is withheld.
+#[test]
+fn uuids_that_identify_are_kept_and_uuid_credentials_are_withheld() {
+    let logs = include_str!("fixtures/uuid-logs.txt");
+    let changed: Vec<&str> = logs
+        .lines()
+        .filter(|l| redact::secrets(l) != *l)
+        .collect();
+    println!("UUID log lines changed: {} of {}", changed.len(), logs.lines().count());
+    assert!(changed.is_empty(), "{changed:#?}");
+    let u = "824fef2e-8faa-16ab-381c-ebf454d288ac";
+    for line in [
+        format!("HEROKU_API_KEY={u}"),
+        format!("cypress = \"{u}\""),
+        format!("postmark: \"{u}\""),
+        format!("api_key: {u}"),
+        format!("SNYK_TOKEN={u}"),
+    ] {
+        assert!(!redact::secrets(&line).contains(u), "{line}");
+    }
+}

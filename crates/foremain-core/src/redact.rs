@@ -109,6 +109,7 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bSG\.[\w-]{22}\.[\w-]{43}\b",
         r"|\bA3-[A-Z0-9]{6}-[A-Z0-9]{5,6}(?:-[A-Z0-9]{5}){3}\b",
         r"|\bPMAT-[0-9A-Z]{26}\b",
+        r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9a-f]{32}\b",
         r"|/hooks/[A-Za-z0-9]{20,}",
         r"|\b00D[0-9A-Za-z]{9,15}![0-9A-Za-z._]{40,}",
         r"|\b[a-z]{2,10}_(?:live|test|prod|sandbox)_[A-Za-z0-9]{10,}",
@@ -120,7 +121,7 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Parts of a key or option name that say its value is a credential.
-const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|[_.-]pass(?:\b|_)|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
+const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|[_.-]pass(?:\b|_)|[_.-]pw\b|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
 
 /// Parts of a name that often, not always, hold a credential (`key`,
 /// `client`, `credential`): their value is withheld only when it looks
@@ -332,6 +333,12 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // htpasswd `user:$apr1$...`, and npm's `_auth` and `_authToken`.
         r"(?m)^([\w.@-]+:)(\$(?:apr1|2[aby]|1|5|6)\$\S+)",
         r"(?i)(\b_auth(?:Token)?[ \t]*=[ \t]*)(\S+)",
+        // NuGet's `-k` / `-ApiKey`, and the password argument of a sign-in
+        // call (`authenticate(user, "x")`, `log_in(account, 'x')`).
+        r#"(?i)(\b(?:dotnet[ \t]+)?nuget\b[^\n]*?[ \t](?:-k|-ApiKey|--api-key)[ \t]+)(\S+)"#,
+        r#"(?i)(\b\w*(?:log_?in|sign_?in|authenticate)[ \t]*\([ \t]*[^,()"'\n]+,[ \t]*["'])([^"'\n]+)"#,
+        // Basic credentials built in code: "Basic " + btoa("user:x").
+        r#"(?i)(Basic[ \t]*["']?[ \t]*\+[ \t]*(?:btoa|base64\.b64encode|Base64\.encode\w*)\([ \t]*b?["'][^:"'\n]+:)([^"'\n]+)"#,
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
         r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
         r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
@@ -340,6 +347,40 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .map(|r| re(r))
     .collect()
 });
+
+/// A UUID after a name: most UUIDs are identifiers (request, trace and
+/// resource ids) and are kept. One is withheld when its name reads as a
+/// credential (`secret`, `pass` or `pw` anywhere, as in Vault's
+/// `secret_id`; `key`, `token`, `license` or `record` when it does not end
+/// in `id`), or when the name holds a
+/// vendor whose UUIDs are credentials: the vendors of betterleaks' rules
+/// whose secret is a UUID (`cypress`, `heroku`, `postmark`, `snyk`, ...).
+static UUID_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
+    re(r#"(?i)(\b([A-Za-z_][\w.-]{0,40})["']?[ \t]*(?:=>|:=|=|:)[ \t]*["']?)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"#)
+});
+
+const UUID_VENDORS: &[&str] = &[
+    "checkout", "cypress", "ebay", "fal", "heroku", "kucoin", "langfuse", "notify", "opsgenie",
+    "pinecone", "plaid", "polymarket", "postmark", "scaleway", "snyk", "squarespace", "upstash",
+    "wakatime",
+];
+
+fn uuid_is_credential(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let n = n.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    // `secret_id` (Vault AppRole) is a credential; `key_id` and `token_id`
+    // name one.
+    if ["secret", "pass", "pw"].iter().any(|w| n.contains(w)) {
+        return true;
+    }
+    if n.ends_with("id") || n.ends_with("ids") {
+        return false;
+    }
+    let credential = ["key", "token", "license", "record"]
+        .iter()
+        .any(|w| n.contains(w));
+    credential || UUID_VENDORS.iter().any(|v| n.contains(v))
+}
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -359,6 +400,8 @@ static HOME_PATH: LazyLock<Regex> = LazyLock::new(|| {
 fn is_reference(v: &str) -> bool {
     let v = v.trim_matches(|c| c == '"' || c == '\'');
     v.is_empty()
+        // `-password -`: read from standard input.
+        || v == "-"
         || [
             "op://",
             "bao://",
@@ -368,7 +411,6 @@ fn is_reference(v: &str) -> bool {
             "keychain:",
             "$",
             "<",
-            "/",
             "~",
             "./",
             "***",
@@ -377,6 +419,8 @@ fn is_reference(v: &str) -> bool {
         .any(|p| v.starts_with(p))
         || v.starts_with(WITHHELD)
         || v.starts_with('[')
+        // A path; base64 also starts with `/` but carries `=` or `+`.
+        || (v.starts_with('/') && !v.contains('=') && !v.contains('+'))
 }
 
 /// A value that is a count, boolean or null (`max_tokens: 4096`), not a
@@ -396,16 +440,56 @@ fn looks_like_credential(v: &str) -> bool {
 }
 
 fn withhold_if_credential(c: &Captures<'_>) -> String {
-    if looks_like_credential(&c[2]) {
+    if looks_like_credential(&c[2]) && !uuid_identifier(&c[1], &c[2]) {
         format!("{}{WITHHELD}", &c[1])
     } else {
         c[0].to_owned()
     }
 }
 
+/// Whether `value`, found after `prefix`, is a UUID that identifies
+/// rather than authenticates: a bare UUID, or `name=UUID`, whose name does
+/// not read as a credential ([`uuid_is_credential`]). Request, trace,
+/// session and resource ids are kept.
+fn uuid_identifier(prefix: &str, value: &str) -> bool {
+    static BARE: LazyLock<Regex> = LazyLock::new(|| {
+        re(r#"^["']?(?:([A-Za-z_][\w.-]*)[:=])?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})["']?$"#)
+    });
+    let Some(m) = BARE.captures(value) else {
+        return false;
+    };
+    // The name is the last word before the value that is not a type or
+    // declaration keyword (`var snykToken string = `, `String key = `).
+    let name = m.get(1).map_or_else(
+        || {
+            prefix
+                .rsplit(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')))
+                .find(|w| {
+                    !w.is_empty()
+                        && !matches!(
+                            w.to_ascii_lowercase().as_str(),
+                            "string" | "str" | "var" | "let" | "const" | "final" | "val"
+                                | "private" | "public" | "static" | "readonly" | "export"
+                                | "char" | "auto" | "set" | "-" | "."
+                        )
+                })
+                .unwrap_or("")
+        },
+        |n| n.as_str(),
+    );
+    !uuid_is_credential(name)
+}
+
+/// A value that is code computing the secret, not the secret:
+/// `format!(`, `docker(&[`, `Support::Unavailable(`.
+fn is_call(v: &str) -> bool {
+    static CALL: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z_][\w:.]*!?\("));
+    CALL.is_match(v)
+}
+
 fn keep_or_withhold(c: &Captures<'_>) -> String {
     let v = &c[2];
-    if is_reference(v) || is_scalar(v) {
+    if is_reference(v) || is_scalar(v) || is_call(v) || uuid_identifier(&c[1], v) {
         c[0].to_owned()
     } else {
         format!("{}{WITHHELD}", &c[1])
@@ -480,6 +564,13 @@ pub fn secrets(input: &str) -> String {
     for r in POSITIONAL.iter() {
         s = r.replace_all(&s, keep_or_withhold).into_owned();
     }
+    let s = UUID_ASSIGN.replace_all(&s, |c: &Captures<'_>| {
+        if uuid_is_credential(&c[2]) {
+            format!("{}{WITHHELD}", &c[1])
+        } else {
+            c[0].to_owned()
+        }
+    });
     let s = URL_PASSWORD.replace_all(&s, format!("${{1}}:{WITHHELD}@").as_str());
     let s = AUTHORIZATION.replace_all(&s, format!("${{1}}{WITHHELD}").as_str());
     let s = KNOWN_TOKEN.replace_all(&s, WITHHELD);
@@ -504,7 +595,9 @@ pub fn secrets(input: &str) -> String {
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
     let s = quoted_and_shaped(&s);
-    adopted::withhold(&s, WITHHELD, &is_reference)
+    adopted::withhold(&s, WITHHELD, &|before, v| {
+        is_reference(v) || uuid_identifier(before, v)
+    })
 }
 
 /// The second half of [`secrets`]: quoted values beside a credential name,
