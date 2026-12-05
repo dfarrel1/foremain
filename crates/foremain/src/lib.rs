@@ -23,6 +23,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
@@ -269,6 +270,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["inchworm"],
     },
     Group {
+        name: "inchworm",
+        about: "The inchworm gate for runs over 30 minutes (design 38)",
+        verbs: &["check", "fix", "status"],
+    },
+    Group {
         name: "lab",
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
@@ -388,6 +394,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
+        ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
@@ -437,6 +444,10 @@ pub fn command() -> Command {
         }
         if g.name == "review" {
             root = root.subcommand(review::command());
+            continue;
+        }
+        if g.name == "inchworm" {
+            root = root.subcommand(inchworm_cmd::command());
             continue;
         }
         if g.name == "lab" {
@@ -679,6 +690,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
         ("loop", _) => loop_cmd::run(gm),
+        ("inchworm", _) => inchworm_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),

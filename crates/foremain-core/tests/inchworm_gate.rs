@@ -123,7 +123,7 @@ fn class_is_the_name_without_its_run_counter() {
 
 #[test]
 fn commits_are_read_from_the_lines_that_check_out() {
-    let s = "git -C r checkout ABCDEF1234567\nGOATCORE_REF=0123456789abcdef0123456789abcdef01234567\n+git checkout deadbeef00\necho 1234567\n";
+    let s = "git -C r checkout ABCDEF1234567\nAPP_REF=0123456789abcdef0123456789abcdef01234567\n+git checkout deadbeef00\necho 1234567\n";
     assert_eq!(
         g::script_commits(s),
         vec![
@@ -145,7 +145,13 @@ fn durations_parse() {
 #[test]
 fn a_probe_is_never_gated() {
     let r = Records {
-        failures: vec![failed("2026-12-05T01:00:00Z", "a-p13-probe-3", C[1], "f1", &["l1"])],
+        failures: vec![failed(
+            "2026-12-05T01:00:00Z",
+            "a-p13-probe-3",
+            C[1],
+            "f1",
+            &["l1"],
+        )],
         ..Records::default()
     };
     let d = check("a-p13-probe-4", &script(C[2], Some("3h")), &r, &history());
@@ -181,7 +187,10 @@ fn a_short_job_is_not_gated_and_an_unknown_class_counts_as_long() {
         ],
         ..Records::default()
     };
-    assert_eq!(g::expected_secs(&script(C[2], None), &r.runs, "full"), Some(7200));
+    assert_eq!(
+        g::expected_secs(&script(C[2], None), &r.runs, "full"),
+        Some(7200)
+    );
 }
 
 #[test]
@@ -234,8 +243,20 @@ fn a_never_failed_class_too_far_behind_is_held() {
 fn step13() -> Records {
     Records {
         runs: vec![
-            run("2026-12-04T20:00:00Z", "a-j15-founder-full-9", C[0], "0", 10800),
-            run("2026-12-05T01:00:00Z", "a-j15-founder-full-10", C[1], "1", 10800),
+            run(
+                "2026-12-04T20:00:00Z",
+                "a-j15-founder-full-9",
+                C[0],
+                "0",
+                10800,
+            ),
+            run(
+                "2026-12-05T01:00:00Z",
+                "a-j15-founder-full-10",
+                C[1],
+                "1",
+                10800,
+            ),
         ],
         failures: vec![failed(
             "2026-12-05T01:00:00Z",
@@ -250,7 +271,12 @@ fn step13() -> Records {
 
 #[test]
 fn a_class_failing_at_step_13_is_held_and_names_what_it_needs() {
-    let d = check("a-j15-founder-full-11", &script(C[2], None), &step13(), &history());
+    let d = check(
+        "a-j15-founder-full-11",
+        &script(C[2], None),
+        &step13(),
+        &history(),
+    );
     let Decision::Hold { needs } = &d else {
         panic!("{d:?}")
     };
@@ -295,8 +321,13 @@ fn a_fix_without_a_passing_probe_still_holds_and_names_the_probe() {
     assert_eq!(needs[0].step, "join-13");
     assert_eq!(needs[0].probe_class.as_deref(), Some("a-j15-step13-probe"));
     // A failed probe does not count.
-    r.runs
-        .push(run("2026-12-05T03:00:00Z", "a-j15-step13-probe-1", C[3], "1", 600));
+    r.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "1",
+        600,
+    ));
     let d = check("a-j15-founder-full-11", &script(C[3], None), &r, &history());
     assert!(matches!(d, Decision::Hold { .. }), "{d:?}");
 }
@@ -305,8 +336,13 @@ fn a_fix_without_a_passing_probe_still_holds_and_names_the_probe() {
 fn the_same_class_is_released_after_a_fix_commit_and_a_passing_step_13_probe() {
     let mut r = step13();
     r.fixes.push(fix13());
-    r.runs
-        .push(run("2026-12-05T03:00:00Z", "a-j15-step13-probe-1", C[3], "0", 600));
+    r.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "0",
+        600,
+    ));
     let d = check("a-j15-founder-full-11", &script(C[3], None), &r, &history());
     let Decision::Approve { approval, .. } = &d else {
         panic!("{d:?}")
@@ -320,9 +356,19 @@ fn the_same_class_is_released_after_a_fix_commit_and_a_passing_step_13_probe() {
     // changed since; a change there needs a new probe.
     let mut r2 = step13();
     r2.fixes.push(fix13());
-    r2.runs
-        .push(run("2026-12-05T03:00:00Z", "a-j15-step13-probe-1", C[2], "0", 600));
-    let d = check("a-j15-founder-full-11", &script(C[4], None), &r2, &history());
+    r2.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[2],
+        "0",
+        600,
+    ));
+    let d = check(
+        "a-j15-founder-full-11",
+        &script(C[4], None),
+        &r2,
+        &history(),
+    );
     assert!(matches!(d, Decision::Approve { .. }), "{d:?}");
     let touched = history().touch(C[4], &["roles/join/tasks/main.yml"]);
     let d = check("a-j15-founder-full-11", &script(C[4], None), &r2, &touched);
@@ -335,8 +381,13 @@ fn a_fix_that_is_not_in_the_jobs_commit_holds() {
     let mut f = fix13();
     f.fix = C[4].into();
     r.fixes.push(f);
-    r.runs
-        .push(run("2026-12-05T03:00:00Z", "a-j15-step13-probe-1", C[3], "0", 600));
+    r.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "0",
+        600,
+    ));
     let d = check("a-j15-founder-full-11", &script(C[3], None), &r, &history());
     let Decision::Hold { needs } = &d else {
         panic!("{d:?}")
@@ -355,7 +406,8 @@ fn an_approval_is_valid_for_a_later_commit_outside_its_paths_until_a_new_failure
         paths: vec!["roles/join/**".into()],
     };
     let mut r = step13();
-    r.approvals.push((g::approval_file_name(&approval.commits), approval));
+    r.approvals
+        .push((g::approval_file_name(&approval.commits), approval));
     let d = check("a-j15-founder-full-12", &script(C[4], None), &r, &history());
     assert!(matches!(d, Decision::Approved { .. }), "{d:?}");
     let touched = history().touch(C[3], &["roles/join/defaults/main.yml"]);
@@ -390,11 +442,20 @@ fn an_override_passes_and_is_recorded() {
 
 #[test]
 fn records_round_trip() {
-    let r = run("2026-12-05T03:00:00Z", "a-j15-step13-probe-1", C[3], "0", 600);
+    let r = run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "0",
+        600,
+    );
     assert_eq!(g::parse_runs(&g::run_line(&r)), vec![r]);
     let f = fix13();
     assert_eq!(g::parse_fixes(&g::fix_line(&f)), vec![f]);
-    assert!(g::parse_runs("# comment\n\nshort\tline\n").is_empty());
+    assert_eq!(
+        g::parse_runs("# comment\n\nshort\tline\n"),
+        Vec::<Run>::new()
+    );
 }
 
 /// Steps 1 and 2 over a record set ten times the relay's on 5 Dec 2026
@@ -426,7 +487,12 @@ fn steps_1_and_2_are_fast_on_a_large_record_set() {
     };
     let t = Instant::now();
     for i in 0..300 {
-        let _ = check(&format!("class-{i}-9999"), &script(C[2], None), &r, &history());
+        let _ = check(
+            &format!("class-{i}-9999"),
+            &script(C[2], None),
+            &r,
+            &history(),
+        );
     }
     assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
 }
