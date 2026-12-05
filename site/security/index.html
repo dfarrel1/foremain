@@ -121,8 +121,8 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tr><td>foremAIn's own corpus (above)</td><td class="n">357</td><td>yes</td><td class="n">256, by the activity stream's function that redaction replaced (#4)</td><td class="n">0, since #4</td></tr>
 <tr><td>gitleaks true positives, 214 rules (MIT)</td><td class="n">1,017</td><td>yes</td><td class="n">318, by the rules of #4</td><td class="n">3</td></tr>
 <tr><td>Nosey Parker examples, 163 rules (Apache 2.0)</td><td class="n">356</td><td>yes, from #80, when the rules of #75 still missed 52</td><td class="n">75, by the rules of #4</td><td class="n">17</td></tr>
-<tr><td>detect-secrets test cases (Apache 2.0)</td><td class="n">128</td><td>yes, when the rules of #80 still missed 42</td><td class="n">57, by the rules of #75</td><td class="n">2</td></tr>
-<tr><td>secretlint snapshot tests, 37 rules (MIT)</td><td class="n">220</td><td>no</td><td class="n">87, by the rules on main before this change</td><td class="n">84</td></tr>
+<tr><td>detect-secrets test cases (Apache 2.0)</td><td class="n">128</td><td>yes, from #81, when the rules of #80 still missed 42</td><td class="n">57, by the rules of #75</td><td class="n">2</td></tr>
+<tr><td>secretlint snapshot tests, 37 rules (MIT)</td><td class="n">220</td><td>no</td><td class="n">87, by the rules of #80</td><td class="n">84</td></tr>
 <tr><td><b>All five</b></td><td class="n"><b>2,078</b></td><td></td><td class="n"><b>793</b></td><td class="n"><b>106</b></td></tr>
 </tbody></table></div>
 <p>Benign texts changed: 0 of 36 in foremAIn's corpus. Lines of foremAIn's own design document, README, team guide and changelog changed: 1, of about 4,000 (<code>foremains_own_documents_are_left_alone</code>, which fails above 1). Tests: <code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code>.</p>
