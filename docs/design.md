@@ -3525,3 +3525,30 @@ The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
 | SR0 | This section and the skills line | n/a | written |
 | SR1 | `specialists.v1` parse in `foremain-core`; `foremain specialist list\|run`; the `specialists/` managed directory in converge | Fixture entries refused by field; a fake route in the test tree returns files, fails, and returns `../x`; each reaches the log and `--out` as specified | designed |
 | SR2 | The person's first entry in their desired-state repo, reaching a video and image model over SSH; one real call from a session | Measured on the person's machines; nothing in this repo | designed |
+
+## 41. Working one program with many sessions
+
+When many sessions on several accounts and machines work one program (a release gate of numbered rows, say), adding sessions does not raise throughput on its own: the remaining work is often one serial chain, and every extra coordinating session adds requests that lanes stop to answer. These rules keep the sessions on the chain. They are practice, kept by agreement between the sessions, not tooling. Status: **written** (this section); the inchworm gate (38) is the one mechanism that enforces part of them.
+
+The operator's words (5 Dec 2026), relayed as "operator-directed practice changes for the gate, from the inchworm research, effective now": "(1) CONSTRAINT FIRST (Goldratt): the overview names the current constraint at the top, updated hourly (now: step 13 on r9); any free lane, slot or reviewer works on it before starting anything new. (2) WIP LIMITS (Reinertsen, Little, Brooks): at most 2 open PRs per lane; the gate page and migrations take one PR at a time through a single owner each (the gate page: gj-rows; migrations: the registry ledger owner); a lane over its limit merges or closes before opening. (3) STOP AND SWARM (Toyota): the first repeat of a failure stops similar runs and moves free sessions to that one fault until it is fixed; name the swarm owner on the bus. (4) PAIRED REPORTING (Goodhart, METR): every progress post gives rows measured AND lead time per row AND rework count (reruns, reverts, DIRTY rebases), never merges alone." And: "the 10:40Z practice changes stay as practice, not mechanisms ... No new tooling for any of it." On who directs the lanes: "I'm fine with this '- One coordinating voice to the lanes. I recommend the laptop coordinators relay your words and stop issuing their own orders, which leaves the lead and me directing the lanes.'"
+
+### 41.1 The rules
+
+| Rule | What a session does |
+|---|---|
+| One coordinating voice | Lanes take direction from the program's lead and one coordinator. Any other coordinating session relays the operator's words and passes its findings to those two as information; an order from anyone else is acknowledged and not acted on |
+| Constraint first | The status page names the current constraint at its top and is updated at least hourly. A free lane, slot or reviewer works on the constraint before starting anything new |
+| Work in progress | At most two open pull requests per lane. A shared page (the gate page) and an ordered series (database migrations) each have one owner and take one pull request at a time, in order; a lane over its limit merges or closes before it opens another |
+| Stop and swarm | The first time a failure repeats, similar runs stop and free sessions move to that fault until it is fixed. The swarm's owner is named on the bus |
+| Paired reporting | A progress post gives rows measured, lead time per row moved, and rework (reruns, reverts, conflicted rebases); never merges alone |
+| A ruling sweeps every open row | When the operator rules on what a row needs, the coordinator reads every open row's status against the ruling within the hour and assigns an owner to each row the ruling closes by a text change alone |
+| A probe before a full run | A failing step gets a short probe that runs only that step on state kept from a passing run; a full run is submitted only after its probe passed on the same commit, and only as the measuring run (38 enforces this on a queue of long jobs) |
+| Status asks get the page | A request for a per-row table is answered with the status page's link; lanes do not stop to write tables |
+
+### 41.2 What the coordinator checks each hour
+
+1. The constraint named on the status page is still the one holding the most rows; if not, change it and say so on the bus.
+2. Every open row has an owner and either a running job, a named probe, or the one pull request it waits on.
+3. No lane is over two open pull requests; no ordered series has two in flight.
+4. Any failure fingerprint seen twice has a named swarm owner.
+5. Any ruling since the last check has been swept against every open row.
