@@ -84,11 +84,48 @@ pub fn word_hash(word: &str) -> u64 {
     })
 }
 
+/// Public names that may appear although a private word is inside them: the
+/// public organization and repositories foremAIn builds on or came from,
+/// referenced the way any other public project is. Each is matched whole,
+/// lower-cased, with no letter before or after it; every other name that
+/// holds a private word stays refused.
+pub const PUBLIC_REFERENCES: &[&str] = &[
+    "hello-galaxy-goatenv",
+    "usareur-af",
+    "goatcore",
+    "goatdocs",
+    "goatstuff",
+    "goatenv",
+    "goatrodeo",
+];
+
+/// `lower` with every [`PUBLIC_REFERENCES`] name replaced by spaces.
+fn mask_public_references(lower: &str) -> String {
+    let mut out = lower.to_owned();
+    for name in PUBLIC_REFERENCES {
+        let mut from = 0;
+        while let Some(i) = out[from..].find(name) {
+            let start = from + i;
+            let end = start + name.len();
+            let before = out[..start].chars().next_back();
+            let after = out[end..].chars().next();
+            let alone = !before.is_some_and(|c| c.is_ascii_alphabetic())
+                && !after.is_some_and(|c| c.is_ascii_alphabetic());
+            if alone {
+                out.replace_range(start..end, &" ".repeat(name.len()));
+            }
+            from = end;
+        }
+    }
+    out
+}
+
 /// The private words in `text`: for each run of ASCII letters, lower-cased,
-/// every substring of a listed length whose hash is listed. Returns the
-/// 1-based list positions, each once, in list order.
+/// every substring of a listed length whose hash is listed, after the
+/// [`PUBLIC_REFERENCES`] are taken out. Returns the 1-based list positions,
+/// each once, in list order.
 pub fn private_words_in(text: &str, words: &[(usize, u64)]) -> Vec<usize> {
-    let lower = text.to_ascii_lowercase();
+    let lower = mask_public_references(&text.to_ascii_lowercase());
     let mut hit = vec![false; words.len()];
     for run in lower.split(|c: char| !c.is_ascii_alphabetic()) {
         for (i, (len, hash)) in words.iter().enumerate() {
@@ -446,6 +483,34 @@ mod tests {
             f[1].to_string(),
             "docs/zebracorp-notes.md:2: private string: needle #3"
         );
+    }
+
+    #[test]
+    fn public_references_pass_and_every_other_name_with_a_private_word_is_refused() {
+        // The public organization and repositories are references, matched whole.
+        for ok in [
+            "see https://github.com/USAREUR-AF/goatcore/blob/main/docs/adr/1029.md",
+            "the goatdocs site, goatstuff, goatenv, goatrodeo and hello-galaxy-goatenv",
+        ] {
+            assert!(private_words_in(ok, PRIVATE_WORDS).is_empty(), "{ok}");
+        }
+        // A name that only contains a public one, or another name with the
+        // same private word, is still refused.
+        // Built at run time so this file holds no refused name itself.
+        let (g, u) = (["go", "at"].concat(), ["usa", "reur"].concat());
+        for refused in [
+            format!("{g}corex"),
+            format!("x{g}docs"),
+            format!("{g}private"),
+            format!("the {g} mesh"),
+            u.clone(),
+            format!("{u}-xx"),
+        ] {
+            assert!(
+                !private_words_in(&refused, PRIVATE_WORDS).is_empty(),
+                "{refused}"
+            );
+        }
     }
 
     #[test]
