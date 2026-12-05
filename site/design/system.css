@@ -205,6 +205,8 @@ td code { font-size: 13.5px; }
   table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.stack tr { border-bottom: 1px solid var(--rule); padding: var(--s-2) 0; }
   table.stack td { border: 0; padding: 2px var(--s-3); }
+  /* a stacked cell keeps its column's name: give each <td> data-l="<column head>" */
+  table.stack td[data-l]::before { content: attr(data-l); display: block; font: 600 var(--fs-1)/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); margin-top: var(--s-1); }
 }
 
 /* status word: built, measured, written, designed */

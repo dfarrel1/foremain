@@ -51,7 +51,7 @@ figures and the header up to `--page-wide` (1400 px), running text at most `--me
 | Code | `<pre class="code">`, `.p` for the prompt, `.c` for a comment | |
 | Terminal | `.stage` > `.stage-head`, `.term > pre.term-lines`, `.stage-foot` | real output of the real binary, captured by `site/tools capture` |
 | Command copy | `.cmd > pre + button.copy` | one command a reader will paste |
-| Table | `<table>`, `class="stack"` to stack rows on a phone | for comparisons; a list of three things is a sentence |
+| Table | `<table>`, `class="stack"` to stack rows on a phone, each `<td data-l="<column head>">` so a stacked cell keeps its column name | for comparisons; a list of three things is a sentence |
 | Callout | `.callout`, `.callout.warn`, `.callout.fail` | at most one per section |
 | Numbers | `.numbers` | measured numbers only, each with where it is measured |
 | Steps | `ol.flow` | a run of three to six steps |
