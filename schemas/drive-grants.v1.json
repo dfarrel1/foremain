@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "drive-grants.v1",
+  "description": "The grants a computer that holds agent accounts gives other computers and phones (design 42).",
+  "type": "object",
+  "properties": {
+    "grants": {
+      "description": "The grants.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Grant"
+      }
+    },
+    "repos": {
+      "description": "Repository name to its absolute path on this computer.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version"
+  ],
+  "$defs": {
+    "Grant": {
+      "description": "One grant: what one principal may do on this computer.",
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "description": "Account names on this computer.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ask_first": {
+          "description": "Ask this computer's person before each start. Always true for a\nprincipal of another party.",
+          "type": "boolean",
+          "default": false
+        },
+        "expires": {
+          "description": "When the grant ends, RFC 3339 UTC seconds.",
+          "type": "string"
+        },
+        "harnesses": {
+          "description": "Harnesses: `claude-code`, `codex`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_budget_usd": {
+          "description": "The most one session may spend, in US dollars.",
+          "type": "number",
+          "format": "double"
+        },
+        "max_mode": {
+          "description": "The highest mode a session may run in.",
+          "$ref": "#/$defs/Mode"
+        },
+        "max_sessions": {
+          "description": "The most sessions this principal may have running at once.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_turns": {
+          "description": "The most turns one session may take.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "principal": {
+          "description": "A bus key ID (`k_` and 16 hex characters) from `trust.json`, or\n`phone:<device id>` for a phone paired with `foremain serve`.",
+          "type": "string"
+        },
+        "repos": {
+          "description": "Repository names from `repos`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "repos",
+        "harnesses",
+        "accounts",
+        "max_mode",
+        "max_turns",
+        "max_budget_usd",
+        "max_sessions",
+        "expires"
+      ]
+    },
+    "Mode": {
+      "description": "How much a driven session may do without asking, least first. There is\nno level that skips the harness's permission checks.",
+      "oneOf": [
+        {
+          "description": "Read and plan only (Claude Code `plan`, Codex `read-only`).",
+          "type": "string",
+          "const": "plan"
+        },
+        {
+          "description": "Edits and commands need approval; a headless session refuses them\n(Claude Code `default`, Codex `read-only` with approvals).",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "Edits in the worktree without asking (Claude Code `acceptEdits`,\nCodex `workspace-write`).",
+          "type": "string",
+          "const": "edits"
+        }
+      ]
+    }
+  }
+}
