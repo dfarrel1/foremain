@@ -1,7 +1,9 @@
 //! Every page of the nav is loaded in headless Chrome at 1440 and 390 px, light
 //! and dark, and must not scroll sideways, put an element past the right edge,
-//! or lay out a step flow (`ol.flow`) on more than one row (or one column), or
-//! with more than six steps. The landing page and the audit page get the full check: in
+//! lay out a step flow (`ol.flow`) on more than one row (or one column), or
+//! with more than six steps, or let any element's content overflow its own
+//! box without scrolling inside it (text running out of a card into the next,
+//! a capture cut off at its edge). The landing page and the audit page get the full check: in
 //! the light and the dark scheme, at 1440, 1280 and 390 px wide, each must
 //! - never scroll sideways, and keep every element's right edge inside the
 //!   page (an element cut off by a clipping ancestor counts; one inside a box
@@ -75,6 +77,37 @@ function measure(doc, w, mode) {
     const tops = new Set(items.map(li => Math.round(li.getBoundingClientRect().top)));
     const lefts = new Set(items.map(li => Math.round(li.getBoundingClientRect().left)));
     if (tops.size > 1 && lefts.size > 1) bad.push('a flow wraps onto ' + tops.size + ' rows at ' + w + ' px: "' + label(fl) + '"');
+  }
+  // Content that overflows its own box: a block whose content is wider than
+  // its box and does not scroll on its own (text running out of a card, a
+  // capture cut at its edge). Decoration hidden from screen readers and SVG
+  // internals are exempt; so is text cut on purpose with an ellipsis.
+  for (const el of doc.body.querySelectorAll('*')) {
+    if (el.closest('[aria-hidden="true"]') || el.closest('script,style,noscript,svg')) continue;
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'inline' || cs.display === 'none' || cs.visibility === 'hidden' || el.clientWidth < 3) continue;
+    // a visually hidden element (a stacked table's head, clipped to 1 px) is read by screen readers, not seen
+    let hidden = false;
+    for (let a = el; a && a !== doc.body; a = a.parentElement) {
+      const r = a.getBoundingClientRect();
+      if (r.width < 3 || r.height < 3) { hidden = true; break; }
+    }
+    if (hidden) continue;
+    if (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || cs.textOverflow === 'ellipsis') continue;
+    if (el.scrollWidth <= el.clientWidth + 1) continue;
+    let inner = null;
+    for (const d of el.querySelectorAll('*')) {
+      if (d.closest('[aria-hidden="true"]')) continue;
+      let scrolls = false;
+      for (let a = d.parentElement; a && a !== el; a = a.parentElement) {
+        const o = win.getComputedStyle(a).overflowX;
+        if (o === 'auto' || o === 'scroll') { scrolls = true; break; }
+      }
+      if (scrolls) continue;
+      if (d.getBoundingClientRect().right > el.getBoundingClientRect().right - parseFloat(cs.paddingRight) + 1 && d.textContent.trim()) inner = d;
+    }
+    if (!inner && el.textContent.trim() && el.children.length === 0) inner = el;
+    if (inner) { bad.push('content overflows its box at ' + w + ' px: <' + el.tagName.toLowerCase() + (el.className ? ' class="' + el.className + '"' : '') + '> holds "' + label(inner) + '"'); }
   }
   if (mode === 'edge') return { bad, paper: -1, checked: -1 };
   const seen = new Set();
@@ -358,7 +391,7 @@ pub fn check(site: &Path) -> Result<(), String> {
     }
     if failures.is_empty() {
         println!(
-            "browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge, every flow on one row or one column; home and audit also at 1280 px: every box fits, every text passes contrast"
+            "browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge, every flow on one row or one column, no content past its own box; home and audit also at 1280 px: every box fits, every text passes contrast"
         );
         Ok(())
     } else {

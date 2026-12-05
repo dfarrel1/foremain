@@ -171,6 +171,9 @@ pre.code .p { color: var(--accent); user-select: none; }
 .stage-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .stage-foot { padding: var(--s-2) var(--s-3); font-size: var(--fs-1); color: var(--quiet); border-top: 1px solid var(--rule); }
 .term { background: var(--term-bg); overflow-x: auto; }
+/* a capture wider than a phone scrolls inside its box; the hint says so where it does */
+.phone-only { display: none; }
+@media (max-width: 600px) { .phone-only { display: inline; } }
 .wide-term { border: 1px solid var(--rule); border-radius: var(--radius); }
 .term-lines { margin: 0; padding: var(--s-3); font: 12.5px/1.45 var(--term-mono); color: var(--term-ink); white-space: pre; width: max-content; min-width: 100%; }
 @media (max-width: 600px) { .term-lines { font-size: 11px; } .stage-head .size { display: none; } }
@@ -232,7 +235,8 @@ td code { font-size: 13.5px; }
 .numbers > div:first-child { border-left: 0; }
 .numbers .n { display: block; font: 600 32px/1.1 var(--mono); color: var(--accent); }
 .numbers .l { display: block; font-weight: 600; }
-.numbers code { display: block; background: none; padding: 0; font-size: 11.5px; color: var(--quiet); margin-top: var(--s-1); }
+.numbers code { display: block; background: none; padding: 0; font-size: 11.5px; color: var(--quiet); margin-top: var(--s-1); overflow-wrap: anywhere; }
+.card code, .grid code, .two code { overflow-wrap: anywhere; }
 @media (max-width: 960px) {
   .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .numbers > div:nth-child(3) { border-left: 0; }
