@@ -1,4 +1,4 @@
-//! Design 39.6 and 39.5 C1: redaction measured on four corpora foremAIn
+//! Design 39.6 and 39.5 C1: redaction measured on six corpora foremAIn
 //! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
@@ -33,16 +33,40 @@
 //!   separators its patterns include (for Artifactory, the token after the
 //!   header name; for basic auth, the password in the URL). Measured
 //!   untuned at 42 missed (the rules of #80), then tuned against.
-//! - `fixtures/secretlint/snapshots.json.gz`: 220 secrets from the positive
-//!   snapshot tests of 37 secretlint rules (MIT License, copyright azu;
+//! - `fixtures/secretlint/snapshots.json.gz`: 186 secrets from the positive
+//!   snapshot tests of 32 secretlint rules (MIT License, copyright azu;
 //!   `fixtures/secretlint/LICENSE-MIT`), commit
 //!   1ef7689b9fbe1c2e4a13081ef7345332b9eae21a: each snapshot's input with
-//!   each secret its expected output reports (the rule's PASSWORD or KEY,
-//!   else the reported range). The comment-filter tests and the binary
-//!   PKCS#12 inputs are left out. foremAIn's rules were not tuned against
-//!   this set: it was measured once, after the detect-secrets round.
+//!   each secret its expected output reports (the message's PASSWORD, KEY,
+//!   SECRET, TOKEN or CREDENTIAL value, else its range read as UTF-16
+//!   offsets, as JavaScript writes them). Left out: messages that report an
+//!   ID (account and tenant ids, kept by design), the comment-filter tests,
+//!   the user-pattern rule's tests (file-path globs over patterns the test
+//!   supplies) and the binary PKCS#12 inputs. Measured untuned at 77 missed
+//!   (the rules of #81), then tuned against.
+//! - `fixtures/veles/detector-tests.json.gz`: 694 inputs from the tests of
+//!   the Veles secret detectors of OSV-SCALIBR (Apache License 2.0,
+//!   `fixtures/veles/LICENSE-APACHE`), commit
+//!   367ac685cebc9460712b1b969f36b3fe89af0931: every input on which the
+//!   detectors found a secret while their tests ran, with the secret parts
+//!   they reported (keys, tokens, passwords, client secrets, private keys;
+//!   ids, user names, service accounts, URLs and public keys are kept by
+//!   design and not counted). Of the 1,165 such inputs, 471 hold a secret
+//!   glued to letters or digits on either side (`aaaa...npm_x...`, the
+//!   detectors' buffer-boundary tests) and are left out; that rule was set
+//!   after the first measurement, which missed 240 of all 1,165. Not tuned
+//!   against.
+//! - `fixtures/titus/examples.json.gz`: 222 examples of 77 rules of Titus
+//!   (Apache License 2.0, `fixtures/titus/LICENSE-APACHE` and
+//!   `NOTICE.txt`), commit 98fe664eddd401832190f1333ffee193b4bea176, whose
+//!   text is not in the Nosey Parker set (Titus's rules derive from Nosey
+//!   Parker's). The secret is the rule's capture group; multi-group rules
+//!   use the roles assigned for the Nosey Parker set and are left out where
+//!   none were assigned; a capture with spaces, quotes or brackets inside
+//!   is a whole command or call, not a secret, and is left out. Not tuned
+//!   against.
 //!
-//! Samples whose secret is under 8 characters are left out of both. The
+//! Samples whose secret is under 8 characters are left out of each. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
 //! sit in the tree as text. A miss is a sample with any secret part still
 //! in the output of `redact::text`. Each test holds its count at or below the
@@ -111,7 +135,7 @@ fn the_gitleaks_corpus_is_measured_and_does_not_regress() {
         "gitleaks/true-positives.json.gz",
         "gitleaks true positives (tuned against)",
         1017,
-        3,
+        1,
     );
 }
 
@@ -119,9 +143,9 @@ fn the_gitleaks_corpus_is_measured_and_does_not_regress() {
 fn the_secretlint_corpus_is_measured_and_does_not_regress() {
     measure(
         "secretlint/snapshots.json.gz",
-        "secretlint snapshots (not tuned against)",
-        220,
-        84,
+        "secretlint snapshots (tuned against)",
+        186,
+        0,
     );
 }
 
@@ -141,6 +165,26 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
         "noseyparker/examples.json.gz",
         "Nosey Parker examples (tuned against)",
         356,
-        17,
+        14,
+    );
+}
+
+#[test]
+fn the_veles_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "veles/detector-tests.json.gz",
+        "Veles detector tests (not tuned against)",
+        694,
+        39,
+    );
+}
+
+#[test]
+fn the_titus_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "titus/examples.json.gz",
+        "Titus examples (not tuned against)",
+        222,
+        28,
     );
 }

@@ -15,12 +15,20 @@ const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules"];
 /// Third-party files kept byte for byte as their project published them, by
 /// path and the SHA-256 of the published file. The scan skips such a file only
 /// while its bytes match, so any edit to it is scanned again.
-const VENDORED: &[(&str, &str)] = &[(
-    // three.js r160 (MIT), npm three@0.160.0 build/three.module.min.js: the Web
-    // Audio property names in it hold a listed word as a substring.
-    "site/history/vendor/three/three.module.min.js",
-    "3e690ac7d180b0aadf0891bea39eec643e29e2d3e75c99b18689518665f69ba6",
-)];
+const VENDORED: &[(&str, &str)] = &[
+    (
+        // three.js r160 (MIT), npm three@0.160.0 build/three.module.min.js: the Web
+        // Audio property names in it hold a listed word as a substring.
+        "site/history/vendor/three/three.module.min.js",
+        "3e690ac7d180b0aadf0891bea39eec643e29e2d3e75c99b18689518665f69ba6",
+    ),
+    (
+        // gitleaks config/gitleaks.toml at commit 5f6ec56 (MIT): its rules
+        // name the public hosts their tokens are used with.
+        "crates/foremain-core/src/redact/gitleaks/gitleaks.toml",
+        "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf",
+    ),
+];
 
 /// Whether `rel` is a [`VENDORED`] file with exactly its published bytes.
 fn is_vendored(rel: &str, bytes: &[u8]) -> bool {
