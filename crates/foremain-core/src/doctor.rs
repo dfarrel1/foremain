@@ -331,6 +331,67 @@ pub fn check_base_dir(id: &str, dir: &BaseDir) -> Check {
     }
 }
 
+/// A class of personal material a home can hold outside foremAIn's scope,
+/// and the paths under the home that show it (design 39.8).
+pub const HOME_CLASSES: &[(&str, &[&str])] = &[
+    (
+        "shell history",
+        &[
+            ".bash_history",
+            ".zsh_history",
+            ".local/share/fish/fish_history",
+            ".python_history",
+            ".node_repl_history",
+            ".psql_history",
+            ".mysql_history",
+        ],
+    ),
+    (
+        "cloud credentials",
+        &[
+            ".aws/credentials",
+            ".config/gcloud/application_default_credentials.json",
+            ".config/gcloud/credentials.db",
+            ".azure/msal_token_cache.json",
+            ".azure/accessTokens.json",
+        ],
+    ),
+    ("kubeconfig", &[".kube/config"]),
+    ("container registry login", &[".docker/config.json"]),
+    ("netrc", &[".netrc"]),
+    ("package registry tokens", &[".npmrc", ".pypirc"]),
+    ("ssh private key", &[".ssh/id_*"]),
+];
+
+/// The `home.isolation` check: `found` is each class with the paths found
+/// for it (relative to the home). A warning by default; a failure when the
+/// person or team set `security.isolation: required`.
+pub fn check_home_isolation(found: &[(&str, Vec<String>)], required: bool) -> Check {
+    const ID: &str = "home.isolation";
+    let present: Vec<String> = found
+        .iter()
+        .filter(|(_, paths)| !paths.is_empty())
+        .map(|(class, paths)| format!("{class} ({})", paths.join(", ")))
+        .collect();
+    if present.is_empty() {
+        return Check::ok(
+            ID,
+            "no shell history, cloud, registry or ssh credentials in this home",
+        );
+    }
+    Check::problem(
+        ID,
+        if required { Status::Fail } else { Status::Warn },
+        format!("this home holds {}", present.join("; ")),
+        "agents and foremAIn's readers run as this user and can reach these; team work belongs under an OS user or VM that holds only work credentials (design 39.8)",
+        if required {
+            "run foremAIn and the agents under a dedicated OS user or VM (docs/setup/machines.md), or remove these files from this user; security.isolation: required is set"
+        } else {
+            "run foremAIn and the agents under a dedicated OS user or VM (docs/setup/machines.md), or remove these files from this user; set security.isolation: required to make this a failure"
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,5 +556,19 @@ mod tests {
         assert_eq!(json["checks"][0]["status"], "fail");
         let r = DoctorReport::new(vec![check_path(&[], "/a/f", "/a").remove(0)]);
         assert!(r.ok, "a warning is not a failure");
+    }
+
+    #[test]
+    fn home_isolation_warns_by_class_and_fails_when_required() {
+        let none: Vec<(&str, Vec<String>)> = vec![("shell history", vec![])];
+        assert_eq!(check_home_isolation(&none, true).status, Status::Ok);
+        let some = vec![
+            ("shell history", vec![".zsh_history".to_owned()]),
+            ("netrc", vec![]),
+        ];
+        let w = check_home_isolation(&some, false);
+        assert_eq!(w.status, Status::Warn);
+        assert_eq!(w.what, "this home holds shell history (.zsh_history)");
+        assert_eq!(check_home_isolation(&some, true).status, Status::Fail);
     }
 }
