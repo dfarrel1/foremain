@@ -14,6 +14,8 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
+mod sample_week;
+
 const NOW: &str = "2026-12-04T12:00:00Z";
 
 /// Every text field of the fixtures carries one of these.
@@ -760,11 +762,60 @@ fn every_reportable_class_has_its_scenes_on_the_page() {
     );
 }
 
-/// Writes the site's example run: the fixture logs above, through the real
-/// binary, as JSON and as the 72-column terminal receipt, into the folder
-/// named by `FOREMAIN_SITE_EXAMPLE`. Run it by hand to refresh
-/// site/audit/data: `FOREMAIN_SITE_EXAMPLE=site/audit/data cargo test -p
-/// foremain --test audit write_the_site_example -- --ignored`.
+/// The seeded sample week (`tests/sample_week`): every finding class and every
+/// habit shows, with the rest (usage-limit stops, idle waits) and the code
+/// block; no text of its logs reaches any output.
+#[test]
+fn the_sample_week_shows_every_class_and_no_text_of_its_logs() {
+    use foremain::audit::findings::{HABITS, REGISTRY};
+    let d = tempfile::tempdir().unwrap();
+    sample_week::write_sample_week(d.path(), sample_week::SEED);
+    let v = json_of(&audit(d.path(), &["--json", "--no-save"], None));
+    let sessions = v["sessions"].as_u64().unwrap();
+    assert!((200..=400).contains(&sessions), "{sessions} sessions");
+    let keys = |k: &str| -> Vec<String> {
+        v[k].as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (found, habits) = (keys("findings"), keys("habits"));
+    for c in REGISTRY {
+        assert!(
+            found.iter().any(|k| k == c.key),
+            "{} missing: {found:?}",
+            c.key
+        );
+    }
+    for h in HABITS {
+        assert!(
+            habits.iter().any(|k| k == h.key),
+            "{} missing: {habits:?}",
+            h.key
+        );
+    }
+    for k in ["limit-wait", "idle-on-you"] {
+        assert!(cat(&v, k)["count"].as_u64().unwrap() > 0, "{k}");
+    }
+    assert!(v["code"]["lines"].as_u64().unwrap() > 0);
+    let mut out = serde_json::to_string(&v).unwrap();
+    for extra in [&["--no-save"][..], &["--explain"][..]] {
+        let o = audit(d.path(), extra, None);
+        assert!(o.status.success());
+        out.push_str(&String::from_utf8_lossy(&o.stdout));
+        out.push_str(&String::from_utf8_lossy(&o.stderr));
+    }
+    for t in sample_week::sample_text() {
+        assert!(!out.contains(t), "{t:?} reached the output");
+    }
+}
+
+/// Writes the site's example run: the seeded sample week (`tests/sample_week`),
+/// through the real binary, as JSON and as the 72-column terminal receipt,
+/// into the folder named by `FOREMAIN_SITE_EXAMPLE`. Run it by hand to
+/// refresh site/audit/data: `FOREMAIN_SITE_EXAMPLE=site/audit/data cargo test
+/// -p foremain --test audit write_the_site_example -- --ignored`.
 #[test]
 #[ignore = "writes site/audit/data; run by hand"]
 fn write_the_site_example() {
@@ -772,7 +823,7 @@ fn write_the_site_example() {
         std::env::var("FOREMAIN_SITE_EXAMPLE").expect("set FOREMAIN_SITE_EXAMPLE to a folder"),
     );
     let d = tempfile::tempdir().unwrap();
-    fixture(d.path());
+    sample_week::write_sample_week(d.path(), sample_week::SEED);
     let json = audit(d.path(), &["--json", "--no-save"], None);
     let v = json_of(&json);
     std::fs::write(
