@@ -73,7 +73,11 @@ wordmark, the current page's name and one menu per group; on a phone one button 
 same groups full screen. The footer links the next page in the group and every page.
 The home page's showcase, one tile per page in the same groups with a picture from that
 page, is written from the same list; `check` also fails when it is out of date or a tile's
-picture in `assets/tiles/` is missing. Styles are `assets/nav.css`; no script.
+picture in `assets/tiles/` is missing.
+
+A quote marked `<blockquote data-src="<repository path>">` must stay word for word: `check`
+fails when a paragraph or table cell in it is no longer in that file (the inchworm page quotes
+`skills/inchworm/SKILL.md` this way). Copy the current text in when the file changes. Styles are `assets/nav.css`; no script.
 
 ```sh
 cargo run --manifest-path site/tools/Cargo.toml -- nav --write   # write the header and footer into every page
