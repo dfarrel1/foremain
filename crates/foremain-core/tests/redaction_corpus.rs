@@ -91,9 +91,9 @@ fn the_corpus_is_the_same_every_run_and_covers_every_category() {
 }
 
 /// The rules leave foremAIn's own prose alone: over the design document,
-/// the README, the team end-to-end guide and the changelog, at most two
-/// lines change (the two lines of design 39.6 that list credential forms
-/// as examples).
+/// the README, the team end-to-end guide and the changelog, at most three
+/// lines change (the three lines of design 39.6 that list credential
+/// forms as examples).
 #[test]
 fn foremains_own_documents_are_left_alone() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -117,7 +117,7 @@ fn foremains_own_documents_are_left_alone() {
         &format!("{} of {lines} lines changed\n", changed.len()),
     );
     assert!(lines > 1000, "the documents were not read");
-    assert!(changed.len() <= 2, "lines changed: {changed:#?}");
+    assert!(changed.len() <= 3, "lines changed: {changed:#?}");
 }
 
 /// Most UUIDs are identifiers. `fixtures/uuid-logs.txt` is 400 entries of
