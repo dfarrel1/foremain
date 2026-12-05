@@ -820,6 +820,9 @@ fn hop_spans(bodies: &[Value]) -> Vec<(String, String, String, String, bool, Str
 }
 
 /// Run one real harness turn of `person`'s session `i` in their repository.
+/// Prompts name the binary under test by its absolute path: a harness runs
+/// commands in a login shell, whose PATH finds the person's own installed
+/// `foremain` first.
 fn turn(p: &Person, s: &LiveSession, session_id: &str, prompt: &str) -> Result<String, String> {
     let settings = format!("{}/claude-settings.json", p.home());
     if s.harness == "claude-code" {
@@ -992,7 +995,8 @@ fn live_scenarios(
                 sa,
                 "a-live",
                 &format!(
-                    "Run exactly this shell command and nothing else, then reply DONE: foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b"
+                    "Run exactly this shell command and nothing else, then reply DONE: {}/foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b",
+                    a.bin
                 ),
             )?;
             let id = a
@@ -1009,7 +1013,8 @@ fn live_scenarios(
                 sb,
                 "b-live",
                 &format!(
-                    "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: foremain bus ack <its id> --ns {NS}"
+                    "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: {}/foremain bus ack <its id> --ns {NS}",
+                    b.bin
                 ),
             )?;
             if !reply.contains(&token) {
@@ -1042,7 +1047,8 @@ fn live_scenarios(
                 s2,
                 "b-local",
                 &format!(
-                    "Use your bash tool to run exactly this command, then reply DONE: foremain bus post info '{t2}' --ns {NS}"
+                    "Use your bash tool to run exactly this command, then reply DONE: {}/foremain bus post info '{t2}' --ns {NS}",
+                    b.bin
                 ),
             )?;
             for p in [a, c] {
