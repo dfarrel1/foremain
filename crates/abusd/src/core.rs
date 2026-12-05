@@ -933,8 +933,116 @@ impl LegacySource {
     }
 }
 
+// ---------- retention ----------
+
+/// The files the retention period in force is read from (design 39.10):
+/// `retention.days` in the person's foremAIn user config and in the team
+/// directory this machine applied. Read at each catch-up, so a change
+/// needs no restart.
+#[derive(Debug, Clone, Default)]
+pub struct RetentionFiles {
+    /// `${XDG_CONFIG_HOME}/foremain/config.yaml`.
+    pub user: PathBuf,
+    /// The applied team directory, for a daemon with a team.
+    pub team: Option<PathBuf>,
+}
+
+impl RetentionFiles {
+    /// Beside the bus's own config directory (`${XDG_CONFIG_HOME}/agent-bus`).
+    pub fn new(bus_config: &Path, team: Option<PathBuf>) -> Self {
+        Self {
+            user: bus_config
+                .parent()
+                .unwrap_or(bus_config)
+                .join("foremain/config.yaml"),
+            team,
+        }
+    }
+
+    /// The oldest time (Unix seconds) a catch-up may ask for at `now`:
+    /// `None` while no period is set. A user config that does not parse
+    /// sets none here; `foremain retention` reports it.
+    pub fn floor(&self, now: i64) -> Option<i64> {
+        let user = fs::read_to_string(&self.user)
+            .ok()
+            .and_then(|t| foremain_core::retention::user_days(&t).ok().flatten());
+        let team = self
+            .team
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|t| foremain_core::retention::team_days(&t));
+        foremain_core::retention::in_force(user, team).map(|(d, _)| now - i64::from(d) * 86_400)
+    }
+}
+
+/// `q` narrowed so it asks for nothing older than `floor`: a query for
+/// everything, or since an earlier time, asks since `floor` instead.
+pub fn not_before(q: LogQuery, floor: Option<i64>) -> LogQuery {
+    let Some(f) = floor else { return q };
+    match q {
+        LogQuery::All => LogQuery::Since(format_ts(f)),
+        LogQuery::Since(s) if parse_ts(&s).is_none_or(|t| t < f) => LogQuery::Since(format_ts(f)),
+        LogQuery::Digest { since } if parse_ts(&since).is_none_or(|t| t < f) => LogQuery::Digest {
+            since: format_ts(f),
+        },
+        q => q,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn catch_up_never_asks_for_events_older_than_the_retention_period() {
+        let day = 86_400;
+        let now = parse_ts("2026-12-05T12:00:00Z").unwrap();
+        let floor = Some(now - 30 * day);
+        let at_floor = LogQuery::Since(format_ts(now - 30 * day));
+        // A first catch-up asks for everything: only the period instead.
+        assert_eq!(not_before(LogQuery::All, floor), at_floor);
+        // Since a time before the period: since the period's start.
+        assert_eq!(
+            not_before(LogQuery::Since(format_ts(now - 40 * day)), floor),
+            at_floor
+        );
+        // Inside the period: unchanged.
+        let recent = LogQuery::Since(format_ts(now - day));
+        assert_eq!(not_before(recent.clone(), floor), recent);
+        // The repair's day digests start at the period too.
+        assert_eq!(
+            not_before(
+                LogQuery::Digest {
+                    since: format_ts(now - 30 * day - 5)
+                },
+                Some(now - 10 * day)
+            ),
+            LogQuery::Digest {
+                since: format_ts(now - 10 * day)
+            }
+        );
+        // No period: nothing changes.
+        assert_eq!(not_before(LogQuery::All, None), LogQuery::All);
+
+        // The period is read from the user config and the applied team
+        // directory, the shorter in force.
+        let t = tempfile::tempdir().unwrap();
+        let bus = t.path().join("agent-bus");
+        fs::create_dir_all(t.path().join("foremain")).unwrap();
+        let dir = t.path().join("directory.json");
+        let files = RetentionFiles::new(&bus, Some(dir.clone()));
+        assert_eq!(files.floor(now), None);
+        fs::write(
+            t.path().join("foremain/config.yaml"),
+            "retention:\n  days: 30\n",
+        )
+        .unwrap();
+        assert_eq!(files.floor(now), Some(now - 30 * day));
+        fs::write(
+            &dir,
+            r#"{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{"days":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(files.floor(now), Some(now - 7 * day));
+    }
     use super::*;
 
     #[test]

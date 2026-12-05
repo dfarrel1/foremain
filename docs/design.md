@@ -1161,7 +1161,7 @@ Most of team mode is the existing design with a wider audience.
 
 ### 20.4 The team directory
 
-The directory is one JSON file (`team-directory.v1`) in the team's desired-state repo: team name, people (handle, party, authority fingerprint, forge logins, roles), machines (key ID, certificate name, endpoints), spaces and their members, admins. Each change is a commit signed by an allowed signer (22.4); every member's machine pulls and verifies it. A `team` event on the bus names the new commit so machines converge without waiting for their next poll. It replaces the hand-edited `trust.json` entries and `abusd tls add-party` calls of today.
+The directory is one JSON file (`team-directory.v1`) in the team's desired-state repo: team name, people (handle, party, authority fingerprint, forge logins, roles), machines (key ID, certificate name, endpoints), spaces and their members, admins, and optionally the organization whose members alone may join (39.9) and the team's retention period (39.10). Each change is a commit signed by an allowed signer (22.4); every member's machine pulls and verifies it. A `team` event on the bus names the new commit so machines converge without waiting for their next poll. It replaces the hand-edited `trust.json` entries and `abusd tls add-party` calls of today.
 
 ### 20.5 Complexity assessment
 
@@ -3620,6 +3620,7 @@ Every control has a test that runs without a person, and the same result every r
 | C14 machine revocation, send side | The same test | Events signed by the removed key are refused from the reload on, before and after the restart | every PR | written; passing |
 | C15 forge credential revocation | `a_revoked_forge_token_fails_closed` in `crates/foremain/tests/forge_live.rs`, in the Forgejo CI job: a user and a token are made through the API, the token works, it is deleted on the server, and the forge client is called twice more with it | Both calls are refused as an authentication failure whose fix names `FOREMAIN_FORGE_TOKEN`; no retry, no cached value lets a call through. Measured 5 December 2026 against Forgejo 17.0.1: passing. The same through the `secrets` provider is designed | every PR | written; passing |
 | C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 12 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
+| C16 team period, daily | `the_team_s_period_is_enforced_daily_by_the_keeper_with_one_audit_line_per_run` in `crates/foremain/tests/retention.rs`; `catch_up_never_asks_for_events_older_than_the_retention_period` in `crates/abusd/src/core.rs` | The team directory's 30 days win over the person's 90; one keeper pass removes every older line and keeps every newer one; it writes one `retention.run` audit line with the lines removed per store and no line text; a second pass the same day does not run; a run by hand writes one more line. A catch-up or repair query never reaches before the period, read from the user config and the applied directory | every PR | written |
 
 ### 39.6 Redaction (written)
 
@@ -3696,7 +3697,7 @@ Team membership follows the organization's identity provider, so a person's acce
 
 A person or team sets one retention period, and `foremain retention --apply` leaves nothing older than it in any store foremAIn writes. Off until a period is set, because deletion is never a default (13.2).
 
-`foremain retention [--days N] [--apply] [--json]` takes the period from `--days` or `retention.days` in `${XDG_CONFIG_HOME}/foremain/config.yaml`; with neither it says so and removes nothing. Without `--apply` it lists each store file and how many lines would go, and changes nothing. Each line's time is read from the line itself: a JSON object's `ts`, `at` or `time` (RFC 3339, or Unix seconds or milliseconds) or `ts_ns`, else an RFC 3339 time that starts the line. A monthly archive wholly before the cutoff is deleted; any other file is rewritten without its older lines, atomically (temporary file and rename, mode 0600), and read again if it grew while being rewritten. A line with no time is kept and counted. Readers tolerate a file that shrank: the bus and `abusd` rescan a file smaller than their offset (12.1). The logic is `foremain_core::retention`; the command is `crates/foremain/src/retention_cmd.rs`.
+`foremain retention [--days N] [--apply] [--json]` takes the period from `--days`, or else the shorter of `retention.days` in `${XDG_CONFIG_HOME}/foremain/config.yaml` and `retention.days` in the team directory this machine applied (`team-directory.v1`, `"retention": {"days": N}`): a team's period is the longest any member keeps, and a person may keep less. With none it says so and removes nothing; the output names the source of the period in force. Without `--apply` it lists each store file and how many lines would go, and changes nothing. Each line's time is read from the line itself: a JSON object's `ts`, `at` or `time` (RFC 3339, or Unix seconds or milliseconds) or `ts_ns`, else an RFC 3339 time that starts the line. A monthly archive wholly before the cutoff is deleted; any other file is rewritten without its older lines, atomically (temporary file and rename, mode 0600), and read again if it grew while being rewritten. A line with no time is kept and counted. Readers tolerate a file that shrank: the bus and `abusd` rescan a file smaller than their offset (12.1). The logic is `foremain_core::retention`; the command is `crates/foremain/src/retention_cmd.rs`.
 
 | Store under `${XDG_STATE_HOME}` | Without a period | With a period |
 |---|---|---|
@@ -3709,7 +3710,16 @@ A person or team sets one retention period, and `foremain retention --apply` lea
 | Answered and dismissed asks | Pruned after 1 day | Unchanged |
 | Health files, converge state, devices, keys | Current state only | Unchanged |
 
-Designed, not built: `retention.days` in the team's desired state (22), the keeper running it daily when set, bus catch-up never asking a peer for events older than the period, and an audit line per run with the counts per store. `gate.log` lives in a repository's records directory and is not a store under `${XDG_STATE_HOME}`.
+**Team period, daily run, catch-up and audit (written).**
+
+| Part | What it does | Where |
+|---|---|---|
+| Team period | `retention.days` in the team directory, signed and converged like the rest of it (22); a directory with `days: 0` has a problem and is refused whole | `foremain_core::team::Retention`, `foremain_core::retention::in_force` |
+| Daily run | While a period is in force, the keeper (`sessions keeper run`) runs retention with `--apply` once a day; the day is marked before the run, so a failing run is tried again the next day, never in a loop | `retention_cmd::keeper_pass` |
+| Catch-up | `abusd` reads the period at each catch-up and repair, from the same two files, so a change needs no restart; a query for everything, or since a time before the period, asks since the period's start instead, and the repair's day digests start there too | `abusd::core::RetentionFiles`, `not_before` |
+| Audit | Every applied run, by hand or by the keeper, appends one `retention.run` line to `audit.jsonl`: the period, its source, the cutoff, the total lines removed, and per changed store file its path, action and lines removed. No line text | `retention_cmd::audit` |
+
+`gate.log` lives in a repository's records directory and is not a store under `${XDG_STATE_HOME}`.
 
 ### 39.11 Pilot plan
 
