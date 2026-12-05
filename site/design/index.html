@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system · foremAIn</title>
+<meta name="description" content="The colours, type, spacing, components, illustration rules and brand rules every foremAIn page is built from, drawn in light and dark.">
+<link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+.ds-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); margin: var(--s-3) 0 var(--s-5); }
+.ds-pair > div { background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius); padding: var(--s-4); min-width: 0; }
+.ds-l { color-scheme: light; } .ds-d { color-scheme: dark; }
+.ds-tag { font: 600 var(--fs-1) var(--mono); color: var(--quiet); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 var(--s-3); }
+.ds-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--s-2); }
+.ds-sw div { border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; font: var(--fs-1)/1.3 var(--mono); background: var(--panel); }
+.ds-sw i { display: block; height: 40px; }
+.ds-sw span { display: block; padding: var(--s-1) var(--s-2); }
+.ds-type p { margin: 0 0 var(--s-2); }
+@media (max-width: 860px) { .ds-pair { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><span class="fm-here">Design system</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+<li><a href="../security/index.html"><b>Security evidence</b><span>Each security and privacy control, its status and its test</span></a></li>
+<li><a href="../design/index.html" aria-current="page"><b>Design system</b><span>The colours, type and components every page is built from</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<main>
+<header class="intro"><div class="wrap">
+<p class="kicker">Design system</p>
+<h1>Every page is built from one stylesheet</h1>
+<p class="dek">The colours, type, spacing and components below are <code>site/design/system.css</code>. Each is drawn here in light and dark side by side. The rules for pictures and for the name are in <a href="https://github.com/dfarrel1/foremain/blob/main/site/design/README.md">site/design/README.md</a>; <code>site/tools check</code> fails a page that leaves them.</p>
+<ul class="chips"><li><b>built</b> tokens, components, checks</li></ul>
+</div></header>
+
+<section class="block"><div class="wrap">
+<h2>Six colours carry meaning; the rest are paper and ink</h2>
+<p>Green is the work that is done and the thing to look at. Blue is a link or a second series. Amber and red are a warning and a failure, and appear nowhere else.</p>
+<div class="ds-pair">
+<div class="ds-l"><p class="ds-tag">Light</p><div class="ds-sw">
+<div><i style="background:var(--paper)"></i><span>--paper</span></div><div><i style="background:var(--panel)"></i><span>--panel</span></div><div><i style="background:var(--rule)"></i><span>--rule</span></div><div><i style="background:var(--ink)"></i><span>--ink</span></div><div><i style="background:var(--quiet)"></i><span>--quiet</span></div><div><i style="background:var(--accent)"></i><span>--accent</span></div><div><i style="background:var(--accent-soft)"></i><span>--accent-soft</span></div><div><i style="background:var(--link)"></i><span>--link</span></div><div><i style="background:var(--warn)"></i><span>--warn</span></div><div><i style="background:var(--fail)"></i><span>--fail</span></div><div><i style="background:var(--code-bg)"></i><span>--code-bg</span></div><div><i style="background:var(--term-bg)"></i><span>--term-bg</span></div>
+</div></div>
+<div class="ds-d"><p class="ds-tag">Dark</p><div class="ds-sw">
+<div><i style="background:var(--paper)"></i><span>--paper</span></div><div><i style="background:var(--panel)"></i><span>--panel</span></div><div><i style="background:var(--rule)"></i><span>--rule</span></div><div><i style="background:var(--ink)"></i><span>--ink</span></div><div><i style="background:var(--quiet)"></i><span>--quiet</span></div><div><i style="background:var(--accent)"></i><span>--accent</span></div><div><i style="background:var(--accent-soft)"></i><span>--accent-soft</span></div><div><i style="background:var(--link)"></i><span>--link</span></div><div><i style="background:var(--warn)"></i><span>--warn</span></div><div><i style="background:var(--fail)"></i><span>--fail</span></div><div><i style="background:var(--code-bg)"></i><span>--code-bg</span></div><div><i style="background:var(--term-bg)"></i><span>--term-bg</span></div>
+</div></div>
+</div>
+</div></section>
+
+<section class="block"><div class="wrap">
+<h2>Three families and six sizes</h2>
+<p>Source Serif 4 for the page title and section heads, IBM Plex Sans for text, IBM Plex Mono for anything a reader types or reads off a terminal. The same families as foremAIn-lite, served from this site.</p>
+<div class="ds-type">
+<p style="font:600 var(--fs-6)/1.1 var(--serif)">44 · h1, the page's claim</p>
+<p style="font:600 var(--fs-5)/1.2 var(--serif)">28 · h2, the section's claim</p>
+<p style="font:600 var(--fs-4)/1.3 var(--sans)">20 · h3 and the dek</p>
+<p style="font-size:var(--fs-3)">17 · running text, at most 44em a line</p>
+<p style="font-size:var(--fs-2)">15 · tables, captions, <code>code</code></p>
+<p style="font:var(--fs-1) var(--mono);color:var(--quiet)">13 · LABELS, CHIPS, TABLE HEADS</p>
+</div>
+</div></section>
+
+<section class="block"><div class="wrap">
+<h2>The components, in both schemes</h2>
+<div class="ds-pair">
+<div class="ds-l">
+<p class="ds-tag">Light</p>
+<p class="kicker">Kicker</p>
+<p class="dek" style="font-size:var(--fs-3)">A dek says in one sentence what the page shows.</p>
+<ul class="chips"><li><b>built</b> the bus and abusd</li><li><b>written</b> link repair</li></ul>
+<div class="cmd" style="margin-top:var(--s-4)"><pre id="ds-cmd1"><span class="dollar">$ </span>foremain audit</pre><button class="copy" type="button" data-copy="ds-cmd1">Copy</button></div>
+<pre class="code"><span class="p">$ </span>foremain bus post warn "main is red"  <span class="c"># every session sees it</span></pre>
+<div class="callout"><p>A callout holds the one fact the reader must not miss.</p></div>
+<div class="callout warn"><p>A warning.</p></div>
+<table><thead><tr><th>Status</th><th>Means</th></tr></thead><tbody><tr><td><span class="st built">built</span></td><td>in the tree and tested</td></tr><tr><td><span class="st designed">designed</span></td><td>written down, not built</td></tr></tbody></table>
+<div class="stage"><div class="stage-head"><span><b><code>foremain top</code></b> · host-a</span></div><div class="term"><pre class="term-lines"><span class="f5">◆ NEEDS YOU</span>  1
+<span class="f2">● WORKING</span>    3
+<span class="f1">■ STOPPED</span>    2</pre></div><div class="stage-foot">A real capture, in the terminal colours.</div></div>
+</div>
+<div class="ds-d">
+<p class="ds-tag">Dark</p>
+<p class="kicker">Kicker</p>
+<p class="dek" style="font-size:var(--fs-3)">A dek says in one sentence what the page shows.</p>
+<ul class="chips"><li><b>built</b> the bus and abusd</li><li><b>written</b> link repair</li></ul>
+<div class="cmd" style="margin-top:var(--s-4)"><pre id="ds-cmd2"><span class="dollar">$ </span>foremain audit</pre><button class="copy" type="button" data-copy="ds-cmd2">Copy</button></div>
+<pre class="code"><span class="p">$ </span>foremain bus post warn "main is red"  <span class="c"># every session sees it</span></pre>
+<div class="callout"><p>A callout holds the one fact the reader must not miss.</p></div>
+<div class="callout warn"><p>A warning.</p></div>
+<table><thead><tr><th>Status</th><th>Means</th></tr></thead><tbody><tr><td><span class="st built">built</span></td><td>in the tree and tested</td></tr><tr><td><span class="st designed">designed</span></td><td>written down, not built</td></tr></tbody></table>
+<div class="stage"><div class="stage-head"><span><b><code>foremain top</code></b> · host-a</span></div><div class="term"><pre class="term-lines"><span class="f5">◆ NEEDS YOU</span>  1
+<span class="f2">● WORKING</span>    3
+<span class="f1">■ STOPPED</span>    2</pre></div><div class="stage-foot">A real capture, in the terminal colours.</div></div>
+</div>
+</div>
+<h3>Where it lives, and a drill-down</h3>
+<aside class="lives"><h3>Where the bus lives</h3><dl>
+<dt>Code</dt><dd><a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain-core/src">crates/foremain-core/src</a></dd>
+<dt>Command</dt><dd><code>foremain bus post</code>, <code>foremain bus watch</code></dd>
+<dt>Design</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">docs/design.md</a></dd>
+</dl></aside>
+<details class="drill"><summary>A page links to the source; it never pastes it</summary><p>Each claim links to its file at the line that matters. A quote is one sentence at most.</p></details>
+<h3>Steps, and before and after</h3>
+<ol class="flow"><li><div><b>post</b>a session writes one line</div></li><li><div><b>the bus file</b>appended on disk</div></li><li><div><b>abusd</b>carries it to the other computers</div></li><li><div><b>delivery</b>the hook shows it at the next prompt</div></li></ol>
+<div class="two"><div class="before"><p class="lab">Before</p><p>Great question! It's worth noting the deploy might fail.</p></div><div class="after"><p class="lab">After</p><p>The deploy fails when the cache is cold: the health check passes before warm-up ends.</p></div></div>
+</div></section>
+
+<section class="block"><div class="wrap">
+<h2>A picture is a scene, a technical figure or a real capture</h2>
+<table class="stack"><thead><tr><th>Kind</th><th>When</th><th>Example</th></tr></thead><tbody>
+<tr><td>Drawn scene</td><td>the cost or feel of a problem, a moment a person recognises</td><td>the <a href="../audit/">audit</a> page's scenes, one worker of the A2 family in one situation</td></tr>
+<tr><td>Technical figure</td><td>how it works: files, processes, machines, messages, the order of events</td><td>fixed hand layout in SVG with these tokens, every arrow labelled with the real file or command</td></tr>
+<tr><td>Real capture</td><td>what it looks like</td><td>the <a href="../">home</a> page's <code>foremain top</code>, captured from the binary</td></tr>
+</tbody></table>
+<p>Every picture reads in light and dark: a <code>&lt;picture&gt;</code> with a dark source, an SVG drawn with the tokens, or <code>data-theme="neutral"</code> on a photo or scene that reads on both.</p>
+</div></section>
+
+<section class="block"><div class="wrap">
+<h2>One name, one compact mark</h2>
+<p>The name is foremAIn in prose and <code>foremain</code> in a command, path or package. The full mascot appears only in the home hero and at the top of the README; every header and footer carries the compact lockup below.</p>
+<div class="ds-pair">
+<div class="ds-l"><p class="ds-tag">Light</p><img src="../assets/brand/lockup-light.svg" alt="foremAIn" width="236" height="90"></div>
+<div class="ds-d"><p class="ds-tag">Dark</p><img src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="236" height="90"></div>
+</div>
+<p>The doctrine is inchworm. Unschmuckify, the skills and the fun pack are tools.</p>
+</div></section>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The story: <a href="../history/index.html">History</a> <span>What was built when, and where each idea came from</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><a class="fm-lockup" href="../index.html"><img class="fm-foot-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-foot-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li><li><a href="../design/index.html" aria-current="page">Design system</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+<script src="../assets/site.js"></script>
+</body>
+</html>

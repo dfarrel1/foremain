@@ -1,4 +1,6 @@
-//! The pages (the landing page and the audit page) in headless Chrome: in
+//! Every page of the nav is loaded in headless Chrome at 1440 and 390 px, light
+//! and dark, and must not scroll sideways or put an element past the right
+//! edge. The landing page and the audit page get the full check: in
 //! the light and the dark scheme, at 1440, 1280 and 390 px wide, each must
 //! - never scroll sideways, and keep every element's right edge inside the
 //!   page (an element cut off by a clipping ancestor counts; one inside a box
@@ -26,8 +28,8 @@ use std::process::Command;
 
 const HARNESS: &str = r#"<!doctype html><meta charset="utf-8"><title>check</title>
 <body style="margin:0"><pre id="result">pending</pre><script>
-const widths = [1440, 1280, 390], pages = ['/index.html', '/audit/index.html'], out = [];
-const jobs = pages.flatMap(p => widths.map(w => [p, w]));
+const widths = [1440, 1280, 390], pages = ['/index.html', '/audit/index.html'], edge = __EDGE__, out = [];
+const jobs = pages.flatMap(p => widths.map(w => [p, w, 'full'])).concat(edge.flatMap(p => [1440, 390].map(w => [p, w, 'edge'])));
 function rgba(c) {
   const m = /rgba?\(([^)]*)\)/.exec(c || '');
   if (!m) return null;
@@ -48,7 +50,7 @@ function backdrop(el, win) {
   for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
   return base;
 }
-function measure(doc, w) {
+function measure(doc, w, mode) {
   const win = doc.defaultView, bad = [];
   const label = el => el.textContent.trim().replace(/\s+/g, ' ').slice(0, 70);
   const root = doc.documentElement;
@@ -58,7 +60,7 @@ function measure(doc, w) {
   for (const el of doc.body.querySelectorAll('*')) {
     if (el.closest('[aria-hidden="true"]') || el.closest('script,style,noscript')) continue;
     const r = el.getBoundingClientRect();
-    if (!r.width || r.right <= edge + 1) continue;
+    if (!r.width || r.right <= edge + 1 || win.getComputedStyle(el).visibility === 'hidden') continue;
     let scrolls = false;
     for (let a = el.parentElement; a && a !== doc.body; a = a.parentElement) {
       const o = win.getComputedStyle(a).overflowX;
@@ -66,6 +68,7 @@ function measure(doc, w) {
     }
     if (!scrolls) { bad.push('past the right edge (' + Math.round(r.right) + ' > ' + edge + '): <' + el.tagName.toLowerCase() + (el.className ? ' class="' + el.className + '"' : '') + '> "' + label(el) + '"'); break; }
   }
+  if (mode === 'edge') return { bad, paper: -1, checked: -1 };
   const seen = new Set();
   for (const el of doc.querySelectorAll('pre, [data-box]')) {
     if (el.closest('[aria-hidden="true"]:not([data-contrast])')) continue;
@@ -117,13 +120,13 @@ function run(i) {
     document.getElementById('result').textContent = lines.join('\n');
     return;
   }
-  const [page, w] = jobs[i], f = document.createElement('iframe');
+  const [page, w, mode] = jobs[i], f = document.createElement('iframe');
   f.style.cssText = 'border:0;display:block;width:' + w + 'px;height:1000px';
   f.onload = () => setTimeout(() => {
-    try { const r = measure(f.contentDocument, w); r.width = w; r.page = page; out.push(r); }
+    try { const r = measure(f.contentDocument, w, mode); r.width = w; r.page = page; out.push(r); }
     catch (e) { out.push({ width: w, page, bad: ['could not read the page: ' + e], paper: -1, checked: 0 }); }
     f.remove(); run(i + 1);
-  }, 1500);
+  }, mode === 'edge' ? 600 : 1500);
   f.src = page;
   document.body.appendChild(f);
 }
@@ -162,6 +165,9 @@ fn content_type(path: &str) -> &'static str {
         Some("js") => "text/javascript; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
+        Some("webp") => "image/webp",
+        Some("jpg") => "image/jpeg",
         _ => "application/octet-stream",
     }
 }
@@ -184,16 +190,15 @@ fn serve(mut s: TcpStream, site: &Path) {
     let path = first.split_whitespace().nth(1).unwrap_or("/");
     let path = path.split('?').next().unwrap_or("/");
     let (status, body, ctype) = if path == "/__check__.html" {
-        (
-            "200 OK",
-            HARNESS.as_bytes().to_vec(),
-            "text/html; charset=utf-8",
-        )
+        ("200 OK", harness().into_bytes(), "text/html; charset=utf-8")
     } else {
         let rel = path.trim_start_matches('/');
         let rel = if rel.is_empty() { "index.html" } else { rel };
         if rel.split('/').any(|c| c == "..") {
             ("403 Forbidden", Vec::new(), "text/plain")
+        } else if rel.ends_with(".mp4") || rel.ends_with(".webm") {
+            // a video keeps a request open, which holds Chrome's virtual clock; the checks need no video
+            ("404 Not Found", Vec::new(), "text/plain")
         } else {
             match std::fs::read(site.join(rel)) {
                 Ok(b) => ("200 OK", b, content_type(rel)),
@@ -228,13 +233,30 @@ fn parse(scheme: &str, text: &str) -> (Vec<String>, Vec<(u32, f64, u32)>) {
             ["R", w, paper, checked] => runs.push((
                 w.parse().unwrap_or(0),
                 paper.parse().unwrap_or(-1.0),
-                checked.parse().unwrap_or(0),
+                checked
+                    .parse::<i64>()
+                    .map_or(0, |v| u32::try_from(v).unwrap_or(u32::MAX)),
             )),
             ["B", w, rest @ ..] => bad.push(format!("{scheme} @{w}: {}", rest.join("\t"))),
             _ => {}
         }
     }
     (bad, runs)
+}
+
+/// Every other page of the nav, checked for sideways scroll and the right
+/// edge only, at 1440 and 390 px.
+fn edge_pages() -> Vec<String> {
+    crate::nav::PAGES
+        .iter()
+        .filter(|p| !p.path.contains('#') && p.path != "index.html" && p.path != "audit/index.html")
+        .map(|p| format!("/{}", p.path))
+        .collect()
+}
+
+fn harness() -> String {
+    let list: Vec<String> = edge_pages().iter().map(|p| format!("'{p}'")).collect();
+    HARNESS.replace("__EDGE__", &format!("[{}]", list.join(", ")))
 }
 
 pub fn check(site: &Path) -> Result<(), String> {
@@ -274,7 +296,7 @@ pub fn check(site: &Path) -> Result<(), String> {
             &format!("--blink-settings={flag}"),
             &format!("--user-data-dir={}", prof.display()),
             "--window-size=1500,1100",
-            "--virtual-time-budget=15000",
+            "--virtual-time-budget=90000",
             "--dump-dom",
             &format!("http://127.0.0.1:{port}/__check__.html"),
         ]);
@@ -296,13 +318,15 @@ pub fn check(site: &Path) -> Result<(), String> {
         };
         let raw = unescape(raw);
         let (bad, runs) = parse(scheme, &raw);
-        if runs.len() != 6 {
+        let edge_runs = runs.iter().filter(|r| r.2 == u32::MAX).count();
+        if runs.len() - edge_runs != 6 || edge_runs != 2 * edge_pages().len() {
             failures.push(format!(
-                "{scheme}: expected two pages at three widths, got {}: {raw}",
+                "{scheme}: expected two pages at three widths and {} more at two, got {}: {raw}",
+                edge_pages().len(),
                 runs.len()
             ));
         }
-        for (w, paper, checked) in &runs {
+        for (w, paper, checked) in runs.iter().filter(|r| r.2 != u32::MAX) {
             let in_scheme = if scheme == "light" {
                 *paper > 0.6
             } else {
@@ -326,7 +350,7 @@ pub fn check(site: &Path) -> Result<(), String> {
     }
     if failures.is_empty() {
         println!(
-            "browser: both pages, light and dark, 1440, 1280 and 390 px: no sideways scroll, nothing past the right edge, every box fits, every text passes contrast"
+            "browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge; home and audit also at 1280 px: every box fits, every text passes contrast"
         );
         Ok(())
     } else {

@@ -6,13 +6,14 @@
 <title>foremAIn</title>
 <meta name="description" content="Guards, tracks and an agent bus for coding agents, with a person in charge. One Rust binary for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes.">
 <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="design/system.css">
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 <!-- nav:start -->
 <link rel="stylesheet" href="assets/nav.css">
 <header class="fm-nav">
-<a class="fm-home" href="index.html" aria-current="page"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg"><img class="fm-mark" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a>
+<a class="fm-home" href="index.html" aria-current="page"><img class="fm-mark fm-l" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
 <nav class="fm-groups" aria-label="foremAIn pages">
 <div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
@@ -35,6 +36,7 @@
 <li><a href="history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
 <li><a href="wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
 <li><a href="security/index.html"><b>Security evidence</b><span>Each security and privacy control, its status and its test</span></a></li>
+<li><a href="design/index.html"><b>Design system</b><span>The colours, type and components every page is built from</span></a></li>
 </ul></div>
 <a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
 </nav>
@@ -135,7 +137,7 @@
     <div class="numbers">
       <div><span class="n" data-measure="adapters">7</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
       <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
-      <div><span class="n" data-measure="tests">1150+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
+      <div><span class="n" data-measure="tests">1200+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
       <div><span class="n" data-measure="skills">18</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
     </div>
   </div>
@@ -147,28 +149,28 @@
 <!-- showcase:start -->
 <h3 class="fm-tg">The tool</h3>
 <ul class="fm-tiles">
-<li><a href="audit/index.html"><img src="assets/tiles/audit.jpg" alt="" width="600" height="375" loading="lazy"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
-<li><a href="index.html#top"><img src="assets/tiles/top.jpg" alt="" width="600" height="375" loading="lazy"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
-<li><a href="bus/index.html"><img src="assets/tiles/bus.jpg" alt="" width="600" height="375" loading="lazy"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
-<li><a href="observability/index.html"><img src="assets/tiles/observability.jpg" alt="" width="600" height="375" loading="lazy"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
-<li><a href="setup/index.html"><img src="assets/tiles/setup.jpg" alt="" width="600" height="375" loading="lazy"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+<li><a href="audit/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/audit-dark.jpg"><img src="assets/tiles/audit.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="index.html#top"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/top-dark.jpg"><img src="assets/tiles/top.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="bus/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/bus-dark.jpg"><img src="assets/tiles/bus.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="observability/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/observability-dark.jpg"><img src="assets/tiles/observability.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="setup/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/setup-dark.jpg"><img src="assets/tiles/setup.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
 </ul>
 <h3 class="fm-tg">The doctrine</h3>
 <ul class="fm-tiles">
-<li><a href="inchworm/index.html"><img src="assets/tiles/inchworm.jpg" alt="" width="600" height="375" loading="lazy"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a></li>
-<li><a href="inchworm/why/index.html"><img src="assets/tiles/inchworm-why.jpg" alt="" width="600" height="375" loading="lazy"><b>Why the middle is hard</b><span>The research behind the doctrine</span></a></li>
-<li><a href="unschmuckify/index.html"><img src="assets/tiles/unschmuckify.jpg" alt="" width="600" height="375" loading="lazy"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+<li><a href="inchworm/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/inchworm-dark.jpg"><img src="assets/tiles/inchworm.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Inchworm</b><span>Probe in seconds before a slow run</span></a></li>
+<li><a href="inchworm/why/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/inchworm-why-dark.jpg"><img src="assets/tiles/inchworm-why.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Why the middle is hard</b><span>The research behind the doctrine</span></a></li>
+<li><a href="unschmuckify/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/unschmuckify-dark.jpg"><img src="assets/tiles/unschmuckify.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
 </ul>
 <h3 class="fm-tg">Take-out modules</h3>
 <ul class="fm-tiles">
-<li><a href="fun/index.html"><img src="assets/tiles/fun.jpg" alt="" width="600" height="375" loading="lazy"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
-<li><a href="lite/index.html"><img src="assets/tiles/lite.jpg" alt="" width="600" height="375" loading="lazy"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
-<li><a href="skills/index.html"><img src="assets/tiles/skills.jpg" alt="" width="600" height="375" loading="lazy"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a></li>
+<li><a href="fun/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/fun-dark.jpg"><img src="assets/tiles/fun.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="lite/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/lite-dark.jpg"><img src="assets/tiles/lite.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="skills/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/skills-dark.jpg"><img src="assets/tiles/skills.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a></li>
 </ul>
 <h3 class="fm-tg">The story</h3>
 <ul class="fm-tiles">
-<li><a href="history/index.html"><img src="assets/tiles/history.jpg" alt="" width="600" height="375" loading="lazy"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
-<li><a href="wip/index.html"><img src="assets/tiles/wip.jpg" alt="" width="600" height="375" loading="lazy"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+<li><a href="history/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/history-dark.jpg"><img src="assets/tiles/history.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="wip/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tiles/wip-dark.jpg"><img src="assets/tiles/wip.jpg" alt="" width="600" height="375" loading="lazy"></picture><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
 </ul>
 <!-- showcase:end -->
   </div>
@@ -269,11 +271,11 @@
 <!-- foot:start -->
 <footer class="fm-foot">
 <nav class="fm-map" aria-label="Every page">
-<div><a class="fm-lockup" href="index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg"><img class="fm-foot-mark" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><ul><li><a href="index.html" aria-current="page">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><a class="fm-lockup" href="index.html"><img class="fm-foot-mark fm-l" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-foot-mark fm-d" src="assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><ul><li><a href="index.html" aria-current="page">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="audit/index.html">Audit</a></li><li><a href="index.html#top">Top and sessions</a></li><li><a href="bus/index.html">Bus</a></li><li><a href="observability/index.html">Observability</a></li><li><a href="setup/index.html">Set up</a></li></ul></div>
 <div><h2>The doctrine</h2><ul><li><a href="inchworm/index.html">Inchworm</a><ul><li><a href="inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="unschmuckify/index.html">Unschmuckify</a></li></ul></div>
 <div><h2>Take-out modules</h2><ul><li><a href="fun/index.html">Fun pack</a></li><li><a href="lite/index.html">foremAIn-lite</a></li><li><a href="skills/index.html">Skills</a><ul><li><a href="skills/visualization/index.html">visualization</a></li><li><a href="skills/design-work/index.html">design-work</a></li><li><a href="skills/merge-train/index.html">merge-train</a></li><li><a href="skills/closeout/index.html">closeout</a></li><li><a href="skills/team-lead/index.html">team-lead</a></li><li><a href="skills/reviewer/index.html">reviewer</a></li><li><a href="skills/memory/index.html">memory</a></li><li><a href="skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
-<div><h2>The story</h2><ul><li><a href="history/index.html">History</a></li><li><a href="wip/index.html">Work in progress</a></li><li><a href="security/index.html">Security evidence</a></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="history/index.html">History</a></li><li><a href="wip/index.html">Work in progress</a></li><li><a href="security/index.html">Security evidence</a></li><li><a href="design/index.html">Design system</a></li></ul></div>
 </nav>
 </footer>
 <!-- foot:end -->
