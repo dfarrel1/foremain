@@ -1,0 +1,28 @@
+{
+  "name": "foremain",
+  "version": "0.1.0",
+  "description": "Run foremAIn without installing it: `npx foremain audit` prints a receipt of the time and money your AI agents wasted, read from the logs on your machine.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dfarrel1/foremain.git"
+  },
+  "bin": {
+    "foremain": "bin/foremain.js"
+  },
+  "files": [
+    "bin/foremain.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "claude-code",
+    "codex",
+    "audit",
+    "tokens"
+  ]
+}

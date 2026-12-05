@@ -1,0 +1,388 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every job runs on GitHub-hosted runners: on a public repository a pull
+# request from a fork runs its own code here, so it must never reach a
+# self-hosted machine. The macOS test leg runs weekly in macos-weekly.yml and
+# is not a required check.
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  GIT_CONFIG_NOSYSTEM: "1"
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo test (hermetic HOME and git config)
+        shell: bash
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          : > "$RUNNER_TEMP/gitconfig"
+          # The signature tests fail instead of skipping when ssh-keygen or gpg is missing.
+          export FOREMAIN_REQUIRE_SIGNATURE_TESTS=1
+          HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" cargo test --workspace --locked
+
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build -p foremain-core --target wasm32-unknown-unknown --locked
+      - run: cargo build -p foremain-wasm --target wasm32-unknown-unknown --release --locked
+      - run: cargo xtask wasm-check target/wasm32-unknown-unknown/release/foremain_wasm.wasm
+      - name: phase 7 parity vectors against the built module (design 17)
+        run: FOREMAIN_WASM="$PWD/target/wasm32-unknown-unknown/release/foremain_wasm.wasm" cargo test --locked -p foremain-wasm --test vectors
+      - name: the committed adapters/claude-code/lens/foremain.wasm is this tree's build, and its SHA-256 file agrees
+        run: cargo xtask wasm-build --check
+
+  typescript:
+    name: type-check the pi extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Node; exact versions of the compiler and Node's types.
+      - run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/ts" typescript@5.8.3 @types/node@22.15.0
+      - run: >-
+          "$RUNNER_TEMP/ts/node_modules/.bin/tsc" --noEmit --strict --target es2022
+          --module nodenext --moduleResolution nodenext --types node
+          --typeRoots "$RUNNER_TEMP/ts/node_modules/@types" adapters/pi/foremain.ts
+
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories licenses bans sources
+
+  fuzz:
+    name: fuzz the guard parser (short run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            fuzz
+      - run: cargo install cargo-fuzz@0.13.2 --locked
+      - name: seed corpus from the guard suites
+        run: cargo xtask fuzz-seeds fuzz/corpus/parse
+      # The pinned stable toolchain, without a sanitizer (sanitizers need
+      # nightly): libFuzzer's coverage guidance still drives the search, and
+      # a panic or a run over 10 s fails the job.
+      - name: fuzz for 120 seconds
+        working-directory: fuzz
+        run: cargo fuzz run --sanitizer none parse corpus/parse -- -max_total_time=120 -timeout=10
+
+  repo-gates:
+    name: languages, no-personal, schemas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The trunk's schemas/ is the base the compatibility check compares with.
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: every source extension is listed in docs/languages.md
+        run: cargo xtask languages
+      - name: no personal material
+        run: cargo run --quiet --locked -p foremain -- ci no-personal
+      - name: agent configuration (design 15.8)
+        run: cargo run --quiet --locked -p foremain -- scan skills adapters templates
+      - name: schemas match the models, and no published version breaks
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/schemas-base"
+          mkdir -p "$base"
+          git archive origin/main schemas | tar -x -C "$base" --strip-components=1
+          cargo xtask schemas --check --base "$base"
+
+  forge:
+    name: forge interface against a real Forgejo, plain git over SSH
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Forgejo 17.0.1, official image, pinned by digest (design 17, F0).
+      FORGEJO_IMAGE: codeberg.org/forgejo/forgejo:17.0.1@sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be # no-personal: allow (the forge project's public registry)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: build the tests while Forgejo starts
+        run: cargo test --locked -p foremain --test forge_live --no-run && cargo test --locked -p foremain-forge --test plain_floor --no-run
+      - name: start Forgejo on loopback, two users with tokens
+        run: |
+          docker run -d --name forgejo -p 127.0.0.1:3000:3000 \
+            -e FORGEJO__security__INSTALL_LOCK=true \
+            -e FORGEJO__database__DB_TYPE=sqlite3 \
+            -e FORGEJO__server__ROOT_URL=http://127.0.0.1:3000/ \
+            -e FORGEJO__server__DISABLE_SSH=true \
+            -e FORGEJO__service__DISABLE_REGISTRATION=true \
+            -e FORGEJO__repository__DEFAULT_BRANCH=main \
+            "$FORGEJO_IMAGE"
+          for _ in $(seq 1 90); do
+            curl -sf http://127.0.0.1:3000/api/v1/version && break
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:3000/api/v1/version
+          for u in owner reviewer; do
+            admin=""
+            if [ "$u" = owner ]; then admin="--admin"; fi
+            docker exec -u git forgejo forgejo admin user create --username "$u" \
+              --password "$(openssl rand -hex 16)" --email "$u@example.com" $admin --must-change-password=false
+            tok=$(docker exec -u git forgejo forgejo admin user generate-access-token \
+              --username "$u" --token-name ci --scopes all --raw)
+            echo "::add-mask::$tok"
+            up=$(echo "$u" | tr '[:lower:]' '[:upper:]')
+            echo "FOREMAIN_TEST_FORGE_${up}_TOKEN=$tok" >> "$GITHUB_ENV"
+          done
+      - name: a private sshd can run as this user
+        run: |
+          command -v /usr/sbin/sshd || { sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server; }
+          sudo mkdir -p /run/sshd
+      - name: forge tests (Forgejo end to end; plain-git floor over a bare repo and over SSH)
+        shell: bash
+        env:
+          FOREMAIN_TEST_FORGE_URL: http://127.0.0.1:3000
+          FOREMAIN_TEST_FORGE_KIND: forgejo
+          FOREMAIN_TEST_FORGE_OWNER: owner
+          FOREMAIN_TEST_FORGE_REVIEWER: reviewer
+          FOREMAIN_TEST_SSHD: "1"
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          : > "$RUNNER_TEMP/gitconfig"
+          export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
+          cargo test --locked -p foremain --test forge_live -- --nocapture
+          cargo test --locked -p foremain-forge --test plain_floor -- --nocapture
+      - name: Forgejo log on failure
+        if: failure()
+        run: docker logs forgejo 2>&1 | tail -200
+
+  forge-github:
+    name: forge interface against GitHub (manual dispatch)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: forge-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: GitHub end to end against the test repository
+        shell: bash
+        env:
+          FOREMAIN_TEST_GITHUB_REPO: ${{ vars.FOREMAIN_TEST_GITHUB_REPO }}
+          GH_TOKEN: ${{ secrets.FOREMAIN_TEST_GITHUB_TOKEN }}
+        run: |
+          test -n "$FOREMAIN_TEST_GITHUB_REPO" || { echo "set the forge-test environment's FOREMAIN_TEST_GITHUB_REPO variable"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "set the forge-test environment's FOREMAIN_TEST_GITHUB_TOKEN secret"; exit 1; }
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          printf '[user]\n\tname = foremain test\n\temail = test@example.com\n' > "$RUNNER_TEMP/gitconfig"
+          export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
+          cargo test --locked -p foremain --test forge_github_live -- --nocapture
+
+  team-e2e-containers:
+    name: team e2e across containers (three parties, a partition by network disconnect)
+    # The same scenarios run in process in the test job
+    # (crates/foremain/tests/team_e2e.rs); here each person's machine is its
+    # own container, so links cross a network and a partition is a real
+    # disconnect. Everything the job makes is removed in the last step
+    # whatever happens.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Ubuntu with git, one per runner release: the containers run the
+      # binaries built on the runner, so they need the runner's glibc.
+      E2E_IMAGE_NOBLE: buildpack-deps:noble-scm@sha256:5b71bf69b492407ad75b076a70b036e6ae8f02db947afc4879ae13943c68dd20
+      E2E_IMAGE_RESOLUTE: buildpack-deps:resolute-scm@sha256:dc2adf03be474756b89a5099503f6390db6ca0f4cfbb867846bd108fac420639
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: build foremain and abusd
+        run: cargo build --locked -p foremain -p abusd
+      - name: three parties in three containers on one docker network
+        run: |
+          . /etc/os-release
+          case "$VERSION_CODENAME" in
+            noble) image=$E2E_IMAGE_NOBLE ;;
+            resolute) image=$E2E_IMAGE_RESOLUTE ;;
+            *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
+          esac
+          cargo xtask team-e2e containers --bin-dir target/debug --image "$image"
+      - name: remove every container and network the job made
+        if: always()
+        run: |
+          docker ps -aq --filter name=fm-e2e- | xargs -r docker rm -f
+          docker network ls -q --filter name=fm-e2e- | xargs -r docker network rm
+          docker volume prune -f --filter label=fm-e2e
+
+  install-paths:
+    name: install paths (install.sh and cargo install, in clean containers)
+    # GitHub-hosted: needs docker and apt for musl-gcc.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ALPINE_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+      NODE_IMAGE: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+      DEBIAN_IMAGE: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+      RUST_IMAGE: rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
+      DIST_ASSET: cargo-dist-x86_64-unknown-linux-musl.tar.xz
+      DIST_SHA256: f274b9889e93333a52cdcab86b93ab04b875b8ef4eebc7f8589514e0aff827e6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck install.sh
+        run: |
+          command -v shellcheck || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          shellcheck --shell=sh install.sh
+      - name: build the x86_64 musl release archives with dist (as release.yml does)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+          mkdir -p "$RUNNER_TEMP/dist-bin"
+          curl -fsSL -o "$RUNNER_TEMP/$DIST_ASSET" "https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/$DIST_ASSET"
+          echo "$DIST_SHA256  $RUNNER_TEMP/$DIST_ASSET" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$DIST_ASSET" --strip-components=1 -C "$RUNNER_TEMP/dist-bin"
+          "$RUNNER_TEMP/dist-bin/dist" build --artifacts=local --target x86_64-unknown-linux-musl
+          mkdir -p "$RUNNER_TEMP/rel" "$RUNNER_TEMP/bad"
+          cp target/distrib/*.tar.gz "$RUNNER_TEMP/rel/"
+          (cd "$RUNNER_TEMP/rel" && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          # A copy whose SHA256SUMS does not match: install.sh must refuse it.
+          cp "$RUNNER_TEMP/rel/"* "$RUNNER_TEMP/bad/"
+          awk 'NR == 1 { c = substr($0, 1, 1); $0 = (c == "0" ? "1" : "0") substr($0, 2) } { print }' \
+            "$RUNNER_TEMP/rel/SHA256SUMS" > "$RUNNER_TEMP/bad/SHA256SUMS"
+          if cmp -s "$RUNNER_TEMP/rel/SHA256SUMS" "$RUNNER_TEMP/bad/SHA256SUMS"; then exit 1; fi
+      - name: serve the archives on loopback
+        run: |
+          (cd "$RUNNER_TEMP" && nohup python3 -m http.server 8000 --bind 127.0.0.1 > http.log 2>&1 &)
+          for _ in $(seq 1 20); do curl -sf http://127.0.0.1:8000/rel/SHA256SUMS >/dev/null && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8000/rel/SHA256SUMS
+      - name: install.sh in a clean Alpine container (busybox wget, sha256sum)
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel "$ALPINE_IMAGE" sh -euc '
+              export HOME=/tmp/home && mkdir -p "$HOME"
+              sh /install.sh | tee /tmp/out
+              test -x "$HOME/.local/bin/foremain" && test -x "$HOME/.local/bin/abusd"
+              test -f "$HOME/.local/bin/foremain.wasm"
+              "$HOME/.local/bin/foremain" --version
+              "$HOME/.local/bin/abusd" 2>&1 | grep -q "abusd: usage"
+              grep -q "SHA-256 matches SHA256SUMS" /tmp/out
+              grep -q "skipping attestation check: gh" /tmp/out
+              grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
+              # Nothing but ~/.local/bin was written in HOME: no startup file edited.
+              test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
+            '
+      - name: install.sh --audit and the npm runner run foremain once and leave nothing
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -v "$PWD/npm:/npm:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel -e FOREMAIN_NO_ATTESTATION=1 "$NODE_IMAGE" sh -euc '
+              export HOME=/tmp/home && mkdir -p "$HOME"
+              sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v1\"" /tmp/a.json
+              test ! -e "$HOME/.local/bin/foremain"
+              node /npm/foremain/bin/foremain.js audit --no-save --json > /tmp/b.json && grep -q "\"schema\": \"audit.v1\"" /tmp/b.json
+              test -z "$(ls -d /tmp/foremain-* 2>/dev/null)"
+            '
+      - name: install.sh refuses a checksum mismatch (Alpine)
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/bad "$ALPINE_IMAGE" sh -uc '
+              if sh /install.sh > /tmp/out 2>&1; then cat /tmp/out; echo "install.sh accepted a bad checksum"; exit 1; fi
+              cat /tmp/out
+              grep -q "SHA256SUMS says" /tmp/out
+              test ! -e "$HOME/.local/bin/foremain"
+            '
+      - name: install.sh in a clean Debian container (curl, sha256sum), a harness on PATH, PATH already set
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel "$DEBIAN_IMAGE" bash -euc '
+              apt-get update -qq && apt-get install -y -qq curl > /dev/null
+              mkdir -p /opt/fake && printf "#!/bin/sh\n" > /opt/fake/codex && chmod +x /opt/fake/codex
+              export PATH="$HOME/.local/bin:/opt/fake:$PATH"
+              sh /install.sh | tee /tmp/out
+              foremain --version
+              grep -q "foremain adapter install codex" /tmp/out
+              if grep -q "export PATH" /tmp/out; then echo "printed a PATH line with ~/.local/bin on PATH"; exit 1; fi
+            '
+      - name: cargo install --path crates/foremain --locked in a clean Rust container
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -e CARGO_TARGET_DIR=/tmp/target "$RUST_IMAGE" bash -euc '
+            cd /src
+            cargo install --path crates/foremain --locked --root /tmp/inst
+            /tmp/inst/bin/foremain --version
+          '

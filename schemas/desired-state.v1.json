@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StateFile",
+  "description": "`foremain.state.yaml` (`desired-state.v1`).",
+  "type": "object",
+  "properties": {
+    "locked": {
+      "description": "Managed entries a later scope (a person's state, a machine file)\nmay not override or exclude.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "scope": {
+      "description": "`person` or `team`.",
+      "$ref": "#/$defs/ScopeKind"
+    },
+    "signers": {
+      "description": "The allowed-signers file, relative to the repo root. Default\n`allowed_signers`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "scope"
+  ],
+  "$defs": {
+    "ScopeKind": {
+      "description": "Whose state a scope is.",
+      "oneOf": [
+        {
+          "description": "A team's state, layered first.",
+          "type": "string",
+          "const": "team"
+        },
+        {
+          "description": "One person's state, layered over the team's.",
+          "type": "string",
+          "const": "person"
+        },
+        {
+          "description": "One machine's file, layered last.",
+          "type": "string",
+          "const": "machine"
+        }
+      ]
+    }
+  }
+}

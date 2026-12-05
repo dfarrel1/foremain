@@ -1,0 +1,68 @@
+#!/bin/bash
+# First-boot part added by modules/dev-host: installs an on-host idle stop.
+# The host powers itself off (instance shutdown behavior "stop": the disk stays)
+# after ${idle_minutes} minutes with nothing using it. It depends on nothing off the host.
+# In use means one of:
+#   an SSH or SSM session (an SSM port forward included) younger than ${max_session_hours} hours
+#   a process matching the busy pattern younger than ${max_busy_hours} hours (pattern: '${busy_pattern}')
+#   a GPU above 10 percent utilization
+#   the hold file /etc/dev-host-hold touched less than 24 hours ago
+# The clock starts at boot, so a host that was just started always gets the full window.
+set -eu
+install -d /usr/local/sbin
+cat > /usr/local/sbin/dev-host-idle-stop <<'SCRIPT'
+#!/usr/bin/env bash
+IDLE_MINUTES=${idle_minutes}
+MAX_SESSION_HOURS=${max_session_hours}
+MAX_BUSY_HOURS=${max_busy_hours}
+BUSY_PATTERN='${busy_pattern}'
+HOLD=/etc/dev-host-hold
+HOLD_MAX_HOURS=24
+STAMP=/run/dev-host-last-used
+[ -f "$STAMP" ] || touch "$STAMP"
+young() { # young <pattern> <hours>: a matching process started less than <hours> ago
+  local pid age
+  for pid in $(pgrep -f "$1"); do
+    age="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')"
+    [ -n "$age" ] && [ "$age" -lt $(( $2 * 3600 )) ] && return 0
+  done
+  return 1
+}
+used=""
+young '^sshd: .*@' "$MAX_SESSION_HOURS" && used="an SSH session"
+young ssm-session-worker "$MAX_SESSION_HOURS" && used="$${used:-an SSM session}"
+[ -n "$BUSY_PATTERN" ] && young "$BUSY_PATTERN" "$MAX_BUSY_HOURS" && used="$${used:-a busy process}"
+if command -v nvidia-smi >/dev/null 2>&1; then
+  gpu="$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -1 | tr -d ' ')"
+  [ -n "$gpu" ] && [ "$gpu" -gt 10 ] && used="$${used:-a GPU at $gpu percent}"
+elif grep -qs 0x10de /sys/bus/pci/devices/*/vendor; then
+  # An NVIDIA device with no nvidia-smi: GPU use cannot be seen, so say so.
+  logger -t dev-host-idle-stop "GPU host without nvidia-smi: GPU use is not seen by the idle stop; install nvidia-utils for the driver"
+fi
+[ -f "$HOLD" ] && [ $(( $(date +%s) - $(stat -c %Y "$HOLD") )) -lt $(( HOLD_MAX_HOURS * 3600 )) ] && used="$${used:-the hold file}"
+if [ -n "$used" ]; then touch "$STAMP"; exit 0; fi
+quiet=$(( $(date +%s) - $(stat -c %Y "$STAMP") ))
+if [ "$quiet" -ge $(( IDLE_MINUTES * 60 )) ]; then
+  logger -t dev-host-idle-stop "nothing used this host for $(( quiet / 60 )) minutes: powering off"
+  systemctl poweroff
+fi
+SCRIPT
+chmod 0755 /usr/local/sbin/dev-host-idle-stop
+cat > /etc/systemd/system/dev-host-idle-stop.service <<'UNIT'
+[Unit]
+Description=Power off this temporary host when nothing has used it
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dev-host-idle-stop
+UNIT
+cat > /etc/systemd/system/dev-host-idle-stop.timer <<'UNIT'
+[Unit]
+Description=Check every 5 minutes whether this temporary host is in use
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now dev-host-idle-stop.timer

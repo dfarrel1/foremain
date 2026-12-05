@@ -1,0 +1,712 @@
+//! The `foremain` command.
+//!
+//! The whole command tree of design section 8.1 is declared here so the
+//! surface is visible and testable. Commands that are built run; every other
+//! command prints "designed, not built" and exits 2.
+
+use std::ffi::OsString;
+use std::process::ExitCode;
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+
+pub mod adapter_cmd;
+pub mod audit;
+pub mod bus;
+pub mod bus_status;
+pub mod bus_watch;
+pub mod claims;
+pub mod code_claims_cmd;
+pub mod config_cmd;
+pub mod converge_cmd;
+pub mod doctor;
+pub mod doctor_codex;
+pub mod forge_cmd;
+pub mod fun_cmd;
+pub mod git_hook;
+pub mod hook;
+pub mod inchworm_cmd;
+pub mod instructions;
+pub mod issue_cmd;
+pub mod lab;
+pub mod loop_cmd;
+pub mod no_personal;
+pub mod otel;
+pub mod peripheral;
+pub mod repo;
+pub mod review;
+pub mod run_cmd;
+pub mod scan_cmd;
+pub mod serve_cmd;
+pub mod sessions;
+pub mod shim;
+pub mod skills_install;
+pub mod team_cmd;
+pub mod tools;
+pub mod track_cmd;
+pub mod track_start;
+pub mod usage;
+
+/// Exit code of an unbuilt command.
+pub const EXIT_NOT_BUILT: u8 = 2;
+
+/// One command group of design section 8.1: its name, purpose and verbs.
+/// A group with no verbs is a single command.
+#[derive(Debug)]
+pub struct Group {
+    /// Subcommand name.
+    pub name: &'static str,
+    /// One-line purpose.
+    pub about: &'static str,
+    /// Verbs under it, empty for a single command.
+    pub verbs: &'static [&'static str],
+}
+
+/// The command surface of design section 8.1.
+pub const SURFACE: &[Group] = &[
+    Group {
+        name: "adapter",
+        about: "Write, remove or show one harness's wiring; dry run by default",
+        verbs: &["install", "uninstall", "status"],
+    },
+    Group {
+        name: "run",
+        about: "Start any agent with session registration, cold start and a post-exit check",
+        verbs: &[],
+    },
+    Group {
+        name: "hook",
+        about: "Every hook, for every harness",
+        verbs: &[],
+    },
+    Group {
+        name: "git-hook",
+        about: "Git hook dispatcher: foremAIn's checks, then the repo's own hook",
+        verbs: &[],
+    },
+    Group {
+        name: "track",
+        about: "Track records and worktree per track",
+        verbs: &[
+            "pickup",
+            "update",
+            "release",
+            "list",
+            "commit",
+            "lint",
+            "whoami",
+            "check-stale",
+            "start",
+            "status",
+            "stop",
+        ],
+    },
+    Group {
+        name: "issue",
+        about: "Take, release, list and check issues, so teammates and their agents never work on the same one",
+        verbs: &["take", "release", "list", "check"],
+    },
+    Group {
+        name: "bus",
+        about: "Post and read messages between sessions",
+        verbs: &[
+            "post",
+            "read",
+            "tail",
+            "ack",
+            "cursor",
+            "mcp",
+            "import-legacy",
+            "service",
+            "watch",
+        ],
+    },
+    Group {
+        name: "top",
+        about: "Live view of every session of every harness",
+        verbs: &[],
+    },
+    Group {
+        name: "lens",
+        about: "Live side-pane view of any harness's actions, asks and optional local guide",
+        verbs: &[],
+    },
+    Group {
+        name: "asks",
+        about: "The needs-you queue in a terminal",
+        verbs: &["list", "answer", "dismiss", "raise"],
+    },
+    Group {
+        name: "map",
+        about: "Text work map: tracks, sessions, open asks, recent bus traffic",
+        verbs: &[],
+    },
+    Group {
+        name: "sessions",
+        about: "Find, reopen, name and publish sessions",
+        verbs: &["scan", "open", "name", "publish", "keeper", "overwatch"],
+    },
+    Group {
+        name: "worktree",
+        about: "Remove worktrees whose branch is proven merged",
+        verbs: &["reap"],
+    },
+    Group {
+        name: "coldstart",
+        about: "Leave, run, view or remove this repo's cold-start marker",
+        verbs: &["leave", "check", "show", "clear"],
+    },
+    Group {
+        name: "closeout",
+        about: "The cleanliness checks, each result, and the verdict",
+        verbs: &["check"],
+    },
+    Group {
+        name: "check",
+        about: "Run the repo's check: and record the result",
+        verbs: &["run"],
+    },
+    Group {
+        name: "next-id",
+        about: "Next free record number across every remote branch",
+        verbs: &[],
+    },
+    Group {
+        name: "config",
+        about: "The effective config; migrate a version 1 marker",
+        verbs: &["get", "show", "migrate"],
+    },
+    Group {
+        name: "adopt",
+        about: "Write .foremain.yaml and ignore lines; copy chosen templates",
+        verbs: &[],
+    },
+    Group {
+        name: "instructions",
+        about: "Write or refresh the managed block in a harness's instruction file",
+        verbs: &["render"],
+    },
+    Group {
+        name: "memory",
+        about: "Copy missing memory seeds; report the memory index size",
+        verbs: &["seed", "budget"],
+    },
+    Group {
+        name: "scratch",
+        about: "Report and clean session temp space",
+        verbs: &["sweep", "watch", "report"],
+    },
+    Group {
+        name: "pr",
+        about: "Predict which open PRs conflict",
+        verbs: &["overlap"],
+    },
+    Group {
+        name: "ci",
+        about: "CI gates",
+        verbs: &[
+            "track-lint",
+            "instructions-size",
+            "agent-refs",
+            "scan",
+            "no-personal",
+        ],
+    },
+    Group {
+        name: "fun",
+        about: "Draw a card; check flashcards against their source docs",
+        verbs: &["deal", "check", "weights", "off", "on", "stats"],
+    },
+    Group {
+        name: "loop",
+        about: "The keep/discard loop",
+        verbs: &["new", "run", "status", "stop", "finish"],
+    },
+    Group {
+        name: "code-claims",
+        about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
+        verbs: &["check"],
+    },
+    Group {
+        name: "scan",
+        about: "Scan agent configuration of every installed harness",
+        verbs: &[],
+    },
+    Group {
+        name: "converge",
+        about: "Pull this machine's desired state from a signed git repo and converge",
+        verbs: &["init", "status", "service"],
+    },
+    Group {
+        name: "team",
+        about: "A team of people, each with their own party, machines and agents (design 20)",
+        verbs: &["create", "invite", "join", "admit", "remove", "status"],
+    },
+    Group {
+        name: "forge",
+        about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
+        verbs: &["status", "pr", "note"],
+    },
+    Group {
+        name: "serve",
+        about: "Serve the phone page on a private listener",
+        verbs: &["run", "pair", "revoke", "status"],
+    },
+    Group {
+        name: "prompt-line",
+        about: "One short line for a shell prompt",
+        verbs: &[],
+    },
+    Group {
+        name: "audit",
+        about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
+        verbs: &[],
+    },
+    Group {
+        name: "usage",
+        about: "Token use by every session, from the harnesses' own records (design 24)",
+        verbs: &["scan"],
+    },
+    Group {
+        name: "otel",
+        about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
+        verbs: &["export", "flush", "report"],
+    },
+    Group {
+        name: "review",
+        about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
+        verbs: &["inchworm"],
+    },
+    Group {
+        name: "inchworm",
+        about: "The inchworm gate for runs over 30 minutes (design 38)",
+        verbs: &["check", "fix", "status"],
+    },
+    Group {
+        name: "lab",
+        about: "Controlled experiments on teams of agents (docs/experiments.md)",
+        verbs: &["plan", "run", "report"],
+    },
+    Group {
+        name: "peripheral",
+        about: "Peripheral awareness: the context sessions start with, per machine (design 30)",
+        verbs: &["fingerprint", "diff", "fleet", "converge"],
+    },
+    Group {
+        name: "doctor",
+        about: "Dependencies, PATH order and config directories",
+        verbs: &[],
+    },
+];
+
+fn rest() -> Arg {
+    Arg::new("args")
+        .num_args(0..)
+        .trailing_var_arg(true)
+        .allow_hyphen_values(true)
+        .help("Arguments (this command is designed, not built)")
+}
+
+fn json_flag() -> Arg {
+    Arg::new("json")
+        .long("json")
+        .action(ArgAction::SetTrue)
+        .help("Print the result as JSON")
+}
+
+fn no_personal_command() -> Command {
+    Command::new("no-personal")
+        .about(
+            "Fail on home paths, email addresses and host names that identify people (design 12.4)",
+        )
+        .arg(
+            Arg::new("root")
+                .long("root")
+                .value_name("DIR")
+                .default_value(".")
+                .help("Tree to scan"),
+        )
+        .arg(Arg::new("needles").long("needles").value_name("FILE").help(
+            "Private strings, one per line [default: $XDG_CONFIG_HOME/foremain/needles if present]",
+        ))
+        .arg(
+            Arg::new("hash-word")
+                .long("hash-word")
+                .value_name("WORD")
+                .help("Print the built-in private-word list entry for WORD, scan nothing"),
+        )
+        .arg(json_flag())
+}
+
+fn hook_args(sub: Command) -> Command {
+    sub.arg(
+        Arg::new("harness")
+            .long("harness")
+            .value_name("HARNESS")
+            .required(true)
+            .help("The harness whose hook input arrives on stdin (claude-code, codex, pi, hermes, gemini, antigravity)"),
+    )
+    .arg(Arg::new("bus").long("bus").value_name("NAME").help(
+        "The bus to deliver from, for hooks that run outside the project (Hermes's gateway)",
+    ))
+    .arg(Arg::new("repo").long("repo").value_name("DIR").help(
+        "The repository the session works in, for hooks that run outside it (Hermes's gateway); a working directory inside the same repository still wins",
+    ))
+    .arg(Arg::new("session").long("session").value_name("ID").help(
+        "The session id to record and deliver for, in place of the hook input's (one Hermes profile is one session)",
+    ))
+    .arg(
+        Arg::new("from-plugin")
+            .long("from-plugin")
+            .action(ArgAction::SetTrue)
+            .help("Called by a harness plugin: stay silent where the repo wires foremAIn itself"),
+    )
+    .arg(Arg::new("event").required(true).value_name("EVENT").help(
+        "session.start, prompt.submit, tool.before, turn.end, context.compact or session.end",
+    ))
+}
+
+fn git_hook_command() -> Command {
+    Command::new("git-hook")
+        .about("Git hook dispatcher: foremAIn's checks, then the repo's own hook")
+        .arg(
+            Arg::new("name")
+                .required(true)
+                .value_name("HOOK")
+                .help("The git hook's name (pre-commit, commit-msg, pre-push, post-checkout, ...)"),
+        )
+        .arg(
+            Arg::new("args")
+                .num_args(0..)
+                .trailing_var_arg(true)
+                .allow_hyphen_values(true)
+                .value_parser(clap::value_parser!(OsString))
+                .help("The arguments git passed to the hook"),
+        )
+}
+
+/// True when `path` (a group and optionally a verb) is a built command.
+pub fn is_built(path: &[&str]) -> bool {
+    match path {
+        [
+            "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
+            | "review" | "fun" | "audit" | "scan",
+        ]
+        | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
+        | ["usage", "scan"]
+        | ["code-claims", "check"]
+        | ["otel", "export" | "flush" | "report"]
+        | ["review", "inchworm"]
+        | ["lab", "plan" | "run" | "report"]
+        | ["loop", "new" | "run" | "status" | "stop" | "finish"]
+        | ["converge", "init" | "status"]
+        | ["ci", "no-personal" | "track-lint"] => true,
+        ["config", verb] => ["get", "show", "migrate"].contains(verb),
+        ["peripheral", verb] => peripheral::BUILT.contains(verb),
+        ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
+        ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
+        ["team", verb] => team_cmd::BUILT.contains(verb),
+        ["issue", verb] => issue_cmd::BUILT.contains(verb),
+        _ => tools::BUILT.contains(&path) || sessions::builds(path),
+    }
+}
+
+/// The groups that build their own command tree.
+fn own_command(name: &str) -> Option<Command> {
+    Some(match name {
+        "bus" => bus::command(),
+        "forge" => forge_cmd::command(),
+        "team" => team_cmd::command(),
+        "serve" => serve_cmd::command(),
+        "audit" => audit::command(),
+        "usage" => usage::command(),
+        "peripheral" => peripheral::command(),
+        "otel" => otel::command(),
+        "review" => review::command(),
+        "inchworm" => inchworm_cmd::command(),
+        "lab" => lab::command(),
+        "scan" => scan_cmd::command(),
+        "loop" => loop_cmd::command(),
+        "fun" => fun_cmd::command(),
+        _ => return None,
+    })
+}
+
+/// Build the full command tree.
+pub fn command() -> Command {
+    let mut root = Command::new("foremain")
+        .version(foremain_core::VERSION)
+        .about("Run coding agents on serious engineering work, with a person in charge")
+        .subcommand_required(true)
+        .arg_required_else_help(true);
+    for g in SURFACE {
+        if let Some(own) = own_command(g.name) {
+            root = root.subcommand(own);
+            continue;
+        }
+        if let Some(built) = sessions::command(g.name) {
+            root = root.subcommand(built.about(g.about));
+            continue;
+        }
+        let mut sub = Command::new(g.name).about(g.about);
+        match g.name {
+            "track" => sub = track_cmd::command(),
+            "issue" => sub = issue_cmd::command(),
+            "config" => sub = config_cmd::command(),
+            "adopt" => sub = config_cmd::adopt_command(),
+            "doctor" => sub = sub.arg(json_flag()),
+            "converge" => sub = converge_cmd::command(),
+            "hook" => sub = hook_args(sub),
+            "adapter" => sub = adapter_cmd::command(),
+            "run" => sub = run_cmd::command(),
+            "code-claims" => sub = code_claims_cmd::command(),
+            "git-hook" => sub = git_hook_command(),
+            _ if g.verbs.is_empty() => {
+                sub = match tools::single_command(g.name) {
+                    Some(built) => built.about(g.about),
+                    None => sub.arg(rest()),
+                };
+            }
+            _ => {
+                sub = sub.subcommand_required(true);
+                for v in g.verbs {
+                    sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
+                        no_personal_command()
+                    } else if (g.name, *v) == ("ci", "track-lint") {
+                        Command::new("track-lint")
+                            .about("Every track record parses, has no duplicate keys and is keyed by its file name")
+                            .arg(json_flag())
+                    } else if let Some(built) = tools::verb_command(g.name, v) {
+                        built
+                    } else {
+                        Command::new(*v).arg(rest())
+                    });
+                }
+            }
+        }
+        root = root.subcommand(sub);
+    }
+    root
+}
+
+fn not_built(path: &str) -> ExitCode {
+    eprintln!(
+        "foremain {path}: {} (design section 8.1)",
+        foremain_core::NOT_BUILT
+    );
+    ExitCode::from(EXIT_NOT_BUILT)
+}
+
+/// `work` verbs the binary answers when invoked as `work` (design 8.1),
+/// each the same as `foremain track <verb>`.
+pub const WORK_ALIAS_VERBS: &[&str] = &[
+    "pickup",
+    "update",
+    "release",
+    "list",
+    "check-stale",
+    "whoami",
+    "commit",
+];
+
+/// Rewrite the arguments of an invocation as `work` into `foremain track`
+/// arguments; `Err` carries the message for a verb the alias does not take.
+pub fn work_alias(args: Vec<OsString>) -> Result<Vec<OsString>, String> {
+    let verb = args.get(1).and_then(|v| v.to_str()).unwrap_or("");
+    if WORK_ALIAS_VERBS.contains(&verb) {
+        let mut out = vec![OsString::from("foremain"), OsString::from("track")];
+        out.extend(args.into_iter().skip(1));
+        return Ok(out);
+    }
+    if matches!(verb, "" | "-h" | "--help" | "help") {
+        return Ok(vec![
+            OsString::from("foremain"),
+            OsString::from("track"),
+            OsString::from("--help"),
+        ]);
+    }
+    let why = match verb {
+        "bus" => "the bus is `foremain bus` now (post, read, tail, ack, cursor)",
+        "cluster" | "role" | "file" | "decisions" | "queued" | "migrate" => {
+            "it is not carried into foremAIn (design 8.1: dropped, nothing calls it)"
+        }
+        _ => "it is not a `work` verb",
+    };
+    Err(format!(
+        "work {verb}: not answered by foremAIn's `work` alias: {why}\n  verbs: {}",
+        WORK_ALIAS_VERBS.join(", ")
+    ))
+}
+
+/// Parse `args` and run the command.
+pub fn main_with<I, T>(args: I) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    // Reached as `git` through the shim's link (design 4.4).
+    if args
+        .first()
+        .and_then(|a| std::path::Path::new(a).file_stem())
+        .is_some_and(|s| s == "git")
+    {
+        return shim::run(&args);
+    }
+    if let Some(code) = bus::deliver_early(&args) {
+        return code;
+    }
+    let invoked_as = args
+        .first()
+        .and_then(|a| {
+            std::path::Path::new(a)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default();
+    let mut ctx = repo::Ctx::from_process();
+    if invoked_as == "work" {
+        match work_alias(args) {
+            Ok(a) => args = a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        }
+        ctx.work_alias = true;
+    }
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    let mut io = repo::Io {
+        out: &mut out,
+        err: &mut err,
+    };
+    match run_inner(args, &ctx, &mut io) {
+        Code::Injected(c) => ExitCode::from(c),
+        Code::Process(c) => c,
+    }
+}
+
+/// How a command reported its exit status: commands that take injected
+/// surroundings return a number; the others return the process exit code.
+enum Code {
+    Injected(u8),
+    Process(ExitCode),
+}
+
+/// Parse `args` and run the command against supplied surroundings; returns
+/// the exit code. Tests call this for `track`, `config`, `adopt` and
+/// `ci track-lint`, which read everything from `ctx` and write to `io`.
+/// Other commands run against the process's own surroundings, and their
+/// exit code is reported as 0, 2 (not built) or 1.
+pub fn run_with(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> u8 {
+    match run_inner(args, ctx, io) {
+        Code::Injected(c) => c,
+        Code::Process(c) if c == ExitCode::SUCCESS => 0,
+        Code::Process(c) if c == ExitCode::from(EXIT_NOT_BUILT) => EXIT_NOT_BUILT,
+        Code::Process(_) => 1,
+    }
+}
+
+fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
+    let matches = match command().try_get_matches_from(args) {
+        Ok(m) => m,
+        Err(e) => {
+            // Help and version go to standard output; usage errors to standard error.
+            if e.use_stderr() {
+                let _ = write!(io.err, "{}", e.render());
+                return Code::Injected(2);
+            }
+            let _ = write!(io.out, "{}", e.render());
+            return Code::Injected(0);
+        }
+    };
+    Code::Injected(match matches.subcommand() {
+        Some(("track", gm)) => track_cmd::run(gm, ctx, io),
+        Some(("issue", gm)) => issue_cmd::run(gm, ctx, io),
+        Some(("config", gm)) => config_cmd::run(gm, ctx, io),
+        Some(("adopt", gm)) => config_cmd::adopt(gm, ctx, io),
+        Some(("ci", gm)) if matches!(gm.subcommand(), Some(("track-lint", _))) => {
+            let json = gm.subcommand().is_some_and(|(_, lm)| lm.get_flag("json"));
+            match repo::Repo::discover(ctx) {
+                Ok(r) => track_cmd::lint(json, &r, io).unwrap_or(1),
+                Err(e) => {
+                    let _ = writeln!(io.err, "foremain ci track-lint: {e}");
+                    1
+                }
+            }
+        }
+        _ => return Code::Process(dispatch(&matches)),
+    })
+}
+
+fn dispatch(m: &ArgMatches) -> ExitCode {
+    let Some((group, gm)) = m.subcommand() else {
+        return ExitCode::from(2);
+    };
+    if let Some(code) = tools::dispatch(group, gm.subcommand(), gm) {
+        return code;
+    }
+    if let Some(code) = sessions::dispatch(group, gm) {
+        return code;
+    }
+    match (group, gm.subcommand()) {
+        ("doctor", _) => doctor::run(gm.get_flag("json")),
+        ("hook", _) => hook::run(
+            gm.get_one::<String>("harness").map_or("", String::as_str),
+            gm.get_one::<String>("event").map_or("", String::as_str),
+            &hook::Opts {
+                from_plugin: gm.get_flag("from-plugin"),
+                bus: gm.get_one::<String>("bus").cloned(),
+                repo: gm.get_one::<String>("repo").cloned(),
+                session: gm.get_one::<String>("session").cloned(),
+            },
+        ),
+        ("bus", _) => bus::run(gm),
+        ("converge", _) => converge_cmd::run(gm),
+        ("forge", _) => forge_cmd::run(gm),
+        ("team", _) => team_cmd::run(gm),
+        ("serve", _) => serve_cmd::run(gm),
+        ("audit", _) => audit::run(gm),
+        ("usage", _) => usage::run(gm),
+        ("otel", _) => otel::run(gm),
+        ("review", _) => review::run(gm),
+        ("peripheral", _) => peripheral::run(gm),
+        ("lab", _) => lab::run(gm),
+        ("scan", _) => scan_cmd::run(gm),
+        ("loop", _) => loop_cmd::run(gm),
+        ("inchworm", _) => inchworm_cmd::run(gm),
+        ("fun", _) => fun_cmd::run(gm),
+        ("adapter", _) => adapter_cmd::run(gm),
+        ("run", _) => run_cmd::run(gm),
+        ("code-claims", _) => code_claims_cmd::run(gm),
+        ("git-hook", _) => {
+            let name = gm.get_one::<String>("name").map_or("", String::as_str);
+            let args: Vec<OsString> = gm
+                .get_many::<OsString>("args")
+                .map_or_else(Vec::new, |v| v.cloned().collect());
+            git_hook::run(name, &args)
+        }
+        ("ci", Some(("no-personal", nm))) => {
+            if let Some(w) = nm.get_one::<String>("hash-word") {
+                let w = w.to_ascii_lowercase();
+                let h = format!("{:016x}", foremain_core::personal::word_hash(&w));
+                println!(
+                    "    ({}, 0x{}_{}_{}_{}),",
+                    w.len(),
+                    &h[0..4],
+                    &h[4..8],
+                    &h[8..12],
+                    &h[12..16]
+                );
+                return ExitCode::SUCCESS;
+            }
+            let root = nm.get_one::<String>("root").map_or(".", String::as_str);
+            no_personal::run_cli(
+                root,
+                nm.get_one::<String>("needles").map(String::as_str),
+                nm.get_flag("json"),
+            )
+        }
+        (g, Some((verb, _))) => not_built(&format!("{g} {verb}")),
+        (g, None) => not_built(g),
+    }
+}

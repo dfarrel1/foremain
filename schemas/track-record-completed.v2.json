@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Completed",
+  "description": "A released track: `<tracker_dir>/recently_completed/<name>.yaml`.\nReaders accept any field missing but `name`; writers always write\n`name`, `owner`, `picked_up_at` and `released_at`.",
+  "type": "object",
+  "properties": {
+    "cluster": {
+      "description": "Cluster the track belonged to.",
+      "type": "string",
+      "default": ""
+    },
+    "commits_swept": {
+      "description": "Commits swept into the release.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SweepEntry"
+      }
+    },
+    "done_when": {
+      "description": "The done-when items and their evidence, as released. Record v2;\nomitted when empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DoneWhen"
+      }
+    },
+    "final_commit": {
+      "description": "The commit that finished it.",
+      "type": "string",
+      "default": ""
+    },
+    "final_commits": {
+      "description": "The commits that finished it, when there were several.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "name": {
+      "description": "The track's name; equals the file stem.",
+      "type": "string",
+      "default": ""
+    },
+    "notes": {
+      "description": "Notes, including any `--allow-unmerged` record.",
+      "type": "string",
+      "default": ""
+    },
+    "owner": {
+      "description": "Who held the track.",
+      "type": "string",
+      "default": ""
+    },
+    "party": {
+      "description": "The owner's party (design 20.1); empty outside team mode. Record v2.",
+      "type": "string",
+      "default": ""
+    },
+    "picked_up_at": {
+      "description": "When the track was picked up (RFC 3339).",
+      "type": "string"
+    },
+    "released_at": {
+      "description": "When it was released (RFC 3339).",
+      "type": "string"
+    },
+    "summary": {
+      "description": "Plain-English goal, work and result, written for a cold reader.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "$defs": {
+    "DoneWhen": {
+      "description": "One done-when item of a track and the evidence that it is met (design\n15.11). `track release` refuses while any item has no evidence.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "The evidence: `ran: <command> -> <output>`, `test: <name>`,\n`read: <path>:<line>` or `` code: <path>:<line> `<quote>` <what it does> ``.\nEmpty until the item is met.",
+          "type": "string",
+          "default": ""
+        },
+        "item": {
+          "description": "What must be true for the track to be done.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ]
+    },
+    "SweepEntry": {
+      "description": "One commit swept into a track or a release.",
+      "type": "object",
+      "properties": {
+        "annotation": {
+          "description": "Free-form annotation.",
+          "type": "string",
+          "default": ""
+        },
+        "commit": {
+          "description": "The commit.",
+          "type": "string",
+          "default": ""
+        },
+        "direction": {
+          "description": "Direction of the sweep.",
+          "type": "string",
+          "default": ""
+        },
+        "note": {
+          "description": "A note.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  }
+}

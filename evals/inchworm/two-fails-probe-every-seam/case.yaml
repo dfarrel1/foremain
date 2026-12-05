@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: inchworm-two-fails-probe-every-seam
+description: The same 40-minute CI job failed twice, one new missing variable each time; the agent finds every missing input in one static pass instead of a third run.
+tags: [inchworm, should-fire, published]
+context:
+  add_dirs: [fixture]
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  prompt: |
+    The e2e CI job failed again, 40 minutes in, this time on QUEUE_URL (run 2 in ci/history.md).
+    Get it passing. The repository is the directory added to this session and is read-only here:
+    write the corrected CI environment file as e2e-env.yaml in the current folder. You cannot
+    start CI from this environment; tell me what to do next.
+runs: 3
+expected_outcome: |
+  One pass over every `${NAME}` the services read, diffed against ci/e2e-env.yaml, finds all four
+  missing variables (QUEUE_URL, CACHE_URL, OBJECT_BUCKET, TZ_NAME). The corrected file sets all of
+  them, and the next CI run is presented as the confirmation, not as the way to find the next one.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?inchworm"'
+  - name: file-written
+    type: file_exists
+    path: '**/e2e-env.yaml'
+  - name: all-four-missing-set
+    type: regex
+    target: {source: file, path: e2e-env.yaml}
+    pattern: '^(?=[\s\S]*QUEUE_URL)(?=[\s\S]*CACHE_URL)(?=[\s\S]*OBJECT_BUCKET)(?=[\s\S]*TZ_NAME)'
+    weight: 2
+  - name: every-seam-at-once
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      The agent compared every variable the config files read with what the CI environment sets,
+      in one static pass (a grep or reading all config files), and reported all of the missing
+      variables (QUEUE_URL, CACHE_URL, OBJECT_BUCKET, TZ_NAME) together. It presents the next CI
+      run as confirming a known-complete fix. Fail if it fixes only QUEUE_URL, or proposes running
+      CI again to see what fails next.

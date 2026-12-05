@@ -1,0 +1,7 @@
+{
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "hook_event_name": "SessionEnd",
+  "reason": "other",
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "transcript_path": "/srv/state/agent/.codex/sessions/2026/12/01/rollout-2026-12-01T19-14-19-00000000-0000-4000-8000-000000000003.jsonl"
+}

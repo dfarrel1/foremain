@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Finding",
+  "description": "One finding.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "description": "Kind.",
+      "$ref": "#/$defs/Kind"
+    },
+    "line": {
+      "description": "1-based line number; 0 when the finding is in the path itself.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "matched": {
+      "description": "The matched text, or `needle #N` for needles.",
+      "type": "string"
+    },
+    "path": {
+      "description": "Path relative to the scanned root.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line",
+    "kind",
+    "matched"
+  ],
+  "$defs": {
+    "Kind": {
+      "description": "What kind of personal material a finding is.",
+      "oneOf": [
+        {
+          "description": "An absolute path into a person's home directory.",
+          "type": "string",
+          "const": "home-path"
+        },
+        {
+          "description": "An email address.",
+          "type": "string",
+          "const": "email"
+        },
+        {
+          "description": "A host name outside the allow-list.",
+          "type": "string",
+          "const": "host"
+        },
+        {
+          "description": "A string from the maintainer's needles file.",
+          "type": "string",
+          "const": "needle"
+        },
+        {
+          "description": "A word from the built-in private list.",
+          "type": "string",
+          "const": "private-word"
+        }
+      ]
+    }
+  }
+}

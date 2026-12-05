@@ -1,0 +1,19 @@
+{
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "acceptEdits",
+  "prompt_id": "00000000-0000-4000-8000-000000000002",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "tool_input": {
+    "file_path": "/srv/src/example.com/acme/widgets/notes.txt",
+    "new_string": "beta",
+    "old_string": "alpha",
+    "replace_all": false
+  },
+  "tool_name": "Edit",
+  "tool_use_id": "toolu_01",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/00000000-0000-4000-8000-000000000002.jsonl"
+}

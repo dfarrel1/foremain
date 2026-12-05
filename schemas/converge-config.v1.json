@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConvergeConfig",
+  "description": "This machine's pointer at a desired-state repo (`converge-config.v1`),\nwritten by `foremain converge init`.",
+  "type": "object",
+  "properties": {
+    "branch": {
+      "description": "The branch to follow; `HEAD` follows the remote's default branch.",
+      "type": "string"
+    },
+    "machine": {
+      "description": "This machine's name, which picks `machines/<machine>.yaml`.",
+      "type": "string"
+    },
+    "repo": {
+      "description": "The state repo: a URL or an absolute path.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "repo",
+    "branch",
+    "machine"
+  ]
+}

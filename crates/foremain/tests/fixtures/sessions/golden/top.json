@@ -1,0 +1,86 @@
+[
+ {
+  "active": 1799999800,
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "lastPrompt": "refactor the API client and keep the tests green",
+  "lastSaid": "Refactored the client; 42 tests pass.",
+  "machine": "host-a",
+  "named": true,
+  "session": "api-refactor",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000001",
+  "spoke": 1799999760,
+  "state": "busy"
+ },
+ {
+  "active": 1799999530,
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "lastPrompt": "push the release branch",
+  "lastSaid": "Ready to push; approve the command.",
+  "machine": "host-a",
+  "named": false,
+  "session": "push the release branch",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000002",
+  "spoke": 1799999520,
+  "state": "ask"
+ },
+ {
+  "active": 1799999360,
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "lastPrompt": "draft the release notes",
+  "lastSaid": "Drafted docs/release.md.",
+  "machine": "host-a",
+  "named": true,
+  "session": "release prep",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000003",
+  "spoke": 1799999350,
+  "state": "idle"
+ },
+ {
+  "active": 1799989260,
+  "cwd": "/srv/src/example.com/acme/gadgets",
+  "lastPrompt": "look at the flaky test",
+  "lastSaid": "It was a timing race; fixed.",
+  "machine": "host-a",
+  "named": false,
+  "session": "look at the flaky test",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000004",
+  "spoke": 1799989260,
+  "state": "idle"
+ },
+ {
+  "active": 1799999980,
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "lastPrompt": "start the dev server",
+  "lastSaid": "Dev server running in the background.",
+  "machine": "host-a",
+  "named": false,
+  "session": "start the dev server",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000005",
+  "spoke": 1799992810,
+  "state": "idle"
+ },
+ {
+  "active": 1799998800,
+  "cwd": "/srv/src/example.com/acme/gadgets",
+  "lastPrompt": "continue the migration",
+  "lastSaid": "You've hit your usage limit · resets 5pm (UTC)",
+  "machine": "host-a",
+  "named": false,
+  "session": "continue the migration",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000006",
+  "spoke": 1799998800,
+  "state": "limit"
+ },
+ {
+  "active": 1799999970,
+  "cwd": "/srv/src/example.com/acme/widgets/.claude/worktrees/fix-login",
+  "lastPrompt": "fix the login redirect",
+  "lastSaid": "Found it; patching the redirect.",
+  "machine": "host-a",
+  "named": false,
+  "session": "fix-login",
+  "sessionId": "aaaaaaaa-0000-4000-8000-000000000007",
+  "spoke": 1799999940,
+  "state": "busy"
+ }
+]

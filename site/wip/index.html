@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>foremAIn: work in progress</title>
+<style>
+/* VOICE a public status note: plain, exact, modest; status per capability, no stories
+   IDEA a field notebook page: dated, provisional, the code is the record
+   PICTURE the four-step evidence bar on every row
+   COLOUR the site's paper ground, ink, its one green for evidence, a hatched grey for untested
+   TYPE system UI, monospace for names
+   LAYOUT disclaimer box first; the scale it holds at; the table; how to help */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4ef,#0c1117);--ink:light-dark(#15202b,#e6edf3);--mute:light-dark(#4a5562,#9eabb8);--rule:light-dark(#d3d6cf,#27323e);--zone:light-dark(#ffffff,#111821);--p:light-dark(#17663a,#6fd08f);--w:light-dark(#7fae8f,#3f7a55);--hatch:light-dark(#b9bdb4,#3a4550);--link:light-dark(#1d5594,#86bdf2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;overflow-x:clip}
+.wrap{max-width:1120px;margin:0 auto;padding:0 max(4vw,16px)}
+header{padding:40px 0 20px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:24ch}
+h2{font-size:22px;margin:0 0 10px}
+p{max-width:70ch;margin:0 0 12px}
+a{color:var(--link)}
+code{font:14px ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+.note{background:var(--zone);border-left:4px solid var(--ink);padding:14px 18px;margin:8px 0 6px}
+.note p{margin:0 0 8px;max-width:none}.note p:last-child{margin:0}
+.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px;margin:18px 0 4px}
+.scale div{border-top:2px solid var(--ink);padding-top:8px}
+.scale b{display:block;font-size:24px;line-height:1.15}
+.scale span{color:var(--mute);font-size:14px}
+section{padding:26px 0;border-top:1px solid var(--rule)}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;color:var(--mute);font-size:14px;margin:4px 0 12px}
+.lv{display:inline-flex;gap:2px;vertical-align:middle}
+.lv i{display:block;width:15px;height:9px;background:var(--rule)}
+.lv.l4 i{background:var(--p)}.lv.l3 i:nth-child(-n+3){background:var(--p)}.lv.l2 i:nth-child(-n+2){background:var(--w)}.lv.l1 i:first-child{background:repeating-linear-gradient(45deg,var(--hatch) 0 3px,transparent 3px 6px)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:14px}
+td.c{font-weight:600}td small{display:block;color:var(--mute);font-weight:400}
+.scroll{overflow-x:auto}
+ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
+footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
+@media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
+</style></head><body>
+<header><div class="wrap">
+<h1>What's proven so far, and at what scale</h1>
+<div class="note">
+<p><b>Snapshot, 5 December 2026.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
+</div>
+<div class="scale">
+<div><b>1</b><span>person has used it so far</span></div>
+<div><b>1</b><span>agent tool in daily use (Claude Code)</span></div>
+<div><b>4–6</b><span>machines: a laptop, workstations, cloud hosts</span></div>
+<div><b>40–50</b><span>agent sessions at once, the most so far</span></div>
+</div>
+</div></header>
+
+<section><div class="wrap">
+<h2>Capability by capability</h2>
+<div class="key"><span><span class="lv l4"><i></i><i></i><i></i><i></i></span> proven in daily use at the scale above</span><span><span class="lv l3"><i></i><i></i><i></i><i></i></span> proven, still breaking at the top of that scale</span><span><span class="lv l2"><i></i><i></i><i></i><i></i></span> built and tested, little real use</span><span><span class="lv l1"><i></i><i></i><i></i><i></i></span> not yet exercised</span></div>
+<div class="scroll"><table>
+<thead><tr><th>Capability</th><th>Evidence</th><th>What the evidence is</th><th>Where it is still weak</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</div></section>
+
+<section><div class="wrap">
+<h2>What this means if you try it</h2>
+<ul>
+<li>Expect it to work for one person running Claude Code across a few machines.</li>
+<li>Treat team mode, other agent tools, the phone page and specialist routing as experimental. They have tests, not users.</li>
+<li>The version is 0.x: file formats and commands may still change.</li>
+</ul>
+<h2 style="margin-top:20px">How to help</h2>
+<ul>
+<li>Open an issue with what you ran, what you expected and what happened.</li>
+<li>If telemetry is on, attach the output of <code>foremain otel report</code>. It carries counts and timings, never prompts, commands or file contents.</li>
+<li>Most wanted: a second person installing it and joining a team.</li>
+</ul>
+</div></section>
+<div class="wrap"><footer>foremAIn · work in progress · the code is the record</footer></div>
+
+<script>
+{
+const R=[
+['Guards that refuse destructive actions before they run',4,'In daily use for over a year in the tools foremAIn grew from; refusals behave as designed.','Guards see actions, not intent: a person still words the approval for a deletion they want.'],
+['Keeping credentials out of files, logs and transcripts',4,'Daily practice for over a year with a password manager, one batched read per step.','Frequent sign-in prompts are a cost, and some work waits on a person signing in.'],
+['The inchworm doctrine: probe in seconds before a slow run',3,'A seconds-long probe repeatedly replaces hours of reruns.','Agents still drift into repeated long runs unless enforced. The 30-minute check that enforces it is new.'],
+['The session bus between agents and machines',3,'Carries every message between dozens of sessions on several machines.','Links between machines can stall or drop silently; a watchdog that redials is written, not yet in use. A message to a session that changed its id can be lost.'],
+['Tracks and worktrees: one branch per piece of work',3,'Daily practice for over a year.','With 40 or more agents on one repository, branch conflicts and pull-request upkeep become a large share of the effort.'],
+['Telemetry (OpenTelemetry) and saved queries',3,'Running across machines; it is how the figures on this page were found.','Machine names can split one machine into several in the reports.'],
+['foremain top: one view of every session and job',3,'Used all day.','Its session states were wrong at the largest scale; fixed, still new.'],
+['Many agent sessions working one program together',2,'Has delivered large amounts of merged work.','The least proven part. At 40–50 sessions only about a quarter of model use goes to the work itself; the rest is coordination, waiting and very long contexts.'],
+['Recovering sessions after a restart',2,'Built with tests.','The full restart drill has not been run.'],
+['The inchworm check before runs over 30 minutes',2,'Built; in early use.','Days of use, not months.'],
+['Routing work to specialist AI tools (images, video)',2,'Designed and in early use.','Days of use.'],
+['Other agent tools (Codex, Gemini CLI, Antigravity, pi, Hermes)',2,'Adapters built and tested against recorded sessions.','No daily use yet.'],
+['The phone page',2,'Built with CI tests.','Not yet used on real phones.'],
+['Teams: more than one person',1,'Test identities only.','No second person has used it. This release is how that evidence starts.'],
+['Installing from the README alone',1,'Being checked on a clean machine before release.','Not yet done by a stranger.']
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N={4:'proven in daily use',3:'proven, still breaking at scale',2:'built, little real use',1:'not yet exercised'};
+document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">${esc(c)}</td><td><span class="lv l${l}" title="${N[l]}"><i></i><i></i><i></i><i></i></span><small>${N[l]}</small></td><td>${esc(e)}</td><td>${esc(w)}</td></tr>`).join('');
+}
+</script>
+</body></html>

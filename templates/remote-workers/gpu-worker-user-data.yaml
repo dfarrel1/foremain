@@ -1,0 +1,75 @@
+#cloud-config
+# Generic single-GPU open-weights worker (loopback-only Ollama over SSM).
+hostname: gpu-worker
+package_update: true
+package_upgrade: true
+packages:
+  - ubuntu-drivers-common
+  - curl
+  - jq
+  - git
+  - tmux
+  - zstd
+write_files:
+  - path: /etc/systemd/system/ollama.service.d/override.conf
+    permissions: "0644"
+    content: |
+      [Service]
+      Environment="OLLAMA_HOST=127.0.0.1:11434"
+      Environment="OLLAMA_CONTEXT_LENGTH=65536"
+      Environment="OLLAMA_FLASH_ATTENTION=1"
+      Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+      Environment="OLLAMA_KEEP_ALIVE=30m"
+  - path: /etc/systemd/system/gpu-worker-pull.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Pull default open-weights model once Ollama is live
+      After=network-online.target ollama.service
+      Wants=network-online.target ollama.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/bin/gpu-worker-pull
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/bin/gpu-worker-pull
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      MODEL="${FOREMAIN_WORKER_MODEL:-qwen3-coder:30b-a3b-q8_0}"
+      for _ in $(seq 1 30); do
+        curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break
+        sleep 2
+      done
+      ollama list 2>/dev/null | awk '{print $1}' | grep -qxF "$MODEL" || ollama pull "$MODEL"
+  - path: /usr/local/bin/gpu-worker-check
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      rc=0
+      row() { printf '%-4s %s\n' "$1" "$2"; [ "$1" = ok ] || rc=1; }
+      nvidia-smi --query-gpu=name,memory.total --format=csv,noheader >/dev/null 2>&1 && row ok "GPU ready" || row FAIL "nvidia-smi unavailable"
+      systemctl is-active --quiet ollama && row ok "ollama active" || row FAIL "ollama inactive"
+      ss -tlnp 2>/dev/null | grep -q '127\.0\.0\.1:11434' && row ok "loopback 127.0.0.1:11434" || row FAIL "not listening on loopback"
+      exit $rc
+runcmd:
+  # The driver, then the nvidia-smi package for that driver's branch
+  # (ubuntu-drivers installs the driver alone).
+  - - bash
+    - -c
+    - >-
+      ubuntu-drivers install --gpgpu &&
+      v=$(dpkg-query -W -f='${Package}\n' 'nvidia-driver-*-server' 2>/dev/null | grep -oE '[0-9]+' | head -1) &&
+      [ -n "$v" ] && apt-get install -y "nvidia-utils-$v-server"
+  # Pinned; bump deliberately.
+  - [bash, -c, "curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.40.19 sh"] # no-personal: allow
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, ollama.service]
+  - [systemctl, enable, gpu-worker-pull.service]
+power_state:
+  mode: reboot
+  message: "Rebooting once to load NVIDIA driver"
+  timeout: 30
+  condition: "! nvidia-smi >/dev/null 2>&1"

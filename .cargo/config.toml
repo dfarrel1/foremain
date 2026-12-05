@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# foremain.wasm runs in a host that supplies no imports and caps memory at
+# 256 pages (16 MiB); design section 7.1.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--max-memory=16777216"]

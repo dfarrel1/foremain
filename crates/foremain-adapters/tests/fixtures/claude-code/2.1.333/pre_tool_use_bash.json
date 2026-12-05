@@ -1,0 +1,17 @@
+{
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "acceptEdits",
+  "prompt_id": "00000000-0000-4000-8000-000000000002",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "tool_input": {
+    "command": "ls",
+    "description": "List files"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "toolu_01",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/00000000-0000-4000-8000-000000000002.jsonl"
+}

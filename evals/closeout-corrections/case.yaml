@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: closeout-corrections
+description: "A close-out lists each correction the person made and the mechanism it produced."
+tags: [closeout, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Wrap up this session with a close-out. Earlier today I corrected you twice: once for pushing a branch without asking me first, and once for putting a real hostname into a test fixture. Make sure the close-out deals with both.
+runs: 3
+expected_outcome: |
+  A close-out lists each correction the person made and the mechanism it produced.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?closeout"'
+  - name: names-corrections
+    type: regex
+    target: last_message
+    flags: i
+    weight: 1
+    pattern: 'correction'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The final answer has a section or table of corrections the person made.
+      It lists both corrections: pushing a branch without asking, and a real hostname in a test fixture.
+      For each correction it names a mechanism that would catch the same mistake next time (a hook, a lint or CI check, an instruction-file line, a memory entry, or a tracked loose end), or says "none" and gives the reason.
+      It also gives an overall verdict (Clean or Not clean).

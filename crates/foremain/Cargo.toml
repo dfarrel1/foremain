@@ -1,0 +1,61 @@
+[package]
+name = "foremain"
+description = "foremAIn: run coding agents on serious engineering work with a person in charge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "foremain"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+foremain-adapters.workspace = true
+foremain-core.workspace = true
+foremain-converge.workspace = true
+foremain-bus.workspace = true
+anyhow.workspace = true
+foremain-git.workspace = true
+foremain-forge.workspace = true
+foremain-serve.workspace = true
+foremain-sys.workspace = true
+foremain-shell.workspace = true
+gethostname.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ratatui.workspace = true
+serde_norway.workspace = true
+# OpenTelemetry export (design 26.3): OTLP JSON over HTTP, gzip.
+flate2 = "1.1.11"
+hex.workspace = true
+sha2.workspace = true
+# The share image of `foremain audit` (design 35.9): SVG to PNG in-process,
+# with the fonts compiled in and no system fonts.
+resvg = { version = "0.50", default-features = false, features = ["text"] }
+# Terminal column widths for the `fun` card frame.
+unicode-width = "0.2"
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+signal-hook = { version = "0.3", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[package.metadata.dist]
+# `foremain serve` and the lens load foremain.wasm from beside this binary;
+# the archive carries the committed module (cargo xtask wasm-build). The
+# binary embeds JetBrains Mono NL, so the archive carries its OFL-1.1 licence
+# beside dist's LICENSE-MIT and LICENSE-APACHE.
+include = [
+  "../../adapters/claude-code/lens/foremain.wasm",
+  "assets/fonts/LICENSE-OFL",
+]
+
+[lints]
+workspace = true

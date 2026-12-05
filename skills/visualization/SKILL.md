@@ -1,0 +1,146 @@
+---
+name: visualization
+description: "Make illustrations, diagrams, figures, charts, and animated or interactive explainers in the style of 3Blue1Brown, to a high, checked standard, in a provided design system or a measured default. Use when asked for a diagram, illustration, figure, chart, graph, infographic, architecture or process picture, timeline, comparison graphic, explainer, animation or explorable demo; when asked to illustrate a document, report, deck or page; when a figure in an existing document looks wrong (overlaps, clipped text, tiny labels, bad dark mode, a PDF that prints badly); and before writing the first line of SVG, figure code or animation code."
+---
+
+# Visualization
+
+Figures that are measured before they are drawn, checked in a real browser in
+every way a reader sees them, and looked at before delivery. `references/lessons.md`
+explains the reason behind every rule below; read it once.
+
+## The toolkit
+
+The figure toolkit (`scripts/`, `patterns/`, `templates/`, `examples/`) ships as
+a release asset beside this skill, not in the source tree; it is designed, not
+built. Paths below are relative to where that asset is unpacked. Without it, the
+rules in this skill and its references still apply: hand-lay SVG to the grammar
+in `references/figure-grammar.md`, and check each figure by the critique loop in
+`references/critique-loop.md`.
+
+## 0. Decide the form, and state the finding
+
+Before drawing anything, write two sentences:
+
+1. **The finding**, as the title: "A restart always gets a new key", never "Key
+   lifecycle". If it needs "and", it is two figures.
+2. **The alt text**: the whole message in one sentence, with its key facts.
+
+Then pick the form from the question the reader is asking:
+
+| The reader asks | Form | Start from |
+|---|---|---|
+| In what order? Who does what next? | Process line | `patterns.process_line` |
+| What is inside what? Which layer wraps which? | Layers | `patterns.layers` |
+| What is inside the boundary; what happens if it is cut? | Enclosure | `patterns.enclosure` |
+| Who decides, and between which options? | Fan-out | `patterns.fan_out` |
+| What changed? | Before / after | `patterns.two_state` |
+| When? | Timeline | `patterns.timeline` |
+| Which option is better, on what? (up to 7 rows) | Matrix; more rows is an HTML `<table>` | `patterns.matrix` |
+| What sits on what? | Stack of tiers | `patterns.stack` |
+| Where? | Schematic map with numbered markers | `patterns.map_callouts` |
+| How does it scale? One structure against another? | Hub against mesh, or a chart | `patterns.hub_vs_mesh`, `annotated_chart` |
+| How much, how fast, what trend? | Annotated chart | `patterns.annotated_chart` |
+| How do several things compare over time? | Small multiples on one shared scale | `patterns.small_multiples` |
+| How does it change, step by step? | Animated explainer | `examples/proof/build_pairs_explainer.py` |
+| What happens if I change this? | Interactive explorer (sliders, drag) | `templates/explorer-template.py` |
+| What does it look like, physically? | Illustration (isometric, or a hand-laid scene) | `references/figure-grammar.md` |
+
+Detail and edge cases: `references/form-by-question.md`.
+
+## 1. Start from the nearest pattern, never a blank canvas
+
+A figure started from scratch typically takes several critique rounds to get
+right; the patterns carry those rounds' decisions (pitch, gaps, wrap rules,
+height budget, what to do at 9 items).
+
+1. Open `patterns/README.md` and pick the nearest pattern.
+2. Copy its call, change the labels and data, run it. A pattern either builds a
+   checked figure or refuses with what to do instead (split, shorten, use a
+   table). A refusal is information, not an error to route around.
+3. Only then extend, with primitives from `scripts/figkit.py` (box, row, column,
+   connect, fan, band, zone, node, curve, cut, grid, note). When the same shape
+   will recur, extend a pattern in `patterns/patterns.py` and add its worst cases
+   to `patterns/test_patterns.py`.
+
+For animated and interactive work, `references/exemplars-public.md` lists the
+public techniques worth taking.
+
+## 2. Design system: detect, adopt, or create
+
+- **Provided** (named by the person, or the repo has a design-system doc or a
+  CSS file with custom properties): `python3 scripts/tokens.py detect <path>`,
+  read the system's own docs as canon, confirm the proposed role map by hand, then
+  `tokens.py check <css> --map map.json`. Re-measure fonts for its stack. Adopt it
+  for the whole family of outputs, or not at all.
+- **None provided, a one-off figure**: the bundled default (`templates/viz.css`).
+  It is measured; do not change colors by eye.
+- **None provided, a document family or more than three figures**: create a
+  minimal measured system from `templates/design-system-starter.md` and
+  `tokens.py generate spec.json --fix`, and write it down once.
+
+Every figure color is one of 19 roles (ink, quiet, rule, line, paper, panel,
+accent, accent-soft, on-accent, good, warn, info, crit, mute, each status with a
+-bg). Figures use classes only, never literal colors, so light, dark and print
+all follow from the tokens. Procedure: `references/design-systems.md`.
+
+## 3. Build
+
+- **Static figures**: figkit (the patterns are figkit). Hand-laid SVG, measured
+  text, CSS-variable tokens. No Mermaid, Graphviz or GUI diagram editors for anything shared:
+  they fail silently, cannot follow tokens or dark mode, and ignore the page.
+  Grammar: `references/figure-grammar.md`.
+- **Charts**: `scripts/chartkit.py` (honest scale, numbers from data, source and
+  date required). What is enforced: `references/charts.md`.
+- **Animated explainers**: `scripts/timeline.js` (eased tweens, draw-on, formula
+  highlighting, a scrubbable timeline, keyboard control, reduced motion, a print
+  key frame) and `scripts/explainer.py` to wrap it into one self-contained page.
+  Prefer SVG over canvas so text stays checkable. Rules and API:
+  `references/animation.md`.
+- **Page or document**: `figkit.page()` for figure pages; deliver one
+  self-contained HTML file (CSS and JS inline, no remote fonts or CDNs unless the
+  person allows them). PDF with `scripts/pdfgate.py build`; rules in
+  `references/print-and-pdf.md`.
+
+## 4. Gates: zero errors before delivery
+
+Run every gate that applies. Zero errors is the bar. Every warning is fixed or
+justified in writing in the critique log. Never weaken a check or a threshold to
+pass; fix the figure.
+
+| Gate | Command | Catches |
+|---|---|---|
+| Construction | the figkit or pattern build | overlaps, clearance under 8, text off canvas, arrows off target, text under 13 units, height over budget |
+| Browser lint | `node scripts/figlint.mjs <files>` | the same in a real browser, light and dark, 900 and 680 px, print; every explainer rest frame and transition frame; contrast; small text; overflow; alt text; orphans; prose in boxes; empty space; remote requests; undefined CSS variables |
+| Tokens | `python3 scripts/tokens.py check <css> [--map]` | every role pair in light, dark and print |
+| PDF | `python3 scripts/pdfgate.py build page.html -o x.pdf --pages N --size letter` | Type 3 fonts, page count, page size, blank pages, bottom gaps, punctuation starting a line |
+| Patterns | `python3 patterns/test_patterns.py` | after any change to figkit or a pattern |
+
+## 5. Look, in rounds, and log it
+
+Gates do not catch everything; most defects are found by looking.
+
+1. `node scripts/render_png.mjs --print --sheet <files>` (light and dark, 900 and
+   680 px, every explainer rest frame; `--frames all` for transitions), at a
+   device scale of at least 1.5.
+2. Look at every PNG at full size. An agent that can read images opens each
+   file; otherwise a person looks. List defects by class using the checklist in
+   `references/critique-loop.md`.
+3. Fix, rebuild, re-gate, re-render. Repeat until a round finds nothing.
+4. Keep `critique-log.md` beside the work: one table per round (item, defect,
+   fix), the gate results, and every accepted warning with its reason.
+
+## 6. Deliver
+
+- One self-contained HTML file (and a PDF when asked), built from source; never
+  hand-edit an output.
+- Report the gate results, the number of critique rounds, and anything accepted
+  with its reason.
+- If the page is published through a harness, that harness's page rules apply
+  too.
+
+## References
+
+`references/`: form-by-question.md, figure-grammar.md, design-systems.md,
+charts.md, animation.md, print-and-pdf.md, critique-loop.md, lessons.md,
+exemplars-public.md.

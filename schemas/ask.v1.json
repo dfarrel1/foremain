@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ask",
+  "description": "One ask, `${XDG_STATE_HOME}/foremain/asks/<id>.json`.",
+  "type": "object",
+  "properties": {
+    "answer": {
+      "description": "The answer, once answered (or the reason, once dismissed).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "answered_at": {
+      "description": "When it was answered or dismissed (RFC 3339, UTC).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "answered_by": {
+      "description": "Where the answer came from: `terminal`, `phone:<device>`, `lens`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "delivered": {
+      "description": "The answer reached the asking session.",
+      "type": "boolean",
+      "default": false
+    },
+    "delivered_at": {
+      "description": "When it was delivered (RFC 3339, UTC).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "description": "The asking session's harness.",
+      "type": "string",
+      "default": ""
+    },
+    "id": {
+      "description": "`<base-36 milliseconds>-<first 8 characters of the session id>`.",
+      "type": "string"
+    },
+    "if_silent": {
+      "description": "What the session does if nobody answers.",
+      "type": "string"
+    },
+    "machine": {
+      "description": "The computer the session runs on.",
+      "type": "string",
+      "default": ""
+    },
+    "options": {
+      "description": "Offered answers; a typed answer is always accepted too.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AskOption"
+      }
+    },
+    "owner": {
+      "description": "The person's handle.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "party": {
+      "description": "The person's party.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raised_at": {
+      "description": "When it was raised (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "repo": {
+      "description": "The repository the session works in.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "route": {
+      "description": "Who the ask is for: `self`, `person:<handle>`, `role:<name>`, `team`\n(design 20.2). Phase 6 delivers `self` asks; the others are recorded\nso team mode is not a format change.",
+      "$ref": "#/$defs/Route",
+      "default": "self"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session": {
+      "description": "The asking session's display name.",
+      "type": "string",
+      "default": ""
+    },
+    "session_id": {
+      "description": "The asking session's id.",
+      "type": "string"
+    },
+    "status": {
+      "description": "Where it is in its life.",
+      "$ref": "#/$defs/AskStatus"
+    },
+    "title": {
+      "description": "The question.",
+      "type": "string"
+    },
+    "why": {
+      "description": "Why it needs a person.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "session_id",
+    "raised_at",
+    "status",
+    "title"
+  ],
+  "$defs": {
+    "AskOption": {
+      "description": "One offered answer.",
+      "type": "object",
+      "properties": {
+        "consequence": {
+          "description": "What happens if this answer is chosen.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The answer text, as it is delivered when chosen.",
+          "type": "string"
+        },
+        "recommended": {
+          "description": "The asking session recommends it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "AskStatus": {
+      "description": "Where an ask is in its life.",
+      "oneOf": [
+        {
+          "description": "Waiting for a person.",
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "description": "A person answered it.",
+          "type": "string",
+          "const": "answered"
+        },
+        {
+          "description": "A person dismissed it, or a newer ask from the same session replaced\nit.",
+          "type": "string",
+          "const": "dismissed"
+        }
+      ]
+    },
+    "Route": {
+      "description": "self, person:<handle>, role:<name> or team",
+      "type": "string",
+      "pattern": "^(self|team|person:[A-Za-z0-9_][A-Za-z0-9._-]{0,63}|role:[a-z0-9][a-z0-9._-]{0,62})$"
+    }
+  }
+}

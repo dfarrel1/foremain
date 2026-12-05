@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inchworm · foremAIn</title>
+<style>
+/* VOICE a product sub-page: one idea, shown, then the rule and the machinery
+   IDEA a short film: the worm fixes four small things, then runs
+   PICTURE the film full width in the first screen, autoplaying, muted, looping
+   COLOUR night slate ground from the film, mint accent from its repaired lines, warm white ink
+   TYPE system UI stack, one monospace for names
+   LAYOUT film band; four fixes as a row of captions; doctrine in two columns; machinery table */
+:root{color-scheme:dark;--bg:#0d1214;--panel:#141b1e;--ink:#eef3f1;--mute:#9fb0aa;--mint:#7ff0c0;--rule:#24302f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;overflow-x:clip}
+a{color:var(--mint)}
+code{font:15px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mint)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;font-size:15px}
+nav b{font:700 18px ui-monospace,Menlo,monospace;letter-spacing:-.01em}nav b i{font-style:normal;color:var(--mint)}
+nav span a{color:var(--mute);text-decoration:none;margin-left:20px}
+.hero{position:relative;background:#000}
+.hero video,.hero img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;max-height:78vh}
+.hero .t{position:absolute;left:0;right:0;bottom:0;padding:clamp(16px,4vw,48px) max(4vw,16px) clamp(18px,3vw,36px);background:linear-gradient(transparent,rgba(5,8,9,.86))}
+.hero h1{margin:0;font-size:clamp(34px,6vw,72px);line-height:1;letter-spacing:-.03em}
+.hero p{margin:10px 0 0;font-size:clamp(17px,2vw,22px);color:#d9ece5;max-width:44ch}
+.fixes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--rule);border-bottom:1px solid var(--rule)}
+.fixes div{background:var(--panel);padding:16px 18px}
+.fixes b{display:block;color:var(--mint);font-size:13px;letter-spacing:.02em;margin-bottom:4px}
+.fixes span{font-size:15px;color:var(--ink)}
+section{padding:clamp(36px,6vw,72px) 0;border-bottom:1px solid var(--rule)}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.1;letter-spacing:-.02em;margin:0 0 16px;max-width:28ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+p{margin:0 0 14px;max-width:62ch}
+.mute{color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.s{white-space:nowrap;color:var(--mint)}
+.scroll{overflow-x:auto}
+.cta{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center}
+footer{padding:28px 0;color:var(--mute);font-size:14px}
+.cap{position:absolute;left:max(4vw,16px);top:clamp(14px,3vw,32px);display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.chip{background:rgba(5,8,9,.78);border:1px solid var(--mint);color:var(--ink);padding:8px 12px;font-size:clamp(13px,1.5vw,16px);opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s;max-width:32ch}
+.chip.on{opacity:1;transform:none}.chip b{color:var(--mint);margin-right:6px}
+.big{position:absolute;right:max(4vw,16px);max-width:22ch;top:clamp(14px,3vw,32px);font:800 clamp(20px,3.4vw,44px)/1.1 system-ui,sans-serif;color:var(--mint);opacity:0;transition:opacity .3s;text-shadow:0 2px 18px rgba(0,0,0,.6);text-align:right}
+.big.on{opacity:1}
+.pay{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+.pay .n{font:800 clamp(40px,6vw,72px)/1 system-ui,sans-serif;color:var(--mint)}
+@media(max-width:760px){.pay{grid-template-columns:minmax(0,1fr)}.cap{display:none}}
+@media(max-width:760px){.fixes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}nav span a:not(:last-child){display:none}}
+@media(max-width:760px){.big{left:16px;right:16px;top:10px;max-width:none;font-size:15px;line-height:1.25;text-align:left}}
+@media(prefers-reduced-motion:reduce){.hero video{display:none}.hero img.still{display:block!important}}
+</style></head><body>
+<div class="wrap"><nav><a href="../index.html" style="color:inherit;text-decoration:none"><b>forem<i>AI</i>n</b></a><span><a href="#doctrine">Doctrine</a><a href="#machinery">Machinery</a><a href="why/">Why it is hard</a></span></nav></div>
+
+<div class="hero">
+<video autoplay muted loop playsinline poster="poster.jpg" aria-label="An inchworm inches across a slate surface of code; each place it grips lights up green as the fault under it is repaired">
+<source src="inchworm.webm" type="video/webm"><source src="inchworm.mp4" type="video/mp4"></video>
+<img class="still" src="poster.jpg" alt="The inchworm on slate, the lines of code under it lit green after repair" style="display:none">
+<div class="cap" id="cap"></div><div class="big" id="big"></div>
+<div class="t"><h1>inchworm</h1><p>Fix the small things that keep the work slow, one at a time, where they sit. Then the whole flow runs.</p></div>
+</div>
+<div class="fixes">
+<div><b>FIXED</b><span>a test that failed the same way every run</span></div>
+<div><b>FIXED</b><span>a value read from the wrong place</span></div>
+<div><b>FIXED</b><span>a name built in eight places</span></div>
+<div><b>FIXED</b><span>a failed job sent again, unchanged</span></div>
+</div>
+
+<section id="paradox"><div class="wrap pay">
+<div><h2>Inching is the fastest way through</h2>
+<p>Each inch is small on purpose: it finds one fault where it sits and fixes it, in seconds or minutes, instead of rerunning the whole flow for hours to learn one more fact.</p>
+<p>The faults it removes are the ones that make long runs fail the same way, collide at scale and loop. Once they are gone, nothing sends the work back to the start, and the whole flow, from CI and tests to deployment and the work after it, runs at full speed. It looks slow at first. It is the fastest route there is.</p></div>
+<div><div class="n">minutes, not hours</div><p class="mute">A probe of the one failing step answers in minutes; a full run that fails at the same step answers the same question hours later, once per attempt.</p></div>
+</div></section>
+<section id="doctrine"><div class="wrap">
+<h2>Before a slow step, ask: do you want an answer, or an effect?</h2>
+<div class="two">
+<div>
+<p>A deploy, a release or a build you need is an effect: run it. A long run started to find something out is a question, and a question has a faster answer. Find the probe that takes seconds and gives a definite yes or no. The slow run comes afterwards, to confirm what the probe proved.</p>
+<p>The tell is the same slow command run again to learn one more fact. One probe at every seam would have shown them all at once.</p>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Instead of</th><th>Ask the narrow question</th></tr></thead>
+<tbody>
+<tr><td>The whole suite, to see if one change broke something</td><td>The one test file that covers it</td></tr>
+<tr><td>A CI round trip per missing variable</td><td>Grep every variable the code reads, diff against the config once</td></tr>
+<tr><td>A deploy, to see whether a config renders</td><td>Render the template locally and read it</td></tr>
+<tr><td>A three-hour run that failed at step 13</td><td>Rerun step 13 alone on the lab kept from the last run</td></tr>
+<tr><td>A failed job sent again, unchanged</td><td>Change what failed, or say why it passes this time</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section id="machinery"><div class="wrap">
+<h2>Enforced where agents work, not left as advice</h2>
+<div class="scroll"><table>
+<thead><tr><th>Part</th><th>What it does</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td><code>skills/inchworm</code></td><td>The skill every coding agent loads before a slow step</td><td class="s">built</td></tr>
+<tr><td><code>guard.inchworm</code></td><td>Refuses a long run in an area with a record of slow failures until a passing probe is named; refuses a failed job sent again unchanged</td><td class="s">built</td></tr>
+<tr><td><code>foremain review inchworm</code></td><td>A daily review of the day's sessions for the tell, naming an owner for each fix</td><td class="s">built</td></tr>
+<tr><td><code>foremain inchworm check</code></td><td>A five-second check before any run expected over 30 minutes: approved, approvable, or probe first</td><td class="s">built</td></tr>
+<tr><td><code>repeated-long-commands.sql</code></td><td>Finds commands over a minute run again unchanged</td><td class="s">built</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section><div class="wrap cta">
+<p style="margin:0">Why is this one of the hardest things to hand to AI, and to automation in general?</p>
+<a href="why/">Why the middle is hard &rarr;</a>
+</div></section>
+<div class="wrap"><footer><a href="../index.html" style="color:inherit">foremAIn</a> · inchworm · <a href="why/" style="color:inherit">why the middle is hard</a></footer></div>
+<script>
+{
+const v=document.querySelector('.hero video'),cap=document.getElementById('cap'),big=document.getElementById('big');
+const fixes=[[1.75,'a test that failed the same way every run'],[3.0,'a value read from the wrong place'],[4.5,'a name built in eight places'],[6.25,'a failed job sent again, unchanged']];
+const gates=[[19.4,'CI'],[19.9,'tests'],[20.4,'deploy'],[20.9,'develop'],[21.4,'manage']];
+cap.innerHTML=fixes.map(f=>`<div class="chip"><b>fixed</b>${f[1]}</div>`).join('');
+const chips=[...cap.children];
+const lines=[[8.4,11.5,'zoomed out: a long run stalls at the same fault, again and again'],[11.5,14.6,'each inch fixes one fault in minutes'],[14.6,16.1,'every fault fixed: the whole track is clear'],[16.1,19.4,'now it runs']];
+const tick=()=>{if(!v)return;const t=v.currentTime;
+ chips.forEach((c,i)=>c.classList.toggle('on',t>=fixes[i][0]&&t<8.2));
+ let msg='';for(const l of lines)if(t>=l[0]&&t<l[1])msg=l[2];
+ for(const g of gates)if(t>=g[0])msg=g[1];
+ if(t>=22.4)msg='fastest of all';
+ big.innerHTML=msg;big.classList.toggle('on',!!msg);
+ requestAnimationFrame(tick);};
+if(v&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(tick);
+}
+</script>
+</body></html>

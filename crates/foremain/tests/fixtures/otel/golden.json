@@ -1,0 +1,1200 @@
+[
+  {
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "foremain"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "VERSION"
+                }
+              },
+              {
+                "key": "host.name",
+                "value": {
+                  "stringValue": "host-a"
+                }
+              },
+              {
+                "key": "foremain.party",
+                "value": {
+                  "stringValue": "party-a"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "foremain",
+                "version": "VERSION"
+              },
+              "spans": [
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    },
+                    {
+                      "key": "foremain.calls",
+                      "value": {
+                        "intValue": "4"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796040450000000000",
+                  "kind": 1,
+                  "name": "session",
+                  "spanId": "5a935ddeb3193829",
+                  "startTimeUnixNano": "1796032806000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.id",
+                      "value": {
+                        "stringValue": "msg_1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "1010"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "40"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "1000"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.uncached_input",
+                      "value": {
+                        "intValue": "10"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.weighted",
+                      "value": {
+                        "doubleValue": 1460.0
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "build-test"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "work"
+                      }
+                    },
+                    {
+                      "key": "foremain.tier",
+                      "value": {
+                        "stringValue": "frontier"
+                      }
+                    },
+                    {
+                      "key": "foremain.billing",
+                      "value": {
+                        "stringValue": "unknown"
+                      }
+                    },
+                    {
+                      "key": "foremain.granularity",
+                      "value": {
+                        "stringValue": "call"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.name",
+                      "value": {
+                        "stringValue": "track/demo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032806000000000",
+                  "kind": 3,
+                  "name": "chat claude-opus-5-5",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "1d55d463e091e212",
+                  "startTimeUnixNano": "1796032806000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.id",
+                      "value": {
+                        "stringValue": "msg_2"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "1052"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "20"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "1000"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "50"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.uncached_input",
+                      "value": {
+                        "intValue": "2"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.weighted",
+                      "value": {
+                        "doubleValue": 264.5
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "read"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "work"
+                      }
+                    },
+                    {
+                      "key": "foremain.tier",
+                      "value": {
+                        "stringValue": "frontier"
+                      }
+                    },
+                    {
+                      "key": "foremain.billing",
+                      "value": {
+                        "stringValue": "unknown"
+                      }
+                    },
+                    {
+                      "key": "foremain.granularity",
+                      "value": {
+                        "stringValue": "call"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.name",
+                      "value": {
+                        "stringValue": "track/demo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032930000000000",
+                  "kind": 3,
+                  "name": "chat claude-opus-5-5",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "1e9d09182462fc0f",
+                  "startTimeUnixNano": "1796032930000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.id",
+                      "value": {
+                        "stringValue": "msg_3"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "1062"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "15"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "1050"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "10"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.uncached_input",
+                      "value": {
+                        "intValue": "2"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.weighted",
+                      "value": {
+                        "doubleValue": 194.5
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "ci-poll"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "overhead"
+                      }
+                    },
+                    {
+                      "key": "foremain.tier",
+                      "value": {
+                        "stringValue": "frontier"
+                      }
+                    },
+                    {
+                      "key": "foremain.billing",
+                      "value": {
+                        "stringValue": "unknown"
+                      }
+                    },
+                    {
+                      "key": "foremain.granularity",
+                      "value": {
+                        "stringValue": "call"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.name",
+                      "value": {
+                        "stringValue": "track/demo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032940000000000",
+                  "kind": 3,
+                  "name": "chat claude-opus-5-5",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "44058896e7c3b104",
+                  "startTimeUnixNano": "1796032940000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.model",
+                      "value": {
+                        "stringValue": "claude-opus-5-5"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.response.id",
+                      "value": {
+                        "stringValue": "msg_4"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "1103"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "30"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "1100"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_creation.input_tokens",
+                      "value": {
+                        "intValue": "0"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.uncached_input",
+                      "value": {
+                        "intValue": "3"
+                      }
+                    },
+                    {
+                      "key": "foremain.tokens.weighted",
+                      "value": {
+                        "doubleValue": 263.0
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "status"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "overhead"
+                      }
+                    },
+                    {
+                      "key": "foremain.tier",
+                      "value": {
+                        "stringValue": "frontier"
+                      }
+                    },
+                    {
+                      "key": "foremain.billing",
+                      "value": {
+                        "stringValue": "unknown"
+                      }
+                    },
+                    {
+                      "key": "foremain.granularity",
+                      "value": {
+                        "stringValue": "call"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "vcs.ref.head.name",
+                      "value": {
+                        "stringValue": "track/demo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796040450000000000",
+                  "kind": 3,
+                  "name": "chat claude-opus-5-5",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "bb9d2f3c96d7312e",
+                  "startTimeUnixNano": "1796040450000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "Bash"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "toolu_1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "build-test"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "work"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.program",
+                      "value": {
+                        "stringValue": "cargo"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.hash",
+                      "value": {
+                        "stringValue": "0ec5fc4e0cca5a70"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032926000000000",
+                  "kind": 1,
+                  "name": "execute_tool Bash",
+                  "parentSpanId": "1d55d463e091e212",
+                  "spanId": "0e56040e53685069",
+                  "startTimeUnixNano": "1796032806000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "Read"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "toolu_2"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "read"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "work"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.hash",
+                      "value": {
+                        "stringValue": "d2105552f41fefa2"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032931000000000",
+                  "kind": 1,
+                  "name": "execute_tool Read",
+                  "parentSpanId": "1e9d09182462fc0f",
+                  "spanId": "15caae71edf3be0b",
+                  "startTimeUnixNano": "1796032930000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "Bash"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.id",
+                      "value": {
+                        "stringValue": "toolu_3"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "main"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "ci-poll"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "overhead"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.program",
+                      "value": {
+                        "stringValue": "gh"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.hash",
+                      "value": {
+                        "stringValue": "c8b63ea8d7a10b19"
+                      }
+                    },
+                    {
+                      "key": "foremain.pr.number",
+                      "value": {
+                        "intValue": "42"
+                      }
+                    },
+                    {
+                      "key": "vcs.repository.name",
+                      "value": {
+                        "stringValue": "demo-repo"
+                      }
+                    },
+                    {
+                      "key": "foremain.track",
+                      "value": {
+                        "stringValue": "demo"
+                      }
+                    },
+                    {
+                      "key": "error.type",
+                      "value": {
+                        "stringValue": "tool_error"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796033240000000000",
+                  "kind": 1,
+                  "name": "execute_tool Bash",
+                  "parentSpanId": "44058896e7c3b104",
+                  "spanId": "1e5eb8c9fe149834",
+                  "startTimeUnixNano": "1796032940000000000",
+                  "status": {
+                    "code": 2
+                  },
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "foremain.limit.name",
+                      "value": {
+                        "stringValue": "5-hour"
+                      }
+                    },
+                    {
+                      "key": "foremain.limit.open",
+                      "value": {
+                        "boolValue": false
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796040450000000000",
+                  "kind": 1,
+                  "name": "usage_limit.wait",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "2e0e186efa193448",
+                  "startTimeUnixNano": "1796033250000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "foremain.hook.event",
+                      "value": {
+                        "stringValue": "tool.before"
+                      }
+                    },
+                    {
+                      "key": "foremain.hook.decision",
+                      "value": {
+                        "stringValue": "allow"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "build-test"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "work"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.program",
+                      "value": {
+                        "stringValue": "cargo"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032806000000000",
+                  "kind": 1,
+                  "name": "hook tool.before",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "ff844ba33a992aa8",
+                  "startTimeUnixNano": "1796032806000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "foremain.hook.event",
+                      "value": {
+                        "stringValue": "tool.before"
+                      }
+                    },
+                    {
+                      "key": "foremain.hook.decision",
+                      "value": {
+                        "stringValue": "deny"
+                      }
+                    },
+                    {
+                      "key": "foremain.guard",
+                      "value": {
+                        "stringValue": "destructive-git"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity",
+                      "value": {
+                        "stringValue": "git-pr"
+                      }
+                    },
+                    {
+                      "key": "foremain.activity.group",
+                      "value": {
+                        "stringValue": "overhead"
+                      }
+                    },
+                    {
+                      "key": "foremain.command.program",
+                      "value": {
+                        "stringValue": "git"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032807000000000",
+                  "kind": 1,
+                  "name": "hook tool.before",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "9f8f7acb53caffa6",
+                  "startTimeUnixNano": "1796032807000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                },
+                {
+                  "attributes": [
+                    {
+                      "key": "foremain.hook.event",
+                      "value": {
+                        "stringValue": "turn.end"
+                      }
+                    },
+                    {
+                      "key": "foremain.hook.decision",
+                      "value": {
+                        "stringValue": "info"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "sess-1"
+                      }
+                    },
+                    {
+                      "key": "foremain.harness",
+                      "value": {
+                        "stringValue": "claude-code"
+                      }
+                    }
+                  ],
+                  "endTimeUnixNano": "1796032808000000000",
+                  "kind": 1,
+                  "name": "hook turn.end",
+                  "parentSpanId": "5a935ddeb3193829",
+                  "spanId": "887eb313ab4937be",
+                  "startTimeUnixNano": "1796032808000000000",
+                  "traceId": "8948f85fbac9db2112d8507c3f1f4389"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "path": "/v1/traces"
+  },
+  {
+    "body": {
+      "resourceMetrics": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "foremain"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "VERSION"
+                }
+              },
+              {
+                "key": "host.name",
+                "value": {
+                  "stringValue": "host-a"
+                }
+              },
+              {
+                "key": "foremain.party",
+                "value": {
+                  "stringValue": "party-a"
+                }
+              }
+            ]
+          },
+          "scopeMetrics": [
+            {
+              "metrics": [
+                {
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "asDouble": 60.0,
+                        "attributes": [
+                          {
+                            "key": "foremain.bus",
+                            "value": {
+                              "stringValue": "demo"
+                            }
+                          }
+                        ],
+                        "timeUnixNano": "1796040060000000000"
+                      }
+                    ]
+                  },
+                  "name": "foremain.bus.daemon.age",
+                  "unit": "s"
+                },
+                {
+                  "gauge": {
+                    "dataPoints": [
+                      {
+                        "asDouble": 70.0,
+                        "attributes": [
+                          {
+                            "key": "foremain.bus",
+                            "value": {
+                              "stringValue": "demo"
+                            }
+                          },
+                          {
+                            "key": "foremain.bus.peer",
+                            "value": {
+                              "stringValue": "host-b"
+                            }
+                          },
+                          {
+                            "key": "foremain.bus.drift",
+                            "value": {
+                              "boolValue": false
+                            }
+                          }
+                        ],
+                        "timeUnixNano": "1796040060000000000"
+                      }
+                    ]
+                  },
+                  "name": "foremain.bus.peer.age",
+                  "unit": "s"
+                }
+              ],
+              "scope": {
+                "name": "foremain",
+                "version": "VERSION"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "path": "/v1/metrics"
+  }
+]

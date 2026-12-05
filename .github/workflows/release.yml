@@ -1,0 +1,222 @@
+name: release
+
+# Release (design 18.2). A tag vX.Y.Z (or a prerelease vX.Y.Z-<pre>) whose
+# version equals the workspace version builds the archives with cargo-dist
+# (dist-workspace.toml), writes SHA256SUMS over them and foremain.wasm,
+# attests each archive and foremain.wasm when the repository is public, and
+# publishes a GitHub release. A manual run builds the same archives and
+# SHA256SUMS as workflow artifacts and publishes nothing.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  DIST_VERSION: "0.34.0"
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # One macOS (arm64) runner builds both Apple targets (rustup adds the other one).
+          - name: macos (aarch64, x86_64)
+            runner: macos-15
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            dist_asset: cargo-dist-aarch64-apple-darwin.tar.xz
+            dist_sha256: d1eec30e63eed23e5a5bd48fe96eae314799811bffca254ec1d2264638ba1890
+          # Static musl. The x86_64 build is native with musl-gcc; the aarch64
+          # build is a cross build, which dist runs through cargo-zigbuild.
+          - name: linux x86_64 musl
+            runner: ubuntu-24.04
+            targets: x86_64-unknown-linux-musl
+            dist_asset: cargo-dist-x86_64-unknown-linux-musl.tar.xz
+            dist_sha256: f274b9889e93333a52cdcab86b93ab04b875b8ef4eebc7f8589514e0aff827e6
+          - name: linux aarch64 musl
+            runner: ubuntu-24.04
+            targets: aarch64-unknown-linux-musl
+            dist_asset: cargo-dist-x86_64-unknown-linux-musl.tar.xz
+            dist_sha256: f274b9889e93333a52cdcab86b93ab04b875b8ef4eebc7f8589514e0aff827e6
+            zig: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: toolchain and targets
+        run: |
+          rustup toolchain install
+          for t in ${{ matrix.targets }}; do rustup target add "$t"; done
+      - name: install dist ${{ env.DIST_VERSION }} (checksum pinned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/${{ matrix.dist_asset }}"
+          echo "${{ matrix.dist_sha256 }}  ${{ matrix.dist_asset }}" | shasum -a 256 -c -
+          mkdir -p dist-bin
+          tar -xJf "${{ matrix.dist_asset }}" --strip-components=1 -C dist-bin
+          echo "$RUNNER_TEMP/dist-bin" >> "$GITHUB_PATH"
+      - name: musl-gcc
+        if: matrix.targets == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: zig 0.15.2 (checksum pinned) and cargo-zigbuild
+        if: matrix.zig
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz # no-personal: allow (the Zig project's download site)
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  zig-x86_64-linux-0.15.2.tar.xz" | sha256sum -c -
+          tar -xJf zig-x86_64-linux-0.15.2.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
+          cargo install cargo-zigbuild@0.24.1 --locked
+      - name: dist build
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          for t in ${{ matrix.targets }}; do args+=(--target "$t"); done
+          # On a tag, dist refuses a tag whose version is not the workspace version.
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then args+=(--tag "${GITHUB_REF_NAME}"); fi
+          dist build --artifacts=local "${args[@]}"
+          ls -l target/distrib
+      - name: the musl binaries are static
+        if: runner.os == 'Linux'
+        run: |
+          for a in target/distrib/*.tar.gz; do
+            d=$(mktemp -d); tar -xzf "$a" -C "$d"
+            find "$d" -type f \( -name foremain -o -name abusd \) -exec file {} + | tee "$d.txt"
+            test -s "$d.txt"
+            if grep -Ev 'statically linked|static-pie linked' "$d.txt"; then echo "not static: $a"; exit 1; fi
+          done
+      - name: each foremain archive carries the committed foremain.wasm beside the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="$(cut -d' ' -f1 adapters/claude-code/lens/foremain.wasm.sha256)"
+          for a in target/distrib/foremain-*.tar.gz; do
+            d=$(mktemp -d); tar -xzf "$a" -C "$d"
+            bin="$(find "$d" -type f -name foremain)"; wasm="$(find "$d" -type f -name foremain.wasm)"
+            test -n "$bin" && test -n "$wasm" && test "$(dirname "$bin")" = "$(dirname "$wasm")"
+            got="$(shasum -a 256 "$wasm" | cut -d' ' -f1)"
+            if [ "$got" != "$want" ]; then echo "$a: foremain.wasm is $got, foremain.wasm.sha256 says $want"; exit 1; fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives-${{ strategy.job-index }}
+          path: target/distrib/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: SHA256SUMS, attestations, release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archives-*
+          path: dist
+          merge-multiple: true
+      # CI's wasm job checks that the committed module is this tree's build;
+      # here its SHA-256 file is checked before it is published.
+      - name: foremain.wasm, checked against its committed SHA-256
+        working-directory: src/adapters/claude-code/lens
+        run: |
+          sha256sum -c foremain.wasm.sha256
+          cp foremain.wasm "$GITHUB_WORKSPACE/dist/"
+      - name: SHA256SUMS over every archive and foremain.wasm
+        working-directory: dist
+        run: |
+          ls -l
+          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 8
+          sha256sum -- *.tar.gz foremain.wasm > SHA256SUMS
+          cat SHA256SUMS
+      # Artifact attestations on a private repository need GitHub Enterprise
+      # Cloud, so this step runs once the repository is public.
+      - name: attest every archive and foremain.wasm
+        if: github.ref_type == 'tag' && github.event.repository.private == false
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/foremain.wasm
+      - name: attestation skipped (private repository)
+        if: github.ref_type == 'tag' && github.event.repository.private == true
+        run: echo "::notice::The repository is private; artifact attestations need it public (or GitHub Enterprise Cloud), so none were made."
+      - name: workflow artifact (manual run)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run
+          path: dist/*
+          if-no-files-found: error
+      - name: publish the GitHub release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
+            --title "$TAG" --notes "Install: see the README's Install section. Archives are checked against SHA256SUMS by install.sh." \
+            dist/*.tar.gz dist/foremain.wasm dist/SHA256SUMS
+
+  npm:
+    name: npm package (npx foremain)
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: publish npm/foremain at the tag's version
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::notice::No NPM_TOKEN secret; the npm package was not published."
+            exit 0
+          fi
+          cd npm/foremain
+          # package.json already carries the release version; this keeps a prerelease tag's suffix.
+          npm version --no-git-tag-version --allow-same-version "${TAG#v}"
+          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc # no-personal: allow (the npm registry)
+          tag=latest
+          case "$TAG" in *-*) tag=next ;; esac
+          npm publish --access public --provenance --tag "$tag"

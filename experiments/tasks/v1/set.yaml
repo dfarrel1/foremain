@@ -1,0 +1,5 @@
+schema: task-set.v1
+name: v1
+version: 1
+kind: coding
+tasks: [duration-parse, dedupe-ci, semver-compare, word-wrap, roman-numerals, ring-buffer, csv-split, token-bucket]

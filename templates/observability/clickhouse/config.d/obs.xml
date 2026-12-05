@@ -1,0 +1,11 @@
+<clickhouse>
+  <listen_host replace="replace">127.0.0.1</listen_host>
+  <http_port>18123</http_port>
+  <tcp_port>19000</tcp_port>
+  <mysql_port remove="remove"/>
+  <postgresql_port remove="remove"/>
+  <interserver_http_port remove="remove"/>
+  <max_server_memory_usage>7000000000</max_server_memory_usage>
+  <mark_cache_size>536870912</mark_cache_size>
+  <logger><level>warning</level></logger>
+</clickhouse>

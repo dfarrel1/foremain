@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SessionRecord",
+  "description": "One session's registry entry,\n`${XDG_STATE_HOME}/foremain/sessions/<harness>-<id>.json`.",
+  "type": "object",
+  "properties": {
+    "harness": {
+      "description": "The harness (`claude-code`, `codex`, ...).",
+      "type": "string"
+    },
+    "last_activity": {
+      "description": "When the last event was seen (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "last_event": {
+      "description": "The last core event seen.",
+      "type": "string"
+    },
+    "owner": {
+      "description": "The person's handle.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "party": {
+      "description": "The person's party.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repo": {
+      "description": "The main worktree of the repository it works in.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session_id": {
+      "description": "The harness's session id.",
+      "type": "string"
+    },
+    "started_at": {
+      "description": "When the first event was seen (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "state": {
+      "description": "What the session is doing.",
+      "$ref": "#/$defs/SessionState"
+    },
+    "team": {
+      "description": "The team, in team mode (design 20).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "track": {
+      "description": "The track it works on (from a `track/<name>` branch).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "worktree": {
+      "description": "The worktree it works in.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "harness",
+    "session_id",
+    "state",
+    "last_event",
+    "started_at",
+    "last_activity"
+  ],
+  "$defs": {
+    "SessionState": {
+      "description": "What a session is doing.",
+      "oneOf": [
+        {
+          "description": "The agent has a turn: a prompt arrived or a tool is running.",
+          "type": "string",
+          "const": "working"
+        },
+        {
+          "description": "The agent ended its turn; the session waits for a person.",
+          "type": "string",
+          "const": "waiting"
+        },
+        {
+          "description": "The session ended.",
+          "type": "string",
+          "const": "closed"
+        }
+      ]
+    }
+  }
+}

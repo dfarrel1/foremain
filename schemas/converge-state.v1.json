@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConvergeState",
+  "description": "What this machine last applied (`converge-state.v1`).",
+  "type": "object",
+  "properties": {
+    "applied_at": {
+      "description": "When it was applied (RFC 3339).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "applied_commit": {
+      "description": "The last applied commit, verified.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "drift": {
+      "description": "Managed entries that differed on disk at the last run.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "entries": {
+      "description": "Managed entry → SHA-256 (hex) of the content last applied.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "held_to": {
+      "description": "Set while `--to` holds an older commit than the branch head.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_checked_at": {
+      "description": "The last run of any kind (RFC 3339).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_fetch_ok_at": {
+      "description": "The last successful fetch (RFC 3339).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repo": {
+      "description": "The state repo the applied commit came from.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "repo"
+  ]
+}

@@ -1,0 +1,24 @@
+schema: team-definition.v1
+name: humor
+roles:
+  - { name: leader,   kind: leader,   model: claude-haiku-5-5, prompt: ../prompts/leader.md }
+  - { name: analyst,  kind: worker,   model: claude-haiku-5-5, prompt: ../prompts/analyst.md }
+  - { name: reviewer, kind: reviewer, model: claude-haiku-5-5, prompt: ../prompts/reviewer.md }
+  - { name: chopsbuster, kind: chopsbuster, model: claude-haiku-5-5, prompt: ../prompts/chopsbuster.md, traits: { humor: 0.9 } }
+rules:
+  turn_order: [leader, analyst, reviewer]
+  may_message:
+    leader: [all]
+    analyst: [all]
+    reviewer: [all]
+  authority:
+    done: [leader]
+    approve: [reviewer]
+    escalate: [leader, analyst, reviewer]
+  require_approval: false
+  max_rounds: 2
+chopsbuster:
+  enabled: true
+  mode: deliver
+  bucket: { capacity: 1, refill_turns: 3, max_per_run: 2 }
+  triggers: [after-review, long-message]

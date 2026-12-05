@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2933">
+<title>foremAIn</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="foremAIn">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>foremAIn</h1>
+  <p id="banner" role="status"></p>
+</header>
+<nav>
+  <button data-tab="asks" class="on">Asks <span id="asks-count"></span></button>
+  <button data-tab="sessions">Sessions</button>
+  <button data-tab="bus">Bus</button>
+  <button data-tab="status">Status</button>
+</nav>
+<main>
+  <section id="pair" hidden>
+    <h2>Pair this phone</h2>
+    <p>On the computer, run <code>foremain serve pair --name &lt;device&gt;</code> and open the link it shows, or scan its code.</p>
+  </section>
+  <section id="asks"></section>
+  <section id="sessions" hidden></section>
+  <section id="bus" hidden>
+    <ol id="bus-lines"></ol>
+    <form id="post">
+      <select id="post-level" aria-label="Level"><option>info</option><option>warn</option></select>
+      <input id="post-to" placeholder="to session (optional)" aria-label="To session">
+      <input id="post-msg" placeholder="message" aria-label="Message" required maxlength="1000">
+      <button type="submit">Post</button>
+    </form>
+  </section>
+  <section id="status" hidden>
+    <div id="status-list"></div>
+    <p><button id="notify" type="button">Turn on notifications</button></p>
+  </section>
+</main>
+</body>
+</html>

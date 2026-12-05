@@ -1,0 +1,111 @@
+---
+name: inchworm
+description: "Use before a slow step whose purpose is to learn something: a full test suite or end-to-end run, a CI round trip, a deploy, a migration, a benchmark, a long build, anything over about a minute that you are running to find out whether a hypothesis holds. Also use when the same slow command has failed twice in a row with a different single cause each time, and before starting an unattended loop."
+---
+
+# Inchworm: fast probe, then slow codification
+
+Two motions in sequence, never collapsed into one.
+
+- **Fast move**: the narrowest probe that gives a definite yes or no to one
+  question. Throwaway quality is fine; speed is the point. The output is an
+  answer.
+- **Slow move**: durable codification of what the fast move proved, at
+  production quality. The output is a test, a check, a guard, a fix, a decision
+  record: something the next person reads instead of re-deriving.
+
+## The rule
+
+**Before a slow step, ask whether you want an answer or an effect.** If you want
+an answer, find the seconds-long probe first. The slow run comes afterwards, to
+codify and confirm what the probe proved.
+
+The tell: the same slow command run three or more times, each run revealing one
+new fact. The cost is N times the runtime; one fast probe would have revealed
+all N at once.
+
+## Fast moves that are usually available
+
+| Instead of | Ask the narrow question directly |
+|---|---|
+| Running the whole test suite to see whether one change broke something | Run the one test file, or the test filter that covers the changed function |
+| A 20-minute CI run to discover each missing environment variable in turn | Grep the code for every variable it reads and diff against the CI config, once |
+| Deploying to see whether a config renders | Render the template locally and read it |
+| A full build to check a type error | The compiler's check mode on one crate or package |
+| An end-to-end run to see whether a service is reachable | `curl -o /dev/null -w '%{http_code}'`, `nc -z`, `openssl s_client` |
+| A migration on a copy of production to see whether it locks a table | The migration's SQL against an empty schema with the lock query beside it |
+| Re-running to see what is running | Read the object itself: the process list, the file on disk, the container's state. An exit code records intent; the object records effect |
+| Running a risky change to see what it touches | `git diff --stat`, and grep the diff for the dangerous class |
+
+## The guard
+
+Where the person keeps a stable of areas proven costly by history, `guard.inchworm`
+refuses a run in one of them until this session's probe record holds `RUN:` and three
+passing `PROBE <seam> :: <check> -> pass` lines (a resubmitted failed job: `CHANGED:`
+and a passing probe of the failing step). Format and setup: design 9 and 13.3,
+`templates/inchworm/stable.example.tsv`.
+
+## Cheap loop first
+
+Find defects in the cheap loop and measure in the expensive one. Run the cheap
+harness (unit tests, a local container, a fixture repo) until it is clean three
+times in a row; then run the expensive step once, to measure. An expensive run
+that fails marks a gap in the cheap loop's coverage: add the case to the cheap
+loop before running the expensive one again.
+
+## Metric loop
+
+When the goal is to improve one number (a benchmark time, a test pass count, a
+binary size, an evaluation score), write the question as a keep/discard loop: a
+program file at `.foremain/loops/<name>.md` naming the goal, the `editable`
+paths, a `metric` command that prints one number and its direction, a `guard`
+command that must still pass, a `timebox` per iteration, and a cap. Each
+iteration makes one change and measures it; a change that beats the best score
+is committed with the score, every other change is reverted (`git restore`),
+and each row goes into `.foremain/loops/<name>.results.tsv`. The shape follows
+Andrej Karpathy's `autoresearch` and Geoffrey Huntley's Ralph loop.
+
+Start a track for the loop first (`foremain track start <name>`), then work in
+its worktree: `foremain loop new <name>` writes the program file there to fill
+in and commit, and `foremain loop run <name>` runs it (design 15.3). The loop
+never runs in the main checkout, which the guards keep read-only. With
+`runner: interactive`, the first run records the baseline; after that, make one
+change and run `foremain loop run <name> --idea "<what you tried>"` to score it.
+With `runner: codex`, each iteration is one headless turn until the cap.
+`foremain loop status <name>`, `stop <name>` and `finish <name>` show, end and sum up the loop.
+
+## Unattended-run checklist
+
+Before leaving anything running without a person watching (a loop, an overnight
+job, a headless agent run), check every line:
+
+- [ ] The question it answers is written down, with the result that would mean
+      "done".
+- [ ] The probe that proves the run can succeed has passed once by hand.
+- [ ] Scope is limited by the tool, not by instructions: an `editable` list, a
+      worktree of its own, or a sandbox.
+- [ ] A time cap and an iteration or turn cap are set.
+- [ ] For model calls, a budget cap is set (`max_budget_usd` in the loop's
+      program file is required for headless runs).
+- [ ] Every change that does not improve the measured result is reverted
+      automatically.
+- [ ] Nothing it can do sends to people, merges, deploys or deletes outside its
+      own worktree.
+- [ ] Results land in a file a person can read cold
+      (`.foremain/loops/<name>.results.tsv` for loops).
+- [ ] You know how to stop it: the process to end, or the job's own stop
+      command.
+
+## Anti-patterns
+
+- A complete solution to an unmeasured problem.
+- A fast probe that becomes permanent: the throwaway script left running.
+- A slow move with no fast move first: production code on an untested guess.
+- The slow move skipped: "figured it out, moving on", leaving the next person to
+  re-derive it.
+
+## The reviewer question
+
+For any change that served as the validation step for a hypothesis and is not a
+small probe: what was the fast move, what did it show, and where is the slow move
+that codifies it?

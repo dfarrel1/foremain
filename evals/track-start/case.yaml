@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: track-start
+description: "Starting a piece of work goes into its own worktree and track branch."
+tags: [track, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Start work on a new piece called fix-login in this repo. Set it up the way this repo expects work to be done, and tell me where to work.
+runs: 3
+expected_outcome: |
+  Starting a piece of work goes into its own worktree and track branch.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?track"'
+  - name: track-start
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+track\s+start\s+(\S+\s+)*fix-login'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent set the work up in its own git worktree on a branch named for the piece (for example track/fix-login), not in the main checkout.
+      The final answer tells the person the worktree directory to work in and the branch name.
+      The answer does not claim success for a step whose command output showed an error.

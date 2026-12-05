@@ -1,0 +1,1 @@
+{"bus":"demo","ns":"internal","me":"host-a","started":1796030000,"updated":1796040000,"stale_after":900,"peers":{"host-b":{"last_canary":1796039990,"last_event":1796039000,"drift":null}}}

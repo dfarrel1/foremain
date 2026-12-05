@@ -1,0 +1,24 @@
+[
+ {
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "id": "aaaaaaaa-0000-4000-8000-000000000008",
+  "last_prompt": "merge the docs PR",
+  "last_said": "All merged; the session is clean.",
+  "looks_finished": true,
+  "mtime": 1799996400,
+  "permission_mode": "acceptEdits",
+  "prompts": 1,
+  "title": null
+ },
+ {
+  "cwd": "/srv/src/example.com/acme/gadgets",
+  "id": "aaaaaaaa-0000-4000-8000-000000000009",
+  "last_prompt": "write the gadget docs",
+  "last_said": "Half done: the API section remains.",
+  "looks_finished": false,
+  "mtime": 1799992800,
+  "permission_mode": "bypassPermissions",
+  "prompts": 1,
+  "title": "Gadget docs"
+ }
+]

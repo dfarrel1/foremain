@@ -1,0 +1,223 @@
+//! Find the repo a command runs in and the marker that configures it.
+//!
+//! The current worktree's root is the nearest ancestor holding `.git` (a
+//! directory in the main worktree, a file in a linked one). The marker is
+//! looked for at that root first and then at the main worktree's root, so a
+//! linked worktree made before the marker was committed still finds it; at
+//! each root `.foremain.yaml` wins over the version 1 marker.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use foremain_core::marker::{Effective, MARKER_V1, MARKER_V2, MarkerError};
+use foremain_core::time::Timestamp;
+use foremain_git::Outcome;
+
+/// How long a git query may take.
+pub const GIT_QUERY: Duration = Duration::from_secs(30);
+
+/// Everything a command reads from its surroundings, so tests can supply it.
+#[derive(Debug, Clone)]
+pub struct Ctx {
+    /// Working directory.
+    pub cwd: PathBuf,
+    /// The current time.
+    pub now: Timestamp,
+    /// This computer's host name.
+    pub host: String,
+    /// Environment variables the commands read.
+    pub vars: BTreeMap<String, String>,
+    /// Invoked as `work`: a repo with no marker keeps `work`'s layout
+    /// (`docs/project/active-work`) instead of foremAIn's defaults.
+    pub work_alias: bool,
+}
+
+impl Ctx {
+    /// The process's own surroundings.
+    pub fn from_process() -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        Self {
+            cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            now: Timestamp::from_unix(now),
+            host: gethostname::gethostname().to_string_lossy().into_owned(),
+            vars: std::env::vars().collect(),
+            work_alias: false,
+        }
+    }
+
+    /// One environment variable.
+    pub fn var(&self, k: &str) -> Option<String> {
+        self.vars.get(k).cloned()
+    }
+}
+
+/// Standard output and standard error, injectable for tests.
+pub struct Io<'a> {
+    /// Data a caller may parse.
+    pub out: &'a mut dyn Write,
+    /// Messages for a person.
+    pub err: &'a mut dyn Write,
+}
+
+impl std::fmt::Debug for Io<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Io")
+    }
+}
+
+/// Write a line to a stream; a closed stream is not an error worth stopping for.
+#[macro_export]
+macro_rules! say {
+    ($w:expr, $($arg:tt)*) => {{
+        let _ = writeln!($w, $($arg)*);
+    }};
+}
+
+/// The repo a command runs in.
+#[derive(Debug, Clone)]
+pub struct Repo {
+    /// The current worktree's root.
+    pub root: PathBuf,
+    /// The main worktree's root, when git can tell.
+    pub main_root: Option<PathBuf>,
+    /// The common git directory, when git can tell.
+    pub common_dir: Option<PathBuf>,
+    /// The effective configuration.
+    pub config: Effective,
+    /// The marker file the configuration came from.
+    pub marker_path: Option<PathBuf>,
+}
+
+/// Why a command could not find its repo or configuration.
+#[derive(Debug)]
+pub enum RepoError {
+    /// Not inside a git worktree.
+    NotARepo(PathBuf),
+    /// A marker that cannot be used.
+    Marker(PathBuf, MarkerError),
+    /// A marker that could not be read.
+    Unreadable(PathBuf, std::io::Error),
+}
+
+impl std::fmt::Display for RepoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RepoError::NotARepo(cwd) => write!(
+                f,
+                "not inside a git worktree (no .git in {} or any parent)\n  fix: cd into a repository, or run `git init`",
+                cwd.display()
+            ),
+            RepoError::Marker(path, e) => {
+                let mut e = e.clone();
+                e.marker = path.display().to_string();
+                write!(f, "{e}")
+            }
+            RepoError::Unreadable(path, e) => write!(
+                f,
+                "{}: could not be read: {e}\n  fix: check the file's permissions",
+                path.display()
+            ),
+        }
+    }
+}
+
+/// The nearest ancestor of `cwd` holding `.git`.
+pub fn worktree_root(cwd: &Path) -> Option<PathBuf> {
+    cwd.ancestors()
+        .find(|d| d.join(".git").exists())
+        .map(Path::to_path_buf)
+}
+
+/// Run a git query in `dir` and return its trimmed output on success.
+pub fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
+    match foremain_git::git(args, Some(dir), GIT_QUERY) {
+        Outcome::Success(o) => Some(o.stdout.trim().to_owned()),
+        _ => None,
+    }
+}
+
+/// An absolute, symlink-resolved path for a git-reported path relative to
+/// `base`.
+pub fn resolve(base: &Path, p: &str) -> PathBuf {
+    let path = Path::new(p);
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    };
+    std::fs::canonicalize(&abs).unwrap_or(abs)
+}
+
+impl Repo {
+    /// Find the repo around `ctx.cwd` and read its marker.
+    pub fn discover(ctx: &Ctx) -> Result<Self, RepoError> {
+        let root = worktree_root(&ctx.cwd).ok_or_else(|| RepoError::NotARepo(ctx.cwd.clone()))?;
+        let common_dir =
+            git_out(&ctx.cwd, &["rev-parse", "--git-common-dir"]).map(|c| resolve(&ctx.cwd, &c));
+        let main_root = common_dir
+            .as_ref()
+            .filter(|c| c.file_name().is_some_and(|n| n == ".git"))
+            .and_then(|c| c.parent().map(Path::to_path_buf));
+        let mut roots = vec![root.clone()];
+        if let Some(m) = &main_root
+            && std::fs::canonicalize(m).ok() != std::fs::canonicalize(&root).ok()
+        {
+            roots.push(m.clone());
+        }
+        for r in &roots {
+            for (rel, v2) in [(MARKER_V2, true), (MARKER_V1, false)] {
+                let path = r.join(rel);
+                if !path.is_file() {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| RepoError::Unreadable(path.clone(), e))?;
+                let config = if v2 {
+                    Effective::from_v2(&text)
+                } else {
+                    Effective::from_v1(&text)
+                }
+                .map_err(|e| RepoError::Marker(path.clone(), e))?;
+                return Ok(Self {
+                    root,
+                    main_root,
+                    common_dir,
+                    config,
+                    marker_path: Some(path),
+                });
+            }
+        }
+        let config = if ctx.work_alias {
+            let mut c = Effective::from_v1("").unwrap_or_else(|_| Effective::defaults());
+            c.source = foremain_core::marker::Source::None;
+            c.marker = None;
+            c
+        } else {
+            Effective::defaults()
+        };
+        Ok(Self {
+            root,
+            main_root,
+            common_dir,
+            config,
+            marker_path: None,
+        })
+    }
+
+    /// The tracker directory, absolute.
+    pub fn tracker_dir(&self) -> PathBuf {
+        self.root.join(&self.config.tracker_dir)
+    }
+
+    /// A path relative to the current worktree's root, for messages.
+    pub fn rel(&self, p: &Path) -> String {
+        p.strip_prefix(&self.root)
+            .unwrap_or(p)
+            .display()
+            .to_string()
+    }
+}

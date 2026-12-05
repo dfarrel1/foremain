@@ -1,0 +1,10 @@
+{
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "gpt-6-luna",
+  "permission_mode": "bypassPermissions",
+  "prompt": "Create notes.txt, edit it, then list the files.",
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "transcript_path": "/srv/state/agent/.codex/sessions/2026/12/01/rollout-2026-12-01T19-14-19-00000000-0000-4000-8000-000000000003.jsonl",
+  "turn_id": "00000000-0000-4000-8000-000000000003"
+}

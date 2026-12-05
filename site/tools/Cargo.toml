@@ -1,0 +1,15 @@
+[package]
+name = "foremain-site"
+description = "The landing page's tools: the terminal captures, the measured numbers, and the page checks."
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Standard library only.
+[dependencies]
+
+# Not a member of the main workspace: the page and its tools stay out of the
+# product's build, lockfile and dependency checks.
+[workspace]
+members = ["."]

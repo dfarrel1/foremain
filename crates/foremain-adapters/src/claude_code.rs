@@ -1,0 +1,376 @@
+//! The Claude Code adapter (design 4.3): the plugin's `hooks/hooks.json`
+//! calls `foremain hook --harness claude-code <event>` with Claude Code's
+//! hook JSON on standard input.
+//!
+//! | Claude Code hook | Core event |
+//! |---|---|
+//! | `SessionStart` | `session.start` |
+//! | `UserPromptSubmit` | `prompt.submit` |
+//! | `PreToolUse` | `tool.before` |
+//! | `Stop` | `turn.end` |
+//! | `PreCompact` | `context.compact` |
+//! | `SessionEnd` | `session.end` |
+//!
+//! Output: a guard refusal exits 2 with its text on standard error, which
+//! Claude Code shows to the model and blocks the tool call (design 13.3).
+//! Added context is `hookSpecificOutput.additionalContext`; text for the
+//! person is `systemMessage`; sending the agent back from `Stop` is
+//! `{"decision":"block","reason":...}`.
+
+use foremain_core::event::{Event, EventKind, Outcome, ShellCall, Tool};
+use serde_json::{Map, Value, json};
+
+use crate::Rendered;
+
+/// The harness name on the command line.
+pub const HARNESS: &str = "claude-code";
+
+/// Claude Code's tools that write a file, and the input field naming it.
+const WRITE_TOOLS: &[(&str, &str)] = &[
+    ("Edit", "file_path"),
+    ("Write", "file_path"),
+    ("MultiEdit", "file_path"),
+    ("NotebookEdit", "notebook_path"),
+];
+
+/// The `PreToolUse` matcher in the plugin's `hooks/hooks.json`.
+pub const PRE_TOOL_MATCHER: &str = "Bash|Edit|Write|MultiEdit|NotebookEdit";
+
+/// The tool names this adapter turns into a shell command or a file write.
+pub fn parsed_tools() -> Vec<&'static str> {
+    std::iter::once("Bash")
+        .chain(WRITE_TOOLS.iter().map(|(t, _)| *t))
+        .collect()
+}
+
+/// Claude Code's hook name for a core event.
+pub fn hook_name(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::SessionStart => "SessionStart",
+        EventKind::PromptSubmit => "UserPromptSubmit",
+        EventKind::ToolBefore => "PreToolUse",
+        EventKind::TurnEnd => "Stop",
+        EventKind::ContextCompact => "PreCompact",
+        EventKind::SessionEnd => "SessionEnd",
+    }
+}
+
+fn str_field(v: &Value, k: &str) -> Option<String> {
+    v.get(k)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// How a `Bash` call will run: its `timeout` (milliseconds) and
+/// `run_in_background`. `None` when the timeout is there but is not a whole
+/// number of milliseconds: what cannot be read is not judged.
+fn shell_call(input: &Value) -> Option<ShellCall> {
+    let timeout_ms = match input.get("timeout") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(n)) => Some(n.as_u64()?),
+        Some(Value::String(s)) => Some(s.trim().parse::<u64>().ok()?),
+        Some(_) => return None,
+    };
+    let background = match input.get("run_in_background") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    };
+    Some(ShellCall {
+        timeout_ms,
+        background,
+    })
+}
+
+/// Parse Claude Code's hook JSON for `kind`. Unknown fields are ignored;
+/// empty input is an event with nothing known.
+pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
+    let mut ev = Event::new(kind);
+    if input.trim().is_empty() {
+        return Ok(ev);
+    }
+    let v: Value =
+        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
+    if !v.is_object() {
+        return Err("hook input is not a JSON object".into());
+    }
+    ev.session_id = str_field(&v, "session_id");
+    ev.cwd = str_field(&v, "cwd");
+    ev.transcript = str_field(&v, "transcript_path");
+    ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
+    ev.continuing = v
+        .get("stop_hook_active")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if kind == EventKind::ToolBefore {
+        let name = str_field(&v, "tool_name").unwrap_or_default();
+        let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+        if name == "Bash" {
+            ev.shell_call = shell_call(&input);
+        }
+        ev.tool = Some(if name == "Bash" {
+            Tool::Shell {
+                command: str_field(&input, "command").unwrap_or_default(),
+            }
+        } else if let Some((_, field)) = WRITE_TOOLS.iter().find(|(t, _)| *t == name) {
+            match str_field(&input, field) {
+                Some(path) => Tool::Write { tool: name, path },
+                None => Tool::Other { name },
+            }
+        } else {
+            Tool::Other { name }
+        });
+    }
+    Ok(ev)
+}
+
+/// Render an outcome as Claude Code expects it for `kind`.
+pub fn render(kind: EventKind, outcome: &Outcome) -> Rendered {
+    if let Some(r) = &outcome.refusal {
+        return Rendered {
+            stdout: String::new(),
+            stderr: format!("{}\n", r.text),
+            exit: 2,
+        };
+    }
+    let mut obj = Map::new();
+    if !outcome.context.is_empty() && kind != EventKind::SessionEnd {
+        obj.insert(
+            "hookSpecificOutput".into(),
+            json!({
+                "hookEventName": hook_name(kind),
+                "additionalContext": outcome.context.join("\n\n"),
+            }),
+        );
+    }
+    if let Some(reason) = &outcome.send_back
+        && kind == EventKind::TurnEnd
+    {
+        obj.insert("decision".into(), json!("block"));
+        obj.insert("reason".into(), json!(reason));
+    }
+    if !outcome.notices.is_empty() {
+        obj.insert("systemMessage".into(), json!(outcome.notices.join("\n")));
+    }
+    if obj.is_empty() {
+        return Rendered::default();
+    }
+    Rendered {
+        stdout: format!("{}\n", Value::Object(obj)),
+        stderr: String::new(),
+        exit: 0,
+    }
+}
+
+/// The Claude Code hook a core event is wired to, and its matcher, for the
+/// plugin's `hooks/hooks.json` (design 4.3).
+pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind)> {
+    vec![
+        ("SessionStart", None, EventKind::SessionStart),
+        ("UserPromptSubmit", None, EventKind::PromptSubmit),
+        ("PreToolUse", Some(PRE_TOOL_MATCHER), EventKind::ToolBefore),
+        ("Stop", None, EventKind::TurnEnd),
+        ("PreCompact", None, EventKind::ContextCompact),
+        ("SessionEnd", None, EventKind::SessionEnd),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use foremain_core::guard::{GuardId, Refusal};
+
+    use super::*;
+
+    #[test]
+    fn bash_and_write_tools_become_core_tools() {
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"session_id":"s","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.session_id.as_deref(), Some("s"));
+        assert_eq!(e.cwd.as_deref(), Some("/w"));
+        assert_eq!(
+            e.tool,
+            Some(Tool::Shell {
+                command: "git status".into()
+            })
+        );
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/w/n.ipynb"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(e.tool, Some(Tool::Write { ref path, .. }) if path == "/w/n.ipynb"));
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"Read","tool_input":{}}"#,
+        )
+        .unwrap();
+        assert!(matches!(e.tool, Some(Tool::Other { .. })));
+    }
+
+    #[test]
+    fn bash_timeout_and_background_are_read() {
+        let call = |input: &str| {
+            parse_input(
+                EventKind::ToolBefore,
+                &format!(r#"{{"tool_name":"Bash","tool_input":{input}}}"#),
+            )
+            .unwrap()
+            .shell_call
+        };
+        assert_eq!(
+            call(r#"{"command":"x","timeout":600000,"run_in_background":false}"#),
+            Some(ShellCall {
+                timeout_ms: Some(600_000),
+                background: false
+            })
+        );
+        assert_eq!(
+            call(r#"{"command":"x","timeout":"300000","run_in_background":true}"#),
+            Some(ShellCall {
+                timeout_ms: Some(300_000),
+                background: true
+            })
+        );
+        assert_eq!(call(r#"{"command":"x"}"#), Some(ShellCall::default()));
+        assert_eq!(call(r#"{"command":"x","timeout":"ten minutes"}"#), None);
+        assert_eq!(call(r#"{"command":"x","timeout":-1}"#), None);
+        let e = parse_input(
+            EventKind::ToolBefore,
+            r#"{"tool_name":"Write","tool_input":{"file_path":"/w/a"}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.shell_call, None);
+    }
+
+    #[test]
+    fn bad_input_is_an_error_and_empty_input_is_not() {
+        assert!(parse_input(EventKind::SessionStart, "{").is_err());
+        assert!(parse_input(EventKind::SessionStart, "[]").is_err());
+        assert!(parse_input(EventKind::SessionStart, "").is_ok());
+        let e = parse_input(EventKind::TurnEnd, r#"{"stop_hook_active":true}"#).unwrap();
+        assert!(e.continuing);
+        let e = parse_input(EventKind::ContextCompact, r#"{"trigger":"auto"}"#).unwrap();
+        assert_eq!(e.source.as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn refusal_exits_2_on_stderr() {
+        let o = Outcome {
+            refusal: Some(Refusal {
+                guard: GuardId::DestructiveGit,
+                what: "x".into(),
+                text: "Refused: x".into(),
+            }),
+            ..Outcome::default()
+        };
+        let r = render(EventKind::ToolBefore, &o);
+        assert_eq!(r.exit, 2);
+        assert_eq!(r.stdout, "");
+        assert_eq!(r.stderr, "Refused: x\n");
+    }
+
+    #[test]
+    fn context_notices_and_send_back() {
+        let o = Outcome {
+            context: vec!["a".into(), "b".into()],
+            notices: vec!["n".into()],
+            ..Outcome::default()
+        };
+        let r = render(EventKind::SessionStart, &o);
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        assert_eq!(v["hookSpecificOutput"]["additionalContext"], "a\n\nb");
+        assert_eq!(v["systemMessage"], "n");
+        let o = Outcome {
+            send_back: Some("fix it".into()),
+            ..Outcome::default()
+        };
+        let v: Value = serde_json::from_str(&render(EventKind::TurnEnd, &o).stdout).unwrap();
+        assert_eq!(v["decision"], "block");
+        assert_eq!(v["reason"], "fix it");
+        assert_eq!(
+            render(EventKind::SessionEnd, &Outcome::default()),
+            Rendered::default()
+        );
+    }
+
+    /// The plugin is rooted at the repository: its manifest names the hooks
+    /// file, and Claude Code finds the skills in `skills/` by default.
+    #[test]
+    fn plugin_manifest_is_at_the_repo_root() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let read = |rel: &str| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(format!("{root}/{rel}")).unwrap())
+                .unwrap()
+        };
+        let plugin = read(".claude-plugin/plugin.json");
+        assert_eq!(plugin["name"], "foremain");
+        let hooks = plugin["hooks"].as_str().unwrap();
+        assert_eq!(hooks, "./adapters/claude-code/plugin/hooks/hooks.json");
+        assert!(std::path::Path::new(&format!("{root}/{hooks}")).is_file());
+        let market = read(".claude-plugin/marketplace.json");
+        assert_eq!(market["plugins"][0]["name"], "foremain");
+        // The marketplace entry installs the plugin from the release tag of
+        // this version (design 18.2), and the plugin carries the same version.
+        let version = env!("CARGO_PKG_VERSION");
+        let source = &market["plugins"][0]["source"];
+        assert_eq!(source["source"], "github");
+        assert_eq!(source["repo"], "dfarrel1/foremain");
+        assert_eq!(source["ref"], format!("v{version}"));
+        assert_eq!(plugin["version"], version);
+        // foremain-lens installs from the same checkout as the marketplace,
+        // with the committed foremain.wasm beside its hooks.
+        let lens = &market["plugins"][1];
+        assert_eq!(lens["name"], "foremain-lens");
+        let dir = lens["source"].as_str().unwrap();
+        assert_eq!(dir, "./adapters/claude-code/lens");
+        assert_eq!(
+            read(&format!("{dir}/.claude-plugin/plugin.json"))["version"],
+            version
+        );
+        assert!(std::path::Path::new(&format!("{root}/{dir}/foremain.wasm")).is_file());
+        let skills = std::fs::read_dir(format!("{root}/skills"))
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().join("SKILL.md").is_file())
+            .count();
+        assert!(
+            skills > 0,
+            "no skills/<name>/SKILL.md for the plugin to load"
+        );
+        assert!(
+            !std::path::Path::new(&format!(
+                "{root}/adapters/claude-code/plugin/.claude-plugin/plugin.json"
+            ))
+            .exists(),
+            "a second plugin root would load without the skills"
+        );
+    }
+
+    #[test]
+    fn plugin_hooks_json_matches_the_wiring() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../adapters/claude-code/plugin/hooks/hooks.json"
+        );
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let hooks = v["hooks"].as_object().unwrap();
+        assert_eq!(hooks.len(), wiring().len());
+        for (hook, matcher, kind) in wiring() {
+            let entries = hooks[hook].as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{hook}");
+            assert_eq!(entries[0]["matcher"].as_str(), matcher, "{hook}");
+            let cmd = entries[0]["hooks"][0]["command"].as_str().unwrap();
+            assert_eq!(
+                cmd,
+                format!(
+                    "foremain hook --harness {HARNESS} --from-plugin {}",
+                    kind.name()
+                )
+            );
+        }
+    }
+}

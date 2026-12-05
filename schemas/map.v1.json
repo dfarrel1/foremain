@@ -1,0 +1,493 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkMap",
+  "description": "Everything on one map.",
+  "type": "object",
+  "properties": {
+    "asks": {
+      "description": "Asks from those sessions, open first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "bus": {
+      "description": "The latest bus events.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BusLine"
+      }
+    },
+    "bus_name": {
+      "description": "Name of the bus read, when one is declared.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repo": {
+      "description": "The repository (main worktree), or empty for every repository.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "sessions": {
+      "description": "Sessions working in it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Row"
+      }
+    },
+    "tracks": {
+      "description": "Tracks in the repository's tracker directory.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TrackLine"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "repo",
+    "tracks",
+    "sessions",
+    "asks",
+    "bus"
+  ],
+  "$defs": {
+    "Ask": {
+      "description": "One ask, `${XDG_STATE_HOME}/foremain/asks/<id>.json`.",
+      "type": "object",
+      "properties": {
+        "answer": {
+          "description": "The answer, once answered (or the reason, once dismissed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_at": {
+          "description": "When it was answered or dismissed (RFC 3339, UTC).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_by": {
+          "description": "Where the answer came from: `terminal`, `phone:<device>`, `lens`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "delivered": {
+          "description": "The answer reached the asking session.",
+          "type": "boolean",
+          "default": false
+        },
+        "delivered_at": {
+          "description": "When it was delivered (RFC 3339, UTC).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "description": "The asking session's harness.",
+          "type": "string",
+          "default": ""
+        },
+        "id": {
+          "description": "`<base-36 milliseconds>-<first 8 characters of the session id>`.",
+          "type": "string"
+        },
+        "if_silent": {
+          "description": "What the session does if nobody answers.",
+          "type": "string"
+        },
+        "machine": {
+          "description": "The computer the session runs on.",
+          "type": "string",
+          "default": ""
+        },
+        "options": {
+          "description": "Offered answers; a typed answer is always accepted too.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskOption"
+          }
+        },
+        "owner": {
+          "description": "The person's handle.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "party": {
+          "description": "The person's party.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raised_at": {
+          "description": "When it was raised (RFC 3339, UTC).",
+          "type": "string"
+        },
+        "repo": {
+          "description": "The repository the session works in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "route": {
+          "description": "Who the ask is for: `self`, `person:<handle>`, `role:<name>`, `team`\n(design 20.2). Phase 6 delivers `self` asks; the others are recorded\nso team mode is not a format change.",
+          "$ref": "#/$defs/Route",
+          "default": "self"
+        },
+        "schema_version": {
+          "description": "Always 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "session": {
+          "description": "The asking session's display name.",
+          "type": "string",
+          "default": ""
+        },
+        "session_id": {
+          "description": "The asking session's id.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Where it is in its life.",
+          "$ref": "#/$defs/AskStatus"
+        },
+        "title": {
+          "description": "The question.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why it needs a person.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "session_id",
+        "raised_at",
+        "status",
+        "title"
+      ]
+    },
+    "AskOption": {
+      "description": "One offered answer.",
+      "type": "object",
+      "properties": {
+        "consequence": {
+          "description": "What happens if this answer is chosen.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The answer text, as it is delivered when chosen.",
+          "type": "string"
+        },
+        "recommended": {
+          "description": "The asking session recommends it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "AskStatus": {
+      "description": "Where an ask is in its life.",
+      "oneOf": [
+        {
+          "description": "Waiting for a person.",
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "description": "A person answered it.",
+          "type": "string",
+          "const": "answered"
+        },
+        {
+          "description": "A person dismissed it, or a newer ask from the same session replaced\nit.",
+          "type": "string",
+          "const": "dismissed"
+        }
+      ]
+    },
+    "BusLine": {
+      "description": "One recent bus event.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Sender (session or agent).",
+          "type": "string"
+        },
+        "level": {
+          "description": "`info`, `warn`, `urgent`.",
+          "type": "string"
+        },
+        "msg": {
+          "description": "Message text.",
+          "type": "string"
+        },
+        "ts": {
+          "description": "When (RFC 3339).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ts",
+        "level",
+        "from",
+        "msg"
+      ]
+    },
+    "Route": {
+      "description": "self, person:<handle>, role:<name> or team",
+      "type": "string",
+      "pattern": "^(self|team|person:[A-Za-z0-9_][A-Za-z0-9._-]{0,63}|role:[a-z0-9][a-z0-9._-]{0,62})$"
+    },
+    "Row": {
+      "description": "One session as `top` shows it.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The harness account it runs under (the config directory's name:\n`default`, or `<name>` for `~/.claude-acct-<name>`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "description": "Last file activity (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "cpu": {
+          "description": "CPU percent.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "cwd": {
+          "description": "Working directory.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "Its harness.",
+          "type": "string"
+        },
+        "holds": {
+          "description": "The open work it holds (`branch track/x`, `worktree x`), when its\nledger entry is not closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "last_prompt": {
+          "description": "The person's last prompt.",
+          "type": "string",
+          "default": ""
+        },
+        "last_said": {
+          "description": "The session's last visible reply.",
+          "type": "string",
+          "default": ""
+        },
+        "machine": {
+          "description": "The computer it runs on.",
+          "type": "string"
+        },
+        "named": {
+          "description": "A person named it (tab name or a user-set name): it never folds.",
+          "type": "boolean"
+        },
+        "note": {
+          "description": "Why it is stopped, when known: the account limit and its reset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "description": "Process id, when local and known.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "repo": {
+          "description": "The repository's main worktree, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rss": {
+          "description": "Resident memory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "session_id": {
+          "description": "The harness's session id.",
+          "type": "string"
+        },
+        "spoke": {
+          "description": "Last real exchange: a person's prompt or a visible reply (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "What it is doing.",
+          "$ref": "#/$defs/View"
+        },
+        "tab": {
+          "description": "Its terminal tab's name, when foremAIn or a person named the tab.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waiting_for": {
+          "description": "What it waits for, when the harness says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waits": {
+          "description": "What it waits on while it is not working (27.4).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Wait"
+          }
+        }
+      },
+      "required": [
+        "machine",
+        "harness",
+        "session_id",
+        "label",
+        "state",
+        "named",
+        "cwd",
+        "active",
+        "spoke"
+      ]
+    },
+    "TrackLine": {
+      "description": "One track as the map shows it.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "Branch.",
+          "type": "string",
+          "default": ""
+        },
+        "name": {
+          "description": "Track name.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Owner handle.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Status word.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "owner",
+        "status"
+      ]
+    },
+    "View": {
+      "description": "What a session is doing, as `top` groups it.",
+      "oneOf": [
+        {
+          "description": "Waiting on a question or a permission: needs a person.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "The model is working.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "Waiting for the person's next message.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Stopped at a usage limit.",
+          "type": "string",
+          "const": "limit"
+        },
+        {
+          "description": "A state this version does not know (a newer computer sent it). Shown\nas such with the stuck and stopped sessions; never fails the view.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "Wait": {
+      "description": "One thing a session waits on (design 27.4).",
+      "type": "object",
+      "properties": {
+        "dead": {
+          "description": "Why the thing is dead or the wait outlived its bound; none while it\nis alive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "job": {
+          "description": "The job it follows, by name, settled against the job rows\n([`settle`]).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "When or on what it next moves: `13:20Z`, `when it ends`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "The thing: `background task: <what>`, `wake: <reason>`, `job <name>`,\n`your answer: <question>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "on"
+      ]
+    }
+  }
+}

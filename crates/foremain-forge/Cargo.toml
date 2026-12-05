@@ -1,0 +1,22 @@
+[package]
+name = "foremain-forge"
+description = "foremAIn's forge interface: GitHub through gh, Forgejo and Gitea through their REST API, and the plain-git floor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+foremain-core.workspace = true
+foremain-git.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

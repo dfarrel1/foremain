@@ -1,0 +1,319 @@
+//! The page in headless Chrome: in the light and the dark scheme, at 1440 and
+//! 390 px wide, it must
+//! - never scroll sideways;
+//! - show every command box (`data-box="command"`) whole, and every output
+//!   box (`data-box="output"`) whole at 1440 px (narrower, it may scroll
+//!   inside its own box);
+//! - mark every `<pre>` as one or the other (decoration under
+//!   `aria-hidden="true"` is exempt, unless it carries `data-contrast`: a
+//!   capture hidden from screen readers behind its own label is still checked);
+//! - give every piece of visible text a contrast of 4.5:1 with what is behind
+//!   it (3:1 for large text);
+//! - actually be in the scheme asked for (the body's background is light in
+//!   the light run and dark in the dark run).
+//!
+//! `site/` is served on 127.0.0.1 from a thread here; the page is loaded in
+//! an iframe of each width inside a small harness page, and Chrome's
+//! `--dump-dom` returns the harness's findings.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const HARNESS: &str = r#"<!doctype html><meta charset="utf-8"><title>check</title>
+<body style="margin:0"><pre id="result">pending</pre><script>
+const widths = [1440, 390], out = [];
+function rgba(c) {
+  const m = /rgba?\(([^)]*)\)/.exec(c || '');
+  if (!m) return null;
+  const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+  return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+}
+function lin(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+function lum(c) { return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]); }
+function over(top, base) { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + base[i] * (1 - a)).concat([1]); }
+function backdrop(el, win) {
+  const layers = [];
+  for (let e = el; e; e = e.parentElement) {
+    const c = rgba(win.getComputedStyle(e).backgroundColor);
+    if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+  }
+  let base = rgba(win.getComputedStyle(win.document.documentElement).backgroundColor);
+  if (!base || base[3] < 1) base = win.matchMedia('(prefers-color-scheme: dark)').matches ? [18, 18, 18, 1] : [255, 255, 255, 1];
+  for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+  return base;
+}
+function measure(doc, w) {
+  const win = doc.defaultView, bad = [];
+  const label = el => el.textContent.trim().replace(/\s+/g, ' ').slice(0, 70);
+  const root = doc.documentElement;
+  if (root.scrollWidth > root.clientWidth + 1)
+    bad.push('the page scrolls sideways at ' + w + ' px (' + root.scrollWidth + ' > ' + root.clientWidth + ')');
+  const seen = new Set();
+  for (const el of doc.querySelectorAll('pre, [data-box]')) {
+    if (el.closest('[aria-hidden="true"]:not([data-contrast])')) continue;
+    const box = el.closest('[data-box]');
+    if (!box) { bad.push('a <pre> with no data-box mark: "' + label(el) + '"'); continue; }
+    if (seen.has(box)) continue;
+    seen.add(box);
+    const kind = box.dataset.box;
+    if (kind !== 'command' && kind !== 'output') { bad.push('data-box="' + kind + '" is not command or output'); continue; }
+    if (kind === 'output' && w < 1440) continue;
+    for (const e of [box, ...box.querySelectorAll('pre')]) {
+      if (e.offsetParent === null) continue;
+      if (e.scrollWidth > e.clientWidth + 1) {
+        bad.push(kind + ' box cut off (' + e.scrollWidth + ' > ' + e.clientWidth + '): "' + label(box) + '"');
+        break;
+      }
+    }
+  }
+  let checked = 0;
+  for (const el of doc.body.querySelectorAll('*')) {
+    if (el.closest('[aria-hidden="true"]:not([data-contrast])') || el.closest('script,style,noscript')) continue;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    if (!own) continue;
+    const cs = win.getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none' || !el.getClientRects().length) continue;
+    const fg = rgba(cs.color);
+    if (!fg) { bad.push('unreadable colour ' + cs.color + ': "' + label(el) + '"'); continue; }
+    const bg = backdrop(el, win);
+    let op = 1;
+    for (let e = el; e; e = e.parentElement) op *= Number(win.getComputedStyle(e).opacity);
+    const text = over([fg[0], fg[1], fg[2], fg[3] * op], bg);
+    const l1 = lum(text), l2 = lum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const size = parseFloat(cs.fontSize), weight = Number(cs.fontWeight) || 400;
+    const need = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+    checked++;
+    if (ratio < need) bad.push('contrast ' + ratio.toFixed(2) + ' < ' + need + ' (' + cs.color + ' on rgb(' + bg.slice(0, 3).map(Math.round).join(', ') + ')): "' + label(el) + '"');
+  }
+  const paper = lum(backdrop(doc.body, win));
+  return { bad, paper, checked };
+}
+function run(i) {
+  if (i >= widths.length) {
+    const lines = [];
+    for (const r of out) {
+      lines.push(['R', r.width, r.paper, r.checked].join('\t'));
+      for (const b of r.bad) lines.push(['B', r.width, b.replace(/[\t\n]/g, ' ')].join('\t'));
+    }
+    document.getElementById('result').textContent = lines.join('\n');
+    return;
+  }
+  const w = widths[i], f = document.createElement('iframe');
+  f.style.cssText = 'border:0;display:block;width:' + w + 'px;height:1000px';
+  f.onload = () => setTimeout(() => {
+    try { const r = measure(f.contentDocument, w); r.width = w; out.push(r); }
+    catch (e) { out.push({ width: w, bad: ['could not read the page: ' + e], paper: -1, checked: 0 }); }
+    f.remove(); run(i + 1);
+  }, 1500);
+  f.src = '/index.html';
+  document.body.appendChild(f);
+}
+run(0);
+</script>"#;
+
+fn find_chrome() -> Option<PathBuf> {
+    if let Ok(c) = std::env::var("CHROME")
+        && !c.is_empty()
+    {
+        return Some(PathBuf::from(c));
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for name in [
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "chrome",
+    ] {
+        for dir in std::env::split_paths(&path) {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let mac = Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    mac.exists().then(|| mac.to_path_buf())
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve(mut s: TcpStream, site: &Path) {
+    let mut first = String::new();
+    let mut r = BufReader::new(match s.try_clone() {
+        Ok(c) => c,
+        Err(_) => return,
+    });
+    if r.read_line(&mut first).is_err() {
+        return;
+    }
+    loop {
+        let mut l = String::new();
+        if r.read_line(&mut l).map_or(true, |n| n == 0) || l == "\r\n" || l == "\n" {
+            break;
+        }
+    }
+    let path = first.split_whitespace().nth(1).unwrap_or("/");
+    let path = path.split('?').next().unwrap_or("/");
+    let (status, body, ctype) = if path == "/__check__.html" {
+        (
+            "200 OK",
+            HARNESS.as_bytes().to_vec(),
+            "text/html; charset=utf-8",
+        )
+    } else {
+        let rel = path.trim_start_matches('/');
+        let rel = if rel.is_empty() { "index.html" } else { rel };
+        if rel.split('/').any(|c| c == "..") {
+            ("403 Forbidden", Vec::new(), "text/plain")
+        } else {
+            match std::fs::read(site.join(rel)) {
+                Ok(b) => ("200 OK", b, content_type(rel)),
+                Err(_) => ("404 Not Found", Vec::new(), "text/plain"),
+            }
+        }
+    };
+    let _ = write!(
+        s,
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = s.write_all(&body);
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// The harness's lines: `R <width> <paper luminance> <checked>` per width,
+/// `B <width> <finding>` per finding.
+fn parse(scheme: &str, text: &str) -> (Vec<String>, Vec<(u32, f64, u32)>) {
+    let mut bad = Vec::new();
+    let mut runs = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.splitn(4, '\t').collect();
+        match f.as_slice() {
+            ["R", w, paper, checked] => runs.push((
+                w.parse().unwrap_or(0),
+                paper.parse().unwrap_or(-1.0),
+                checked.parse().unwrap_or(0),
+            )),
+            ["B", w, rest @ ..] => bad.push(format!("{scheme} @{w}: {}", rest.join("\t"))),
+            _ => {}
+        }
+    }
+    (bad, runs)
+}
+
+pub fn check(site: &Path) -> Result<(), String> {
+    let Some(chrome) = find_chrome() else {
+        if std::env::var_os("CI").is_some() {
+            return Err("no Chrome found (set CHROME)".into());
+        }
+        println!("browser: skipped, no Chrome found (set CHROME to run it)");
+        return Ok(());
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let dir = site.to_path_buf();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            let d = dir.clone();
+            std::thread::spawn(move || serve(s, &d));
+        }
+    });
+    let mut failures = Vec::new();
+    for (scheme, flag) in [
+        ("light", "preferredColorScheme=1"),
+        ("dark", "preferredColorScheme=0"),
+    ] {
+        let prof = std::env::temp_dir().join(format!(
+            "foremain-site-chrome-{}-{scheme}",
+            std::process::id()
+        ));
+        let mut cmd = Command::new(&chrome);
+        cmd.args([
+            "--headless",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--no-first-run",
+            "--hide-scrollbars",
+            "--force-prefers-reduced-motion",
+            &format!("--blink-settings={flag}"),
+            &format!("--user-data-dir={}", prof.display()),
+            "--window-size=1500,1100",
+            "--virtual-time-budget=15000",
+            "--dump-dom",
+            &format!("http://127.0.0.1:{port}/__check__.html"),
+        ]);
+        if scheme == "dark" {
+            cmd.arg("--force-dark-mode");
+        }
+        let o = cmd
+            .output()
+            .map_err(|e| format!("{}: {e}", chrome.display()))?;
+        let _ = std::fs::remove_dir_all(&prof);
+        let dom = String::from_utf8_lossy(&o.stdout);
+        let Some(raw) = dom
+            .split("<pre id=\"result\">")
+            .nth(1)
+            .and_then(|r| r.split("</pre>").next())
+        else {
+            failures.push(format!("{scheme}: Chrome returned no result"));
+            continue;
+        };
+        let raw = unescape(raw);
+        let (bad, runs) = parse(scheme, &raw);
+        if runs.len() != 2 {
+            failures.push(format!(
+                "{scheme}: expected two widths, got {}: {raw}",
+                runs.len()
+            ));
+        }
+        for (w, paper, checked) in &runs {
+            let in_scheme = if scheme == "light" {
+                *paper > 0.6
+            } else {
+                (0.0..0.2).contains(paper)
+            };
+            if !in_scheme {
+                failures.push(format!(
+                    "{scheme} @{w}: the page is not in the {scheme} scheme (background luminance {paper:.2})"
+                ));
+            }
+            if *checked < 50 {
+                failures.push(format!(
+                    "{scheme} @{w}: only {checked} text elements checked"
+                ));
+            }
+            println!(
+                "browser: {scheme} @{w}: {checked} text elements checked, background luminance {paper:.2}"
+            );
+        }
+        failures.extend(bad);
+    }
+    if failures.is_empty() {
+        println!(
+            "browser: light and dark, 1440 and 390 px: no sideways scroll, every box fits, every text passes contrast"
+        );
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
+    }
+}

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloseoutReport",
+  "description": "The `foremain closeout check --json` document.",
+  "type": "object",
+  "properties": {
+    "checks": {
+      "description": "Every check, in order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CloseoutCheck"
+      }
+    },
+    "clean": {
+      "description": "True only when every check passed or was skipped.",
+      "type": "boolean"
+    },
+    "repo": {
+      "description": "The `owner/name` judged.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always [`REPORT_SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "track": {
+      "description": "The track judged, when `--track` was given.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "repo",
+    "checks",
+    "clean"
+  ],
+  "$defs": {
+    "CheckStatus": {
+      "description": "The result of one check.",
+      "oneOf": [
+        {
+          "description": "Ran and found nothing outstanding.",
+          "type": "string",
+          "const": "pass"
+        },
+        {
+          "description": "Ran and found something outstanding.",
+          "type": "string",
+          "const": "outstanding"
+        },
+        {
+          "description": "Could not run; not a pass.",
+          "type": "string",
+          "const": "not-run"
+        },
+        {
+          "description": "Not applicable to this run (for example the track checks without\n`--track`).",
+          "type": "string",
+          "const": "skipped"
+        }
+      ]
+    },
+    "CloseoutCheck": {
+      "description": "One cleanliness check.",
+      "type": "object",
+      "properties": {
+        "fix": {
+          "description": "The command or step that clears it (outstanding or not run only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable identifier (`worktrees`, `uncommitted`, `open-prs`, ...).",
+          "type": "string"
+        },
+        "lines": {
+          "description": "What was found, one item per line.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "description": "Result.",
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "title": {
+          "description": "Heading printed above the lines.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "lines"
+      ]
+    }
+  }
+}

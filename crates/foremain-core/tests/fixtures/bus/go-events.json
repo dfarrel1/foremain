@@ -1,0 +1,79 @@
+[
+ {
+  "name": "full",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRS9K8AP6VD7F2Z8800\",\"ts\":\"2026-11-11T14:02:07Z\",\"level\":\"warn\",\"topic\":\"claim\",\"msg\":\"TO track release: holding main\",\"ns\":\"internal\",\"bus\":\"team\",\"to\":[\"track:release\"],\"owner\":\"o\",\"provider\":\"codex\",\"agent\":\"reviewer\",\"session_id\":\"s-1\",\"track\":\"x\",\"host\":\"host-a\",\"cwd\":\"/work/repo\",\"branch\":\"track/x\"}",
+  "id": "01M75EMYRS9K8AP6VD7F2Z8800",
+  "id_ms": 1794405727001,
+  "valid": true
+ },
+ {
+  "name": "minimal",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRTZTENWFWG7WP1G8Q1\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"m\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+  "id": "01M75EMYRTZTENWFWG7WP1G8Q1",
+  "id_ms": 1794405727002,
+  "valid": true
+ },
+ {
+  "name": "escapes",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRVP7E7YEAKRGDHVNR9\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"quote\\\" back\\\\ lt\\u003c gt\\u003e amp\\u0026 bs\\b ff\\f nl\\n cr\\r tab\\t ctl\\u0001 us\\u001f del ls\\u2028 ps\\u2029 eé cjk日本 emoji🙂 /slash\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+  "id": "01M75EMYRVP7E7YEAKRGDHVNR9",
+  "id_ms": 1794405727003,
+  "valid": true
+ },
+ {
+  "name": "shared",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRWJMH8B6YHRHWZVE2E\",\"ts\":\"2026-11-11T14:02:09Z\",\"level\":\"urgent\",\"topic\":\"sync\",\"msg\":\"joint head abc\",\"ns\":\"shared/joint\",\"bus\":\"b\",\"owner\":\"o\",\"party\":\"acme\",\"session_id\":\"s-2\"}",
+  "id": "01M75EMYRWJMH8B6YHRHWZVE2E",
+  "id_ms": 1794405727004,
+  "valid": true
+ },
+ {
+  "name": "ack",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRXYKNHNPH74HJH4DAP\",\"ts\":\"2026-11-11T14:02:10Z\",\"level\":\"info\",\"topic\":\"ack\",\"msg\":\"TO session s-1: ACK 2026-11-11T14:02:07Z — seen\",\"ns\":\"internal\",\"bus\":\"b\",\"to\":[\"session:s-1\"],\"owner\":\"o\",\"session_id\":\"s-2\",\"ref\":\"2026-11-11T14:02:07Z\",\"ref_id\":\"01M75EMYRS9K8AP6VD7F2Z8800\"}",
+  "id": "01M75EMYRXYKNHNPH74HJH4DAP",
+  "id_ms": 1794405727005,
+  "valid": true
+ },
+ {
+  "name": "recipients",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRYJWT155VAQZYZNVMV\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"TO session a1: TO track release: x\",\"ns\":\"internal\",\"bus\":\"b\",\"to\":[\"session:a1\",\"track:release\",\"agent:reviewer\",\"party:acme\"],\"owner\":\"o\"}",
+  "id": "01M75EMYRYJWT155VAQZYZNVMV",
+  "id_ms": 1794405727006,
+  "valid": true
+ },
+ {
+  "name": "invalid-topic",
+  "line": "{\"v\":2,\"id\":\"01M75EMYRZFCMCB212S1WJKRVM\",\"ts\":\"2026-11-11T14:02:08Z\",\"level\":\"info\",\"topic\":\"a/b\",\"msg\":\"m\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+  "id": "01M75EMYRZFCMCB212S1WJKRVM",
+  "id_ms": 1794405727007,
+  "valid": false,
+  "error": "topic \"a/b\" must match ^[a-z0-9][a-z0-9._-]{0,62}$"
+ },
+ {
+  "name": "invalid-shared-without-party",
+  "line": "{\"v\":2,\"id\":\"01M75EMYS06CBTD25DBJQ2F35E\",\"ts\":\"2026-11-11T14:02:09Z\",\"level\":\"urgent\",\"topic\":\"sync\",\"msg\":\"joint head abc\",\"ns\":\"shared/joint\",\"bus\":\"b\",\"owner\":\"o\",\"session_id\":\"s-2\"}",
+  "id": "01M75EMYS06CBTD25DBJQ2F35E",
+  "id_ms": 1794405727008,
+  "valid": false,
+  "error": "an event in shared/joint needs a party: set AGENT_BUS_PARTY or party: in config.yaml"
+ },
+ {
+  "name": "ts-offset",
+  "line": "{\"v\":2,\"id\":\"01M75EMYS1PMKX6YHP66KTXTST\",\"ts\":\"2026-11-11T14:02:08.123+02:00\",\"level\":\"info\",\"topic\":\"update\",\"msg\":\"m\",\"ns\":\"internal\",\"bus\":\"b\",\"owner\":\"o\"}",
+  "id": "01M75EMYS1PMKX6YHP66KTXTST",
+  "id_ms": 1794405727009,
+  "valid": true
+ },
+ {
+  "name": "v1-0",
+  "line": "{\"ts\":\"2026-11-11T14:02:07Z\",\"level\":\"info\",\"msg\":\"x\",\"owner\":\"o\"}",
+  "id": "legacy-3a77d5fef157c72f53d128d92efb2207",
+  "valid": false
+ },
+ {
+  "name": "v1-1",
+  "line": "{\"ts\":\"2026-11-11T14:02:00Z\",\"level\":\"warn\",\"msg\":\"from work bus\",\"owner\":\"o\",\"session_id\":\"w\",\"host\":\"h\"}",
+  "id": "legacy-93ccedafa0acb6d4d69b0300143cdb42",
+  "valid": false
+ }
+]

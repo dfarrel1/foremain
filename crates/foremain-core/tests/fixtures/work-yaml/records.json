@@ -1,0 +1,98 @@
+[
+ {
+  "kind": "track",
+  "record": {
+   "name": "full",
+   "owner": "alice",
+   "picked_up_at": "2026-05-21T13:00:00Z",
+   "last_activity_at": "2026-05-21T14:30:05Z",
+   "scope": [
+    "a",
+    "b"
+   ],
+   "status": "active",
+   "eta": "2h",
+   "notes": "n",
+   "cross_refs": [
+    "x"
+   ],
+   "cluster": "c1",
+   "commits_swept": [
+    {
+     "commit": "abc",
+     "annotation": "ann",
+     "direction": "in",
+     "note": "multi\nline"
+    },
+    {
+     "commit": "12345678"
+    }
+   ],
+   "mode": "worktree",
+   "worktree_path": ".claude/worktrees/full",
+   "branch": "track/full",
+   "host": "host-a"
+  },
+  "want": "name: full\nowner: alice\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:30:05Z\nscope:\n  - a\n  - b\nstatus: active\neta: 2h\nnotes: \"n\"\ncross_refs:\n  - x\ncluster: c1\ncommits_swept:\n  - commit: abc\n    annotation: ann\n    direction: in\n    note: |-\n      multi\n      line\n  - commit: \"12345678\"\nmode: worktree\nworktree_path: .claude/worktrees/full\nbranch: track/full\nhost: host-a\n"
+ },
+ {
+  "kind": "track",
+  "record": {
+   "name": "zero",
+   "owner": "",
+   "picked_up_at": "0001-01-01T00:00:00Z",
+   "last_activity_at": "0001-01-01T00:00:00Z",
+   "status": ""
+  },
+  "want": "name: zero\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nlast_activity_at: 0001-01-01T00:00:00Z\nstatus: \"\"\n"
+ },
+ {
+  "kind": "completed",
+  "record": {
+   "name": "zero",
+   "owner": "",
+   "picked_up_at": "0001-01-01T00:00:00Z",
+   "released_at": "0001-01-01T00:00:00Z"
+  },
+  "want": "name: zero\nowner: \"\"\npicked_up_at: 0001-01-01T00:00:00Z\nreleased_at: 0001-01-01T00:00:00Z\n"
+ },
+ {
+  "kind": "completed",
+  "record": {
+   "name": "all",
+   "owner": "alice",
+   "picked_up_at": "2026-01-02T03:04:05.5+02:00",
+   "released_at": "2026-01-02T03:04:05.123456789-07:30",
+   "final_commit": "deadbeef",
+   "final_commits": [
+    "aaaa",
+    "540e1234"
+   ],
+   "notes": "n",
+   "summary": "s\n",
+   "cluster": "c",
+   "commits_swept": [
+    {
+     "commit": "x"
+    }
+   ]
+  },
+  "want": "name: all\nowner: alice\npicked_up_at: 2026-01-02T03:04:05.5+02:00\nreleased_at: 2026-01-02T03:04:05.123456789-07:30\nfinal_commit: deadbeef\nfinal_commits:\n  - aaaa\n  - 540e1234\nnotes: \"n\"\nsummary: |\n  s\ncluster: c\ncommits_swept:\n  - commit: x\n"
+ },
+ {
+  "kind": "completed",
+  "record": {
+   "name": "sweep-last",
+   "owner": "alice",
+   "picked_up_at": "2026-05-21T13:00:00Z",
+   "released_at": "2026-05-21T14:30:05Z",
+   "commits_swept": [
+    {
+     "commit": "x",
+     "note": "keep\n\n"
+    }
+   ]
+  },
+  "want": "name: sweep-last\nowner: alice\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-05-21T14:30:05Z\ncommits_swept:\n  - commit: x\n    note: |+\n      keep\n\n"
+ }
+]

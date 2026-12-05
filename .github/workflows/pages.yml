@@ -1,0 +1,108 @@
+# The landing page: site/, checked on every pull request that touches it or
+# anything it measures, and published to GitHub Pages from main.
+#
+# `site/tools check` fails when a number on the page differs from the tree,
+# a terminal capture is missing, a placeholder is left, a box is cut off or
+# the page scrolls sideways at 1440 or 390 px, or any text misses its
+# contrast ratio, in the light and the dark scheme.
+#
+# The deploy job runs only when the repository is public and its Pages source
+# is "GitHub Actions": a private repository on the free plan cannot serve
+# Pages, so until then the page is checked and not deployed.
+name: pages
+on:
+  pull_request:
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      # What the numbers are measured from.
+      - 'crates/**'
+      - 'skills/**'
+      # What the capture shows.
+      - 'adapters/claude-code/plugin/hooks/hooks.json'
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      - 'crates/**'
+      - 'skills/**'
+      - 'adapters/claude-code/plugin/hooks/hooks.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+jobs:
+  check:
+    name: site (numbers, captures, light and dark at 1440 and 390 px)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      deploy: ${{ steps.pages.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        id: chrome
+        with:
+          install-dependencies: true
+      - name: site tools' format, lints and tests
+        run: |
+          cargo fmt --manifest-path site/tools/Cargo.toml --check
+          cargo clippy --quiet --locked --manifest-path site/tools/Cargo.toml --all-targets -- -D warnings
+          cargo test --quiet --locked --manifest-path site/tools/Cargo.toml
+      - name: check the page against the tree, in Chrome
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: cargo run --quiet --locked --manifest-path site/tools/Cargo.toml -- check
+      # Deploy only from main, only when the repository is public and Pages is
+      # set to deploy from GitHub Actions.
+      - name: is the repository public with Pages set to GitHub Actions
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ "$PRIVATE" != "false" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The repository is private; the page was checked, not deployed."
+            exit 0
+          fi
+          build_type="$(gh api "repos/${GITHUB_REPOSITORY}/pages" -q .build_type 2>/dev/null || true)"
+          if [ "$build_type" = "workflow" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages is not set to deploy from GitHub Actions; the page was checked, not deployed."
+          fi
+      - name: leave out what is not part of the page
+        if: ${{ steps.pages.outputs.deploy == 'true' }}
+        run: rm -rf site/tools site/README.md site/.gitignore
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: ${{ steps.pages.outputs.deploy == 'true' }}
+        with:
+          path: site
+  deploy:
+    needs: check
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && needs.check.outputs.deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

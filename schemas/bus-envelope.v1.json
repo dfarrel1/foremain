@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bus-envelope.v1",
+  "description": "One signed bus line, as abusd sends it between computers.",
+  "type": "object",
+  "properties": {
+    "bus": {
+      "description": "Bus.",
+      "type": "string"
+    },
+    "ev": {
+      "description": "Envelope version, 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "id": {
+      "description": "The line's ID (see [`line_id`]).",
+      "type": "string"
+    },
+    "line": {
+      "description": "The exact line, without its newline.",
+      "type": "string"
+    },
+    "ns": {
+      "description": "Namespace.",
+      "type": "string"
+    },
+    "party": {
+      "description": "The signer's party.",
+      "type": "string"
+    },
+    "sig": {
+      "description": "Base64 ed25519 signature.",
+      "type": "string"
+    },
+    "signer": {
+      "description": "The signer's key ID.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ev",
+    "ns",
+    "bus",
+    "party",
+    "id",
+    "line",
+    "signer",
+    "sig"
+  ]
+}

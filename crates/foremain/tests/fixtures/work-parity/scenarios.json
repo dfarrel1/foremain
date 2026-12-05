@@ -1,0 +1,1660 @@
+[
+ {
+  "name": "pickup-main-worktree",
+  "about": "pickup in the main worktree records mode master and every flag",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo",
+   "--scope",
+   "a,b",
+   "--eta",
+   "2h",
+   "--note",
+   "first: note",
+   "--cross-refs",
+   "x,y"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_status": true,
+  "now": "2026-11-29T14:43:43Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:43:43Z\nlast_activity_at: 2026-11-29T14:43:43Z\nscope:\n  - a\n  - b\nstatus: active\neta: 2h\nnotes: 'first: note'\ncross_refs:\n  - x\n  - \"y\"\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n"
+  },
+  "status": "A  docs/project/active-work/tracks/demo.yaml\n?? docs/project/active-work/_schema_version\n"
+ },
+ {
+  "name": "pickup-master-flag",
+  "about": "--master records the trunk as the branch",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo",
+   "--master"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:43:46Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:43:46Z\nlast_activity_at: 2026-11-29T14:43:46Z\nstatus: active\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n"
+  }
+ },
+ {
+  "name": "pickup-linked-worktree",
+  "about": "pickup inside a linked worktree records it relative to the main worktree",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "track/wt",
+    ".claude/worktrees/wt"
+   ]
+  ],
+  "cwd": ".claude/worktrees/wt",
+  "cmd": [
+   "pickup",
+   "wt",
+   "--note",
+   "x"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   ".claude/worktrees/wt/docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:43:49Z",
+  "exit": 0,
+  "after": {
+   ".claude/worktrees/wt/docs/project/active-work/_schema_version": "2\n",
+   ".claude/worktrees/wt/docs/project/active-work/tracks/wt.yaml": "name: wt\nowner: alice\npicked_up_at: 2026-11-29T14:43:49Z\nlast_activity_at: 2026-11-29T14:43:49Z\nstatus: active\nnotes: x\nmode: worktree\nworktree_path: .claude/worktrees/wt\nbranch: track/wt\nhost: host-a\n"
+  }
+ },
+ {
+  "name": "pickup-infers-canonical-worktree",
+  "about": "pickup from the main worktree finds <worktrees_dir>/<name> on track/<name>",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "track/demo",
+    ".claude/worktrees/demo"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:43:52Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:43:52Z\nlast_activity_at: 2026-11-29T14:43:52Z\nstatus: active\nmode: worktree\nworktree_path: .claude/worktrees/demo\nbranch: track/demo\nhost: host-a\n"
+  }
+ },
+ {
+  "name": "pickup-ignores-worktree-on-other-branch",
+  "about": "a worktree at the canonical path on another branch is not claimed",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "feature/other",
+    ".claude/worktrees/demo"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:43:54Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:43:54Z\nlast_activity_at: 2026-11-29T14:43:54Z\nstatus: active\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n"
+  }
+ },
+ {
+  "name": "pickup-configured-tracker-dir",
+  "about": "the marker's tracker_dir is where records go; the default dir is not created",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    ".claude/agent-workflow.yaml",
+    "version: 1\ntracker_dir: coord/active\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo",
+   "--note",
+   "x"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "coord",
+   "docs"
+  ],
+  "absent": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:43:57Z",
+  "exit": 0,
+  "after": {
+   "coord/active/_schema_version": "2\n",
+   "coord/active/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:43:57Z\nlast_activity_at: 2026-11-29T14:43:57Z\nstatus: active\nnotes: x\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n"
+  },
+  "gone_after": [
+   "docs/project/active-work"
+  ]
+ },
+ {
+  "name": "pickup-owner-from-git-email",
+  "about": "without WORK_OWNER the owner is the local part of user.email",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "git_email": "ada.lovelace",
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:00Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: ada.lovelace\npicked_up_at: 2026-11-29T14:44:00Z\nlast_activity_at: 2026-11-29T14:44:00Z\nstatus: active\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n"
+  }
+ },
+ {
+  "name": "pickup-already-active",
+  "about": "a second pickup of an active track is refused and changes nothing",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:01Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+  }
+ },
+ {
+  "name": "pickup-keeps-siblings-byte-identical",
+  "about": "a pickup leaves hand-written sibling records untouched",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/recently_completed/handcrafted-release.yaml",
+    "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: >\n  Bumped the viewer''s deployed image so the dashboard picks up\n  four merged-but-undeployed changes, most importantly the parser fix.\n\n  Deploy ledger appended with the new SHA; the previous image stays as\n  the one-step rollback target.\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/other.yaml",
+    "status: active\nname: other\nowner: 'tester'\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nnotes: >\n  folded\n  note\nscope: [x, y]\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:03Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/handcrafted-release.yaml": "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: >\n  Bumped the viewer''s deployed image so the dashboard picks up\n  four merged-but-undeployed changes, most importantly the parser fix.\n\n  Deploy ledger appended with the new SHA; the previous image stays as\n  the one-step rollback target.\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: alice\npicked_up_at: 2026-11-29T14:44:03Z\nlast_activity_at: 2026-11-29T14:44:03Z\nstatus: active\nmode: master\nworktree_path: <master>\nbranch: main\nhost: host-a\n",
+   "docs/project/active-work/tracks/other.yaml": "status: active\nname: other\nowner: 'tester'\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nnotes: >\n  folded\n  note\nscope: [x, y]\n"
+  }
+ },
+ {
+  "name": "pickup-refused-duplicate-key",
+  "about": "a record with a duplicate key makes writes refuse; the file survives",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/budget-reconciliation.yaml",
+    "name: budget-reconciliation\nowner: someone\nstatus: active\nnotes: self-block first; then lifecycle classes\nmode: master\nnotes: 'HANDOFF: read the tee-up doc first; deletion is operator-gated'\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/healthy-track.yaml",
+    "name: healthy-track\nowner: a\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "newtrack"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:05Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work/tracks/budget-reconciliation.yaml": "name: budget-reconciliation\nowner: someone\nstatus: active\nnotes: self-block first; then lifecycle classes\nmode: master\nnotes: 'HANDOFF: read the tee-up doc first; deletion is operator-gated'\n",
+   "docs/project/active-work/tracks/healthy-track.yaml": "name: healthy-track\nowner: a\nstatus: active\n"
+  }
+ },
+ {
+  "name": "pickup-refused-mismatched-names",
+  "about": "records with a missing or mismatched name make writes refuse; all files survive",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/handwritten.yaml",
+    "owner: bob\nstatus: active\nnotes: no name key\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/copy-of-original.yaml",
+    "name: original\nowner: bob\nstatus: active\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/original.yaml",
+    "name: original\nowner: bob\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "newtrack"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:06Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work/tracks/copy-of-original.yaml": "name: original\nowner: bob\nstatus: active\n",
+   "docs/project/active-work/tracks/handwritten.yaml": "owner: bob\nstatus: active\nnotes: no name key\n",
+   "docs/project/active-work/tracks/original.yaml": "name: original\nowner: bob\nstatus: active\n"
+  }
+ },
+ {
+  "name": "pickup-refused-legacy-monolith",
+  "about": "the single-file tracker beside the directory refuses writes",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work.yaml",
+    "tracks: []\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/x.yaml",
+    "name: x\nowner: a\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "pickup",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project"
+  ],
+  "now": "2026-11-29T14:44:07Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work.yaml": "tracks: []\n",
+   "docs/project/active-work/tracks/x.yaml": "name: x\nowner: a\nstatus: active\n"
+  }
+ },
+ {
+  "name": "update-rewrites-only-that-record",
+  "about": "update rewrites the named record canonically and nothing else",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "status: active\nname: demo\nowner: 'tester'\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nnotes: >\n  folded\n  note\nscope: [x, y]\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/recently_completed/handcrafted-release.yaml",
+    "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: >\n  Bumped the viewer''s deployed image so the dashboard picks up\n  four merged-but-undeployed changes, most importantly the parser fix.\n\n  Deploy ledger appended with the new SHA; the previous image stays as\n  the one-step rollback target.\n"
+   ]
+  ],
+  "cmd": [
+   "update",
+   "demo",
+   "--status",
+   "review",
+   "--note",
+   "n2",
+   "--scope",
+   "c,d",
+   "--eta",
+   "1d"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:08Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/handcrafted-release.yaml": "name: handcrafted-release\nowner: someone\npicked_up_at: 2026-05-20T17:56:44Z\nreleased_at: 2026-05-20T18:03:30Z\nfinal_commit: 540faa07\nnotes: 'colon-laden: bump viewer_image past the parser fix. Released via --allow-unmerged.'\nsummary: >\n  Bumped the viewer''s deployed image so the dashboard picks up\n  four merged-but-undeployed changes, most importantly the parser fix.\n\n  Deploy ledger appended with the new SHA; the previous image stays as\n  the one-step rollback target.\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-11-29T14:44:08Z\nscope:\n  - c\n  - d\nstatus: review\neta: 1d\nnotes: n2\n"
+  }
+ },
+ {
+  "name": "update-without-flags-bumps-activity",
+  "about": "update with no flags only bumps last_activity_at",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "status: active\nname: demo\nowner: 'tester'\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nnotes: >\n  folded\n  note\nscope: [x, y]\n"
+   ]
+  ],
+  "cmd": [
+   "update",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:10Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-11-29T14:44:10Z\nscope:\n  - x\n  - \"y\"\nstatus: active\nnotes: |\n  folded note\n"
+  }
+ },
+ {
+  "name": "update-missing-track",
+  "about": "update of a track that is not active fails and changes nothing",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ]
+  ],
+  "cmd": [
+   "update",
+   "nope",
+   "--status",
+   "x"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:11Z",
+  "exit": 1,
+  "after": {}
+ },
+ {
+  "name": "release-no-remote-allow-unmerged",
+  "about": "with no remote the merge check is skipped; --allow-unmerged without --final-commit records it as abandoned; old releases stay",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/recently_completed/closed-3-weeks-ago.yaml",
+    "name: closed-3-weeks-ago\nowner: tester\npicked_up_at: 2026-04-25T12:00:00Z\nreleased_at: 2026-04-25T18:00:00Z\nfinal_commit: aaaa1111\nsummary: |\n  An old closeout kept as history.\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/recently_completed/closed-2-months-ago.yaml",
+    "name: closed-2-months-ago\nowner: tester\npicked_up_at: 2026-03-15T12:00:00Z\nreleased_at: 2026-03-15T18:00:00Z\nfinal_commits: [aaaa, bbbb]\nsummary: very old closeout\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--allow-unmerged",
+   "test fixture"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_status": true,
+  "now": "2026-11-29T14:44:13Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/closed-2-months-ago.yaml": "name: closed-2-months-ago\nowner: tester\npicked_up_at: 2026-03-15T12:00:00Z\nreleased_at: 2026-03-15T18:00:00Z\nfinal_commits: [aaaa, bbbb]\nsummary: very old closeout\n",
+   "docs/project/active-work/recently_completed/closed-3-weeks-ago.yaml": "name: closed-3-weeks-ago\nowner: tester\npicked_up_at: 2026-04-25T12:00:00Z\nreleased_at: 2026-04-25T18:00:00Z\nfinal_commit: aaaa1111\nsummary: |\n  An old closeout kept as history.\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:13Z\nfinal_commit: (none — abandoned)\n"
+  },
+  "status": "A  docs/project/active-work/recently_completed/demo.yaml\n?? docs/project/active-work/_schema_version\n?? docs/project/active-work/recently_completed/closed-2-months-ago.yaml\n?? docs/project/active-work/recently_completed/closed-3-weeks-ago.yaml\n"
+ },
+ {
+  "name": "release-no-remote-final-commit",
+  "about": "the merge check is skipped and --final-commit is recorded",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--final-commit",
+   "dead1234",
+   "--allow-unmerged",
+   "test fixture"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:17Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:17Z\nfinal_commit: dead1234\n"
+  }
+ },
+ {
+  "name": "release-allow-unmerged-records-reason",
+  "about": "unmerged commits plus --allow-unmerged append the reason to notes",
+  "setup": [
+   [
+    "git",
+    "init",
+    "--bare",
+    "-q",
+    "-b",
+    "main",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "remote",
+    "add",
+    "origin",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "origin",
+    "main"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "-b",
+    "track/demo"
+   ],
+   [
+    "write",
+    "work.txt",
+    "the work\n"
+   ],
+   [
+    "git",
+    "add",
+    "work.txt"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "-m",
+    "the work"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "main"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nnotes: first\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--allow-unmerged",
+   "superseded",
+   "--final-commit",
+   "dead1234"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:21Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:21Z\nfinal_commit: dead1234\nnotes: 'first [released --allow-unmerged: superseded; 1 commit(s) abandoned on track/demo]'\n"
+  }
+ },
+ {
+  "name": "release-refused-unmerged",
+  "about": "unmerged commits without --allow-unmerged refuse and change nothing",
+  "setup": [
+   [
+    "git",
+    "init",
+    "--bare",
+    "-q",
+    "-b",
+    "main",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "remote",
+    "add",
+    "origin",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "origin",
+    "main"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "-b",
+    "track/demo"
+   ],
+   [
+    "write",
+    "work.txt",
+    "the work\n"
+   ],
+   [
+    "git",
+    "add",
+    "work.txt"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "-m",
+    "the work"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "main"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:25Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+  }
+ },
+ {
+  "name": "release-merged-passes",
+  "about": "a branch whose commits are on origin/main passes the merge check",
+  "setup": [
+   [
+    "git",
+    "init",
+    "--bare",
+    "-q",
+    "-b",
+    "main",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "remote",
+    "add",
+    "origin",
+    "{tmp}/remote.git"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "origin",
+    "main"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "-b",
+    "track/demo"
+   ],
+   [
+    "write",
+    "work.txt",
+    "the work\n"
+   ],
+   [
+    "git",
+    "add",
+    "work.txt"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "-m",
+    "the work"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "main"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "origin",
+    "track/demo:main"
+   ],
+   [
+    "git",
+    "fetch",
+    "-q",
+    "origin"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nnotes: first\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--final-commit",
+   "abc1234"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:30Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:30Z\nfinal_commit: abc1234\nnotes: first\n"
+  }
+ },
+ {
+  "name": "release-merged-on-second-remote",
+  "about": "work merged on a second remote counts although origin is behind",
+  "setup": [
+   [
+    "git",
+    "init",
+    "--bare",
+    "-q",
+    "-b",
+    "main",
+    "{tmp}/mirror.git"
+   ],
+   [
+    "git",
+    "init",
+    "--bare",
+    "-q",
+    "-b",
+    "main",
+    "{tmp}/primary.git"
+   ],
+   [
+    "git",
+    "remote",
+    "add",
+    "origin",
+    "{tmp}/mirror.git"
+   ],
+   [
+    "git",
+    "remote",
+    "add",
+    "primary",
+    "{tmp}/primary.git"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "origin",
+    "main"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "primary",
+    "main"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "-b",
+    "track/demo"
+   ],
+   [
+    "write",
+    "work.txt",
+    "the work\n"
+   ],
+   [
+    "git",
+    "add",
+    "work.txt"
+   ],
+   [
+    "git",
+    "commit",
+    "-q",
+    "-m",
+    "the work"
+   ],
+   [
+    "git",
+    "checkout",
+    "-q",
+    "main"
+   ],
+   [
+    "git",
+    "push",
+    "-q",
+    "primary",
+    "track/demo:main"
+   ],
+   [
+    "git",
+    "fetch",
+    "-q",
+    "primary"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "now": "2026-11-29T14:44:36Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:36Z\n"
+  }
+ },
+ {
+  "name": "release-removes-clean-worktree",
+  "about": "releasing a worktree-mode track removes its clean worktree",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "track/demo",
+    ".claude/worktrees/demo"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: worktree\nworktree_path: .claude/worktrees/demo\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--allow-unmerged",
+   "done"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "absent": [
+   ".claude/worktrees/demo"
+  ],
+  "now": "2026-11-29T14:44:38Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:38Z\nfinal_commit: (none — abandoned)\n"
+  },
+  "gone_after": [
+   ".claude/worktrees/demo"
+  ]
+ },
+ {
+  "name": "release-keeps-dirty-worktree",
+  "about": "a worktree with changes is never removed",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "track/demo",
+    ".claude/worktrees/demo"
+   ],
+   [
+    "write",
+    ".claude/worktrees/demo/scratch.txt",
+    "uncommitted\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: worktree\nworktree_path: .claude/worktrees/demo\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--allow-unmerged",
+   "done"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work",
+   ".claude/worktrees/demo/scratch.txt"
+  ],
+  "absent": [
+   ".claude/worktrees/demo"
+  ],
+  "now": "2026-11-29T14:44:39Z",
+  "exit": 0,
+  "after": {
+   ".claude/worktrees/demo/scratch.txt": "uncommitted\n",
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:39Z\nfinal_commit: (none — abandoned)\n"
+  }
+ },
+ {
+  "name": "release-keep-worktree-flag",
+  "about": "--keep-worktree leaves the worktree",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "git",
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "track/demo",
+    ".claude/worktrees/demo"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: worktree\nworktree_path: .claude/worktrees/demo\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--allow-unmerged",
+   "done",
+   "--keep-worktree"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "absent": [
+   ".claude/worktrees/demo"
+  ],
+  "now": "2026-11-29T14:44:42Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:42Z\nfinal_commit: (none — abandoned)\n"
+  }
+ },
+ {
+  "name": "release-staged-and-tracked-removal",
+  "about": "release stages the new record and the removal of a tracked active record, nothing else",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/_schema_version",
+    "2\n"
+   ],
+   [
+    "git",
+    "add",
+    "docs/project/active-work/tracks/demo.yaml",
+    "docs/project/active-work/_schema_version"
+   ],
+   [
+    "write",
+    "unrelated.txt",
+    "leave untracked\n"
+   ]
+  ],
+  "cmd": [
+   "release",
+   "demo",
+   "--final-commit",
+   "dead1234",
+   "--allow-unmerged",
+   "test fixture"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_status": true,
+  "now": "2026-11-29T14:44:44Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/recently_completed/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nreleased_at: 2026-11-29T14:44:44Z\nfinal_commit: dead1234\n"
+  },
+  "status": "A  docs/project/active-work/_schema_version\nA  docs/project/active-work/recently_completed/demo.yaml\n?? unrelated.txt\n"
+ },
+ {
+  "name": "commit-adds-trailer-and-bumps-activity",
+  "about": "commit records the trailer, commits only --paths, and bumps the record",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/demo.yaml",
+    "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\nbranch: track/demo\nmode: master\n"
+   ],
+   [
+    "write",
+    "f.txt",
+    "x\n"
+   ],
+   [
+    "write",
+    "other.txt",
+    "y\n"
+   ],
+   [
+    "git",
+    "add",
+    "f.txt",
+    "other.txt"
+   ]
+  ],
+  "cmd": [
+   "commit",
+   "demo",
+   "-m",
+   "feat: x",
+   "--paths",
+   "f.txt"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_commit_message": true,
+  "compare_status": true,
+  "now": "2026-11-29T14:44:45Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/_schema_version": "2\n",
+   "docs/project/active-work/tracks/demo.yaml": "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-11-29T14:44:45Z\nstatus: active\nmode: master\nbranch: track/demo\n"
+  },
+  "commit_message": "feat: x\n\n[track: demo]\n\n",
+  "status": "A  other.txt\n?? docs/project/active-work/_schema_version\n?? docs/project/active-work/tracks/demo.yaml\n"
+ },
+ {
+  "name": "commit-unknown-track-still-commits",
+  "about": "commit for a track that is not active still commits",
+  "setup": [
+   [
+    "git",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "seed"
+   ],
+   [
+    "write",
+    "f.txt",
+    "x\n"
+   ],
+   [
+    "git",
+    "add",
+    "f.txt"
+   ]
+  ],
+  "cmd": [
+   "commit",
+   "ghost",
+   "-m",
+   "fix: y",
+   "--paths",
+   "f.txt"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_commit_message": true,
+  "now": "2026-11-29T14:44:46Z",
+  "exit": 0,
+  "after": {},
+  "commit_message": "fix: y\n\n[track: ghost]\n\n"
+ },
+ {
+  "name": "list-sorted-and-filtered",
+  "about": "list prints the table, oldest pickup first",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/b.yaml",
+    "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\nscope: [x, y]\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/a.yaml",
+    "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00+02:00\nstatus: active\neta: 2h\n"
+   ]
+  ],
+  "cmd": [
+   "list"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:48Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/tracks/a.yaml": "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00+02:00\nstatus: active\neta: 2h\n",
+   "docs/project/active-work/tracks/b.yaml": "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\nscope: [x, y]\n"
+  },
+  "stdout": "TRACK\tOWNER\tSTATUS\tCLUSTER\tPICKED_UP\tLAST_ACTIVITY\tETA\tSCOPE\na\talice\tactive\t\t2026-05-19T00:00:00Z\t2026-05-21T23:00:00+02:00\t2h\t\nb\tbob\tblocked:review\t\t2026-05-20T00:00:00Z\t2026-05-20T01:00:00Z\t\tx,y\n"
+ },
+ {
+  "name": "list-owner-filter",
+  "about": "--owner keeps exact matches",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/b.yaml",
+    "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/a.yaml",
+    "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00Z\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "list",
+   "--owner",
+   "bob"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:50Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/tracks/a.yaml": "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00Z\nstatus: active\n",
+   "docs/project/active-work/tracks/b.yaml": "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\n"
+  },
+  "stdout": "TRACK\tOWNER\tSTATUS\tCLUSTER\tPICKED_UP\tLAST_ACTIVITY\tETA\tSCOPE\nb\tbob\tblocked:review\t\t2026-05-20T00:00:00Z\t2026-05-20T01:00:00Z\t\t\n"
+ },
+ {
+  "name": "list-status-prefix",
+  "about": "--status matches a prefix",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/b.yaml",
+    "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/a.yaml",
+    "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00Z\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "list",
+   "--status",
+   "blocked"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:51Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/tracks/a.yaml": "name: a\nowner: alice\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-21T23:00:00Z\nstatus: active\n",
+   "docs/project/active-work/tracks/b.yaml": "name: b\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: blocked:review\n"
+  },
+  "stdout": "TRACK\tOWNER\tSTATUS\tCLUSTER\tPICKED_UP\tLAST_ACTIVITY\tETA\tSCOPE\nb\tbob\tblocked:review\t\t2026-05-20T00:00:00Z\t2026-05-20T01:00:00Z\t\t\n"
+ },
+ {
+  "name": "list-empty",
+  "about": "list with no tracks says so",
+  "setup": [],
+  "cmd": [
+   "list"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:52Z",
+  "exit": 0,
+  "after": {},
+  "stdout": "(no active tracks)\n"
+ },
+ {
+  "name": "list-skips-unreadable",
+  "about": "list still shows readable tracks beside a broken one",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/budget-reconciliation.yaml",
+    "name: budget-reconciliation\nowner: someone\nstatus: active\nnotes: self-block first; then lifecycle classes\nmode: master\nnotes: 'HANDOFF: read the tee-up doc first; deletion is operator-gated'\n"
+   ],
+   [
+    "write",
+    "docs/project/active-work/tracks/healthy-track.yaml",
+    "name: healthy-track\nowner: a\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-19T00:00:00Z\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "list"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:54Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/tracks/budget-reconciliation.yaml": "name: budget-reconciliation\nowner: someone\nstatus: active\nnotes: self-block first; then lifecycle classes\nmode: master\nnotes: 'HANDOFF: read the tee-up doc first; deletion is operator-gated'\n",
+   "docs/project/active-work/tracks/healthy-track.yaml": "name: healthy-track\nowner: a\npicked_up_at: 2026-05-19T00:00:00Z\nlast_activity_at: 2026-05-19T00:00:00Z\nstatus: active\n"
+  },
+  "stdout": "TRACK\tOWNER\tSTATUS\tCLUSTER\tPICKED_UP\tLAST_ACTIVITY\tETA\tSCOPE\nhealthy-track\ta\tactive\t\t2026-05-19T00:00:00Z\t2026-05-19T00:00:00Z\t\t\n"
+ },
+ {
+  "name": "check-stale-reports-and-exits-1",
+  "about": "check-stale lists idle tracks and exits 1",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/old.yaml",
+    "name: old\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "check-stale",
+   "--threshold",
+   "24h"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:55Z",
+  "exit": 1,
+  "after": {
+   "docs/project/active-work/tracks/old.yaml": "name: old\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: active\n"
+  },
+  "stdout": "STALE: old\towner=bob\tlast_activity=2026-05-20T01:00:00Z (4645.7h ago)\n"
+ },
+ {
+  "name": "check-stale-clean",
+  "about": "check-stale exits 0 when nothing is idle",
+  "setup": [
+   [
+    "write",
+    "docs/project/active-work/tracks/old.yaml",
+    "name: old\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: active\n"
+   ]
+  ],
+  "cmd": [
+   "check-stale",
+   "--threshold",
+   "100000h"
+  ],
+  "env": {
+   "WORK_OWNER": "alice"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:57Z",
+  "exit": 0,
+  "after": {
+   "docs/project/active-work/tracks/old.yaml": "name: old\nowner: bob\npicked_up_at: 2026-05-20T00:00:00Z\nlast_activity_at: 2026-05-20T01:00:00Z\nstatus: active\n"
+  }
+ },
+ {
+  "name": "whoami-work-owner",
+  "about": "whoami prints WORK_OWNER",
+  "setup": [],
+  "cmd": [
+   "whoami"
+  ],
+  "env": {
+   "WORK_OWNER": "w"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:58Z",
+  "exit": 0,
+  "after": {},
+  "stdout": "w\n"
+ },
+ {
+  "name": "whoami-session",
+  "about": "whoami prints the session",
+  "setup": [],
+  "cmd": [
+   "whoami"
+  ],
+  "env": {
+   "CLAUDE_SESSION_ID": "abc"
+  },
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:58Z",
+  "exit": 0,
+  "after": {},
+  "stdout": "claude:abc\n"
+ },
+ {
+  "name": "whoami-email-handle",
+  "about": "whoami prints the local part of user.email",
+  "setup": [],
+  "cmd": [
+   "whoami"
+  ],
+  "git_email": "ada.lovelace",
+  "watch": [
+   "docs/project/active-work"
+  ],
+  "compare_stdout": true,
+  "now": "2026-11-29T14:44:58Z",
+  "exit": 0,
+  "after": {},
+  "stdout": "ada.lovelace\n"
+ }
+]

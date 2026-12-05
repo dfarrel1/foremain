@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bus-event.v2",
+  "description": "One agent bus event: one JSON object on one line of a namespace file. Version 1 lines have no v and no id.",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "description": "Agent name.",
+      "type": "string",
+      "default": ""
+    },
+    "branch": {
+      "description": "The writer's branch.",
+      "type": "string",
+      "default": ""
+    },
+    "bus": {
+      "description": "Bus name.",
+      "type": "string",
+      "default": ""
+    },
+    "cwd": {
+      "description": "The writer's directory; left out in shared namespaces.",
+      "type": "string",
+      "default": ""
+    },
+    "host": {
+      "description": "The writer's computer; left out in shared namespaces.",
+      "type": "string",
+      "default": ""
+    },
+    "id": {
+      "description": "ULID; empty on a version 1 line.",
+      "type": "string",
+      "default": ""
+    },
+    "level": {
+      "description": "`info`, `warn` or `urgent`.",
+      "type": "string",
+      "default": ""
+    },
+    "msg": {
+      "description": "Message text, at most 2048 bytes.",
+      "type": "string",
+      "default": ""
+    },
+    "ns": {
+      "description": "Namespace; `internal` when empty.",
+      "type": "string",
+      "default": ""
+    },
+    "owner": {
+      "description": "Who wrote it.",
+      "type": "string",
+      "default": ""
+    },
+    "party": {
+      "description": "The writer's party; required outside `internal`.",
+      "type": "string",
+      "default": ""
+    },
+    "provider": {
+      "description": "The harness that wrote it (`claude-code`, `codex`, `pi`, ...).",
+      "type": "string",
+      "default": ""
+    },
+    "ref": {
+      "description": "`ts` of the event this one answers or acknowledges.",
+      "type": "string",
+      "default": ""
+    },
+    "ref_id": {
+      "description": "ID of the event this one answers or acknowledges.",
+      "type": "string",
+      "default": ""
+    },
+    "session_id": {
+      "description": "The writing session.",
+      "type": "string",
+      "default": ""
+    },
+    "to": {
+      "description": "Recipients, `<kind>:<value>`.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "topic": {
+      "description": "Topic; `update` when empty.",
+      "type": "string",
+      "default": ""
+    },
+    "track": {
+      "description": "The writer's track.",
+      "type": "string",
+      "default": ""
+    },
+    "ts": {
+      "description": "RFC 3339, UTC, whole seconds.",
+      "type": "string",
+      "default": ""
+    },
+    "v": {
+      "description": "Format version: 2, or 0 for a version 1 line.",
+      "type": "integer",
+      "format": "int64",
+      "default": 0
+    }
+  }
+}

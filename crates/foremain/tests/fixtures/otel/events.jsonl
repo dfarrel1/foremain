@@ -1,0 +1,3 @@
+{"schema_version":1,"ts":1796032806,"harness":"claude-code","session_id":"sess-1","kind":"tool.before","cwd":"/work/MARKER_HOME/src/demo-repo","tool":"shell: cargo test MARKER_LENS_COMMAND","decision":"allow"}
+{"schema_version":1,"ts":1796032807,"harness":"claude-code","session_id":"sess-1","kind":"tool.before","cwd":"/work/MARKER_HOME/src/demo-repo","tool":"shell: git rebase MARKER_LENS_GIT","decision":"deny","detail":"destructive-git: MARKER_REFUSAL_TEXT"}
+{"schema_version":1,"ts":1796032808,"harness":"claude-code","session_id":"sess-1","kind":"turn.end","cwd":"/work/MARKER_HOME/src/demo-repo","decision":"info","detail":"MARKER_NOTICE"}
