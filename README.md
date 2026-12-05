@@ -7,9 +7,11 @@ foremAIn runs coding agents on engineering work with a person in charge. It is o
 | | |
 |---|---|
 | **Proven** | One operator, every day, on Claude Code: the guards, tracks, the bus, sessions and the tools below |
-| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page; specialists |
+| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page; routing work to specialist AI tools |
 
 Experimental means not in daily use yet: expect rough edges and changes. The table below says which parts are built and which are only written.
+
+Work in progress: what is proven, and at what scale. [site/wip/index.html](site/wip/index.html) rates each capability by its evidence, as of 5 December 2026.
 
 The project page is in [site/](site/index.html); it is served on GitHub Pages once the repository is public. The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
 
