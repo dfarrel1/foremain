@@ -114,7 +114,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 </tbody></table></div>
 <p>"Before" is the redaction foremAIn used for its activity stream until this change, over the same corpus; it also changed 3 of the 26 benign texts. Through the real surfaces (posted with <code>foremain bus post</code>, read back by a paired phone from a running <code>foremain serve</code>) the misses are 0 of 189 credentials in the bus file and 0 of 357 samples on the phone.</p>
 <h2>Two sets foremAIn did not write</h2>
-<p>Each sample is a line with a secret in it, and a miss is a sample whose secret is still in the output. The gitleaks set was used to add assignment forms and token shapes; the Nosey Parker set was measured before and after that work and none of its misses were looked at, so its number is what the rules miss on shapes nobody chose for them.</p>
+<p>Each sample is a line with a secret in it; a miss is a sample whose secret is still in the output.</p>
 <div class="scroll"><table>
 <thead><tr><th>Set</th><th class="n">Samples</th><th>Tuned against</th><th class="n">Missed before</th><th class="n">Missed now</th></tr></thead>
 <tbody>
@@ -123,7 +123,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tr><td>Nosey Parker examples, 168 rules (Apache 2.0)</td><td class="n">359</td><td>no</td><td class="n">122</td><td class="n">95</td></tr>
 <tr><td><b>All three</b></td><td class="n"><b>1,733</b></td><td></td><td class="n"><b>696</b></td><td class="n"><b>98</b></td></tr>
 </tbody></table></div>
-<p>Test: <code>crates/foremain/tests/redaction_independent.rs</code>, which fails if either count rises.</p>
+<p>Benign texts changed: 0 of 36 in foremAIn's corpus. Lines of foremAIn's own documents changed: 1 of 4,033. Tests: <code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code>.</p>
 </div></section>
 
 <section class="block"><div class="wrap">
