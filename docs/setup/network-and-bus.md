@@ -42,7 +42,7 @@ Each machine has a party (you), a machine name, an ed25519 key that signs its me
 
 Machines do not forward for each other: every pair needs a link, one side listening and the other connecting. The `bus-join` step of foremain-infra's `provision/agent-host.sh` does steps 2 to 7 for a new cloud host from your main machine.
 
-`abusd` refuses to start without TLS. `"tls": false` turns it off, for a test on one machine only.
+`abusd` refuses to start without TLS. `"tls": false` turns it off, for a test on one machine only; with a `team` section it is refused, because the team link carries other people's events.
 
 ### What crosses the bus
 
