@@ -3658,9 +3658,9 @@ The corpus above holds the shapes chosen for it. Eight corpora foremAIn did not 
 | Nosey Parker examples: 163 rules in its `secret` category, from commit `2e6e7f3` (Apache 2.0) | 356 | yes, from #80, when the rules of #75 still missed 52 | 75, by the rules of #4 | 14 |
 | detect-secrets test cases: the keyword plugin's lists with their expected secrets, and the other plugins' positive cases with the value detect-secrets reports, from commit `5e14193` (Apache 2.0) | 128 | yes, from #81, when the rules of #80 still missed 42 | 57, by the rules of #75 | 2 |
 | secretlint snapshot tests: each secret the positive snapshots of 32 rules report, from commit `1ef7689` (MIT) | 186 | yes, from this change, when the rules of #81 still missed 77 | 77, by the rules of #81 | 0 |
-| Veles detector tests of OSV-SCALIBR: each input its detectors found a secret in, with the secret parts they reported, from commit `367ac68` (Apache 2.0) | 694 | yes, from #PRN, when the rules of #89 still missed 39 | 44, by the rules of #81 | 14 |
-| Titus rule examples not in the Nosey Parker set, from commit `98fe664` (Apache 2.0) | 222 | yes, from #PRN, when the rules of #89 still missed 28 | 31, by the rules of #81 | 6 |
-| whispers test fixtures: each value its credential rules report, in its whole fixture file, from commit `24ee0f0` (BSD 3-Clause) | 196 | yes, from #PRN, after one measurement part-way through it (48 missed) | 52, by the rules of #81 | 10 |
+| Veles detector tests of OSV-SCALIBR: each input its detectors found a secret in, with the secret parts they reported, from commit `367ac68` (Apache 2.0) | 694 | yes, from #91, when the rules of #89 still missed 39 | 44, by the rules of #81 | 14 |
+| Titus rule examples not in the Nosey Parker set, from commit `98fe664` (Apache 2.0) | 222 | yes, from #91, when the rules of #89 still missed 28 | 31, by the rules of #81 | 6 |
+| whispers test fixtures: each value its credential rules report, in its whole fixture file, from commit `24ee0f0` (BSD 3-Clause) | 196 | yes, from #91, after one measurement part-way through it (48 missed) | 52, by the rules of #81 | 10 |
 | betterleaks rule tests, for the 237 rules gitleaks' set does not have, from commit `6412114` (MIT) | 513 | no | 29, by the rules of #81 | 11 |
 | All nine | 3669 | | 939 | 58 |
 

@@ -73,7 +73,7 @@
 //!   Identifier rules (AWS account and key ids), file names, comments,
 //!   credit cards and its low-confidence `apikey-maybe` rule are not used;
 //!   a value whispers decodes, and so is not in the file as written, is
-//!   left out. Measured once part-way through the rules of #PRN (48
+//!   left out. Measured once part-way through the rules of #91 (48
 //!   missed; 52 by the rules of #81), then tuned against.
 //! - `fixtures/betterleaks/rule-tests.json.gz`: 513 true-positive tests of
 //!   237 betterleaks rules (MIT License, `fixtures/betterleaks/LICENSE-MIT`),
