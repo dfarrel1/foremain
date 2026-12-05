@@ -23,6 +23,7 @@ pub mod edit_diff;
 pub mod event;
 pub mod fun;
 pub mod gates;
+pub mod inchworm_gate;
 pub mod git_text;
 pub mod guard;
 pub mod handlers;

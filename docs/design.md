@@ -3079,3 +3079,60 @@ A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its f
 | LV4 | Landing records joined to files; `f` and `r` in the view | designed |
 | LV5 | `guard.links` | designed |
 | LV6 | The Codex, Gemini, pi and Hermes transcript readers' links and files | designed |
+
+## 38. The inchworm gate for long runs
+
+A job or command expected to run longer than 30 minutes does not start until `foremain inchworm check` has passed it. The check answers in under 5 seconds from local records when the run is already approved, or when every failure since the class's last pass has a named fix and a passing probe of the failing step; otherwise it holds the run and names, for each unsolved failure, the step that failed and the short probe that would answer it. The full run is then the measuring run, not the way to learn the next fact. The section applies the inchworm practice (16) to the one place where it costs hours: a relay or runner that queues long jobs. Status: **designed**.
+
+The operator's words (5 Dec 2026): "anytime that a run takes more than 30 mins, there should be an inchworm assessment that should take five seconds or less that checks first if it has already been inchworm approved, secondly if it should be inchworm approved (any failures have been shown to be solved), or it goes into inchworm assessing piece by piece (more than 5 seconds, but fast still), and then if anythign is found it goes to pre run fixes."
+
+### 38.1 Terms
+
+| Term | Meaning |
+|---|---|
+| Job | A script a runner queues (the cloud-horse relay's `queue/<name>`), or one shell command a session is about to run in the foreground |
+| Class | The job's name without a trailing `-<digits>` run counter: `a-j15-founder-full-11` is class `a-j15-founder-full` |
+| Commits | The commits the script checks out, as `foremain_core::resubmit` and the relay guard's `ch_commits` read them: sorted, comma-joined. A job with no pinned commit has none, and no approval can match it |
+| Expected length | The script's `# cloud-horse-expect: <duration>` (or `# inchworm-expect:`) line; else the median `secs` of the class's runs in `runs.tsv`; else long. Durations are `90s`, `25m`, `3h` |
+| Long | Expected length over 30 minutes (`--long-after`). Only long jobs are gated |
+| Probe | A job whose name contains `probe`. Never gated, whatever its length; a probe is the answer the gate asks for |
+| Failure fingerprint | 12 hex digits of the relay guard's normalized failure tail (`failures.tsv` column 5); each line of the tail has a line fingerprint (column 9). A fix may name either |
+
+### 38.2 The four steps
+
+| Step | Time | Reads | Passes when |
+|---|---|---|---|
+| 1. Approved? | under 5 s | `approvals/<class>/`, `failures.tsv`, `git diff --name-only` in `--repo` | An approval names the job's commits, or earlier commits whose diff to the job's commits touches none of the approval's `path` globs; and `failures.tsv` has no line for the class newer than the approval |
+| 2. Should it be approved? | under 5 s | `failures.tsv`, `runs.tsv`, `fixes.tsv`, `git merge-base --is-ancestor`, `git rev-list --count` | (a) the class has never failed and has a passing run on an ancestor of the job's commit at most 20 commits back (`--max-behind`); or (b) every distinct failure of the class since its last pass (one per failure fingerprint) is solved: a `fixes.tsv` line names its failure fingerprint or one of its line fingerprints, its fix commit is an ancestor of the job's commit, and a run of its probe class passed on the job's commits or on commits whose diff to them touches none of the fix's paths. On a pass, step 2 writes the approval |
+| 3. Assess piece by piece | seconds to minutes | step 2's findings | Never passes the job itself. The job is held: `held/<name>` names each unsolved fingerprint, its step, and the probe class that answers it, or `no fix named`. The relay runs probe jobs first and caps them short (20 minutes) |
+| 4. Pre-run fixes | until fixed | a failed probe | A failed probe is a pre-run-fix item for the lane, posted on the bus to the lane and the coordinator: the class, the step, the probe job, the failure line. When the fix lands and its probe passes, step 2 approves on the next check and the held job is released |
+
+Exit status of `foremain inchworm check`: 0 run (steps 1 or 2, a probe, a short job, or an override), 3 held (step 3), 2 unreadable input. Every decision is one line on standard output, `inchworm: <decision> (<why>)`, and a line in `gate.log` in the root.
+
+An override, `# inchworm: override <reason>` in the script, passes the job and writes an approval with `by: override`; the relay posts it to the bus as a warning. Only the coordinator uses it.
+
+### 38.3 Records
+
+All records live in one root directory (`--root`; the relay's is its queue folder, `~/inbox/cloud-horse/`), so the relay's interim `inchworm-check` script and `foremain inchworm check` read and write the same files and the relay switches between them with one line. Tab-separated files are append-only, one record per line; `#` lines are skipped.
+
+| File | Written by | Format |
+|---|---|---|
+| `failures.tsv` | the relay, when a job fails (unchanged, 13.3) | `time name key commits failure-fp exit submitter reason line-fps` |
+| `runs.tsv` | the relay, when any job ends | `end-time name class key commits exit secs`. Exit `0` lines are the passes; `secs` gives the median |
+| `fixes.tsv` | a lane, by hand or with `foremain inchworm fix` | `time fingerprint class step fix probe-class paths by`. `fix` is a commit (a pull request is named by its merge commit). `paths` are comma-separated globs the failing step depends on |
+| `approvals/<class>/<commits>` | step 2, or an override | `key: value` lines: `class`, `commit` (one per commit), `approved` (RFC 3339), `by` (`step2` or `override`), `probe` (one per probe run relied on: `<job> <commits>`), `path` (one per glob). `<commits>` is the commits joined by `+`. An approval with no `path` line is valid only for the same commits |
+| `held/<name>` | step 3 | `key: value` lines: `class`, `commit`, `step: 3`, `since`, then one `need: <fingerprint> <step> <probe-class or "no fix named">` per unsolved fingerprint. Removed when the job passes the check |
+| `gate.log` | every check | `time name decision why`, tab-separated |
+
+### 38.4 Commands and where the gate is called
+
+| Caller | Call | Status |
+|---|---|---|
+| `foremain inchworm check <script> [--name <job>] [--root <dir>] [--repo <git dir>]` | The four steps over one job script; the name defaults to the file name | designed |
+| `foremain inchworm fix --fingerprint <fp> --class <c> --step <s> --fix <commit> --probe <probe-class> [--path <glob>]...` | Appends a `fixes.tsv` line | designed |
+| `foremain inchworm status [--root <dir>] [--json]` | Lists held jobs with the step each waits on and what it needs | designed |
+| The cloud-horse relay (goatprivate `ops/scripts/cloud-horse-relay.sh`) | Before taking a job off the queue: exit 3 leaves it queued and held | designed; the relay's interim script is built by its owner on the same records |
+| `foremain top` | Held long runs, from `held/`, with the step each waits on | designed |
+| `~/.claude/hooks/inchworm-gate.py` and `guard.inchworm` (13.3) | Before a foreground command whose expected length is over 30 minutes | designed |
+
+Steps 1 and 2 read only local files and run at most a few `git` commands against a local clone, so they finish in under 5 seconds on the relay's full record set; the tests measure them on a copy of it.
