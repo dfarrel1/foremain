@@ -255,8 +255,11 @@ static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 fn is_word_body(body: &str) -> bool {
     body.split(['_', '-']).all(|w| {
         w.len() <= 15
-            && (w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                || w.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+            && (w
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                || w.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
     })
 }
 
@@ -302,33 +305,33 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         r#"(?i)([ \t]/(?:pass|password|rp)(?::|[ \t]+))([^\s/"']+)"#,
         r#"(?i)(\bnet[ \t]+use\b[^\n]*?/user:\S+[ \t]+)([^\s/"']+)"#,
-        r#"(?im)^([ \t]*(?:enable[ \t]+(?:password|secret)|username[ \t]+\S+[ \t]+(?:password|secret)|snmp-server[ \t]+community|pac[ \t]+key|key-string|(?:tacacs|radius)-server[ \t]+key|pre-shared-key(?:[ \t]+address[ \t]+\S+)?(?:[ \t]+key)?)(?:[ \t]+level[ \t]+\d+)?(?:[ \t]+[0-9])?[ \t]+)(\S+)"#,
+        r"(?im)^([ \t]*(?:enable[ \t]+(?:password|secret)|username[ \t]+\S+[ \t]+(?:password|secret)|snmp-server[ \t]+community|pac[ \t]+key|key-string|(?:tacacs|radius)-server[ \t]+key|pre-shared-key(?:[ \t]+address[ \t]+\S+)?(?:[ \t]+key)?)(?:[ \t]+level[ \t]+\d+)?(?:[ \t]+[0-9])?[ \t]+)(\S+)",
         r#"(?i)(\b\w*connect\w*(?:->\w+)?[ \t]*\([ \t]*(?:["'][^"'\n]*["'][ \t]*,[ \t]*){2}["'])([^"'\n]+)"#,
         r#"(?i)(credential\]?(?:::new)?[ \t]*\([ \t]*["'][^"'\n]*["'][ \t]*,[ \t]*["'])([^"'\n]+)"#,
         r#"(?i)(--(?:key|record-key|api-?key|secret|auth-token|access-token|token)(?:=|[ \t]+))([^\s"'-][^\s"']*)"#,
-        r#"(\$ANSIBLE_VAULT;[^\n]*\n)((?:[ \t]*[0-9a-f]{16,}[ \t]*\n?)+)"#,
+        r"(\$ANSIBLE_VAULT;[^\n]*\n)((?:[ \t]*[0-9a-f]{16,}[ \t]*\n?)+)",
         r#"(?-i)(["']?\b[a-z][a-zA-Z0-9]*(?:Pass|Passwd|Pwd|Password|Secret)["']?[ \t]*[:=][ \t]*["']?)([^"'\s,;}]+)"#,
         r#"(?i)("name"[ \t]*:[ \t]*"(?:authorization|proxy-authorization|cookie|[\w-]*(?:token|secret|password|passwd|api[_-]?key|auth)[\w-]*)"[ \t]*,[ \t]*"value"[ \t]*:[ \t]*")((?:Basic |Bearer |Token )?[^"]+)"#,
-        r#"(?is)(<\w*(?:password|secret|key)\w*>\s*<Value>)([^<]+)"#,
+        r"(?is)(<\w*(?:password|secret|key)\w*>\s*<Value>)([^<]+)",
         // A name-and-value record: {"key": "password", "value": "x"},
         // <name>password</name><value>x</value>, key: password / value: x.
         r#"(?is)((?:"(?:key|name)"[ \t]*:[ \t]*"[\w. -]*(?:pass|secret|token|apikey|api_key)[\w. -]*"[ \t]*,\s*"value"[ \t]*:[ \t]*"))([^"]+)"#,
-        r#"(?is)(<(?:key|name)>[\w. -]*(?:pass|secret|token|apikey|api_key)[\w. -]*</(?:key|name)>\s*<value>)([^<]+)"#,
+        r"(?is)(<(?:key|name)>[\w. -]*(?:pass|secret|token|apikey|api_key)[\w. -]*</(?:key|name)>\s*<value>)([^<]+)",
         r#"(?im)((?:key|name):[ \t]*["']?[\w.-]*(?:pass|secret|token|apikey|api_key)[\w.-]*["']?[ \t]*\n[ \t]*-?[ \t]*value:[ \t]*["']?)([^"'\s]+)"#,
         // An element named for credentials, plural too: <static_passwords>x<.
-        r#"(?i)(<[\w.-]*(?:passwords?|passwd|passphrase|secrets|api[_-]?keys?)>)([^<\s][^<]*)"#,
+        r"(?i)(<[\w.-]*(?:passwords?|passwd|passphrase|secrets|api[_-]?keys?)>)([^<\s][^<]*)",
         // A list under a credential-named key, JSON or YAML.
         r#"(?i)("[\w.-]*(?:passwords|secrets|tokens|passphrases)"[ \t]*:[ \t]*\[)([^\]]+)"#,
-        r#"(?im)^([ \t]*[\w.-]*(?:passwords|secrets|tokens|passphrases):[ \t]*\n)((?:[ \t]*-[ \t]*\S[^\n]*\n?)+)"#,
+        r"(?im)^([ \t]*[\w.-]*(?:passwords|secrets|tokens|passphrases):[ \t]*\n)((?:[ \t]*-[ \t]*\S[^\n]*\n?)+)",
         // nginx `set $apikey x;` and `proxy_set_header x-apikey x;`.
-        r#"(?i)(\bset[ \t]+\$\w*(?:key|token|secret|pass)\w*[ \t]+)([^;\s]+)"#,
-        r#"(?i)(\b(?:proxy_set_header|add_header|more_set_headers)[ \t]+[\w-]*(?:key|token|secret|auth)[\w-]*[ \t]+)([^;\s]+)"#,
+        r"(?i)(\bset[ \t]+\$\w*(?:key|token|secret|pass)\w*[ \t]+)([^;\s]+)",
+        r"(?i)(\b(?:proxy_set_header|add_header|more_set_headers)[ \t]+[\w-]*(?:key|token|secret|auth)[\w-]*[ \t]+)([^;\s]+)",
         // Dockerfile `ENV NAME value`, and a shell default `${TOKEN:-x}`.
-        r#"(?im)^([ \t]*ENV[ \t]+\w*(?:TOKEN|SECRET|PASS|PASSWORD|PWD|KEY)\w*[ \t]+)(\S+)"#,
-        r#"(?i)(\$\{\w*(?:token|secret|pass|password|pwd|key)\w*:?-)([^}\s]+)"#,
+        r"(?im)^([ \t]*ENV[ \t]+\w*(?:TOKEN|SECRET|PASS|PASSWORD|PWD|KEY)\w*[ \t]+)(\S+)",
+        r"(?i)(\$\{\w*(?:token|secret|pass|password|pwd|key)\w*:?-)([^}\s]+)",
         // htpasswd `user:$apr1$...`, and npm's `_auth` and `_authToken`.
-        r#"(?m)^([\w.@-]+:)(\$(?:apr1|2[aby]|1|5|6)\$\S+)"#,
-        r#"(?i)(\b_auth(?:Token)?[ \t]*=[ \t]*)(\S+)"#,
+        r"(?m)^([\w.@-]+:)(\$(?:apr1|2[aby]|1|5|6)\$\S+)",
+        r"(?i)(\b_auth(?:Token)?[ \t]*=[ \t]*)(\S+)",
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
         r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
         r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
