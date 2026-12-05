@@ -522,6 +522,12 @@ pub const TLS_REQUIRED: &str = "abusd.json has no tls key, and abusd runs only w
        add \"tls\": {} and use tls/ endpoints, then run abusd check;
        or, only for a test on one computer or a network you fully trust, add \"tls\": false";
 
+/// What `abusd run` and `abusd check` say when abusd.json has a `team`
+/// section and `"tls": false` (design 39.5 C8).
+pub const TEAM_TLS_REQUIRED: &str = "a team link needs mutual TLS, and abusd.json has \"tls\": false
+  why: the team link carries other people's events between computers; without TLS any peer that reaches the port reads them and the directory's authorities are not checked
+  fix: give this computer a certificate (abusd tls ca, abusd tls request, abusd tls sign, abusd tls install), set \"tls\": {} and use tls/ endpoints for the team link, then run abusd check";
+
 pub struct TlsPaths {
     pub ca: PathBuf,
     pub certificate: PathBuf,
@@ -935,6 +941,9 @@ pub fn check(cfg: &DaemonConfig, m: &Machine, trust: &Trust) -> Result<usize> {
         TlsSetting::Unset => bad(TLS_REQUIRED.to_string()),
         TlsSetting::Off => {
             println!("tls: false; links are not encrypted and access control is off");
+            if cfg.team.is_some() {
+                bad(TEAM_TLS_REQUIRED.to_string());
+            }
         }
         TlsSetting::On(t) => {
             let p = t.paths(cfg)?;
