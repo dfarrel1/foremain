@@ -7,6 +7,7 @@
 <meta name="description" content="design-work: Establish what the reader needs before writing, check the work against it, and write so someone who was not there can follow it and act on it.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,39 +43,193 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · design-work</p>
 <h1>Documents people can read cold, that do what was asked</h1>
-<p class="dek">Establish what the reader needs before writing, check the work against it, and write so someone who was not there can follow it and act on it. Use it for: design docs, specs, plans, runbooks, reports and handovers; any document that reads badly.</p>
+<p class="dek">Two failures dominate written work: producing something other than what was asked, and writing that performs care instead of communicating. design-work starts from the intent and checks against it.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill</i></li></ul>
+</div>
+<div><p class="caplabel">Same brief: without a skill, and with one</p><div class="two realpair"><div class="before"><p class="lab">No skill</p><img src="img/page-plain-draft.webp" width="1100" height="1424" alt="A one-page loan request made by a fresh session with no skill." loading="lazy" data-theme="neutral"></div><div class="after"><p class="lab">With one-pager</p><img src="img/page-loan-brief.webp" width="1100" height="1424" alt="The same loan request made with the one-pager skill: the ask and the payback lead." loading="lazy" data-theme="neutral"></div></div><p class="note">The bakery&#x27;s loan request from foremAIn-lite&#x27;s gallery: the left by a fresh session with no skill, the right by one given the one-pager skill. Same facts. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/one-pager-B">examples/gallery/one-pager-B</a></p></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 312" role="img" aria-label="Design work in three steps. First the intent: the document is for a decision on the deploy fix, its reader was not there, and done means they act with no follow-up question. Then the draft, four lines. Checked against the intent, each line is flagged: performed care, a derivation, a name too thin to look up, a status word that claims a test. Each is rewritten in place, to a plain claim with a file, line and number, and the checklist fills until the draft meets the intent.">
+<rect x="20" y="20" width="250" height="196" rx="6" class="oli"/>
+<text x="34" y="46" class="sm mo b li">1  intent, before a word</text>
+<g class="dw-i0 an" style="--ux:0px;--uy:8px">
+<text x="34" y="76" class="sm b">for</text>
+<text x="34" y="96" class="sm">a decision on the deploy fix</text>
+</g>
+<g class="dw-i1 an" style="--ux:0px;--uy:8px">
+<text x="34" y="128" class="sm b">reader</text>
+<text x="34" y="148" class="sm">someone who was not there</text>
+</g>
+<g class="dw-i2 an" style="--ux:0px;--uy:8px">
+<text x="34" y="180" class="sm b">done</text>
+<text x="34" y="200" class="sm">they act with no follow-up</text>
+</g>
+<rect x="300" y="20" width="380" height="284" rx="6" class="pn"/>
+<text x="314" y="46" class="sm mo b">2  the draft</text>
+<text x="666" y="46" class="sm b" text-anchor="end">Deploy timeouts</text>
+<text x="314" y="78" class="sm dw-d0 an">To be clear, the deploy was slow.</text>
+<g class="tr dw-f0 an">
+<rect x="308" y="61" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="100" class="sm b cr" text-anchor="end">performed care</text>
+</g>
+<text x="314" y="78" class="sm dw-w0 an">Requests time out after a deploy: new</text>
+<text x="314" y="98" class="sm dw-w0 an">instances take traffic before caches warm.</text>
+<text x="314" y="136" class="sm dw-d1 an">It turns out the check passes early.</text>
+<g class="tr dw-f1 an">
+<rect x="308" y="119" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="158" class="sm b cr" text-anchor="end">derivation</text>
+</g>
+<text x="314" y="136" class="sm dw-w1 an">The health check passes 2 s after start;</text>
+<text x="314" y="194" class="sm dw-d2 an">The config file sets it.</text>
+<g class="tr dw-f2 an">
+<rect x="308" y="177" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="216" class="sm b cr" text-anchor="end">too thin</text>
+</g>
+<text x="314" y="194" class="sm dw-w2 an">the warm-up in warm.rs:41 takes about 40 s.</text>
+<text x="314" y="252" class="sm dw-d3 an">We tested a fix.</text>
+<g class="tr dw-f3 an">
+<rect x="308" y="235" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="274" class="sm b cr" text-anchor="end">status word</text>
+</g>
+<text x="314" y="252" class="sm dw-w3 an">Designed: the check waits for the warm-up flag.</text>
+<rect x="710" y="20" width="270" height="210" rx="6" class="pn"/>
+<text x="724" y="46" class="sm mo b ac">3  checked against it</text>
+<rect x="724" y="59" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 68 l5 5 l9 -10" class="lnk dw-c0 an"/>
+<text x="752" y="73" class="sm">intent stated, reader named</text>
+<rect x="724" y="93" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 102 l5 5 l9 -10" class="lnk dw-c1 an"/>
+<text x="752" y="107" class="sm">plain claim first, then detail</text>
+<rect x="724" y="127" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 136 l5 5 l9 -10" class="lnk dw-c2 an"/>
+<text x="752" y="141" class="sm">no performed care</text>
+<rect x="724" y="161" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 170 l5 5 l9 -10" class="lnk dw-c3 an"/>
+<text x="752" y="175" class="sm">real names: paths, numbers</text>
+<rect x="724" y="195" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 204 l5 5 l9 -10" class="lnk dw-c4 an"/>
+<text x="752" y="209" class="sm">status words exact</text>
+<g class="dw-ok an">
+<rect x="730" y="248" width="230" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="845" y="272" class="b ac keep" text-anchor="middle">meets the intent</text>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 778" role="img" aria-label="Design work in three steps. First the intent: the document is for a decision on the deploy fix, its reader was not there, and done means they act with no follow-up question. Then the draft, four lines. Checked against the intent, each line is flagged: performed care, a derivation, a name too thin to look up, a status word that claims a test. Each is rewritten in place, to a plain claim with a file, line and number, and the checklist fills until the draft meets the intent.">
+<rect x="4" y="4" width="352" height="196" rx="6" class="oli"/>
+<text x="18" y="30" class="sm mo b li">1  intent, before a word</text>
+<g class="dw-i0 an" style="--ux:0px;--uy:8px">
+<text x="18" y="60" class="sm b">for</text>
+<text x="18" y="80" class="sm">a decision on the deploy fix</text>
+</g>
+<g class="dw-i1 an" style="--ux:0px;--uy:8px">
+<text x="18" y="112" class="sm b">reader</text>
+<text x="18" y="132" class="sm">someone who was not there</text>
+</g>
+<g class="dw-i2 an" style="--ux:0px;--uy:8px">
+<text x="18" y="164" class="sm b">done</text>
+<text x="18" y="184" class="sm">they act with no follow-up</text>
+</g>
+<rect x="4" y="212" width="352" height="284" rx="6" class="pn"/>
+<text x="18" y="238" class="sm mo b">2  the draft</text>
+<text x="342" y="238" class="sm b" text-anchor="end">Deploy timeouts</text>
+<text x="18" y="270" class="sm dw-d0 an">To be clear, the deploy was slow.</text>
+<g class="tr dw-f0 an">
+<rect x="12" y="253" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="292" class="sm b cr" text-anchor="end">performed care</text>
+</g>
+<text x="18" y="270" class="sm dw-w0 an">Requests time out after a deploy: new</text>
+<text x="18" y="290" class="sm dw-w0 an">instances take traffic before caches warm.</text>
+<text x="18" y="328" class="sm dw-d1 an">It turns out the check passes early.</text>
+<g class="tr dw-f1 an">
+<rect x="12" y="311" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="350" class="sm b cr" text-anchor="end">derivation</text>
+</g>
+<text x="18" y="328" class="sm dw-w1 an">The health check passes 2 s after start;</text>
+<text x="18" y="386" class="sm dw-d2 an">The config file sets it.</text>
+<g class="tr dw-f2 an">
+<rect x="12" y="369" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="408" class="sm b cr" text-anchor="end">too thin</text>
+</g>
+<text x="18" y="386" class="sm dw-w2 an">the warm-up in warm.rs:41 takes about 40 s.</text>
+<text x="18" y="444" class="sm dw-d3 an">We tested a fix.</text>
+<g class="tr dw-f3 an">
+<rect x="12" y="427" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="466" class="sm b cr" text-anchor="end">status word</text>
+</g>
+<text x="18" y="444" class="sm dw-w3 an">Designed: the check waits for the warm-up flag.</text>
+<rect x="4" y="508" width="352" height="210" rx="6" class="pn"/>
+<text x="18" y="534" class="sm mo b ac">3  checked against it</text>
+<rect x="18" y="547" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 556 l5 5 l9 -10" class="lnk dw-c0 an"/>
+<text x="46" y="561" class="sm">intent stated, reader named</text>
+<rect x="18" y="581" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 590 l5 5 l9 -10" class="lnk dw-c1 an"/>
+<text x="46" y="595" class="sm">plain claim first, then detail</text>
+<rect x="18" y="615" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 624 l5 5 l9 -10" class="lnk dw-c2 an"/>
+<text x="46" y="629" class="sm">no performed care</text>
+<rect x="18" y="649" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 658 l5 5 l9 -10" class="lnk dw-c3 an"/>
+<text x="46" y="663" class="sm">real names: paths, numbers</text>
+<rect x="18" y="683" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 692 l5 5 l9 -10" class="lnk dw-c4 an"/>
+<text x="46" y="697" class="sm">status words exact</text>
+<g class="dw-ok an">
+<rect x="65" y="730" width="230" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="180" y="754" class="b ac keep" text-anchor="middle">meets the intent</text>
+</g>
+</svg>
+<figcaption>The intent is written before the first word of the draft, and the draft is checked against it line by line: tone becomes information, and every vague name becomes something a reader can look up.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="intent"><div class="wrap">
-<h2>Two failures, and the rules against them</h2>
-
-<p>Documents written with agents fail in two ways: they answer something other than what was asked, or they perform care and cleverness instead of communicating. design-work starts every document by stating, in a sentence or two, what the person wants and who will read it, checks the draft against that at each stage, and says at delivery where the result meets the intent and where it does not.</p>
-<div class="scroll"><table>
-<tr><th>Feedback is about</th><th>Response</th></tr>
-<tr><td>Intent: this is not what I wanted</td><td>Stop and re-establish the intent; do not patch</td></tr>
-<tr><td>Framing: the content is right, it reads wrong</td><td>Change how it reads and keep every section</td></tr>
-<tr><td>Content: this claim is wrong</td><td>Fix the claim, and look for the same error elsewhere</td></tr>
-</table></div>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>The intent comes first, and the draft is checked against it</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>Writing or revising a design doc, spec, plan, runbook or report <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>The person says a document reads badly or is too long <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>Any document a person outside the session will read <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>State what the person wants and who reads it <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L14">SKILL.md:14</a></li><li>Check the draft against that intent at each stage <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L24">SKILL.md:24</a></li><li>Cut performed care, candor and cleverness <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L44">SKILL.md:44</a></li><li>Open each section plain, then give the hard detail <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L63">SKILL.md:63</a></li><li>Read the rendered prose, not the diff <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L109">SKILL.md:109</a></li><li>At delivery, say how it meets the intent and where not <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L28">SKILL.md:28</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>A document a reader who was not there can act on <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L87">SKILL.md:87</a></li><li>Status words used exactly <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L126">SKILL.md:126</a></li><li>Feedback classed before it is acted on <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L31">SKILL.md:31</a></li></ul></div>
+</div>
+<h3 class="rules-h">Three kinds of feedback</h3>
+<details class="drill"><summary>Intent</summary><p>This is not what I wanted: stop and re-establish the intent; do not patch. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L36">SKILL.md:36</a></p></details><details class="drill"><summary>Framing</summary><p>The content is right, it reads wrong: change how it reads and keep every section. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L37">SKILL.md:37</a></p></details><details class="drill"><summary>Content</summary><p>This claim is wrong: fix it, and look for the same error elsewhere. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md?plain=1#L38">SKILL.md:38</a></p></details>
 </div></section>
-<section class="block" id="cold"><div class="wrap">
-<h2>Readable cold first, then the hard detail</h2>
-
-<p>Each section opens with a sentence someone who was not there understands, then gives the specifics underneath: real paths, hosts, commands, versions and numbers with units. The design is stated as the design, not as the story of how it was found. Sentences that only add tone (“to be clear”, hedges that carry no information, closing aphorisms) are cut.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">too thin</p><p>Requests were slow after the deploy because of the config.</p></div><div class="after"><p class="lab">plain, then the detail</p><p>Requests time out after a deploy because new instances take traffic before their caches are warm. The health check passes 2 s after start; the warm-up takes about 40 s.</p></div></div>
-
+<section class="block" id="made"><div class="wrap">
+<h2>Every picture here was made by a fresh session with one skill</h2>
+<p>From the foremAIn-lite gallery: each session got one skill's folder and a two-line brief about a made-up subject. Nothing was redrawn. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/">examples/gallery/</a></p>
+<div class="cards gal"><div class="card"><img src="img/page-proposal-1.webp" width="1100" height="1424" alt="Page one of a bakery proposal: the title states the payback, an Ask callout, three big numbers and a bar chart." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/document-style-A">document-style</a></h3><p>answer, ask and proof on page one</p></div><div class="card"><img src="img/page-judges-brief.webp" width="1100" height="1424" alt="One-page brief asking parents to volunteer as science fair judges." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/one-pager-A">one-pager</a></h3><p>exactly one page, or the build fails</p></div><div class="card"><img src="img/slide-garden-chart.webp" width="1600" height="900" alt="Slide: The new drip lines cut the water bill from $910 to $640, with last year&#x27;s bar grey and this year&#x27;s in the accent." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/decks-B">decks</a></h3><p>the headline is the finding; only the bar that proves it is coloured</p></div><div class="card"><img src="img/slide-tidewater-plan.webp" width="1600" height="900" alt="Slide: milestones from photo shoot to launch event placed to scale." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/decks-A">decks</a></h3><p>dates placed to scale, done and planned told apart</p></div></div>
+<h3 class="rules-h">The same members' meeting deck, without the skill and with it</h3><div class="two"><div class="before"><p class="lab">No skill</p><img src="img/ba-plain-title.webp" width="1200" height="676" alt="Slide from the deck a fresh session made with no skill." loading="lazy" data-theme="neutral"></div><div class="after"><p class="lab">With decks</p><img src="img/ba-skill-title.webp" width="1200" height="675" alt="The same slide from the deck made with the decks skill." loading="lazy" data-theme="neutral"></div></div><p class="note">The title says what the year was, beside a drawing of the garden, instead of the meeting&#x27;s name.</p><div class="two"><div class="before"><p class="lab">No skill</p><img src="img/ba-plain-numbers.webp" width="1200" height="676" alt="Slide from the deck a fresh session made with no skill." loading="lazy" data-theme="neutral"></div><div class="after"><p class="lab">With decks</p><img src="img/ba-skill-numbers.webp" width="1200" height="675" alt="The same slide from the deck made with the decks skill." loading="lazy" data-theme="neutral"></div></div><p class="note">In the plain deck, one label prints over another; the skill&#x27;s builder refuses a slide where text touches text.</p><div class="two"><div class="before"><p class="lab">No skill</p><img src="img/ba-plain-chart.webp" width="1200" height="676" alt="Slide from the deck a fresh session made with no skill." loading="lazy" data-theme="neutral"></div><div class="after"><p class="lab">With decks</p><img src="img/ba-skill-chart.webp" width="1200" height="675" alt="The same slide from the deck made with the decks skill." loading="lazy" data-theme="neutral"></div></div><p class="note">Plain rectangles against a native PowerPoint chart you can edit, with its source line.</p><p class="note">Both decks are the delivered .pptx files, rendered the same way. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/plain-deck">plain-deck</a> · <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/decks-B">decks-B</a></p>
 </div></section>
+<section class="block" id="see"><div class="wrap"><h2>Read as text, the old page ran a table into one line</h2><div class="stage skill-cap" data-box="output"><div class="stage-head"><span><b><code>sed &#x27;s/&lt;[^&gt;]*&gt;/ /g&#x27; index.html | tr -s &#x27; &#x27; | fold -s -w 120</code></b> · rule 6 run on the previous version of this page</span></div>
+<div class="term"><pre class="term-lines">$ sed &#x27;s/&lt;[^&gt;]*&gt;/ /g&#x27; index.html | tr -s &#x27; &#x27; | fold -s -w 120
+ Skill · design-work 
+ Documents people can read cold, that do what was asked 
+ Establish what the reader needs before writing, check the work against it, and write so someone who was not there can 
+follow it and act on it. Use it for: design docs, specs, plans, runbooks, reports and handovers; any document that 
+reads badly. 
+ built the skill 
+ Two failures, and the rules against them 
+ Documents written with agents fail in two ways: they answer something other than what was asked, or they perform care 
+and cleverness instead of communicating. design-work starts every document by stating, in a sentence or two, what the 
+person wants and who will read it, checks the draft against that at each stage, and says at delivery where the result 
+meets the intent and where it does not. 
+ Feedback is about Response 
+ Intent: this is not what I wanted Stop and re-establish the intent; do not patch 
+ Framing: the content is right, it reads wrong Change how it reads and keep every section 
+ Content: this claim is wrong Fix the claim, and look for the same error elsewhere 
+ Readable cold first, then the hard detail</pre></div>
+<div class="stage-foot">Read as text, the table header and its first row run together into one line (&quot;Feedback is about Response&quot;), which the rendered page hides. That is what rule 6 is for.</div></div></div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where design-work lives</h3><dl><dt>the ten rules and the checklist</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md">skills/design-work/SKILL.md</a></dd><dt>checks for prose, documents, pages and code</dt><dd><a href="../../unschmuckify/index.html">skills/unschmuckify</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/design-work"><code>skills/design-work/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). It needs nothing else installed.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/design-work"><code>skills/design-work/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/design-work/SKILL.md">design-work SKILL.md</a></p></div>
 </main>

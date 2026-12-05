@@ -7,6 +7,7 @@
 <meta name="description" content="team-lead: Before a second agent starts, the one command that decides done exists, runs and has failed. Progress is read from it, never from reports.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,39 +43,277 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · team-lead</p>
 <h1>Proof before team</h1>
-<p class="dek">Before a second agent starts, the one command that decides done exists, runs and has failed. Progress is read from it, never from reports. Use it for: leading more than one agent on one goal.</p>
+<p class="dek">A team multiplies whatever method it is given. Before a second agent starts, the one command that decides done exists, runs and has failed; progress is read from it, never from reports.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill</i></li></ul>
+</div>
+<div><p class="caplabel">The proof for these pages failed first</p><div class="stage skill-cap wrapcap" data-box="output"><div class="stage-head"><span><b><code>site/tools check</code></b> · the proof for these pages, first run and last</span></div>
+<div class="term"><pre class="term-lines">$ cargo run --manifest-path site/tools/Cargo.toml -- check   <span class="di"># the proof, first run</span>
+<span class="bad">site/skills/closeout/index.html:127: &quot;foremain&quot; in page text</span>
+fix: write foremAIn, or put a command, path or package name in &lt;code&gt;
+<span class="bad">site/skills/closeout/index.html:207: &quot;foremain&quot; in page text</span>
+fix: write foremAIn, or put a command, path or package name in &lt;code&gt;
+<span class="di">… more of the same, each listed: the run does not stop at the first</span>
+<span class="bad">site/skills/merge-train/index.html:247: &quot;foremain&quot; in page text</span>
+fix: write foremAIn, or put a command, path or package name in &lt;code&gt;
+
+$ cargo run --manifest-path site/tools/Cargo.toml -- check   <span class="di"># after the fix</span>
+<span class="ok">browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge; home and audit also at 1280 px: every box fits, every text passes contrast</span></pre></div>
+<div class="stage-foot">The site&#x27;s own check is the one command that decides these pages are done. Its first run listed every failing line; the count, not a report, said when the pages were finished.</div></div></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 410" role="img" aria-label="A lead writes one proof command and runs it: it fails with six items remaining, and only then do four lanes of writers start. Writers A, B and C each fix independent items; one writer takes items 5 and 6, whose failures hide each other, so item 6 appears only after item 5 passes. Item 2 is first reported with a unit test only and is sent back; it counts once the proof shows it passing. The count falls from 6 to 0 and the proof reads PASS.">
+<rect x="410" y="10" width="180" height="44" rx="22" class="oac" style="stroke-width:3"/>
+<text x="500" y="38" class="mo b ac lg" text-anchor="middle">lead</text>
+<line x1="500" y1="54" x2="500" y2="76" class="lnk"/>
+<g class="tl-proof an">
+<rect x="20" y="76" width="960" height="50" rx="6" class="pn" style="stroke-width:2"/>
+<text x="32" y="98" class="sm mo b">proof</text>
+<text x="32" y="116" class="sm q">one command decides done</text>
+<rect x="234" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="234" y="86" width="64" height="28" rx="4" class="sf tl-s1 an"/>
+<text x="266" y="105" class="sm mo b" text-anchor="middle">1</text>
+<rect x="304" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="304" y="86" width="64" height="28" rx="4" class="sf tl-s2 an"/>
+<text x="336" y="105" class="sm mo b" text-anchor="middle">2</text>
+<rect x="374" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="374" y="86" width="64" height="28" rx="4" class="sf tl-s3 an"/>
+<text x="406" y="105" class="sm mo b" text-anchor="middle">3</text>
+<rect x="444" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="444" y="86" width="64" height="28" rx="4" class="sf tl-s4 an"/>
+<text x="476" y="105" class="sm mo b" text-anchor="middle">4</text>
+<rect x="514" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="514" y="86" width="64" height="28" rx="4" class="sf tl-s5 an"/>
+<text x="546" y="105" class="sm mo b" text-anchor="middle">5</text>
+<rect x="584" y="86" width="64" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="584" y="86" width="64" height="28" rx="4" class="sf tl-s6 an"/>
+<text x="616" y="105" class="sm mo b" text-anchor="middle">6</text>
+</g>
+<text x="880" y="118" class="xxl keep ac tl-n0 an" text-anchor="middle">0</text>
+<text x="880" y="118" class="xxl keep cr tl-n1 an" text-anchor="middle">1</text>
+<text x="880" y="118" class="xxl keep cr tl-n2 an" text-anchor="middle">2</text>
+<text x="880" y="118" class="xxl keep cr tl-n3 an" text-anchor="middle">3</text>
+<text x="880" y="118" class="xxl keep cr tl-n4 an" text-anchor="middle">4</text>
+<text x="880" y="118" class="xxl keep cr tl-n5 an" text-anchor="middle">5</text>
+<text x="880" y="118" class="xxl keep cr tl-n6 an" text-anchor="middle">6</text>
+<text x="880" y="138" class="sm q" text-anchor="middle">remaining</text>
+<text x="720" y="107" class="b mo cr tr keep tl-fail an" text-anchor="middle">FAIL</text>
+<text x="720" y="107" class="b mo ac keep tl-pass an" text-anchor="middle">PASS</text>
+<g class="tl-team an" style="--ux:0px;--uy:12px">
+<rect x="20" y="150" width="220" height="200" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="130" y="372" class="sm b" text-anchor="middle">writer A</text>
+<text x="130" y="390" class="sm q" text-anchor="middle">its own item</text>
+<rect x="260" y="150" width="220" height="200" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="370" y="372" class="sm b" text-anchor="middle">writer B</text>
+<text x="370" y="390" class="sm q" text-anchor="middle">its own items</text>
+<rect x="500" y="150" width="220" height="200" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="610" y="372" class="sm b" text-anchor="middle">writer C</text>
+<text x="610" y="390" class="sm q" text-anchor="middle">its own item</text>
+<rect x="740" y="150" width="240" height="200" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="860" y="372" class="sm b" text-anchor="middle">one writer</text>
+<text x="860" y="390" class="sm q" text-anchor="middle">failures hide each other</text>
+</g>
+<g class="tl-i1 an" style="--ax:0px;--ay:146px">
+<rect x="40" y="160" width="180" height="34" rx="5" class="oq"/>
+<text x="52" y="182" class="sm mo b">item 1</text>
+<text x="210" y="182" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s1 an">
+<rect x="40" y="160" width="180" height="34" rx="5" class="oac"/>
+<text x="52" y="182" class="sm mo b">item 1</text>
+<text x="210" y="182" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tl-i4 an" style="--ax:0px;--ay:146px">
+<rect x="520" y="160" width="180" height="34" rx="5" class="oq"/>
+<text x="532" y="182" class="sm mo b">item 4</text>
+<text x="690" y="182" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s4 an">
+<rect x="520" y="160" width="180" height="34" rx="5" class="oac"/>
+<text x="532" y="182" class="sm mo b">item 4</text>
+<text x="690" y="182" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tl-i3 an" style="--ax:0px;--ay:146px">
+<rect x="280" y="160" width="180" height="34" rx="5" class="oq"/>
+<text x="292" y="182" class="sm mo b">item 3</text>
+<text x="450" y="182" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s3 an">
+<rect x="280" y="160" width="180" height="34" rx="5" class="oac"/>
+<text x="292" y="182" class="sm mo b">item 3</text>
+<text x="450" y="182" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tl-i5 an" style="--ax:0px;--ay:146px">
+<rect x="770" y="160" width="180" height="34" rx="5" class="oq"/>
+<text x="782" y="182" class="sm mo b">item 5</text>
+<text x="940" y="182" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s5 an">
+<rect x="770" y="160" width="180" height="34" rx="5" class="oac"/>
+<text x="782" y="182" class="sm mo b">item 5</text>
+<text x="940" y="182" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tl-i2 an" style="--ax:0px;--ay:104px;--hx:0px;--hy:22px">
+<rect x="280" y="202" width="180" height="34" rx="5" class="oq"/>
+<text x="292" y="224" class="sm mo b">item 2</text>
+<text x="450" y="224" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s2 an">
+<rect x="280" y="202" width="180" height="34" rx="5" class="oac"/>
+<text x="292" y="224" class="sm mo b">item 2</text>
+<text x="450" y="224" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tr tl-unit an">
+<rect x="276" y="262" width="188" height="24" rx="3" class="owa"/>
+<text x="370" y="279" class="sm b wa" text-anchor="middle">unit test only</text>
+</g>
+<g class="tl-i6 an" style="--ax:0px;--ay:60px">
+<rect x="770" y="202" width="180" height="34" rx="5" class="oq"/>
+<text x="782" y="224" class="sm mo b">item 6</text>
+<text x="940" y="224" class="sm cr" text-anchor="end">fails</text>
+<g class="tl-s6 an">
+<rect x="770" y="202" width="180" height="34" rx="5" class="oac"/>
+<text x="782" y="224" class="sm mo b">item 6</text>
+<text x="940" y="224" class="sm ac" text-anchor="end">passes</text>
+</g>
+</g>
+<g class="tr tl-hidden an">
+<rect x="770" y="262" width="180" height="34" rx="5" class="oq" style="stroke-dasharray:4 4"/>
+<text x="860" y="284" class="sm q" text-anchor="middle">hidden by 5</text>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 424" role="img" aria-label="A lead writes one proof command and runs it: it fails with six items remaining, and only then do four lanes of writers start. Writers A, B and C each fix independent items; one writer takes items 5 and 6, whose failures hide each other, so item 6 appears only after item 5 passes. Item 2 is first reported with a unit test only and is sent back; it counts once the proof shows it passing. The count falls from 6 to 0 and the proof reads PASS.">
+<rect x="4" y="4" width="120" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="64" y="28" class="mo b ac" text-anchor="middle">lead</text>
+<line x1="64" y1="40" x2="64" y2="56" class="lnk"/>
+<g class="tl-proof an">
+<rect x="4" y="56" width="352" height="92" rx="6" class="pn" style="stroke-width:2"/>
+<text x="16" y="78" class="sm mo b">proof</text>
+<text x="16" y="96" class="sm q">one command decides done</text>
+<rect x="16" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="16" y="108" width="46" height="28" rx="4" class="sf tl-s1 an"/>
+<text x="39" y="127" class="sm mo b" text-anchor="middle">1</text>
+<rect x="68" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="68" y="108" width="46" height="28" rx="4" class="sf tl-s2 an"/>
+<text x="91" y="127" class="sm mo b" text-anchor="middle">2</text>
+<rect x="120" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="120" y="108" width="46" height="28" rx="4" class="sf tl-s3 an"/>
+<text x="143" y="127" class="sm mo b" text-anchor="middle">3</text>
+<rect x="172" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="172" y="108" width="46" height="28" rx="4" class="sf tl-s4 an"/>
+<text x="195" y="127" class="sm mo b" text-anchor="middle">4</text>
+<rect x="224" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="224" y="108" width="46" height="28" rx="4" class="sf tl-s5 an"/>
+<text x="247" y="127" class="sm mo b" text-anchor="middle">5</text>
+<rect x="276" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="276" y="108" width="46" height="28" rx="4" class="sf tl-s6 an"/>
+<text x="299" y="127" class="sm mo b" text-anchor="middle">6</text>
+</g>
+<text x="326" y="40" class="xxl keep ac tl-n0 an" text-anchor="middle">0</text>
+<text x="326" y="40" class="xxl keep cr tl-n1 an" text-anchor="middle">1</text>
+<text x="326" y="40" class="xxl keep cr tl-n2 an" text-anchor="middle">2</text>
+<text x="326" y="40" class="xxl keep cr tl-n3 an" text-anchor="middle">3</text>
+<text x="326" y="40" class="xxl keep cr tl-n4 an" text-anchor="middle">4</text>
+<text x="326" y="40" class="xxl keep cr tl-n5 an" text-anchor="middle">5</text>
+<text x="326" y="40" class="xxl keep cr tl-n6 an" text-anchor="middle">6</text>
+<text x="300" y="34" class="sm q" text-anchor="end">remaining</text>
+<text x="176" y="28" class="b mo cr tr keep tl-fail an" text-anchor="middle">FAIL</text>
+<text x="176" y="28" class="b mo ac keep tl-pass an" text-anchor="middle">PASS</text>
+<g class="tl-team an" style="--ux:0px;--uy:12px">
+<rect x="4" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="46" y="394" class="sm b" text-anchor="middle">A</text>
+<rect x="94" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="136" y="394" class="sm b" text-anchor="middle">B</text>
+<rect x="184" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="226" y="394" class="sm b" text-anchor="middle">C</text>
+<rect x="274" y="162" width="82" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="315" y="394" class="sm b" text-anchor="middle">one</text>
+<text x="315" y="412" class="sm q" text-anchor="middle">writer</text>
+</g>
+<g class="tl-i1 an" style="--ax:0px;--ay:156px">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="46" y="194" class="sm mo b" text-anchor="middle">item 1</text>
+<g class="tl-s1 an">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="46" y="194" class="sm mo b ac" text-anchor="middle">item 1</text>
+</g>
+</g>
+<g class="tl-i4 an" style="--ax:0px;--ay:156px">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="226" y="194" class="sm mo b" text-anchor="middle">item 4</text>
+<g class="tl-s4 an">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="226" y="194" class="sm mo b ac" text-anchor="middle">item 4</text>
+</g>
+</g>
+<g class="tl-i3 an" style="--ax:0px;--ay:156px">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="194" class="sm mo b" text-anchor="middle">item 3</text>
+<g class="tl-s3 an">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="194" class="sm mo b ac" text-anchor="middle">item 3</text>
+</g>
+</g>
+<g class="tl-i5 an" style="--ax:0px;--ay:156px">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="194" class="sm mo b" text-anchor="middle">item 5</text>
+<g class="tl-s5 an">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="194" class="sm mo b ac" text-anchor="middle">item 5</text>
+</g>
+</g>
+<g class="tl-i2 an" style="--ax:0px;--ay:114px;--hx:0px;--hy:27px">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="236" class="sm mo b" text-anchor="middle">item 2</text>
+<g class="tl-s2 an">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="236" class="sm mo b ac" text-anchor="middle">item 2</text>
+</g>
+</g>
+<g class="tr tl-unit an">
+<rect x="78" y="279" width="116" height="24" rx="3" class="owa"/>
+<text x="136" y="296" class="sm b wa" text-anchor="middle">unit test only</text>
+</g>
+<g class="tl-i6 an" style="--ax:0px;--ay:70px">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="236" class="sm mo b" text-anchor="middle">item 6</text>
+<g class="tl-s6 an">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="236" class="sm mo b ac" text-anchor="middle">item 6</text>
+</g>
+</g>
+<g class="tr tl-hidden an">
+<rect x="277" y="284" width="76" height="34" rx="5" class="oq" style="stroke-dasharray:4 4"/>
+<text x="315" y="306" class="sm q" text-anchor="middle">hidden</text>
+</g>
+</svg>
+<figcaption>The proof exists, runs and fails before a second agent starts. Progress is the proof&#x27;s remaining count, never a report: a fix with only a unit test behind it does not move the count.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="proof"><div class="wrap">
-<h2>A team multiplies whatever method it is given</h2>
-
-<p>Without a shared, runnable definition of done, parallel agents write fixes against a list, each believes it finished, and the gap is found hours later. team-lead puts the proof first: before a second agent starts, the one command that decides done exists, runs, and has failed at least once, because a proof that has never failed has not been shown to detect anything.</p>
-<ul class="plain">
-<li>The proof lists every remaining item in one run; its count is the program's progress.</li>
-<li>A fix is reported with the proof run that shows it passing; unit tests alone are reported as “unit test only”.</li>
-<li>Failures that hide one another get one writer; independent failures get one writer each.</li>
-<li>Progress is read from the proof, not from reports. No change across two checks means change the method.</li>
-<li>A missing result is a failure, not a pass.</li>
-</ul>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>The proof decides done, so its count is the progress</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>Before starting a second agent, subagent or parallel session <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>When a team&#x27;s progress has stalled <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>Before reporting a multi-agent program as done <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>Write the proof alone, run it, watch it fail <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L12">SKILL.md:12</a></li><li>Make it list every failing item in one run <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L22">SKILL.md:22</a></li><li>Shape the team by how failures interact <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L34">SKILL.md:34</a></li><li>Brief each agent with the proof and its items <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L71">SKILL.md:71</a></li><li>Count a fix only with a proof result behind it <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L28">SKILL.md:28</a></li><li>Read the remaining count; act if it does not move twice <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L45">SKILL.md:45</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>A proof whose count is the program&#x27;s progress <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L25">SKILL.md:25</a></li><li>Status in <code>foremain top</code>, not on the bus <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L63">SKILL.md:63</a></li><li>Gates that pass only on positive evidence <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L53">SKILL.md:53</a></li></ul></div>
+</div>
+<h3 class="rules-h">Six rules</h3>
+<details class="drill"><summary>Proof before team</summary><p>A proof that has never failed has not been shown to detect anything. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L15">SKILL.md:15</a></p></details><details class="drill"><summary>Every remaining item</summary><p>A proof that stops at the first failure turns a team into a queue. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L26">SKILL.md:26</a></p></details><details class="drill"><summary>Fixes come with proof results</summary><p>A fix with only a unit test behind it is reported as unit test only, and not counted. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L31">SKILL.md:31</a></p></details><details class="drill"><summary>Team shape</summary><p>Independent failures get parallel writers; failures that hide each other get one writer. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L38">SKILL.md:38</a></p></details><details class="drill"><summary>Progress from the proof</summary><p>No change across two checks: reassign the item or change the method. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L49">SKILL.md:49</a></p></details><details class="drill"><summary>Positive evidence</summary><p>A missing result is a failure, not a pass; the proof is frozen during a push. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md?plain=1#L55">SKILL.md:55</a></p></details>
 </div></section>
-<section class="block" id="brief"><div class="wrap">
-<h2>What every agent's brief carries</h2>
 
-<p>The goal in one sentence, the proof command, the items this agent owns, what is already ruled out, the files in scope, how to report, and the merge rules when the team opens several pull requests. A subagent inherits nothing, so the brief pastes what it needs. Status goes to a view (<code>foremain top</code>), not to the person on the bus; the lead sends the person only requests and decisions.</p>
 
-</div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where team-lead lives</h3><dl><dt>the six rules and the brief</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md">skills/team-lead/SKILL.md</a></dd><dt><code>foremain top</code></dt><dd><a href="../../index.html#top"><code>foremain top</code></a></dd><dt><code>foremain wait</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/wait_cmd.rs">crates/foremain/src/wait_cmd.rs</a></dd><dt><code>foremain track start</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/track_start.rs">crates/foremain/src/track_start.rs</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/team-lead"><code>skills/team-lead/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). The method needs nothing; claims and requests go over the <a href="../../bus/index.html">bus</a>, and <code>foremain top</code> shows every agent's state.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/team-lead"><code>skills/team-lead/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/team-lead/SKILL.md">team-lead SKILL.md</a></p></div>
 </main>
