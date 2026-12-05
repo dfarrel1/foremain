@@ -207,6 +207,12 @@ impl Transport for ZenohTransport {
             .get(selector)
             .target(zenoh::query::QueryTarget::All)
             .consolidation(zenoh::query::ConsolidationMode::None)
+            // Only other computers answer. This daemon's own queryable would
+            // otherwise answer too, and the asker pages from the largest
+            // (ts, id) of all replies: when its own page ends past the
+            // peer's, the peer's envelopes between the two were never asked
+            // for again. Own replies also counted as received from the link.
+            .allowed_destination(zenoh::sample::Locality::Remote)
             .timeout(self.query_timeout)
             .callback(move |r| {
                 crate::stall::received();

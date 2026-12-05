@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use foremain_core::capacity::{self, Action, Key, Lane, Policy, Room, SignIn};
+use foremain_core::capacity::{self, Action, Key, Lane, LimitStop, Policy, Room, SignIn};
 use serde::{Deserialize, Serialize};
 
 use super::accounts::Cache;
@@ -70,6 +70,14 @@ pub struct Memo {
     pub acted: BTreeMap<String, i64>,
     /// Account to the last time a sign-in ask was raised for it.
     pub asked: BTreeMap<String, i64>,
+    /// Sessions found stopped in the last pass, with the stop and where it
+    /// was read (`pane` or `transcript`).
+    #[serde(default)]
+    pub stopped: BTreeMap<String, (LimitStop, String)>,
+    /// Session to the reset of the stop last reported from its transcript,
+    /// so a session no pane shows is reported once per stop.
+    #[serde(default)]
+    pub reported: BTreeMap<String, String>,
 }
 
 /// Seconds before the same session is acted on again.
@@ -102,6 +110,9 @@ pub enum Done {
     Waiting(String, String),
     /// Something failed.
     Failed(String, String),
+    /// Stopped at a limit (read from its transcript) in a terminal the
+    /// keeper cannot read or type into.
+    Unreachable(String, String),
 }
 
 /// The account rooms from an accounts cache and the live sessions.
@@ -198,9 +209,14 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
     let pane_of = |l: &Live| panes.iter().find(|x| x.tty == l.tty).map(|x| x.id.clone());
     let mut lanes = Vec::new();
     let mut ids: BTreeMap<String, (String, bool)> = BTreeMap::new();
+    memo.stopped.clear();
     for l in live {
         let Some(id) = pane_of(l) else { continue };
         let stop = capacity::detect(&p.text(&id));
+        if let Some(st) = &stop {
+            memo.stopped
+                .insert(l.session_id.clone(), (st.clone(), "pane".into()));
+        }
         if stop.is_none() && (!o.balance || l.busy) {
             continue;
         }
@@ -313,6 +329,187 @@ pub fn line(machine: &str, d: &Done) -> String {
             "limit recovery on {machine}: session {} not recovered: {e}",
             short(s)
         ),
+        Done::Unreachable(s, limit) => format!(
+            "limit recovery on {machine}: session {} stopped at its {limit} (read from its transcript) in a terminal the keeper cannot type into; resume it by hand: foremain sessions open {s}",
+            short(s)
+        ),
+    }
+}
+
+/// A Claude Code transcript's tail says the session is stopped at a limit:
+/// its last assistant record is the harness's limit notice (a `<synthetic>`
+/// message), with no model call after it.
+pub fn transcript_stop(tail: &str) -> Option<LimitStop> {
+    for line in tail.lines().rev() {
+        if !line.contains("\"assistant\"") {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if rec.get("type").and_then(serde_json::Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let msg = rec.get("message")?;
+        if msg.get("model").and_then(serde_json::Value::as_str) != Some("<synthetic>") {
+            return None;
+        }
+        let text = msg
+            .get("content")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(|c| c.get("text"))
+            .and_then(serde_json::Value::as_str)?;
+        let (limit, resets) = super::accounts::claude_limit_notice(text)?;
+        return Some(LimitStop {
+            menu: false,
+            limit: format!("{limit} limit"),
+            resets: (!resets.is_empty()).then_some(resets),
+        });
+    }
+    None
+}
+
+/// Sessions stopped at a limit whose terminal no pane shows, read from
+/// their transcripts (`tail_of` gives a session's transcript tail). Each
+/// stop is recorded in `memo.stopped` and reported once per reset.
+pub fn unreachable(
+    live: &[Live],
+    panes: &[Pane],
+    tail_of: &dyn Fn(&str) -> Option<String>,
+    memo: &mut Memo,
+) -> Vec<Done> {
+    let mut out = Vec::new();
+    for l in live {
+        if panes.iter().any(|p| p.tty == l.tty) {
+            continue;
+        }
+        let Some(st) = tail_of(&l.session_id).as_deref().and_then(transcript_stop) else {
+            memo.reported.remove(&l.session_id);
+            continue;
+        };
+        memo.stopped
+            .insert(l.session_id.clone(), (st.clone(), "transcript".into()));
+        let key = st.resets.clone().unwrap_or_default();
+        if memo.reported.get(&l.session_id) == Some(&key) {
+            continue;
+        }
+        memo.reported.insert(l.session_id.clone(), key);
+        out.push(Done::Unreachable(l.session_id.clone(), st.limit));
+    }
+    out
+}
+
+/// The OTLP spans for a pass (design 31.7): a zero-length
+/// `capacity.limit.stop` for each session acted on or reported, and a
+/// `capacity.limit.resume` for each one that went on, each on the
+/// session's own trace beside its `usage_limit.wait` span.
+pub fn spans(
+    machine: &str,
+    now: i64,
+    live: &[Live],
+    memo: &Memo,
+    done: &[Done],
+) -> Vec<crate::otel::span::Span> {
+    use crate::otel::span::{self as sp, Attrs, Kind, Span};
+    const H: &str = "claude-code";
+    let account = |sid: &str| {
+        live.iter()
+            .find(|l| l.session_id == sid)
+            .map_or_default(|l| l.account.clone())
+    };
+    let at = sp::ns(now);
+    let t = now.to_string();
+    let mut out = Vec::new();
+    let mut push = |sid: &str, name: &str, a: Attrs, error: bool| {
+        out.push(Span {
+            machine: machine.to_owned(),
+            trace_id: sp::trace_id(H, sid),
+            span_id: sp::span_id(&[H, sid, name, &t]),
+            parent: Some(sp::session_span_id(H, sid)),
+            name: name.to_owned(),
+            kind: Kind::Internal,
+            start_ns: at,
+            end_ns: at,
+            attrs: a,
+            error,
+        });
+    };
+    let mut stop = |sid: &str, action: &str, error: bool| {
+        let mut a = Attrs::default();
+        a.s("session.id", sid)
+            .s("foremain.harness", H)
+            .s("foremain.account", account(sid))
+            .s("foremain.capacity.action", action);
+        if let Some((st, source)) = memo.stopped.get(sid) {
+            a.s("foremain.limit.name", st.limit.as_str())
+                .s(
+                    "foremain.limit.resets",
+                    st.resets.clone().unwrap_or_default(),
+                )
+                .s("foremain.limit.source", source.as_str())
+                .b("foremain.limit.menu", st.menu);
+        }
+        push(sid, "capacity.limit.stop", a, error);
+    };
+    let mut resumes = Vec::new();
+    for d in done {
+        match d {
+            Done::Continued(s) => {
+                stop(s, "continue", false);
+                resumes.push((s.clone(), account(s), account(s), "continue"));
+            }
+            Done::Resumed {
+                session_id,
+                from,
+                to,
+            } => {
+                stop(session_id, "resume", false);
+                resumes.push((session_id.clone(), from.clone(), to.clone(), "resume"));
+            }
+            Done::Ask { waiting, .. } => waiting.iter().for_each(|s| stop(s, "ask", false)),
+            Done::Waiting(s, _) => stop(s, "wait", false),
+            Done::Failed(s, _) => stop(s, "failed", true),
+            Done::Unreachable(s, _) => stop(s, "none", false),
+        }
+    }
+    for (sid, from, to, action) in resumes {
+        let mut a = Attrs::default();
+        a.s("session.id", sid.as_str())
+            .s("foremain.harness", H)
+            .s("foremain.account.from", from)
+            .s("foremain.account.to", to)
+            .s("foremain.capacity.action", action);
+        push(&sid, "capacity.limit.resume", a, false);
+    }
+    out
+}
+
+/// Send the pass's spans when an OTLP endpoint is set (26.3); a failure is
+/// logged and changes nothing else.
+fn send_spans(ctx: &super::ctx::Ctx, spans: &[crate::otel::span::Span]) {
+    if spans.is_empty() {
+        return;
+    }
+    let config_dir = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), std::path::PathBuf::from);
+    let Some(base) = crate::otel::send::endpoint(
+        |k| ctx.env.get(k).map(str::to_owned),
+        Some(&config_dir.join("foremain")),
+    ) else {
+        return;
+    };
+    let party = foremain_bus::location::load_config(&foremain_bus::Env::from_process())
+        .map_or_else(|_| String::new(), |c| c.party);
+    let sender = crate::otel::send::Sender::new(&base, Duration::from_secs(10));
+    if let Err(e) = sender.post(
+        "/v1/traces",
+        &crate::otel::span::encode_traces(spans, &party),
+    ) {
+        eprintln!("keeper: limit spans: {e}");
     }
 }
 
@@ -445,12 +642,15 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
         .into_values()
         .filter_map(|e| {
             let pid = e.pid?;
-            let tty = run("ps", &["-o", "tty=", "-p", &pid.to_string()])?
-                .trim()
-                .to_owned();
-            (!tty.is_empty() && tty != "??").then(|| Live {
+            // A session with no terminal stays: no pane matches it, and its
+            // transcript says whether it is stopped (`unreachable`).
+            let tty = run("ps", &["-o", "tty=", "-p", &pid.to_string()])
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty() && t != "??")
+                .map_or_default(|t| format!("/dev/{t}"));
+            Some(Live {
                 session_id: e.session_id.clone(),
-                tty: format!("/dev/{tty}"),
+                tty,
                 account: e.account.clone().unwrap_or_else(|| "default".into()),
                 busy: e.status.as_deref() == Some("busy"),
             })
@@ -473,11 +673,21 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
         now: ctx.now,
         settle: Duration::from_secs(20),
     };
-    let done = if cfg!(target_os = "macos") {
-        pass(&Iterm, &live, &rooms, &mut memo, &o)
+    let (mut done, panes) = if cfg!(target_os = "macos") {
+        (pass(&Iterm, &live, &rooms, &mut memo, &o), Iterm.list())
     } else {
-        pass(&Tmux, &live, &rooms, &mut memo, &o)
+        (pass(&Tmux, &live, &rooms, &mut memo, &o), Tmux.list())
     };
+    // Sessions no pane shows: their transcripts (31.2, transcript fallback).
+    let transcripts = super::collect::claude_transcripts(ctx);
+    let tail_of = |sid: &str| {
+        transcripts
+            .get(sid)
+            .and_then(|p| super::collect::read_tail(p, 64 * 1024))
+            .map(|(t, _)| t)
+    };
+    done.extend(unreachable(&live, &panes, &tail_of, &mut memo));
+    send_spans(ctx, &spans(&ctx.machine, ctx.now, &live, &memo, &done));
     std::fs::create_dir_all(ctx.keeper_dir()).map_err(|e| e.to_string())?;
     std::fs::write(
         &memo_path,
@@ -744,5 +954,110 @@ mod tests {
         assert_eq!(r[0].used_percent, Some(92.0));
         assert_eq!(r[0].sessions, 1);
         assert!(!signed_in_has_room(&r, &Policy::default()));
+    }
+
+    const STOPPED: &str = concat!(
+        r#"{"type":"user","message":{"role":"user","content":"go on"}}"#,
+        "\n",
+        r#"{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your weekly limit · resets Dec 8 at 7am (Europe/Berlin)"}]}}"#,
+        "\n",
+        r#"{"type":"system","subtype":"turn_duration"}"#,
+        "\n"
+    );
+
+    #[test]
+    fn a_transcript_ending_in_the_limit_notice_is_a_stop() {
+        let st = transcript_stop(STOPPED).unwrap();
+        assert_eq!(st.limit, "weekly limit");
+        assert_eq!(st.resets.as_deref(), Some("Dec 8 at 7am (Europe/Berlin)"));
+        assert!(!st.menu);
+        // A real model call after the notice: it went on.
+        let went_on = format!(
+            "{STOPPED}{}\n",
+            r#"{"type":"assistant","message":{"model":"claude-x","content":[{"type":"text","text":"Continuing."}]}}"#
+        );
+        assert_eq!(transcript_stop(&went_on), None);
+        assert_eq!(transcript_stop(""), None);
+    }
+
+    #[test]
+    fn a_stopped_session_no_pane_shows_is_reported_once_per_reset() {
+        let panes = vec![Pane {
+            id: "%1".into(),
+            tty: "/dev/pts/1".into(),
+        }];
+        let live = vec![
+            live("seen", "/dev/pts/1", "a"),
+            live("hidden", "", "a"),
+            live("fine", "/dev/pts/9", "a"),
+        ];
+        let tails = RefCell::new(STOPPED.to_owned());
+        let tail_of = |sid: &str| (sid != "fine").then(|| tails.borrow().clone());
+        let mut memo = Memo::default();
+        let d = unreachable(&live, &panes, &tail_of, &mut memo);
+        assert_eq!(
+            d,
+            [Done::Unreachable("hidden".into(), "weekly limit".into())]
+        );
+        assert_eq!(memo.stopped["hidden"].1, "transcript");
+        assert_eq!(
+            unreachable(&live, &panes, &tail_of, &mut memo),
+            Vec::<Done>::new()
+        );
+        *tails.borrow_mut() = STOPPED.replace("Dec 8", "Dec 15");
+        assert_eq!(unreachable(&live, &panes, &tail_of, &mut memo).len(), 1);
+        assert!(line("m", &d[0]).contains("cannot type into"));
+    }
+
+    #[test]
+    fn each_stop_and_resume_is_a_zero_length_span_on_the_sessions_trace() {
+        use crate::otel::span::{self as sp, Attr};
+        let live = vec![live("s1", "/dev/pts/1", "a"), live("s2", "", "a")];
+        let mut memo = Memo::default();
+        memo.stopped.insert(
+            "s1".into(),
+            (
+                LimitStop {
+                    menu: true,
+                    limit: "weekly limit".into(),
+                    resets: Some("Dec 8".into()),
+                },
+                "pane".into(),
+            ),
+        );
+        let done = vec![
+            Done::Resumed {
+                session_id: "s1".into(),
+                from: "a".into(),
+                to: "b".into(),
+            },
+            Done::Unreachable("s2".into(), "weekly limit".into()),
+        ];
+        let s = spans("m", 1000, &live, &memo, &done);
+        let names: Vec<&str> = s.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "capacity.limit.stop",
+                "capacity.limit.stop",
+                "capacity.limit.resume"
+            ]
+        );
+        assert!(s.iter().all(|x| x.start_ns == x.end_ns));
+        assert_eq!(s[0].trace_id, sp::trace_id("claude-code", "s1"));
+        assert_eq!(s[0].parent, Some(sp::session_span_id("claude-code", "s1")));
+        assert_eq!(
+            s[0].attrs.get("foremain.limit.source"),
+            Some(&Attr::Str("pane".into()))
+        );
+        assert_eq!(
+            s[1].attrs.get("foremain.capacity.action"),
+            Some(&Attr::Str("none".into()))
+        );
+        assert_eq!(
+            s[2].attrs.get("foremain.account.to"),
+            Some(&Attr::Str("b".into()))
+        );
+        assert_eq!(spans("m", 1000, &live, &memo, &[]).len(), 0);
     }
 }

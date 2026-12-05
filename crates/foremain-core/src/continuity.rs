@@ -459,14 +459,24 @@ pub trait Facts {
     fn exists(&self, path: &str) -> bool;
     /// The session is running on this computer now.
     fn running(&self, session_id: &str) -> bool;
+    /// Seconds since the session last wrote to its transcript, when known.
+    fn idle_secs(&self, _session_id: &str) -> Option<i64> {
+        None
+    }
 }
 
 /// The restore plan for `machine`: every active entry that is not running,
 /// coordinators first, then leads, reviewers and workers; within a role the
 /// most recently updated first. A missing worktree on a branch is recreated
 /// before its session resumes; a missing folder that cannot be recreated is
-/// skipped with the reason.
-pub fn plan(ledger: &Ledger, machine: &str, facts: &dyn Facts) -> Vec<Step> {
+/// skipped with the reason, and so is a session idle longer than
+/// `max_idle_secs`: it is reopened by hand with `sessions open`.
+pub fn plan(
+    ledger: &Ledger,
+    machine: &str,
+    facts: &dyn Facts,
+    max_idle_secs: Option<i64>,
+) -> Vec<Step> {
     let mut want: Vec<&Entry> = ledger.active_on(machine).collect();
     want.sort_by(|a, b| {
         a.role
@@ -480,6 +490,19 @@ pub fn plan(ledger: &Ledger, machine: &str, facts: &dyn Facts) -> Vec<Step> {
             out.push(Step::Skip {
                 session_id: e.session_id.clone(),
                 why: "running".into(),
+            });
+            continue;
+        }
+        if let (Some(max), Some(idle)) = (max_idle_secs, facts.idle_secs(&e.session_id))
+            && idle > max
+        {
+            out.push(Step::Skip {
+                session_id: e.session_id.clone(),
+                why: format!(
+                    "idle {} hours, over the {}-hour limit; reopen it by hand with foremain sessions open",
+                    idle / 3600,
+                    max / 3600
+                ),
             });
             continue;
         }
@@ -540,7 +563,7 @@ pub fn wip_ref(session_id: &str) -> String {
 /// The text a resumed session is started with.
 pub fn preamble(e: &Entry, now: &str) -> String {
     let mut s = format!(
-        "foremAIn continuity restore, {now}: this computer ({}) restarted or this session's terminal closed, and `foremain continuity restore` resumed you from the session ledger.",
+        "foremAIn continuity restore, {now}: this computer ({}) restarted or this session's terminal closed, and `foremain sessions restore` resumed you from the session ledger.",
         e.machine
     );
     let mut lines: Vec<String> = Vec::new();
@@ -738,6 +761,35 @@ mod tests {
         e
     }
 
+    struct Idle(i64);
+    impl Facts for Idle {
+        fn exists(&self, _: &str) -> bool {
+            true
+        }
+        fn running(&self, _: &str) -> bool {
+            false
+        }
+        fn idle_secs(&self, _: &str) -> Option<i64> {
+            Some(self.0)
+        }
+    }
+
+    #[test]
+    fn plan_leaves_a_long_idle_session_to_a_person() {
+        let mut ledger = Ledger::default();
+        ledger.fold(e("old", Role::Worker, "2026-12-01T12:00:00Z"));
+        let steps = plan(&ledger, "wh", &Idle(100 * 3600), Some(72 * 3600));
+        assert!(
+            matches!(&steps[..], [Step::Skip { why, .. }] if why.contains("idle 100 hours, over the 72-hour limit"))
+        );
+        let steps = plan(&ledger, "wh", &Idle(3600), Some(72 * 3600));
+        assert!(matches!(&steps[..], [Step::Resume(_)]));
+        assert!(matches!(
+            &plan(&ledger, "wh", &Idle(100 * 3600), None)[..],
+            [Step::Resume(_)]
+        ));
+    }
+
     #[test]
     fn plan_puts_coordinators_first_and_skips_running() {
         let mut l = Ledger::default();
@@ -751,7 +803,7 @@ mod tests {
                 .into(),
             live: ["w1".to_owned()].into(),
         };
-        let ids: Vec<String> = plan(&l, "wh", &f)
+        let ids: Vec<String> = plan(&l, "wh", &f, None)
             .into_iter()
             .map(|s| match s {
                 Step::Resume(e) => format!("resume {}", e.session_id),
@@ -782,7 +834,7 @@ mod tests {
             dirs: ["/src/r".to_owned()].into(),
             live: BTreeSet::new(),
         };
-        let steps = plan(&ledger, "wh", &facts);
+        let steps = plan(&ledger, "wh", &facts, None);
         assert!(
             matches!(&steps[0], Step::Worktree { branch, path, wip_ref, .. }
             if branch == "track/x" && path == "/w/a" && wip_ref == "refs/foremain/wip/a")
@@ -805,7 +857,7 @@ mod tests {
             dirs: BTreeSet::new(),
             live: BTreeSet::new(),
         };
-        assert_eq!(plan(&l, "wh", &f).len(), 0);
+        assert_eq!(plan(&l, "wh", &f, None).len(), 0);
         assert_eq!(l.by_machine().keys().collect::<Vec<_>>(), ["laptop"]);
     }
 

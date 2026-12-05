@@ -1,0 +1,7 @@
+{
+  "name": "foremain-lens",
+  "version": "0.0.0",
+  "description": "A timed step log and the fun card rotation for a Claude Code session, over foremain.wasm",
+  "license": "MIT OR Apache-2.0",
+  "types": "./types/index.d.ts"
+}
