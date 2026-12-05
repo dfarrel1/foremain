@@ -57,6 +57,11 @@ you merge, or that your branch should wait for, or build on, the other.
 - When conflicts recur on one file, that file is a shared hot spot: put it under
   one of the four rules instead of rebasing again.
 - Run the reviewer on each PR before it opens.
+- No session watches a PR to merge it. Where the forge has a merge queue, the
+  lane turns auto-merge on when it opens the PR: `foremain forge pr automerge
+  <n>` where no review is required, or `foremain forge pr automerge <n>
+  --on-review` as a background command, which waits for an approving review on
+  the head commit or a bus message naming `#<n>` with `verdict: ready`.
 
 Sources: Graydon Hoare's "not rocket science rule" (trunk always passes its
 tests) and merge queues.

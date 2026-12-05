@@ -156,7 +156,8 @@ pub fn command() -> Command {
                         .arg(pr_arg())
                         .arg(remote_arg())
                         .arg(json_flag()),
-                ),
+                )
+                .subcommand(crate::automerge::command()),
         )
         .subcommand(
             Command::new("note")
@@ -227,6 +228,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             Some(("list", lm)) => pr_list(lm),
             Some(("checks", cm)) => pr_checks(cm),
             Some(("reviews", rm)) => pr_reviews(rm),
+            Some(("automerge", am)) => crate::automerge::run(am),
             _ => ExitCode::from(2),
         },
         Some(("note", nm)) => match nm.subcommand() {
