@@ -69,6 +69,11 @@ fn items(mut s: &str, out: &mut Vec<String>) -> Option<()> {
         if s.is_empty() || s.starts_with('#') {
             return Some(());
         }
+        // An inline table (`{ id = "x" }`) is kept out of the list.
+        if let Some(r) = s.strip_prefix('{') {
+            s = &r[r.find('}')? + 1..];
+            continue;
+        }
         let (v, rest) = string(s)?;
         out.push(v);
         s = rest;
@@ -115,8 +120,27 @@ fn parse(text: &str) -> Option<Toml> {
                         }
                     }
                     Value::List(out)
+                } else if let Some(first) = v
+                    .strip_prefix("\'\'\'")
+                    .filter(|r| !r.contains("\'\'\'"))
+                {
+                    // A multi-line literal string, to the line that closes it.
+                    let mut text = first.to_owned();
+                    loop {
+                        let l = lines.next()?;
+                        if let Some(end) = l.find("\'\'\'") {
+                            text.push('\n');
+                            text.push_str(&l[..end]);
+                            break;
+                        }
+                        text.push('\n');
+                        text.push_str(l);
+                    }
+                    Value::Str(text.trim_start_matches('\n').to_owned())
                 } else if let Some((s, _)) = string(v) {
                     Value::Str(s)
+                } else if v == "true" || v == "false" {
+                    Value::Num(if v == "true" { 1.0 } else { 0.0 })
                 } else {
                     Value::Num(v.parse().ok()?)
                 };
@@ -337,6 +361,72 @@ static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
     (rules, skipped)
 });
 
+/// betterleaks' rule set (MIT License, copyright Zachary Rice;
+/// `betterleaks/LICENSE-MIT`), its `config/betterleaks.toml` byte for byte
+/// at commit 641211421c9808df44769a74a96f8f854f771a81, for the rules
+/// gitleaks' set does not have (an id that, without a `.N` suffix, is not a
+/// gitleaks id). A rule's filter is kept when it is an entropy floor
+/// (`entropy(finding["secret"]) < N`, `<= N`, with or without
+/// `|| tokenRatio(...) >= N`, the token-ratio part not applied); a rule
+/// with any other filter is left out, and so is a rule that only marks an
+/// identifier for another (`skipReport`).
+static BETTERLEAKS_TOML: &str = include_str!("betterleaks/betterleaks.toml");
+
+static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
+    let doc = parse(BETTERLEAKS_TOML).expect("betterleaks/betterleaks.toml in the TOML subset read here");
+    let gitleaks: std::collections::HashSet<&str> = parse(GITLEAKS_TOML)
+        .map(|g| {
+            g.rules
+                .iter()
+                .filter_map(|(r, _)| get_str(r, "id").map(|s| s.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+        .leak()
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let floor = Regex::new(
+        r#"^entropy\(finding\["secret"\]\) (<|<=) ([0-9.]+)(?: \|\| tokenRatio\(finding\["secret"\]\) >= [0-9.]+)?$"#,
+    )
+    .expect("filter pattern");
+    let mut rules = Vec::new();
+    let mut skipped = Vec::new();
+    for (r, _) in &doc.rules {
+        let id = get_str(r, "id").unwrap_or("");
+        let base = id.rsplit_once('.').filter(|(_, n)| n.parse::<u32>().is_ok()).map_or(id, |(b, _)| b);
+        if gitleaks.contains(base) || gitleaks.contains(id) {
+            continue;
+        }
+        if get_num(r, "skipReport").is_some_and(|v| v > 0.0) {
+            continue;
+        }
+        let filter = get_str(r, "filter").unwrap_or("").trim();
+        let entropy = if filter.is_empty() {
+            None
+        } else if let Some(c) = floor.captures(filter) {
+            c[2].parse::<f64>().ok().map(|n| if &c[1] == "<=" { n + 1e-9 } else { n })
+        } else {
+            skipped.push(format!("{id}: filter"));
+            continue;
+        };
+        let Some(regex) = get_str(r, "regex").and_then(compile) else {
+            skipped.push(format!("{id}: regex"));
+            continue;
+        };
+        rules.push(Rule {
+            regex,
+            whole_trimmed: false,
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            secret_group: get_num(r, "valueGroup").map_or(0, |g| g as usize),
+            entropy,
+            keywords: get_list(r, "keywords").iter().map(|k| k.to_lowercase()).collect(),
+            allows: Vec::new(),
+        });
+    }
+    (rules, skipped)
+});
+
 /// Shannon entropy of `s` in bits per byte, as gitleaks computes it.
 pub(super) fn entropy(s: &str) -> f64 {
     if s.is_empty() {
@@ -389,7 +479,7 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
     let set = &*SET;
     let lower = text.to_lowercase();
     let mut out = Vec::new();
-    for rule in set.rules.iter().chain(MS.0.iter()) {
+    for rule in set.rules.iter().chain(MS.0.iter()).chain(BETTERLEAKS.0.iter()) {
         if !rule.keywords.is_empty() && !rule.keywords.iter().any(|k| lower.contains(k.as_str())) {
             continue;
         }
@@ -466,6 +556,14 @@ pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str, &str) -> bool) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn betterleaks_rules_new_to_gitleaks_are_adopted() {
+        let (rules, skipped) = &*BETTERLEAKS;
+        println!("betterleaks: {} rules adopted; left out: {skipped:?}", rules.len());
+        assert!(skipped.iter().all(|s| s.ends_with(": filter")), "{skipped:?}");
+        assert!(rules.len() > 200, "{}", rules.len());
+    }
 
     #[test]
     fn every_security_utilities_pattern_compiles() {
