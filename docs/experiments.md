@@ -4,7 +4,7 @@
 
 `foremain lab` runs controlled experiments on teams of agents. A team is described as data: its roles, each role's prompt and model, and the rules for who may message whom, in what order, and who may decide what. An experiment runs a population of runs over a set of team definitions and a versioned task set, with randomized order and recorded seeds. Every agent action is an OpenTelemetry span in one trace per run, and results are computed from those stored traces, so anyone with the traces can re-run the analysis.
 
-The first experiment asks whether a playful critic role, the chopsbuster (`docs/chopsbuster.md`), changes how a team works. The second asks whether literal or single-minded personae fall into cognitive biases more often than perspective-taking ones (section 9). The apparatus is general: any change to roles, traits, prompts, rules or models is a new team definition, compared the same way, and a definition is also a genome that a later selection phase can evolve (section 10).
+The first experiment asks whether a playful critic role, the chopsbuster (`docs/chopsbuster.md`), changes how a team works. The second asks whether literal or single-minded personae fall into cognitive biases more often than perspective-taking ones (section 9). The third asks whether the code a team of agents writes takes the shape of the team, as Conway's law says code written by people does (section 11). The apparatus is general: any change to roles, traits, prompts, rules or models is a new team definition, compared the same way, and a definition is also a genome that a later selection phase can evolve (section 10).
 
 ## 1. Terms
 
@@ -312,7 +312,96 @@ The phase lets a population of teams evolve: team definitions that do well leave
 
 **Cost per generation.** G × K runs: 32 at the defaults. Measured in the pilot (8.1), a coding run costs 0.010 to 0.017 USD and takes 83 to 124 seconds, so one generation of 32 coding runs costs 0.32 to 0.54 USD and takes 6 to 9 minutes at 8 runs at a time; a 20-generation run of the three regimes (60 generations) costs 19 to 33 USD and takes 6 to 9 hours. Probe tasks cost a fifth as much per run (0.002 USD, 22 to 34 seconds).
 
-## 11. Build order
+## 11. Conway's law in agent teams
+
+**Status:** designed, not built. The observational study (11.3) runs on records that already exist; the controlled experiment (11.4) needs the runner additions of 11.5.
+
+Conway's law says a system's structure copies the communication structure of the organization that built it (Conway 1968, "How Do Committees Invent?", *Datamation* 14(4)). For human teams the evidence mostly supports it: matched pairs of products built by tightly and loosely coupled organizations differ in modularity by up to a factor of six in how far a change propagates (MacCormack, Rusnak and Baldwin 2012, *Research Policy* 41(8)); organizational metrics predict failure-prone binaries in Windows Vista better than code metrics do (Nagappan, Murphy and Basili 2008, ICSE); gaps between the coordination that code dependencies require and the coordination that happens lower productivity and raise failures (Cataldo and Herbsleb 2013, *IEEE TSE* 39(3)); and a review of 142 studies finds mirroring common in firms and not supported in open collaborative projects, where shared digital artifacts carry much of the coordination (Colfer and Baldwin 2016, *Industrial and Corporate Change* 25(5)). Studies of agent-written code measure quality, not this relation: static-analysis warnings and complexity rise and stay up after Cursor adoption (He et al., MSR 2026, arXiv:2511.04427), and parallel subagents produce more files and shorter functions than a single agent (Lyu, Yin and Zhang 2026, arXiv:2611.33893). Changing a multi-agent team's topology alone moves benchmark scores by more than 30 points (Ren et al. 2026, arXiv:2607.27877). No study in the search behind this section measures whether the module structure of agent-written code follows how the agents were organized.
+
+The operator's question, verbatim: "a new research look at how well conways law holds when the workers are ai agents and not humans in the code looking like the organizational structure. wher ethe most extreme example is the haphazard vibe coder doing stream of consciousness and if those code bases bear that out, then the contrived and constant agent teaming structures that supposedly optimize output in some way, but what is the underlying code strucutre and applciation strudture patterns that are yeilded from that as a result is the questions."
+
+### 11.1 Questions
+
+| Id | Question | What would show it |
+|---|---|---|
+| Q-a | Does a codebase written by one person prompting one agent, request by request, take the shape of the conversation rather than of a design? | Modules that each hold the code of one request; files born in the same request staying coupled afterwards beyond what their directory explains; a module graph far from a planned solution of the same task |
+| Q-b | Does code written by a fixed team of agents (planner, coder, tester, reviewer; or foremain tracks, each a session with its own worktree, talking on a bus) take the shape of the roles, the tracks, or the message graph? | Dependency edges between the work of two agents concentrated where those agents can message each other; module boundaries falling along authorship |
+| Q-c | Is the resulting structure good or bad? | Coupling, duplication, distance from a reference design, and the outcome metrics of 4.1 (`tests_passed_frac`, `review_findings`) per arm |
+
+### 11.2 Metrics on code
+
+Every metric is computed from files and their change history, with no model call, in `foremain-core::lab::structure`. The social unit is an author: a role in a lab run, a track in a repository history.
+
+| Metric | Definition | Source |
+|---|---|---|
+| `dep_edges` | Module-level dependency edges: in Rust, `use crate::…` and `mod` between files; in Go and Python, imports inside the repository | Final files |
+| `author_of(file)` | The author of the most surviving lines (`git blame` for a history; the runner's submission log for a run) | History |
+| `modularity_q` | Newman's modularity Q of the dependency graph under the partition by `author_of`; high means the code separates along who wrote it | Derived |
+| `mirror_rate` | Of dependency edges between files of different authors, the share whose authors exchanged at least one message (a lab message, or a bus event addressed to the other's track or replying to it) | Derived |
+| `congruence` | Socio-technical congruence (Cataldo et al. 2006, CSCW): coordination requirements (author pairs whose files depend on each other or change together while both are active) met by an observed message, over requirements | Derived |
+| `cochange_coupling` | For each file pair, changes together over changes of either (confidence as in Zimmermann et al. 2005, *IEEE TSE* 31(6)); reported as the mean over pairs and as the share of coupled pairs (confidence at least 0.5, support at least 3) that cross a module boundary | History |
+| `dup_frac` | Share of lines inside a clone: a run of at least 50 identical tokens, identifiers normalized, the threshold `jscpd` uses | Final files |
+| `cross_author_dup` | Share of clone pairs whose two copies have different authors | Derived |
+| `request_scatter` | Mean number of files a feature request changed | History, per request |
+| `request_layering` | Share of final modules whose surviving lines all come from one request | History, per request |
+| `birth_cohesion` | For file pairs created in the same request or track versus in different ones, the later co-change rate, within the same directory; the ratio of the two | History |
+| `ref_distance` | Edit distance between the produced module graph and the task's reference solution graph, over the size of the reference | Final files and the task's `reference/` |
+
+### 11.3 Observational study on existing history (first step)
+
+The first study reads records that already exist: this repository and a second repository whose history has the same shape, both written by many foremain sessions, each session on a track with its own worktree and pull request, coordinating on a bus. It needs no model calls and runs on one machine.
+
+| Input | Where it comes from |
+|---|---|
+| Changes and authorship | `git log --numstat` on `main`; the merge commit of each pull request names its branch `track/<name>`, so every change belongs to a track |
+| Track activity windows | `gh pr list --state merged --json number,headRefName,createdAt,mergedAt,files` |
+| Messages | `abus tail --format json` on the repository's bus: each event's `track`, `to` and `ref` |
+| Session to track | The `session` span's `foremain.track` attribute (`docs/design.md` 26.1) |
+| A stream control | Two to three public repositories written by one person with one agent, at least 300 unsquashed commits, drawn from projects that call themselves vibe-coded; each commit stands for one request |
+
+Hypotheses, registered in `experiments/conway-obs/preregistration.md` before the first extraction:
+
+- **H-O1 (no talk, parallel reinvention).** Clone pairs between two tracks that were open at the same time and exchanged no bus event are more common, per pair of concurrent tracks, than between concurrent tracks that did exchange one.
+- **H-O2 (structure follows the work's split).** `birth_cohesion` is above 1: files created by the same track keep changing together more than files of the same directory created by different tracks.
+- **H-O3 (stream versus tracks).** `request_layering` and `birth_cohesion` are higher in the stream controls than in the two track-built repositories.
+
+**The one-day version** runs on this repository alone: extract the per-track file sets and windows from git and `gh`, the messages from the bus, compute `dup_frac`, `cross_author_dup`, `birth_cohesion`, `cochange_coupling` and `congruence` for the whole history, and test H-O1 and H-O2 with a permutation test that shuffles track labels within each week (section 5's generator and Holm correction). The second repository and the stream controls follow with the same script.
+
+### 11.4 Controlled experiment `conway-v1`
+
+The lab holds the task fixed and changes only the team, which the observational study cannot do. Every arm receives the same feature requests in the same order; what differs is who works on them and who may talk to whom.
+
+| Arm | Team definition |
+|---|---|
+| `solo-stream` | One `worker`; the requests arrive one per round, as a person prompting an agent would send them |
+| `solo-planned` | One `worker`; all requests in round 1. Against `solo-stream` this isolates planning from teaming |
+| `role-team` | `planner`, `worker`, `tester` (edits only `tests/`), `reviewer`, in a fixed turn order |
+| `tracks-star` | A `coordinator` splits the requests into tracks for three `worker`s; each worker edits its own copy of the files and the runner merges the copies into the shared copy at the end of each round; workers may message only the coordinator |
+| `tracks-mesh` | As `tracks-star`, and the workers may also message each other |
+
+`tracks-star` against `tracks-mesh` is the direct test of the law: same roles, same tasks, same models, a different communication graph. Hypotheses, registered in the pre-registration below:
+
+- **H-C1.** `modularity_q` by author is higher in `tracks-star` than in `tracks-mesh`, and cross-worker dependency edges pass through coordinator-written modules more often.
+- **H-C2.** `cross_author_dup` is higher in `tracks-star` than in `tracks-mesh`.
+- **H-C3.** `request_layering` and `ref_distance` are higher in `solo-stream` than in `solo-planned`.
+- **Q-c** is answered by the outcome metrics of 4.1 and by `dup_frac`, `cochange_coupling` and `ref_distance` per arm, every pair compared with section 5's statistics.
+
+**Task set `arch-v1`.** Six Rust tasks, each a sequence of six to ten feature requests (`requests/01.md` …) whose clean solution has four to seven modules, with a `reference/` solution and its module graph, plus visible and hidden tests as in 2.2. Example: an inventory ledger that grows from a parser to a store, a query language, a report and a command line. Tasks are larger than those of `v1`, so the pilot's cost per run is measured before the full study is sized, as in 8.1; the pilot budget is the same 20 USD cap.
+
+`experiments/conway-v1/preregistration.md` holds the arms, hypotheses, primary metric (`modularity_q`, `tracks-star` against `tracks-mesh`), the Holm family and the stopping rule, and is committed before any run.
+
+### 11.5 Runner additions
+
+| Addition | Effect |
+|---|---|
+| `rules.request_delivery: stream \| upfront` | `stream` posts request *k* to `all` at the start of round *k*; `max_rounds` becomes at least the number of requests |
+| Role kind `tester` | Its accepted fields are those of `worker`; with `edit_paths` it submits only tests |
+| `authority.edit_paths` | Per role, glob patterns of the files it may submit; others are refused with a CI message |
+| `rules.copies: shared \| per-role` | `per-role` gives each editing role its own copy; the runner merges the copies at the end of each round, records each conflict as a `lab.merge` span and keeps the merged copy |
+| Submission log | Every accepted file submission is a commit in the run's results directory, with role, round and request, so the history metrics of 11.2 read a run the same way they read a repository |
+| Spans | `lab.code` under `lab.run`, carrying the 11.2 metrics as `foremain.lab.metric.<name>`; like every span it holds numbers and hashes, never code |
+
+## 12. Build order
 
 | Step | Built | Gate |
 |---|---|---|
@@ -323,3 +412,6 @@ The phase lets a population of teams evolve: team definitions that do well leave
 | L4 | `foremain lab report` from file and from ClickHouse; statistics of section 5 (built) | Statistics unit tests against known values; the file and the store give the same report on one experiment |
 | L5 | Pilot of section 8 and of H-B (section 9) | Within budget; report published |
 | L6 | Multilevel selection (section 10), designed | |
+| L7 | Observational study (11.3): extraction from git, `gh` and the bus; the 11.2 metrics in `foremain-core::lab::structure`; the one-day run on this repository (designed) | The metrics reproduce hand-computed values on a fixture repository; the same history gives the same numbers |
+| L8 | `conway-v1`: runner additions (11.5), task set `arch-v1`, the five team definitions, the pre-registration (designed) | A scripted run of each arm produces a submission log, a merged copy and a `lab.code` span |
+| L9 | Pilot of `conway-v1` | Within budget; cost per run measured; report published |
