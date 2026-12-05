@@ -48,6 +48,8 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "json-schema.org",
     // The SIL Open Font License that ships with the share image's font.
     "sil.org",
+    // The copyright line of Source Serif 4, the site's heading font (site/design/fonts/).
+    "adobe.com",
     // The Web Push services `foremain serve` accepts subscriptions for
     // (design 11.4).
     "fcm.googleapis.com",

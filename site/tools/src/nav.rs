@@ -222,6 +222,15 @@ pub const PAGES: &[Page] = &[
             "Each security and privacy control, its status and its test",
         )
     },
+    Page {
+        tile: false,
+        ..p(
+            "story",
+            "design/index.html",
+            "Design system",
+            "The colours, type and components every page is built from",
+        )
+    },
 ];
 
 pub const GITHUB: &str = "https://github.com/dfarrel1/foremain";
@@ -240,6 +249,11 @@ pub fn tile_image(e: &Page) -> String {
     format!("assets/tiles/{slug}.jpg")
 }
 
+/// The dark-scheme picture of an entry's tile: `assets/tiles/<slug>-dark.jpg`.
+pub fn tile_image_dark(e: &Page) -> String {
+    tile_image(e).replace(".jpg", "-dark.jpg")
+}
+
 /// The home page's showcase: one tile per page, in the nav's groups.
 pub fn render_showcase() -> String {
     let mut s = String::from("\n");
@@ -256,8 +270,9 @@ pub fn render_showcase() -> String {
         ));
         for e in tiles {
             s.push_str(&format!(
-                "<li><a href=\"{}\"><img src=\"{}\" alt=\"\" width=\"600\" height=\"375\" loading=\"lazy\"><b>{}</b><span>{}</span></a></li>\n",
+                "<li><a href=\"{}\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{}\"><img src=\"{}\" alt=\"\" width=\"600\" height=\"375\" loading=\"lazy\"></picture><b>{}</b><span>{}</span></a></li>\n",
                 e.path,
+                tile_image_dark(e),
                 tile_image(e),
                 e.label,
                 e.hook
@@ -576,12 +591,13 @@ pub fn problems(site: &Path) -> Vec<String> {
         Some(_) => {}
     }
     for e in PAGES.iter().filter(|e| e.tile && e.path != "index.html") {
-        if !site.join(tile_image(e)).is_file() {
-            bad.push(format!(
-                "site/{}: the tile picture for {} is missing",
-                tile_image(e),
-                e.path
-            ));
+        for img in [tile_image(e), tile_image_dark(e)] {
+            if !site.join(&img).is_file() {
+                bad.push(format!(
+                    "site/{img}: the tile picture for {} is missing",
+                    e.path
+                ));
+            }
         }
     }
     if stale {
@@ -640,6 +656,7 @@ mod tests {
         fs::write(d.join("assets/nav.css"), "").unwrap();
         for e in PAGES.iter().filter(|e| e.tile) {
             fs::write(d.join(tile_image(e)), "").unwrap();
+            fs::write(d.join(tile_image_dark(e)), "").unwrap();
         }
         let home = d.join("index.html");
         let h = fs::read_to_string(&home).unwrap();
