@@ -1,0 +1,148 @@
+# Phrases the scanner flags, with the plain replacement.
+# Columns: phrase <TAB> plain replacement <TAB> class
+# Matching ignores case and needs a word boundary at both ends. A trailing * matches any ending (assay* = assay, assays, assayed).
+# Classes: idiom (figure of speech or slang passed off as a technical term), care (announces care instead of showing it),
+# clever (writing for effect), closing (a sign-off that says nothing), filler (adds words, not meaning),
+# hedge (uncertainty with no content), shorthand (a session word with no referent for a cold reader), slop (generic AI vocabulary).
+assay*	check, test, measure	idiom
+footgun*	way to make a mistake; name the mistake	idiom
+foot-gun*	way to make a mistake; name the mistake	idiom
+load-bearing	required; the thing that depends on it	idiom
+load bearing	required; the thing that depends on it	idiom
+blast radius	what breaks if it fails; name it	idiom
+belt and braces	two checks; name both	idiom
+belt-and-braces	two checks; name both	idiom
+belt and suspenders	two checks; name both	idiom
+belt-and-suspenders	two checks; name both	idiom
+papercut*	small defect; name it	idiom
+paper cut*	small defect; name it	idiom
+yak shav*	unplanned prerequisite work; name it	idiom
+bikeshed*	argue over a minor choice	idiom
+smell	problem; name the defect	idiom
+smells	problems; name the defects	idiom
+sharp edge*	way it fails; name it	idiom
+rough edge*	known defects; list them	idiom
+hand-wav*	leave out the detail; say which detail	idiom
+handwav*	leave out the detail; say which detail	idiom
+in the weeds	in detail	idiom
+low-hanging fruit	easy changes; name them	idiom
+move the needle	change the result; say by how much	idiom
+moves the needle	changes the result; say by how much	idiom
+boil the ocean	try to do everything	idiom
+north star	goal	idiom
+table stakes	minimum requirement	idiom
+double-click on	look closer at	idiom
+circle back	return to	idiom
+punt	defer	idiom
+punted	deferred	idiom
+earns its keep	is worth the cost	idiom
+earns its place	is needed	idiom
+pulls its weight	is worth the cost	idiom
+heavy lifting	main work; say what it is	idiom
+long pole	slowest part	idiom
+escape hatch	override; name it	idiom
+tripwire	check; name it	idiom
+the long and short of it	in summary	idiom
+dogfood*	use it ourselves	idiom
+first-class citizen	fully supported	idiom
+give it teeth	enforce it	idiom
+has teeth	is enforced	idiom
+where it bites	where it fails	idiom
+plumb through	pass through	idiom
+plumbed through	passed through	idiom
+sanity check*	check	idiom
+sanity-check*	check	idiom
+lean on	use	idiom
+leans on	uses	idiom
+the shape of	the structure of; or name it	idiom
+moving parts	components; count or name them	idiom
+gotcha*	trap; say what goes wrong	idiom
+to be clear	(delete)	care
+to be honest	(delete)	care
+honestly	(delete)	care
+frankly	(delete)	care
+candidly	(delete)	care
+in fairness	(delete)	care
+worth being precise	(delete; be precise)	care
+let me be careful	(delete)	care
+i want to be transparent	(delete)	care
+the honest answer	the answer	care
+the honest version	(delete)	care
+i should be upfront	(delete)	care
+full disclosure	(delete)	care
+i want to flag	(delete; state it)	care
+worth flagging	(delete; state it)	care
+worth noting	(delete; state it)	care
+it is worth noting	(delete; state it)	care
+it's worth noting	(delete; state it)	care
+important to note	(delete; state it)	care
+crucially	(delete)	care
+here's the thing	(delete)	clever
+here's the kicker	(delete)	clever
+the kicker	(delete)	clever
+plot twist	(delete)	clever
+spoiler	(delete)	clever
+the punchline	the result	clever
+with extra steps	(delete the joke)	clever
+which is the point	(delete; state the outcome)	clever
+and that's the point	(delete; state the outcome)	clever
+not a bug, a feature	(delete)	clever
+the takeaway	(delete; state the finding)	closing
+key takeaway*	(delete; state the finding)	closing
+the lesson here	(delete; state the finding)	closing
+carry forward	(delete; state the finding)	closing
+going forward	from now on; or delete	closing
+in conclusion	(delete)	closing
+hope this helps	(delete)	closing
+let me know if you	(delete)	closing
+happy to help	(delete)	closing
+feel free to	you can	closing
+great question	(delete)	closing
+you're absolutely right	(delete; state the correction)	closing
+in order to	to	filler
+at the end of the day	(delete)	filler
+it goes without saying	(delete)	filler
+needless to say	(delete)	filler
+the fact that	that	filler
+a number of	some; or the number	filler
+utiliz*	use	filler
+leverag*	use	filler
+arguably	(delete; or give the argument)	hedge
+potentially	(delete; or say when)	hedge
+in some sense	(delete)	hedge
+sort of	(delete)	hedge
+more or less	about	hedge
+delve*	look at, examine	slop
+tapestry	(delete)	slop
+testament to	shows	slop
+seamless*	(delete; or say what does not break)	slop
+robust	(say what it survives)	slop
+game-changer	(delete; say the effect)	slop
+game changer	(delete; say the effect)	slop
+unlock*	allow, enable	slop
+empower*	allow	slop
+elevate*	improve; say how	slop
+supercharg*	speed up; say by how much	slop
+deep dive	detailed look	slop
+navigate the	handle the	slop
+ever-evolving	changing	slop
+rapidly evolving	changing	slop
+landscape	field; or name it	slop
+in today's	(delete)	slop
+cutting-edge	new; or name it	slop
+best-in-class	(delete; give the measure)	slop
+world-class	(delete; give the measure)	slop
+harness the	use the	slop
+the lane	(name what it refers to)	shorthand
+the seam	(name what it refers to)	shorthand
+the seams	(name what they refer to)	shorthand
+the rung	(name what it refers to)	shorthand
+the baton	(name what it refers to)	shorthand
+the spine	(name what it refers to)	shorthand
+the wedge	(name what it refers to)	shorthand
+the knob	(name the setting)	shorthand
+the beat	(name what it refers to)	shorthand
+as discussed	(state it)	shorthand
+as above	(state it, or link it)	shorthand
+per the above	(state it, or link it)	shorthand
+as mentioned	(delete)	shorthand
