@@ -10,11 +10,11 @@ This setup gives you guards, tracks, worktrees and the session view on the compu
 
 | Step | Do | Check |
 |---|---|---|
-| 1 | Install foremAIn (README, "Install") | `foremain --version` prints a version |
-| 2 | Use the agent tool you already have, signed in with its subscription. Unset any metered API key in that shell (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) | The tool's own status command shows your plan, not an API key |
-| 3 | `foremain doctor`, and fix every `FAIL` line with the `fix:` it prints | No `FAIL` lines |
-| 4 | In one repository: `foremain adapter install <harness>`, read the diff, then the same with `--apply`. For Claude Code, install the plugin instead (README, step 4) | `foremain adapter status <harness>` |
-| 5 | `foremain adapter install git`, then `--apply`: the git hooks and `git` shim guard every agent and every person on this machine | Ask the agent to run `git reset --hard`; foremAIn refuses it and says what to do instead |
+| 1 | Install foremAIn: `curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh \| sh` ([docs/install.md](../install.md)) | `foremain --version` prints `foremain 0.1.0` or later |
+| 2 | `foremain doctor`, and fix every `FAIL` line with the `fix:` it prints | No `FAIL` lines |
+| 3 | Use the agent tool you already have, signed in with its subscription. Unset any metered API key in that shell (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) | The tool's own status command shows your plan, not an API key |
+| 4 | Wire foremAIn into it. Claude Code: `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain`. Codex CLI: `foremain adapter install codex --apply`, then approve the hooks with `/hooks` in `codex`. Gemini CLI, Antigravity, pi, Hermes: `foremain adapter install <name> --apply`. Plain git and any other agent: `foremain adapter install git --apply`. Without `--apply` you see the change and nothing is written | `foremain adapter status <name>` |
+| 5 | In the repository: `foremain adopt`, then commit `.foremain.yaml` and `.gitignore` | Ask the agent to run `git reset --hard`; foremAIn refuses it and says what to do instead |
 | 6 | Make a fine-grained GitHub token for that one repository, 30 days, Contents and Pull requests read and write, and give it to `gh` from your password manager ([github.md](github.md)) | `gh auth status` |
 | 7 | Start a piece of work: `foremain track start <name>` | `foremain top` shows the session |
 
@@ -53,6 +53,7 @@ What foremAIn itself contributes, and its status in this release (status words a
 | Local audit log | Every guard refusal is a line in `${XDG_STATE_HOME}/foremain/audit.jsonl`; every phone action in `serve/actions.log` and on the bus | Built (refusals), written (phone) |
 | Signed bus over mutual TLS | A message from a machine you did not sign for is refused; nothing travels unencrypted | Built |
 | No credential store | foremAIn holds references, never values; a stolen foremAIn config holds nothing to steal | Built (by absence) |
-| `secrets`, `policy`, `approval`, `redact` extension points | Plug your secret store and an approval step into outward actions | Designed; today you wrap commands yourself ([secrets.md](secrets.md)) |
+| Redaction of bus messages, phone output and push notifications | Common token shapes are replaced before text leaves a machine | Written, on main after v0.1.0 |
+| `secrets`, `policy` and `approval` extension points | Plug your secret store and an approval step into outward actions | Designed; today you wrap commands yourself ([secrets.md](secrets.md)) |
 
 Guards stop accidents and confused agents. They are not a sandbox against a hostile one: an agent that can run shell commands can do what your user account can do. That is why the credentials on each machine are narrow, and why the controls that matter most sit outside the machine, on GitHub (branch protection) and in your password manager (what is in the agent vault).

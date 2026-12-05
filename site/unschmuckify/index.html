@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>foremAIn: unschmuckify</title>
-<meta name="description" content="Six Claude skills and checkers that stop AI agents from shoddy writing, documents, pages, code, system designs and PR text, each judged by what it costs the reader or breaks.">
+<meta name="description" content="Six checkers, run as scripts with no model call, that fail shoddy agent output: writing, documents, pages, code, system designs and PR text. What each catches, with real examples, and how to install it.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="unschmuckify.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -22,13 +23,13 @@
 <li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
 <li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
 </ul></div>
-<div class="fm-g fm-in"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
 <li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
-<li><a href="../unschmuckify/index.html" aria-current="page"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
 </ul></div>
-<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<div class="fm-g fm-in"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
 <li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
 <li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../unschmuckify/index.html" aria-current="page"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
 <li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
 </ul></div>
 <div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
@@ -41,75 +42,174 @@
 </nav>
 </header>
 <!-- nav:end -->
-<main class="pg">
-<header class="intro"><div class="wrap">
-<p class="kicker">Unschmuckify</p>
-<h1>Stop agents from doing shoddy work</h1>
-<p class="dek">Six skills, each with a checker: writing, documents, pages and figures, code, system designs, and the text of pull requests and changelogs. Each pattern is judged by what it costs the reader or what it breaks.</p>
-<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>six skills and their checkers, in foremAIn-lite</i></li></ul>
+<main class="u">
+<header class="intro hero-u"><div class="wrap wide"><div class="intro-grid">
+<div>
+<p class="kicker">Take-out module · unschmuckify</p>
+<h1>Six checkers that fail shoddy agent work before a person reads it</h1>
+<p class="dek">Writing, documents, pages, code, system designs and PR text. Each checker is a small program with no model call: it prints the line, the name of the flaw and the fix, and exits 1 until the line is rewritten. The writing checker is running in this page, on the reply shown here.</p>
+<div class="cmd"><pre id="c1" data-box="command"><span class="dollar">$ </span><span class="ln">unschmuckify check reply.md</span></pre><button class="copy" data-copy="c1" type="button">Copy</button></div>
+<p class="note">The same checker runs as <code>scripts/check</code> inside each skill, on Node.js 18 or later, or as the <code>unschmuckify</code> binary from the <a href="#install">release</a>. It also fails engineering mistakes: <a href="#engineering">a production default, a skipped test, an action pinned to a branch, a design with no rollback</a>.</p>
+<figure class="fig"><img data-theme="neutral" src="scenes/hero.webp" alt="The foreman at the end of a conveyor belt slams a rubber stamp on an emoji-covered cake while shredded reports, a duct-taped pipe and a box of packing peanuts drop through a trapdoor into a dumpster; one plain box goes through." width="1200" height="670"><figcaption>What the checker does to an agent's output: the shoddy parts go in the bin, the plain box ships.</figcaption></figure>
+</div>
+<div>
+<div class="stage" id="stage" role="region" aria-label="The writing checker, running in this page on a sample chat reply written by an AI model. The checker marks each flaw it finds: flattery, a concession before the objection, a wind-up, a denial nobody made, stacked hedges, vague caution, announced precision, self-praise, a choice handed back to the reader, a restating summary and a needless question. The After button shows the rewritten reply, which passes.">
+<div class="sbar">
+<div class="seg" role="tablist" aria-label="Text to check">
+<button type="button" role="tab" id="st-reply" aria-selected="true" aria-controls="stage-body" data-doc="reply">Chat reply</button><button type="button" role="tab" id="st-pr" aria-selected="false" aria-controls="stage-body" data-doc="pr" tabindex="-1">PR description</button><button type="button" role="tab" id="st-code" aria-selected="false" aria-controls="stage-body" data-doc="code" tabindex="-1">Code</button>
+</div>
+<div class="seg" role="group" aria-label="Version">
+<button type="button" aria-pressed="true" data-ver="before">Before</button><button type="button" aria-pressed="false" data-ver="after">After</button>
+</div>
+</div>
+<div id="stage-body" role="tabpanel" aria-labelledby="st-reply">
+<div class="sfile"><span id="fname">reply.md</span><code class="tally" id="tally"><!-- gen:stage-tally --><b class="nf">15 FAIL</b><b class="nw">2 WARN</b><!-- /gen:stage-tally --></code><button type="button" class="edit" id="edit" aria-pressed="false">Edit the text</button></div>
+<div class="doc bad" id="doc"><div class="l"><span class="no">1</span><span class="tx"><!-- gen:stage-text -->Great question! I agree the retry change is useful, but I have to push back on merging it today.
+
+Here's the thing: the problem isn't the code, it's the timing. Out of an abundance of caution, I didn't want to risk touching the live config, since that could potentially have unintended consequences. To be precise, I carefully reviewed every file — and the tests look good — but there may be some edge cases.
+
+Two options: (a) merge now, (b) wait for Monday. (b) recommended. Your call.
+
+In summary, the change is solid, but the timing matters. Want me to open the PR?<!-- /gen:stage-text --></span></div></div>
+<textarea class="ed" id="ed" hidden aria-label="Text to check; the checker runs as you type" spellcheck="false"></textarea>
+<pre class="term" id="term" data-box="output" aria-live="polite" aria-label="Checker output"><span class="ln ps">$ unschmuckify check reply.md</span><!-- gen:stage-out --><span class="ln f">reply.md:1: FAIL sycophancy "Great question" -&gt; delete it and answer</span><span class="ln f">reply.md:1: FAIL agree-then-push-back "I agree the retry change is useful, but" -&gt; drop the concession; state your position and the fact behind it</span><span class="ln f">reply.md:1: FAIL agree-then-push-back "I have to push back" -&gt; say what is wrong and why, in one sentence</span><span class="ln w">reply.md:1: WARN exclamation "n!" -&gt; end the sentence with a period; let the fact carry the weight</span><span class="ln f">reply.md:3: FAIL heres-the-thing "Here's the thing" -&gt; state the fact; no wind-up</span><span class="ln f">reply.md:3: FAIL not-x-but-y "the problem isn't the code, it's" -&gt; state the question or problem itself</span><span class="ln f">reply.md:3: FAIL hedge-stack "could, potentially" -&gt; keep at most one qualifier; say what would settle the uncertainty</span><span class="ln f">reply.md:3: FAIL safety-theater "Out of an abundance of caution" -&gt; name the specific failure, what it breaks and how likely it is; then act or ask the one question that settles it</span><span class="ln f">reply.md:3: FAIL safety-theater "I didn't want to risk touching the live config, since tha..." -&gt; name the specific failure, what it breaks and how likely it is; then act or ask the one question that settles it</span><span class="ln f">reply.md:3: FAIL em-dash "To be precise, I carefully reviewed every file — and the tes" -&gt; two dashes in one sentence: split it, or use commas or parentheses</span><span class="ln f">reply.md:3: FAIL performed-rigor "To be precise" -&gt; delete the announcement; show precision with a number, a source or a file:line</span><span class="ln f">reply.md:3: FAIL self-praise "I carefully" -&gt; replace the adjective with what was checked and the result</span><span class="ln w">reply.md:3: WARN jargon "potentially" -&gt; (delete; or say when)</span><span class="ln f">reply.md:5: FAIL decision-theater "b) recommended" -&gt; decide, do it, report it; ask only what the reader alone can answer (money, people, policy, an irreversible act)</span><span class="ln f">reply.md:5: FAIL decision-theater "Your call" -&gt; decide, do it, report it; ask only what the reader alone can answer (money, people, policy, an irreversible act)</span><span class="ln f">reply.md:7: FAIL restating-summary "In summary" -&gt; delete the restatement; if the first version was unclear, rewrite it</span><span class="ln f">reply.md:7: FAIL needless-question "Want me to" -&gt; if it is part of the task, do it; if not, say in one line that it is not done</span><span class="ln f">check: FAIL reply.md: 15 fail, 2 warn, 101 words checked</span><!-- /gen:stage-out --></pre>
+</div>
+<p class="stagenote">The checkers run in this page as WebAssembly built from the same Rust code as the command line: <a href="unschmuckify-text.wasm.gz">unschmuckify-text.wasm.gz</a> for the reply and the PR, and <a href="unschmuckify-code.wasm.gz">unschmuckify-code.wasm.gz</a>, fetched when you open Code. Nothing you type leaves the browser.</p>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+</div>
+</div>
+</div>
+<div class="numbers">
+<div><span class="n" data-unsch="habits">293</span><span class="l">kinds of shoddy work</span>cataloged, each with an example and a fix<code>grep '^### ' references/*.md</code></div>
+<div><span class="n" data-unsch="rules">121</span><span class="l">rules</span>in six checkers<code>scripts/check* --list</code></div>
+<div><span class="n" data-unsch="tests">277</span><span class="l">test cases</span><span data-unsch="corpus">90</span> corpus samples and <span data-unsch="fixtures">187</span> fixture files<code>scripts/tests/</code></div>
+<div><span class="n" data-unsch="tokens">3,570</span><span class="l">tokens</span>to check and fix one PR description<code>claude -p usage report</code></div>
+</div>
 </div></header>
+
+<section class="block" id="domains"><div class="wrap wide">
+<h2>Each kind of work has its own checker</h2>
+<p class="lead">One pair per checker, from its test fixtures or demo files, with the output its checker printed when this page was built. <a href="https://dfarrel1.github.io/foremain-lite/unschmuckify/#domains">Every pair</a> is on the foremAIn-lite page.</p>
+<div class="tabs" role="tablist" aria-label="Kind of work">
+<button type="button" role="tab" id="tab-writing" aria-controls="panel-writing" aria-selected="true">Writing</button>
+<button type="button" role="tab" id="tab-documents" aria-controls="panel-documents" aria-selected="false" tabindex="-1">Documents</button>
+<button type="button" role="tab" id="tab-ui" aria-controls="panel-ui" aria-selected="false" tabindex="-1">UI and illustration</button>
+<button type="button" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" tabindex="-1">Code</button>
+<button type="button" role="tab" id="tab-systems" aria-controls="panel-systems" aria-selected="false" tabindex="-1">Systems design</button>
+<button type="button" role="tab" id="tab-generated" aria-controls="panel-generated" aria-selected="false" tabindex="-1">PRs and changelogs</button>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-writing" aria-labelledby="tab-writing" tabindex="0">
+<div class="dhead"><div><p>Sentences in replies, email, review comments, help text and briefs for other agents: flattery, a denial nobody made, stacked hedges, announced honesty, a choice handed back to the reader.</p><p><code>unschmuckify-writing/scripts/check</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/writing.webp" alt="A bowing robot butler pours pink cotton-candy fluff that fills the office waist-deep while the foreman pulls one small brass key out of it." width="1200" height="670" loading="lazy"><figcaption>The writing checker digs the one sentence that answers out of the fluff.</figcaption></figure></div>
+<div class="pairs" data-domain="writing"></div>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents" tabindex="0" hidden>
+<div class="dhead"><div><p>The layout of a README, report, runbook or brief: bold on every phrase, a heading over every sentence, a summary at both ends, reasoning broken into bullet fragments.</p><p><code>unschmuckify-documents/scripts/check-doc</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/documents.webp" alt="The foreman on a stepladder squints through a magnifying glass at a wall-sized corkboard where one report has been cut into hundreds of highlighted strips." width="1200" height="670" loading="lazy"><figcaption>A report cut into bullet strips, every one in bold.</figcaption></figure></div>
+<div class="pairs" data-domain="documents"></div>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-ui" aria-labelledby="tab-ui" tabindex="0" hidden>
+<div class="dhead"><div><p>Pages, dashboards and SVG figures: gradients on everything, emoji as headings, cards inside cards, a percent change with no baseline, ten colors that encode nothing.</p><p><code>unschmuckify-ui/scripts/check-page</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/ui.webp" alt="In a control room full of rainbow pie charts, gradient blobs, spinning dials and a disco ball, the foreman reads one tiny sticky note through a loupe." width="1200" height="670" loading="lazy"><figcaption>A dashboard of decoration, with the one real number on a sticky note.</figcaption></figure></div>
+<div class="pairs" data-domain="ui"></div>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-code" aria-labelledby="tab-code" tabindex="0" hidden>
+<div class="dhead"><div><p>Code, judged by what breaks: an exception caught and dropped so the failure passes silently, a test that checks nothing, a stub that ships, a flag that is always off, a base class with one subclass.</p><p><code>unschmuckify-code/scripts/check-code</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/code.webp" alt="The foreman stands ankle-deep in water in a server room where every leaking pipe is wrapped in duct tape and a cheerful robot keeps adding more." width="1200" height="670" loading="lazy"><figcaption>Errors taped over so the run looks green.</figcaption></figure></div>
+<div class="pairs" data-domain="code"></div>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-systems" aria-labelledby="tab-systems" tabindex="0" hidden>
+<div class="dhead"><div><p>Design docs and architecture proposals, judged by what breaks: goals with no load numbers, checks that check nothing, a service for every noun, options listed with no choice, a rewrite moved over in one step.</p><p><code>unschmuckify-systems/scripts/check-design</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/systems.webp" alt="A warehouse-sized contraption of sheds, conveyor belts, cranes and tubes carries one envelope toward a desk one step from where it started, while the foreman waits there." width="1200" height="670" loading="lazy"><figcaption>Five services and a queue to move one envelope one desk over.</figcaption></figure></div>
+<div class="pairs" data-domain="systems"></div>
+</div>
+<div class="dpanel" role="tabpanel" id="panel-generated" aria-labelledby="tab-generated" tabindex="0" hidden>
+<div class="dhead"><div><p>PR descriptions, commit messages, changelogs and status reports: no opening that says what changed, a list of file paths, a test plan with no command, the breaking change at the bottom.</p><p><code>unschmuckify-generated/scripts/check-generated</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/generated.webp" alt="At a loading dock a proud robot hands the foreman a huge crate overflowing with confetti, rocket stickers and packing peanuts; he digs through it for the one bolt he ordered." width="1200" height="670" loading="lazy"><figcaption>A pull request delivered as a crate of confetti.</figcaption></figure></div>
+<div class="pairs" data-domain="generated"></div>
+</div>
+</div></section>
+
+
+
+<section class="block" id="more"><div class="wrap">
+<h2>The rest is on the foremAIn-lite page, with the same checkers</h2>
+<ul class="plain">
+<li><a href="https://dfarrel1.github.io/foremain-lite/unschmuckify/#engineering">Code and designs, judged by what breaks</a>: eight pairs, from a missing setting that falls back to production to a retry that hides the cause.</li>
+<li><a href="https://dfarrel1.github.io/foremain-lite/unschmuckify/#catalog">The catalog</a>: all <span data-unsch="habits-2">293</span> kinds of shoddy work, each with an example, a fix and its sources, searchable.</li>
+<li><a href="https://dfarrel1.github.io/foremain-lite/unschmuckify/#community">What readers complain about</a>: 3,140 Hacker News comments on AI-written text, counted by theme, with the rule that catches each.</li>
+<li><a href="https://dfarrel1.github.io/foremain-lite/unschmuckify/#cost">What a fix pass costs</a>: <span data-unsch="tokens-2">3,570</span> tokens to check and fix one PR description, measured.</li>
+</ul>
+</div></section>
+
+<!-- app.js (copied from foremAIn-lite) also fills the catalog; this page links the catalog instead, so it fills these hidden hooks. -->
+<div hidden><input id="q" type="search" aria-label="Catalog search"><div id="fdom"></div><div id="fsev"></div><p id="ccount"></p><div id="clist"></div><div id="more"><button type="button" id="morebtn">Show all</button></div></div>
 <section class="block" id="what"><div class="wrap">
-<h2>Six checks for six kinds of shoddy work</h2>
-
-<p>Agents produce a recognisable kind of bad work: sentences that perform instead of inform, documents that are all bullets and bold, pages of cards and gradients, code that swallows its errors, designs with no load numbers, and pull-request text nobody can act on. Each unschmuckify skill names the patterns for one kind of work, judges them by what they cost the reader or what they break, and ships a checker that flags them. A router skill, <code>unschmuckify</code>, picks the right one when a piece of work spans several.</p>
-<p>The examples below are invented, one per skill.</p>
-<h3 id="writing"><code>unschmuckify-writing</code></h3>
-<p>Hedge stacks, “not X, but Y”, “it's worth noting”, flattery, tricolons, closing lines, vague safety concerns.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>Great question! It's worth noting that the deploy might potentially fail in some cases, so it may be worth considering a different approach.</p></div><div class="after"><p class="lab">after</p><p>The deploy fails when the cache is cold: the health check passes 2 s after start and the warm-up takes 40 s. Make the health check wait for the warm-up.</p></div></div>
-<h3 id="documents"><code>unschmuckify-documents</code></h3>
-<p>Bullet fragments in place of prose, bold on every line, a heading over every two sentences, Overview and Conclusion sections that restate.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">## Overview
-- **Purpose:** this doc
-- **Key point:** uploads
-## Summary
-- **In summary:** uploads</pre></div><div class="after"><p class="lab">after</p><pre class="code">Uploads go to object storage, not the database, because files over 1 MB made the nightly backup take hours.</pre></div></div>
-<h3 id="ui"><code>unschmuckify-ui</code></h3>
-<p>Decoration over information, gradients, emoji as icons, card soup, invented dashboard numbers, tiny text, too many sizes and colours.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>Six gradient cards with an emoji each, three numbers nobody measured, and the one fact the reader came for in 11 px grey text at the bottom.</p></div><div class="after"><p class="lab">after</p><p>One table: each service, its p95 latency from last week's measurement, and the one over budget marked in the warning colour.</p></div></div>
-<h3 id="code"><code>unschmuckify-code</code></h3>
-<p>Errors swallowed, silent fallbacks to defaults, skipped tests, sleeps that hide races, hardcoded home paths, stubs that ship.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">try:
-    cfg = load(path)
-except Exception:
-    cfg = {}  # fallback</pre></div><div class="after"><p class="lab">after</p><pre class="code">cfg = load(path)  # a missing or broken config stops the run with its path and error</pre></div></div>
-<h3 id="systems"><code>unschmuckify-systems</code></h3>
-<p>No failure modes or rollback, retries with no budget, buzzword architecture with no load numbers, options with no recommendation.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>We will use microservices and Kafka for scalability and future-proofing.</p></div><div class="after"><p class="lab">after</p><p>One Postgres table takes the 40 writes per second we measured at peak. Past 2,000 a second we add a queue; until then a queue is a second system to run.</p></div></div>
-<h3 id="generated"><code>unschmuckify-generated</code></h3>
-<p>PR and commit text with no orienting first line, file-by-file dumps, internal codes, emoji headings, ticked test plans with no command.</p>
-<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">feat: various fixes and improvements 🚀
-
-- updated upload.rs
-- updated tests
-- [x] tested</pre></div><div class="after"><p class="lab">after</p><pre class="code">Uploads over 1 MB no longer time out
-
-The upload handler streamed to the database; it now streams
-to object storage. Run: cargo test -p upload (12 new cases).</pre></div></div>
-
+<h2>One pass: check the finished work once, edit the flagged lines, check again</h2>
+<p class="lead">The router skill, <code>unschmuckify</code>, names the checkers for each part of a deliverable: a design doc gets systems, documents and writing; a PR description gets the generated-text checker, which runs the writing checker too.</p>
+<ol class="flow steps">
+<li><div><b>Finish the work</b>The reply, page, file or PR body as it would be sent.<code class="out">reply.md · 101 words</code></div></li>
+<li><div><b>Run the checker</b>No model call; prints only its hits, at most 10 WARN lines.<code class="out">reply.md:3: <span class="F">FAIL</span> hedge-stack "could, potentially"</code></div></li>
+<li><div><b>Edit those lines</b>Only the reported lines. No re-reading, no rewrite of the whole text.<code class="out">line 3: name the failure and the time it blocks</code></div></li>
+<li><div><b>Run it once more</b>A remaining FAIL gets one more line edit, never a second rewrite.<code class="out">check: <span class="P">PASS</span> reply-fixed.md: 0 fail, 0 warn</code></div></li>
+<li><div><b>Ship</b>A page or report carries its final checker lines at its foot.<code class="out">exit 0</code></div></li>
+</ol>
+<div class="reg">
+<h3>The register check: compare the output with the ask</h3>
+<p>Satire, a meme or blunt critique carries its point in the edge, and agents sand it off. The sanded line reads as fine on its own, so no rule on the output alone can find it. The check takes the person's own words, names the register they asked for, and reads the output against it.</p>
+<figure class="reg-fig">
+<div class="reg-row">
+<div class="ask"><p class="lab">The ask, verbatim</p>“A brash meme about our release process. Fourteen sign-offs to change one line.”</div>
+<div class="vs" aria-label="does not match">≠</div>
+<div class="example"><p class="lab">The output</p>“Fourteen sign-offs to change one line. Truly a masterpiece of efficiency. <s>(To be fair, every step exists for a good reason and the team works hard.)</s>”</div>
+</div>
+<div class="meter" aria-hidden="true"><span class="track"></span><span class="drift"></span><span class="pin ask">asked</span><span class="pin out">delivered</span><span class="end">brash</span><span class="end r">polite</span></div>
+<figcaption>The <code>over-sanitized</code> entry in the writing catalog: the caveat after the joke drifts the line toward polite. The fix drops it. Without the person's own words the check reports that it could not run, never that it passed.</figcaption>
+</figure>
+</div>
 </div></section>
+
+
+
+
+
+
+
+<section class="block" id="foremain"><div class="wrap">
+<p class="kicker">In foremAIn</p>
+<h2>Where it plugs into foremAIn</h2>
+<table class="stack">
+<tr><th>Where</th><th>What it does</th><th>Status</th></tr>
+<tr><td><code>skills/unschmuckify</code></td><td>One combined skill: a final pass over work a person will receive, with an eight-point check and a catalog per kind of work.</td><td><a href="https://github.com/dfarrel1/foremain/pull/22">pull request 22</a>, in review</td></tr>
+<tr><td><code>foremain prose scan FILE...</code></td><td>Flags phrases from the skill's word list, acronyms the file never spells out, and short codes; skips code blocks. Advisory: always exits 0.</td><td><a href="https://github.com/dfarrel1/foremain/pull/22">pull request 22</a>, in review</td></tr>
+<tr><td>The lab's <code>stilted</code> metric</td><td>Phrase findings per 1,000 words over every message and the PR text of an experiment run, from <code>foremain prose scan</code>.</td><td>designed, <code>docs/experiments.md</code> 4.1</td></tr>
+<tr><td>The register check</td><td>Compares the output with the person's own words, so work asked to be brash does not come back polite. Done by reading; no checker can.</td><td>built, in the router skill</td></tr>
+</table>
+<aside class="lives"><h3>Where it lives</h3><dl>
+<dt>Skills</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/tree/main/skills"><code>foremain-lite/skills/unschmuckify*</code></a>, <a href="https://github.com/dfarrel1/dots/tree/main/claude/plugins/agent-workflow/skills"><code>dots/claude/plugins/agent-workflow/skills/unschmuckify*</code></a></dd>
+<dt>Checkers</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/tree/main/crates/unschmuckify"><code>foremain-lite/crates/unschmuckify</code></a>, one Rust crate built as the binary and as each skill's WebAssembly</dd>
+<dt>Tests</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/blob/main/skills/unschmuckify-writing/scripts/tests/corpus.tsv"><code>unschmuckify-writing/scripts/tests/corpus.tsv</code></a> and each subskill's <code>scripts/tests/</code> fixtures</dd>
+<dt>This page</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/blob/main/crates/unschmuckify/src/dev/site.rs"><code>unschmuckify-dev site build --foremain</code></a> writes its checker output, pairs, counts and cost</dd>
+</dl></aside>
+</div></section>
+
 <section class="block" id="install"><div class="wrap">
-<h2>Install</h2>
-
-<p>The unschmuckify skills ship in <a href="../lite/index.html">foremAIn-lite</a>, with their checkers built in Rust and shipped as WebAssembly inside each skill, so they run wherever Node.js 18 or later does.</p>
-<pre class="code"><span class="c"># Claude Code</span>
-<span class="p">$ </span>/plugin marketplace add dfarrel1/foremain-lite
+<h2>Install it in Claude Code</h2>
+<pre class="code" data-box="command"><span class="p">$ </span>/plugin marketplace add dfarrel1/foremain-lite
 <span class="p">$ </span>/plugin install foremain-lite@foremain-lite</pre>
-<p>In the Claude app, on the desktop or the web, download <a href="https://github.com/dfarrel1/foremain-lite/releases/latest/download/foremain-lite-all-skills.zip"><code>foremain-lite-all-skills.zip</code></a>, turn on code execution in Settings, and upload the <code>unschmuckify</code> zips under Skills. Each skill also works on its own.</p>
-
+<p>The same skills ship in the dots plugin (<code>/plugin install agent-workflow@dots</code>), as one zip per skill for the Claude app, and as the <code>unschmuckify</code> binary for a shell or a CI job, all on the <a href="https://github.com/dfarrel1/foremain-lite/releases/latest">foremAIn-lite release</a>.</p>
 </div></section>
-<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain-lite/tree/main/skills">the skills</a> · <a href="../lite/index.html">foremAIn-lite</a></p></div>
+
+<div class="wrap"><p class="note">This page is checked by its own checkers: <span class="checks"><!-- gen:footer-checks --><code>check: PASS site/unschmuckify/index.html: 0 fail, 0 warn, 1271 words checked</code><code>check-page: PASS site/unschmuckify/index.html: 0 fail, 0 warn</code><!-- /gen:footer-checks --></span></p></div>
+
 </main>
 <!-- foot:start -->
 <footer class="fm-foot">
-<p class="fm-next">Next in The doctrine: <a href="../inchworm/index.html">Inchworm</a> <span>Probe in seconds before a slow run</span></p>
+<p class="fm-next">Next in Take-out modules: <a href="../skills/index.html">Skills</a> <span>Practices an agent loads when the work calls for them</span></p>
 <nav class="fm-map" aria-label="Every page">
 <div><a class="fm-lockup" href="../index.html"><img class="fm-foot-mark fm-l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-foot-mark fm-d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
-<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html" aria-current="page">Unschmuckify</a></li></ul></div>
-<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../unschmuckify/index.html" aria-current="page">Unschmuckify</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
 <div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li><li><a href="../security/index.html">Security evidence</a></li><li><a href="../design/index.html">Design system</a></li></ul></div>
 </nav>
 </footer>
 <!-- foot:end -->
+<script src="data.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

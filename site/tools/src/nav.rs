@@ -130,12 +130,6 @@ pub const PAGES: &[Page] = &[
         "The research behind the doctrine",
     ),
     p(
-        "doctrine",
-        "unschmuckify/index.html",
-        "Unschmuckify",
-        "Six checks that stop shoddy agent work",
-    ),
-    p(
         "modules",
         "fun/index.html",
         "Fun pack",
@@ -146,6 +140,12 @@ pub const PAGES: &[Page] = &[
         "lite/index.html",
         "foremAIn-lite",
         "The writing and figure skills, on their own",
+    ),
+    p(
+        "modules",
+        "unschmuckify/index.html",
+        "Unschmuckify",
+        "Six checks that stop shoddy agent work",
     ),
     p(
         "modules",

@@ -694,3 +694,86 @@ fn run_and_check_refusals() {
         );
     }
 }
+
+/// Design 39.5 C9 and C14: a machine whose key is taken out of trust.json
+/// while both daemons run can neither send nor read. Its event before the
+/// removal arrives (control). On the removal A refuses its signature at
+/// once, says so, and exits so its unit restarts it; restarted, A's access
+/// control no longer admits B's certificate name, so B neither delivers to
+/// A nor receives A's new lines.
+#[test]
+fn a_machine_removed_from_trust_can_neither_send_nor_read() {
+    let ep = tls_listen(free_port());
+    let mut a = Node::new("va", "p1", "alpha");
+    let mut b = Node::new("vb", "p1", "beta");
+    a.make_ca();
+    a.issue(&a);
+    a.issue(&b);
+    a.set_trust(&[&a, &b]);
+    b.set_trust(&[&a, &b]);
+    let base =
+        serde_json::json!({"buses": [BUS], "tls": {}, "poll_ms": 50, "repair_seconds": 3600});
+    let mut ca = base.clone();
+    ca["listen"] = serde_json::json!([ep]);
+    let mut cb = base;
+    cb["connect"] = serde_json::json!([ep]);
+    a.set_config(&ca);
+    b.set_config(&cb);
+    a.start();
+    b.start();
+
+    let line = |n: u32, msg: &str| {
+        v2(
+            &format!("01JCD4ZQ8N3W5X7Y9A2B4C6R{n:02}"),
+            &format!("2026-11-12T10:{n:02}:00Z"),
+            "internal",
+            "p1",
+            "update",
+            msg,
+        )
+    };
+    let before = line(1, "b before removal");
+    b.append("internal", &before);
+    a.wait_for("internal", &before, &b);
+    let to_b = line(2, "a before removal");
+    a.append("internal", &to_b);
+    b.wait_for("internal", &to_b, &a);
+
+    a.set_trust(&[&a]);
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = a.exited() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "A did not exit after the removal\n{}",
+            a.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let log = a.log_text();
+    assert!(log.contains("trust.json no longer trusts p1.beta"), "{log}");
+    assert!(!status.success(), "A exited 0, which no unit restarts");
+
+    // What the unit does: start it again, with the narrowed trust.
+    a.start();
+    let after = line(3, "b after removal");
+    b.append("internal", &after);
+    let own = line(4, "a after removal");
+    a.append("internal", &own);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(
+        count(&a.content("internal"), &after),
+        0,
+        "a removed machine's event reached A\n{}",
+        a.log_text()
+    );
+    assert_eq!(
+        count(&b.content("internal"), &own),
+        0,
+        "a removed machine received A's new line\n{}",
+        b.log_text()
+    );
+    assert_eq!(count(&a.content("internal"), &before), 1);
+}

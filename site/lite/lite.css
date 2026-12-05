@@ -1,0 +1,18 @@
+/* foremAIn-lite page: the pairs and the gallery, on the design system's tokens (../design/system.css). */
+.lite .intro-grid { align-items: start; }
+.lite .intro-grid > .fig { max-width: 460px; justify-self: center; margin: 0; }
+.pair2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4) var(--s-6); align-items: start; }
+@media (max-width: 800px) { .pair2 { grid-template-columns: minmax(0, 1fr); } }
+.pair2 .fig { margin: 0; }
+.pair2 pre.out { margin: var(--s-2) 0 0; white-space: pre-wrap; }
+figcaption b.bad { color: var(--fail); }
+figcaption b.good { color: var(--accent); }
+.defect .shot { position: relative; }
+.defect .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: var(--radius); }
+.defect .mark { position: absolute; left: 50.5%; top: 44%; width: 21%; height: 15%; border: 3px solid var(--fail); border-radius: var(--radius); }
+.defect .tag { position: absolute; left: 50.5%; top: 61%; font: 600 var(--fs-1) var(--mono); color: var(--paper); background: var(--fail); padding: 2px var(--s-2); border-radius: var(--radius); white-space: nowrap; }
+.gallery { align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.gallery .card { margin: 0; padding: 0 0 var(--s-3); overflow: hidden; }
+.gallery .card img { display: block; margin: 0; width: 100%; max-width: 100%; height: auto; border-bottom: 1px solid var(--rule); background: var(--panel); }
+.gallery .card img.page { height: 300px; object-fit: cover; object-position: top; }
+.gallery figcaption { padding: var(--s-3) var(--s-4) 0; }

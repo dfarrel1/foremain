@@ -102,7 +102,7 @@ When a session stops at its subscription's usage limit, the keeper moves it to a
 
 ## Scheduled reviews and watchers
 
-Small timers on the always-on machine watch the work so a person does not have to. The rule for all of them: a watcher is a script or a timer, not a model turn, so it spends no tokens; it reports once when something changes, by a bus line or a file in an inbox folder.
+Small timers on the always-on machine watch the work so a person does not have to. The rule for all of them: a watcher is a script or a timer, not a model turn, so it spends no tokens; it reports once when something changes, by a bus line or a file in an inbox folder. Inside a session, `foremain wait pr|job|bus|file` (on main after v0.1.0) waits in the shell and prints one line on a change, for the same reason.
 
 | Timer | What it does | Model call | Who sets it up |
 |---|---|---|---|
@@ -110,7 +110,7 @@ Small timers on the always-on machine watch the work so a person does not have t
 | Daily and weekly effectiveness reports | Token and time split between work and overhead, from the telemetry store's saved queries, as a Markdown file | No | You (`foremain otel report` from a timer) |
 | Stall detection | Hourly read-only checks: a lead session's process gone, a clean pull request waiting with nothing merging, a queue stuck. One bus line per finding | No | You |
 | GitHub status | One bus warning when GitHub Actions, pull requests, webhooks or git operations leave "operational", one all-clear when back | No | You |
-| Disk and load headroom | Each machine's load, memory and disk against its cores and size; one bus line when a reading turns yellow or red, with the fix | No | foremAIn's keeper posts these every 5 minutes (written, design 30.8); a separate timer is yours if you want one |
+| Disk and load headroom | Each machine's load, memory and disk against its cores and size; one warning to the sessions on that machine when a reading turns yellow or red, naming what is using it | No | foremAIn: the keeper posts these every 5 minutes (written, design 30.8); on main after v0.1.0, `foremain peripheral resources service install --apply` runs the same check on every computer without the keeper (written, design 30.9) |
 
 **Least privilege:** the watchers read; none writes to a repository or a machine. The daily review's fixes come back as pull requests, never merged unattended.
 
@@ -170,7 +170,7 @@ or a dedicated key line in `authorized_keys` starting `restrict,command="interna
 
 A headless browser on one machine stays signed in to a subscription for image or video generation that has no API on your plan. It runs on a virtual display (`Xvfb`) as a user service, with its own profile directory and its remote-debugging port bound to `127.0.0.1`. Agents never drive it directly: they write a request file into a spool folder, a path-watching unit runs the request through a small script that drives the browser, and the result comes back as a file.
 
-**Who sets it up:** you. foremAIn's specialist registry, which would name each such tool, its account and whether private material may be sent to it, is written and not yet in foremAIn's main branch ([optional.md](optional.md#specialist-tools)).
+**Who sets it up:** you. foremAIn's specialist registry, which would name each such tool, its account and whether private material may be sent to it, is designed, not built (design 40; [optional.md](optional.md#specialist-tools)).
 
 **Least privilege:** one browser profile used for nothing else, signed in to one account kept apart from the accounts you depend on; the debugging port on localhost only.
 

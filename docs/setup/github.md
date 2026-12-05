@@ -7,7 +7,7 @@ GitHub is where an agent's work lands: a branch, a pull request, a CI run. To pu
 | Piece | Skip it until |
 |---|---|
 | One fine-grained token, one owner | Never: day one |
-| A token per owner and the `gh` wrapper | You work in repositories of more than one owner (your account and an organization) |
+| A token per owner, and identities chosen by folder | You work in repositories of more than one owner (your account and an organization) |
 | Branch protection and signed commits | Before agents open pull requests you will merge |
 | Merge queue | Several agents open pull requests to one repository at once |
 | A GitHub App and self-hosted runners | GitHub-hosted runners are too slow or too small, and the repository is private |
@@ -44,22 +44,18 @@ gh auth status
 
 A classic token with the `repo` scope reaches every repository your account can reach, in every organization you belong to, with your full rights in each, including administration where you are an administrator. It can be created with no expiry. A fine-grained token is limited to one owner, listed repositories and named permissions.
 
-### Several owners: one token each, and a `gh` wrapper
+### Several owners and identities on one machine
 
-Because a fine-grained token has one owner, you need one token per owner. `gh` holds one active account per host, so keep each token in its own config directory and pick the directory from the repository's owner:
+This follows [MULTI-GIT-USERS.md](https://github.com/dfarrel1/dots/blob/main/MULTI-GIT-USERS.md) in the dots repository, the pattern the maintainer uses: the folder a repository is cloned into decides which identity works on it, so nothing depends on remembering which account is active.
 
-```sh
-#!/bin/sh
-# ~/.local/bin/gh: run the real gh with the config directory of this repository's owner.
-url=$(git remote get-url origin 2>/dev/null)
-owner=$(printf '%s\n' "$url" | sed -n 's#.*github\.com[:/]\([^/]*\)/.*#\1#p')
-if [ -n "$owner" ] && [ -d "$HOME/.config/gh-$owner" ]; then
-  GH_CONFIG_DIR="$HOME/.config/gh-$owner"; export GH_CONFIG_DIR
-fi
-exec /usr/bin/gh "$@"   # the real gh's path on this machine
-```
+| Piece | How | Decides |
+|---|---|---|
+| Folder layout | `~/src/github.com/<owner>/<repo>` for every clone | Everything below keys on the `<owner>` part of the path |
+| Git author and signing key | `[includeIf "gitdir:~/src/github.com/<owner>/"]` in `~/.gitconfig`, pointing at one small file per identity with `user.name`, `user.email`, `user.signingkey` | Who a commit says it is from, and which key signs it |
+| SSH key for push | One `Host gh-<identity>` alias per identity in `~/.ssh/config` with its own `IdentityFile` and `IdentitiesOnly yes`, and a git `insteadOf` rule that rewrites `https://github.com/<owner>/` to `ssh://git@gh-<identity>/<owner>/` | Which key pushes |
+| `gh` | `gh` ignores all of the above: it keeps one active account. Before any `gh` command in a repository of another owner, `gh auth status`, then `gh auth switch -u <account>` | Who a pull request, comment or issue is posted as |
 
-Sign each directory in once: `op read 'op://Agents/github-<owner>/token' | GH_CONFIG_DIR=~/.config/gh-<owner> gh auth login --with-token`. Put the wrapper before the real `gh` on `PATH`.
+A fine-grained token has exactly one resource owner, so an identity that works in two owners' repositories needs two tokens, and `gh` cannot hold two tokens for one login. Give each owner its own `gh` config directory, set by the folder rather than by a wrapper around `gh`: with direnv, an `.envrc` in `~/src/github.com/<owner>/` holding `export GH_CONFIG_DIR=~/.config/gh-<owner>`. Sign each directory in once: `op read 'op://Agents/github-<owner>/token' | GH_CONFIG_DIR=~/.config/gh-<owner> gh auth login --with-token`.
 
 Use a separate token per machine as well. Then a lost machine is one revoked token.
 
