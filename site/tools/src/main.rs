@@ -42,6 +42,37 @@ pub fn copy_watch(home: &str) -> Result<(), String> {
     std::fs::write(&path, new).map_err(|e| format!("site/{WATCH_COPY}: {e}"))
 }
 
+/// The security page's "N of M controls met" count, which the home page and
+/// the README repeat in a `data-security-count` span: all three must agree.
+fn security_count_problems(site: &std::path::Path) -> Vec<String> {
+    let page = std::fs::read_to_string(site.join("security/index.html")).unwrap_or_default();
+    let Some(end) = page.find("</b><span>controls met") else {
+        return vec!["site/security/index.html: no \"controls met\" count".into()];
+    };
+    let count = page[..end].rsplit("<b>").next().unwrap_or("").to_string();
+    let mut bad = Vec::new();
+    for (name, path) in [
+        ("site/index.html", site.join("index.html")),
+        ("README.md", root().join("README.md")),
+    ] {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let marker = "data-security-count>";
+        match text.find(marker) {
+            None => bad.push(format!("{name}: no data-security-count span")),
+            Some(i) => {
+                let rest = &text[i + marker.len()..];
+                let said = rest.split("</span>").next().unwrap_or("");
+                if said != count {
+                    bad.push(format!(
+                        "{name}: says {said} controls met, the security page says {count}\nfix: copy {count} into the data-security-count span"
+                    ));
+                }
+            }
+        }
+    }
+    bad
+}
+
 const FIX_NUMBERS: &str = "cargo run --manifest-path site/tools/Cargo.toml -- measure --write";
 
 /// The checks that need no browser.
@@ -95,6 +126,7 @@ fn check_text() -> Result<(), String> {
         );
     }
     bad.extend(quote::problems(&site));
+    bad.extend(security_count_problems(&site));
     let copy = std::fs::read_to_string(site.join(WATCH_COPY)).unwrap_or_default();
     if page::between(&copy, "capture:watch") != page::between(&html, "capture:watch") {
         bad.push(format!(
