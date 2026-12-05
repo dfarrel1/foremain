@@ -48,6 +48,7 @@ pub mod personal;
 pub mod reap;
 pub mod records;
 pub mod recover;
+pub mod redact;
 pub mod resubmit;
 pub mod schema;
 pub mod scratch;

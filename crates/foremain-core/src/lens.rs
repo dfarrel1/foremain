@@ -68,94 +68,14 @@ pub struct LensSnapshot {
     pub narration: Option<String>,
 }
 
-/// Well-known secret prefixes redacted before any event hits disk.
-const SECRET_PREFIXES: &[&str] = &[
-    "sk-ant-", "sk-proj-", "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "AIza", "AKIA", "ASIA",
-    "xoxb-", "xoxp-", "op_",
-];
-
-/// Redact obvious credential tokens and private-key headers, and bound length.
+/// Withhold credentials ([`crate::redact::secrets`]), put the text on one
+/// line and bound its length.
 pub fn redact(input: &str) -> String {
-    if input.contains("BEGIN ") && input.contains("PRIVATE KEY") {
-        return "[withheld: private key]".to_owned();
-    }
-    let mut out = Vec::new();
-    let mut redact_next = false;
-    for raw in input.split_whitespace() {
-        if redact_next {
-            out.push("[withheld]".to_owned());
-            redact_next = false;
-            continue;
-        }
-        let lower = raw.to_ascii_lowercase();
-        if let Some(masked) = mask_url_password(raw) {
-            out.push(masked);
-            continue;
-        }
-        if is_secret_flag(&lower) {
-            out.push(raw.to_owned());
-            redact_next = true;
-            continue;
-        }
-        if lower == "bearer" || lower == "authorization:" {
-            out.push(raw.to_owned());
-            redact_next = true;
-            continue;
-        }
-        if let Some((k, v)) = raw.split_once('=') {
-            let sensitive_key = is_secret_name(&k.to_ascii_lowercase());
-            if (sensitive_key
-                && !v.is_empty()
-                && !v.starts_with("op://")
-                && !v.starts_with("bao://")
-                && !v.starts_with("bw://"))
-                || has_secret_prefix(v)
-            {
-                out.push(format!("{k}=[withheld]"));
-                continue;
-            }
-        }
-        if has_secret_prefix(raw) {
-            out.push("[withheld]".to_owned());
-        } else {
-            out.push(raw.to_owned());
-        }
-    }
-    truncate(&out.join(" "), MAX_TEXT)
-}
-
-/// A variable or option name that names a credential.
-fn is_secret_name(name: &str) -> bool {
-    [
-        "token", "secret", "password", "passwd", "api_key", "apikey", "api-key",
-    ]
-    .iter()
-    .any(|k| name.contains(k))
-}
-
-/// A long option whose next word is a credential (`--password x`,
-/// `--token x`). Options written `--password=x` go through the `=` rule.
-fn is_secret_flag(lower: &str) -> bool {
-    lower.starts_with("--") && !lower.contains('=') && is_secret_name(lower)
-}
-
-/// `scheme://user:password@host...` with the password withheld.
-fn mask_url_password(word: &str) -> Option<String> {
-    let (scheme, rest) = word.split_once("://")?;
-    let at = rest.find('@')?;
-    let slash = rest.find('/').unwrap_or(rest.len());
-    if at > slash {
-        return None;
-    }
-    let (user, _password) = rest[..at].split_once(':')?;
-    Some(format!("{scheme}://{user}:[withheld]{}", &rest[at..]))
-}
-
-fn has_secret_prefix(s: &str) -> bool {
-    let trimmed = s.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | ')' | '('));
-    SECRET_PREFIXES
-        .iter()
-        .any(|p| trimmed.starts_with(p) && trimmed.len() > p.len() + 4)
+    let one_line = crate::redact::secrets(input)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    truncate(&one_line, MAX_TEXT)
 }
 
 fn truncate(s: &str, max_chars: usize) -> String {
@@ -307,7 +227,7 @@ mod tests {
         );
         assert_eq!(
             redact("curl -H 'Authorization: Bearer secret123' https://x"), // gitleaks:allow (a test of redaction)
-            "curl -H 'Authorization: Bearer [withheld] https://x"
+            "curl -H 'Authorization: Bearer [withheld]' https://x"
         );
         assert_eq!(
             redact("-----BEGIN OPENSSH PRIVATE KEY-----\nabc"),

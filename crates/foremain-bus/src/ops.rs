@@ -130,10 +130,14 @@ pub fn post(bus: &Bus, id: &Identity, o: &PostOpts) -> Result<Event> {
         ev.reference.clone_from(&orig.event.ts);
         ev.ref_id = orig.effective_id();
     }
-    ev.msg = if structured(&o.msg) {
-        o.msg.clone()
+    // Credentials are withheld from every message before it is written;
+    // personal data (email addresses, home-directory user names) too when
+    // the message leaves this person's own namespace (design 39.4).
+    let msg = foremain_core::redact::message(&o.msg, ev.ns != INTERNAL);
+    ev.msg = if structured(&msg) {
+        msg
     } else {
-        format!("{}{}", legacy_prefix(&ev.to), o.msg)
+        format!("{}{}", legacy_prefix(&ev.to), msg)
     };
     if ev.ns != INTERNAL {
         ev.host.clear();
@@ -169,7 +173,8 @@ pub fn ack(
     ev.msg = format!("{}ACK {}", legacy_prefix(&ev.to), orig.event.ts);
     if !note.is_empty() {
         ev.msg.push_str(" \u{2014} ");
-        ev.msg.push_str(note);
+        ev.msg
+            .push_str(&foremain_core::redact::message(note, ns != INTERNAL));
     }
     ev.reference.clone_from(&orig.event.ts);
     ev.ref_id = orig.effective_id();
