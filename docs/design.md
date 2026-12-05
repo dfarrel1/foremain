@@ -3754,7 +3754,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 |---|---|---|
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
-| S2 (written) | C8, C9, C12 and C14 | |
+| S2 (written) | C8, C9, C12 and C14 | Their tests in 39.5 pass in CI |
 | S3 (written) | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
