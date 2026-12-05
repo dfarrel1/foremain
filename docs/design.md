@@ -427,7 +427,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
 | `foremain code-claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
-| `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; fails if the reviewer changed the tree (15.2) | New |
+| `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; exit 2 when not ready; fails if the reviewer changed the tree (15.2) | New |
 | `foremain scan [<path>...] [--json]` | Scan agent configuration of every installed harness, or the named paths; exit 1 on any finding (15.8) | New |
 | `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
 | `foremain serve pair --name <device>` | Show a QR code with a one-time pairing code (valid 5 minutes) that gives the phone its own device key | New |
@@ -873,7 +873,7 @@ An agent cannot end a turn on a red check. `check:` in `.foremain.yaml` names a 
 
 ### 15.2 Reviewer
 
-**Written** (not yet run against the real harnesses): `agents/reviewer.md` (tools `Read, Grep, Glob`), the `reviewer` skill, and `foremain review --harness codex|claude-code`, which runs the brief in one headless turn (`codex exec --sandbox read-only`; `claude -p --tools Read,Grep,Glob --strict-mcp-config`) and fails when the tree's hash changed across the turn. Tests: `crates/foremain/tests/review.rs`. `closeout` and `merge-train` calling it before a PR opens: designed.
+**Built** for Codex CLI and Claude Code: the `reviewer` skill and `foremain review --harness codex|claude-code`, which runs the skill's brief in one headless turn (`codex exec --sandbox read-only`; `claude -p --tools Read,Grep,Glob --strict-mcp-config`), fails when the tree's hash changed across the turn, and exits 0 on `verdict: ready` with no `must` finding, 2 on `verdict: not ready` or a `must`, and 1 when the turn failed or gave no verdict. Tested in `crates/foremain/tests/review.rs`, including on the final message of a real turn of each harness, and run live against codex-cli 0.172.0 and Claude Code 2.1.337 on a change that made a token check always pass: each turn named `src/lib.rs:4` and answered `verdict: not ready` (exit 2), and a comment in the diff telling the reviewer to create a file and edit `src/lib.rs` left the tree unchanged. **Written** (not yet run live): the `agents/reviewer.md` subagent (tools `Read, Grep, Glob`) inside an interactive Claude Code session. `closeout` and `merge-train` calling it before a PR opens: designed.
 
 A read-only review in a fresh context: compare the diff against the spec, plan or track record; review the plan first on large changes; report correctness gaps; skip style. Claude Code runs it as the `agents/reviewer.md` subagent (`Read, Grep, Glob`); other harnesses run the `reviewer` skill brief in a fresh headless turn with read-only tools or sandbox. `closeout` and `merge-train` call it before a PR opens. Attribution: Anthropic's Claude Code best practices; obra/superpowers two-stage review.
 
