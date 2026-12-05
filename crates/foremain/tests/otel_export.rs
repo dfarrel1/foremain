@@ -11,7 +11,11 @@ const SINCE: i64 = 1_796_000_000 - (1_796_000_000 % 86_400);
 const NOW: i64 = SINCE + 86_400;
 
 fn exported() -> serde_json::Value {
-    let text = std::fs::read_to_string(format!("{FIX}/transcript.jsonl")).unwrap();
+    exported_from(FIX)
+}
+
+fn exported_from(dir: &str) -> serde_json::Value {
+    let text = std::fs::read_to_string(format!("{dir}/transcript.jsonl")).unwrap();
     let meta = Meta {
         machine: "host-a".into(),
         party: "party-a".into(),
@@ -19,13 +23,13 @@ fn exported() -> serde_json::Value {
     };
     let calls = claude_calls(&text, &meta);
     let t = otel::read_transcript(
-        std::path::Path::new(&format!("{FIX}/transcript.jsonl")),
+        std::path::Path::new(&format!("{dir}/transcript.jsonl")),
         "host-a",
         None,
     );
-    let events = std::fs::read_to_string(format!("{FIX}/events.jsonl")).unwrap();
+    let events = std::fs::read_to_string(format!("{dir}/events.jsonl")).unwrap();
     let health: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(format!("{FIX}/health.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(format!("{dir}/health.json")).unwrap()).unwrap();
     let inp = Inputs {
         calls,
         registry: Vec::new(),
@@ -154,4 +158,44 @@ fn the_export_carries_every_level() {
     ] {
         assert!(out.contains(name), "{name} missing");
     }
+}
+
+/// Design 39.5 C3 with the redaction corpus: the fixture's text fields
+/// carry the corpus's credentials and personal data in place of its
+/// markers, round after round until every sample has been placed; none
+/// reaches the encoded export.
+#[test]
+fn no_corpus_sample_leaves_in_the_export() {
+    use foremain_core::redact::corpus;
+    let samples = corpus::samples();
+    let re = regex::Regex::new("MARKER[A-Z_]*").unwrap();
+    let mut next = 0usize;
+    let mut rounds = 0;
+    while next < samples.len() {
+        rounds += 1;
+        let d = tempfile::tempdir().unwrap();
+        let before = next;
+        for f in ["transcript.jsonl", "events.jsonl", "health.json"] {
+            let t = std::fs::read_to_string(format!("{FIX}/{f}")).unwrap();
+            let filled = re.replace_all(&t, |_: &regex::Captures<'_>| {
+                let s = &samples[next % samples.len()];
+                next += 1;
+                let q = serde_json::to_string(&s.text).unwrap();
+                q[1..q.len() - 1].to_owned()
+            });
+            std::fs::write(d.path().join(f), filled.as_bytes()).unwrap();
+        }
+        assert!(next > before, "the fixture has no markers to replace");
+        let out = exported_from(d.path().to_str().unwrap()).to_string();
+        let leaked: Vec<_> = samples[before..next.min(samples.len())]
+            .iter()
+            .filter(|s| out.contains(&s.needle))
+            .map(|s| (s.category, s.carrier))
+            .collect();
+        assert!(leaked.is_empty(), "round {rounds}: {leaked:?}");
+    }
+    println!(
+        "otel: {} corpus samples over {rounds} round(s), 0 in the export",
+        samples.len()
+    );
 }
