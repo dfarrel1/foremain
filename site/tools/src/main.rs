@@ -8,6 +8,7 @@
 //! ```
 
 mod ansi;
+mod brand;
 mod browser;
 mod capture;
 mod measure;
@@ -80,6 +81,7 @@ fn check_text() -> Result<(), String> {
     }
     let site = root().join("site");
     bad.extend(nav::problems(&site));
+    bad.extend(brand::problems(&site));
     bad.extend(quote::problems(&site));
     let copy = std::fs::read_to_string(site.join(WATCH_COPY)).unwrap_or_default();
     if page::between(&copy, "capture:watch") != page::between(&html, "capture:watch") {

@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>foremAIn</title>
 <meta name="description" content="Guards, tracks and an agent bus for coding agents, with a person in charge. One Rust binary for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes.">
-<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 <!-- nav:start -->
 <link rel="stylesheet" href="assets/nav.css">
 <header class="fm-nav">
-<a class="fm-home" href="index.html" aria-current="page"><img class="fm-mark" src="assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a>
+<a class="fm-home" href="index.html" aria-current="page"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg"><img class="fm-mark" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
 <nav class="fm-groups" aria-label="foremAIn pages">
 <div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
@@ -90,7 +90,7 @@
   <div class="wrap wide hero-grid">
     <h1 class="hero-brand" id="name"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.webp" width="681" height="178"><img src="assets/brand/wordmark-light.webp" alt="foremAIn: an inchworm in a hard hat, holding a wrench, beside the name" width="684" height="178"></picture></h1>
     <div class="hero-text">
-      <p class="prompt">&gt;_ foremain top<span class="cur" aria-hidden="true"></span></p>
+      <p class="prompt">&gt;_ <code>foremain top</code><span class="cur" aria-hidden="true"></span></p>
       <p class="tagline">Guards, tracks and a bus for coding agents, with a person in charge.</p>
       <p class="lede">One Rust binary that wires into Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. Claude Code is in daily use; the other adapters are experimental: tested against recorded sessions. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and shows every session on every computer, the ones waiting for a person first.</p>
       <div class="buttons">
@@ -103,7 +103,7 @@
     </div>
 
     <figure class="stage" aria-label="A capture of foremain top in a terminal. Eight sessions on three computers, host-a, host-b and host-c, in four groups. Needs you: a Claude Code session on host-b asks whether to push the release 1.4 track. Working: a Codex CLI session on host-a rewriting the tokenizer, a pi session on host-c rewriting docs, and an integration suite on host-b. Stuck or stopped: two sessions on host-b whose account reached its weekly limit, with the reset time. Waiting for the next message: a Hermes session with benchmarks done and a Claude Code session that fixed a login redirect. Below, each account's limits.">
-      <div class="stage-head"><span><b>foremain top</b> &middot; host-a, host-b, host-c</span><span class="size">96 &times; 23 terminal</span></div>
+      <div class="stage-head"><span><b><code>foremain top</code></b> &middot; host-a, host-b, host-c</span><span class="size">96 &times; 23 terminal</span></div>
       <div class="term" data-box="output"><pre class="term-lines" aria-hidden="true" data-contrast><!-- capture:top:start --><!-- foremain 0.0.0, 96x23 pane, 2026-12-03T20:45:48Z; regenerate: cargo run --manifest-path site/tools/Cargo.toml -- capture --><span class="bo"> foremain top  20:45:50 UTC   </span><span class="f5 bo">◆ 1 need you   </span><span class="f2 bo">● 3 working   </span><span class="f1 bo">⏸ 2 stopped   </span><span class="f3 bo">○ 2 waiting   </span>
 <span class="di"> </span><span class="f6 bo">▌host-a</span><span class="di"> 1 · live (this computer)   </span><span class="f5 bo">▌host-b</span><span class="di"> 5 · 1s ago   </span><span class="f4 bo">▌host-c</span><span class="di"> 2 · 1s ago   </span>
 
@@ -269,7 +269,7 @@
 <!-- foot:start -->
 <footer class="fm-foot">
 <nav class="fm-map" aria-label="Every page">
-<div><h2>foremAIn</h2><a class="fm-mascot" href="index.html"><img src="assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="index.html" aria-current="page">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><a class="fm-lockup" href="index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg"><img class="fm-foot-mark" src="assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><ul><li><a href="index.html" aria-current="page">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="audit/index.html">Audit</a></li><li><a href="index.html#top">Top and sessions</a></li><li><a href="bus/index.html">Bus</a></li><li><a href="observability/index.html">Observability</a></li><li><a href="setup/index.html">Set up</a></li></ul></div>
 <div><h2>The doctrine</h2><ul><li><a href="inchworm/index.html">Inchworm</a><ul><li><a href="inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="unschmuckify/index.html">Unschmuckify</a></li></ul></div>
 <div><h2>Take-out modules</h2><ul><li><a href="fun/index.html">Fun pack</a></li><li><a href="lite/index.html">foremAIn-lite</a></li><li><a href="skills/index.html">Skills</a><ul><li><a href="skills/visualization/index.html">visualization</a></li><li><a href="skills/design-work/index.html">design-work</a></li><li><a href="skills/merge-train/index.html">merge-train</a></li><li><a href="skills/closeout/index.html">closeout</a></li><li><a href="skills/team-lead/index.html">team-lead</a></li><li><a href="skills/reviewer/index.html">reviewer</a></li><li><a href="skills/memory/index.html">memory</a></li><li><a href="skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>

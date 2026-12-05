@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>foremAIn: observability you run yourself</title>
 <meta name="description" content="OpenTelemetry traces of agent sessions, model calls, tool calls, hooks and bus hops, sent only to a collector you run, with saved ClickHouse queries for work against overhead, long contexts and repeated long commands.">
-<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/site.css">
 <link rel="stylesheet" href="../assets/page.css">
 </head>
@@ -13,7 +13,7 @@
 <!-- nav:start -->
 <link rel="stylesheet" href="../assets/nav.css">
 <header class="fm-nav">
-<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">Observability</span>
+<a class="fm-home" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><span class="fm-here">Observability</span>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
 <nav class="fm-groups" aria-label="foremAIn pages">
 <div class="fm-g fm-in"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
@@ -79,7 +79,7 @@
 <section class="block" id="path"><div class="wrap">
 <h2>From a hook to a table</h2>
 
-<ol class="flow"><li><div><b>hook</b>appends one small line to a spool file; never waits on the network</div></li><li><div><b>foremain otel flush</b>a detached process every couple of minutes sends what is new, OTLP over HTTP</div></li><li><div><b>collector</b>an OpenTelemetry Collector you run, on your private address only</div></li><li><div><b>ClickHouse</b>the standard <code>otel_traces</code> and metrics tables</div></li><li><div><b>foremain otel report</b>the saved queries, printed as tables</div></li></ol>
+<ol class="flow"><li><div><b>hook</b>appends one small line to a spool file; never waits on the network</div></li><li><div><b><code>foremain otel flush</code></b>a detached process every couple of minutes sends what is new, OTLP over HTTP</div></li><li><div><b>collector</b>an OpenTelemetry Collector you run, on your private address only</div></li><li><div><b>ClickHouse</b>the standard <code>otel_traces</code> and metrics tables</div></li><li><div><b><code>foremain otel report</code></b>the saved queries, printed as tables</div></li></ol>
 <p>The live path fails open: a missing endpoint, a collector that is down or a full disk never changes a hook's decision. <code>foremain otel export --backfill --since 30d</code> sends history from the local records, with the same ids, so a backfill and the live path never double count.</p>
 <p>The store recipe is one Collector and one ClickHouse on one always-on computer, from <a href="https://github.com/dfarrel1/foremain/tree/main/templates/observability"><code>templates/observability/</code></a> with Docker Compose. Both bind only the private address you give and loopback. Any other OTLP back end works too; the saved queries are ClickHouse SQL.</p>
 <pre class="code"><span class="p">$ </span>PRIVATE_ADDR=&lt;your private address&gt; docker compose up -d     # in templates/observability/
@@ -122,7 +122,7 @@
 <footer class="fm-foot">
 <p class="fm-next">Next in The tool: <a href="../setup/index.html">Set up</a> <span>Machines, accounts, tokens and secrets, with the least access</span></p>
 <nav class="fm-map" aria-label="Every page">
-<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><a class="fm-lockup" href="../index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/brand/lockup-dark.svg"><img class="fm-foot-mark" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"></picture></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
 <div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html" aria-current="page">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
 <div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
 <div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>

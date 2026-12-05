@@ -2825,7 +2825,7 @@ The verbs and flags this section adds. Everything else in 32.1 runs unchanged.
 | `lock release <name>` | Name; `--note` (claim `reason`) | `released lock <name>` | `claim::claim_event` |
 | `lock list` | `--all` adds expired | Name, holder, note, until; `lock-hold.v1` | `claim::fold_at` |
 | `forge pr list --checks` | Flag | Adds a CI column: passed, failed (with the first failing check), running, none | `forge pr checks` per listed PR |
-| `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in the foremain `config.yaml` | Keys and senders of `foremain serve` (11.4) |
+| `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in foremAIn's `config.yaml` | Keys and senders of `foremain serve` (11.4) |
 | `notify test\|status` | none | One test notice; or channel, state, last error; `notify-status.v1` | `foremain_serve::push::send`; `osascript` on macOS, `notify-send` on Linux |
 
 A reference (`<ref>`) is a full event id, its last 4 or more characters (case ignored), or an event's `ts`. `Bus::find` gains the suffix form and searches every namespace when none is named.
