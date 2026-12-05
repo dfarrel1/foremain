@@ -348,14 +348,13 @@ jobs:
               # Nothing but ~/.local/bin was written in HOME: no startup file edited.
               test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
             '
-      - name: install.sh --audit and the npm runner run foremain once and leave nothing
+      - name: install.sh --audit runs foremain once and leaves nothing
         run: |
-          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -v "$PWD/npm:/npm:ro" \
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
             -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel -e FOREMAIN_NO_ATTESTATION=1 "$NODE_IMAGE" sh -euc '
               export HOME=/tmp/home && mkdir -p "$HOME"
               sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v1\"" /tmp/a.json
               test ! -e "$HOME/.local/bin/foremain"
-              node /npm/foremain/bin/foremain.js audit --no-save --json > /tmp/b.json && grep -q "\"schema\": \"audit.v1\"" /tmp/b.json
               test -z "$(ls -d /tmp/foremain-* 2>/dev/null)"
             '
       - name: install.sh refuses a checksum mismatch (Alpine)

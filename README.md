@@ -95,10 +95,9 @@ git add .foremain.yaml .gitignore && git commit -m "adopt foremAIn"
 
 ### Run the audit without installing
 
-Either of these prints the `foremain audit` receipt and leaves nothing installed (design 35.10):
+This prints the `foremain audit` receipt and leaves nothing installed (design 35.10):
 
 ```sh
-npx foremain audit
 curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh -s -- --audit
 ```
 
