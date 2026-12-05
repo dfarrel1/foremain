@@ -181,6 +181,23 @@ fn isolation_required(config: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// When `security.isolation: required` is set and this home holds personal
+/// material, the refusal for `what` (a command that serves, installs a
+/// background service or joins a team), naming each class and the fix
+/// (design 39.8). `None` when it may go ahead.
+pub fn isolation_refusal(what: &str) -> Option<String> {
+    let env = |k: &str| std::env::var(k).ok();
+    let c = home_isolation(&env);
+    (c.status == Status::Fail).then(|| {
+        format!(
+            "{what} is refused: {}\n  why: security.isolation: required is set, and {}\n  fix: {}",
+            c.what,
+            c.why.unwrap_or_default(),
+            c.fix.unwrap_or_default()
+        )
+    })
+}
+
 fn home_isolation(env: &dyn Fn(&str) -> Option<String>) -> Check {
     let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
         return foremain_core::doctor::check_home_isolation(&[], false);

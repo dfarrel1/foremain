@@ -97,3 +97,78 @@ fn a_personal_home_is_named_by_class_and_never_read() {
     assert_eq!(check(&o)["status"], "fail");
     assert!(!o.status.success(), "a required isolation passed doctor");
 }
+
+fn run(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_foremain"))
+        .args(args)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .current_dir(home)
+        .output()
+        .unwrap()
+}
+
+/// Design 39.8 and 39.5 C6: with `security.isolation: required`, the
+/// commands that serve, install a background service or join a team refuse
+/// on a home that holds personal credentials, naming them and the fix;
+/// nothing is written.
+#[test]
+fn a_required_isolation_refuses_to_serve_install_or_join_on_a_personal_home() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    put(
+        home,
+        ".config/foremain/config.yaml",
+        "security:\n  isolation: required\n",
+    );
+    let commands: &[&[&str]] = &[
+        &[
+            "serve",
+            "--listen",
+            "127.0.0.1:0",
+            "--origin",
+            "http://127.0.0.1:1",
+        ],
+        &["serve", "service", "install", "--apply"],
+        &["sessions", "keeper", "install", "--apply"],
+        &[
+            "bus",
+            "service",
+            "install",
+            "--apply",
+            "--abusd",
+            "/bin/true",
+        ],
+        &["team", "join", "no-such-invite.json"],
+    ];
+    // A clean home: none of them is refused for isolation.
+    let o = run(home, commands[4]);
+    assert!(
+        !String::from_utf8_lossy(&o.stderr).contains("security.isolation"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+
+    put(home, ".aws/credentials", "[default]\n");
+    put(home, ".ssh/id_ed25519", "key");
+    let before = fs::read_dir(home).unwrap().count();
+    for args in commands {
+        let o = run(home, args);
+        let err =
+            String::from_utf8_lossy(&o.stderr).into_owned() + &String::from_utf8_lossy(&o.stdout);
+        assert!(!o.status.success(), "{args:?} was not refused:\n{err}");
+        assert!(
+            err.contains("is refused")
+                && err.contains("cloud credentials (.aws/credentials)")
+                && err.contains("security.isolation: required")
+                && err.contains("dedicated OS user or VM"),
+            "{args:?}:\n{err}"
+        );
+    }
+    assert!(!home.join(".config/systemd").exists(), "a unit was written");
+    assert_eq!(fs::read_dir(home).unwrap().count(), before);
+}
