@@ -61,12 +61,27 @@ fn abusd_bin() -> PathBuf {
         .clone()
 }
 
+/// A port for a daemon to listen on, from 20000 to 29999, outside the
+/// kernel's ephemeral range: a port the kernel handed out for `bind(0)` can
+/// be handed out again, or taken as the source port of an outgoing
+/// connection, before the daemon binds it. Each call in this process takes
+/// the next number, so two scenarios running at once never get the same
+/// one; the bind proves nothing else holds it now.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let start = std::process::id().wrapping_mul(7919).wrapping_add(nanos);
+    for _ in 0..10_000 {
+        let n = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
+        let port = u16::try_from(20_000 + n).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free port from 20000 to 29999");
 }
 
 fn wait_until(mut ok: impl FnMut() -> bool, what: &str, diag: impl Fn() -> String) {
