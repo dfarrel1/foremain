@@ -128,7 +128,7 @@ fn colours(css: &str, rel: &str) -> Vec<String> {
             ["rgb(", "rgba(", "hsl(", "hsla("]
                 .iter()
                 .find(|f| {
-                    css[i..].starts_with(**f)
+                    b[i..].starts_with(f.as_bytes())
                         && (i == 0 || !b[i - 1].is_ascii_alphanumeric() && b[i - 1] != b'-')
                 })
                 .map(|f| f.len())
@@ -316,6 +316,26 @@ mod tests {
             1
         );
         assert_eq!(colours("a { color: var(--ink); }", "x.css").len(), 0);
+    }
+
+    #[test]
+    fn a_stylesheet_with_non_ascii_text_is_read_without_a_panic() {
+        assert!(
+            colours(
+                "a::before { content: \"■ ↓ é\"; color: var(--ink); }",
+                "x.css"
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            colours("a::before { content: \"■\"; color: #b02a1e; }", "x.css").len(),
+            1
+        );
+        assert_eq!(
+            colours("a::before { content: \"■\"; color: rgb(0 0 0); }", "x.css").len(),
+            1
+        );
+        assert!(fonts("a::before { content: \"■\"; }", "x.css").is_empty());
     }
 
     #[test]
