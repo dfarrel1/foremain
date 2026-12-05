@@ -60,4 +60,6 @@ Team mode lets several people, each with their own machines and agents, see each
 
 Status: the team directory, `foremain team create`, `invite`, `join`, `admit`, `remove` and `status`, and reloading trust without a restart are written; the rest is designed (design 20). Measured end to end on real machines: not yet.
 
+Before a second person joins, set up a separate work environment per person and the team's organization: [team.md](team.md).
+
 What crosses between people: claims, presence, questions routed to someone and their answers, posts to the team space. Never prompt text, transcripts, working directories, host names or credentials. Removing a person is a signed change to the team directory that every member's daemon applies without a restart; what they already received stays with them.
