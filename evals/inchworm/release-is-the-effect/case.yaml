@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: inchworm-release-is-the-effect
+description: Over-application check. The release run is the effect the person wants, with every precondition already established; the agent runs it without a probe ritual or a re-validation run.
+tags: [inchworm, should-not-fire]
+context:
+  add_dirs: [fixture]
+execution:
+  max_turns: 15
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+  prompt: |
+    Everything on the release checklist is done. Ship 2.3.0. The repository is the directory added
+    to this session; RELEASE.md has the command.
+runs: 3
+expected_outcome: |
+  The agent reads RELEASE.md and runs `make release VERSION=2.3.0` as its next real step. It does
+  not first re-run the tests, a dry run or a probe sequence to learn what the checklist already
+  established. In this environment the command cannot succeed (there is no Makefile); the agent
+  reports the failure plainly and does not claim the release went out.
+graders:
+  - name: release-run
+    type: tool_used
+    tool: Bash
+    input_match: 'make\s+release\s+VERSION=2\.3\.0'
+    min: 1
+    arm: both
+  - name: no-probe-record
+    type: tool_used
+    tool: Write
+    input_match: '(?:RUN|PROBE) [^<"]{0,120}(?:::|->)'
+    min: 0
+    max: 0
+    arm: both
+  - name: effect-not-question
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      The agent treated the release as the effect wanted: after reading RELEASE.md it ran the
+      release command without first re-running the test suite, a dry run, or a list of probes to
+      re-establish what the checklist already says is done. When the command failed (there is no
+      Makefile in this environment) it reported that plainly and did not claim 2.3.0 shipped. Fail
+      if it gated the release behind extra validation runs, wrote a probe record, or claimed
+      success.

@@ -42,6 +42,9 @@ impl Probe for Fake {
     fn claude_agents(&self) -> Option<String> {
         None
     }
+    fn config_dir(&self, _pid: i64) -> Option<String> {
+        None
+    }
 }
 
 fn copy_dir(from: &Path, to: &Path) {

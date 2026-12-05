@@ -132,6 +132,9 @@ pub struct WatchState {
     pub opened: Option<(String, String)>,
     /// Now, Unix seconds.
     pub now: i64,
+    /// Each lane's link phrase and whether it is degraded
+    /// (`crate::bus_status::short`), shown under the header.
+    pub links: Vec<(String, bool)>,
 }
 
 impl WatchState {
@@ -405,8 +408,23 @@ pub fn render(f: &mut Frame, st: &WatchState) {
             kind_style(k),
         ));
     }
+    let mut link_spans = vec![Span::styled(" link ", dim)];
+    if st.links.is_empty() {
+        link_spans.push(Span::styled("no health from abusd here", dim));
+    }
+    for (text, degraded) in &st.links {
+        link_spans.push(if *degraded {
+            Span::styled(
+                format!("{text}   "),
+                Style::new().fg(Color::Red).add_modifier(bold),
+            )
+        } else {
+            Span::styled(format!("{text}   "), dim)
+        });
+    }
     let mut out = vec![
         Line::from(head),
+        Line::from(link_spans),
         Line::from(vec![
             Span::styled(format!(" buses {}", st.buses.join(", ")), dim),
             Span::styled(
@@ -461,7 +479,7 @@ pub fn render(f: &mut Frame, st: &WatchState) {
     for m in &all {
         push(&mut body, m, &mut i);
     }
-    let room = h.saturating_sub(3);
+    let room = h.saturating_sub(4);
     let top = sel_line
         .saturating_sub(room / 3)
         .min(body.len().saturating_sub(room));
@@ -522,6 +540,7 @@ pub fn run(env: &Env, o: &Options) -> Result<()> {
         buses: names,
         filter: o.filter.clone(),
         now: unix_now(),
+        links: crate::bus_status::shorts(env, unix_now()),
         ..WatchState::default()
     };
     if o.once {
@@ -535,6 +554,7 @@ pub fn run(env: &Env, o: &Options) -> Result<()> {
                 st.msgs = reader.messages();
             }
             st.now = unix_now();
+            st.links = crate::bus_status::shorts(env, st.now);
             terminal.draw(|f| render(f, &st))?;
             if event::poll(Duration::from_secs(2))?
                 && let TermEvent::Key(k) = event::read()?
@@ -587,6 +607,20 @@ mod tests {
             now: foremain_core::time::parse_utc_seconds("2027-01-15T10:00:00Z").unwrap(),
             ..WatchState::default()
         }
+    }
+
+    #[test]
+    fn a_degraded_link_shows_in_the_header() {
+        let mut st = state();
+        st.links = vec![(
+            "team: to host-b NOT ARRIVING 18m; repair redial 2m ago".into(),
+            true,
+        )];
+        let screen = once_text(&st, 120, 12);
+        assert!(
+            screen.contains("link team: to host-b NOT ARRIVING 18m; repair redial 2m ago"),
+            "{screen}"
+        );
     }
 
     fn buses_of(env: &Env) -> Vec<String> {
