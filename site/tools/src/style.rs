@@ -22,12 +22,12 @@ pub const SYSTEM: &str = "design/system.css";
 
 /// Pages (and their own stylesheets) not yet on the system, each with the
 /// work that brings it on. Remove an entry in the change that fixes the page.
+#[rustfmt::skip] // one entry per line, so branches that each remove one merge cleanly
 pub const PENDING: &[&str] = &[
     "history/",
     "inchworm/",
     "security/",
     "wip/",
-    "setup/",
     "audit/",
 ];
 

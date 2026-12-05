@@ -28,7 +28,7 @@ Lost phone: `foremain serve revoke <phone>`, and remove it from the tailnet. Eve
 
 Some work is not code: illustrations, video, narration. Coding agents do it badly, and AI tools built for it do it well. Often the best of those tools comes with a consumer subscription you already have, used through its website. The pattern: one machine keeps a browser signed in to that subscription, a small script drives the browser, and agents call the script and get files back. The risk to weigh is the provider's terms of service, not a credential: many consumer subscriptions forbid automated use of their website, and the provider can suspend the account.
 
-Status: a registry of specialist tools in foremAIn (`foremain specialist list` and `run`, each entry naming what it makes, the command that reaches it, the account it spends, its cost unit, and whether private material may be sent to it) is written and not yet in foremAIn's main branch. Until it is, the script is your own.
+Status: a registry of specialist tools in foremAIn (`foremain specialist run`, each entry naming what it makes, the command that reaches it, the account it spends, its cost unit, and whether private material may be sent to it) is designed, not built (design 40). Until it exists, the script is your own.
 
 | Choice | Do |
 |---|---|
