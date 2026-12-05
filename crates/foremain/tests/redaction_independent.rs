@@ -1,5 +1,5 @@
-//! Design 39.6 and 39.5 C1: redaction measured on two corpora foremAIn did
-//! not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
+//! Design 39.6 and 39.5 C1: redaction measured on three corpora foremAIn
+//! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
 //!   214 rules of gitleaks (MIT License, copyright Zachary Rice;
@@ -20,8 +20,18 @@
 //!   by hand from the rule; a reader can check it against `first_group` and
 //!   `all_groups`, which hold what the rule captured. Examples whose secret
 //!   parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out:
-//!   references are kept by design. foremAIn's rules were not tuned
-//!   against this set.
+//!   references are kept by design. foremAIn's rules were measured on
+//!   this set untuned (75 missed by the rules of #4, 52 by those of #75)
+//!   and then tuned against it.
+//!
+//! - `fixtures/detect-secrets/test-cases.json.gz`: 128 positive test cases
+//!   of detect-secrets (Apache License 2.0, `fixtures/detect-secrets/LICENSE-APACHE`),
+//!   commit 5e141933554a0b74e7341841f318be21e895339c: the keyword plugin's
+//!   `*_TEST_CASES` lists, each with the secret its test expects, and the
+//!   `parametrize` cases of the other plugins marked as secrets, each with
+//!   its longest quoted string (else its longest token) as the secret.
+//!   foremAIn's rules were not tuned against this set: it was measured
+//!   once, after the rules for the Nosey Parker set were written.
 //!
 //! Samples whose secret is under 8 characters are left out of both. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -97,11 +107,21 @@ fn the_gitleaks_corpus_is_measured_and_does_not_regress() {
 }
 
 #[test]
+fn the_detect_secrets_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "detect-secrets/test-cases.json.gz",
+        "detect-secrets test cases (not tuned against)",
+        128,
+        43,
+    );
+}
+
+#[test]
 fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
     measure(
         "noseyparker/examples.json.gz",
-        "Nosey Parker examples (not tuned against)",
+        "Nosey Parker examples (tuned against)",
         356,
-        52,
+        20,
     );
 }

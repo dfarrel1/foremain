@@ -98,11 +98,17 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\b(?:EAA[A-Za-z0-9]{20,}|\d{15,16}\|[0-9A-Za-z_-]{20,})",
         r"|\bABSK[A-Za-z0-9+/]{100,}={0,2}",
         r"|\bAccountKey=[A-Za-z0-9+/]{40,}={0,2}",
+        r"|\bNR(?:AK|AA|II|JS|RA)-[0-9A-Za-z]{27}",
+        r"|\b[0-9A-Za-z]{36}NRAL\b",
+        r"|\b[0-9a-f]{32}-us\d{1,2}\b",
+        r"|\bkey-[0-9a-f]{32}\b",
+        r"|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{22,}",
+        r"|\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}",
     ))
 });
 
 /// Parts of a key or option name that say its value is a credential.
-const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
+const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|[_.-]pass\b|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
 
 /// Parts of a name that often, not always, hold a credential (`key`,
 /// `client`, `credential`): their value is withheld only when it looks
@@ -118,21 +124,21 @@ const ASSIGN_OP: &str = r"(?:=>|[:?.+|]{0,3}=)";
 /// `name := value`, `$name .= value`, `var name string = "value"`.
 static ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)([$@]?[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*{ASSIGN_OP}\s*["'`]?)([^\s"'`,;&)=][^\s"'`,;&)]*)"#
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*{ASSIGN_OP}\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&)]*)"#
     ))
 });
 
 /// The same forms with a name that may hold a credential.
 static MAYBE_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)([$@]?[A-Za-z0-9_.-]*{MAYBE_SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*(?:{ASSIGN_OP}|:)\s*["'`]?)([^\s"'`,;&)=][^\s"'`,;&)]*)"#
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{MAYBE_SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*(?:{ASSIGN_OP}|:)\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&)]*)"#
     ))
 });
 
 /// `"name": "value"` (JSON) or `name: value` at the start of a line (YAML).
 static COLON: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?im)((?:^[ \t]*-?[ \t]*|["'])[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?[ \t]*:[ \t]*["'`]?)([^\s"'`,;{{}}\[][^\s"'`,;}}]*)"#
+        r#"(?im)((?:^[ \t]*-?[ \t]*|["'{{(,][ \t]*)[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?[ \t]*:[ \t]*["'`]?)([^\s"'`,;{{}}\[][^\s"'`,;}}]*)"#
     ))
 });
 
@@ -140,7 +146,7 @@ static COLON: LazyLock<Regex> = LazyLock::new(|| {
 /// a credential-named string, then its value as the next argument.
 static CALL_PAIR: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)(["'][A-Za-z0-9_.-]*(?:{SECRET_NAME}|{MAYBE_SECRET_NAME})[A-Za-z0-9_.-]*["']\s*,\s*["'`])([^"'`\s]+)"#
+        r#"(?i)(["'][A-Za-z0-9_.-]*(?:{SECRET_NAME}|{MAYBE_SECRET_NAME})[A-Za-z0-9_.-]*["']\s*,\s*["'`]["']?)([^"'`\s]+)"#
     ))
 });
 
@@ -161,6 +167,51 @@ static FLAG: LazyLock<Regex> = LazyLock::new(|| {
 /// `curl -u user:password`, `--user 'user:password'`: the password part.
 static USER_FLAG: LazyLock<Regex> =
     LazyLock::new(|| re(r#"((?:^|\s)(?:-u|--user)[ \t]+["']?[^\s"':]*:)([^\s"']+)"#));
+
+/// Prose that states a password: `the password is 'x'`,
+/// `the default password for the user "u" is "x"`.
+static PROSE_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
+    re(r#"(?i)(\b(?:password|passphrase|passwd|pwd)\b[^\n.!?]{0,60}?\bis\s+["'])([^"'\s]{3,})"#)
+});
+
+/// A comparison with a literal: `password == "x"`, `creds.Secret != "x"`.
+static COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"(?i)([A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*\s*[!=]==?\s*["'`])([^"'`]+)"#
+    ))
+});
+
+/// A credential name and a quoted value with no operator, as Gradle and
+/// Groovy write them: `password 'x'`.
+static BARE_PAIR: LazyLock<Regex> = LazyLock::new(|| {
+    re(r#"(?im)(^[ \t]*(?:password|passwd|secret|token|api[_-]?key)[ \t]+["'])([^"'\s]+)"#)
+});
+
+/// `.netrc`: `machine h login u password p`.
+static NETRC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(\blogin\s+\S+\s+password\s+)(\S+)"));
+
+/// The password argument of a constructor that takes one:
+/// `NetworkCredential("user", "password")`.
+static CREDENTIAL_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r#"(?is)((?:NetworkCredential|DirectoryEntry|PasswordAuthentication|UsernamePasswordCredentials?|PSCredential|BasicAuth)\s*\([^()]*?,\s*["'])([^"']+)(["']\s*\))"#,
+    )
+});
+
+/// Command options that pass a password: `-u user -p password` (psexec,
+/// mysql) and PowerShell's `-Password x`, `-PersonalAPIKey 'x'`.
+static SHORT_FLAG: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r#"(?i)((?:\s-u\s+\S+\s+-p|\s-[A-Za-z]*(?:password|passwd|secret|token|apikey))\s+["']?)([^\s"']+)"#,
+    )
+});
+
+/// `Jenkins-Crumb: x` and other named headers that carry a credential.
+static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r#"(?i)((?:Jenkins-Crumb|X-Api-Key|X-Auth-Token|Api-Key|X-Access-Token)["']?\s*[:,]\s*["']?)([^\s"']{8,})"#,
+    )
+});
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -314,6 +365,19 @@ pub fn secrets(input: &str) -> String {
     });
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
+    let s = PROSE_PASSWORD.replace_all(&s, keep_or_withhold);
+    let s = COMPARISON.replace_all(&s, keep_or_withhold);
+    let s = BARE_PAIR.replace_all(&s, keep_or_withhold);
+    let s = NETRC.replace_all(&s, keep_or_withhold);
+    let s = SHORT_FLAG.replace_all(&s, keep_or_withhold);
+    let s = HEADER.replace_all(&s, keep_or_withhold);
+    let s = CREDENTIAL_CALL.replace_all(&s, |c: &Captures<'_>| {
+        if is_reference(&c[2]) {
+            c[0].to_owned()
+        } else {
+            format!("{}{WITHHELD}{}", &c[1], &c[3])
+        }
+    });
     let s = LONG_TOKEN.replace_all(&s, |c: &Captures<'_>| {
         if looks_random(&c[0]) {
             WITHHELD.to_owned()
