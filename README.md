@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-<p align="center"><strong>Run many coding agents across people and machines, with a person in charge.</strong></p>
+<p align="center"><strong>Run many coding agents across people and computers, with a person in charge and security built in.</strong></p>
+
+<p align="center">Destructive git is refused before it runs (<a href="crates/foremain/tests/parity_guards.rs">285 guard cases</a>); every link between machines requires mutual TLS (<a href="crates/abusd/tests/tls.rs#L29">test</a>); secrets are redacted from the bus and the phone: 0 of 357 test samples got through (<a href="crates/foremain/tests/serve_cli.rs#L482">test</a>); a fresh install turns nothing on (<a href="crates/foremain/tests/secure_defaults.rs#L31">test</a>); a removed member is refused on every machine without a restart (<a href="crates/foremain/tests/team_e2e.rs#L860">test</a>). <a href="https://dfarrel1.github.io/foremain/security/">Security evidence</a>: <span data-security-count>12 of 17</span> controls met, each with a passing test.</p>
 
 <p align="center">
   <a href="https://github.com/dfarrel1/foremain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/dfarrel1/foremain/ci.yml?branch=main&label=ci"></a><!-- no-personal: allow (badge service) -->
@@ -43,8 +45,6 @@ foremAIn is a system for running many coding agents across several people and co
 **Take out and read**
 - [foremAIn-lite](https://github.com/dfarrel1/foremain-lite), the [fun pack](https://dfarrel1.github.io/foremain/fun/) and [unschmuckify](https://dfarrel1.github.io/foremain/unschmuckify/) work without the rest.
 - [The site](https://dfarrel1.github.io/foremain/) has a page for each part.
-
-It is in daily use by one person, on Claude Code, across a few machines. Teams, the other harnesses and the phone page are experimental; the [work-in-progress page](https://dfarrel1.github.io/foremain/wip/) rates each capability by its evidence.
 
 <p align="center">
   <picture>
@@ -99,14 +99,14 @@ Every picture here is the `foremain` 0.1.0 release binary, run in a terminal aga
 
 | Capability | What it does | Status |
 |---|---|---|
-| [Guards](https://dfarrel1.github.io/foremain/#what) | Refuse `git reset --hard`, force pushes, forced worktree removal and edits to the main checkout, in every harness's hook and in a `git` shim | Daily use |
-| [Tracks](https://dfarrel1.github.io/foremain/#what) | One record, branch and worktree per piece of work; `track start`, `status`, `release` | Daily use |
-| [Bus](https://dfarrel1.github.io/foremain/#bus) | Messages between sessions and computers; `bus post --wait-ack` waits for the answer | Daily use |
-| [`foremain top`](https://dfarrel1.github.io/foremain/#top) | Every session of every harness on every computer, with each account's limits | Daily use |
-| [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Daily use |
+| [Guards](https://dfarrel1.github.io/foremain/#what) | Refuse `git reset --hard`, force pushes, forced worktree removal and edits to the main checkout, in every harness's hook and in a `git` shim | Built |
+| [Tracks](https://dfarrel1.github.io/foremain/#what) | One record, branch and worktree per piece of work; `track start`, `status`, `release` | Built |
+| [Bus](https://dfarrel1.github.io/foremain/#bus) | Messages between sessions and computers; `bus post --wait-ack` waits for the answer | Built |
+| [`foremain top`](https://dfarrel1.github.io/foremain/#top) | Every session of every harness on every computer, with each account's limits | Built |
+| [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Built |
 | [Skills](skills/) | Tracks, the bus, close-out, handoff, inchworm and eleven more, scored with and without the skill below | Built |
 | [Audit](https://dfarrel1.github.io/foremain/audit/) | `foremain audit`: the time and money agents spent on waste this week, read from local logs, no network | Built |
-| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Experimental |
+| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Written |
 | [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
 Every command, grouped by area, is in [docs/commands.md](docs/commands.md).
