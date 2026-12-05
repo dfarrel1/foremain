@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::track::{
-    self, ACTIVE_DIR, COMPLETED_DIR, Completed, KeyError, ParseError, TRACKER_LAYOUT_VERSION, Track,
+    self, ACTIVE_DIR, COMPLETED_DIR, Completed, DoneWhen, KeyError, ParseError,
+    TRACKER_LAYOUT_VERSION, Track,
 };
 use foremain_core::track_rules::{self as rules, MergeVerdict};
 use foremain_core::yaml::Node;
@@ -95,7 +96,12 @@ pub fn command() -> Command {
                 .arg(opt("scope", "PATHS", "Comma-separated paths (replaces the scope)"))
                 .arg(opt("note", "TEXT", "Replaces the notes"))
                 .arg(opt("eta", "WHEN", "Expected time to finish"))
-                .arg(opt("cluster", "NAME", "Cluster name; empty clears it").hide(true)),
+                .arg(opt("cluster", "NAME", "Cluster name; empty clears it").hide(true))
+                .arg(opt("done-when", "ITEM", "Add a done-when item, or name the one --evidence is for"))
+                .arg(
+                    opt("evidence", "EVIDENCE", "Evidence the --done-when item is met: ran: <command> -> <output>, test: <name>, read: <path>:<line>, or code: <path>:<line> `<code>` <what it does>")
+                        .requires("done-when"),
+                ),
         )
         .subcommand(
             Command::new("release")
@@ -741,11 +747,65 @@ fn update(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
         eta: o(m, "eta"),
         cluster: o(m, "cluster"),
     };
-    let t = rules::updated(t, ctx.now, &u);
+    let mut t = rules::updated(t, ctx.now, &u);
+    if let Some(item) = o(m, "done-when") {
+        let evidence = s(m, "evidence");
+        if !evidence.is_empty()
+            && let Err(why) = rules::evidence(&evidence)
+        {
+            return Err(format!(
+                "refused: {evidence:?} is not evidence: {why}\n  why: release checks each done-when item's evidence, so it must be in a form that can be checked\n  fix: foremain track update {name} --done-when {item:?} --evidence \"ran: <command> -> <output>\" (or test: <name>, read: <path>:<line>, code: <path>:<line> `<code>` <what it does>)"
+            ));
+        }
+        match t.done_when.iter_mut().find(|d| d.item == item) {
+            Some(d) if !evidence.is_empty() => d.evidence = evidence,
+            Some(_) => {}
+            None => t.done_when.push(DoneWhen { item, evidence }),
+        }
+    }
     store.write_sentinel(io)?;
     write_atomic(&path, t.to_yaml().as_bytes())?;
     say!(io.err, "updated {name:?} (status {})", t.status);
     Ok(0)
+}
+
+/// A file's text at `HEAD`, exactly as committed.
+fn file_at_head(repo: &Repo, path: &str) -> Option<String> {
+    match foremain_git::git(
+        ["show", &format!("HEAD:{path}")],
+        Some(&repo.root),
+        Duration::from_secs(30),
+    ) {
+        Outcome::Success(o) => Some(o.stdout),
+        _ => None,
+    }
+}
+
+/// Each done-when item whose evidence is missing or does not hold at
+/// `HEAD`, with why.
+fn done_when_problems(repo: &Repo, items: &[DoneWhen]) -> Vec<(String, String)> {
+    use rules::Evidence;
+    items
+        .iter()
+        .filter_map(|d| {
+            let why = match rules::evidence(&d.evidence) {
+                Err(why) => Some(why),
+                Ok(Evidence::Ran | Evidence::Test) => None,
+                Ok(Evidence::Read { path, line }) => match file_at_head(repo, &path) {
+                    None => Some(format!("{path} does not exist at HEAD")),
+                    Some(t) if t.lines().count() < line => Some(format!(
+                        "{path} has {} lines at HEAD; the evidence cites line {line}",
+                        t.lines().count()
+                    )),
+                    Some(_) => None,
+                },
+                Ok(Evidence::Code(c)) => {
+                    foremain_core::code_claims::check(&c, file_at_head(repo, &c.path).as_deref())
+                }
+            };
+            why.map(|w| (d.item.clone(), w))
+        })
+        .collect()
 }
 
 /// The outcome of the merge check.
@@ -868,6 +928,17 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
     } else {
         t.branch.clone()
     };
+    if allow.is_empty() {
+        let problems = done_when_problems(repo, &t.done_when);
+        if !problems.is_empty() {
+            return Err(rules::evidence_refusal(&name, &problems));
+        }
+    } else if !t.done_when.is_empty() {
+        say!(
+            io.err,
+            "  done-when: not checked; released with --allow-unmerged: {allow}"
+        );
+    }
     let verdict = release_verdict(repo, &name, &branch, &allow, io)?;
     let c = rules::released(
         &t,

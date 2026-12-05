@@ -426,6 +426,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
+| `foremain code-claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
 | `foremain review --harness codex\|claude-code [--base <ref>] [--spec <path>]` | Read-only review of the change in a fresh headless turn; fails if the reviewer changed the tree (15.2) | New |
 | `foremain scan [<path>...] [--json]` | Scan agent configuration of every installed harness, or the named paths; exit 1 on any finding (15.8) | New |
 | `foremain serve [run]` | Serve the phone page on the declared private listener (section 11) | New |
@@ -997,6 +998,12 @@ Configuration, `review.inchworm` in `${XDG_CONFIG_HOME}/foremain/config.yaml` (o
 | `sources` | the three above |
 
 Designed: other harnesses (Gemini CLI, pi), publishing the page from the run where a publishing tool is reachable headless, and a comparison with the previous day's numbers computed by the collector rather than read by the model.
+
+### 15.11 Evidence for done-when items
+
+**Written** (code and tests on fixture repos: `crates/foremain/tests/track.rs` `release_refuses_done_when_items_without_evidence`).
+
+A track record may list `done_when` items, each with its `evidence` (record v2; a record without them reads and writes back unchanged). `foremain track update <name> --done-when "<item>" [--evidence "<evidence>"]` adds an item or sets its evidence. Evidence takes one of four forms: `ran: <command> -> <output>`, `test: <name>`, `read: <path>:<line>`, or a code claim `` code: <path>:<line> `<quoted code>` <what it does> `` (29.5). `foremain track release` refuses while any item has no evidence, evidence in none of the forms, a `read:` line past the file's end at `HEAD`, or a code claim whose cited lines at `HEAD` no longer contain the quote; the refusal lists each item with why, and the fix. `--allow-unmerged "<reason>"` (work abandoned or landed another way) skips the check and says so. The released record keeps the items and their evidence.
 
 ## 16. Practices
 
@@ -2203,7 +2210,7 @@ A sender checks delivery the same way: `foremain bus post ... --to <recipient> -
 
 ## 29. Autonomy by model capability
 
-**Status:** designed, not built. The build order (29.10) marks each step as it lands.
+**Status:** designed, not built, except code claims and their failure count (29.5), which are written. The build order (29.10) marks each step as it lands.
 
 How much a session may do without a person depends on the model running it. A session on a frontier model works as it does today. A session on a smaller, local or unidentified model gets fewer unattended actions, more points where a named person approves the next step, and a check that every "tests pass", "deployed", "verified" or "fixed" it writes is backed by a command and its output in its own transcript. The rules are enforced by the guards and hooks of section 9, not offered as advice.
 
@@ -2343,8 +2350,11 @@ Evidence:
 | `ran: <command>` | That command (whitespace collapsed; a prefix of at least 12 characters matches) with a result, after the step's last edit |
 | `test: <name or command> failed before, passes after` | A test or check command naming it that failed before the step's first edit, and one that passed after its last |
 | `read: <path>:<line>` | A read of that path covering that line (a `Read` whose range includes it, or a shell read of the file) |
+| `` code: <path>:<line>[-<line>] `<quoted code>` <what it does> `` | The cited lines, read at the current commit, still contain the quoted code (whitespace runs collapsed) |
 
-A missing block, or a line that does not hold, sends the agent back naming the line. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
+A missing block, or a line that does not hold, sends the agent back naming the line.
+
+**Code claims** (written: `foremain_core::code_claims`, `foremain code-claims check`, tests in `crates/foremain/tests/code_claims.rs`). A claim about what code does ("X does Y") is written as a `code:` line: the citation, the code it rests on in backquotes, and the statement. `foremain code-claims check [FILE] [--rev <rev>]` reads every `code:` line in a reply, PR body or track record and re-reads the cited lines at the commit (default `HEAD`); a claim whose cited lines no longer contain the quote fails, and the message says where the quote is now, or that it is gone. The reviewer (15.2) re-reads the same claims for meaning. Failures are counted per claim (path, quote and statement, not line numbers) in `${XDG_STATE_HOME}/foremain/code-claims/<repo>.json`. The second failure of the same claim exits 3 and holds the repo: `foremain asks raise` is refused until a run of `claims check` in which every claim stands, so the session re-reads the code and re-plans (rewrites or drops the claim) instead of retrying, before it tells the person. A harness whose transcript foremAIn cannot read fails closed below frontier: the claim is refused and the message says the evidence cannot be read for that harness, so the agent states what it ran instead of claiming the result.
 
 ### 29.6 Step size
 
@@ -2383,7 +2393,7 @@ These rules catch the mistakes a smaller model makes in good faith: claiming a t
 | C2 | Review asks (29.4): `kind`, `expert`, `action`, diff and evidence capture, terminal-only answers, delivery step, the pause | designed |
 | C3 | Tier policy in `guard.capability` (29.3): unattended runs, phase boundaries, live actions, writes outside the worktree, step size and holds (29.6) | designed |
 | C4 | Protected task classes (29.7) | designed |
-| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed |
+| C5 | Transcript evidence reader for Claude Code, the claim check on replies and PR text, and evidence before "done" (29.5) | designed; code claims, their failure count and the `asks raise` hold are written |
 | C6 | Codex rollout evidence reader; the other harnesses' readers after their transcript measurements | designed |
 | C7 | `foremain scan` sandbox finding for sessions below frontier (29.9) | designed |
 

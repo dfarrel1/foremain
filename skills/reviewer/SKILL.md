@@ -37,8 +37,9 @@ change anything.
    pass, tests that do not test what they claim, claims in the PR text the
    code does not back.
 4. Re-read every code claim in the change's text ("X does Y", cited as
-   `path:line`) at the current commit. If the cited lines no longer say it,
-   the claim is a finding.
+   `path:line`, written `` code: path:line `quoted code` what it does ``)
+   at the current commit. If the cited lines no longer say it, the claim
+   is a finding.
 5. Skip style, naming and formatting unless they hide a defect.
 
 Answer with one line per finding: `must|should: path:line: what is wrong,

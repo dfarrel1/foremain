@@ -13,6 +13,7 @@ pub mod capacity;
 pub mod cards;
 pub mod claim;
 pub mod closeout;
+pub mod code_claims;
 pub mod coldstart;
 pub mod command;
 pub mod config_scan;

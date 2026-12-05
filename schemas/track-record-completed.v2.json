@@ -16,6 +16,13 @@
         "$ref": "#/$defs/SweepEntry"
       }
     },
+    "done_when": {
+      "description": "The done-when items and their evidence, as released. Record v2;\nomitted when empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DoneWhen"
+      }
+    },
     "final_commit": {
       "description": "The commit that finished it.",
       "type": "string",
@@ -67,6 +74,24 @@
     "name"
   ],
   "$defs": {
+    "DoneWhen": {
+      "description": "One done-when item of a track and the evidence that it is met (design\n15.11). `track release` refuses while any item has no evidence.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "The evidence: `ran: <command> -> <output>`, `test: <name>`,\n`read: <path>:<line>` or `` code: <path>:<line> `<quote>` <what it does> ``.\nEmpty until the item is met.",
+          "type": "string",
+          "default": ""
+        },
+        "item": {
+          "description": "What must be true for the track to be done.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ]
+    },
     "SweepEntry": {
       "description": "One commit swept into a track or a release.",
       "type": "object",

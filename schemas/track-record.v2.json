@@ -29,6 +29,13 @@
         "type": "string"
       }
     },
+    "done_when": {
+      "description": "What must be true for the track to be done, each with its evidence.\nRecord v2; omitted when empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DoneWhen"
+      }
+    },
     "eta": {
       "description": "Expected time to finish, free form.",
       "type": "string",
@@ -103,6 +110,24 @@
     "name"
   ],
   "$defs": {
+    "DoneWhen": {
+      "description": "One done-when item of a track and the evidence that it is met (design\n15.11). `track release` refuses while any item has no evidence.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "The evidence: `ran: <command> -> <output>`, `test: <name>`,\n`read: <path>:<line>` or `` code: <path>:<line> `<quote>` <what it does> ``.\nEmpty until the item is met.",
+          "type": "string",
+          "default": ""
+        },
+        "item": {
+          "description": "What must be true for the track to be done.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ]
+    },
     "SweepEntry": {
       "description": "One commit swept into a track or a release.",
       "type": "object",
