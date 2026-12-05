@@ -445,6 +445,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
 | `foremain forge pr automerge <pr\|branch> [--on-review] [--method merge\|squash\|rebase]` | Turn on the forge's auto-merge so the merge queue merges the PR when its checks pass; with `--on-review`, first wait for its review round to pass (25.5) | A session watching a PR to merge it |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
+| `foremain retention [--days N] [--apply] [--json]` | Remove what is older than the retention period from every store foremAIn writes; a dry run until `--apply`; nothing without a period (39.10) | New |
 | `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside a job runner's relay |
 | `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
@@ -724,6 +725,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Webhook receiver | Off; forges are polled | `forge.webhook` |
 | Fewer unattended actions for sessions on smaller, local or unidentified models (29) | On: a session's tier comes from its model; unknown counts as limited; frontier sessions are unchanged | `capability.tier` or `capability.models` in the user config, or `foremain capability set` from a terminal |
 | Specialist calls (spend a subscription; send a brief off the machine) (40) | No entry exists; an entry with `private: false` refuses a call without `--public` | An entry in `specialists/`, then `foremain specialist run` |
+| Removing old lines from foremAIn's stores (39.10) | No period set; nothing removed; a dry run without `--apply` | `retention.days` in the user config, then `foremain retention --apply` |
 | Telemetry export (26) | Nothing exported; no endpoint set | `OTEL_EXPORTER_OTLP_ENDPOINT`, or `endpoint` in `${XDG_CONFIG_HOME}/foremain/otel.json` |
 
 ### 13.2 Deletion
@@ -3355,7 +3357,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
 | 5b. Member removal | C12 removed party can neither send nor read; what they held is listed | sending and reading written; listing designed |
 | 5c. Credential revocation | C13 phone device revoke; C14 machine revoke; C15 forge tokens through the `secrets` interface | C13 written; C14 reload written (20.8), its test designed, and C9 for TLS; C15 designed (14.3) |
-| 5d. Log retention | C16 a set retention period enforced over every store foremAIn writes (39.10) | not built |
+| 5d. Log retention | C16 a set retention period enforced over every store foremAIn writes (39.10) | written |
 | 6. Privacy hardening before trusting across personal accounts | All of the above; the pilot's exit criteria (39.11) | designed |
 
 **Baseline items.**
@@ -3404,7 +3406,7 @@ Every control has a test that runs without a person, and the same result every r
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
 | C14 machine revoke | Two daemons of one party; a machine's key removed from `trust.json` while both run | Events signed by the removed key refused within `reload_ms`, no restart | every PR | reload written (20.8); this test designed |
 | C15 forge credential revocation | Forgejo job: a token used through `secrets` is revoked; the next forge command fails closed and names the fix | No retry with a cached value | every PR | designed |
-| C16 retention | `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10 with modification times on both sides of the period; `foremain retention apply` | Nothing older than the period remains in any store; nothing newer is touched; a dry run lists the same files | every PR | not built |
+| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 12 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
 
 ### 39.6 Redaction (written)
 
@@ -3462,22 +3464,24 @@ Team membership follows the organization's identity provider, so a person's acce
 
 A membership check (`foremain team check-members`, run by the keeper daily when `team.membership_check: on`) compares the directory with the organization and raises an ask to an admin for each person no longer a member. Removal stays a signed commit by a person: an identity change never edits the directory by itself.
 
-### 39.10 Retention (not built)
+### 39.10 Retention (written)
 
-A team sets one retention period; every store foremAIn writes keeps nothing older than it. Off until set, because deletion is never a default (13.2).
+A person or team sets one retention period, and `foremain retention --apply` leaves nothing older than it in any store foremAIn writes. Off until a period is set, because deletion is never a default (13.2).
 
-| Store | Today |
-|---|---|
-| Bus files `agent-bus/buses/<bus>/<ns>.jsonl` and their monthly archives `<ns>.jsonl-YYYY-MM` | Rotated monthly, archives kept with no limit |
-| `audit.jsonl`, `gate.log` | Append-only, no limit |
-| `serve/actions.log`, `foremain.log`, `deliver.log`, session activity streams | Capped at 256 KB |
-| Bus hops spool, otel spool | Kept near 4 MB |
-| Session registry, maps | Pruned after 7 days |
-| Answered and dismissed asks | Pruned after 1 day |
-| Usage ledger `usage/ledger-YYYY-MM.jsonl`, peripheral `resources.jsonl` | No limit |
-| Health files, converge state, devices, keys | Current state only |
+`foremain retention [--days N] [--apply] [--json]` takes the period from `--days` or `retention.days` in `${XDG_CONFIG_HOME}/foremain/config.yaml`; with neither it says so and removes nothing. Without `--apply` it lists each store file and how many lines would go, and changes nothing. Each line's time is read from the line itself: a JSON object's `ts`, `at` or `time` (RFC 3339, or Unix seconds or milliseconds) or `ts_ns`, else an RFC 3339 time that starts the line. A monthly archive wholly before the cutoff is deleted; any other file is rewritten without its older lines, atomically (temporary file and rename, mode 0600), and read again if it grew while being rewritten. A line with no time is kept and counted. Readers tolerate a file that shrank: the bus and `abusd` rescan a file smaller than their offset (12.1). The logic is `foremain_core::retention`; the command is `crates/foremain/src/retention_cmd.rs`.
 
-Design: `retention.days` in the user config or the team's desired state; `foremain retention apply` (dry run by default, `--apply` to delete) removes whole archive files older than the period and rewrites append-only files without lines older than it, atomically; the keeper runs it daily when set. Bus catch-up never asks a peer for events older than the period. Every run is an audit line naming the counts removed per store.
+| Store under `${XDG_STATE_HOME}` | Without a period | With a period |
+|---|---|---|
+| Bus files `agent-bus/buses/<bus>/<ns>.jsonl` and their monthly archives `<ns>.jsonl-YYYY-MM` | Rotated monthly, archives kept with no limit | Older lines removed; archives wholly older deleted |
+| `foremain/audit.jsonl` | Append-only, no limit | Older lines removed |
+| `foremain/serve/actions.log`, `foremain/foremain.log`, `foremain/deliver.log`, session activity streams `foremain/sessions/*.events.jsonl` | Capped at 256 KB | Older lines removed |
+| Bus hops spool and otel spool `foremain/otel/*.jsonl` | Kept near 4 MB | Older lines removed |
+| Usage ledger `foremain/usage/ledger-YYYY-MM.jsonl`, peripheral `foremain/peripheral/resources.jsonl` | No limit | Older lines removed; ledger months wholly older deleted |
+| Session registry, maps | Pruned after 7 days | Unchanged |
+| Answered and dismissed asks | Pruned after 1 day | Unchanged |
+| Health files, converge state, devices, keys | Current state only | Unchanged |
+
+Designed, not built: `retention.days` in the team's desired state (22), the keeper running it daily when set, bus catch-up never asking a peer for events older than the period, and an audit line per run with the counts per store. `gate.log` lives in a repository's records directory and is not a store under `${XDG_STATE_HOME}`.
 
 ### 39.11 Pilot plan
 
@@ -3492,7 +3496,7 @@ A second person uses foremAIn with the first on repositories that hold nothing s
 | 5 | Normal work for a week: claims, asks routed between the two, bus posts | Bus files on both machines scanned with the corpus scanner: zero credentials |
 | 6 | Drill: member removal | The second person is removed; within `reload_ms` their posts are refused on the first person's daemon, they receive nothing new, and the list of what they held is recorded (C12) |
 | 7 | Drill: credential revocation | A phone device revoked (401 on every route), a machine revoked (its events refused), and a forge token revoked (the next forge command fails closed) (C13, C14, C15) |
-| 8 | Drill: retention | With `retention.days` set, `foremain retention apply` leaves nothing older than the period in any store of 39.10 on either machine (C16) |
+| 8 | Drill: retention | With `retention.days` set, `foremain retention --apply` leaves nothing older than the period in any store of 39.10 on either machine (C16) |
 
 Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/team-e2e.md`'s live tier, and the evidence page shows each as passing. Sensitive repositories, the phone interface and the keeper are turned on only after that.
 
@@ -3507,7 +3511,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
 | S2 | C12 list of what a removed party held; C8 refusal of a plaintext team link; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
-| S3 | C16 retention | `retention.rs` |
+| S3 (written) | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C9 machine certificate revocation | Two-daemon revocation test |
 | S6 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
