@@ -562,3 +562,13 @@ fn top_without_a_terminal_names_once_and_json() {
         o.err
     );
 }
+
+/// With nothing to report and stdout piped, `status` prints nothing: the
+/// "nothing to report" line is for a person at a terminal only.
+#[test]
+fn status_piped_with_nothing_to_report_is_empty() {
+    let w = W::new(false);
+    let o = w.run(&["status"]);
+    assert_eq!(o.code, 0, "stderr: {}", o.err);
+    assert!(o.out.is_empty(), "stdout: {:?}", o.out);
+}
