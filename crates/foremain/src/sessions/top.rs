@@ -21,6 +21,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use foremain_core::peripheral_resources::{Level, Resources};
+
 use super::accounts::{self, Cache};
 use super::ctx::{Ctx, SessionsConfig};
 
@@ -72,8 +74,12 @@ pub struct TopState {
     pub accounts: Vec<Cache>,
     /// Bus health lines: (computer, line).
     pub buses: Vec<(String, String)>,
+    /// CPU, memory and disk per computer, with disk forecasts (30.8).
+    pub resources: BTreeMap<String, Resources>,
     /// A one-line message for the footer (the result of the last key).
     pub flash: String,
+    /// Rows that matter per computer in the last peripheral fleet check.
+    pub drift: BTreeMap<String, usize>,
 }
 
 impl TopState {
@@ -99,7 +105,11 @@ impl TopState {
     /// Lines of the session list.
     pub fn lines(&self, width: usize) -> Vec<VLine> {
         let mut v = if self.opts.show_summary {
-            session_view::digest_lines(&self.overview, self.now)
+            session_view::digest_lines_with(
+                &self.overview,
+                self.now,
+                &session_view::repeat_failures(&self.rows),
+            )
         } else {
             Vec::new()
         };
@@ -226,6 +236,60 @@ fn pad(s: &str, w: usize) -> String {
 fn rpad(s: &str, w: usize) -> String {
     let c = session_view::clip(s, w);
     format!("{}{c}", " ".repeat(w.saturating_sub(c.chars().count())))
+}
+
+/// One line per bus and peer, the columns aligned across every computer's
+/// rows: bus, peer, then each direction coloured by its state (green
+/// delivering, amber slow, red not arriving, grey not joined or unknown).
+fn bus_rows(st: &TopState) -> Vec<Line<'static>> {
+    use crate::bus_status::{Level, parse_line};
+    let rows: Vec<(String, crate::bus_status::Row)> = st
+        .buses
+        .iter()
+        .map(|(m, b)| {
+            let who = if *m == st.me {
+                String::new()
+            } else {
+                format!("{m}: ")
+            };
+            (who, parse_line(b))
+        })
+        .collect();
+    let who_w = rows
+        .iter()
+        .map(|(w, _)| w.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut widths = [0usize; 4];
+    for (_, r) in &rows {
+        if r.len() > 1 {
+            for (i, (t, _)) in r.iter().take(4).enumerate() {
+                widths[i] = widths[i].max(t.chars().count());
+            }
+        }
+    }
+    rows.into_iter()
+        .map(|(who, r)| {
+            let mut spans = vec![Span::styled(format!("   {who:<who_w$}"), dim())];
+            let n = r.len();
+            for (i, (t, level)) in r.into_iter().enumerate() {
+                let style = match level {
+                    Level::Label => Style::new(),
+                    Level::Good => Style::new().fg(Color::Green),
+                    Level::Slow => Style::new().fg(Color::Yellow),
+                    Level::Bad => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+                    Level::Idle => Style::new().fg(Color::DarkGray),
+                };
+                let text = if i < 4 && i + 1 < n && n > 1 {
+                    format!("{t:<w$}  ", w = widths[i])
+                } else {
+                    format!("{t}  ")
+                };
+                spans.push(Span::styled(text, style));
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
 fn dim() -> Style {
@@ -436,6 +500,37 @@ fn account_lines(st: &TopState, colors: &BTreeMap<String, Color>, w: usize) -> V
     out
 }
 
+/// A headroom reading's colour: dim with room, yellow close, red out.
+fn level_style(l: Level) -> Style {
+    match l {
+        Level::Ok => dim(),
+        Level::Warn => Style::new().fg(Color::Yellow),
+        Level::Critical => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+    }
+}
+
+/// Lay chips left to right, starting a new line when the next one would
+/// pass `w` columns; a chip is never split.
+fn pack(chips: Vec<Vec<Span<'static>>>, w: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut line = vec![Span::styled(" ", dim())];
+    let mut used = 1;
+    for chip in chips {
+        let cw: usize = chip.iter().map(|s| s.content.chars().count()).sum();
+        if used > 1 && used + cw > w {
+            lines.push(Line::from(std::mem::replace(
+                &mut line,
+                vec![Span::styled(" ", dim())],
+            )));
+            used = 1;
+        }
+        used += cw;
+        line.extend(chip);
+    }
+    lines.push(Line::from(line));
+    lines
+}
+
 /// Render one frame.
 #[allow(clippy::too_many_lines)]
 pub fn render(f: &mut Frame, st: &TopState) {
@@ -465,18 +560,25 @@ pub fn render(f: &mut Frame, st: &TopState) {
     }
     out.push(Line::from(head));
 
-    // Each computer: its colour, session count and freshness.
-    let mut chips = vec![Span::styled(" ", dim())];
+    // Each computer: its colour, session count, freshness and headroom
+    // (30.8), wrapped onto more lines when they do not fit.
+    let mut chips: Vec<Vec<Span>> = Vec::new();
     for (m, c) in &colors {
         let n = st.rows.iter().filter(|r| &r.machine == m).count();
         let fresh = st.fresh.get(m).map_or("", String::as_str);
-        chips.push(Span::styled(
+        let mut chip = vec![Span::styled(
             format!("▌{m}"),
             Style::new().fg(*c).add_modifier(bold),
-        ));
-        chips.push(Span::styled(
+        )];
+        if let Some(b) = drift_badge(st.drift.get(m).copied()) {
+            chip.push(Span::styled(
+                b,
+                Style::new().fg(Color::Yellow).add_modifier(bold),
+            ));
+        }
+        chip.push(Span::styled(
             format!(
-                " {n} · {fresh}{}   ",
+                " {n} · {fresh}{}",
                 if *m == st.me { " (this computer)" } else { "" }
             ),
             if fresh.contains("exit") || fresh.contains("no route") || fresh.contains("timed out") {
@@ -485,14 +587,20 @@ pub fn render(f: &mut Frame, st: &TopState) {
                 dim()
             },
         ));
+        for item in st.resources.get(m).map_or_default(Resources::headroom) {
+            chip.push(Span::styled(" · ", dim()));
+            chip.push(Span::styled(item.text, level_style(item.level)));
+        }
+        chip.push(Span::raw("   "));
+        chips.push(chip);
     }
     if let Some(only) = &st.opts.only {
-        chips.push(Span::styled(
+        chips.push(vec![Span::styled(
             format!("showing only {only} (m)"),
             Style::new().fg(Color::Yellow),
-        ));
+        )]);
     }
-    out.push(Line::from(chips));
+    out.extend(pack(chips, w));
 
     // Body.
     let lines = st.lines(w);
@@ -638,29 +746,14 @@ pub fn render(f: &mut Frame, st: &TopState) {
     }
     if !st.buses.is_empty() {
         body.push(Line::from(""));
-        let mut spans = vec![Span::styled(" BUSES ", Style::new().add_modifier(bold))];
-        for (m, b) in &st.buses {
-            let warn = b.starts_with("WARN");
-            let text = b.strip_prefix("WARN ").unwrap_or(b);
-            let text = text.strip_prefix("bus ").unwrap_or(text);
-            let who = if *m == st.me {
-                String::new()
-            } else {
-                format!("{m}: ")
-            };
-            spans.push(Span::styled(
-                format!("  {who}{text}"),
-                if warn {
-                    Style::new().fg(Color::Red)
-                } else {
-                    dim()
-                },
-            ));
-        }
-        body.push(Line::from(spans));
+        body.push(Line::styled(
+            " BUSES",
+            Style::new().add_modifier(Modifier::BOLD),
+        ));
+        body.extend(bus_rows(st));
     }
 
-    let room = h.saturating_sub(3);
+    let room = h.saturating_sub(out.len() + 1);
     let top = sel_line
         .saturating_sub(room / 3)
         .min(body.len().saturating_sub(room));
@@ -684,18 +777,26 @@ pub fn render(f: &mut Frame, st: &TopState) {
 /// One other computer's rows, refreshed in the background over SSH.
 #[derive(Debug, Default)]
 pub struct Remote {
-    rows: Vec<Row>,
-    accounts: Option<Cache>,
-    buses: Vec<String>,
+    doc: RemoteDoc,
     at: i64,
     err: String,
 }
 
-/// What one `top --json` document carries: rows, the account cache, bus lines.
-pub type RemoteDoc = (Vec<Row>, Option<Cache>, Vec<String>);
+/// What one `top --json` document carries.
+#[derive(Debug, Default)]
+pub struct RemoteDoc {
+    /// Its sessions.
+    pub rows: Vec<Row>,
+    /// Its account cache.
+    pub accounts: Option<Cache>,
+    /// Its bus health lines.
+    pub buses: Vec<String>,
+    /// Its CPU, memory and disk (30.8).
+    pub resources: Option<Resources>,
+}
 
-/// Read one `top --json` document: the rows, the accounts and bus lines
-/// that ride along. Rows with no computer take `host`'s name.
+/// Read one `top --json` document: the rows, and the accounts, bus lines
+/// and resources that ride along. Rows with no computer take `host`'s name.
 pub fn read_remote(host: &str, text: &str, now: i64) -> Result<RemoteDoc, String> {
     let rows = session_view::parse_remote(text, now)?
         .into_iter()
@@ -716,7 +817,16 @@ pub fn read_remote(host: &str, text: &str, now: i64) -> Result<RemoteDoc, String
         .and_then(|v| v.get("buses").cloned())
         .and_then(|b| serde_json::from_value::<Vec<String>>(b).ok())
         .unwrap_or_default();
-    Ok((rows, accounts, buses))
+    let resources = v
+        .as_ref()
+        .and_then(|v| v.get("resources").cloned())
+        .and_then(|r| serde_json::from_value::<Resources>(r).ok());
+    Ok(RemoteDoc {
+        rows,
+        accounts,
+        buses,
+        resources,
+    })
 }
 
 fn spawn_remote(config: SessionsConfig, host: String, every: Duration) -> Arc<Mutex<Remote>> {
@@ -729,10 +839,8 @@ fn spawn_remote(config: SessionsConfig, host: String, every: Duration) -> Arc<Mu
             let now = super::ctx::unix_now();
             let mut r = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match o.and_then(|text| read_remote(&host, &text, now)) {
-                Ok((rows, accounts, buses)) => {
-                    r.rows = rows;
-                    r.accounts = accounts;
-                    r.buses = buses;
+                Ok(doc) => {
+                    r.doc = doc;
                     r.at = now;
                     r.err.clear();
                 }
@@ -773,12 +881,20 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
         .collect();
     st.fresh.clear();
     st.fresh.insert(ctx.machine.clone(), "live".into());
+    st.resources.clear();
+    st.resources.insert(
+        ctx.machine.clone(),
+        crate::peripheral::resources::sample(&ctx.state, ctx.now),
+    );
     for (host, r) in remotes {
         let r = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        rows.extend(r.rows.iter().cloned());
-        st.accounts.extend(r.accounts.iter().cloned());
+        rows.extend(r.doc.rows.iter().cloned());
+        st.accounts.extend(r.doc.accounts.iter().cloned());
         st.buses
-            .extend(r.buses.iter().map(|b| (host.clone(), b.clone())));
+            .extend(r.doc.buses.iter().map(|b| (host.clone(), b.clone())));
+        if let Some(res) = &r.doc.resources {
+            st.resources.insert(host.clone(), res.clone());
+        }
         let mut f = if r.at > 0 {
             format!("{} ago", session_view::ago(ctx.now, r.at))
         } else {
@@ -806,6 +922,14 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
     st.now = ctx.now;
     st.progress = super::maps::progress(ctx);
     st.overview = super::maps::overview(ctx);
+    st.drift = crate::peripheral::fleet::load(&ctx.state)
+        .map_or_default(|s| crate::peripheral::fleet::badges(&s));
+}
+
+/// The drift badge after a computer's name: ` ≠3` when the last fleet
+/// check found three rows that matter, nothing when none.
+pub fn drift_badge(matters: Option<usize>) -> Option<String> {
+    matters.filter(|n| *n > 0).map(|n| format!(" ≠{n}"))
 }
 
 /// The terminal device of a process (`/dev/ttys003`), from `ps`.
@@ -836,10 +960,8 @@ pub fn once(ctx: &Ctx, hosts: &[String], width: u16) -> Result<String, String> {
                     match super::remote::rows_of(config, h, &mut good)
                         .and_then(|t| read_remote(h, &t, now))
                     {
-                        Ok((rows, accounts, buses)) => {
-                            r.rows = rows;
-                            r.accounts = accounts;
-                            r.buses = buses;
+                        Ok(doc) => {
+                            r.doc = doc;
                             r.at = now;
                         }
                         Err(e) => session_view::clip(&e, 60).clone_into(&mut r.err),
@@ -973,6 +1095,13 @@ pub fn run(ctx: &Ctx, hosts: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drift_badge_shows_only_rows_that_matter() {
+        assert_eq!(drift_badge(Some(3)).as_deref(), Some(" ≠3"));
+        assert_eq!(drift_badge(Some(0)), None);
+        assert_eq!(drift_badge(None), None);
+    }
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -994,11 +1123,14 @@ mod tests {
         };
         for m in ["laptop", "buildbox", "runner"] {
             let text = std::fs::read_to_string(format!("{FIX}/{m}.json")).unwrap();
-            let (rows, acc, buses) = read_remote(m, &text, NOW).unwrap();
-            st.rows.extend(rows);
-            st.accounts.extend(acc);
+            let doc = read_remote(m, &text, NOW).unwrap();
+            st.rows.extend(doc.rows);
+            st.accounts.extend(doc.accounts);
             st.buses
-                .extend(buses.into_iter().map(|b| (m.to_owned(), b)));
+                .extend(doc.buses.into_iter().map(|b| (m.to_owned(), b)));
+            if let Some(r) = doc.resources {
+                st.resources.insert(m.to_owned(), r);
+            }
             st.fresh.insert(
                 m.into(),
                 if m == "laptop" {
@@ -1033,10 +1165,101 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn buses_draw_one_row_per_bus_and_peer_coloured_by_direction() {
+        let st = TopState {
+            me: "laptop".into(),
+            now: NOW,
+            buses: vec![
+                ("laptop".into(), "ops · cloud · not joined yet".into()),
+                ("laptop".into(), "ops · desktop · desktop → laptop 28s ago · laptop → desktop 40s ago · 2 reconnect(s) in 1h".into()),
+                (
+                    "laptop".into(),
+                    "WARN docs · desktop · desktop → laptop 6m ago (slow) · laptop → desktop NOT ARRIVING 18m · repair redial 10s ago".into(),
+                ),
+                ("buildbox".into(), "bus team-bus: last from buildbox 1m".into()),
+            ],
+            ..TopState::default()
+        };
+        let s = screen(&st, 120, 12);
+        let at = pos(&s, " BUSES");
+        let rows = &s[at + 1..at + 5];
+        assert!(
+            rows[0].contains("ops")
+                && rows[0].contains("cloud")
+                && rows[0].contains("not joined yet"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[1].contains("desktop → laptop 28s ago")
+                && rows[1].contains("laptop → desktop 40s ago"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[2].contains("laptop → desktop NOT ARRIVING 18m")
+                && rows[2].contains("repair redial"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[3].contains("buildbox:") && rows[3].contains("team-bus"),
+            "{rows:?}"
+        );
+        // Columns line up: each "from" starts at the same place.
+        assert_eq!(rows[1].find('→'), rows[2].find('→'), "{rows:?}");
+
+        let lines = bus_rows(&st);
+        let colour = |row: usize, text: &str| {
+            lines[row]
+                .spans
+                .iter()
+                .find(|sp| sp.content.contains(text))
+                .and_then(|sp| sp.style.fg)
+        };
+        assert_eq!(colour(0, "not joined yet"), Some(Color::DarkGray));
+        assert_eq!(colour(1, "desktop → laptop 28s"), Some(Color::Green));
+        assert_eq!(colour(1, "laptop → desktop 40s"), Some(Color::Green));
+        assert_eq!(colour(1, "reconnect(s)"), Some(Color::Yellow));
+        assert_eq!(colour(2, "(slow)"), Some(Color::Yellow));
+        assert_eq!(colour(2, "NOT ARRIVING"), Some(Color::Red));
+    }
+
     fn pos(s: &[String], needle: &str) -> usize {
         s.iter()
             .position(|l| l.contains(needle))
             .unwrap_or_else(|| panic!("{needle} not on screen:\n{}", s.join("\n")))
+    }
+
+    #[test]
+    fn the_computers_line_shows_each_machines_headroom() {
+        let st = fixture();
+        let s = screen(&st, 132, 44);
+        let head = s[1..3].join("\n");
+        assert!(
+            head.contains("live (this computer) · load 12/8 · mem 3.0G free · / 50%"),
+            "{head}"
+        );
+        // The disk that most needs a person: filling within two hours wins
+        // over the fuller one.
+        assert!(
+            head.contains("· load 9/16 · mem 41G free · /scratch full in 1h40m"),
+            "{head}"
+        );
+        // A computer that sent no resources shows none.
+        let runner = head
+            .split("▌runner")
+            .nth(1)
+            .and_then(|r| r.split(['▌', '\n']).next())
+            .unwrap();
+        assert!(!runner.contains("load"), "{runner}");
+        // Narrow: chips wrap whole, never cut; the body still starts below.
+        let n = screen(&st, 80, 44);
+        assert!(
+            n[1..5].iter().any(|l| l.contains("/scratch full in 1h40m")),
+            "{}",
+            n.join("\n")
+        );
+        assert!(n.iter().all(|l| l.chars().count() <= 80));
+        assert!(pos(&n, "◆ NEEDS YOU") > pos(&n, "▌runner"));
     }
 
     #[test]
@@ -1053,7 +1276,13 @@ mod tests {
             "{}",
             s[0]
         );
-        assert!(s[1].contains("▌laptop") && s[1].contains("▌buildbox") && s[1].contains("▌runner"));
+        let computers = s[1..3].join("\n");
+        assert!(
+            ["▌laptop", "▌buildbox", "▌runner"]
+                .iter()
+                .all(|m| computers.contains(m)),
+            "{computers}"
+        );
         // Groups in order: needs you, working, stuck or stopped, waiting.
         let order = [
             pos(&s, "◆ NEEDS YOU"),

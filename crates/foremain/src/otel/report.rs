@@ -35,6 +35,11 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
         "Peripheral drift per machine and day, beside weighted tokens and sessions (design 30.5)",
         include_str!("../../../../docs/observability/queries/peripheral-drift.sql"),
     ),
+    (
+        "resource-headroom",
+        "Load against cores, memory and disk free, and disk forecasts per machine and hour (design 30.8)",
+        include_str!("../../../../docs/observability/queries/resource-headroom.sql"),
+    ),
 ];
 
 /// The default `ClickHouse` HTTP address (the store recipe's).
@@ -86,8 +91,9 @@ mod tests {
     fn every_query_takes_the_window_and_counts_a_span_once() {
         for (name, _, sql) in QUERIES {
             assert!(sql.contains("{days:UInt32}"), "{name} ignores --days");
+            // Gauge queries (otel_metrics_gauge) have no span ids.
             assert!(
-                sql.contains("GROUP BY SpanId"),
+                !sql.contains("otel_traces") || sql.contains("GROUP BY SpanId"),
                 "{name} counts a span id more than once"
             );
         }

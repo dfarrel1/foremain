@@ -461,6 +461,15 @@ fn harness(rows: &mut Rows<'_>, hl: &HarnessContext, hr: &HarnessContext) {
     hooks(rows, hl, hr);
 }
 
+/// A harness directory one side lacks: an extra account directory is minor
+/// (which sign-ins a machine keeps is its own choice), any other matters.
+fn one_machine_only(h: &HarnessContext) -> Severity {
+    match h.account.as_deref() {
+        Some(a) if a != "default" => Severity::Minor,
+        _ => Severity::Matters,
+    }
+}
+
 fn project_key(p: &ProjectContext) -> (String, Option<String>, String) {
     (p.harness.clone(), p.account.clone(), p.cwd.clone())
 }
@@ -488,7 +497,7 @@ pub fn diff(left: &Fingerprint, right: &Fingerprint) -> Vec<Drift> {
                     &hl.config_dir,
                     Some("present".into()),
                     None,
-                    Severity::Matters,
+                    one_machine_only(hl),
                 );
             }
             None => {}
@@ -502,7 +511,7 @@ pub fn diff(left: &Fingerprint, right: &Fingerprint) -> Vec<Drift> {
                 &hr.config_dir,
                 None,
                 Some("present".into()),
-                Severity::Matters,
+                one_machine_only(hr),
             );
         }
     }
@@ -616,6 +625,7 @@ mod tests {
             }],
             projects: vec![],
             sessions: vec![],
+            resources: None,
         }
     }
 
@@ -747,6 +757,31 @@ mod tests {
                 ("instructions", Severity::Minor)
             ]
         );
+    }
+
+    /// A second Claude Code account directory on one machine only is a
+    /// local choice of sign-ins, not a difference in what sessions load.
+    #[test]
+    fn an_account_dir_on_one_machine_only_is_minor() {
+        let a = fp("a");
+        let mut b = fp("b");
+        let mut extra = b.harnesses[0].clone();
+        extra.account = Some("army".into());
+        extra.config_dir = "~/.claude-acct-army".into();
+        b.harnesses.push(extra);
+        let rows = diff(&a, &b);
+        let k: Vec<(&str, &str, Severity)> = rows
+            .iter()
+            .map(|d| (d.kind.as_str(), d.item.as_str(), d.severity))
+            .collect();
+        assert_eq!(k, vec![("harness", "~/.claude-acct-army", Severity::Minor)]);
+        let rows = diff(&b, &a);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].severity, Severity::Minor);
+        // The default directory missing on one side still matters.
+        let mut c = fp("c");
+        c.harnesses[0].present = false;
+        assert_eq!(diff(&a, &c)[0].severity, Severity::Matters);
     }
 
     #[test]

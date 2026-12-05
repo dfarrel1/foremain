@@ -78,6 +78,18 @@ pub enum Tool {
     },
 }
 
+/// How a shell tool call will run, for harnesses whose shell tool can run a
+/// call in the background and give the session a new turn when it exits
+/// (Claude Code's `run_in_background`). An adapter for any other harness
+/// leaves [`Event::shell_call`] unset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShellCall {
+    /// The call's own time limit in milliseconds, when it gave one.
+    pub timeout_ms: Option<u64>,
+    /// The call runs in the background.
+    pub background: bool,
+}
+
 /// A harness-neutral event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
@@ -91,6 +103,9 @@ pub struct Event {
     pub transcript: Option<String>,
     /// The tool call (`tool.before` only).
     pub tool: Option<Tool>,
+    /// How a shell tool call will run, when the harness can run it in the
+    /// background (see [`ShellCall`]).
+    pub shell_call: Option<ShellCall>,
     /// Why a session started (`startup`, `resume`, `clear`, `compact`), or
     /// what triggered compaction (`auto`, `manual`), when the harness says.
     pub source: Option<String>,
@@ -108,6 +123,7 @@ impl Event {
             cwd: None,
             transcript: None,
             tool: None,
+            shell_call: None,
             source: None,
             continuing: false,
         }

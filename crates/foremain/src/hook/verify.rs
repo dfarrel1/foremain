@@ -101,7 +101,7 @@ fn save(run: &Run, path: Option<&Path>, s: &State) {
 /// `session.start`: remember the starting tree, so a session that changes
 /// nothing is never made to run the check. A resumed session keeps what it
 /// has.
-pub(crate) fn remember_start(run: &Run) {
+pub(super) fn remember_start(run: &Run) {
     if configured(run).is_none() {
         return;
     }
@@ -151,7 +151,7 @@ fn run_check(check: &str, limit_text: &str, dir: &Path) -> CheckRun {
 
 /// `turn.end`: run the check when the tree changed, and send the agent back
 /// on a red result.
-pub(crate) fn check(run: &Run, out: &mut Outcome) {
+pub(super) fn check(run: &Run, out: &mut Outcome) {
     let Some((check, limit)) = configured(run) else {
         return;
     };
