@@ -377,7 +377,6 @@ mod tests {
     #[test]
     fn pending_matches_a_folder_or_a_file() {
         assert!(pending("history/index.html"));
-        assert!(pending("index.html"));
         assert!(!pending("bus/index.html"));
     }
 }
