@@ -1964,7 +1964,7 @@ The work share is work-class tokens over all tokens, weighted as in 24.5; `forem
 
 ## 26. Observability
 
-**Status:** written: the backfill export (B1), the live path (B2), the store recipe and the saved queries (B3). Designed: B4. Rows below say which.
+**Status:** written: the backfill export (B1), the live path (B2), the store recipe and the saved queries (B3). Built as scripts beside foremAIn on the store machine: the review reports and the stall detector (26.7). Designed: B4. Rows below say which.
 
 foremAIn exports what it already records about agent work (model calls, tool calls, hook decisions, sessions, usage limits, bus health) as OpenTelemetry traces and metrics, so a person can see where the tokens and the hours go and whether a change to the method made things better. Only numbers, classes, identifiers and hashes leave the computer; prompt text, reply text, command text and file contents never do.
 
@@ -2040,6 +2040,37 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | `peripheral-drift.sql` | Peripheral drift (30.5) per machine and day, beside weighted tokens and sessions |
 | `resource-headroom.sql` | Machine headroom (30.8) per machine and hour: the highest load against cores, the least memory free, and per mount the least free space and the shortest forecast to full |
 
+### 26.7 Review reports and the stall detector
+
+Two kinds of review report say where the tokens went and whether they bought anything, and an hourly stall detector finds stalled work before a person does. All three are model-free scripts on the machine that holds the store: they read, and write only their own files, the operator's needs-you queue and bus lines. Built as user timers on that machine, outside this repository; moving them into `foremain otel` is designed, not built.
+
+**Reports.** One script, two windows: the 24-hour report runs daily at 06:00 UTC, the 1-week report on Mondays at 06:00 UTC. Each writes a Markdown record and an HTML copy (`~/inbox/daily-review/<date>.md`, `~/inbox/weekly-review/<date>.md`). Publishing the HTML as a page needs a signed-in Claude session, which a timer does not have, so a lead session publishes it to one stable page per report kind and posts the link on the bus.
+
+| Section | Contents |
+|---|---|
+| Thresholds | CI-wait share of weighted tokens (limit 5 %), coordination and no-tool share (12 %), mean cache read per lead call per session (200,000), live sessions per account (3) |
+| Effective usage | Weighted tokens beside outcomes per program, per lane (session) and per account: PRs merged (`gh`), tokens per merged PR, release-gate rows measured (rows of the program's gate document on main whose status begins `measured` or `passed`, not `measured in part`), job-runner jobs passed (`done/<job>/exit`), hours stopped at a usage limit |
+| Waste | Spend with no outcome: activities `ci-poll`, `wait`, `status` and `messaging` (24.4), as a share per program, lane and account, and the top 10 sessions by it |
+| Trend by day | Weekly only: each check above per day |
+| Stalls, last 24 hours | The stall detector's findings |
+| Saved queries | `foremain otel report --days 1` or `--days 7` |
+
+Sessions counted are every Claude session on the store machine and on the laptop: the laptop flushes to the same collector. Job runners run job scripts, not model sessions, so they appear only as outcomes. Accounts appear as neutral labels (account A, B, ...); the map from label to account directory stays on the store machine. All account directories share one projects folder, so a session's account is read from `session-top --json` while it is live and kept in a local map; laptop accounts are not read.
+
+**Stall detector.** Hourly. Each new finding goes to the needs-you queue and as one line on the lens bus (topic `stall`) naming the stalled session and the fix. A finding is posted once and posts again only after it has cleared. It never sends keys, restarts or moves a session; panes are read with `tmux capture-pane -p` only.
+
+| Detector | Setting (default) | Fires when |
+|---|---|---|
+| Idle lane with work | `IDLE_LANE_MIN` (20 min) | A session is idle that long while its lane file changed after it went idle, or a driver log for one of its PRs shows a failure for the lane to act on |
+| Dead dependency | `DEAD_DEPENDENCY_MIN` (10 min) | A request addressed to a session waits that long and the session is not running: not in `session-top` on the store machine, or, for a laptop session, no bus post and no model call for `LIVE_ACTIVITY_MIN` (60 min) |
+| Empty capacity | `EMPTY_CAPACITY_MIN` (15 min), `CAPACITY_FREE_FRACTION` (0.5) | A running job runner has at least half its slots free that long, from the relay journal, while gate rows are not measured |
+| Merge rate | `MERGE_RATE_FRACTION` (0.5), `MERGE_TRAILING_H` (6 h) | The program repository's merges in the last hour fall below half the trailing hourly rate while a driver shows a PR green |
+| Unanswered request | `UNANSWERED_MIN` (30 min) | A request (a question, "needs your", "for your pass", "please", "can you") addressed to at most `MAX_ADDRESSEES` (2) sessions has no ack and no reply addressed back to the sender |
+| Message stuck in a pane | `PANE_STUCK_MIN` (2 min) | A Claude pane's input line holds typed text, the same text at both reads, that long; dim placeholder text is ignored |
+| GitHub incident | every 5 minutes | Actions, Pull Requests, Webhooks or Git Operations on githubstatus.com is not operational: one `warn` broadcast on every bus (stop CI reruns, close-reopens and polling; keep working locally and on the job runners) and a needs-you entry; one all-clear when all four are back. An unreadable status page posts nothing | <!-- no-personal: allow -->
+
+`--replay-at <time>` evaluates the history-based detectors (dead dependency, unanswered, empty capacity, merge rate) as of a past time and posts nothing. Replayed against the bus and relay journal of 2 December, it flags the owner's PASS requests waiting on a parked session from 13:08Z and a job runner running 1 of 6 slots at 15:00Z. A live run flags the unsent lead messages held in lane panes. The GitHub check, run on saved summaries in the order operational, outage, outage, unreadable, outage, operational, operational, posts exactly one warning and one all-clear.
+
 ### 26.6 Build order
 
 | Step | Built | Gate |
@@ -2049,6 +2080,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | B2 | Live path: hook spool line, detached `foremain otel flush`, cursors, cap (written) | The hook's run time unchanged within noise with the endpoint set and the collector down; a turn's spans arrive within two minutes |
 | B3 | Store recipe and `foremain otel report` with the saved queries (written) | Each query runs on a real backfill |
 | B4 | Work-item spans, turn latency and finish reason, the detectors of section 25 over the store | |
+| B5 | Review reports and the stall detector (26.7), built as scripts on the store machine | A weekly report and a daily report written by their timers; the replay flags the three stalls named in 26.7 |
 
 ## 27. `foremain top`
 
