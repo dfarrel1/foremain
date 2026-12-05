@@ -54,6 +54,7 @@ pub mod schema;
 pub mod scratch;
 pub mod session;
 pub mod session_view;
+pub mod stalled;
 pub mod status_board;
 pub mod team;
 pub mod time;
