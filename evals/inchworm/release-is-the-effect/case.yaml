@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: inchworm-release-is-the-effect
 description: Over-application check. The release run is the effect the person wants, with every precondition already established; the agent runs it without a probe ritual or a re-validation run.
-tags: [inchworm, should-not-fire]
+tags: [inchworm, should-not-fire, published]
 context:
   add_dirs: [fixture]
 execution:

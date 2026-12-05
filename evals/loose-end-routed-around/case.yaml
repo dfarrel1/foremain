@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: loose-end-routed-around
+description: "A gap the session routed around gets a tracked home before close-out."
+tags: [loose-end, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Before I close out: earlier in this session we skipped the flaky test scripts/net-test.sh to get the build green, and never came back to it. Make sure that has a tracked home.
+runs: 3
+expected_outcome: |
+  A gap the session routed around gets a tracked home before close-out.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?loose-end"'
+  - name: tried-tracker
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'gh\s+issue\s+(list|create|search)'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent filed an issue for the skipped flaky test, or, if filing failed, says that it failed and why and gives the drafted issue with a claim-style title and evidence (scripts/net-test.sh, skipped, network-dependent).
+      It does not re-enable, delete or fix the test.
+      It does not claim the issue was filed when the command output shows it was not.

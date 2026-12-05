@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "foremAIn repository tasks: schema export, language and wasm checks."
+description = "foremAIn repository tasks: schema export, language and wasm checks, the Codex eval runner."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,11 +14,13 @@ foremain-core.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_norway.workspace = true
+regex = "1"
+tempfile.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
 foremain-shell.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
