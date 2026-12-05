@@ -114,6 +114,89 @@ pub fn checks(
     out
 }
 
+/// What this home holds of each class in
+/// [`foremain_core::doctor::HOME_CLASSES`], by name and size only: no file
+/// is opened. A history file counts when it has bytes in it.
+pub fn home_findings(home: &Path) -> Vec<(&'static str, Vec<String>)> {
+    use foremain_core::doctor::HOME_CLASSES;
+    let mut out = Vec::new();
+    for (class, rels) in HOME_CLASSES {
+        let mut found = Vec::new();
+        for rel in *rels {
+            if let Some(prefix) = rel.strip_suffix('*') {
+                let p = home.join(prefix);
+                let (dir, stem) = (
+                    p.parent().map_or_else(PathBuf::new, Path::to_path_buf),
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_owned(),
+                );
+                let Ok(rd) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                let mut names: Vec<String> = rd
+                    .flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| {
+                        n.starts_with(&stem)
+                            && !Path::new(n)
+                                .extension()
+                                .is_some_and(|x| x.eq_ignore_ascii_case("pub"))
+                    })
+                    .collect();
+                names.sort();
+                let base = Path::new(rel).parent().unwrap_or(Path::new(""));
+                found.extend(
+                    names
+                        .into_iter()
+                        .map(|n| base.join(n).display().to_string()),
+                );
+                continue;
+            }
+            let Ok(m) = std::fs::metadata(home.join(rel)) else {
+                continue;
+            };
+            let history = *class == "shell history";
+            if m.is_file() && (!history || m.len() > 0) {
+                found.push((*rel).to_owned());
+            }
+        }
+        out.push((*class, found));
+    }
+    out
+}
+
+/// `security.isolation: required` in `${XDG_CONFIG_HOME}/foremain/config.yaml`.
+fn isolation_required(config: &Path) -> bool {
+    std::fs::read_to_string(config)
+        .ok()
+        .and_then(|t| serde_norway::from_str::<serde_norway::Value>(&t).ok())
+        .and_then(|v| {
+            v.get("security")
+                .and_then(|s| s.get("isolation"))
+                .and_then(serde_norway::Value::as_str)
+                .map(|s| s == "required")
+        })
+        .unwrap_or(false)
+}
+
+fn home_isolation(env: &dyn Fn(&str) -> Option<String>) -> Check {
+    let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
+        return foremain_core::doctor::check_home_isolation(&[], false);
+    };
+    let home = PathBuf::from(home);
+    let config = paths::resolve(
+        Base::Config,
+        env(Base::Config.var()).as_deref(),
+        home.to_str(),
+    )
+    .path
+    .map(|p| p.join("foremain/config.yaml"));
+    let required = config.as_deref().is_some_and(isolation_required);
+    foremain_core::doctor::check_home_isolation(&home_findings(&home), required)
+}
+
 /// Render a report for a terminal.
 pub fn render(report: &DoctorReport) -> String {
     let mut s = String::new();
@@ -144,6 +227,7 @@ pub fn run(json: bool) -> ExitCode {
     all.extend(crate::doctor_codex::checks(&crate::doctor_codex::facts(
         &env, &cwd,
     )));
+    all.push(home_isolation(&env));
     let report = DoctorReport::new(all);
     if json {
         match serde_json::to_string_pretty(&report) {

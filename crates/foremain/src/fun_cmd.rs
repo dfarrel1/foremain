@@ -27,10 +27,13 @@ use crate::ascii_art;
 use unicode_width::UnicodeWidthStr;
 
 /// The packs built into the binary.
-const BUILT_IN: &[(&str, &str)] = &[(
-    "sample-minds.json",
-    include_str!("../../../packs/sample-minds.json"),
-)];
+const BUILT_IN: &[(&str, &str)] = &[
+    (
+        "sample-minds.json",
+        include_str!("../../../packs/sample-minds.json"),
+    ),
+    ("minds.json", include_str!("../../../packs/minds.json")),
+];
 
 /// How long `git rev-parse` may take for one flashcard.
 const GIT_TIMEOUT: Duration = Duration::from_secs(5);

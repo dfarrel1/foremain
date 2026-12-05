@@ -10,16 +10,19 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 | File | What it is |
 |---|---|
 | `index.html` | the home page, with the two terminal captures and the showcase written into it |
-| `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map draws with three.js r160, MIT, vendored in `history/vendor/three/`), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
+| `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map, `history.js`, draws with three.js r160, MIT, vendored in `history/vendor/three/`; a grid of the same components by area and month sits below it and stands in on reduced motion; each component has a drill-down), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
 | `assets/nav.css` | the shared header, footer and home showcase |
 | `design/system.css` | the design system: every colour, font, size and shared component; linked first by every page |
 | `design/README.md`, `design/index.html` | its rules (tokens, components, pictures, brand) and its reference page |
 | `unschmuckify/` | the unschmuckify page: foremAIn-lite's live checker (`app.js`, `data.js`, the two `.wasm.gz` checkers and the fixture pages in `vendor/previews/`) and the generated parts of `index.html`, all written by `unschmuckify-dev site build --foremain <this checkout>` in dfarrel1/foremain-lite; `unschmuckify.css` draws them in the design system's tokens; `scenes/` holds one drawn scene per checker, made with flowgen in the audit page's style |
+| `assets/anatomy.css` | the bus and observability pages' own layout for their anatomy figures, on the design system's tokens: the wide and tall drawing of each lead figure, the numbered steps under it, the SVG roles |
 | `assets/brand/` | the inchworm mascot from `docs/readme/`: the wordmark (light and dark WebP) that leads the home page, and `mascot-dark.svg` beside the inchworm page's title and in every footer; `assets/icon.svg` is its head in every header |
+| `assets/hero/` | the home page hero illustration, light and dark WebP (1800 x 800), made with flowgen; the README shows the same picture from `docs/readme/hero-*.webp` |
 | `assets/tiles/` | the showcase pictures: a screenshot of a real figure, capture or frame from each page, 600 x 375 JPEG |
 | `assets/site.css` | the home page's own layout, on the design system's tokens |
 | `assets/site.js` | the copy buttons |
 | `assets/icon.svg` | the page icon |
+| `fun/deck.js` | every card face `foremain fun deal` prints, written by `site/tools fun` (`tools/src/fun.rs`), which deals every card with the real binary under `script`, checks each face redraws byte for byte, and writes the fun page's first card, wall and two tmux captures between its `fun:<name>` markers; `fun/fun.js` draws from it |
 | `tools/` | a standalone Rust crate (standard library only, its own workspace): the captures, the numbers and the checks |
 
 ## Commands
@@ -28,6 +31,7 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 cargo run --manifest-path site/tools/Cargo.toml -- check             # numbers, captures, placeholders, then Chrome
 cargo run --manifest-path site/tools/Cargo.toml -- measure --write   # put the measured numbers on the page
 cargo run --manifest-path site/tools/Cargo.toml -- capture           # rebuild foremain and rerun both captures (needs tmux)
+cargo run --manifest-path site/tools/Cargo.toml -- fun --bin target/debug/foremain  # the fun page's deck, wall and captures (needs script and tmux)
 python3 -m http.server 8000 --directory site                          # preview at http://127.0.0.1:8000/
 ```
 

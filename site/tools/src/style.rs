@@ -28,10 +28,6 @@ pub const SYSTEM: &str = "design/system.css";
 /// work that brings it on. Remove an entry in the change that fixes the page.
 #[rustfmt::skip] // one entry per line, so branches that each remove one merge cleanly
 pub const PENDING: &[&str] = &[
-    "history/",
-    "inchworm/why/",
-    "security/",
-    "wip/",
     "audit/",
 ];
 
@@ -437,7 +433,14 @@ mod tests {
 
     #[test]
     fn pending_matches_a_folder_or_a_file() {
-        assert!(pending("history/index.html"));
+        for p in PENDING {
+            let page = if p.ends_with('/') {
+                format!("{p}index.html")
+            } else {
+                (*p).to_string()
+            };
+            assert!(pending(&page), "{page}");
+        }
         assert!(!pending("bus/index.html"));
     }
 }
