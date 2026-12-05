@@ -6,7 +6,9 @@
 //! minutes), and every 5 minutes publishes session summaries when a bus is
 //! configured; every 3 minutes it posts `foremain status` to that bus when
 //! a line changed (design 25.5). Once a day, at `review.inchworm.at`, it starts
-//! `foremain review inchworm` (design 15.10). It is not installed until a
+//! `foremain review inchworm` (design 15.10), and with
+//! `team.membership_check: on` checks the team's members against its
+//! organization (design 39.9). It is not installed until a
 //! person installs it, and is never started as a side effect of another
 //! command (review finding L3).
 //!
@@ -416,6 +418,7 @@ pub fn run(
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
+    let mut last_team: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -482,6 +485,14 @@ pub fn run(
                 // Status lines, posted to the bus only when one changes (25.5).
                 if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {
                     eprintln!("keeper: {l}");
+                }
+                // The daily membership check (design 39.9), with
+                // team.membership_check on, on an admin's machine.
+                if last_team.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    last_team = Some(Instant::now());
+                    for l in crate::team_cmd::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
+                    }
                 }
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {

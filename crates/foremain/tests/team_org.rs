@@ -175,3 +175,120 @@ fn membership_follows_the_organization() {
         "a refused admit changed the directory"
     );
 }
+
+/// The open asks on this machine's queue, from `asks list --json`.
+fn open_asks(home: &Path, bin: &Path) -> Vec<serde_json::Value> {
+    let o = run(home, bin, &["asks", "list", "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice::<Vec<serde_json::Value>>(&o.stdout).unwrap()
+}
+
+/// Design 39.9: with `team.membership_check: on`, the keeper runs
+/// `check-members` once a day on an admin's machine and raises one ask to
+/// that admin for each person who has left the organization, once per
+/// departure. A person the forge could not answer for is not asked about.
+#[test]
+fn the_keeper_asks_an_admin_once_when_a_member_leaves_the_organization() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fake_gh(&bin);
+    let applied = home.join("config/foremain/converged/team");
+    fs::create_dir_all(&applied).unwrap();
+    fs::write(
+        applied.join("directory.json"),
+        serde_json::json!({
+            "schema_version": 1, "team": "acme", "admins": ["alice"],
+            "people": [
+                person("alice", "party-a", Some("alice-gh")),
+                person("bob", "party-b", Some("bob-gh")),
+                person("carol", "party-c", Some("carol-gh")),
+            ],
+            "machines": [], "spaces": [],
+            "organization": {"forge": "github", "name": "acme"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(home.join("config/agent-bus")).unwrap();
+    fs::write(
+        home.join("config/agent-bus/config.yaml"),
+        "party: party-a\n",
+    )
+    .unwrap();
+    let keeper = |owner: &str| {
+        let o = Command::new(env!("CARGO_BIN_EXE_foremain"))
+            .args(["sessions", "keeper", "run", "--once", "--terminal", "tmux"])
+            .env_clear()
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("FOREMAIN_OWNER", owner)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    bin.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .current_dir(home)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let mark = home.join("state/foremain/sessions/keeper/team-members.last");
+
+    // Off until the person turns it on: the keeper asks the forge nothing.
+    keeper("alice");
+    assert_eq!(open_asks(home, &bin).len(), 0);
+    assert!(!mark.exists());
+
+    fs::write(
+        home.join("config/foremain/config.yaml"),
+        "team:\n  membership_check: on\n",
+    )
+    .unwrap();
+    // On a machine whose person is not an admin, nothing is checked.
+    keeper("bob");
+    assert_eq!(open_asks(home, &bin).len(), 0);
+
+    let log = keeper("alice");
+    let asks = open_asks(home, &bin);
+    assert_eq!(asks.len(), 1, "{asks:?}\n{log}");
+    let a = &asks[0];
+    assert!(a["title"].as_str().unwrap().contains("bob"), "{a}");
+    assert!(a["title"].as_str().unwrap().contains("github:acme"), "{a}");
+    assert!(
+        a["why"]
+            .as_str()
+            .unwrap()
+            .contains("foremain team remove bob"),
+        "{a}"
+    );
+    assert!(
+        log.contains("carol"),
+        "the unanswered check is logged: {log}"
+    );
+    assert!(mark.exists());
+
+    // Once a day: a second pass the same day asks the forge nothing.
+    let called = home.join("gh-called");
+    fs::write(
+        bin.join("gh"),
+        format!("#!/bin/sh\ntouch {}\nexit 2\n", called.display()),
+    )
+    .unwrap();
+    keeper("alice");
+    assert!(!called.exists(), "the forge was asked twice in one day");
+    assert_eq!(open_asks(home, &bin).len(), 1);
+
+    // The next day, bob is still gone: no second ask for the same departure.
+    fake_gh(&bin);
+    fs::remove_file(&mark).unwrap();
+    keeper("alice");
+    assert_eq!(open_asks(home, &bin).len(), 1);
+}

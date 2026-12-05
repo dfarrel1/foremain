@@ -698,39 +698,27 @@ fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
             d.team
         ));
     };
-    let mut rows = Vec::new();
-    let mut bad = 0;
-    for p in &d.people {
-        let (state, detail) = match org_membership(&d, p, &dir) {
-            Ok(Some(true)) => ("member", String::new()),
-            Ok(_) => ("not a member", String::new()),
-            Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
-            Err(e) => ("unknown", e),
-        };
-        if state != "member" {
-            bad += 1;
-        }
-        rows.push((
-            p.handle.clone(),
-            p.forge_logins.get(&o.forge).cloned(),
-            state,
-            detail,
-        ));
-    }
+    let rows = membership(&d, &o, &dir);
+    let bad = rows.iter().filter(|r| r.state != "member").count();
     let out = if m.get_flag("json") {
         serde_json::json!({
             "team": d.team,
             "organization": format!("{}:{}", o.forge, o.name),
-            "people": rows.iter().map(|(h, l, st, why)| serde_json::json!({"handle": h, "login": l, "state": st, "detail": why})).collect::<Vec<_>>(),
+            "people": rows.iter().map(|r| serde_json::json!({"handle": r.handle, "login": r.login, "state": r.state, "detail": r.detail})).collect::<Vec<_>>(),
         })
         .to_string()
             + "\n"
     } else {
         let mut t = format!("team {} against {}:{}\n", d.team, o.forge, o.name);
-        for (h, l, st, why) in &rows {
-            t.push_str(&format!("  {h} ({}): {st}\n", l.as_deref().unwrap_or("-")));
-            if !why.is_empty() {
-                t.push_str(&format!("    {}\n", why.lines().next().unwrap_or("")));
+        for r in &rows {
+            t.push_str(&format!(
+                "  {} ({}): {}\n",
+                r.handle,
+                r.login.as_deref().unwrap_or("-"),
+                r.state
+            ));
+            if !r.detail.is_empty() {
+                t.push_str(&format!("    {}\n", r.detail.lines().next().unwrap_or("")));
             }
         }
         if bad > 0 {
@@ -741,4 +729,192 @@ fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
         t
     };
     Ok((out, bad == 0))
+}
+
+/// One person of the directory against its organization.
+struct MemberRow {
+    handle: String,
+    login: Option<String>,
+    /// `member`, `not a member`, `no login` or `unknown`.
+    state: &'static str,
+    /// Why, for `no login` and `unknown`.
+    detail: String,
+}
+
+/// Every person of `d` against the organization `o`.
+fn membership(
+    d: &TeamDirectory,
+    o: &foremain_core::team::Organization,
+    dir: &Path,
+) -> Vec<MemberRow> {
+    d.people
+        .iter()
+        .map(|p| {
+            let (state, detail) = match org_membership(d, p, dir) {
+                Ok(Some(true)) => ("member", String::new()),
+                Ok(_) => ("not a member", String::new()),
+                Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
+                Err(e) => ("unknown", e),
+            };
+            MemberRow {
+                handle: p.handle.clone(),
+                login: p.forge_logins.get(&o.forge).cloned(),
+                state,
+                detail,
+            }
+        })
+        .collect()
+}
+
+/// Whether `team.membership_check` is on in the user config.
+fn membership_check_on(config_dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(config_dir.join("foremain/config.yaml")) else {
+        return false;
+    };
+    let Ok(v) = serde_norway::from_str::<serde_norway::Value>(&text) else {
+        return false;
+    };
+    match v.get("team").and_then(|t| t.get("membership_check")) {
+        Some(serde_norway::Value::Bool(b)) => *b,
+        Some(serde_norway::Value::String(s)) => matches!(s.as_str(), "on" | "true"),
+        _ => false,
+    }
+}
+
+/// The ask raised on an admin's queue when `r` has left the organization.
+fn departure_ask(
+    ctx: &crate::sessions::ctx::Ctx,
+    d: &TeamDirectory,
+    org: &str,
+    r: &MemberRow,
+    attribution: foremain_core::team::Attribution,
+) -> foremain_core::ask::Raise {
+    foremain_core::ask::Raise {
+        harness: "foremain".into(),
+        session_id: format!("keeper-membership-{}", r.handle),
+        session: "keeper".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: format!("{} is no longer a member of {org}", r.handle),
+        why: format!(
+            "Team {} admits only members of {org}, and {} ({}) is not one any more. They stay in the team directory, with their machines' keys and the team link, until an admin removes them: foremain team remove {} --state <checkout of the team's state repo>, then push.",
+            d.team,
+            r.handle,
+            r.login.as_deref().unwrap_or("-"),
+            r.handle
+        ),
+        options: vec![
+            "*Remove them from the team".into(),
+            "Keep them for now".into(),
+        ],
+        if_silent: format!(
+            "{} stays in team {}'s directory and keeps the team link.",
+            r.handle, d.team
+        ),
+        attribution,
+        route: "self".into(),
+    }
+}
+
+/// The keeper's daily membership check (design 39.9). With
+/// `team.membership_check: on` in the user config, on a machine whose
+/// person is an admin of the applied directory, once a day: every person
+/// against the directory's organization, and one ask to this admin for
+/// each person no longer a member. A departure is asked about once; the
+/// person who removes them from the directory, or who rejoins the
+/// organization, clears it. Returns the lines for the keeper's log.
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
+    let config_dir = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    if !membership_check_on(&config_dir) {
+        return Vec::new();
+    }
+    let mark = ctx.keeper_dir().join("team-members.last");
+    let today = foremain_core::time::utc_seconds(ctx.now)[..10].to_owned();
+    if std::fs::read_to_string(&mark).is_ok_and(|t| t.trim() == today) {
+        return Vec::new();
+    }
+    let Ok(text) =
+        std::fs::read_to_string(config_dir.join("foremain/converged/team/directory.json"))
+    else {
+        return Vec::new();
+    };
+    let d: TeamDirectory = match serde_json::from_str(&text) {
+        Ok(d) => d,
+        Err(e) => return vec![format!("team membership check: the applied directory: {e}")],
+    };
+    let me = foremain_bus::identity::owner(&ctx.env, &ctx.home);
+    if !d.admins.contains(&me) {
+        return Vec::new();
+    }
+    let Some(o) = d.organization.clone() else {
+        return Vec::new();
+    };
+    // Marked before the forge is asked: a check that fails is logged and
+    // tried again tomorrow, never in a loop.
+    if let Err(e) = std::fs::create_dir_all(ctx.keeper_dir())
+        .and_then(|()| crate::hook::state::write_private(&mark, today.as_bytes()))
+    {
+        return vec![format!("team membership check: {}: {e}", mark.display())];
+    }
+    let org = format!("{}:{}", o.forge, o.name);
+    let rows = membership(&d, &o, &ctx.home);
+    let asked_path = ctx.keeper_dir().join("team-members.asked");
+    let mut asked: std::collections::BTreeSet<String> = std::fs::read_to_string(&asked_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    // Forget a departure once it is resolved: the person was removed, or
+    // is a member again.
+    asked.retain(|h| {
+        rows.iter()
+            .any(|r| &r.handle == h && r.state == "not a member")
+    });
+    let party = foremain_bus::location::load_config(&ctx.env).map_or_default(|c| c.party);
+    let mut lines = vec![format!(
+        "team {} against {org}: {} of {} are members",
+        d.team,
+        rows.iter().filter(|r| r.state == "member").count(),
+        rows.len()
+    )];
+    for r in &rows {
+        match r.state {
+            "not a member" if !asked.contains(&r.handle) => {
+                let raise =
+                    departure_ask(ctx, &d, &org, r, crate::sessions::attribution(&me, &party));
+                match crate::sessions::asks::raise(&ctx.asks(), &raise, ctx.now * 1000) {
+                    Ok(a) => {
+                        asked.insert(r.handle.clone());
+                        lines.push(format!(
+                            "{} is no longer a member of {org}; asked {me} ({})",
+                            r.handle, a.id
+                        ));
+                    }
+                    Err(e) => lines.push(format!(
+                        "team membership check: the ask about {}: {e}",
+                        r.handle
+                    )),
+                }
+            }
+            "no login" | "unknown" => lines.push(format!(
+                "{} ({}): {}: {}",
+                r.handle,
+                r.login.as_deref().unwrap_or("-"),
+                r.state,
+                r.detail.lines().next().unwrap_or("")
+            )),
+            _ => {}
+        }
+    }
+    let text = serde_json::to_string(&asked).unwrap_or_default();
+    if let Err(e) = crate::hook::state::write_private(&asked_path, text.as_bytes()) {
+        lines.push(format!(
+            "team membership check: {}: {e}",
+            asked_path.display()
+        ));
+    }
+    lines
 }
