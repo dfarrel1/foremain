@@ -931,7 +931,7 @@ Run from the repository root: `claude plugin eval . --allow-tools Bash Write Edi
 
 ### 15.6 Corrections become mechanisms
 
-**Designed.**
+**Built** for every harness that loads skills: part 2 of `skills/closeout/SKILL.md` and the "Corrections and mechanisms" section of its `report-template.html`, kept by `crates/foremain/tests/closeout_corrections.rs`.
 
 The `closeout` skill lists each correction the person made during the session and the mechanism it produced (hook, lint, instruction-file line, memory, loose end), or "none" with the reason. Attribution: Mitchell Hashimoto's "harness engineering", OpenAI's harness-engineering write-up, Every's compound engineering loop.
 
@@ -949,7 +949,7 @@ The `closeout` skill lists each correction the person made during the session an
 
 ### 15.9 Gate messages as fix instructions
 
-**Designed.**
+**Built** for guard refusals and CI gates. Every refusal in the guard parity suites (`crates/foremain/tests/parity_guards.rs`, `parity_inchworm.rs`), on every adapted harness, must carry `Why:` and `Instead:` or `fix:` (`assert_fix_instructions` in the shared hook fixture). The CI gates print `why:` and `fix:` on failure: `cargo xtask languages`, `cargo xtask schemas --check`, `cargo xtask wasm-check`, `foremain ci no-personal`, `foremain ci track-lint` (asserted in `crates/foremain/tests/track.rs`). A test that holds every other command's errors to the same what, why and fix form is designed.
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
