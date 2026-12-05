@@ -8,6 +8,15 @@
       "description": "The harness (`claude-code`, `codex`, ...).",
       "type": "string"
     },
+    "harness_pid": {
+      "description": "The harness process's pid, so a command the session runs can find its\nown session by walking its parent processes.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
     "last_activity": {
       "description": "When the last event was seen (RFC 3339, UTC).",
       "type": "string"
@@ -15,6 +24,13 @@
     "last_event": {
       "description": "The last core event seen.",
       "type": "string"
+    },
+    "native": {
+      "description": "Harness-specific names, by kind: a Claude Code session title, an\nAntigravity conversation title (design 4.5).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "owner": {
       "description": "The person's handle.",
@@ -64,6 +80,13 @@
     },
     "track": {
       "description": "The track it works on (from a `track/<name>` branch).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "transcript": {
+      "description": "The transcript path the harness's hook reported (design 4.5).",
       "type": [
         "string",
         "null"
