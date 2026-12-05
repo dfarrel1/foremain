@@ -10,7 +10,7 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 | File | What it is |
 |---|---|
 | `index.html` | the home page, with the two terminal captures and the showcase written into it |
-| `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map draws with three.js r160, MIT, vendored in `history/vendor/three/`), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
+| `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map, `history.js`, draws with three.js r160, MIT, vendored in `history/vendor/three/`; a grid of the same components by area and month sits below it and stands in on reduced motion; each component has a drill-down), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
 | `assets/nav.css` | the shared header, footer and home showcase |
 | `design/system.css` | the design system: every colour, font, size and shared component; linked first by every page |
 | `design/README.md`, `design/index.html` | its rules (tokens, components, pictures, brand) and its reference page |
