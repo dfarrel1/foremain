@@ -1153,7 +1153,7 @@ Most of team mode is the existing design with a wider audience.
 |---|---|---|
 | Create a team | `foremain team create <name> --state <repo>` | Writes the first directory in the team's desired-state repo (section 22) as a commit signed by the creator, who is its first admin and first allowed signer |
 | Invite | `foremain team invite <handle>` (admin) | An invite file: team name, current directory, admin keys, network endpoints. Sent by the admin through any channel |
-| Join | `foremain team join <invite>` | Creates the person's authority and machine keys if absent and writes a join request (authority certificate, machine trust entries, handle) |
+| Join | `foremain team join <invite> [--forge-login <forge>=<login>]` | Creates the person's authority and machine keys if absent and writes a join request (authority certificate, machine trust entries, handle, forge logins) |
 | Admit | `foremain team admit <request>` (admin) | A signed commit to the team state repo adding the person (a PR where branch protection asks for review); a `team` bus event names the commit so every member converges at once |
 | Add or revoke a machine | `foremain team machine add\|revoke <machine>` (the person, countersigned by an admin) | A directory update for that machine only |
 | Leave or remove | `foremain team leave` / `foremain team remove <handle>` (admin) | A directory update removing the party; daemons drop its link session and trust entries on receipt. `foremain team status --removed <party>` then lists what it held on this machine: the team-space events it could have received up to the removal, what it sent, the claims it still holds and its open asks (39.5 C12) |
@@ -1262,6 +1262,7 @@ foremAIn needs these operations from a forge. Each implementation declares which
 | `issues.assign` | Issue reference, logins → exactly those assignees (empty clears them) |
 | `events.poll` / `events.webhook` | Since a cursor → PR, review, check and push events; a webhook receiver is opt-in |
 | `identity.login` | Forge login → team directory handle |
+| `org.member` | Whether a login is an active member of an organization (39.9); GitHub, Forgejo and Gitea; unavailable on plain git |
 
 | Implementation | How | Status |
 |---|---|---|
@@ -3559,7 +3560,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | Point | Controls | Status |
 |---|---|---|
 | 1. Redaction across shared messages and phone/session output | C1 redaction of bus messages, phone state and push; C2 handoff packets and lens; C3 telemetry, audit and share image carry no text | C1 written (this section's first slice); C2 written; C3 written |
-| 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organization's identity (39.9) | designed |
+| 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organization's identity (39.9) | written |
 | 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | C5 designed; C6 check written, its refusals designed |
 | 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 written; C9 written |
 | 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
@@ -3603,7 +3604,7 @@ Every control has a test that runs without a person, and the same result every r
 | C2 handoff and lens | Existing lens and `sessions refs` tests, now through `redact::secrets` | `TOKEN=[withheld]`, no corpus credential in `lens --once` | every PR | written |
 | C3 telemetry, audit, share image | `otel_export.rs` (`no_text_content_leaves`, `no_text_content_leaves_the_bus_hops`); `audit.rs` (`no_text_from_the_logs_reaches_any_output`, `share_images_carry_numbers_only_in_both_sizes`) | No marker string from any text field in the encoded export, the receipt, the SVG or the PNG | every PR | written |
 | C3 with the corpus | `no_corpus_sample_leaves_in_the_export` in `crates/foremain/tests/otel_export.rs` and `no_corpus_sample_reaches_any_audit_output` in `crates/foremain/tests/audit.rs`: every marker in the fixtures' text fields is replaced by the next corpus sample, round after round until all 357 have been in a transcript, activity stream or log (13 rounds for the export, 4 for the audit) | No sample's needle in the encoded export, or in the audit receipt, its JSON, its history file or its share image | every PR | written; passing |
-| C4 identity | `team admit` refuses a handle the forge does not list as a member of the configured organization; a scheduled membership check raises an ask for each directory member no longer in it; tests against the Forgejo job in CI and a recorded GitHub response | Refusal with the fix; the ask names the person | every PR | designed |
+| C4 identity | `membership_follows_the_organization` in `crates/foremain/tests/team_org.rs` (recorded GitHub answers through a stand-in `gh`) and `org_member_follows_the_organization_on_the_server` in `crates/foremain/tests/forge_live.rs` (a real Forgejo) | `admit` refuses a non-member and a request with no login, changing nothing; `check-members` reports member, not a member, no login and unknown (the SAML 403, with its fix) and exits 1 unless all are members; on Forgejo a login is not a member until added to the organization, then is | every PR | written; passing |
 | C5 separate environments | `cargo xtask isolation-e2e --bin-dir <dir> --image <image>` (`crates/xtask/src/isolation_e2e.rs`), in the `team e2e across containers` CI job: one container, two OS users. `alice` installs `foremain` and `abusd` in her home and makes every kind of state (a bus post, a paired phone, a machine key, a certificate authority, the session view's samples, a retention dry run); her home is then made world-readable, so only foremAIn's own modes protect her files; as `bob` every file under her `foremain` and `agent-bus` state and config is opened and every directory listed | At least one file, and none readable or listable by `bob`. Measured 5 December 2026: 11 files, 0 readable. The run found `abusd tls` creating its directory with the person's umask (0775 under a 002 umask, listing the certificate names); `abusd` now makes every directory it creates 0700 | every PR | written; passing |
 | C6 personal-home check | `a_personal_home_is_named_by_class_and_never_read` in `crates/foremain/tests/doctor_home.rs`: `foremain doctor --json` in a fixture home with an empty and a non-empty shell history, `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.npmrc` and an `~/.ssh/id_*` key pair, each holding a marker string | `home.isolation` is `ok` on a clean home and with only an empty history; otherwise a `warn` naming each class and path, never the public key and never the marker; with `security.isolation: required`, `fail` and doctor exits 1 | every PR | check written; passing. The refusals of `serve`, `bus service install --apply`, `keeper install --apply` and `team join` are designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
@@ -3661,18 +3662,20 @@ A person runs agents for team work under an OS user or VM that holds only work c
 
 The setup guide carries each as steps with a check. `foremain doctor` has a `home.isolation` check (C6, written): it lists, by class and path and never by content, the shell histories with bytes in them, cloud credential files (AWS, Google Cloud, Azure), kubeconfigs, container registry logins, `.netrc`, package registry token files (`.npmrc`, `.pypirc`) and SSH private keys in the home foremAIn runs in, with the fix: move work to a dedicated user or VM, or remove the file from this user. The classes and paths are `foremain_core::doctor::HOME_CLASSES`. It warns by default and fails, so `doctor` exits 1, when `security.isolation: required` is set in the user config. It reads only file names and sizes; it never opens the files. Designed, not built: the same setting in the team's desired state, and `foremain serve`, `bus service install --apply`, `sessions keeper install --apply` and `team join` refusing while the check finds anything.
 
-### 39.9 Organization-managed identities (designed)
+### 39.9 Organization-managed identities (written)
 
 Team membership follows the organization's identity provider, so a person's access ends when their organization account ends, and nobody joins with a personal login.
 
-| Layer | Identity | Source of truth | foremAIn's part |
-|---|---|---|---|
-| Forge | GitHub organization membership, with SAML or OIDC single sign-on enforced by the organization; or a Forgejo instance whose sign-in is the organization's OIDC provider | The identity provider, through the forge | `team-directory.v1` names an `organization`; `team admit` refuses a handle whose forge login is not a member (GitHub `GET /orgs/{org}/members/{user}`, Forgejo `GET /orgs/{org}/members/{user}`) |
-| Harness | Organization-managed plans of each harness (for example Claude Team or Enterprise with single sign-on, ChatGPT Business or Enterprise) | The harness provider's admin console | None: foremAIn never holds a harness credential. The setup guide names the organization plan for each harness |
-| Bus | Party authority and machine keys | The signed team directory | Admit, remove and machine revoke as signed commits (20.3) |
-| Commits | SSH signing keys | The forge's verified keys for the member | `allowed_signers` built from the directory's forge logins |
+| Layer | Identity | Source of truth | foremAIn's part | Status |
+|---|---|---|---|---|
+| Forge | GitHub organization membership, with SAML or OIDC single sign-on enforced by the organization; or a Forgejo or Gitea whose sign-in is the organization's OIDC provider | The identity provider, through the forge | `team-directory.v1` names an `organization` (`forge`, `name`, and `url` for a Forgejo, Gitea or GitHub Enterprise); `team admit` refuses a person whose login on that forge is not an active member; `team check-members` reports every person against it | written |
+| Harness | Organization-managed plans of each harness (for example Claude Team or Enterprise with single sign-on, ChatGPT Business or Enterprise) | The harness provider's admin console | None: foremAIn never holds a harness credential. The setup guide names the organization plan for each harness | designed (the guide) |
+| Bus | Party authority and machine keys | The signed team directory | Admit, remove and machine revoke as signed commits (20.3) | written |
+| Commits | SSH signing keys | The forge's verified keys for the member | `allowed_signers` built from the directory's forge logins | designed |
 
-A membership check (`foremain team check-members`, run by the keeper daily when `team.membership_check: on`) compares the directory with the organization and raises an ask to an admin for each person no longer a member. Removal stays a signed commit by a person: an identity change never edits the directory by itself.
+**How it works.** `foremain team create <name> --organization github:acme` (or `forgejo:acme --organization-url <url>`) writes the organization into the first directory. A person joins with `foremain team join <invite> --forge-login github=<login>`, which puts the login in their join request. `team admit` asks the forge `org.member` (a new forge operation, 21.3) before it writes anything: GitHub `GET /orgs/{org}/memberships/{login}` through `gh` (an active membership is a member; 404 is not; a token not authorized for the organization's SAML single sign-on is refused with 403, which is reported as an error with the fix, never read as "not a member"); Forgejo and Gitea `GET /api/v1/orgs/{org}/members/{login}` (204 is a member, 404 is not). A request with no login on that forge, or a login that is not a member, is refused with the fix. `foremain team check-members [--state <checkout>] [--json]` lists each person as `member`, `not a member`, `no login` or `unknown` (the forge could not say, with why) and exits 1 unless all are members; its next step is `foremain team remove <handle>` for each, a signed commit by a person, so an identity change never edits the directory by itself.
+
+**Tests.** `membership_follows_the_organization` (`crates/foremain/tests/team_org.rs`) runs the binary against a stand-in `gh` that replays recorded GitHub answers: an active member, a 404, and the 403 of SAML enforcement; it checks every state of `check-members`, its exit status, and that `admit` refuses a non-member and a request with no login without changing the directory. `org_member_follows_the_organization_on_the_server` (`crates/foremain/tests/forge_live.rs`) runs in the Forgejo CI job: it creates an organization, sees the second user is not a member, adds them to its owners team, and sees they are. Measured on 5 December 2026 against Forgejo 17.0.1: passing. Designed, not built: the keeper running `check-members` daily with `team.membership_check: on` and raising an ask to an admin for each person no longer a member.
 
 ### 39.10 Retention (written)
 
@@ -3724,7 +3727,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S3 (written) | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check (written) and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
-| S6 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
+| S6 (written) | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
 | S7 | The pilot (39.11) | Its exit criteria |
 
 ## 40. Specialist routing

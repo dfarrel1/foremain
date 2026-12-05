@@ -22,7 +22,15 @@ use foremain_core::team::{Invite, JoinRequest, Machine, Person, TeamDirectory};
 use serde_json::Value;
 
 /// The verbs that are built.
-pub const BUILT: &[&str] = &["create", "invite", "join", "admit", "remove", "status"];
+pub const BUILT: &[&str] = &[
+    "create",
+    "invite",
+    "join",
+    "admit",
+    "remove",
+    "status",
+    "check-members",
+];
 
 /// Where a state repo keeps the directory.
 const DIRECTORY: &str = "team/directory.json";
@@ -43,6 +51,50 @@ fn endpoint_arg() -> Arg {
         .help("Where this machine's team link listens, as teammates reach it (tls/<address>:<port>); repeat for more")
 }
 
+fn forge_login_arg() -> Arg {
+    Arg::new("forge-login")
+        .long("forge-login")
+        .value_name("FORGE=LOGIN")
+        .action(ArgAction::Append)
+        .help("Your login on a forge (github=alice); the team's organization check reads it")
+}
+
+/// `--forge-login github=alice` into the person's `forge_logins`.
+fn forge_logins(m: &ArgMatches, person: &mut Person) -> Result<(), String> {
+    for v in m.get_many::<String>("forge-login").into_iter().flatten() {
+        let (forge, login) = v
+            .split_once('=')
+            .filter(|(f, l)| !f.is_empty() && !l.is_empty())
+            .ok_or_else(|| format!("--forge-login {v:?} is not FORGE=LOGIN (github=alice)"))?;
+        person
+            .forge_logins
+            .insert(forge.to_owned(), login.to_owned());
+    }
+    Ok(())
+}
+
+/// Whether `person` is an active member of the directory's organization:
+/// `Ok(None)` when the directory names none.
+fn org_membership(d: &TeamDirectory, person: &Person, dir: &Path) -> Result<Option<bool>, String> {
+    let Some(o) = &d.organization else {
+        return Ok(None);
+    };
+    let login = person.forge_logins.get(&o.forge).ok_or_else(|| {
+        format!(
+            "{} has no {} login, and team {} admits only members of {}:{}\n  fix: the person joins again with --forge-login {}=<login>",
+            person.handle, o.forge, d.team, o.forge, o.name, o.forge
+        )
+    })?;
+    let forge = foremain_forge::for_organization(&o.forge, o.url.as_deref(), &o.name, dir, &|k| {
+        std::env::var(k).ok()
+    })
+    .map_err(|e| e.to_string())?;
+    forge
+        .org_member(&o.name, login)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
 /// The `team` command tree.
 pub fn command() -> Command {
     Command::new("team")
@@ -53,7 +105,20 @@ pub fn command() -> Command {
                 .about("Write the first team directory, with you as its admin, and commit it signed")
                 .arg(Arg::new("name").required(true).value_name("NAME"))
                 .arg(state_arg())
-                .arg(endpoint_arg()),
+                .arg(endpoint_arg())
+                .arg(
+                    Arg::new("organization")
+                        .long("organization")
+                        .value_name("FORGE:NAME")
+                        .help("Admit only active members of this organization (github:acme, forgejo:acme); design 39.9"),
+                )
+                .arg(
+                    Arg::new("organization-url")
+                        .long("organization-url")
+                        .value_name("URL")
+                        .help("The organization's forge address (Forgejo, Gitea, GitHub Enterprise)"),
+                )
+                .arg(forge_login_arg()),
         )
         .subcommand(
             Command::new("invite")
@@ -67,6 +132,7 @@ pub fn command() -> Command {
                 .about("Join from an invite: make your keys when absent, follow the team's state repo, write a join request")
                 .arg(Arg::new("invite").required(true).value_name("INVITE"))
                 .arg(endpoint_arg())
+                .arg(forge_login_arg())
                 .arg(Arg::new("out").long("out").value_name("FILE").help("Write the request here [default: team-join-<handle>.json]"))
                 .arg(
                     Arg::new("no-converge")
@@ -86,6 +152,12 @@ pub fn command() -> Command {
                 .about("Remove a person and their machines from the directory and commit it signed")
                 .arg(Arg::new("handle").required(true).value_name("HANDLE"))
                 .arg(state_arg()),
+        )
+        .subcommand(
+            Command::new("check-members")
+                .about("Whether every person in the directory is still an active member of its organization (design 39.9); exit 1 when one is not")
+                .arg(Arg::new("state").long("state").value_name("CHECKOUT").help("Read the directory from this checkout of the team's state repo [default: the applied directory]"))
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
         )
         .subcommand(
             Command::new("status")
@@ -121,6 +193,19 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "admit" => admit(vm),
         "remove" => remove(vm),
         "status" => status(vm),
+        "check-members" => {
+            return match check_members(vm) {
+                Ok((out, all_members)) => {
+                    print!("{out}");
+                    if all_members {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    }
+                }
+                Err(e) => fail(verb, &e),
+            };
+        }
         _ => return ExitCode::from(2),
     };
     match r {
@@ -312,9 +397,21 @@ fn create(m: &ArgMatches) -> Result<String, String> {
             state.join(DIRECTORY).display()
         ));
     }
-    let (person, machine) = me(endpoints(m), true)?;
+    let (mut person, machine) = me(endpoints(m), true)?;
+    forge_logins(m, &mut person)?;
     let handle = person.handle.clone();
-    let d = TeamDirectory::create(s(m, "name"), person, machine);
+    let mut d = TeamDirectory::create(s(m, "name"), person, machine);
+    if let Some(o) = m.get_one::<String>("organization") {
+        let (forge, name) = o
+            .split_once(':')
+            .filter(|(f, n)| !f.is_empty() && !n.is_empty())
+            .ok_or_else(|| format!("--organization {o:?} is not FORGE:NAME (github:acme)"))?;
+        d.organization = Some(foremain_core::team::Organization {
+            forge: forge.to_owned(),
+            url: m.get_one::<String>("organization-url").cloned(),
+            name: name.to_owned(),
+        });
+    }
     let c = commit(
         &state,
         &d,
@@ -369,7 +466,8 @@ fn join(m: &ArgMatches) -> Result<String, String> {
     let inv: Invite =
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
             .map_err(|e| format!("{path} is not a team invite: {e}"))?;
-    let (person, machine) = me(endpoints(m), true)?;
+    let (mut person, machine) = me(endpoints(m), true)?;
+    forge_logins(m, &mut person)?;
     if person.handle != inv.handle {
         return Err(format!(
             "the invite is for {}, and you are {}\n  fix: run it as {} (FOREMAIN_OWNER={}), or ask for an invite for {}",
@@ -438,6 +536,16 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
     let req: JoinRequest =
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
             .map_err(|e| format!("{path} is not a join request: {e}"))?;
+    if org_membership(&d, &req.person, &state)? == Some(false) {
+        let o = d
+            .organization
+            .as_ref()
+            .map_or_else(String::new, |o| format!("{}:{}", o.forge, o.name));
+        return Err(format!(
+            "{} is not an active member of {o}, and team {} admits only its members\n  fix: an owner of {o} adds them (with single sign-on where the organization enforces it), then run this again",
+            req.person.handle, d.team
+        ));
+    }
     d.admit(&req)?;
     let c = commit(
         &state,
@@ -558,4 +666,76 @@ fn removed(
         return Ok(serde_json::to_string(&h).map_err(|e| e.to_string())? + "\n");
     }
     Ok(foremain_core::removed::render(&h, &d.team))
+}
+
+/// `team check-members`: every person against the organization.
+fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
+    let (d, dir) = if let Some(st) = m.get_one::<String>("state") {
+        let state = PathBuf::from(st);
+        (read_directory(&state)?, state)
+    } else {
+        let paths = foremain_sys::paths::Paths::from_process();
+        let p = paths
+            .config()
+            .map_err(|e| e.to_string())?
+            .join("converged/team/directory.json");
+        let text = std::fs::read_to_string(&p).map_err(|e| {
+            format!(
+                "no team directory applied at {}: {e}\n  fix: pass --state <checkout>",
+                p.display()
+            )
+        })?;
+        let d: TeamDirectory =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+        (d, std::env::current_dir().map_err(|e| e.to_string())?)
+    };
+    let Some(o) = d.organization.clone() else {
+        return Err(format!(
+            "team {} names no organization\n  fix: create the team with --organization FORGE:NAME",
+            d.team
+        ));
+    };
+    let mut rows = Vec::new();
+    let mut bad = 0;
+    for p in &d.people {
+        let (state, detail) = match org_membership(&d, p, &dir) {
+            Ok(Some(true)) => ("member", String::new()),
+            Ok(_) => ("not a member", String::new()),
+            Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
+            Err(e) => ("unknown", e),
+        };
+        if state != "member" {
+            bad += 1;
+        }
+        rows.push((
+            p.handle.clone(),
+            p.forge_logins.get(&o.forge).cloned(),
+            state,
+            detail,
+        ));
+    }
+    let out = if m.get_flag("json") {
+        serde_json::json!({
+            "team": d.team,
+            "organization": format!("{}:{}", o.forge, o.name),
+            "people": rows.iter().map(|(h, l, st, why)| serde_json::json!({"handle": h, "login": l, "state": st, "detail": why})).collect::<Vec<_>>(),
+        })
+        .to_string()
+            + "\n"
+    } else {
+        let mut t = format!("team {} against {}:{}\n", d.team, o.forge, o.name);
+        for (h, l, st, why) in &rows {
+            t.push_str(&format!("  {h} ({}): {st}\n", l.as_deref().unwrap_or("-")));
+            if !why.is_empty() {
+                t.push_str(&format!("    {}\n", why.lines().next().unwrap_or("")));
+            }
+        }
+        if bad > 0 {
+            t.push_str(
+                "  next: foremain team remove <handle> for each person no longer a member\n",
+            );
+        }
+        t
+    };
+    Ok((out, bad == 0))
 }
