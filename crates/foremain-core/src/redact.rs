@@ -250,7 +250,7 @@ static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
 /// `top-10-for-agentic-applications`) is an identifier, not a token, and
 /// is kept.
 static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{24,})")
+    re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{20,})")
 });
 
 fn is_word_body(body: &str) -> bool {
@@ -343,10 +343,8 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r#"(?i)(\b[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|access[_-]?key)\w*[ \t]+-[ \t]+["'])([^"'\n]+)"#,
         // A credential element's whole text: `<secret>{AQAAABAAA x}</secret>`.
         r#"(?i)(<(?:[\w.-]*:)?(?:secret|password|passwd|token|apikey|api_key|privatekey|private_key)>)([^<]+)"#,
-        // Prose: `your API key is x`, `the token is x` (unquoted, random).
-        r#"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})"#,
         // Docker's `"auth": "<base64>"` in a registry config.
-        r#"(?i)("auth"[ \t]*:[ \t]*")([A-Za-z0-9+/]{8,}={0,2})"#,
+        r#"(?i)(\\?"auth\\?"[ \t]*:[ \t]*\\?")([A-Za-z0-9+/]{8,}={0,2})"#,
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
         r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
         r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
@@ -411,7 +409,13 @@ fn uuid_is_credential(name: &str) -> bool {
 /// or a further quoted alternative after a value (`= 'x' | 'y'`): withheld
 /// when the value reads as random ([`reads_random`]).
 static QUOTED_AFTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    re(r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{16,200})(?:["']|\b)"#)
+    re(r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{8,200})(?:["']|\b)"#)
+});
+
+/// Prose that states a key: `your API key is x`, `the token is x`, the
+/// value unquoted and reading as random.
+static PROSE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})")
 });
 
 /// Candidates for the high-entropy rule.
@@ -643,7 +647,14 @@ pub fn secrets(input: &str) -> String {
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
     let s = quoted_and_shaped(&s);
-    let before = s.clone();
+    let s = PROSE_KEY.replace_all(&s, |c: &Captures<'_>| {
+        if reads_random(&c[2]) {
+            format!("{}{WITHHELD}", &c[1])
+        } else {
+            c[0].to_owned()
+        }
+    });
+    let before = s.clone().into_owned();
     let s = QUOTED_AFTER_WORD.replace_all(&s, |c: &Captures<'_>| {
         let whole = c.get(0).expect("match");
         // An alternative after a value already withheld is a credential too.
@@ -664,8 +675,12 @@ pub fn secrets(input: &str) -> String {
         // checksum).
         let path = c[2].contains('/');
         let sha = matches!(c[2].len(), 40 | 64) && c[2].bytes().all(|b| b.is_ascii_hexdigit());
-        let random = (reads_random(&c[2]) && (quoted || (c[2].len() >= 20 && !ulid && !path && !sha)))
-            || (alternative && c[2].len() >= 16);
+        // `name=value` pairs belong to the name-and-value rules.
+        let pair = c[2].trim_end_matches('=').contains('=');
+        let random = (reads_random(&c[2])
+            && !sha
+            && (quoted || (c[2].len() >= 20 && !ulid && !path && !pair)))
+            || (alternative && c[2].len() >= 8);
         if random && !digest && (alternative || !uuid_identifier(&c[1], &c[2])) {
             let tail = &c[0][c[1].len() + c[2].len()..];
             format!("{}{WITHHELD}{tail}", &c[1])
