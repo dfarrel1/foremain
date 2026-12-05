@@ -128,11 +128,12 @@ fn foremains_own_documents_are_left_alone() {
 #[test]
 fn uuids_that_identify_are_kept_and_uuid_credentials_are_withheld() {
     let logs = include_str!("fixtures/uuid-logs.txt");
-    let changed: Vec<&str> = logs
-        .lines()
-        .filter(|l| redact::secrets(l) != *l)
-        .collect();
-    println!("UUID log lines changed: {} of {}", changed.len(), logs.lines().count());
+    let changed: Vec<&str> = logs.lines().filter(|l| redact::secrets(l) != *l).collect();
+    println!(
+        "UUID log lines changed: {} of {}",
+        changed.len(),
+        logs.lines().count()
+    );
     assert!(changed.is_empty(), "{changed:#?}");
     let u = "824fef2e-8faa-16ab-381c-ebf454d288ac";
     for line in [

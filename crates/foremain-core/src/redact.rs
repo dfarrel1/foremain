@@ -335,7 +335,7 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)(\b_auth(?:Token)?[ \t]*=[ \t]*)(\S+)",
         // NuGet's `-k` / `-ApiKey`, and the password argument of a sign-in
         // call (`authenticate(user, "x")`, `log_in(account, 'x')`).
-        r#"(?i)(\b(?:dotnet[ \t]+)?nuget\b[^\n]*?[ \t](?:-k|-ApiKey|--api-key)[ \t]+)(\S+)"#,
+        r"(?i)(\b(?:dotnet[ \t]+)?nuget\b[^\n]*?[ \t](?:-k|-ApiKey|--api-key)[ \t]+)(\S+)",
         r#"(?i)(\b\w*(?:log_?in|sign_?in|authenticate)[ \t]*\([ \t]*[^,()"'\n]+,[ \t]*["'])([^"'\n]+)"#,
         // Basic credentials built in code: "Basic " + btoa("user:x").
         r#"(?i)(Basic[ \t]*["']?[ \t]*\+[ \t]*(?:btoa|base64\.b64encode|Base64\.encode\w*)\([ \t]*b?["'][^:"'\n]+:)([^"'\n]+)"#,
@@ -356,12 +356,29 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 /// vendor whose UUIDs are credentials: the vendors of betterleaks' rules
 /// whose secret is a UUID (`cypress`, `heroku`, `postmark`, `snyk`, ...).
 static UUID_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
-    re(r#"(?i)(\b([A-Za-z_][\w.-]{0,40})["']?[ \t]*(?:=>|:=|=|:)[ \t]*["']?)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"#)
+    re(
+        r#"(?i)(\b([A-Za-z_][\w.-]{0,40})["']?[ \t]*(?:=>|:=|=|:)[ \t]*["']?)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"#,
+    )
 });
 
 const UUID_VENDORS: &[&str] = &[
-    "checkout", "cypress", "ebay", "fal", "heroku", "kucoin", "langfuse", "notify", "opsgenie",
-    "pinecone", "plaid", "polymarket", "postmark", "scaleway", "snyk", "squarespace", "upstash",
+    "checkout",
+    "cypress",
+    "ebay",
+    "fal",
+    "heroku",
+    "kucoin",
+    "langfuse",
+    "notify",
+    "opsgenie",
+    "pinecone",
+    "plaid",
+    "polymarket",
+    "postmark",
+    "scaleway",
+    "snyk",
+    "squarespace",
+    "upstash",
     "wakatime",
 ];
 
@@ -453,7 +470,9 @@ fn withhold_if_credential(c: &Captures<'_>) -> String {
 /// session and resource ids are kept.
 fn uuid_identifier(prefix: &str, value: &str) -> bool {
     static BARE: LazyLock<Regex> = LazyLock::new(|| {
-        re(r#"^["']?(?:([A-Za-z_][\w.-]*)[:=])?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})["']?$"#)
+        re(
+            r#"^["']?(?:([A-Za-z_][\w.-]*)[:=])?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})["']?$"#,
+        )
     });
     let Some(m) = BARE.captures(value) else {
         return false;
@@ -468,9 +487,23 @@ fn uuid_identifier(prefix: &str, value: &str) -> bool {
                     !w.is_empty()
                         && !matches!(
                             w.to_ascii_lowercase().as_str(),
-                            "string" | "str" | "var" | "let" | "const" | "final" | "val"
-                                | "private" | "public" | "static" | "readonly" | "export"
-                                | "char" | "auto" | "set" | "-" | "."
+                            "string"
+                                | "str"
+                                | "var"
+                                | "let"
+                                | "const"
+                                | "final"
+                                | "val"
+                                | "private"
+                                | "public"
+                                | "static"
+                                | "readonly"
+                                | "export"
+                                | "char"
+                                | "auto"
+                                | "set"
+                                | "-"
+                                | "."
                         )
                 })
                 .unwrap_or("")
