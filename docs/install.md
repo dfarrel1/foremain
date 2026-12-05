@@ -8,7 +8,7 @@ Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86
 curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
 ```
 
-The script checks each archive against the release's `SHA256SUMS` and stops on a mismatch. When the GitHub CLI (`gh`) is installed it also checks each archive's build attestation with `gh attestation verify`. It never uses `sudo`, never edits your shell startup files and wires no harness. Two settings, as environment variables before `sh`:
+The script checks each archive against the release's `SHA256SUMS` and stops on a mismatch. When the GitHub CLI (`gh`) is installed and logged in it also checks each archive's build attestation with `gh attestation verify`. It never uses `sudo`, never edits your shell startup files and wires no harness. Two settings, as environment variables before `sh`:
 
 | Variable | Use |
 |---|---|
