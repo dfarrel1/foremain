@@ -324,12 +324,14 @@ fn deliver_never_fails() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(stdin.as_bytes())
-            .unwrap();
+        // A delivery that does not need its input may exit before reading
+        // it; the write then meets a closed pipe, which is not a failure of
+        // the hook. Its exit status and output below are what is tested.
+        match child.stdin.take().unwrap().write_all(stdin.as_bytes()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+            Err(e) => panic!("{name}: writing the hook's input: {e}"),
+        }
         let o = child.wait_with_output().unwrap();
         let (out, err) = (
             String::from_utf8_lossy(&o.stdout),
