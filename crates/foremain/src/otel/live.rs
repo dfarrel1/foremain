@@ -495,6 +495,37 @@ fn read_spool(odir: &Path, b: &mut Batch) -> Result<(), String> {
     Ok(())
 }
 
+/// Bus hop spans from `bus-hops.jsonl`, which `foremain bus`, the delivery
+/// hook and `abusd` append to; the files read are deleted once sent.
+fn read_hops(odir: &Path, b: &mut Batch) -> Result<(), String> {
+    let fresh = odir.join("bus-hops.jsonl");
+    if fresh.exists() {
+        let to = odir.join(format!("bus-hops.{}.hops-sending", std::process::id()));
+        if fs::rename(&fresh, &to).is_ok() {
+            // A writer that opened the file before the rename finishes.
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    for p in fs::read_dir(odir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+    {
+        if p.extension().is_none_or(|x| x != "hops-sending") {
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(&p) {
+            b.spans.extend(
+                text.lines()
+                    .filter_map(|l| serde_json::from_str::<foremain_bus::hops::HopLine>(l).ok())
+                    .filter_map(|h| sources::hop_span(&h)),
+            );
+        }
+        b.spooled.push(p);
+    }
+    Ok(())
+}
+
 /// Bus health gauges from this machine's health files.
 fn bus_gauges(machine: &str, now: i64) -> Vec<Gauge> {
     let Ok(bus) = foremain_sys::paths::Paths::from_process()
@@ -545,6 +576,7 @@ fn flush_locked(odir: &Path, base: &str, party: &str, now: i64) -> Result<String
         Path::new(k).exists() && mtime(Path::new(k)) >= now - i64::try_from(FORGET).unwrap_or(0)
     });
     read_spool(odir, &mut b)?;
+    read_hops(odir, &mut b)?;
     b.spans.extend(idle_sessions(&mut cur, ns(now)));
     b.gauges = bus_gauges(&machine, now);
     let c = super::Collected {

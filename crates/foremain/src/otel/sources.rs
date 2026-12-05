@@ -738,6 +738,69 @@ pub fn bus_gauges(v: &Value, machine: &str, now: i64) -> Vec<Gauge> {
     out
 }
 
+/// The span of one bus hop (design 26.1, coordination). The trace is the
+/// event's (an acknowledgement's, wherever it is relayed, is the
+/// acknowledged event's), the post is
+/// its root and every other hop its child, so a message's hops on every
+/// machine and for every person form one trace. Identifiers and classes
+/// only (26.2).
+pub fn hop_span(h: &foremain_bus::hops::HopLine) -> Option<Span> {
+    use foremain_bus::hops::Hop;
+    let hop = h.hop?;
+    if h.event_id.is_empty() {
+        return None;
+    }
+    // An acknowledgement belongs to the acknowledged event's trace, at its
+    // own hop and at every relay of it.
+    let root = if (hop == Hop::Ack || h.topic == "ack") && !h.ref_id.is_empty() {
+        h.ref_id.as_str()
+    } else {
+        h.event_id.as_str()
+    };
+    let (span_id, parent) = if hop == Hop::Post {
+        (super::span::bus_post_span_id(root), None)
+    } else {
+        (
+            span_id(&[
+                "bus-hop",
+                hop.word(),
+                &h.event_id,
+                &h.machine,
+                &h.session,
+                &h.ts_ns.to_string(),
+            ]),
+            Some(super::span::bus_post_span_id(root)),
+        )
+    };
+    let mut a = Attrs::default();
+    a.s("foremain.hop", hop.word())
+        .s("foremain.hop.outcome", h.outcome.as_str())
+        .s("foremain.hop.reason", h.reason.as_str())
+        .s("foremain.party", h.party.as_str())
+        .s("foremain.owner", h.owner.as_str())
+        .s("foremain.bus", h.bus.as_str())
+        .s("foremain.bus.ns", h.ns.as_str())
+        .s("foremain.bus.topic", h.topic.as_str())
+        .s("messaging.message.id", h.event_id.as_str())
+        .s("foremain.bus.ref_id", h.ref_id.as_str())
+        .s("foremain.bus.origin_party", h.origin_party.as_str())
+        .s("foremain.bus.origin_owner", h.origin_owner.as_str())
+        .s("gen_ai.conversation.id", h.session.as_str())
+        .s("foremain.harness", h.harness.as_str());
+    Some(Span {
+        machine: h.machine.clone(),
+        trace_id: super::span::bus_trace_id(root),
+        span_id,
+        parent,
+        name: format!("bus {} {}", hop.word(), h.topic),
+        kind: Kind::Internal,
+        start_ns: h.ts_ns,
+        end_ns: h.ts_ns,
+        attrs: a,
+        error: h.outcome == "refused",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

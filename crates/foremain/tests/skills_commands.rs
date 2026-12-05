@@ -121,5 +121,6 @@ fn mention_parsing() {
     assert_eq!(command_path(&["notacommand"]), None);
     assert!(built(&["track", "start"]));
     assert!(built(&["asks"]));
-    assert!(!built(&["loop", "run"]));
+    assert!(built(&["loop", "run"]));
+    assert!(!built(&["instructions", "render"]));
 }
