@@ -433,7 +433,14 @@ mod tests {
 
     #[test]
     fn pending_matches_a_folder_or_a_file() {
-        assert!(pending("setup/index.html"));
+        for p in PENDING {
+            let page = if p.ends_with('/') {
+                format!("{p}index.html")
+            } else {
+                (*p).to_string()
+            };
+            assert!(pending(&page), "{page}");
+        }
         assert!(!pending("bus/index.html"));
     }
 }
