@@ -24,8 +24,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use ed25519_dalek::{Signature, Signer, SigningKey};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -178,8 +176,20 @@ pub struct Signed {
     pub signer: String,
     /// The request's JSON text, byte for byte as signed.
     pub body: String,
-    /// Base64 ed25519 signature over `foremain-drive-v1\n<body>`.
+    /// Hex ed25519 signature over `foremain-drive-v1\n<body>`: hex, so the
+    /// bus's redaction, which keeps hexadecimal, leaves it whole.
     pub sig: String,
+}
+
+/// Lower-case hex to bytes.
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 fn signed_bytes(body: &str) -> Vec<u8> {
@@ -194,7 +204,7 @@ pub fn sign(key: &SigningKey, req: &Request) -> Signed {
         ev: 1,
         signer: key_id(&key.verifying_key()),
         body,
-        sig: B64.encode(sig.to_bytes()),
+        sig: crate::lab::rng::hex_lower(&sig.to_bytes()),
     }
 }
 
@@ -609,10 +619,7 @@ fn authenticate<'a>(
                 code: Code::UnknownSigner,
                 why: e.0,
             })?;
-            let sig = B64
-                .decode(signed.sig.trim())
-                .ok()
-                .and_then(|b| Signature::from_slice(&b).ok());
+            let sig = unhex(&signed.sig).and_then(|b| Signature::from_slice(&b).ok());
             let Some(sig) = sig else {
                 return refuse(
                     Code::BadSignature,

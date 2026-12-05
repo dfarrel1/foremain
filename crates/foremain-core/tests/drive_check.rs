@@ -213,6 +213,26 @@ fn any_change_to_a_signed_body_breaks_the_signature() {
 }
 
 #[test]
+fn a_signed_request_crosses_the_bus_redaction_unchanged() {
+    let mut rng = Rng::new(0xd71e_0003);
+    for i in 0..200 {
+        let r = Request {
+            nonce: format!("{:016x}{:016x}", rng.next_u64(), i),
+            ..start_req()
+        };
+        let s = sign(&key(1), &r);
+        let msg = serde_json::to_string(&s).expect("json");
+        for shared in [false, true] {
+            assert_eq!(
+                foremain_core::redact::message(&msg, shared),
+                msg,
+                "case {i}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_used_nonce_is_refused() {
     let f = Facts {
         seen: true,
@@ -551,14 +571,13 @@ fn a_phone_request_is_bound_to_its_device_grant() {
 }
 
 fn sign_body(k: &SigningKey, body: &str) -> Signed {
-    use base64::Engine;
     use ed25519_dalek::Signer;
     let sig = k.sign(format!("{}\n{body}", foremain_core::drive::SIG_DOMAIN).as_bytes());
     Signed {
         ev: 1,
         signer: foremain_core::bus::key_id(&k.verifying_key()),
         body: body.into(),
-        sig: base64::engine::general_purpose::STANDARD.encode(sig.to_bytes()),
+        sig: foremain_core::lab::rng::hex_lower(&sig.to_bytes()),
     }
 }
 
