@@ -3595,7 +3595,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 |---|---|---|
 | 1. Redaction across shared messages and phone/session output | C1 redaction of bus messages, phone state and push; C2 handoff packets and lens; C3 telemetry, audit and share image carry no text | C1 written (this section's first slice); C2 written; C3 written |
 | 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organization's identity (39.9) | designed |
-| 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | designed |
+| 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | C5 designed; C6 check written, its refusals designed |
 | 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 written; C9 written |
 | 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
 | 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | written |
@@ -3619,7 +3619,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | ASI07 | Forged or read inter-agent messages | ed25519 signatures, mutual TLS, generated access control (12.1, 20.8); C7, C8, C9 | written; C8, C9 as above |
 | ASI09 | A person trusts a phone or push message that was altered or replayed | Device keys, nonce, freshness; every phone action on the bus with its device id (11.3) | written |
 | SSDF PW.9, CISA secure by default | Anything that serves, connects or runs unattended is on after install | C11 | written |
-| SSDF PO.5 | Work runs in the person's personal environment with personal credentials | C5, C6 | designed |
+| SSDF PO.5 | Work runs in the person's personal environment with personal credentials | C5, C6 | C6 check written; C5 designed |
 | SSDF PW.7, PW.8, 800-218A | Untested redaction or access rules | 39.5: every control has an executable test in CI | this section |
 | SSDF RV.1 to RV.3, CISA vulnerability disclosure, Scorecard Security-Policy | Reports with no private channel | `SECURITY.md`: private advisories, supported versions | built |
 | CISA radical transparency | Claims of security without evidence | The evidence page (39.12) lists only controls with a passing test | written |
@@ -3640,7 +3640,7 @@ Every control has a test that runs without a person, and the same result every r
 | C3 with the corpus | The same tests with the corpus's credentials in the fixture transcripts in place of markers | No needle in any output | every PR | designed |
 | C4 identity | `team admit` refuses a handle the forge does not list as a member of the configured organization; a scheduled membership check raises an ask for each directory member no longer in it; tests against the Forgejo job in CI and a recorded GitHub response | Refusal with the fix; the ask names the person | every PR | designed |
 | C5 separate environments | `cargo xtask isolation-e2e`: a Debian container with two OS users, foremAIn installed for one; the other reads none of its state, keys or transcripts | `permission denied` on every path under the first user's state and config | every PR | designed |
-| C6 personal-home check | `foremain doctor` in a fixture home with `.bash_history`, `.zsh_history`, `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, an `~/.ssh/id_*` private key | A `warn` line per file class with its fix; with `security.isolation: required`, `serve`, `bus service install --apply` and `keeper install --apply` refuse | every PR | designed |
+| C6 personal-home check | `a_personal_home_is_named_by_class_and_never_read` in `crates/foremain/tests/doctor_home.rs`: `foremain doctor --json` in a fixture home with an empty and a non-empty shell history, `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.npmrc` and an `~/.ssh/id_*` key pair, each holding a marker string | `home.isolation` is `ok` on a clean home and with only an empty history; otherwise a `warn` naming each class and path, never the public key and never the marker; with `security.isolation: required`, `fail` and doctor exits 1 | every PR | check written; passing. The refusals of `serve`, `bus service install --apply`, `keeper install --apply` and `team join` are designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
 | C8 no plaintext team link | `a_team_link_refuses_to_run_without_tls` in `crates/abusd/tests/team.rs`: `abusd run` and `abusd check` with a `team` section and `"tls": false`; `directory_drives_the_team_and_removal_needs_no_restart` runs its three parties over mutual TLS | `run` refuses with why and the fix; `check` reports the problem and exits 2 | every PR | written; passing |
 | C9 machine revocation, read side | `a_machine_removed_from_trust_can_neither_send_nor_read` in `crates/abusd/tests/tls.rs`: two daemons of one party over mutual TLS; the second machine's key leaves the first's `trust.json` while both run. Before this control, the removed machine went on receiving new events over its open session (measured 5 December 2026) | The first daemon names the machine, exits non-zero, and once restarted its access control refuses the removed machine's certificate name: the removed machine receives none of its new events | every PR | written; passing |
@@ -3684,7 +3684,7 @@ The corpus holds the shapes chosen for it; a second corpus from an independent s
 
 A person who installs foremAIn gets nothing that serves, connects, runs unattended or rewrites another tool's config until they turn it on (13.1). `a_fresh_install_turns_nothing_on` proves it on every PR: a new home with no foremAIn config runs `--version`, `doctor`, `top --json`, `lens --once`, `asks list`, `bus status`, `converge`, and every install command without `--apply` (`sessions keeper install`, `serve service install`, `bus service install`, `adapter install` for Codex, Gemini CLI, git and Claude Code). Afterwards the only files in the home are under `${XDG_STATE_HOME}/foremain/` (the machine-resources sample and the accounts view), the global git config and the repository are unchanged, and no phone device, VAPID key or unit file exists. The phone listener's own refusals (wildcard, public, undeclared proxy) are in `listener_policy_refuses_before_binding`; headless loops without a budget are refused (`refuses_what_would_make_a_loop_unsafe` in `crates/foremain-core/src/loops.rs`).
 
-### 39.8 Separate work from personal environments (designed)
+### 39.8 Separate work from personal environments (partly written)
 
 A person runs agents for team work under an OS user or VM that holds only work credentials, so a personal shell history, personal cloud credentials or a personal SSH key are not in reach of an agent or of foremAIn's readers.
 
@@ -3694,7 +3694,7 @@ A person runs agents for team work under an OS user or VM that holds only work c
 | VM or dev container | A Linux VM (or a dev container with its own home volume) with the harness and foremAIn; only the work repositories mounted | Stronger separation from the host user; the same image for every teammate |
 | Cloud agent host | The agent host of section 3, one OS user per person | Sessions that run with the laptop closed |
 
-The setup guide carries each as steps with a check. `foremain doctor` gains a `home.isolation` check (C6): it lists, by class and never by content, shell histories with lines in them, cloud and container credential files, kubeconfigs, `.netrc`, and SSH private keys in the home foremAIn runs in, each with the fix (move work to a dedicated user or VM; or remove the file from this user). It warns by default. When the team's desired state sets `security.isolation: required`, `foremain serve`, `bus service install --apply`, `sessions keeper install --apply` and `team join` refuse while the check finds anything, naming each class. The check reads only file names, sizes and whether a history file has lines; it never reads their contents.
+The setup guide carries each as steps with a check. `foremain doctor` has a `home.isolation` check (C6, written): it lists, by class and path and never by content, the shell histories with bytes in them, cloud credential files (AWS, Google Cloud, Azure), kubeconfigs, container registry logins, `.netrc`, package registry token files (`.npmrc`, `.pypirc`) and SSH private keys in the home foremAIn runs in, with the fix: move work to a dedicated user or VM, or remove the file from this user. The classes and paths are `foremain_core::doctor::HOME_CLASSES`. It warns by default and fails, so `doctor` exits 1, when `security.isolation: required` is set in the user config. It reads only file names and sizes; it never opens the files. Designed, not built: the same setting in the team's desired state, and `foremain serve`, `bus service install --apply`, `sessions keeper install --apply` and `team join` refusing while the check finds anything.
 
 ### 39.9 Organization-managed identities (designed)
 
@@ -3757,7 +3757,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
 | S2 (written) | C8, C9, C12 and C14 | Their tests in 39.5 pass in CI |
 | S3 (written) | C16 retention | `retention.rs` |
-| S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
+| S4 | C6 `home.isolation` check (written) and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
 | S6 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
 | S7 | The pilot (39.11) | Its exit criteria |
