@@ -899,3 +899,43 @@ pub fn held_text(job: &Job<'_>, needs: &[Need], now: &str) -> String {
     }
     s
 }
+
+/// What `held/<name>` says, for the views that show held jobs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// `3`, or `4` once a needed probe failed.
+    pub step: String,
+    /// When the job was first held (RFC 3339).
+    pub since: String,
+    /// Each unsolved need: the probe class that answers it, or `no fix named`.
+    pub needs: Vec<String>,
+}
+
+/// Parse the text [`held_text`] writes.
+pub fn parse_held(text: &str) -> Held {
+    let mut h = Held {
+        step: String::new(),
+        since: String::new(),
+        needs: Vec::new(),
+    };
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
+        let v = v.trim();
+        match k.trim() {
+            "step" => v.clone_into(&mut h.step),
+            "since" => v.clone_into(&mut h.since),
+            // `<fingerprint> <step> <probe class or "no fix named">`.
+            "need" => h.needs.push(
+                v.splitn(3, ' ')
+                    .nth(2)
+                    .unwrap_or("")
+                    .trim_matches('"')
+                    .to_owned(),
+            ),
+            _ => {}
+        }
+    }
+    h
+}

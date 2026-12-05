@@ -42,6 +42,7 @@ pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
 pub mod skills_install;
+pub mod status_cmd;
 pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
@@ -122,6 +123,11 @@ pub const SURFACE: &[Group] = &[
             "service",
             "watch",
         ],
+    },
+    Group {
+        name: "status",
+        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
+        verbs: &[],
     },
     Group {
         name: "top",
@@ -416,7 +422,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit" | "scan",
+            | "review" | "fun" | "audit" | "scan" | "status",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun" | "wait", _]
         | ["usage", "scan"]
@@ -446,6 +452,7 @@ fn own_command(name: &str) -> Option<Command> {
         "serve" => serve_cmd::command(),
         "audit" => audit::command(),
         "usage" => usage::command(),
+        "status" => status_cmd::command(),
         "peripheral" => peripheral::command(),
         "otel" => otel::command(),
         "review" => review::command(),
@@ -697,6 +704,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("serve", _) => serve_cmd::run(gm),
         ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
+        ("status", _) => status_cmd::run(gm),
         ("otel", _) => otel::run(gm),
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
