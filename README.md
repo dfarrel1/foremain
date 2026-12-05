@@ -17,14 +17,21 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/top-dark.webp">
-    <img src="docs/readme/top-light.webp" alt="foremain top in a terminal: eight sessions on three computers, sorted into needs you, working, stopped and done, with each account's weekly limit at the bottom." width="780">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.webp">
+    <img src="docs/readme/hero-light.webp" alt="An illustration. On the left, a few people at desks fan out into many AI agents, laptops and servers, with messages and chat bubbles flying between them along glowing threads. On the right, a tower of software under construction: cranes lift modules into place, gears turn and conveyor belts carry packages. Between them, the foremAIn inchworm in a hard hat stands on a steel beam where the tangle of threads from the left gathers into straight lines that feed the build." width="900">
   </picture>
 </p>
 
 foremAIn is one Rust binary that wires into a coding agent's hooks: Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and passes messages between sessions on every computer you use. `foremain top` shows all of those sessions in one view, the ones waiting for a person first.
 
 It is in daily use by one person, on Claude Code, across a few machines. Teams, the other harnesses and the phone page are experimental; the [work-in-progress page](https://dfarrel1.github.io/foremain/wip/) rates each capability by its evidence.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/top-dark.webp">
+    <img src="docs/readme/top-light.webp" alt="foremain top in a terminal: eight sessions on three computers, sorted into needs you, working, stopped and done, with each account's weekly limit at the bottom." width="780">
+  </picture>
+</p>
 
 ## Install
 
