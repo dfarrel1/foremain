@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Guards, tracks and a bus for coding agents, with a person in charge.</strong></p>
+<p align="center"><strong>Run many coding agents across people and machines, with a person in charge.</strong></p>
 
 <p align="center">
   <a href="https://github.com/dfarrel1/foremain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/dfarrel1/foremain/ci.yml?branch=main&label=ci"></a><!-- no-personal: allow (badge service) -->
@@ -22,7 +22,27 @@
   </picture>
 </p>
 
-foremAIn is one Rust binary that wires into a coding agent's hooks: Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and passes messages between sessions on every computer you use. `foremain top` shows all of those sessions in one view, the ones waiting for a person first.
+foremAIn is a system for running many coding agents across several people and computers, with a person in charge. It is a set of parts that work together; the `foremain` binary and the `abusd` daemon are how they install and run.
+
+**Run the agents**
+- [Guards](crates/foremain-core/src/guard): refuse destructive git and writes to the main checkout before they run.
+- [Tracks and worktrees](crates/foremain-core/src/track.rs): one branch and worktree per piece of work.
+- [Adapters](adapters): the same hooks in Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes; the [Claude Code plugin](adapters/claude-code/plugin) installs them in one step.
+- [Skills](skills): practices an agent loads when the work calls for them, among them the [inchworm](skills/inchworm/SKILL.md) doctrine.
+
+**Coordinate them**
+- [The session bus](https://dfarrel1.github.io/foremain/bus/): claims, questions and decisions between sessions, acknowledged; [`abusd`](crates/abusd) carries it between computers over Zenoh with mutual TLS.
+- [`foremain top` and the sessions view](crates/foremain/src/sessions): every session on every computer, the ones waiting for a person first.
+- [Lens](adapters/claude-code/lens): narrates a Claude Code session beside it.
+
+**Observe and manage them**
+- [Observability](https://dfarrel1.github.io/foremain/observability/): OpenTelemetry export, a [collector and ClickHouse recipe](templates/observability), [saved queries](docs/observability/queries) and `foremain otel report`.
+- [The audit](https://dfarrel1.github.io/foremain/audit/): where a week of agent tokens and time went, from your own logs.
+- Management: [`doctor`](crates/foremain/src/doctor.rs) checks a machine; [accounts and the keeper](docs/setup/services.md) track each account's limits; [`converge`](crates/foremain-converge) applies signed desired state; [`retention`](crates/foremain/src/retention_cmd.rs) keeps records only as long as you set; [`team status`](crates/foremain/src/team_cmd.rs) lists who holds what on a team.
+
+**Take out and read**
+- [foremAIn-lite](https://github.com/dfarrel1/foremain-lite), the [fun pack](https://dfarrel1.github.io/foremain/fun/) and [unschmuckify](https://dfarrel1.github.io/foremain/unschmuckify/) work without the rest.
+- [The site](https://dfarrel1.github.io/foremain/) has a page for each part.
 
 It is in daily use by one person, on Claude Code, across a few machines. Teams, the other harnesses and the phone page are experimental; the [work-in-progress page](https://dfarrel1.github.io/foremain/wip/) rates each capability by its evidence.
 
