@@ -95,9 +95,9 @@ foremAIn replaces five separately grown tool sets with one workspace.
 | `foremain-lens` | Claude Code mod: thin TypeScript entry plus `foremain.wasm` | `/plugin install foremain-lens@foremain` | No; once installed it starts in `watch` mode with no model calls |
 | Practices | Markdown pages in `practices/`, published on the site | Read | n/a |
 | Templates | Team instruction-file starter, settings examples, CI workflow | `foremain adopt` copies what is asked for | n/a |
-| Cloud capacity | Terraform modules and scripts in the sibling repository `foremain-infra`: an agent host, a VM job runner with its queue relay and one slot pool per host, an ephemeral CI runner pool; each team keeps its real roots in a private overlay that calls the modules at a pinned commit | The team's own Terraform root | n/a |
+| Cloud capacity | Terraform modules and scripts in a separate infrastructure repository: an agent host, a VM job runner with its queue relay and one slot pool per host, an ephemeral CI runner pool; each team keeps its real roots in a private overlay that calls the modules at a pinned commit | The team's own Terraform root | n/a |
 
-Where foremAIn's cloud capacity is defined: `foremain-infra`. Status: written. Each module is lifted from a root that runs today (the VM job runner and its relay, the CI runner pool); the agent host module is written and its first applied root is being built; the example roots validate and are not applied as written. `foremain top --queue` shows a VM runner's queue as job rows (27).
+Where foremAIn's cloud capacity is defined: a separate infrastructure repository. Status: written. Each module is lifted from a root that runs today (the VM job runner and its relay, the CI runner pool); the agent host module is written and its first applied root is being built; the example roots validate and are not applied as written. `foremain top --queue` shows a VM runner's queue as job rows (27).
 
 The tools being absorbed, and where each goes:
 
