@@ -11,12 +11,22 @@ explains the reason behind every rule below; read it once.
 
 ## The toolkit
 
-The figure toolkit (`scripts/`, `patterns/`, `templates/`, `examples/`) ships as
-a release asset beside this skill, not in the source tree; it is designed, not
-built. Paths below are relative to where that asset is unpacked. Without it, the
-rules in this skill and its references still apply: hand-lay SVG to the grammar
-in `references/figure-grammar.md`, and check each figure by the critique loop in
-`references/critique-loop.md`.
+The figure toolkit (`scripts/`, `patterns/`, `templates/`, `examples/`) is
+designed, not built: no copy of it ships with this skill. Steps 1 to 5 name its
+files (`patterns.*`, `scripts/figkit.py`, `scripts/figlint.mjs`,
+`scripts/pdfgate.py` and others) for the day it exists. Before running any of
+them, check that the file is there (`ls scripts/figkit.py` where the toolkit
+would be unpacked). When it is not, run none of them; instead:
+
+| Step | Without the toolkit |
+|---|---|
+| 1. Start from a pattern | Take the form from the table in step 0 and lay it out by hand to `references/figure-grammar.md` |
+| 2. Design system | Read the page's own CSS custom properties, or write a small measured palette as `references/design-systems.md` describes |
+| 3. Build | Hand-laid SVG with measured text and CSS-variable colors; charts with numbers taken from the data |
+| 4. Gates | Check overlaps, clipped text, text size, contrast in light and dark, and print by hand, by the checklist in `references/critique-loop.md` |
+| 5. Look | Open the page in a browser in light and dark at 900 and 680 px, or render it with the headless browser you have, and look at every view |
+
+The rules of every step, and its references, apply either way.
 
 ## 0. Decide the form, and state the finding
 

@@ -1645,7 +1645,7 @@ Everything that comes back from a worker is recorded as evidence with its origin
 | Quarantine | `job collect` unpacks into `${XDG_STATE_HOME}/foremain/jobs/<id>/results/`, never into a worktree. The extractor accepts regular files and directories only, refuses absolute paths, `..`, links and special files, enforces a total-size and file-count cap from the job definition, and drops execute bits. A path the job did not declare under `collect` is refused |
 | Origin | `job.json` records `origin: worker:<name>`, the commit, the manifest hash and `trust: evidence`. Any report built from it (close-out, a PR body) carries the origin |
 | Not executed | `guard.worker-results` (a `tool.before` guard, on by default) refuses a shell command that executes, sources or loads a path under any `jobs/<id>/results/` directory. Copying a result into a worktree is an explicit `foremain job collect --copy-to <path>` that prints each file |
-| What a verdict may do | A passing job may satisfy `verify.check` at `turn.end` (15.1) when the repo sets `check_on: worker:<name>`; the recorded check result carries the origin. It never satisfies a forge required check, a `track release` merge proof, or a release gate |
+| What a verdict can do | A passing job satisfies `verify.check` at `turn.end` (15.1) when the repo sets `check_on: worker:<name>`; the recorded check result carries the origin. It never satisfies a forge required check, a `track release` merge proof, or a release gate |
 | Released artifacts | A file built on a worker is never published. It becomes a release input only by reproduction: a trusted builder (the release CI of 18.2, or the controller) builds the same commit and the SHA-256 values match; the trusted build is what ships |
 
 ### 23.11 Idle stop and retirement
@@ -2429,7 +2429,7 @@ A missing block, or a line that does not hold, sends the agent back naming the l
 
 ### 29.6 Step size
 
-A limited session may change at most `capability.step_lines` lines (default 200; a marker may set it lower, never higher) in one step. Lines changed are `git diff --numstat` against the step's starting commit plus the lines of new untracked files, minus the same count taken at `prompt.submit`, so changes already present when the step began do not count against it.
+A limited session changes at most `capability.step_lines` lines in one step (default 200; a marker can lower it, never raise it). Lines changed are `git diff --numstat` against the step's starting commit plus the lines of new untracked files, minus the same count taken at `prompt.submit`, so changes already present when the step began do not count against it.
 
 Before each edit-tool write and each shell command with a parsed write target, `guard.capability` refuses once the step is at or over the cap, and says: end the step, run the check, cite the evidence, raise a review ask. A single write can still carry a step over the cap; `capability.step` at `turn.end` then records a **hold**: the session's next writes are refused until a review ask raised after the hold is approved.
 
