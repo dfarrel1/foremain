@@ -1,4 +1,4 @@
-//! Quotes stay verbatim: a `<blockquote data-src="<repo path>">` on a page must
+//! Quotes stay verbatim. A `<blockquote data-src="<repo path>">` on a page must
 //! hold, paragraph by paragraph and table cell by table cell, text that is in
 //! that file now. Markdown emphasis and code marks and HTML tags are ignored;
 //! whitespace is compared as single spaces.

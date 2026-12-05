@@ -494,6 +494,20 @@ impl Forge for Forgejo {
         Ok(())
     }
 
+    fn org_member(&self, org: &str, login: &str) -> Result<bool> {
+        // 204 for a member, 404 for anyone else; the token must belong to a
+        // member of the organization to be told.
+        match self.call(
+            Method::Get,
+            &format!("/orgs/{}/members/{}", enc(org), enc(login)),
+            None,
+        ) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     fn identity_login(&self) -> Result<String> {
         if self.token.is_none() {
             return Err(ForgeError::new(
@@ -572,6 +586,23 @@ mod tests {
             ),
             seen,
         )
+    }
+
+    #[test]
+    fn org_member_reads_204_as_member_and_404_as_not() {
+        let (f, seen) = forge(
+            &[(204, ""), (404, r#"{"message":"not found"}"#), (403, "{}")],
+            Some("t"),
+        );
+        assert!(f.org_member("acme", "alice").unwrap());
+        assert!(!f.org_member("acme", "bob").unwrap());
+        let e = f.org_member("acme", "carol").unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Auth);
+        assert!(
+            seen.borrow()[0]
+                .url
+                .ends_with("/api/v1/orgs/acme/members/alice")
+        );
     }
 
     #[test]

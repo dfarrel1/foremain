@@ -103,6 +103,8 @@ pub enum Op {
     EventsPoll,
     /// `identity.login`.
     IdentityLogin,
+    /// `org.member`: whether a login is a member of an organization.
+    OrgMember,
 }
 
 impl Op {
@@ -123,6 +125,7 @@ impl Op {
         Op::IssuesAssign,
         Op::EventsPoll,
         Op::IdentityLogin,
+        Op::OrgMember,
     ];
 
     /// The design's name for it.
@@ -143,6 +146,7 @@ impl Op {
             Op::IssuesAssign => "issues.assign",
             Op::EventsPoll => "events.poll",
             Op::IdentityLogin => "identity.login",
+            Op::OrgMember => "org.member",
         }
     }
 }
@@ -625,6 +629,11 @@ pub trait Forge: fmt::Debug {
     fn issues_assign(&self, number: u64, logins: &[&str]) -> Result<()>;
     /// The forge login in use.
     fn identity_login(&self) -> Result<String>;
+    /// `org.member`: whether `login` is an active member of `org` on this
+    /// forge (design 39.9). `Ok(false)` for a login the forge says is not a
+    /// member; an error when the forge cannot say (for example a token not
+    /// authorized for the organization's single sign-on).
+    fn org_member(&self, org: &str, login: &str) -> Result<bool>;
 }
 
 /// Mark required checks and add the required ones never reported.
@@ -735,6 +744,59 @@ fn choose_kind(
             ((*kind).to_owned(), DetectedBy::RemoteHost)
         },
     )
+}
+
+/// The forge that holds organization `org`, for `org.member` (design
+/// 39.9): `kind` is `github`, `forgejo` or `gitea`; `url` the web address
+/// of a Forgejo or Gitea, or a GitHub Enterprise host. A Forgejo token
+/// comes from `FOREMAIN_FORGE_TOKEN`, as for a repository's forge.
+pub fn for_organization(
+    kind: &str,
+    url: Option<&str>,
+    org: &str,
+    dir: &std::path::Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Box<dyn Forge>> {
+    match kind {
+        "github" => {
+            let slug = match url.and_then(host_of).filter(|h| h != "github.com") {
+                Some(h) => format!("{h}/{org}/{org}"),
+                None => format!("{org}/{org}"),
+            };
+            Ok(Box::new(github::GitHub::new(&slug, dir)))
+        }
+        "forgejo" | "gitea" => {
+            let base = url.ok_or_else(|| {
+                ForgeError::new(
+                    ErrorKind::NotFound,
+                    format!("organization {org} on {kind} has no url"),
+                    "a Forgejo or Gitea is reached at its web address",
+                    "set organization.url in the team directory",
+                )
+            })?;
+            let var = forgejo::DEFAULT_TOKEN_ENV;
+            let token = env(var).filter(|t| !t.is_empty());
+            let k = if kind == "gitea" {
+                Kind::Gitea
+            } else {
+                Kind::Forgejo
+            };
+            Ok(Box::new(forgejo::Forgejo::new(
+                k,
+                base,
+                &format!("{org}/{org}"),
+                token,
+                var,
+                Box::new(http::Ureq::new()),
+            )))
+        }
+        other => Err(ForgeError::new(
+            ErrorKind::Unsupported,
+            format!("organization membership on {other:?} is not built"),
+            "GitHub, Forgejo and Gitea answer org.member",
+            "set organization.forge to github, forgejo or gitea",
+        )),
+    }
 }
 
 /// Choose the forge for one remote. Order: `FOREMAIN_FORGE` (a one-run

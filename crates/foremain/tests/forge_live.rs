@@ -432,3 +432,45 @@ fn forgejo_end_to_end() {
     };
     assert_eq!(p2.state, PrState::Open);
 }
+
+/// Design 39.9 and 39.5 C4 against the real server: `org.member` says no
+/// for a login outside an organization and yes once an owner adds it.
+#[test]
+fn org_member_follows_the_organization_on_the_server() {
+    let Some(s) = server() else {
+        eprintln!("SKIP: no FOREMAIN_TEST_FORGE_URL; the org.member test needs a Forgejo");
+        return;
+    };
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let org = format!("team-{nanos}");
+    let owner = client(&s, &format!("{org}/x"), &s.owner_token);
+    owner
+        .call(Method::Post, "/orgs", Some(&json!({"username": org})))
+        .expect("create the organization");
+    assert!(
+        owner.org_member(&org, &s.owner).unwrap(),
+        "the creator is a member"
+    );
+    assert!(
+        !owner.org_member(&org, &s.reviewer).unwrap(),
+        "the reviewer is not a member yet"
+    );
+    let teams = owner
+        .call(Method::Get, &format!("/orgs/{org}/teams"), None)
+        .expect("list teams");
+    let id = teams[0]["id"].as_u64().expect("the owners team");
+    owner
+        .call(
+            Method::Put,
+            &format!("/teams/{id}/members/{}", s.reviewer),
+            None,
+        )
+        .expect("add the reviewer");
+    assert!(
+        owner.org_member(&org, &s.reviewer).unwrap(),
+        "the reviewer is a member once added"
+    );
+}

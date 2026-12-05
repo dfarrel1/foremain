@@ -2,7 +2,7 @@
 
 Registered before any run of this experiment. Every run records the commit of this file. Design: `docs/experiments.md` section 9.
 
-## Hypothesis H-B (the operator's)
+## Hypothesis H-B
 
 Team definitions whose roles are high in `literalness` and `single_objective` give the known biased answer on cross-scale probes more often than definitions high in `perspective_taking` with a devil's-advocate role.
 

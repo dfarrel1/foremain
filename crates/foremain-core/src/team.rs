@@ -187,6 +187,29 @@ pub struct TeamDirectory {
     pub machines: Vec<Machine>,
     /// Shared bus spaces and their member parties.
     pub spaces: Vec<Space>,
+    /// The organization whose members alone may join (design 39.9). When
+    /// set, `team admit` refuses a person whose login on its forge is not
+    /// an active member, and `team check-members` lists those who no
+    /// longer are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<Organization>,
+}
+
+/// An organization on a forge, which holds the identity: GitHub with its
+/// SAML or OIDC single sign-on, or a Forgejo or Gitea whose sign-in is the
+/// organization's identity provider.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Organization {
+    /// `github`, `forgejo` or `gitea`; also the key of each person's
+    /// `forge_logins` that is checked.
+    pub forge: String,
+    /// The forge's web address, for a Forgejo or Gitea, or a GitHub
+    /// Enterprise host; none for github.com.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The organization's name on that forge.
+    pub name: String,
 }
 
 /// One person in a team directory.
@@ -559,6 +582,7 @@ impl TeamDirectory {
             people: vec![admin],
             machines: vec![machine],
             spaces: vec![],
+            organization: None,
         }
     }
 
@@ -711,6 +735,7 @@ mod tests {
                 name: "team-acme".into(),
                 parties: vec!["acme".into()],
             }],
+            organization: None,
         };
         let j = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<TeamDirectory>(&j).unwrap(), d);
@@ -756,6 +781,7 @@ mod tests {
                 machine("party-c", "host-c", 3, "tls/host-c:7448"),
             ],
             spaces: vec![],
+            organization: None,
         }
     }
 

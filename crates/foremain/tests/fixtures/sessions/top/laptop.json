@@ -47,7 +47,7 @@
    "cwd": "/work/src/example.com/acme/gadgets",
    "active": 1799999100,
    "spoke": 1799999100,
-   "last_prompt": "The operator's words, verbatim: fix the login redirect. Then run the tests.",
+   "last_prompt": "User instruction: fix the login redirect. Then run the tests.",
    "last_said": "Fixed the redirect loop in auth.rs; all 212 tests pass.",
    "cpu": 0.0,
    "rss": 0,
