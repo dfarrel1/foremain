@@ -13,7 +13,7 @@
 #   - downloads the release archives for this computer and SHA256SUMS;
 #   - checks each archive's SHA-256 against SHA256SUMS, and stops if it does
 #     not match or if neither sha256sum nor shasum is installed;
-#   - when the GitHub CLI (gh) is installed, checks each archive's build
+#   - when the GitHub CLI (gh) is installed and logged in, checks each archive's build
 #     attestation with `gh attestation verify`, and stops if that fails;
 #   - copies foremain and abusd into ~/.local/bin.
 # It never uses sudo, never edits shell startup files and installs no harness
@@ -99,6 +99,9 @@ if [ "${FOREMAIN_NO_ATTESTATION:-}" = 1 ]; then
 elif ! command -v gh >/dev/null 2>&1; then
   attest=no
   say "skipping attestation check: gh (GitHub CLI) is not installed; the SHA-256 check still runs"
+elif ! gh auth status >/dev/null 2>&1; then
+  attest=no
+  say "skipping attestation check: gh is not logged in (gh auth login turns it on); the SHA-256 check still runs"
 fi
 
 for bin in $BINS; do
