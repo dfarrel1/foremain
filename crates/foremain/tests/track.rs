@@ -32,6 +32,41 @@ fn without_a_marker_foremain_uses_its_own_layout_and_work_keeps_its_own() {
 }
 
 #[test]
+fn without_a_marker_existing_v1_records_are_read_in_place() {
+    let f = Fixture::new();
+    f.write("docs/project/active-work/tracks/demo.yaml", RECORD);
+    let r = f.run(&["track", "list"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.contains("demo"), "{}", r.out);
+    assert!(r.err.contains("foremain config migrate"), "{}", r.err);
+    let r = f.run(&["config", "show"]);
+    assert!(
+        r.out.contains("inferred from docs/project/active-work"),
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out.contains("tracker_dir: docs/project/active-work"),
+        "{}",
+        r.out
+    );
+    // Nothing is written into the repo.
+    assert!(!f.exists(".foremain.yaml"));
+    assert!(!f.exists(".foremain"));
+    // Records already in foremAIn's own layout win over the inference.
+    f.write(
+        ".foremain/tracks/tracks/mine.yaml",
+        &RECORD.replace("demo", "mine"),
+    );
+    let r = f.run(&["track", "list"]);
+    assert!(
+        r.out.contains("mine") && !r.out.contains("demo"),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
 fn a_v2_marker_decides_the_tracker_dir() {
     let f = Fixture::new();
     f.write(

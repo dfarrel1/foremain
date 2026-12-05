@@ -146,10 +146,13 @@ fn show(json: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
         }
         return 0;
     }
-    let marker = repo
-        .marker_path
-        .as_ref()
-        .map_or_else(|| "none (defaults)".to_owned(), |p| repo.rel(p));
+    let marker = match (&repo.marker_path, &e.source) {
+        (Some(p), _) => repo.rel(p),
+        (None, Source::InferredV1) => {
+            "none (version 1 layout inferred from docs/project/active-work)".to_owned()
+        }
+        (None, _) => "none (defaults)".to_owned(),
+    };
     say!(io.out, "marker: {marker}");
     for key in KEYS.iter().filter(|k| !matches!(**k, "marker")) {
         let v = e.get(key).unwrap_or_default();
@@ -174,6 +177,9 @@ fn show(json: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
                 format!("  ({from})")
             }
         );
+    }
+    if e.source == Source::InferredV1 {
+        say!(io.out, "note: {}", marker::INFERRED_V1_NOTICE);
     }
     if e.source == Source::V1 {
         say!(
@@ -201,6 +207,9 @@ fn migrate(dry: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
         .map(|r| r.join(MARKER_V1))
         .find(|p| p.is_file())
     else {
+        if repo.config.source == Source::InferredV1 {
+            return write_migrated(&repo.root.join(MARKER_V2), "", dry, repo, io);
+        }
         say!(
             io.err,
             "no {MARKER_V1} to migrate; `foremain adopt` writes a new {MARKER_V2}"
@@ -214,21 +223,34 @@ fn migrate(dry: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
             return 1;
         }
     };
-    let m = match marker::migrate(&text) {
-        Ok(m) => m,
-        Err(mut e) => {
-            e.marker = repo.rel(&v1);
-            say!(io.err, "foremain config migrate: {e}");
-            return 1;
-        }
-    };
     let target = v1
         .parent()
         .and_then(Path::parent)
         .map_or_else(|| repo.root.join(MARKER_V2), |r| r.join(MARKER_V2));
+    let code = write_migrated(&target, &text, dry, repo, io);
+    if code != 0 {
+        return code;
+    }
+    say!(
+        io.err,
+        "  {MARKER_V1} is kept: tools that read it keep working; remove it once none does"
+    );
+    0
+}
+
+/// Convert version 1 marker text (empty: the version 1 defaults) and write
+/// it as `.foremain.yaml` at `target`, or show it with `dry`.
+fn write_migrated(target: &Path, text: &str, dry: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
+    let m = match marker::migrate(text) {
+        Ok(m) => m,
+        Err(e) => {
+            say!(io.err, "foremain config migrate: {e}");
+            return 1;
+        }
+    };
     if dry {
-        say!(io.out, "would write {}:\n{}", repo.rel(&target), m.text);
-    } else if let Err(e) = fs::write(&target, &m.text) {
+        say!(io.out, "would write {}:\n{}", repo.rel(target), m.text);
+    } else if let Err(e) = fs::write(target, &m.text) {
         say!(
             io.err,
             "foremain config migrate: could not write {}: {e}",
@@ -236,15 +258,11 @@ fn migrate(dry: bool, repo: &Repo, io: &mut Io<'_>) -> u8 {
         );
         return 1;
     } else {
-        say!(io.err, "wrote {}", repo.rel(&target));
+        say!(io.err, "wrote {}", repo.rel(target));
     }
     for d in &m.dropped {
         say!(io.err, "  not carried over: {d}");
     }
-    say!(
-        io.err,
-        "  {MARKER_V1} is kept: tools that read it keep working; remove it once none does"
-    );
     0
 }
 
