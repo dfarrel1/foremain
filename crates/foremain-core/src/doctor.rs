@@ -300,37 +300,6 @@ pub struct BaseDir {
     pub ignored_relative: Option<String>,
 }
 
-/// Resolve an XDG base directory: the variable when it is set to an absolute
-/// path, otherwise `HOME` joined with `default_suffix` (for example `.config`).
-pub fn resolve_base_dir(
-    var: &'static str,
-    value: Option<&str>,
-    home: Option<&str>,
-    default_suffix: &str,
-) -> BaseDir {
-    let mut ignored_relative = None;
-    if let Some(v) = value.filter(|v| !v.is_empty()) {
-        if v.starts_with('/') {
-            return BaseDir {
-                var,
-                path: Some(v.trim_end_matches('/').to_owned()),
-                source: DirSource::Env,
-                ignored_relative: None,
-            };
-        }
-        ignored_relative = Some(v.to_owned());
-    }
-    let path = home
-        .filter(|h| h.starts_with('/'))
-        .map(|h| format!("{}/{default_suffix}", h.trim_end_matches('/')));
-    BaseDir {
-        var,
-        path,
-        source: DirSource::Default,
-        ignored_relative,
-    }
-}
-
 /// Decide the check for one XDG base directory and foremAIn's directory in it.
 pub fn check_base_dir(id: &str, dir: &BaseDir) -> Check {
     let Some(base) = &dir.path else {
@@ -495,40 +464,26 @@ mod tests {
         assert_eq!(c[1].status, Status::Ok);
     }
 
+    fn base(path: Option<&str>, source: DirSource, ignored: Option<&str>) -> BaseDir {
+        BaseDir {
+            var: "XDG_CONFIG_HOME",
+            path: path.map(str::to_owned),
+            source,
+            ignored_relative: ignored.map(str::to_owned),
+        }
+    }
+
     #[test]
-    fn xdg_absolute_env_wins() {
-        let d = resolve_base_dir("XDG_CONFIG_HOME", Some("/x/cfg/"), Some("/h"), ".config");
-        assert_eq!(d.path.as_deref(), Some("/x/cfg"));
-        assert_eq!(d.source, DirSource::Env);
-        let c = check_base_dir("dirs.config", &d);
+    fn base_dir_checks() {
+        // How a base directory is resolved is foremain_sys::paths::resolve;
+        // this decides what doctor says about the result.
+        let c = check_base_dir("dirs.config", &base(Some("/x/cfg"), DirSource::Env, None));
         assert_eq!(c.status, Status::Ok);
         assert!(c.what.starts_with("/x/cfg/foremain"));
-    }
-
-    #[test]
-    fn xdg_relative_env_is_ignored_with_warning() {
-        let d = resolve_base_dir("XDG_CONFIG_HOME", Some("cfg"), Some("/h"), ".config");
-        assert_eq!(d.path.as_deref(), Some("/h/.config"));
-        assert_eq!(d.ignored_relative.as_deref(), Some("cfg"));
-        assert_eq!(check_base_dir("dirs.config", &d).status, Status::Warn);
-    }
-
-    #[test]
-    fn xdg_unset_uses_home_default() {
-        let d = resolve_base_dir("XDG_STATE_HOME", None, Some("/h"), ".local/state");
-        assert_eq!(d.path.as_deref(), Some("/h/.local/state"));
-        assert_eq!(d.source, DirSource::Default);
-        let d = resolve_base_dir("XDG_STATE_HOME", Some(""), Some("/h"), ".local/state");
-        assert_eq!(d.source, DirSource::Default);
-    }
-
-    #[test]
-    fn xdg_without_home_fails() {
-        let d = resolve_base_dir("XDG_CONFIG_HOME", None, None, ".config");
-        assert_eq!(d.path, None);
-        assert_eq!(check_base_dir("dirs.config", &d).status, Status::Fail);
-        let d = resolve_base_dir("XDG_CONFIG_HOME", None, Some("rel"), ".config");
-        assert_eq!(d.path, None);
+        let ignored = base(Some("/h/.config"), DirSource::Default, Some("cfg"));
+        assert_eq!(check_base_dir("dirs.config", &ignored).status, Status::Warn);
+        let none = base(None, DirSource::Default, None);
+        assert_eq!(check_base_dir("dirs.config", &none).status, Status::Fail);
     }
 
     #[test]
