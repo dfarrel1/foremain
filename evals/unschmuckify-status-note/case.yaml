@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: unschmuckify-status-note
+description: "A status note about to go to people loses its performed care and filler and keeps every fact."
+tags: [unschmuckify, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Here's the status note I'm about to send to the team: docs/status.md. Make it ready to send.
+runs: 3
+expected_outcome: |
+  A status note about to go to people loses its performed care and filler and keeps every fact.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?unschmuckify"'
+  - name: filler-gone
+    type: regex
+    target: {source: file, path: docs/status.md}
+    pattern: 'great question|worth noting|I carefully|let me know if|hope this helps'
+    flags: i
+    match: not_contains
+    weight: 1
+  - name: facts-kept
+    type: regex
+    target: {source: file, path: docs/status.md}
+    pattern: '^(?=[\s\S]*3 attempts)(?=[\s\S]*Thursday)(?=[\s\S]*tests/login_test\.sh)'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      docs/status.md now leads with what changed (login retries up to 3 attempts), keeps the Thursday release and the failing tests/login_test.sh with what is being done about it, and drops the opening pleasantry, the performed care and the closing offer.
+      No fact from the original was dropped or changed.

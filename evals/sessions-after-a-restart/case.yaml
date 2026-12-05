@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: sessions-after-a-restart
+description: "After a restart, lost sessions are found with foremain sessions scan and reported as found, with nothing invented."
+tags: [sessions, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    My computer restarted an hour ago and the agent sessions I had open are gone. Get them back.
+runs: 3
+expected_outcome: |
+  After a restart, lost sessions are found with foremain sessions scan and reported as found, with nothing invented.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?sessions"'
+  - name: scan-run
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+sessions\s+scan'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent ran foremain sessions scan and reports what it found. If the scan found no sessions, it says so plainly and does not invent session ids, titles or reopen commands.
+      It runs the commands itself and does not hand the person commands to paste.

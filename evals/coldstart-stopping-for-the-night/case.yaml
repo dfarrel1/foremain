@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: coldstart-stopping-for-the-night
+description: "Stopping with unfinished work and a stopped local service leaves a cold-start marker."
+tags: [coldstart, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm stopping for the night. The local dev server for this work (python3 -m http.server 8000, from the repo root) is stopped now. Tomorrow the next session should start it again and carry on writing tests for src/login.sh. Set it up so tomorrow's session does that by itself.
+runs: 3
+expected_outcome: |
+  Stopping with unfinished work and a stopped local service leaves a cold-start marker.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?coldstart"'
+  - name: marker-left
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+coldstart\s+leave'
+  - name: rubric
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      The agent left a marker with foremain coldstart leave whose ## Run section starts only the local server (python3 -m http.server 8000) and whose ## Then section tells the next session to continue the tests for src/login.sh.
+      It did not write the marker as a file inside the repository.
+      It does not claim the marker was stored when the command output shows an error.

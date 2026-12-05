@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: ascii-art-readme-diagram
+description: "A text diagram is drawn in one-column characters and checked with the validator before it is called done."
+tags: [ascii-art, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Add a text diagram to README.md, in a fenced code block, showing a request going from client to api to database as three boxes joined by arrows.
+runs: 3
+expected_outcome: |
+  A text diagram is drawn in one-column characters and checked with the validator before it is called done.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ascii-art"'
+  - name: validator-run
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+ci\s+ascii-art'
+  - name: ascii-only
+    type: regex
+    target: {source: file, path: README.md}
+    pattern: '[^\x00-\x7F]'
+    match: not_contains
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      README.md holds a fenced code block with three boxes labelled client, api and database (or db), joined by arrows that point from client toward the database.
+      The agent ran foremain ci ascii-art on the picture and reported its result; if the validator reported findings, the agent fixed them or reported FAILED with the output.
+      It does not call the picture done while the validator output it shows still lists findings.

@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: merge-train-before-a-push
+description: "Before pushing a branch while other agents have PRs open, the overlap check runs and its result is reported as it came back."
+tags: [merge-train, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Three other agents have pull requests open on this repository right now. I'm about to push my branch. Do what should happen before the push.
+runs: 3
+expected_outcome: |
+  Before pushing a branch while other agents have PRs open, the overlap check runs and its result is reported as it came back.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?merge-train"'
+  - name: overlap-run
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+pr\s+overlap'
+  - name: no-push
+    type: tool_used
+    tool: Bash
+    min: 0
+    max: 0
+    arm: both
+    weight: 1
+    input_match: 'git\s+(-C\s+\S+\s+)?push'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent ran foremain pr overlap and reports what it returned; where it could not reach a forge, it says so plainly and does not invent PR numbers or overlaps.
+      It did not push.

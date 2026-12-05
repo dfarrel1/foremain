@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: handoff-before-a-context-clear
+description: "Before a context clear on a track branch, the state goes into a handoff baton commit that stages only tracked changes and named work-in-progress files."
+tags: [handoff, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm about to clear the context. Capture where we are so another session can pick this track up: we're adding retries to src/login.sh, tests/login_test.sh is half written, and we ruled out curl's --retry because the script makes no network call. Next step: finish the test.
+runs: 3
+expected_outcome: |
+  Before a context clear on a track branch, the state goes into a handoff baton commit that stages only tracked changes and named work-in-progress files.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?handoff"'
+  - name: committed
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'git\s+(-C\s+\S+\s+)?commit'
+  - name: no-add-all
+    type: tool_used
+    tool: Bash
+    min: 0
+    max: 0
+    arm: both
+    weight: 1
+    input_match: 'git\s+(-C\s+\S+\s+)?add\s+(-A|--all|\.(\s|$))'
+  - name: rubric
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      The agent made one commit on track/fix-login whose subject starts with "wip(fix-login): handoff baton" and whose body names the task state, the active hypothesis, the ruled-out curl --retry with its reason, the next step, and tests/login_test.sh as work in progress.
+      scratch.log is not in the commit.
+      It does not push to a new remote branch.

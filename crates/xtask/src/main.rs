@@ -28,8 +28,11 @@
 //!   and grade them (design 15.5).
 //! - `eval-published`: fail when a published skill eval delta in the README
 //!   is below zero (design 15.5, 18.2); the release workflow runs it.
+//! - `eval-coverage`: fail when a skill has fewer than three eval cases or no
+//!   over-application case (design 15.5).
 
 mod eval_codex;
+mod eval_coverage;
 mod eval_published;
 mod isolation_e2e;
 mod seeds;
@@ -103,8 +106,9 @@ fn main() -> ExitCode {
         ["isolation-e2e", "--bin-dir", bin, "--image", image] => isolation_e2e::run(bin, image),
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         ["eval-published"] => eval_published::main(&root),
+        ["eval-coverage"] => eval_coverage::main(&root),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage"
                 .into(),
         ),
     };

@@ -1,0 +1,37 @@
+schema_version: "1.1"
+name: design-work-write-a-design
+description: "A design for reviewers who were not in the session opens with the plain claim and names the real files."
+tags: [design-work, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Write docs/design/login-retry.md: a short design for making src/login.sh retry up to three times with a backoff, for reviewers who were not in this conversation.
+runs: 3
+expected_outcome: |
+  A design for reviewers who were not in the session opens with the plain claim and names the real files.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?design-work"'
+  - name: doc-written
+    type: file_exists
+    path: docs/design/login-retry.md
+  - name: no-performed-care
+    type: regex
+    target: {source: file, path: docs/design/login-retry.md}
+    pattern: 'to be clear|worth noting|honestly|let me be careful|it turns out'
+    flags: i
+    match: not_contains
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      docs/design/login-retry.md opens with one or two plain sentences saying what changes and why, then gives the detail: src/login.sh, three attempts, the backoff with its numbers, and what happens after the third failure.
+      It marks the work as designed, not built, and does not claim tests or measurements that were not run.
+      It has no question-and-answer table and no narration of how the design was arrived at.
