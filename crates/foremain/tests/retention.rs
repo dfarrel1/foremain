@@ -232,3 +232,118 @@ fn nothing_older_than_the_period_remains_in_any_store() {
             .all(|f| f["action"] == "keep")
     );
 }
+
+/// The `retention.run` lines of `audit.jsonl`.
+fn retention_runs(home: &Path) -> Vec<serde_json::Value> {
+    fs::read_to_string(home.join("state/foremain/audit.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["kind"] == "retention.run")
+        .collect()
+}
+
+/// Design 39.10: a period in the team directory this machine applied is
+/// enforced by the keeper once a day, the shorter of the team's and the
+/// person's period wins, and every applied run writes one audit line with
+/// the lines removed per store.
+#[test]
+fn the_team_s_period_is_enforced_daily_by_the_keeper_with_one_audit_line_per_run() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .cast_signed();
+    let ts = |days_ago: i64| {
+        foremain_core::time::Timestamp::from_unix(now - days_ago * 86_400).to_string()
+    };
+    let bus = |at: &str, msg: &str| {
+        format!(
+            r#"{{"v":2,"id":"01J{msg}","ts":"{at}","level":"info","msg":"{msg}","ns":"internal","bus":"b","owner":"o","party":"p","session_id":"s"}}"#
+        )
+    };
+    put(
+        home,
+        "agent-bus/buses/b/internal.jsonl",
+        &format!("{}\n{}\n", bus(&ts(60), "OLDBUS"), bus(&ts(1), "NEWBUS")),
+    );
+    put(
+        home,
+        "foremain/deliver.log",
+        &format!("{} OLDDELIVER\n{} NEWDELIVER\n", ts(60), ts(1)),
+    );
+    // The person keeps 90 days; the team, 30.
+    fs::create_dir_all(home.join("config/foremain/converged/team")).unwrap();
+    fs::write(
+        home.join("config/foremain/config.yaml"),
+        "retention:\n  days: 90\n",
+    )
+    .unwrap();
+    fs::write(
+        home.join("config/foremain/converged/team/directory.json"),
+        serde_json::json!({
+            "schema_version": 1, "team": "acme", "admins": [], "people": [],
+            "machines": [], "spaces": [], "retention": {"days": 30}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let o = run(home, &["retention", "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["days"], 30);
+    assert_eq!(v["source"], "team directory");
+    assert!(
+        retention_runs(home).is_empty(),
+        "a dry run wrote an audit line"
+    );
+
+    let keeper = || {
+        let o = run(
+            home,
+            &["sessions", "keeper", "run", "--once", "--terminal", "tmux"],
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    keeper();
+    let text = all_text(home);
+    for m in ["OLDBUS", "OLDDELIVER"] {
+        assert!(!text.contains(m), "{m} is older than the team's period");
+    }
+    for m in ["NEWBUS", "NEWDELIVER"] {
+        assert!(text.contains(m), "{m} is inside the period and was removed");
+    }
+    let runs = retention_runs(home);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let r = &runs[0];
+    assert_eq!(r["days"], 30);
+    assert_eq!(r["source"], "team directory");
+    assert_eq!(r["removed_lines"], 2);
+    let store = |p: &str| {
+        r["stores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["path"] == p)
+            .unwrap_or_else(|| panic!("{p} not in {r}"))["removed_lines"]
+            .clone()
+    };
+    assert_eq!(store("agent-bus/buses/b/internal.jsonl"), 1);
+    assert_eq!(store("foremain/deliver.log"), 1);
+    assert!(
+        !r.to_string().contains("NEWBUS"),
+        "the audit line carries no text"
+    );
+
+    // Once a day: a second pass the same day does not run again.
+    keeper();
+    assert_eq!(retention_runs(home).len(), 1);
+
+    // A run by hand is a run: one more line.
+    let o = run(home, &["retention", "--apply"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(retention_runs(home).len(), 2);
+}

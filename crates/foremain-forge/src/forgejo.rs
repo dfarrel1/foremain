@@ -508,6 +508,17 @@ impl Forge for Forgejo {
         }
     }
 
+    fn signing_keys(&self, login: &str) -> Result<Vec<String>> {
+        // Forgejo and Gitea verify commits against a user's SSH keys; they
+        // keep no separate list of signing keys.
+        let v = self.call(Method::Get, &format!("/users/{}/keys", enc(login)), None)?;
+        Ok(v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|k| k["key"].as_str().and_then(crate::ssh_key_without_comment))
+                .collect()
+        }))
+    }
+
     fn identity_login(&self) -> Result<String> {
         if self.token.is_none() {
             return Err(ForgeError::new(
