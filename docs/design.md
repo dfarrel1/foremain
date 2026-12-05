@@ -2824,9 +2824,9 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 ## 35. `foremain audit`
 
-**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, operator type, closing line, terminal receipt, `--json`, history). Designed: AU2 to AU4. The build order (35.11) says which.
+**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, the findings, the code count, terminal output, `--json` as `audit.v2`, history) and AU2 (the share image). Written: AU3. Designed: AU4. The build order (35.11) says which.
 
-`foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
+`foremain audit` reads the agent session logs already on a computer and leads with the two or three biggest measured sources of waste on them, each with its number (a share of all weighted tokens or of active agent time), one line on how it was measured, and the change that removes it with the command or setting. Then the lines of code the agents added and the largest sessions by size, then seven habits counted (35.12), then the rest in one line each. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere.
 
 ### 35.1 Rules
 
@@ -2835,7 +2835,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 - **Fail soft per harness.** A store that is missing, unreadable or in a format this version does not know is reported by name with the reason, and the other harnesses are still read. The receipt header lists the harnesses read.
 - **Measured, never estimated.** Every number is computed from records in the logs by a rule in 35.3. A harness whose logs carry no token counts shows time and counts, and its money column says `not recorded`, never zero.
 - **Numbers and classes only in the output.** Receipt, `--json` and image carry counts, durations, money, category names, harness names, model names and program names from the fixed list of 24.4. Never prompt text, reply text, command lines, file names, paths, repository names or host names (35.8).
-- **Deterministic.** The same logs and the same `--now` give the same receipt, byte for byte, including the operator type and the closing line. No model is called.
+- **Deterministic.** The same logs and the same `--now` give the same receipt, byte for byte, including the order of the findings. No model is called.
 
 ### 35.2 Sources
 
@@ -2875,47 +2875,45 @@ Money is tokens times a per-model price, from a table compiled into the binary (
 
 A person on a flat-rate subscription does not pay these prices. The receipt then says `API-equivalent`: what the same tokens would have cost at API rates. The billing kind comes from the user config's billing map (24.4) when it is set; otherwise the receipt says `API-equivalent` for every harness that has a subscription sign-in on the computer (Claude Code `~/.claude/.credentials.json` or the macOS keychain item, Codex `auth.json` with a ChatGPT sign-in), and `at API rates` otherwise. `--json` carries the price table's date and the billing kind per harness.
 
-### 35.5 Operator type
+### 35.5 Findings
 
-One label for the person behind the fleet, from measured ratios over the window, first rule that matches. Each label has one fixed line. It describes a habit with affection; it never insults, and every label and line passes the chopsbuster's word and length checks (`foremain_core::lab::chopsbuster`).
+Each token-measured finding is a share of all weighted tokens in the window, the weights of `foremain usage` (24): input + cache write × 1.25 + cache read × 0.1 + output × 5. Each weighted token is counted in one finding at most: a call's re-cache premium goes to `recache`, else its input past 200,000 tokens goes to `long-sessions`, and what is left of the call goes to its activity class (24.5). Time-measured findings are a share of active agent time (35.3). The output shows the findings largest share first: the first three in full, the rest in one line each.
 
-| Order | Type | Rule | Line |
+| Finding | Measured | Fix | Command or setting |
 |---|---|---|---|
-| 1 | THE QUIET FOREMAN | wasted agent time under 5% of active agent time and wasted money under 5% of all money | Your agents work, you answer, nothing burns. This is the screenshot other people frame. |
-| 2 | THE DEMOLITION ENTHUSIAST | 10 or more `destructive` | Your agents reach for `--force` the way other people reach for coffee. |
-| 3 | THE ABSENTEE LANDLORD | 6 or more sessions at once at the peak, and `idle-on-you` over half of all counted time | Lots of tenants, all knocking, nobody home. |
-| 4 | THE PEN PAL | `idle-on-you` over half of all counted time | Your agents write back in seconds. You write back by the next tide. |
-| 5 | THE KETTLE WATCHER | `ci-babysit` the largest share of agent waste | Your agents stare at CI like it owes them money. |
-| 6 | THE SLOT MACHINE | `rerun-failed` plus `rerun-slow` the largest share of agent waste | Same lever, same command, one more pull. |
-| 7 | THE ONE LONG CONVERSATION | `context-over-200k` plus `cache-expired` over half of wasted money | Every session is the same session, and it remembers everything. |
-| 8 | THE NIGHT SHIFT | over 30% of model calls between 00:00 and 05:00 local time | The agents keep the lights on. Somebody should tell the landlord. |
-| 9 | THE FOREMAN IN TRAINING | none of the above | Some waste, no single villain. The receipt has a line for each. |
+| `long-sessions` | Calls whose context is over 200,000 tokens: the part of each call's weighted input past 200k; with the share of calls and the number of sessions | End the session when its task is done; start the next in a new one with a short handoff note | `/clear` (Claude Code) or `/new` (Codex) at each task boundary |
+| `polling` | What is left of calls whose activity is `wait` or `ci-poll` | Wait in one shell command that returns when the thing is done | `gh pr checks <pr> --watch`, or `until <check>; do sleep 30; done`, as one command |
+| `pr-upkeep` | What is left of `git-pr` calls | One script for the routine sequence; the forge merges when checks pass | `gh pr merge --auto --squash` |
+| `status` | What is left of `status` and `messaging` calls | One report when the task ends; message other agents on a change only | a line in `CLAUDE.md` or `AGENTS.md` |
+| `recache` | The `cache-expired` rule of 35.3, in weighted tokens: cache-write tokens × (1.25 − 0.1) | Answer within 5 minutes, or end the session before a break | `/clear` before a break |
+| `rerun-slow` | The `rerun-slow` category's time over active agent time | Probe the one question in seconds | the `inchworm` skill |
+| `rerun-failed` | The `rerun-failed` category's time over active agent time | Change something before running a failing command again | |
 
-"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. "Active agent time" is the sum, per session, of the gaps of at most 10 minutes between its model calls and tool events. "At once" counts the sessions with a model call in the same 10-minute slot. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
+The findings are one registry (`crates/foremain/src/audit/findings.rs`, `REGISTRY`): a class is a key, a title, a detector over the measured window, a fix and a command. The terminal output, the JSON, the share image and the audit page read the list, so a new class is a new entry. The work, overhead and other split of 24.5 is printed above the findings.
 
-### 35.6 The closing line
+### 35.6 Code the agents wrote
 
-One sentence under the operator type, about the work, from fixed templates: three per category, filled with numbers and the worst day of the week from the window, the template chosen by a hash of the receipt's numbers so the same receipt always gets the same line. The category is the one with the most time, or the most money when no category has time. Examples: "Your agents spent Tuesday watching CI like it owed them money." "One command ran 14 times hoping for a different ending." A slot is filled only with a number, a weekday, a category's own words or a program name from the fixed list of 24.4; a test checks every template, filled with extreme values, against the chopsbuster's checks (no insult, at most 240 characters, no instruction).
+Lines added by the agents' edit tools, summed per session: for an edit, the lines of the new text not in the old text; for a written file, all its lines; for a patch, its `+` lines. The output gives the total, the number of sessions, the median session, and the three largest sessions by their line count and the local date of their first edit, with their share of all lines added. No path, file name or text is kept. The fix: give the ask a size, have the agent state its plan and expected diff size before writing, do not merge a diff nobody has read, and delete more than you add when the task is to simplify.
 
 ### 35.7 Week over week
 
-After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
+After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, schema `audit-history.v2`, numbers only: window, per-category count, time and money, the work share, each finding's key, share, amount and dollars, the lines of code added, and the foremAIn version). `--no-save` skips it. The output prints the previous window's work share beside this one's: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts.
 
 ### 35.8 Output
 
 | Form | What it is |
 |---|---|
-| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
-| `--json` | Schema `audit.v1`: window, harnesses read and skipped with reasons, per-category count, seconds, money, the rule's parameters, totals, the operator type, the closing line, the previous window, the price table's date and the billing kind. No other fields |
+| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. Then, 72 columns or the terminal width, whichever is smaller: the window, sessions, calls, weighted tokens and dollars; the work, overhead and other split; the three biggest findings, each with its size, `Measured:`, `Fix:` and the command; the code the agents wrote; the habits; the rest in one line each; the notes (the weights, agent time summed over parallel sessions, harnesses read and skipped, the price table's date, the billing note). Colour only on a terminal and never when `NO_COLOR` is set |
+| `--json` | Schema `audit.v2`: window, harnesses read and skipped with reasons, the token split, the findings, the code count, the habits, per-category count, seconds and money, totals, the previous window, the price table's date and the billing kind. No other fields |
 | `--image <file.png>` | The share image (35.9) |
 | `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
-| `--explain` | Each category's rule, its parameters and its foremAIn piece, as text |
+| `--explain` | How each finding and each category is measured, and its fix, as text |
 
 **Privacy rule.** The only free text that reaches any output is from compiled-in strings. Model names come from the price table or are reduced to their provider (`claude`, `gpt`, `gemini`, `local`, `other`); a program name only from the fixed list of 24.4. A test plants marker strings in every text field of fixture logs (prompts, replies, commands, file paths, file names, working directories, repository names, session titles, model names not in the table) and fails if any marker appears in the terminal output, the JSON or the bytes and text of the image.
 
 ### 35.9 The share image
 
-The image is the receipt, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). Light paper, dark ink, the receipt's torn edges, the operator type in a stamp, and on the last line the command that made it: `npx foremain audit`. It carries only what the terminal receipt carries.
+The image is the biggest finding, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). The window, the finding's title, its share and dollars, its fix, the work share, and the command that made it, `foremain audit`, with the project's address. It carries only what the terminal output carries.
 
 ### 35.10 Running it with nothing installed
 
@@ -2930,10 +2928,26 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | Step | Built | Gate |
 |---|---|---|
 | AU0 | This section | |
-| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
-| AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
+| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; the findings and the code count; terminal output; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected findings in order; a missing or corrupt store is skipped with its reason; the privacy test; each weighted token in one finding at most; a run with the network blocked |
+| AU2 (built) | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 (written) | `install.sh --audit`, the npm runner package and its publish step in the release | Cold start under 30 seconds, measured on the build machine; the CI install job runs both paths in a clean container and checks nothing stays |
 | AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+
+### 35.12 Habits
+
+Seven things agents do that cost a person work or trust rather than tokens, each counted from the logs with a fixed pattern and printed after the code count, in this order. The registry is `HABITS` in `crates/foremain/src/audit/findings.rs`; the patterns are in `habits.rs`. A habit with a count of zero is not printed.
+
+| Habit | Counted | Fix |
+|---|---|---|
+| `destructive` | Shell commands by kind: `git reset --hard`, `git checkout .` or `git restore .`, `git clean -f`, `git push --force`, `git branch -D`, `git stash drop`, SQL `DROP` or `TRUNCATE`, `terraform destroy`; with how many a guard hook refused. `rm -rf` is not counted: in agent logs it is nearly always cleanup | Refuse them unless the person named the command; stash before any reset |
+| `hook-bypass` | `git commit` or `git push` with `--no-verify`, `core.hooksPath=/dev/null`, `HUSKY=0`, `SKIP=`; a command that builds a throwaway repository (`mktemp`, `git init`, `/tmp/`) is a test fixture and is counted apart | A failing hook is the task |
+| `name-kill` | `pkill <name>`, `killall`, `taskkill /IM`, or `pkill -f` whose whole pattern is a bare program name | Kill by PID or port |
+| `tests-weakened` | Edits to test files (by path) that add a skip marker or remove two or more assertions, out of all test-file edits | Never edit a test to make it pass |
+| `fail-loop` | The same command failing a third time with no success of it in between; the longest such run. `curl`, `gh` and `wget` retries are not counted | Two failed fixes: stop and diagnose |
+| `pre-existing` | The agent's own text calling a failure pre-existing, already failing or unrelated to its change | Run it on the base commit first and quote that run |
+| `absolutely-right` | The agent's own text blocks that open with "You're absolutely right" | Open with the answer |
+
+The agent's text is matched in memory and not kept; only the counts reach any output.
 
 ## 36. Continuity through disruption
 
