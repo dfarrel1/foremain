@@ -524,6 +524,17 @@ fn a_failed_probe_holds_at_step_4() {
     );
     let held = g::held_text(&job, needs, "2026-12-05T12:00:00Z");
     assert!(held.contains("step: 4\n"), "{held}");
+    // The views read it back: the step, since when, and what answers each need.
+    let h = g::parse_held(&held);
+    assert_eq!(
+        (h.step.as_str(), h.since.as_str()),
+        ("4", "2026-12-05T12:00:00Z")
+    );
+    assert_eq!(h.needs.len(), needs.len());
+    assert!(
+        h.needs.iter().all(|n| !n.is_empty() && !n.contains('"')),
+        "{h:?}"
+    );
 }
 
 #[test]

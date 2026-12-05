@@ -4,7 +4,8 @@
 //! `foremain sessions keeper run`: every 5 seconds it puts recorded tab names
 //! back, reopens Overwatch only while it is enabled (at most once every 2
 //! minutes), and every 5 minutes publishes session summaries when a bus is
-//! configured. Once a day, at `review.inchworm.at`, it starts
+//! configured; every 3 minutes it posts `foremain status` to that bus when
+//! a line changed (design 25.5). Once a day, at `review.inchworm.at`, it starts
 //! `foremain review inchworm` (design 15.10). It is not installed until a
 //! person installs it, and is never started as a side effect of another
 //! command (review finding L3).
@@ -414,6 +415,7 @@ pub fn run(
     let mut last_resources: Option<Instant> = None;
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
+    let mut last_status: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -476,6 +478,10 @@ pub fn run(
                     if let Some(l) = crate::peripheral::resources::keeper_pass(&ctx) {
                         eprintln!("keeper: {l}");
                     }
+                }
+                // Status lines, posted to the bus only when one changes (25.5).
+                if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {
+                    eprintln!("keeper: {l}");
                 }
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
