@@ -213,6 +213,15 @@ pub const PAGES: &[Page] = &[
         "Work in progress",
         "What is proven so far, and at what scale",
     ),
+    Page {
+        tile: false,
+        ..p(
+            "story",
+            "security/index.html",
+            "Security evidence",
+            "Each security and privacy control, its status and its test",
+        )
+    },
 ];
 
 pub const GITHUB: &str = "https://github.com/dfarrel1/foremain";
