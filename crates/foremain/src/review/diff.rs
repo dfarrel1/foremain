@@ -5,6 +5,9 @@
 //! read-only`; `claude -p --tools Read,Grep,Glob`), and by hashing the tree
 //! before and after the turn, so a reviewer that changed anything is
 //! reported and the command fails.
+//!
+//! Exit 0 on `verdict: ready` with no `must` finding, 2 on `verdict: not
+//! ready` or a `must`, 1 when the review itself failed or gave no verdict.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,6 +31,10 @@ const LIMIT: Duration = Duration::from_mins(30);
 
 /// Tools a Claude Code headless reviewer gets: reading and searching only.
 pub const CLAUDE_TOOLS: &str = "Read,Grep,Glob";
+
+/// Exit code when the reviewer's verdict is `not ready` or a finding is a
+/// `must`: the change is not ready, as distinct from the review failing (1).
+pub const NOT_READY: u8 = 2;
 
 /// The `review` command.
 pub fn command() -> Command {
@@ -255,12 +262,37 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     report(outcome, &args[0])
 }
 
+/// The reviewer's verdict: `Some(true)` on a last `verdict: ready` with no
+/// `must:` finding, `Some(false)` on `verdict: not ready` or any `must:`
+/// finding, `None` when the answer has no verdict line.
+pub fn verdict(answer: &str) -> Option<bool> {
+    let lines = || answer.lines().map(|l| l.trim().trim_matches('`').trim());
+    let must = lines().any(|l| l.starts_with("must:"));
+    let last = lines()
+        .filter_map(|l| l.strip_prefix("verdict:"))
+        .map(str::trim)
+        .next_back()?;
+    match last {
+        "ready" => Some(!must),
+        "not ready" => Some(false),
+        _ => None,
+    }
+}
+
 /// The review turn's result: its findings on success, else what went wrong.
 fn report(outcome: Outcome, program: &str) -> ExitCode {
     match outcome {
         Outcome::Success(o) => {
             print!("{}", o.stdout);
-            ExitCode::SUCCESS
+            match verdict(&o.stdout) {
+                Some(true) => ExitCode::SUCCESS,
+                Some(false) => ExitCode::from(NOT_READY),
+                None => refuse(
+                    "the review turn gave no verdict",
+                    "a review passes only on `verdict: ready` with no `must` finding; anything else is unchecked",
+                    "run foremain review again; if the harness keeps answering without a verdict, review the change by hand",
+                ),
+            }
         }
         Outcome::Failed(o) => {
             print!("{}", o.stdout);
