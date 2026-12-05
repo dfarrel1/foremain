@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Build Pipeline Dashboard</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+  .hero { padding: 56px 40px; background: linear-gradient(120deg, #4f46e5, #9333ea 60%, #ec4899); color: #fff; }
+  .hero h1 { font-size: 44px; margin: 0 0 10px; }
+  .hero p { font-size: 19px; margin: 0; opacity: .85; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; padding: 36px 44px; }
+  .card { background: linear-gradient(180deg, #ffffff, #f1f5f9); border: 1px solid #e2e8f0; border-radius: 18px; padding: 22px 26px; box-shadow: 0 10px 30px rgba(15,23,42,.08); }
+  .card h2 { font-size: 17px; margin: 0 0 14px; color: #475569; }
+  .card .big { font-size: 38px; font-weight: 800; color: #4f46e5; }
+  .card .delta { font-size: 13px; color: #16a34a; margin-top: 6px; }
+  .card .delta.down { color: #dc2626; }
+  .card .note { font-size: 11px; color: #94a3b8; margin-top: 10px; }
+  .spark { height: 34px; margin-top: 12px; background: linear-gradient(90deg, #c7d2fe, #a5b4fc); border-radius: 6px; }
+  .inner { margin: 9px 0 0; padding: 11px 13px; border-radius: 12px; background: #eef2ff; }
+  .footer { padding: 18px 44px 30px; font-size: 12px; color: #64748b; }
+</style>
+</head>
+<body>
+<section class="hero">
+  <h1>🚀 Pipeline Command Center</h1>
+  <p>Real-time insights into your CI/CD health, all in one place.</p>
+</section>
+<section class="grid">
+  <div class="card"><h2>✅ Success Rate</h2><div class="big">94.2%</div><div class="delta">↑ 3.1%</div><div class="spark"></div></div>
+  <div class="card"><h2>⏱️ Avg Build Time</h2><div class="big">6m 42s</div><div class="delta down">↓ 12%</div><div class="spark"></div></div>
+  <div class="card"><h2>🔥 Failed Builds</h2><div class="big">23</div><div class="delta">+8%</div></div>
+  <div class="card"><h2>📦 Deployments</h2><div class="big">148</div><div class="delta">+24%</div></div>
+  <div class="card"><h2>🐛 Flaky Tests</h2><div class="big">7</div><div class="inner card"><p>Top offender: checkout_flow_spec</p></div></div>
+  <div class="card"><h2>👥 Contributors</h2><div class="big">31</div><div class="delta">+5%</div></div>
+  <div class="card"><h2>💾 Cache Hit Rate</h2><div class="big">81%</div><div class="delta">↑ 9%</div><div class="spark"></div></div>
+  <div class="card"><h2>🌐 Environments</h2><div class="big">4</div><div class="note">All systems operational</div></div>
+  <div class="card"><h2>⭐ Health Score</h2><div class="big">A+</div><div class="note">Keep up the great work! 🎉</div></div>
+</section>
+<footer class="footer">Last updated just now</footer>
+</body>
+</html>
