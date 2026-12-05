@@ -10,13 +10,16 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
+pub mod audit;
 pub mod bus;
+pub mod bus_status;
 pub mod bus_watch;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod forge_cmd;
+pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
@@ -26,12 +29,14 @@ pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
+pub mod review;
 pub mod run_cmd;
 pub mod scan_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
 pub mod skills_install;
+pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
@@ -223,6 +228,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["init", "status", "service"],
     },
     Group {
+        name: "team",
+        about: "A team of people, each with their own party, machines and agents (design 20)",
+        verbs: &["create", "invite", "join", "admit", "remove", "status"],
+    },
+    Group {
         name: "forge",
         about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
         verbs: &["status", "pr", "note"],
@@ -238,6 +248,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "audit",
+        about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
+        verbs: &[],
+    },
+    Group {
         name: "usage",
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
@@ -246,6 +261,11 @@ pub const SURFACE: &[Group] = &[
         name: "otel",
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
+    },
+    Group {
+        name: "review",
+        about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
+        verbs: &["inchworm"],
     },
     Group {
         name: "lab",
@@ -355,17 +375,19 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "scan",
+            | "review" | "fun" | "audit" | "scan",
         ]
-        | ["adapter" | "bus" | "forge" | "serve", _]
+        | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
+        | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
+        ["team", verb] => team_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
@@ -387,8 +409,16 @@ pub fn command() -> Command {
             root = root.subcommand(forge_cmd::command());
             continue;
         }
+        if g.name == "team" {
+            root = root.subcommand(team_cmd::command());
+            continue;
+        }
         if g.name == "serve" {
             root = root.subcommand(serve_cmd::command());
+            continue;
+        }
+        if g.name == "audit" {
+            root = root.subcommand(audit::command());
             continue;
         }
         if g.name == "usage" {
@@ -403,12 +433,20 @@ pub fn command() -> Command {
             root = root.subcommand(otel::command());
             continue;
         }
+        if g.name == "review" {
+            root = root.subcommand(review::command());
+            continue;
+        }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
             continue;
         }
         if g.name == "scan" {
             root = root.subcommand(scan_cmd::command());
+            continue;
+        }
+        if g.name == "fun" {
+            root = root.subcommand(fun_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -434,11 +472,7 @@ pub fn command() -> Command {
                 };
             }
             _ => {
-                // `foremain fun` alone draws a card; every other group needs a verb.
-                sub = sub.subcommand_required(g.name != "fun");
-                if g.name == "fun" {
-                    sub = sub.arg(rest());
-                }
+                sub = sub.subcommand_required(true);
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
@@ -634,12 +668,16 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("bus", _) => bus::run(gm),
         ("converge", _) => converge_cmd::run(gm),
         ("forge", _) => forge_cmd::run(gm),
+        ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
+        ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
         ("scan", _) => scan_cmd::run(gm),
+        ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

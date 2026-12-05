@@ -76,10 +76,14 @@ jobs:
       - run: cargo build -p foremain-core --target wasm32-unknown-unknown --locked
       - run: cargo build -p foremain-wasm --target wasm32-unknown-unknown --release --locked
       - run: cargo xtask wasm-check target/wasm32-unknown-unknown/release/foremain_wasm.wasm
+      - name: phase 7 parity vectors against the built module (design 17)
+        run: FOREMAIN_WASM="$PWD/target/wasm32-unknown-unknown/release/foremain_wasm.wasm" cargo test --locked -p foremain-wasm --test vectors
+      - name: the committed adapters/claude-code/lens/foremain.wasm is this tree's build, and its SHA-256 file agrees
+        run: cargo xtask wasm-build --check
 
   typescript:
     name: type-check the pi extension
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,7 +160,7 @@ jobs:
   forge:
     name: forge interface against a real Forgejo, plain git over SSH
     if: github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 30
     env:
       # Forgejo 17.0.1, official image, pinned by digest (design 17, F0).
@@ -221,7 +225,7 @@ jobs:
   forge-github:
     name: forge interface against GitHub (manual dispatch)
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 20
     environment: forge-test
     steps:
@@ -247,10 +251,11 @@ jobs:
   install-paths:
     name: install paths (install.sh and cargo install, in clean containers)
     # GitHub-hosted: needs docker and apt for musl-gcc.
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 45
     env:
       ALPINE_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+      NODE_IMAGE: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
       DEBIAN_IMAGE: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
       RUST_IMAGE: rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
       DIST_ASSET: cargo-dist-x86_64-unknown-linux-musl.tar.xz
@@ -260,7 +265,9 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck install.sh
-        run: shellcheck --shell=sh install.sh
+        run: |
+          command -v shellcheck || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          shellcheck --shell=sh install.sh
       - name: build the x86_64 musl release archives with dist (as release.yml does)
         shell: bash
         run: |
@@ -293,6 +300,7 @@ jobs:
               export HOME=/tmp/home && mkdir -p "$HOME"
               sh /install.sh | tee /tmp/out
               test -x "$HOME/.local/bin/foremain" && test -x "$HOME/.local/bin/abusd"
+              test -f "$HOME/.local/bin/foremain.wasm"
               "$HOME/.local/bin/foremain" --version
               "$HOME/.local/bin/abusd" 2>&1 | grep -q "abusd: usage"
               grep -q "SHA-256 matches SHA256SUMS" /tmp/out
@@ -300,6 +308,16 @@ jobs:
               grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
               # Nothing but ~/.local/bin was written in HOME: no startup file edited.
               test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
+            '
+      - name: install.sh --audit and the npm runner run foremain once and leave nothing
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -v "$PWD/npm:/npm:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel -e FOREMAIN_NO_ATTESTATION=1 "$NODE_IMAGE" sh -euc '
+              export HOME=/tmp/home && mkdir -p "$HOME"
+              sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v1\"" /tmp/a.json
+              test ! -e "$HOME/.local/bin/foremain"
+              node /npm/foremain/bin/foremain.js audit --no-save --json > /tmp/b.json && grep -q "\"schema\": \"audit.v1\"" /tmp/b.json
+              test -z "$(ls -d /tmp/foremain-* 2>/dev/null)"
             '
       - name: install.sh refuses a checksum mismatch (Alpine)
         run: |

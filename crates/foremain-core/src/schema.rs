@@ -5,10 +5,10 @@
 //! change that breaks a published version without moving to a new one.
 
 use crate::{
-    ask, bus, closeout, config_scan, converge, doctor, lens, map, marker, peripheral, personal,
-    recover, session,
+    ask, bus, closeout, config_scan, continuity, converge, doctor, lens, map, marker, peripheral,
+    personal, recover, session,
 };
-use crate::{session_view, team, track};
+use crate::{fun, session_view, team, track};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -38,11 +38,13 @@ versioned! {
     bus::Event => "bus-event", 2;
     closeout::CloseoutReport => "closeout-report", closeout::REPORT_SCHEMA_VERSION;
     config_scan::Finding => "scan-finding", 1;
+    continuity::Entry => "continuity-entry", continuity::SCHEMA_VERSION;
     converge::ConvergeConfig => "converge-config", 1;
     converge::ConvergeState => "converge-state", 1;
     converge::MachineFile => "desired-state-machine", 1;
     converge::StateFile => "desired-state", 1;
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;
+    fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     map::WorkMap => "map", map::SCHEMA_VERSION;
     marker::MarkerV2 => "marker", 2;
