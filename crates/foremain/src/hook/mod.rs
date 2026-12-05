@@ -9,6 +9,7 @@
 pub(crate) mod facts;
 mod inchworm;
 pub(crate) mod issue;
+pub(crate) mod placement;
 pub(crate) mod state;
 pub(crate) mod verify;
 mod wait;
@@ -975,6 +976,8 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                     | guard::GuardId::Inchworm
                     | guard::GuardId::WorktreePath
                     | guard::GuardId::WaitInTurn
+                    | guard::GuardId::BuildPlacement
+                    | guard::GuardId::HomeRoot
                     | guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {
@@ -997,6 +1000,15 @@ fn tool_before(run: &Run, out: &mut Outcome) {
             {
                 r = contained_value(run, "guard.wait-in-turn", || {
                     wait::check(run, command, &parsed, call, &ctx, &facts)
+                })
+                .flatten();
+            }
+            // guard.build-placement: heavy builds on a machine marked
+            // interactive go to a build machine (design 30.9); a fault in it
+            // allows.
+            if r.is_none() {
+                r = contained_value(run, "guard.build-placement", || {
+                    placement::check(run.env, &parsed, &ctx)
                 })
                 .flatten();
             }

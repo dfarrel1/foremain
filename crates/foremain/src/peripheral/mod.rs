@@ -25,6 +25,19 @@ pub fn command() -> Command {
         .about("Peripheral awareness: the instructions, memory, skills, plugins, hooks and settings sessions start with, per machine (design 30)")
         .subcommand_required(true)
         .subcommand(
+            Command::new("resources")
+                .about("This computer's headroom (disk free, load per core, memory): warn its sessions on the bus when a line is crossed, with what is using it (design 30.8, 30.9)")
+                .subcommand_required(true)
+                .subcommand(Command::new("check").about("One pass: read this computer, warn its sessions if a reading crossed a line since the last pass, and on a computer marked interactive read the build computers' headroom"))
+                .subcommand(Command::new("watch").about("Run the pass every 5 minutes (what the service runs)"))
+                .subcommand(
+                    Command::new("service")
+                        .about("The launchd agent (macOS) or systemd user unit that runs the watch; dry run by default")
+                        .arg(Arg::new("verb").required(true).value_parser(["install", "uninstall", "status"]))
+                        .arg(Arg::new("apply").long("apply").action(ArgAction::SetTrue).help("Do it, not a dry run")),
+                ),
+        )
+        .subcommand(
             Command::new("fingerprint")
                 .about("Print this machine's peripheral fingerprint as JSON: names, hashes, sizes and headings, never values")
                 .arg(
@@ -95,6 +108,7 @@ fn json_arg() -> Arg {
 pub fn run(gm: &ArgMatches) -> ExitCode {
     match gm.subcommand() {
         Some(("fingerprint", m)) => fingerprint_cmd(m),
+        Some(("resources", m)) => resources_cmd(m),
         Some(("converge", m)) => crate::converge_cmd::run(m),
         Some(("diff", m)) => diff_cmd(m),
         Some(("fleet", m)) => match fleet_cmd(m) {
@@ -112,6 +126,77 @@ pub fn run(gm: &ArgMatches) -> ExitCode {
             ExitCode::from(crate::EXIT_NOT_BUILT)
         }
         None => ExitCode::from(2),
+    }
+}
+
+/// The launchd label of the resource watch.
+pub const WATCH_LABEL: &str = "foremain.resources-watch";
+/// Its systemd user unit.
+pub const WATCH_UNIT: &str = "foremain-resources-watch.service";
+
+fn resources_cmd(m: &ArgMatches) -> ExitCode {
+    let ctx = match crate::sessions::ctx::Ctx::from_process() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("foremain peripheral resources: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match m.subcommand() {
+        Some(("check", _)) => {
+            let lines = resources::watch_pass(&ctx);
+            if lines.is_empty() {
+                println!(
+                    "resources on {}: no line crossed since the last pass",
+                    ctx.machine
+                );
+            }
+            for l in lines {
+                println!("{l}");
+            }
+            ExitCode::SUCCESS
+        }
+        Some(("watch", _)) => loop {
+            match crate::sessions::ctx::Ctx::from_process() {
+                Ok(c) => resources::watch_pass(&c)
+                    .iter()
+                    .for_each(|l| eprintln!("resources watch: {l}")),
+                Err(e) => eprintln!("resources watch: {e}"),
+            }
+            std::thread::sleep(Duration::from_secs(resources::WATCH_EVERY_SECS));
+        },
+        Some(("service", sm)) => {
+            let bin = match crate::sessions::current_exe() {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("foremain peripheral resources service: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let unit = crate::sessions::keeper::user_unit(
+                &ctx,
+                cfg!(target_os = "macos"),
+                &bin,
+                crate::sessions::uid(),
+                &crate::sessions::keeper::UnitSpec {
+                    label: WATCH_LABEL,
+                    systemd: WATCH_UNIT,
+                    args: &["peripheral", "resources", "watch"],
+                    description: "foremAIn resource watch (headroom warnings, build machine readings)",
+                    log: ctx.state.join("resources-watch.log"),
+                },
+            );
+            crate::sessions::unit_verb(
+                "peripheral resources service",
+                "the resource watch",
+                &unit,
+                sm.get_one::<String>("verb")
+                    .map_or("status", String::as_str),
+                sm.get_flag("apply"),
+                "The resource watch reads this computer every 5 minutes and warns its sessions on the bus when disk, load or memory crosses a line; on a computer marked interactive it also reads the build computers for guard.build-placement.",
+            )
+        }
+        _ => ExitCode::from(2),
     }
 }
 

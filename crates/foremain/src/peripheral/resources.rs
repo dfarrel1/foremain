@@ -205,19 +205,17 @@ pub fn keeper_pass(ctx: &Ctx) -> Option<String> {
         );
     }
     let line = line?;
-    if let Some(bus) = ctx.config.bus.as_deref()
-        && let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus))
-    {
-        let o = foremain_bus::ops::PostOpts {
-            level: "warn".into(),
-            topic: "peripheral".into(),
-            msg: line.clone(),
-            ..Default::default()
-        };
-        if let Err(e) = foremain_bus::ops::post(&opened.bus, &opened.identity, &o) {
-            eprintln!("keeper: bus: {e}");
-        }
-    }
+    let kinds: Vec<&str> = rose
+        .iter()
+        .map(|i| i.key.split(':').next().unwrap_or(""))
+        .collect();
+    let line = match users_of(&kinds, &ctx.home) {
+        u if u.is_empty() => line,
+        u => format!("{line} Using it: {u}."),
+    };
+    // To the sessions running on this machine: they are the ones using it,
+    // and the ones that can stop.
+    post_to_sessions(ctx, &line);
     if red {
         let a = foremain_core::ask::Raise {
             harness: "foremain".into(),
@@ -336,5 +334,294 @@ mod tests {
         record(d.path(), &hist, &s(150 + KEEP_SECS));
         let ats: Vec<i64> = history(d.path()).iter().map(|h| h.at).collect();
         assert_eq!(ats, [200, 150 + KEEP_SECS]);
+    }
+}
+
+/// The top three processes by CPU, or by memory, from `ps -Ao pcpu=,rss=,comm=`:
+/// `cargo 380% CPU`, `rustc 2.1G`.
+pub fn parse_ps(text: &str, by_mem: bool) -> Vec<String> {
+    let mut v: Vec<(f64, u64, String)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            let cpu = w.next()?.parse::<f64>().ok()?;
+            let rss = w.next()?.parse::<u64>().ok()?;
+            let comm = w.collect::<Vec<_>>().join(" ");
+            let name = comm.rsplit('/').next().unwrap_or(&comm).to_owned();
+            (!name.is_empty()).then_some((cpu, rss, name))
+        })
+        .collect();
+    if by_mem {
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+    } else {
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    }
+    v.into_iter()
+        .take(3)
+        .map(|(cpu, rss, name)| {
+            if by_mem {
+                format!(
+                    "{name} {}.{}G",
+                    rss / 1_048_576,
+                    rss % 1_048_576 * 10 / 1_048_576
+                )
+            } else {
+                format!("{name} {cpu:.0}% CPU")
+            }
+        })
+        .collect()
+}
+
+/// The three biggest folders from `du -xk -d1 <dir>` (the total line, the
+/// folder itself, left out): `target 120G`.
+pub fn parse_du(text: &str, dir: &str) -> Vec<String> {
+    let mut v: Vec<(u64, String)> = text
+        .lines()
+        .filter_map(|l| {
+            let (k, p) = l.split_once(char::is_whitespace)?;
+            let p = p.trim();
+            (p.trim_end_matches('/') != dir.trim_end_matches('/'))
+                .then(|| Some((k.parse::<u64>().ok()?, p.rsplit('/').next()?.to_owned())))?
+        })
+        .collect();
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
+    v.into_iter()
+        .take(3)
+        .map(|(k, n)| format!("{n} {}G", k / 1_048_576))
+        .collect()
+}
+
+/// What is using the resources that crossed a line (`load`, `mem`, `disk`):
+/// the busiest processes, the largest processes, the biggest folders in the
+/// home folder. Empty when nothing could be read.
+pub fn users_of(kinds: &[&str], home: &Path) -> String {
+    let mut parts = Vec::new();
+    let run = |cmd: &str, args: &[&str], secs: u64| match foremain_git::run(
+        cmd,
+        args,
+        None,
+        Duration::from_secs(secs),
+    ) {
+        foremain_git::Outcome::Success(o) => o.stdout,
+        _ => String::new(),
+    };
+    let ps = if kinds.iter().any(|k| *k == "load" || *k == "mem") {
+        run("ps", &["-Ao", "pcpu=,rss=,comm="], 10)
+    } else {
+        String::new()
+    };
+    if kinds.contains(&"load") {
+        let p = parse_ps(&ps, false);
+        if !p.is_empty() {
+            parts.push(format!("CPU {}", p.join(", ")));
+        }
+    }
+    if kinds.contains(&"mem") {
+        let p = parse_ps(&ps, true);
+        if !p.is_empty() {
+            parts.push(format!("memory {}", p.join(", ")));
+        }
+    }
+    if kinds.contains(&"disk") {
+        let h = home.display().to_string();
+        let p = parse_du(&run("du", &["-xk", "-d1", &h], 30), &h);
+        if !p.is_empty() {
+            parts.push(format!("disk {}", p.join(", ")));
+        }
+    }
+    parts.join("; ")
+}
+
+/// A machine's reading for the build-placement cache.
+pub fn reading(r: &Resources) -> crate::hook::placement::Reading {
+    crate::hook::placement::Reading {
+        at: r.at,
+        load_per_core: r.load5 / f64::from(r.cores.max(1)),
+        disk_free: r.disks.iter().map(|d| d.available).min().unwrap_or(0),
+    }
+}
+
+/// On a machine marked interactive, read each build machine's headroom
+/// (its `top --json`, over SSH as `top` does) into the cache
+/// `guard.build-placement` ranks them by. Returns a line for the log.
+pub fn refresh_cache(ctx: &Ctx) -> Option<String> {
+    let dir = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    let text = std::fs::read_to_string(dir.join("foremain/config.yaml")).ok()?;
+    let (c, _) = crate::hook::placement::config(&text);
+    if !c
+        .roles
+        .iter()
+        .any(|(m, r)| *m == ctx.machine && r == "interactive")
+    {
+        return None;
+    }
+    let path = crate::hook::placement::cache_path(&ctx.state);
+    let mut cache: BTreeMap<String, crate::hook::placement::Reading> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut read = Vec::new();
+    for (m, _) in c.roles.iter().filter(|(_, r)| r == "build") {
+        let mut good = None;
+        let doc = crate::sessions::remote::rows_of(&ctx.config, m, &mut good)
+            .and_then(|t| crate::sessions::top::read_remote(m, &t, ctx.now));
+        if let Ok(Some(r)) = doc.map(|d| d.resources) {
+            cache.insert(m.clone(), reading(&r));
+            read.push(m.as_str());
+        }
+    }
+    let b = serde_json::to_vec(&cache).ok()?;
+    foremain_sys::fsx::write_atomic(
+        &path,
+        &b,
+        foremain_sys::fsx::Mode::Private,
+        foremain_sys::fsx::Durability::Atomic,
+    )
+    .ok()?;
+    Some(format!("build machines read: {}", read.join(", ")))
+}
+
+/// How often the watch runs its pass (seconds).
+pub const WATCH_EVERY_SECS: u64 = 300;
+
+/// One pass of the watch: this machine's warning (posted to its sessions
+/// when a reading crossed a line) and, on an interactive machine, the build
+/// machines' readings. Returns lines for the log.
+pub fn watch_pass(ctx: &Ctx) -> Vec<String> {
+    keeper_pass(ctx)
+        .into_iter()
+        .chain(new_home_pass(ctx))
+        .chain(refresh_cache(ctx))
+        .collect()
+}
+
+/// The names of `entries` (name, birth time) made in the last day that are
+/// not in `told`, sorted.
+pub fn new_today(entries: &[(String, i64)], told: &[String], now: i64) -> Vec<String> {
+    let mut v: Vec<String> = entries
+        .iter()
+        .filter(|(n, at)| now - at < 24 * 3600 && !told.contains(n))
+        .map(|(n, _)| n.clone())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Entries of the home folder made in the last day that no pass has named
+/// yet: one bus warning to this machine's sessions (guard.home-root keeps
+/// new ones from being made by commands it reads). Where the filesystem
+/// keeps no birth time, nothing is listed.
+pub fn new_home_pass(ctx: &Ctx) -> Option<String> {
+    let entries: Vec<(String, i64)> = std::fs::read_dir(&ctx.home)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let born = e.metadata().ok()?.created().ok()?;
+            let at = born.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+            Some((e.file_name().to_str()?.to_owned(), i64::try_from(at).ok()?))
+        })
+        .collect();
+    let path = ctx.state.join("peripheral/home-told.json");
+    let told: Vec<String> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let fresh = new_today(&entries, &told, ctx.now);
+    if fresh.is_empty() {
+        return None;
+    }
+    // Remember only names still there and made in the last day.
+    let mut keep: Vec<String> = told
+        .into_iter()
+        .filter(|n| {
+            entries
+                .iter()
+                .any(|(e, at)| e == n && ctx.now - at < 24 * 3600)
+        })
+        .collect();
+    keep.extend(fresh.iter().cloned());
+    if let Ok(b) = serde_json::to_vec(&keep) {
+        let _ = foremain_sys::fsx::write_atomic(
+            &path,
+            &b,
+            foremain_sys::fsx::Mode::Private,
+            foremain_sys::fsx::Durability::Atomic,
+        );
+    }
+    let line = format!(
+        "new in the home folder on {} today: {}. Move each into the project, scratch folder or ~/.cache it belongs to, or remove it.",
+        ctx.machine,
+        fresh
+            .iter()
+            .map(|n| format!("~/{n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    post_to_sessions(ctx, &line);
+    Some(line)
+}
+
+/// Post a warning to the sessions running on this machine.
+fn post_to_sessions(ctx: &Ctx, line: &str) {
+    let Some(bus) = ctx.config.bus.as_deref() else {
+        return;
+    };
+    let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)) else {
+        return;
+    };
+    let to: Vec<String> = crate::sessions::collect::snapshot(ctx)
+        .iter()
+        .filter(|r| r.pid.is_some())
+        .map(|r| format!("session:{}", r.session_id))
+        .collect();
+    let o = foremain_bus::ops::PostOpts {
+        level: "warn".into(),
+        topic: "peripheral".into(),
+        msg: line.to_owned(),
+        to,
+        ..Default::default()
+    };
+    if let Err(e) = foremain_bus::ops::post(&opened.bus, &opened.identity, &o) {
+        eprintln!("resources: bus: {e}");
+    }
+}
+
+#[cfg(test)]
+mod users_tests {
+    use super::*;
+
+    #[test]
+    fn home_entries_made_today_are_named_once() {
+        let now = 100_000;
+        let e = vec![
+            ("c1-target".to_owned(), now - 600),
+            ("c1-j14".to_owned(), now - 60),
+            ("src".to_owned(), now - 90 * 24 * 3600),
+        ];
+        assert_eq!(new_today(&e, &[], now), ["c1-j14", "c1-target"]);
+        assert_eq!(new_today(&e, &["c1-target".to_owned()], now), ["c1-j14"]);
+    }
+
+    #[test]
+    fn the_busiest_and_largest_processes_and_folders_are_named() {
+        let ps = " 380.0 2097152 /usr/bin/cargo
+ 95.5 4194304 rustc
+ 1.0 100 zsh
+ 50.0 1048576 /Applications/Code Helper
+";
+        assert_eq!(
+            parse_ps(ps, false),
+            ["cargo 380% CPU", "rustc 96% CPU", "Code Helper 50% CPU"]
+        );
+        assert_eq!(
+            parse_ps(ps, true),
+            ["rustc 4.0G", "cargo 2.0G", "Code Helper 1.0G"]
+        );
+        let du = "125829120\t/srv/u/src\n2097152\t/srv/u/.cache\n230686720\t/srv/u\n";
+        assert_eq!(parse_du(du, "/srv/u"), ["src 120G", ".cache 2G"]);
     }
 }
