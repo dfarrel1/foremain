@@ -790,3 +790,23 @@ fn a_lock_left_by_a_dead_run_does_not_block_and_a_live_one_does() {
     drop(held);
     w.ok(&["converge"]);
 }
+
+#[test]
+fn an_inherited_git_dir_does_not_redirect_the_cache() {
+    // A git hook runs with GIT_DIR (and GIT_WORK_TREE) set to the repo it
+    // fires in; converge must still act on its own cache.
+    let Some(w) = world() else { return };
+    w.first();
+    w.init();
+    let other = w.fx.p("other");
+    fs::create_dir_all(&other).unwrap();
+    w.fx.git(&other, &["init", "-q"]);
+    let git_dir = other.join(".git");
+    let envs = [
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+        ("GIT_WORK_TREE", other.to_str().unwrap()),
+    ];
+    let r = w.fx.run_env(&w.fx.root, &["converge", "--apply"], &envs);
+    assert_eq!(r.code, Some(0), "{}", r.all());
+    assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 1\n"));
+}

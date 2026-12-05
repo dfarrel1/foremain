@@ -22,6 +22,38 @@ where
     run("git", args, dir, timeout)
 }
 
+/// Variables that point git at a repository, index or object store other
+/// than the one its directory names. git sets several of them for its
+/// hooks, so a caller started from a hook inherits them.
+pub const REPO_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+];
+
+/// Run `git args...` in `dir` with [`REPO_ENV`] removed, so the repository
+/// is the one `dir` (or a `--git-dir` argument) names, whatever the caller
+/// inherited. Not for a git hook's own checks, which must see the index git
+/// gave them.
+pub fn git_isolated<I, S>(args: I, dir: Option<&Path>, timeout: Duration) -> Outcome
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    REPO_ENV
+        .iter()
+        .fold(
+            Cmd::new("git").args(args).dir(dir).timeout(timeout),
+            Cmd::env_remove,
+        )
+        .run()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

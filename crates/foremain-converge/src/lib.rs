@@ -381,12 +381,22 @@ pub fn init(
     ))
 }
 
+/// Run git on the private cache, naming it with `--git-dir` and with the
+/// repository-locating variables removed: a `GIT_DIR` or `GIT_WORK_TREE`
+/// inherited from the caller (a git hook sets them) would otherwise point git
+/// at another repository, or break a fetch from a local path.
+fn cache_git<'a>(cache: &Path, args: impl IntoIterator<Item = &'a str>, t: Duration) -> Outcome {
+    let mut all = vec![format!("--git-dir={}", cache.display())];
+    all.extend(args.into_iter().map(str::to_owned));
+    foremain_git::git_isolated(all, Some(cache), t)
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_t(dir, args, GIT_TIMEOUT)
 }
 
 fn git_t(dir: &Path, args: &[&str], t: Duration) -> Result<String, String> {
-    match foremain_git::git(args, Some(dir), t) {
+    match cache_git(dir, args.iter().copied(), t) {
         Outcome::Success(o) => Ok(o.stdout),
         Outcome::Failed(o) => Err(o
             .stderr
@@ -402,11 +412,7 @@ fn git_t(dir: &Path, args: &[&str], t: Duration) -> Result<String, String> {
 }
 
 fn is_ancestor(cache: &Path, a: &str, b: &str) -> Result<bool, String> {
-    match foremain_git::git(
-        ["merge-base", "--is-ancestor", a, b],
-        Some(cache),
-        GIT_TIMEOUT,
-    ) {
+    match cache_git(cache, ["merge-base", "--is-ancestor", a, b], GIT_TIMEOUT) {
         Outcome::Success(_) => Ok(true),
         Outcome::Failed(o) if o.code == Some(1) => Ok(false),
         Outcome::Failed(o) => Err(o.stderr.trim().to_owned()),
@@ -435,7 +441,7 @@ fn fetch(p: &Paths, cfg: &ConvergeConfig) -> Result<String, String> {
 
 fn file_at(cache: &Path, commit: &str, path: &str) -> Result<Option<String>, String> {
     let spec = format!("{commit}:{path}");
-    match foremain_git::git(["cat-file", "-e", &spec], Some(cache), GIT_TIMEOUT) {
+    match cache_git(cache, ["cat-file", "-e", spec.as_str()], GIT_TIMEOUT) {
         Outcome::Success(_) => git(cache, &["cat-file", "blob", &spec]).map(Some),
         Outcome::Failed(_) => Ok(None),
         other => Err(format!("git cat-file: {other:?}")),
@@ -481,18 +487,18 @@ fn verify_one(cache: &Path, commit: &str, signers: &Path) -> Result<(), String> 
         model::SignatureKind::Ssh => {}
     }
     let allowed = format!("gpg.ssh.allowedSignersFile={}", signers.display());
-    match foremain_git::git(
+    match cache_git(
+        cache,
         [
             "-c",
             "gpg.openpgp.program=false",
             "-c",
             "gpg.x509.program=false",
             "-c",
-            &allowed,
+            allowed.as_str(),
             "verify-commit",
             commit,
         ],
-        Some(cache),
         GIT_TIMEOUT,
     ) {
         Outcome::Success(_) => Ok(()),
