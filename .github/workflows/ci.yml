@@ -248,6 +248,44 @@ jobs:
           export HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
           cargo test --locked -p foremain --test forge_github_live -- --nocapture
 
+  team-e2e-containers:
+    name: team e2e across containers (three parties, a partition by network disconnect)
+    # The same scenarios run in process in the test job
+    # (crates/foremain/tests/team_e2e.rs); here each person's machine is its
+    # own container, so links cross a network and a partition is a real
+    # disconnect. The pool's VMs have docker and are reused, so everything
+    # the job makes is removed in the last step whatever happens.
+    runs-on: [self-hosted, devsupport-a]
+    timeout-minutes: 30
+    env:
+      # Ubuntu with git, one per runner release: the containers run the
+      # binaries built on the runner, so they need the runner's glibc.
+      E2E_IMAGE_NOBLE: buildpack-deps:noble-scm@sha256:5b71bf69b492407ad75b076a70b036e6ae8f02db947afc4879ae13943c68dd20
+      E2E_IMAGE_RESOLUTE: buildpack-deps:resolute-scm@sha256:dc2adf03be474756b89a5099503f6390db6ca0f4cfbb867846bd108fac420639
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: build foremain and abusd
+        run: cargo build --locked -p foremain -p abusd
+      - name: three parties in three containers on one docker network
+        run: |
+          . /etc/os-release
+          case "$VERSION_CODENAME" in
+            noble) image=$E2E_IMAGE_NOBLE ;;
+            resolute) image=$E2E_IMAGE_RESOLUTE ;;
+            *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
+          esac
+          cargo xtask team-e2e containers --bin-dir target/debug --image "$image"
+      - name: remove every container and network the job made
+        if: always()
+        run: |
+          docker ps -aq --filter name=fm-e2e- | xargs -r docker rm -f
+          docker network ls -q --filter name=fm-e2e- | xargs -r docker network rm
+          docker volume prune -f --filter label=fm-e2e
+
   install-paths:
     name: install paths (install.sh and cargo install, in clean containers)
     # GitHub-hosted: needs docker and apt for musl-gcc.

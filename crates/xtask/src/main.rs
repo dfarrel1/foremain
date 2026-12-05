@@ -11,8 +11,14 @@
 //! - `fuzz-seeds <dir>`: write the guard parser's fuzz seed corpus (design 7.1).
 //! - `vectors --lens <register.tsx> --fun <fun> --deck <name>`: capture the
 //!   phase 7 parity vectors by running today's lens and `fun` (design 17).
+//! - `team-e2e containers --bin-dir <dir> --image <image>`: the end-to-end
+//!   team scenarios with each person's machine in its own container
+//!   (`docs/team-e2e.md`).
+//! - `team-e2e live --config <file>`: the same scenarios across real
+//!   machines with real harness sessions (`docs/team-e2e.md`).
 
 mod seeds;
+mod team_e2e;
 mod vectors;
 
 use std::collections::BTreeMap;
@@ -65,8 +71,12 @@ fn main() -> ExitCode {
             deck,
             &root.join("crates/foremain-wasm/tests/vectors"),
         ),
+        ["team-e2e", "containers", "--bin-dir", bin, "--image", image] => {
+            team_e2e::containers(bin, image)
+        }
+        ["team-e2e", "live", "--config", config] => team_e2e::live(config),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file>"
                 .into(),
         ),
     };
