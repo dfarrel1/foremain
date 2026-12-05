@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
+pub mod audit;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
@@ -19,6 +20,7 @@ pub mod converge_cmd;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod forge_cmd;
+pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod instructions;
@@ -246,6 +248,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "audit",
+        about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
+        verbs: &[],
+    },
+    Group {
         name: "usage",
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
@@ -368,9 +375,9 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review",
+            | "review" | "fun" | "audit",
         ]
-        | ["adapter" | "bus" | "forge" | "serve", _]
+        | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
         | ["otel", "export" | "flush" | "report"]
         | ["review", "inchworm"]
@@ -410,6 +417,10 @@ pub fn command() -> Command {
             root = root.subcommand(serve_cmd::command());
             continue;
         }
+        if g.name == "audit" {
+            root = root.subcommand(audit::command());
+            continue;
+        }
         if g.name == "usage" {
             root = root.subcommand(usage::command());
             continue;
@@ -428,6 +439,10 @@ pub fn command() -> Command {
         }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
+            continue;
+        }
+        if g.name == "fun" {
+            root = root.subcommand(fun_cmd::command());
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -453,11 +468,7 @@ pub fn command() -> Command {
                 };
             }
             _ => {
-                // `foremain fun` alone draws a card; every other group needs a verb.
-                sub = sub.subcommand_required(g.name != "fun");
-                if g.name == "fun" {
-                    sub = sub.arg(rest());
-                }
+                sub = sub.subcommand_required(true);
                 for v in g.verbs {
                     sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
                         no_personal_command()
@@ -655,11 +666,13 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("forge", _) => forge_cmd::run(gm),
         ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("otel", _) => otel::run(gm),
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("git-hook", _) => {

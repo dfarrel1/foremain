@@ -8,6 +8,17 @@
       "description": "The computer that produced it.",
       "type": "string"
     },
+    "resources": {
+      "description": "Its CPU, memory and disk headroom, with each disk's forecast (30.8).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Resources"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema_version": {
       "description": "Always 1.",
       "type": "integer",
@@ -28,6 +39,116 @@
     "sessions"
   ],
   "$defs": {
+    "Disk": {
+      "description": "One mounted filesystem.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "description": "Free to an ordinary user, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "full_in_secs": {
+          "description": "Seconds until it is full at the last hour's rate, when it is filling.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "mount": {
+          "description": "Where it is mounted.",
+          "type": "string"
+        },
+        "total": {
+          "description": "Size in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "mount",
+        "total",
+        "available"
+      ]
+    },
+    "Resources": {
+      "description": "One machine's resources at one moment.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was read, Unix seconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "cores": {
+          "description": "Logical CPUs.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "disks": {
+          "description": "Each real filesystem, by mount point.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Disk"
+          }
+        },
+        "load1": {
+          "description": "Load average over 1, 5 and 15 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "load15": {
+          "description": "Over 15 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "load5": {
+          "description": "Over 5 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "mem_available": {
+          "description": "Memory a new process can have without swapping, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "mem_total": {
+          "description": "Memory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "swap_free": {
+          "description": "Swap free, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "swap_total": {
+          "description": "Swap in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "at",
+        "cores",
+        "load1",
+        "load5",
+        "load15",
+        "mem_total",
+        "mem_available"
+      ]
+    },
     "Row": {
       "description": "One session as `top` shows it.",
       "type": "object",

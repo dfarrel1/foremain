@@ -11,6 +11,7 @@ mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod state;
 pub(crate) mod verify;
+mod wait;
 mod wired;
 
 use std::collections::HashMap;
@@ -288,6 +289,7 @@ impl Run<'_> {
             .map(str::to_owned)
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
+        ctx.tmpdir = self.env.first(&["TMPDIR"]).map(str::to_owned);
         ctx.env_allow =
             guard::overrides_in(self.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         ctx
@@ -971,6 +973,8 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                     ],
                     guard::GuardId::IssueClaim
                     | guard::GuardId::Inchworm
+                    | guard::GuardId::WorktreePath
+                    | guard::GuardId::WaitInTurn
                     | guard::GuardId::HookInput => &[],
                 };
                 if run.deferred(legacy) {
@@ -982,6 +986,17 @@ fn tool_before(run: &Run, out: &mut Outcome) {
             if r.is_none() && !run.deferred(&["inchworm-gate.py"]) {
                 r = contained_value(run, "guard.inchworm", || {
                     inchworm::check(run, command, &parsed)
+                })
+                .flatten();
+            }
+            // guard.wait-in-turn, only where the harness can run the call
+            // in the background (design 9); a fault in it allows.
+            if r.is_none()
+                && let Some(call) = run.event.shell_call
+                && !run.deferred(&["pretooluse-wait-in-turn-guard.sh"])
+            {
+                r = contained_value(run, "guard.wait-in-turn", || {
+                    wait::check(run, command, &parsed, call, &ctx, &facts)
                 })
                 .flatten();
             }
