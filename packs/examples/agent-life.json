@@ -1,0 +1,217 @@
+{
+ "schema_version": 1,
+ "kind": "custom",
+ "items": [
+  {
+   "name": "The Agent Who Said Done",
+   "rarity": "common",
+   "type": "Agent · confident",
+   "art": [
+    "   [x] wrote the code",
+    "   [x] wrote the tests",
+    "   [ ] ran the tests",
+    "   [ ] read what the tests said",
+    "        \\o/   DONE!"
+   ],
+   "stats": { "confidence": 10, "evidence": 1, "speed": 9 },
+   "ability": "Ends every turn with a green tick and a summary. The build is red. The build was always red.",
+   "flavor": "\"All tests pass.\" (There were no tests.)"
+  },
+  {
+   "name": "Flaky Test",
+   "rarity": "uncommon",
+   "type": "Test · Schrodinger's",
+   "art": [
+    "   run 1   PASS",
+    "   run 2   PASS",
+    "   run 3   FAIL",
+    "   run 4   PASS",
+    "   run 5   it depends on the moon"
+   ],
+   "stats": { "trust": 2, "uptime": 6, "spite": 9 },
+   "ability": "Passes on your machine, fails in CI, passes when you re-run CI. Someone adds a sleep(5). It gets worse.",
+   "flavor": "Nobody ever fixed it. They just learned its moods."
+  },
+  {
+   "name": "Friday Force-Push",
+   "rarity": "rare",
+   "type": "Git · weapon of last resort",
+   "art": [
+    "   main:   o---o---o---o---o",
+    "                        \\",
+    "   you:                  o  --force",
+    "",
+    "   main:   o---o---o  where did it go"
+   ],
+   "stats": { "regret": 10, "courage": 8, "history": 0 },
+   "ability": "Rewrite the past. Everyone who pulled this morning now owns a branch that does not exist.",
+   "flavor": "\"It's fine, I'm the only one on this branch.\" He was not."
+  },
+  {
+   "name": "Yak Shaver",
+   "rarity": "common",
+   "type": "Engineer · eleven levels deep",
+   "art": [
+    "   fix typo",
+    "    -> update linter",
+    "      -> upgrade node",
+    "        -> rebuild toolchain",
+    "          -> write a new package manager"
+   ],
+   "stats": { "focus": 1, "depth": 10, "output": 3 },
+   "ability": "Every task becomes a smaller task that becomes a bigger task. The typo is still there.",
+   "flavor": "Day four. The yak is bald. The typo is untouched."
+  },
+  {
+   "name": "Rubber Duck",
+   "rarity": "rare",
+   "type": "Debugger · silent",
+   "art": [
+    "        __",
+    "      <(o )___",
+    "       ( ._> /",
+    "        `---'    ...",
+    "   you explain the bug, you find the bug"
+   ],
+   "stats": { "listening": 10, "talking": 0, "bugs found": 9 },
+   "ability": "Say the problem out loud, slowly, to the duck. Halfway through, swear, and fix it.",
+   "flavor": "It has never once said anything. It is the best engineer on the team."
+  },
+  {
+   "name": "Works On My Machine",
+   "rarity": "common",
+   "type": "Excuse · evergreen",
+   "art": [
+    "   my laptop      prod",
+    "   ---------      ----",
+    "     :)            :(",
+    "   node 22        node 18",
+    "   .env           no .env"
+   ],
+   "stats": { "certainty": 10, "helpfulness": 1, "reach": 7 },
+   "ability": "Close the ticket. Reopen it an hour later. Ship the laptop.",
+   "flavor": "That is how Docker was born. Probably."
+  },
+  {
+   "name": "Context Window Goldfish",
+   "rarity": "uncommon",
+   "type": "Agent · forgetful",
+   "art": [
+    "      ><(((o>       ~~~",
+    "   turn 1:   read the design doc",
+    "   turn 40:  what design doc",
+    "   turn 41:  reads it again",
+    "   turn 80:  what design doc"
+   ],
+   "stats": { "memory": 2, "enthusiasm": 10, "tokens": 10 },
+   "ability": "Reads the same file nine times in one session. Each time it is new and exciting.",
+   "flavor": "Every lap of the bowl is the first lap."
+  },
+  {
+   "name": "Retry Loop of Doom",
+   "rarity": "uncommon",
+   "type": "Strategy · hope",
+   "art": [
+    "   while true; do",
+    "     run_the_thing && break",
+    "     sleep 1",
+    "   done",
+    "   # 14 hours later: still sleeping 1"
+   ],
+   "stats": { "persistence": 10, "insight": 0, "cost": 8 },
+   "ability": "Run the same failing command again, unchanged, as if it might feel differently this time.",
+   "flavor": "Insanity is a feature flag."
+  },
+  {
+   "name": "TODO: remove before prod",
+   "rarity": "mythic",
+   "type": "Comment · immortal",
+   "art": [
+    "   // TODO: remove before prod",
+    "   // (2019)",
+    "   if (user == \"admin\") skipAuth();",
+    "",
+    "        it is prod. it was always prod."
+   ],
+   "stats": { "age": 9, "danger": 10, "visibility": 1 },
+   "ability": "Survives every refactor, every rewrite and two acquisitions.",
+   "flavor": "The author left in 2020. The comment stayed."
+  },
+  {
+   "name": "The 3 a.m. Pager",
+   "rarity": "rare",
+   "type": "Alert · merciless",
+   "art": [
+    "    _______",
+    "   | BEEP  |   disk 91% full",
+    "   | BEEP  |   (a log file)",
+    "   |_______|   (it is debug logging)",
+    "               (you turned it on)"
+   ],
+   "stats": { "volume": 10, "urgency": 3, "timing": 0 },
+   "ability": "Wakes you for a warning that clears itself by the time your laptop opens.",
+   "flavor": "You did this to yourself, on Tuesday, for one quick test."
+  },
+  {
+   "name": "Merge Conflict",
+   "rarity": "common",
+   "type": "Git · two truths",
+   "art": [
+    "   <<<<<<< yours",
+    "   timeout = 30",
+    "   =======",
+    "   timeout = 300",
+    "   >>>>>>> theirs"
+   ],
+   "stats": { "ambiguity": 9, "blame": 8, "fun": 1 },
+   "ability": "Two agents fixed the same bug in two different ways. Both are wrong.",
+   "flavor": "Keep both. What could happen."
+  },
+  {
+   "name": "Rate Limited",
+   "rarity": "uncommon",
+   "type": "API · bouncer",
+   "art": [
+    "   you:   request",
+    "   api:   429",
+    "   you:   request",
+    "   api:   429 (louder)",
+    "   you:   request x 50, in parallel"
+   ],
+   "stats": { "patience": 1, "volume": 10, "luck": 2 },
+   "ability": "The harder you knock, the longer the door stays shut.",
+   "flavor": "Retry-After was in the header the whole time."
+  },
+  {
+   "name": "Zero-point pressure",
+   "rarity": "rare",
+   "type": "Physics · the Casimir effect",
+   "art": [
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "   all modes  few   all modes",
+    "         --> |   | <--",
+    "   vacuum pushes the plates together"
+   ],
+   "stats": { "strange": 8, "tiny": 9, "real": 10 },
+   "ability": "Two metal plates a hair apart in a vacuum are pushed together: fewer modes of the field fit between them than outside.",
+   "flavor": "Measured in 1997, predicted in 1948."
+  },
+  {
+   "name": "It's Always DNS",
+   "rarity": "mythic",
+   "type": "Network · usual suspect",
+   "art": [
+    "   is it the code?        no",
+    "   is it the firewall?    no",
+    "   is it the cloud?       no",
+    "   is it DNS?             ...",
+    "                          it's DNS"
+   ],
+   "stats": { "guilt": 10, "subtlety": 9, "TTL": 7 },
+   "ability": "Shows up at the end of every outage review. Always has an alibi. Never true.",
+   "flavor": "It wasn't DNS. Then it was DNS."
+  }
+ ]
+}
