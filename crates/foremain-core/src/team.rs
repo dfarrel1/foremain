@@ -193,6 +193,19 @@ pub struct TeamDirectory {
     /// longer are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<Organization>,
+    /// How long every member's machine keeps what foremAIn stores (design
+    /// 39.10). When set, each member's keeper removes what is older once a
+    /// day, and `abusd`'s catch-up asks for nothing older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention: Option<Retention>,
+}
+
+/// The team's retention period.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Retention {
+    /// Days, 1 or more.
+    pub days: u32,
 }
 
 /// An organization on a forge, which holds the identity: GitHub with its
@@ -372,6 +385,9 @@ impl TeamDirectory {
                 "schema_version is {}, this version reads {DIRECTORY_SCHEMA_VERSION}",
                 self.schema_version
             ));
+        }
+        if self.retention.is_some_and(|r| r.days == 0) {
+            out.push("retention.days is 0; it must be 1 or more".into());
         }
         if !valid_party(&self.space_name()) {
             out.push(format!(
@@ -583,6 +599,7 @@ impl TeamDirectory {
             machines: vec![machine],
             spaces: vec![],
             organization: None,
+            retention: None,
         }
     }
 
@@ -736,6 +753,7 @@ mod tests {
                 parties: vec!["acme".into()],
             }],
             organization: None,
+            retention: None,
         };
         let j = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<TeamDirectory>(&j).unwrap(), d);
@@ -782,6 +800,7 @@ mod tests {
             ],
             spaces: vec![],
             organization: None,
+            retention: None,
         }
     }
 

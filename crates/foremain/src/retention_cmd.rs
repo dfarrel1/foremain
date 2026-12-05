@@ -1,7 +1,10 @@
 //! `foremain retention`: keep nothing older than a set period in any store
 //! foremAIn writes (design 39.10). A dry run unless `--apply`; off until a
-//! period is set with `--days` or `retention.days` in
-//! `${XDG_CONFIG_HOME}/foremain/config.yaml`.
+//! period is set with `--days`, `retention.days` in
+//! `${XDG_CONFIG_HOME}/foremain/config.yaml`, or `retention.days` in the
+//! team directory this machine applied (the shorter of the two). Every
+//! applied run writes one line to `audit.jsonl`; the keeper runs it once a
+//! day while a period is set.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,7 +22,7 @@ pub fn command() -> Command {
                 .long("days")
                 .value_name("N")
                 .value_parser(clap::value_parser!(u32).range(1..))
-                .help("The period in days; default retention.days in the user config"),
+                .help("The period in days; default the shorter of retention.days in the user config and in the applied team directory"),
         )
         .arg(
             Arg::new("apply")
@@ -88,34 +91,23 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, want: &dyn Fn(&str) -> bool) {
     }
 }
 
-fn period(m: &ArgMatches, config: &Path) -> Result<Option<u32>, String> {
-    if let Some(d) = m.get_one::<u32>("days") {
-        return Ok(Some(*d));
+/// The period in force: `flag`, else the shorter of `retention.days` in
+/// the user config and in the applied team directory, both under
+/// `config` (`${XDG_CONFIG_HOME}/foremain`).
+fn period(flag: Option<u32>, config: &Path) -> Result<Option<(u32, retention::Source)>, String> {
+    if let Some(d) = flag {
+        return Ok(Some((d, retention::Source::Flag)));
     }
-    let text = match fs::read_to_string(config) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{}: {e}", config.display())),
+    let file = config.join("config.yaml");
+    let user = match fs::read_to_string(&file) {
+        Ok(t) => retention::user_days(&t).map_err(|e| format!("{}: {e}", file.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {e}", file.display())),
     };
-    if text.trim().is_empty() {
-        return Ok(None);
-    }
-    let v: serde_norway::Value =
-        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", config.display()))?;
-    match v.get("retention").and_then(|r| r.get("days")) {
-        None => Ok(None),
-        Some(d) => d
-            .as_u64()
-            .and_then(|d| u32::try_from(d).ok())
-            .filter(|d| *d > 0)
-            .map(Some)
-            .ok_or_else(|| {
-                format!(
-                    "{}: retention.days must be a whole number of days, 1 or more",
-                    config.display()
-                )
-            }),
-    }
+    let team = fs::read_to_string(config.join("converged/team/directory.json"))
+        .ok()
+        .and_then(|t| retention::team_days(&t));
+    Ok(retention::in_force(user, team))
 }
 
 /// Rewrite `path` without its old lines. A line appended between the read
@@ -194,6 +186,81 @@ fn sweep(state: &Path, cutoff: i64, apply: bool) -> (Vec<Item>, bool) {
     (items, failed)
 }
 
+/// One line in `audit.jsonl` for an applied run: the period, where it
+/// came from, and the lines removed from each store file that changed.
+fn audit(
+    own_state: &Path,
+    days: u32,
+    source: retention::Source,
+    now: i64,
+    items: &[Item],
+    failed: bool,
+) {
+    let changed: Vec<&Item> = items.iter().filter(|i| i.action != "keep").collect();
+    let line = serde_json::json!({
+        "schema_version": 1,
+        "at": foremain_core::time::Timestamp::from_unix(now).to_string(),
+        "kind": "retention.run",
+        "days": days,
+        "source": source.as_str(),
+        "cutoff": foremain_core::time::Timestamp::from_unix(now - i64::from(days) * 86_400).to_string(),
+        "removed_lines": changed.iter().map(|i| i.removed_lines).sum::<usize>(),
+        "stores": changed.iter().map(|i| serde_json::json!({"path": i.path, "action": i.action, "removed_lines": i.removed_lines})).collect::<Vec<_>>(),
+        "failed": failed,
+    });
+    if let Err(e) =
+        crate::hook::state::append_log(&own_state.join("audit.jsonl"), &line.to_string())
+    {
+        eprintln!("foremain retention: audit.jsonl: {e}");
+    }
+}
+
+/// The keeper's daily run (design 39.10): once a day while a period is set
+/// in the user config or the applied team directory, remove what is older
+/// and write the audit line. Returns the line for the keeper's log.
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    let config = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from)
+        .join("foremain");
+    let found = period(None, &config);
+    if matches!(found, Ok(None)) {
+        return None;
+    }
+    let mark = ctx.keeper_dir().join("retention.last");
+    let today = foremain_core::time::utc_seconds(ctx.now)[..10].to_owned();
+    if fs::read_to_string(&mark).is_ok_and(|t| t.trim() == today) {
+        return None;
+    }
+    // Marked first: a run that fails is logged and tried again tomorrow.
+    if let Err(e) = fs::create_dir_all(ctx.keeper_dir())
+        .and_then(|()| crate::hook::state::write_private(&mark, today.as_bytes()))
+    {
+        return Some(format!("retention: {}: {e}", mark.display()));
+    }
+    let (days, source) = match found {
+        Ok(Some(p)) => p,
+        Ok(None) => return None,
+        Err(e) => return Some(format!("retention: {e}")),
+    };
+    let state = ctx.state.parent().unwrap_or(&ctx.state).to_path_buf();
+    let (items, failed) = sweep(&state, ctx.now - i64::from(days) * 86_400, true);
+    audit(&ctx.state, days, source, ctx.now, &items, failed);
+    let changed = items.iter().filter(|i| i.action != "keep").count();
+    let lines: usize = items.iter().map(|i| i.removed_lines).sum();
+    Some(format!(
+        "retention: {days} days ({}); removed {lines} line(s) from {changed} file(s){}",
+        source.as_str(),
+        if failed {
+            "; some files failed, see above"
+        } else {
+            ""
+        }
+    ))
+}
+
 pub fn run(m: &ArgMatches) -> ExitCode {
     let paths = foremain_sys::paths::Paths::from_process();
     // Paths::state and ::config name foremAIn's own directories; the bus
@@ -204,11 +271,11 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     let state = own_state.parent().unwrap_or(&own_state).to_path_buf();
     let config_file = own_config.join("config.yaml");
-    let days = match period(m, &config_file) {
+    let (days, source) = match period(m.get_one::<u32>("days").copied(), &own_config) {
         Ok(Some(d)) => d,
         Ok(None) => {
             println!(
-                "retention: no period set, nothing removed\n  set one: --days <N>, or retention.days in {}",
+                "retention: no period set, nothing removed\n  set one: --days <N>, retention.days in {}, or retention.days in the team directory",
                 config_file.display()
             );
             return ExitCode::SUCCESS;
@@ -228,19 +295,23 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let cutoff = now - i64::from(days) * 86_400;
     let apply = m.get_flag("apply");
     let (items, failed) = sweep(&state, cutoff, apply);
+    if apply {
+        audit(&own_state, days, source, now, &items, failed);
+    }
     let cutoff_ts = foremain_core::time::Timestamp::from_unix(cutoff).to_string();
     if m.get_flag("json") {
         println!(
             "{}",
             serde_json::json!({
-                "schema_version": 1, "days": days, "cutoff": cutoff_ts,
+                "schema_version": 1, "days": days, "source": source.as_str(), "cutoff": cutoff_ts,
                 "applied": apply, "files": items,
             })
         );
     } else {
         let verb = if apply { "removed" } else { "would remove" };
         println!(
-            "retention: {days} days; {verb} what is older than {cutoff_ts} under {}",
+            "retention: {days} days ({}); {verb} what is older than {cutoff_ts} under {}",
+            source.as_str(),
             state.display()
         );
         for i in items.iter().filter(|i| i.action != "keep") {

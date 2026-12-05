@@ -15,10 +15,10 @@ mod tls;
 
 use crate::core::{
     DaemonConfig, DigestReply, Envelope, FallbackSsh, INTERNAL, KEY_ROOT, Lane, LegacySource,
-    LogQuery, Machine, Page, Policy, SHARED_PREFIX, Trust, check_not_writable_by_others,
-    check_wire_line, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
-    load_or_create_key, load_team_directory, load_trust, lock, merged_trust, now_secs, page_key,
-    parse_line, parse_ts, trust_entry, verify,
+    LogQuery, Machine, Page, Policy, RetentionFiles, SHARED_PREFIX, Trust,
+    check_not_writable_by_others, check_wire_line, config_dir, format_ts, line_topic,
+    load_daemon_config, load_machine, load_or_create_key, load_team_directory, load_trust, lock,
+    merged_trust, not_before, now_secs, page_key, parse_line, parse_ts, trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -231,6 +231,9 @@ struct Shared {
     buses: Vec<String>,
     /// `state/agent-bus/health`: one file per lane.
     health_dir: std::path::PathBuf,
+    /// Where the retention period is read: a catch-up asks for nothing
+    /// older (design 39.10).
+    retention: RetentionFiles,
 }
 
 impl Shared {
@@ -501,6 +504,12 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         trust: RwLock::new(trust),
         buses,
         health_dir: env.state_dir()?.join("health"),
+        retention: RetentionFiles::new(
+            &config_dir()?,
+            cfg.team
+                .as_ref()
+                .map(|t| t.directory_path(&config_dir().unwrap_or_default())),
+        ),
     });
     let machine = &shared.machine;
     let stale_after = Limits {
@@ -1669,7 +1678,8 @@ const CATCH_UP_MARGIN: i64 = 600;
 
 /// Asks the other computers for what this one may have missed: events since
 /// it last heard from each of them (less a margin), at most a day before its
-/// newest event, then the days whose digests still differ. Asking for the
+/// newest event, then the days whose digests still differ. Neither asks for
+/// anything older than the retention period (design 39.10). Asking for the
 /// whole last day on every reconnect sent 2,000 to 12,000 envelopes each
 /// time, and the link dropped under that load and reconnected, which asked
 /// again (4 Dec 2026).
@@ -1683,7 +1693,11 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
             .collect::<Option<Vec<i64>>>()
             .and_then(|v| v.into_iter().min())
     };
-    let q = catch_up_query(lock(&lc.lane).newest_ts().and_then(parse_ts), heard);
+    let floor = shared.retention.floor(now_secs());
+    let q = not_before(
+        catch_up_query(lock(&lc.lane).newest_ts().and_then(parse_ts), heard),
+        floor,
+    );
     let n = fetch_paged(lc, shared, idx, t, &q, "catch-up").await;
     eprintln!(
         "abusd: catch-up {} {}: {} {n} envelope(s) received",
@@ -1708,7 +1722,8 @@ fn catch_up_query(newest: Option<i64>, heard: Option<i64>) -> LogQuery {
 }
 
 async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
-    let since = format_ts(now_secs() - 30 * 86400);
+    let now = now_secs();
+    let since = format_ts((now - 30 * 86400).max(shared.retention.floor(now).unwrap_or(i64::MIN)));
     let key = format!("{}/@log", lc.base);
     let replies = match t
         .query_log(
