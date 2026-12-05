@@ -22,7 +22,7 @@ pub const BUILT: &[&str] = &["fingerprint", "diff", "fleet", "converge"];
 pub fn command() -> Command {
     Command::new("peripheral")
         .visible_alias("context")
-        .about("Peripheral awareness: the instructions, memory, skills, plugins, hooks and settings sessions start with, per machine (design 30)")
+        .about("Peripheral awareness: the instructions, memory, skills, plugins, hooks and settings sessions start with, per machine; `foremain converge` places them (design 30)")
         .subcommand_required(true)
         .subcommand(
             Command::new("resources")
@@ -92,9 +92,11 @@ pub fn command() -> Command {
                 )
                 .arg(json_arg()),
         )
-        .subcommand(crate::converge_cmd::command().about(
-            "Bring this machine to the declared instructions, memory and plugins: `foremain converge`, which places them (design 30.4)",
-        ))
+        .subcommand(
+            crate::converge_cmd::command()
+                .about("Bring this machine to the declared instructions, memory and plugins: `foremain converge`, which places them (design 30.4)")
+                .hide(true),
+        )
 }
 
 fn json_arg() -> Arg {
