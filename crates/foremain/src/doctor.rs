@@ -7,10 +7,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use foremain_core::doctor::{
-    Check, DoctorReport, Found, GitProbe, Status, check_base_dir, check_git, check_path,
-    resolve_base_dir,
+    BaseDir, Check, DirSource, DoctorReport, Found, GitProbe, Status, check_base_dir, check_git,
+    check_path,
 };
 use foremain_git::Outcome;
+use foremain_sys::paths::{self, Base};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -93,12 +94,21 @@ pub fn checks(
         .to_string();
     out.extend(check_path(&find_on_path(path_var), &current, &current_dir));
     let home = env("HOME");
-    for (id, var, suffix) in [
-        ("dirs.config", "XDG_CONFIG_HOME", ".config"),
-        ("dirs.state", "XDG_STATE_HOME", ".local/state"),
-        ("dirs.data", "XDG_DATA_HOME", ".local/share"),
+    for (id, base) in [
+        ("dirs.config", Base::Config),
+        ("dirs.state", Base::State),
+        ("dirs.data", Base::Data),
     ] {
-        let dir = resolve_base_dir(var, env(var).as_deref(), home.as_deref(), suffix);
+        let r = paths::resolve(base, env(base.var()).as_deref(), home.as_deref());
+        let dir = BaseDir {
+            var: base.var(),
+            path: r.path.map(|p| p.display().to_string()),
+            source: match r.source {
+                paths::Source::Env => DirSource::Env,
+                paths::Source::Default => DirSource::Default,
+            },
+            ignored_relative: r.ignored_relative,
+        };
         out.push(check_base_dir(id, &dir));
     }
     out

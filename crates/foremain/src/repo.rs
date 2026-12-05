@@ -152,6 +152,27 @@ pub fn resolve(base: &Path, p: &str) -> PathBuf {
     std::fs::canonicalize(&abs).unwrap_or(abs)
 }
 
+/// True when `root` has no marker but keeps track records where the version 1
+/// tool does (`docs/project/active-work/{tracks,recently_completed}`), and
+/// none in foremAIn's own layout: the repo is read as version 1, for track
+/// commands and guards alike, and nothing is written into it.
+pub fn infers_v1(root: &Path) -> bool {
+    let has_records = |tracker: &str| {
+        ["tracks", "recently_completed"].iter().any(|sub| {
+            std::fs::read_dir(root.join(tracker).join(sub)).is_ok_and(|d| {
+                let names: Vec<String> = d
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect();
+                foremain_core::marker::holds_track_records(names.iter().map(String::as_str))
+            })
+        })
+    };
+    // Records foremAIn already keeps in its own layout win.
+    has_records(foremain_core::marker::v1_defaults::TRACKER_DIR)
+        && !has_records(foremain_core::marker::v2_defaults::TRACKER_DIR)
+}
+
 impl Repo {
     /// Find the repo around `ctx.cwd` and read its marker.
     pub fn discover(ctx: &Ctx) -> Result<Self, RepoError> {
@@ -191,7 +212,11 @@ impl Repo {
                 });
             }
         }
-        let config = if ctx.work_alias {
+        let config = if infers_v1(&root) {
+            // The repo has no marker but keeps its track records where the
+            // version 1 tool does: read it as version 1, write nothing.
+            Effective::inferred_v1()
+        } else if ctx.work_alias {
             let mut c = Effective::from_v1("").unwrap_or_else(|_| Effective::defaults());
             c.source = foremain_core::marker::Source::None;
             c.marker = None;

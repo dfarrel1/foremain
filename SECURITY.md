@@ -41,4 +41,4 @@ Out of scope:
 - An agent or person that already runs code as the same user. foremAIn's guards make honest mistakes hard; they are not a sandbox, and a harness's own permission rules and sandbox come first (design section 14.2).
 - Findings that need a stolen, unlocked device or a machine key the attacker already holds, beyond what revoking that device or key should stop.
 
-The threat model is in [docs/design.md](docs/design.md), section 14.2.
+The threat model is in [docs/design.md](docs/design.md), section 14.2; for use by more than one person, section 39, with each control's test and status on the [evidence page](https://dfarrel1.github.io/foremain/security/).

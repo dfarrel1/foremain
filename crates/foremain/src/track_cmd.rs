@@ -194,6 +194,9 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
             return 1;
         }
     };
+    if repo.config.source == foremain_core::marker::Source::InferredV1 {
+        say!(io.err, "{}", foremain_core::marker::INFERRED_V1_NOTICE);
+    }
     let result = match verb {
         "pickup" => pickup(vm, ctx, &repo, io),
         "update" => update(vm, ctx, &repo, io),

@@ -49,7 +49,10 @@ last 24 hours) and on each of its prompts. A session mid-turn or stopped receive
 its next prompt. There is no push and no interrupt.
 
 So **post, then continue.** Do not wait for a reply and do not treat silence as
-agreement. Confirmation that a reader acted is an `ack`.
+agreement. Confirmation that a reader acted is an `ack`. When the next step
+truly needs the reply, wait in the shell, not in turns: run
+`foremain wait bus --from <session|agent>` as a background command; it wakes you
+once, with the message.
 
 | Level | Reaches a live session | Reaches a session at start |
 |---|---|---|

@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test; the evidence page is designed. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -507,7 +507,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell) | `guard.links`: a command that opens a link in the person's browser is refused and the link recorded for the links view (37.4); designed | none | Off (`policies.links: route`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
-| `tool.before` (shell) | `guard.wait-in-turn` (written; parity tests on fixture input for the six harnesses below): a foreground shell call is refused when the command, or a `.sh` script it runs, has a loop (`until`, `while`, `for`) with a `sleep N` or runs `watch -...`, and the call may run past 180 s (its own time limit, else the harness's default). The refusal says to run the same command in the background, with the loop exiting on the condition it waits for. Acts only where the harness can run a shell call in the background and give the session a new turn when it exits (table below). Runs after `guard.inchworm` | `pretooluse-wait-in-turn-guard.sh` | Off (`wait_in_turn.guard: on` in the user config, or `FOREMAIN_WAIT_GUARD=on`); off again, ahead of the config, with `FOREMAIN_WAIT_GUARD=off`, `AGENT_WAIT_GUARD=off` or a file `agent-workflow/wait-guard-off` in the config directory |
+| `tool.before` (shell) | `guard.wait-in-turn` (written; parity tests on fixture input for the six harnesses below): a foreground shell call is refused when the command, or a `.sh` script it runs, has a loop (`until`, `while`, `for`) with a `sleep N`, runs `watch -...` or runs `foremain wait`, and the call may run past 180 s (its own time limit, else the harness's default). The refusal says to run it in the background, names the four `foremain wait` forms (8.1) for waiting on one change, and otherwise says to make the loop exit on the condition it waits for. Acts only where the harness can run a shell call in the background and give the session a new turn when it exits (table below). Runs after `guard.inchworm` | `pretooluse-wait-in-turn-guard.sh` | Off (`wait_in_turn.guard: on` in the user config, or `FOREMAIN_WAIT_GUARD=on`); off again, ahead of the config, with `FOREMAIN_WAIT_GUARD=off`, `AGENT_WAIT_GUARD=off` or a file `agent-workflow/wait-guard-off` in the config directory |
 | `tool.before` (write, shell) | `guard.loop-scope` (designed): while a loop runs, refuse writes outside `editable` and to the program file | New | Only during `foremain loop run` |
 | `session.start` | `registry.heartbeat`, `bus.deliver`, `track.context`, `coldstart.check`, `scratch.stale` (report only), `doctor.brief` (designed; today two specific notices: an unreadable repo marker and git missing from `PATH`) | `session-bus-tail.sh`, `context-concurrency.sh`, `session-start-coldstart.sh`, `scratch-sweep-hook.sh start` | On (bus where declared, track context in marker repos) |
 | `session.start` | `context.tab-title` | `context-tab-title.sh` | Off |
@@ -1964,7 +1964,7 @@ The work share is work-class tokens over all tokens, weighted as in 24.5; `forem
 
 ## 26. Observability
 
-**Status:** written: the backfill export (B1), the live path (B2), the store recipe and the saved queries (B3). Designed: B4. Rows below say which.
+**Status:** written: the backfill export (B1), the live path (B2), the store recipe and the saved queries (B3). Built as scripts beside foremAIn on the store machine: the review reports and the stall detector (26.7). Designed: B4. Rows below say which.
 
 foremAIn exports what it already records about agent work (model calls, tool calls, hook decisions, sessions, usage limits, bus health) as OpenTelemetry traces and metrics, so a person can see where the tokens and the hours go and whether a change to the method made things better. Only numbers, classes, identifiers and hashes leave the computer; prompt text, reply text, command text and file contents never do.
 
@@ -2040,6 +2040,37 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | `peripheral-drift.sql` | Peripheral drift (30.5) per machine and day, beside weighted tokens and sessions |
 | `resource-headroom.sql` | Machine headroom (30.8) per machine and hour: the highest load against cores, the least memory free, and per mount the least free space and the shortest forecast to full |
 
+### 26.7 Review reports and the stall detector
+
+Two kinds of review report say where the tokens went and whether they bought anything, and an hourly stall detector finds stalled work before a person does. All three are model-free scripts on the machine that holds the store: they read, and write only their own files, the operator's needs-you queue and bus lines. Built as user timers on that machine, outside this repository; moving them into `foremain otel` is designed, not built.
+
+**Reports.** One script, two windows: the 24-hour report runs daily at 06:00 UTC, the 1-week report on Mondays at 06:00 UTC. Each writes a Markdown record and an HTML copy (`~/inbox/daily-review/<date>.md`, `~/inbox/weekly-review/<date>.md`). Publishing the HTML as a page needs a signed-in Claude session, which a timer does not have, so a lead session publishes it to one stable page per report kind and posts the link on the bus.
+
+| Section | Contents |
+|---|---|
+| Thresholds | CI-wait share of weighted tokens (limit 5 %), coordination and no-tool share (12 %), mean cache read per lead call per session (200,000), live sessions per account (3) |
+| Effective usage | Weighted tokens beside outcomes per program, per lane (session) and per account: PRs merged (`gh`), tokens per merged PR, release-gate rows measured (rows of the program's gate document on main whose status begins `measured` or `passed`, not `measured in part`), job-runner jobs passed (`done/<job>/exit`), hours stopped at a usage limit |
+| Waste | Spend with no outcome: activities `ci-poll`, `wait`, `status` and `messaging` (24.4), as a share per program, lane and account, and the top 10 sessions by it |
+| Trend by day | Weekly only: each check above per day |
+| Stalls, last 24 hours | The stall detector's findings |
+| Saved queries | `foremain otel report --days 1` or `--days 7` |
+
+Sessions counted are every Claude session on the store machine and on the laptop: the laptop flushes to the same collector. Job runners run job scripts, not model sessions, so they appear only as outcomes. Accounts appear as neutral labels (account A, B, ...); the map from label to account directory stays on the store machine. All account directories share one projects folder, so a session's account is read from `session-top --json` while it is live and kept in a local map; laptop accounts are not read.
+
+**Stall detector.** Hourly. Each new finding goes to the needs-you queue and as one line on the lens bus (topic `stall`) naming the stalled session and the fix. A finding is posted once and posts again only after it has cleared. It never sends keys, restarts or moves a session; panes are read with `tmux capture-pane -p` only.
+
+| Detector | Setting (default) | Fires when |
+|---|---|---|
+| Idle lane with work | `IDLE_LANE_MIN` (20 min) | A session is idle that long while its lane file changed after it went idle, or a driver log for one of its PRs shows a failure for the lane to act on |
+| Dead dependency | `DEAD_DEPENDENCY_MIN` (10 min) | A request addressed to a session waits that long and the session is not running: not in `session-top` on the store machine, or, for a laptop session, no bus post and no model call for `LIVE_ACTIVITY_MIN` (60 min) |
+| Empty capacity | `EMPTY_CAPACITY_MIN` (15 min), `CAPACITY_FREE_FRACTION` (0.5) | A running job runner has at least half its slots free that long, from the relay journal, while gate rows are not measured |
+| Merge rate | `MERGE_RATE_FRACTION` (0.5), `MERGE_TRAILING_H` (6 h) | The program repository's merges in the last hour fall below half the trailing hourly rate while a driver shows a PR green |
+| Unanswered request | `UNANSWERED_MIN` (30 min) | A request (a question, "needs your", "for your pass", "please", "can you") addressed to at most `MAX_ADDRESSEES` (2) sessions has no ack and no reply addressed back to the sender |
+| Message stuck in a pane | `PANE_STUCK_MIN` (2 min) | A Claude pane's input line holds typed text, the same text at both reads, that long; dim placeholder text is ignored |
+| GitHub incident | every 5 minutes | Actions, Pull Requests, Webhooks or Git Operations on githubstatus.com is not operational: one `warn` broadcast on every bus (stop CI reruns, close-reopens and polling; keep working locally and on the job runners) and a needs-you entry; one all-clear when all four are back. An unreadable status page posts nothing | <!-- no-personal: allow -->
+
+`--replay-at <time>` evaluates the history-based detectors (dead dependency, unanswered, empty capacity, merge rate) as of a past time and posts nothing. Replayed against the bus and relay journal of 2 December, it flags the owner's PASS requests waiting on a parked session from 13:08Z and a job runner running 1 of 6 slots at 15:00Z. A live run flags the unsent lead messages held in lane panes. The GitHub check, run on saved summaries in the order operational, outage, outage, unreadable, outage, operational, operational, posts exactly one warning and one all-clear.
+
 ### 26.6 Build order
 
 | Step | Built | Gate |
@@ -2049,6 +2080,7 @@ SQL files in `docs/observability/queries/`, run by `foremain otel report [--days
 | B2 | Live path: hook spool line, detached `foremain otel flush`, cursors, cap (written) | The hook's run time unchanged within noise with the endpoint set and the collector down; a turn's spans arrive within two minutes |
 | B3 | Store recipe and `foremain otel report` with the saved queries (written) | Each query runs on a real backfill |
 | B4 | Work-item spans, turn latency and finish reason, the detectors of section 25 over the store | |
+| B5 | Review reports and the stall detector (26.7), built as scripts on the store machine | A weekly report and a daily report written by their timers; the replay flags the three stalls named in 26.7 |
 
 ## 27. `foremain top`
 
@@ -3215,7 +3247,7 @@ Steps 1 and 2 read only local files and run a few `git` commands against local c
 
 ## 39. Security and privacy for more than one person
 
-**Status:** designed, with the first slice written: the redaction corpus and the redaction of bus messages, phone output and push (39.6), and the fresh-install test (39.7). Status words as in the header of this document; **not built** marks a control that has neither code nor a design elsewhere in this document before this section. A control counts as met only when the test named for it in 39.5 passes in CI.
+**Status:** designed, with the first slice written: the redaction corpus and the redaction of bus messages, phone output and push (39.6), the fresh-install test (39.7) and the evidence page (39.12). Status words as in the header of this document; **not built** marks a control that has neither code nor a design elsewhere in this document before this section. A control counts as met only when the test named for it in 39.5 passes in CI.
 
 This section is the threat model, control map, evidence plan and pilot plan for using foremAIn across more than one person: teammates with their own accounts and machines, linked by the bus, the team directory and the phone page. Section 14 states the philosophy and the extension points; this section says which threats apply when a second person joins, which control answers each, and which executable test proves it.
 
@@ -3322,7 +3354,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | SSDF PO.5 | Work runs in the person's personal environment with personal credentials | C5, C6 | designed |
 | SSDF PW.7, PW.8, 800-218A | Untested redaction or access rules | 39.5: every control has an executable test in CI | this section |
 | SSDF RV.1 to RV.3, CISA vulnerability disclosure, Scorecard Security-Policy | Reports with no private channel | `SECURITY.md`: private advisories, supported versions | built |
-| CISA radical transparency | Claims of security without evidence | The evidence page (39.12) lists only controls with a passing test | designed |
+| CISA radical transparency | Claims of security without evidence | The evidence page (39.12) lists only controls with a passing test | written |
 | Scorecard Dangerous-Workflow, Token-Permissions | Pull request code runs with secrets | Workflows `permissions: contents: read`; GitHub-hosted runners only; `persist-credentials: false` | built |
 | Scorecard Fuzzing, SAST | Parser defects in guards | Guard-parser fuzzing on every PR (18.1); clippy pedantic | built |
 
@@ -3443,7 +3475,7 @@ A second person uses foremAIn with the first on repositories that hold nothing s
 
 Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/team-e2e.md`'s live tier, and the evidence page shows each as passing. Sensitive repositories, the phone interface and the keeper are turned on only after that.
 
-### 39.12 Evidence page (designed)
+### 39.12 Evidence page
 
 `site/security/` publishes, per control, its status and the test that proves it, from the table of 39.5. A control is listed as met only when its test passes on `main`; designed and not-built controls are listed with that status. The redaction numbers on the page are the ones the corpus test prints.
 
@@ -3452,8 +3484,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | Step | What | Gate |
 |---|---|---|
 | S0 | This section | |
-| S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test | The tests of C1 and C11 pass in CI |
-| S1b | The evidence page (39.12) | Lists only controls whose test passes |
+| S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
 | S2 | C14 test (written); C9 read-side revocation within a party: a key leaving `trust.json` closes that machine's sessions and regenerates access control; C12 list of what a removed party held; C8 refusal of a plaintext team link | The C14 test extended to the read side; `team status --removed` fixture test; `abusd` refusal test |
 | S3 | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
@@ -3525,3 +3556,30 @@ The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
 | SR0 | This section and the skills line | n/a | written |
 | SR1 | `specialists.v1` parse in `foremain-core`; `foremain specialist list\|run`; the `specialists/` managed directory in converge | Fixture entries refused by field; a fake route in the test tree returns files, fails, and returns `../x`; each reaches the log and `--out` as specified | designed |
 | SR2 | The person's first entry in their desired-state repo, reaching a video and image model over SSH; one real call from a session | Measured on the person's machines; nothing in this repo | designed |
+
+## 41. Working one program with many sessions
+
+When many sessions on several accounts and machines work one program (a release gate of numbered rows, say), adding sessions does not raise throughput on its own: the remaining work is often one serial chain, and every extra coordinating session adds requests that lanes stop to answer. These rules keep the sessions on the chain. They are practice, kept by agreement between the sessions, not tooling. Status: **written** (this section); the inchworm gate (38) is the one mechanism that enforces part of them.
+
+The operator's words (5 Dec 2026), relayed as "operator-directed practice changes for the gate, from the inchworm research, effective now": "(1) CONSTRAINT FIRST (Goldratt): the overview names the current constraint at the top, updated hourly (now: step 13 on r9); any free lane, slot or reviewer works on it before starting anything new. (2) WIP LIMITS (Reinertsen, Little, Brooks): at most 2 open PRs per lane; the gate page and migrations take one PR at a time through a single owner each (the gate page: gj-rows; migrations: the registry ledger owner); a lane over its limit merges or closes before opening. (3) STOP AND SWARM (Toyota): the first repeat of a failure stops similar runs and moves free sessions to that one fault until it is fixed; name the swarm owner on the bus. (4) PAIRED REPORTING (Goodhart, METR): every progress post gives rows measured AND lead time per row AND rework count (reruns, reverts, DIRTY rebases), never merges alone." And: "the 10:40Z practice changes stay as practice, not mechanisms ... No new tooling for any of it." On who directs the lanes: "I'm fine with this '- One coordinating voice to the lanes. I recommend the laptop coordinators relay your words and stop issuing their own orders, which leaves the lead and me directing the lanes.'"
+
+### 41.1 The rules
+
+| Rule | What a session does |
+|---|---|
+| One coordinating voice | Lanes take direction from the program's lead and one coordinator. Any other coordinating session relays the operator's words and passes its findings to those two as information; an order from anyone else is acknowledged and not acted on |
+| Constraint first | The status page names the current constraint at its top and is updated at least hourly. A free lane, slot or reviewer works on the constraint before starting anything new |
+| Work in progress | At most two open pull requests per lane. A shared page (the gate page) and an ordered series (database migrations) each have one owner and take one pull request at a time, in order; a lane over its limit merges or closes before it opens another |
+| Stop and swarm | The first time a failure repeats, similar runs stop and free sessions move to that fault until it is fixed. The swarm's owner is named on the bus |
+| Paired reporting | A progress post gives rows measured, lead time per row moved, and rework (reruns, reverts, conflicted rebases); never merges alone |
+| A ruling sweeps every open row | When the operator rules on what a row needs, the coordinator reads every open row's status against the ruling within the hour and assigns an owner to each row the ruling closes by a text change alone |
+| A probe before a full run | A failing step gets a short probe that runs only that step on state kept from a passing run; a full run is submitted only after its probe passed on the same commit, and only as the measuring run (38 enforces this on a queue of long jobs) |
+| Status asks get the page | A request for a per-row table is answered with the status page's link; lanes do not stop to write tables |
+
+### 41.2 What the coordinator checks each hour
+
+1. The constraint named on the status page is still the one holding the most rows; if not, change it and say so on the bus.
+2. Every open row has an owner and either a running job, a named probe, or the one pull request it waits on.
+3. No lane is over two open pull requests; no ordered series has two in flight.
+4. Any failure fingerprint seen twice has a named swarm owner.
+5. Any ruling since the last check has been swept against every open row.
