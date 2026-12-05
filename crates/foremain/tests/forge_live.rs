@@ -475,6 +475,58 @@ fn org_member_follows_the_organization_on_the_server() {
     );
 }
 
+/// Design 39.9 against the real server: `user.signing_keys` reads the SSH
+/// keys a login publishes, which `team signers` builds the state repo's
+/// allowed signers from.
+#[test]
+fn signing_keys_are_read_from_the_server() {
+    let Some(s) = server() else {
+        eprintln!("SKIP: no FOREMAIN_TEST_FORGE_URL; the signing-keys test needs a Forgejo");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("k");
+    let o = std::process::Command::new("ssh-keygen")
+        .args([
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "reviewer@laptop",
+            "-f",
+        ])
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+    let bare: String = public
+        .split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let owner = client(&s, &format!("{}/x", s.owner), &s.owner_token);
+    let before = owner.signing_keys(&s.reviewer).unwrap();
+    assert!(!before.contains(&bare));
+    owner
+        .call(
+            Method::Post,
+            &format!("/admin/users/{}/keys", s.reviewer),
+            Some(
+                &json!({"key": public.trim(), "title": format!("signing-{}", std::process::id())}),
+            ),
+        )
+        .expect("add the reviewer's key");
+    let after = owner.signing_keys(&s.reviewer).unwrap();
+    assert!(after.contains(&bare), "{after:?}");
+    assert!(
+        after.iter().all(|k| !k.contains("reviewer@laptop")),
+        "keys come without their comment"
+    );
+}
+
 /// Standard base64, for an HTTP Basic header.
 fn b64(input: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

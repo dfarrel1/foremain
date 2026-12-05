@@ -33,6 +33,7 @@ Add each piece when you have the reason in the right column, and not before.
 | Private network and the bus | [network-and-bus.md](network-and-bus.md) | A second machine |
 | Telemetry | [telemetry.md](telemetry.md) | You want to know where tokens and hours go |
 | The services you run | [services.md](services.md) | Every long-running service beside foremAIn, one section each: the bus daemon, telemetry, session restore, account rotation, scheduled reviews and watchers, the long-job relay and build hosts, the CI runner pool, a shared inbox folder, the specialist browser, a self-hosted forge |
+| Working with other people | [team.md](team.md) | A second person joins: a dedicated OS user or VM per person for agent work, the team's organization on GitHub or Forgejo, and an organization plan for each agent tool |
 | Phone page, specialist tools, desired-state repo, team mode | [optional.md](optional.md) | You want to answer agents from your phone, use a non-coding AI tool, keep several machines alike, or work with other people |
 
 ## How the risk is kept small

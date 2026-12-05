@@ -532,7 +532,7 @@ fn asks_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
 
 /// The asking person, leaving out a field that is not a valid handle or
 /// party (a `$USER` with a space, say) rather than refusing the ask.
-fn attribution(owner: &str, party: &str) -> foremain_core::team::Attribution {
+pub(crate) fn attribution(owner: &str, party: &str) -> foremain_core::team::Attribution {
     let owner = if foremain_core::team::valid_handle(owner) {
         owner
     } else {

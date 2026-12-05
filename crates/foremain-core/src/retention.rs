@@ -93,6 +93,68 @@ pub fn month_before(year: i64, month: u32, cutoff: i64) -> bool {
     parse_ts(&format!("{ny:04}-{nm:02}-01T00:00:00Z")).is_some_and(|next| next <= cutoff)
 }
 
+/// Where the retention period in force comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--days` on the command line.
+    Flag,
+    /// `retention.days` in the person's user config.
+    User,
+    /// `retention.days` in the team directory this machine applied.
+    Team,
+}
+
+impl Source {
+    /// How the period's source is named in output and the audit line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Flag => "--days",
+            Self::User => "user config",
+            Self::Team => "team directory",
+        }
+    }
+}
+
+/// `retention.days` from the text of the user config
+/// (`${XDG_CONFIG_HOME}/foremain/config.yaml`): `Ok(None)` when unset.
+pub fn user_days(config_yaml: &str) -> Result<Option<u32>, String> {
+    if config_yaml.trim().is_empty() {
+        return Ok(None);
+    }
+    let v: serde_norway::Value = serde_norway::from_str(config_yaml).map_err(|e| e.to_string())?;
+    match v.get("retention").and_then(|r| r.get("days")) {
+        None => Ok(None),
+        Some(d) => d
+            .as_u64()
+            .and_then(|d| u32::try_from(d).ok())
+            .filter(|d| *d > 0)
+            .map(Some)
+            .ok_or_else(|| "retention.days must be a whole number of days, 1 or more".into()),
+    }
+}
+
+/// `retention.days` from the text of an applied team directory; `None`
+/// when unset or when the text is not a directory.
+pub fn team_days(directory_json: &str) -> Option<u32> {
+    serde_json::from_str::<crate::team::TeamDirectory>(directory_json)
+        .ok()?
+        .retention
+        .map(|r| r.days)
+        .filter(|d| *d > 0)
+}
+
+/// The period in force when the person and the team may each set one: the
+/// shorter, since a team's period is the longest any member keeps, and a
+/// person may keep less.
+pub fn in_force(user: Option<u32>, team: Option<u32>) -> Option<(u32, Source)> {
+    match (user, team) {
+        (Some(u), Some(t)) if t <= u => Some((t, Source::Team)),
+        (Some(u), _) => Some((u, Source::User)),
+        (None, Some(t)) => Some((t, Source::Team)),
+        (None, None) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +193,21 @@ mod tests {
         assert_eq!(k.removed, 1);
         assert_eq!(k.untimed, 1);
         assert_eq!(k.text, "{\"ts\":\"2026-11-02T00:00:00Z\"}\nplain\n");
+    }
+
+    #[test]
+    fn the_shorter_of_the_person_s_and_the_team_s_period_is_in_force() {
+        assert_eq!(in_force(None, None), None);
+        assert_eq!(in_force(Some(30), None), Some((30, Source::User)));
+        assert_eq!(in_force(None, Some(30)), Some((30, Source::Team)));
+        assert_eq!(in_force(Some(90), Some(30)), Some((30, Source::Team)));
+        assert_eq!(in_force(Some(10), Some(30)), Some((10, Source::User)));
+        assert_eq!(user_days("retention:\n  days: 7\n"), Ok(Some(7)));
+        assert_eq!(user_days("sessions: {}\n"), Ok(None));
+        assert!(user_days("retention:\n  days: 0\n").is_err());
+        let d = r#"{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{"days":14}}"#;
+        assert_eq!(team_days(d), Some(14));
+        assert_eq!(team_days("{}"), None);
     }
 
     #[test]

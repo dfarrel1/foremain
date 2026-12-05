@@ -30,6 +30,7 @@ pub const BUILT: &[&str] = &[
     "remove",
     "status",
     "check-members",
+    "signers",
 ];
 
 /// Where a state repo keeps the directory.
@@ -160,6 +161,12 @@ pub fn command() -> Command {
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
         )
         .subcommand(
+            Command::new("signers")
+                .about("Build the state repo's allowed signers from the SSH signing keys the directory's people publish on the organization's forge (design 39.9); a dry run until --apply")
+                .arg(state_arg())
+                .arg(Arg::new("apply").long("apply").action(ArgAction::SetTrue).help("Write the file and commit it signed")),
+        )
+        .subcommand(
             Command::new("status")
                 .about("The team this machine has applied: members, machines, and whether this party is one")
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
@@ -192,6 +199,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "join" => join(vm),
         "admit" => admit(vm),
         "remove" => remove(vm),
+        "signers" => signers(vm),
         "status" => status(vm),
         "check-members" => {
             return match check_members(vm) {
@@ -359,7 +367,20 @@ fn git(state: &Path, args: &[&str]) -> Result<String, String> {
 
 /// Write the directory and commit it signed. The commit is what every
 /// member's convergence verifies, so an unsigned commit is refused here.
+/// A built allowed-signers file follows the change: the removed person's
+/// keys leave it and an admitted person's published keys join it.
 fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> {
+    commit_with(state, d, msg, None)
+}
+
+/// [`commit`], with `signers` (the allowed-signers file's path in the repo
+/// and its new text) in the same commit.
+fn commit_with(
+    state: &Path,
+    d: &TeamDirectory,
+    msg: &str,
+    signers: Option<(String, String)>,
+) -> Result<String, String> {
     let problems = d.problems();
     if !problems.is_empty() {
         return Err(format!(
@@ -375,6 +396,11 @@ fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> 
     text.push('\n');
     std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
     git(state, &["add", DIRECTORY])?;
+    if let Some((rel, text)) = signers {
+        let sp = state.join(&rel);
+        std::fs::write(&sp, text).map_err(|e| format!("{}: {e}", sp.display()))?;
+        git(state, &["add", &rel])?;
+    }
     git(state, &["commit", "-q", "-S", "-m", msg]).map_err(|e| {
         format!(
             "{e}\n  why: members apply the directory only from a signed commit (design 22.4)\n  fix: configure commit signing (git config gpg.format ssh; git config user.signingkey <key>) with a key in the repo's allowed signers, then re-run"
@@ -550,13 +576,15 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
         ));
     }
     d.admit(&req)?;
-    let c = commit(
+    let signers = follow_signers(&state, &d, &req.person.handle, true)?;
+    let c = commit_with(
         &state,
         &d,
         &format!(
             "team {}: admit {} (party {}, machine {})",
             d.team, req.person.handle, req.person.party, req.machine.certificate_name
         ),
+        signers,
     )?;
     Ok(format!(
         "admitted {} (party {}) to team {} (commit {c})\n  next: push the state repo; every member converges to it\n",
@@ -568,13 +596,15 @@ fn remove(m: &ArgMatches) -> Result<String, String> {
     let state = state_dir(m);
     let mut d = read_directory(&state)?;
     let gone = d.remove(s(m, "handle"))?;
-    let c = commit(
+    let signers = follow_signers(&state, &d, &gone.handle, false)?;
+    let c = commit_with(
         &state,
         &d,
         &format!(
             "team {}: remove {} (party {})",
             d.team, gone.handle, gone.party
         ),
+        signers,
     )?;
     Ok(format!(
         "removed {} (party {}) from team {} (commit {c})\n  next: push the state repo; each daemon refuses {}'s events once it converges, without a restart\n",
@@ -698,39 +728,27 @@ fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
             d.team
         ));
     };
-    let mut rows = Vec::new();
-    let mut bad = 0;
-    for p in &d.people {
-        let (state, detail) = match org_membership(&d, p, &dir) {
-            Ok(Some(true)) => ("member", String::new()),
-            Ok(_) => ("not a member", String::new()),
-            Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
-            Err(e) => ("unknown", e),
-        };
-        if state != "member" {
-            bad += 1;
-        }
-        rows.push((
-            p.handle.clone(),
-            p.forge_logins.get(&o.forge).cloned(),
-            state,
-            detail,
-        ));
-    }
+    let rows = membership(&d, &o, &dir);
+    let bad = rows.iter().filter(|r| r.state != "member").count();
     let out = if m.get_flag("json") {
         serde_json::json!({
             "team": d.team,
             "organization": format!("{}:{}", o.forge, o.name),
-            "people": rows.iter().map(|(h, l, st, why)| serde_json::json!({"handle": h, "login": l, "state": st, "detail": why})).collect::<Vec<_>>(),
+            "people": rows.iter().map(|r| serde_json::json!({"handle": r.handle, "login": r.login, "state": r.state, "detail": r.detail})).collect::<Vec<_>>(),
         })
         .to_string()
             + "\n"
     } else {
         let mut t = format!("team {} against {}:{}\n", d.team, o.forge, o.name);
-        for (h, l, st, why) in &rows {
-            t.push_str(&format!("  {h} ({}): {st}\n", l.as_deref().unwrap_or("-")));
-            if !why.is_empty() {
-                t.push_str(&format!("    {}\n", why.lines().next().unwrap_or("")));
+        for r in &rows {
+            t.push_str(&format!(
+                "  {} ({}): {}\n",
+                r.handle,
+                r.login.as_deref().unwrap_or("-"),
+                r.state
+            ));
+            if !r.detail.is_empty() {
+                t.push_str(&format!("    {}\n", r.detail.lines().next().unwrap_or("")));
             }
         }
         if bad > 0 {
@@ -741,4 +759,394 @@ fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
         t
     };
     Ok((out, bad == 0))
+}
+
+/// One person of the directory against its organization.
+struct MemberRow {
+    handle: String,
+    login: Option<String>,
+    /// `member`, `not a member`, `no login` or `unknown`.
+    state: &'static str,
+    /// Why, for `no login` and `unknown`.
+    detail: String,
+}
+
+/// Every person of `d` against the organization `o`.
+fn membership(
+    d: &TeamDirectory,
+    o: &foremain_core::team::Organization,
+    dir: &Path,
+) -> Vec<MemberRow> {
+    d.people
+        .iter()
+        .map(|p| {
+            let (state, detail) = match org_membership(d, p, dir) {
+                Ok(Some(true)) => ("member", String::new()),
+                Ok(_) => ("not a member", String::new()),
+                Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
+                Err(e) => ("unknown", e),
+            };
+            MemberRow {
+                handle: p.handle.clone(),
+                login: p.forge_logins.get(&o.forge).cloned(),
+                state,
+                detail,
+            }
+        })
+        .collect()
+}
+
+/// Whether `team.membership_check` is on in the user config.
+fn membership_check_on(config_dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(config_dir.join("foremain/config.yaml")) else {
+        return false;
+    };
+    let Ok(v) = serde_norway::from_str::<serde_norway::Value>(&text) else {
+        return false;
+    };
+    match v.get("team").and_then(|t| t.get("membership_check")) {
+        Some(serde_norway::Value::Bool(b)) => *b,
+        Some(serde_norway::Value::String(s)) => matches!(s.as_str(), "on" | "true"),
+        _ => false,
+    }
+}
+
+/// The ask raised on an admin's queue when `r` has left the organization.
+fn departure_ask(
+    ctx: &crate::sessions::ctx::Ctx,
+    d: &TeamDirectory,
+    org: &str,
+    r: &MemberRow,
+    attribution: foremain_core::team::Attribution,
+) -> foremain_core::ask::Raise {
+    foremain_core::ask::Raise {
+        harness: "foremain".into(),
+        session_id: format!("keeper-membership-{}", r.handle),
+        session: "keeper".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: format!("{} is no longer a member of {org}", r.handle),
+        why: format!(
+            "Team {} admits only members of {org}, and {} ({}) is not one any more. They stay in the team directory, with their machines' keys and the team link, until an admin removes them: foremain team remove {} --state <checkout of the team's state repo>, then push.",
+            d.team,
+            r.handle,
+            r.login.as_deref().unwrap_or("-"),
+            r.handle
+        ),
+        options: vec![
+            "*Remove them from the team".into(),
+            "Keep them for now".into(),
+        ],
+        if_silent: format!(
+            "{} stays in team {}'s directory and keeps the team link.",
+            r.handle, d.team
+        ),
+        attribution,
+        route: "self".into(),
+    }
+}
+
+/// The keeper's daily membership check (design 39.9). With
+/// `team.membership_check: on` in the user config, on a machine whose
+/// person is an admin of the applied directory, once a day: every person
+/// against the directory's organization, and one ask to this admin for
+/// each person no longer a member. A departure is asked about once; the
+/// person who removes them from the directory, or who rejoins the
+/// organization, clears it. Returns the lines for the keeper's log.
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
+    let config_dir = ctx
+        .env
+        .get("XDG_CONFIG_HOME")
+        .filter(|s| s.starts_with('/'))
+        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    if !membership_check_on(&config_dir) {
+        return Vec::new();
+    }
+    let mark = ctx.keeper_dir().join("team-members.last");
+    let today = foremain_core::time::utc_seconds(ctx.now)[..10].to_owned();
+    if std::fs::read_to_string(&mark).is_ok_and(|t| t.trim() == today) {
+        return Vec::new();
+    }
+    let Ok(text) =
+        std::fs::read_to_string(config_dir.join("foremain/converged/team/directory.json"))
+    else {
+        return Vec::new();
+    };
+    let d: TeamDirectory = match serde_json::from_str(&text) {
+        Ok(d) => d,
+        Err(e) => return vec![format!("team membership check: the applied directory: {e}")],
+    };
+    let me = foremain_bus::identity::owner(&ctx.env, &ctx.home);
+    if !d.admins.contains(&me) {
+        return Vec::new();
+    }
+    let Some(o) = d.organization.clone() else {
+        return Vec::new();
+    };
+    // Marked before the forge is asked: a check that fails is logged and
+    // tried again tomorrow, never in a loop.
+    if let Err(e) = std::fs::create_dir_all(ctx.keeper_dir())
+        .and_then(|()| crate::hook::state::write_private(&mark, today.as_bytes()))
+    {
+        return vec![format!("team membership check: {}: {e}", mark.display())];
+    }
+    let org = format!("{}:{}", o.forge, o.name);
+    let rows = membership(&d, &o, &ctx.home);
+    let asked_path = ctx.keeper_dir().join("team-members.asked");
+    let mut asked: std::collections::BTreeSet<String> = std::fs::read_to_string(&asked_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    // Forget a departure once it is resolved: the person was removed, or
+    // is a member again.
+    asked.retain(|h| {
+        rows.iter()
+            .any(|r| &r.handle == h && r.state == "not a member")
+    });
+    let party = foremain_bus::location::load_config(&ctx.env).map_or_default(|c| c.party);
+    let mut lines = vec![format!(
+        "team {} against {org}: {} of {} are members",
+        d.team,
+        rows.iter().filter(|r| r.state == "member").count(),
+        rows.len()
+    )];
+    for r in &rows {
+        match r.state {
+            "not a member" if !asked.contains(&r.handle) => {
+                let raise =
+                    departure_ask(ctx, &d, &org, r, crate::sessions::attribution(&me, &party));
+                match crate::sessions::asks::raise(&ctx.asks(), &raise, ctx.now * 1000) {
+                    Ok(a) => {
+                        asked.insert(r.handle.clone());
+                        lines.push(format!(
+                            "{} is no longer a member of {org}; asked {me} ({})",
+                            r.handle, a.id
+                        ));
+                    }
+                    Err(e) => lines.push(format!(
+                        "team membership check: the ask about {}: {e}",
+                        r.handle
+                    )),
+                }
+            }
+            "no login" | "unknown" => lines.push(format!(
+                "{} ({}): {}: {}",
+                r.handle,
+                r.login.as_deref().unwrap_or("-"),
+                r.state,
+                r.detail.lines().next().unwrap_or("")
+            )),
+            _ => {}
+        }
+    }
+    let text = serde_json::to_string(&asked).unwrap_or_default();
+    if let Err(e) = crate::hook::state::write_private(&asked_path, text.as_bytes()) {
+        lines.push(format!(
+            "team membership check: {}: {e}",
+            asked_path.display()
+        ));
+    }
+    lines
+}
+
+// ---------- allowed signers from the forge (design 39.9) ----------
+
+/// The state repo's allowed-signers file: its path in the repo and text.
+fn signers_file(state: &Path) -> Result<(String, String), String> {
+    let state_yaml = std::fs::read_to_string(state.join(foremain_core::converge::STATE_FILE)).ok();
+    let rel = foremain_core::converge::signers_path(state_yaml.as_deref())?;
+    let text = std::fs::read_to_string(state.join(&rel)).unwrap_or_default();
+    Ok((rel, text))
+}
+
+/// The forge of the directory's organization, and the organization.
+fn org_forge(
+    d: &TeamDirectory,
+    dir: &Path,
+) -> Result<
+    (
+        Box<dyn foremain_forge::Forge>,
+        foremain_core::team::Organization,
+    ),
+    String,
+> {
+    let o = d.organization.clone().ok_or_else(|| {
+        format!(
+            "team {} names no organization, so there is no forge to read signing keys from\n  fix: create the team with --organization FORGE:NAME",
+            d.team
+        )
+    })?;
+    let f = foremain_forge::for_organization(&o.forge, o.url.as_deref(), &o.name, dir, &|k| {
+        std::env::var(k).ok()
+    })
+    .map_err(|e| e.to_string())?;
+    Ok((f, o))
+}
+
+/// The SSH signing keys `person` publishes on the organization's forge;
+/// none without a login there.
+fn published_keys(
+    forge: &dyn foremain_forge::Forge,
+    o: &foremain_core::team::Organization,
+    person: &Person,
+) -> Result<Vec<String>, String> {
+    let Some(login) = person.forge_logins.get(&o.forge) else {
+        return Ok(Vec::new());
+    };
+    forge.signing_keys(login).map_err(|e| {
+        format!(
+            "the signing keys of {} ({login}) on {}: {e}",
+            person.handle, o.forge
+        )
+    })
+}
+
+/// The public key this checkout signs commits with (`user.signingkey`).
+fn own_signing_key(state: &Path) -> Result<String, String> {
+    let v = git(state, &["config", "user.signingkey"]).map_err(|_| {
+        "no user.signingkey in this checkout's git config, so nothing here can sign the change\n  fix: git config gpg.format ssh; git config user.signingkey <key>".to_owned()
+    })?;
+    let v = v.strip_prefix("key::").unwrap_or(&v).trim().to_owned();
+    if let Some(k) = foremain_forge::ssh_key_without_comment(&v) {
+        return Ok(k);
+    }
+    let path = match v.strip_prefix("~/") {
+        Some(rest) => {
+            std::env::var("HOME").map_or_else(|_| PathBuf::from(&v), |h| Path::new(&h).join(rest))
+        }
+        None => PathBuf::from(&v),
+    };
+    let read = |p: &Path| std::fs::read_to_string(p).ok();
+    let text = match read(&path) {
+        Some(t) if t.contains("PRIVATE KEY") => {
+            read(&PathBuf::from(format!("{}.pub", path.display())))
+        }
+        other => other,
+    };
+    text.as_deref()
+        .and_then(|t| t.lines().find_map(foremain_forge::ssh_key_without_comment))
+        .ok_or_else(|| {
+            format!(
+                "user.signingkey {v} names no SSH public key this command can read\n  fix: point user.signingkey at the key's .pub file"
+            )
+        })
+}
+
+/// Refuse a signers file that would not hold this checkout's own signing
+/// key: the next change to the state repo could not be verified.
+fn keeps_own_key(state: &Path, text: &str) -> Result<(), String> {
+    let mine = own_signing_key(state)?;
+    if foremain_core::team::signer_keys(text)
+        .values()
+        .any(|ks| ks.contains(&mine))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "the new allowed signers would not hold the key this checkout signs with ({}), so no later change to the state repo signed with it would be accepted\n  fix: publish that key on the organization's forge as a signing key of your login (GitHub: Settings, SSH and GPG keys, New SSH key, type Signing Key), then run this again",
+        mine.split_whitespace().next().unwrap_or("ssh")
+    ))
+}
+
+/// The allowed-signers file after a membership change, when the state repo
+/// keeps a built one: `handle`'s keys read from the forge when admitted,
+/// dropped when removed. `None` when the file was not built by `team
+/// signers`, which leaves it as it is.
+fn follow_signers(
+    state: &Path,
+    d: &TeamDirectory,
+    handle: &str,
+    admitted: bool,
+) -> Result<Option<(String, String)>, String> {
+    let (rel, text) = signers_file(state)?;
+    if !foremain_core::team::signers_generated(&text) {
+        return Ok(None);
+    }
+    let keys = if admitted {
+        let (forge, o) = org_forge(d, state)?;
+        let person = d
+            .person(handle)
+            .ok_or_else(|| format!("{handle} is not in the directory"))?;
+        published_keys(forge.as_ref(), &o, person)?
+    } else {
+        Vec::new()
+    };
+    let new = foremain_core::team::signers_with(&text, handle, &keys);
+    keeps_own_key(state, &new)?;
+    Ok(Some((rel, new)))
+}
+
+/// `team signers`: the allowed signers built from every person's published
+/// keys; written and committed with `--apply`.
+fn signers(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    let d = read_directory(&state)?;
+    let (forge, o) = org_forge(&d, &state)?;
+    let mut people = Vec::new();
+    for p in &d.people {
+        people.push((p.handle.clone(), published_keys(forge.as_ref(), &o, p)?));
+    }
+    let (rel, old) = signers_file(&state)?;
+    let new = foremain_core::team::signers_text(&people);
+    let before = foremain_core::team::signer_keys(&old);
+    let after = foremain_core::team::signer_keys(&new);
+    let mut out = format!(
+        "allowed signers of team {} from {}:{} ({rel})\n",
+        d.team, o.forge, o.name
+    );
+    for p in &d.people {
+        let none = std::collections::BTreeSet::new();
+        let (was, now) = (
+            before.get(&p.handle).unwrap_or(&none),
+            after.get(&p.handle).unwrap_or(&none),
+        );
+        let login = p.forge_logins.get(&o.forge).map_or("-", String::as_str);
+        out.push_str(&format!(
+            "  {} ({login}): {} key(s){}\n",
+            p.handle,
+            now.len(),
+            match (now.difference(was).count(), was.difference(now).count()) {
+                (0, 0) => String::new(),
+                (add, gone) => format!(", +{add} -{gone}"),
+            }
+        ));
+    }
+    for (principal, ks) in &before {
+        if !d.people.iter().any(|p| &p.handle == principal) {
+            out.push_str(&format!(
+                "  {principal}: not in the directory; {} key(s) leave\n",
+                ks.len()
+            ));
+        }
+    }
+    keeps_own_key(&state, &new)?;
+    if old == new {
+        out.push_str("  unchanged\n");
+        return Ok(out);
+    }
+    if !m.get_flag("apply") {
+        out.push_str("  dry run: add --apply to write and commit it\n");
+        return Ok(out);
+    }
+    let sp = state.join(&rel);
+    std::fs::write(&sp, &new).map_err(|e| format!("{}: {e}", sp.display()))?;
+    git(&state, &["add", &rel])?;
+    git(
+        &state,
+        &[
+            "commit",
+            "-q",
+            "-S",
+            "-m",
+            &format!(
+                "team {}: allowed signers from {}:{}",
+                d.team, o.forge, o.name
+            ),
+        ],
+    )?;
+    let c = git(&state, &["rev-parse", "--short", "HEAD"])?;
+    out.push_str(&format!(
+        "  wrote {rel} (commit {c}); next: push the state repo\n"
+    ));
+    Ok(out)
 }

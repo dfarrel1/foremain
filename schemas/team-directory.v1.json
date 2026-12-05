@@ -36,6 +36,17 @@
         "$ref": "#/$defs/Person"
       }
     },
+    "retention": {
+      "description": "How long every member's machine keeps what foremAIn stores (design\n39.10). When set, each member's keeper removes what is older once a\nday, and `abusd`'s catch-up asks for nothing older.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Retention"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema_version": {
       "description": "Always 1.",
       "type": "integer",
@@ -174,6 +185,22 @@
         "handle",
         "party",
         "authority_fingerprint"
+      ]
+    },
+    "Retention": {
+      "description": "The team's retention period.",
+      "type": "object",
+      "properties": {
+        "days": {
+          "description": "Days, 1 or more.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "days"
       ]
     },
     "Space": {
