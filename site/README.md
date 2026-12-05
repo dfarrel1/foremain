@@ -20,6 +20,7 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 | `assets/site.css` | the home page's own layout, on the design system's tokens |
 | `assets/site.js` | the copy buttons |
 | `assets/icon.svg` | the page icon |
+| `fun/deck.js` | every card face `foremain fun deal` prints, written by `site/tools fun` (`tools/src/fun.rs`), which deals every card with the real binary under `script`, checks each face redraws byte for byte, and writes the fun page's first card, wall and two tmux captures between its `fun:<name>` markers; `fun/fun.js` draws from it |
 | `tools/` | a standalone Rust crate (standard library only, its own workspace): the captures, the numbers and the checks |
 
 ## Commands
@@ -28,6 +29,7 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 cargo run --manifest-path site/tools/Cargo.toml -- check             # numbers, captures, placeholders, then Chrome
 cargo run --manifest-path site/tools/Cargo.toml -- measure --write   # put the measured numbers on the page
 cargo run --manifest-path site/tools/Cargo.toml -- capture           # rebuild foremain and rerun both captures (needs tmux)
+cargo run --manifest-path site/tools/Cargo.toml -- fun --bin target/debug/foremain  # the fun page's deck, wall and captures (needs script and tmux)
 python3 -m http.server 8000 --directory site                          # preview at http://127.0.0.1:8000/
 ```
 

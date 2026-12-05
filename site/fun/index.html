@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>foremAIn: the fun pack</title>
-<meta name="description" content="Cards dealt into agent console output to break up the monotony: real quotations, cards of your own with art and stats, and checked flashcards; /nofun stops them; packs are plain JSON.">
+<meta name="description" content="Draw a card: 1,114 cards foremAIn deals into your terminal while agents work. Quotations with hand-drawn ASCII art, the spicy ones, cards about agent life, and how to make your own pack.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="fun.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -41,113 +42,382 @@
 </nav>
 </header>
 <!-- nav:end -->
-<main class="pg">
-<header class="intro"><div class="wrap">
+<main class="pg fun">
+<section class="deal"><div class="wrap wide deal-grid">
+<div class="deal-head">
 <p class="kicker">The fun pack</p>
-<h1>A card now and then, to break up the scroll</h1>
-<p class="dek">Real quotations with their sources, cards you make yourself, and flashcards checked against their documents, dealt into the terminal and the side panel while agents work. <code>/nofun</code> stops them.</p>
-<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i><code>foremain fun</code> and packs</i></li></ul>
-</div></header>
-<section class="block" id="what"><div class="wrap">
-<h2>A card between the walls of agent output</h2>
-
-<p>Watching agents work is long stretches of logs. Now and then foremAIn deals a card into that stream: a real quotation with its source, a card you made yourself, or a flashcard checked against the document it teaches. Every card says how to stop them. They are drawn by <code>foremain fun</code> in a terminal and shown in the lens side panel in Claude Code.</p>
-<div class="cards">
-<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">┊ </span>                                                  <span class="d"> ┊</span>
-<span class="d">┊ </span>“When you have eliminated the impossible, whatever<span class="d"> ┊</span>
-<span class="d">┊ </span>remains, however improbable, must be the truth.”  <span class="d"> ┊</span>
-<span class="d">┊ </span>— Arthur Conan Doyle, The Sign of the Four, 1890  <span class="d"> ┊</span>
-<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">  ✦ for fun · elimination · /nofun stops these</span></pre><figcaption>A <code>mind</code> card from the built-in pack: 24 public-domain quotations, each with its source.</figcaption></figure>
-<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">┊ </span>                                         <span class="d"> ┊</span>
-<span class="d">┊ </span>“Natura enim non nisi parendo vincitur.” <span class="d"> ┊</span>
-<span class="d">┊ </span>(Nature is only mastered by obeying her.)<span class="d"> ┊</span>
-<span class="d">┊ </span>— Francis Bacon, Novum Organum, 1620     <span class="d"> ┊</span>
-<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">  ✦ for fun · working with constraints · /nofun stops these</span></pre><figcaption>Another, drawn by the same command.</figcaption></figure>
-<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">┊ </span><span class="t">Zero-point pressure  ★ rare                             </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="d">Physics · the Casimir effect                            </span><span class="d"> ┊</span>
-<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">   all modes  few   all modes                           </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">         --&gt; |   | &lt;--                                  </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="a">   vacuum pushes the plates together                    </span><span class="d"> ┊</span>
-<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
-<span class="d">┊ </span><span class="s">strange   ▰▰▰▰▰▰▰▰▱▱ 8                                  </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="s">tiny      ▰▰▰▰▰▰▰▰▰▱ 9                                  </span><span class="d"> ┊</span>
-<span class="d">┊ </span><span class="s">real      ▰▰▰▰▰▰▰▰▰▰ 10                                 </span><span class="d"> ┊</span>
-<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
-<span class="d">┊ </span>Two metal plates a hair apart in a vacuum are pushed    <span class="d"> ┊</span>
-<span class="d">┊ </span>together: fewer modes of the field fit between them than<span class="d"> ┊</span>
-<span class="d">┊ </span>outside.                                                <span class="d"> ┊</span>
-<span class="d">┊ </span>Measured in 1997, predicted in 1948.                    <span class="d"> ┊</span>
-<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
-<span class="d">  ✦ for fun · custom card · /nofun stops these</span></pre><figcaption>A <code>custom</code> card from a pack of your own, with art and stats. Its art passes the card-art check.</figcaption></figure>
+<h1>Your agents are grinding. Have a card.</h1>
 </div>
-<p class="note">Each card above is the real output of <code>foremain fun deal</code>, copied from the terminal.</p>
-
+<p class="dek"><b id="n-all">1,114</b> cards that foremAIn deals into your terminal between walls of agent logs: Shannon, Hopper and Dijkstra with hand-drawn ASCII diagrams, and a flaky test that depends on the moon. Behind Spicy only: Torvalds telling Nvidia where to go.</p>
+<div class="deck-stack" data-tier="custom">
+<figure class="stage dealt" data-box="output">
+<div class="stage-head"><b>~/widgets</b><span><code>foremain fun deal</code></span></div>
+<div class="term"><div class="flip facebox" id="flip">
+<!-- fun:first:start -->
+<pre id="face" class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f3 bo">The Agent Who Said Done  ● common</span>                   <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di">Agent · confident</span>                                   <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   [x] wrote the code</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   [x] wrote the tests</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   [ ] ran the tests</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   [ ] read what the tests said</span>                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">        \o/   DONE!</span>                                 <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">confidence ▰▰▰▰▰▰▰▰▰▰ 10</span>                            <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">evidence  ▰▱▱▱▱▱▱▱▱▱ 1</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">speed     ▰▰▰▰▰▰▰▰▰▱ 9</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span>Ends every turn with a green tick and a summary. The<span class="di"> ┊</span>
+<span class="di">┊ </span>build is red. The build was always red.             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">"All tests pass." (There were no tests.)</span>            <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · custom card · /nofun stops these</span></pre>
+<!-- fun:first:end -->
+</div></div>
+</figure>
+</div>
+<div class="deal-ctl">
+<div class="buttons">
+<button type="button" class="btn star big" id="draw">Draw another <kbd>space</kbd></button>
+<button type="button" class="btn" id="shuffle">Shuffle</button>
+<button type="button" class="btn" id="copycard">Copy this card</button>
+</div>
+<div class="decks" role="group" aria-label="Which cards to draw">
+<button type="button" class="chip on" data-deck="all" aria-pressed="true">Everything</button>
+<button type="button" class="chip" data-deck="mind" aria-pressed="false">Quotations</button>
+<button type="button" class="chip" data-deck="custom" aria-pressed="false">Agent life</button>
+<button type="button" class="btn hot" data-deck="loud" aria-pressed="false">Spicy only <span><b id="n-loud">45</b> cards the default deal holds back</span></button>
+</div>
+<p class="tally" id="tally" aria-live="polite">Press space or the button. Every card is a real face of <code>foremain fun deal</code>. Like the binary's default, the spicy and scorching tiers wait until you ask: Spicy only.</p>
+</div>
 </div></section>
-<section class="block" id="control"><div class="wrap">
-<h2>Turning them off, and how often they come</h2>
 
-<div class="scroll"><table>
-<tr><th>Command</th><th>Does</th></tr>
-<tr><td><code>foremain fun off</code>, or <code>/nofun</code> in Claude Code</td><td>Stops the cards in the terminal and in lens; <code>foremain fun on</code> brings them back</td></tr>
-<tr><td><code>foremain fun deal [mind|custom|card]</code></td><td>Draws one card now, by the decks' odds or from one deck</td></tr>
-<tr><td><code>foremain fun deal --at-most 2h</code></td><td>Draws only when fun is on and no card was shown in the last two hours: the line for a shell start-up file</td></tr>
-<tr><td><code>foremain fun weights mind=4 custom=1 card=1</code></td><td>Shows or sets the odds between decks</td></tr>
-<tr><td><code>foremain fun stats</code></td><td>Deck sizes and how many cards are left before a repeat</td></tr>
-<tr><td><code>foremain fun check</code></td><td>Checks each flashcard against the document it was checked on, and withholds the cards whose source changed or is gone</td></tr>
-</table></div>
-<p>By default the deal stops short of the profane tiers (<code>fun.max_tier: unusual</code>), and no shell start-up card is installed unless you add the line yourself.</p>
-
+<section class="block wall-block" id="wall"><div class="wrap wide">
+<h2>The wall</h2>
+<p class="sub">Twelve from the deck, as the terminal prints them; Draw another, at the top, deals the rest. Each quotation names where it was said; each picture passed the art check before it shipped. The wall holds what the default deal holds. The spicy and scorching tiers, Torvalds and Zawinski unfiltered, deal only after you set <code>fun.max_tier: scorching</code>, or here under <b class="t-loud">Spicy only</b>. Click any card to put it in the terminal above.</p>
+<div class="tiers" aria-label="Tier colours"><span data-tier="classic">classic, deep-cut, unusual</span><span data-tier="mild">mild</span><span data-tier="spicy">spicy, scorching (Spicy only)</span><span data-tier="custom">agent life</span></div>
+<div class="mosaic">
+<!-- fun:wall:start -->
+<figure class="tile" data-tier="classic" data-box="output"><span class="tag">classic</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">read v1 -&gt; work -&gt; commit if still v1</span>               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">                     +- yes: done</span>                   <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">                     +- no : apologize, retry</span>       <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span>“It's easier to ask forgiveness than it is to get   <span class="di"> ┊</span>
+<span class="di">┊ </span>permission.”                                        <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Grace Hopper, Interview, Chips Ahoy magazine, U.S.</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Navy, July 1986</span>                                     <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · optimistic concurrency · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="mild" data-box="output"><span class="tag">mild</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">  sugar ;;;;;;;;;; sugar ;;;;;;;;;;</span>                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">          ;;;;;;;;;;;;;;;;;;;;;</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">  diagnosis: malignant semicolons</span>                       <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“Syntactic sugar causes cancer of the semicolon.”       <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Alan Perlis, "Epigrams on Programming" #3, ACM SIGPLAN</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Notices 17(9), September 1982</span>                           <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · mild · Syntactic sugar's cost · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="deep-cut" data-box="output"><span class="tag">deep-cut</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">  &gt; L1 -+  +------------+</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">    L2 &lt;+--+   +-----+  |</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">    L3 -+------+-&gt;L5 |  |</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">    L4 &lt;-------+     +--+   where am I?</span>                 <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“The go to statement as it stands is just too primitive;<span class="di"> ┊</span>
+<span class="di">┊ </span>it is too much an invitation to make a mess of one's    <span class="di"> ┊</span>
+<span class="di">┊ </span>program.”                                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Edsger W. Dijkstra, Go To Statement Considered</span>        <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Harmful, Communications of the ACM, 1968</span>                <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · deep-cut · lost program counter · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="custom" data-box="output"><span class="tag">agent life</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f3 bo">Flaky Test  ◆ uncommon</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di">Test · Schrodinger's</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   run 1   PASS</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   run 2   PASS</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   run 3   FAIL</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   run 4   PASS</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   run 5   it depends on the moon</span>                   <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">trust     ▰▰▱▱▱▱▱▱▱▱ 2</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">uptime    ▰▰▰▰▰▰▱▱▱▱ 6</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">spite     ▰▰▰▰▰▰▰▰▰▱ 9</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                    <span class="di"> ┊</span>
+<span class="di">┊ </span>Passes on your machine, fails in CI, passes when you<span class="di"> ┊</span>
+<span class="di">┊ </span>re-run CI. Someone adds a sleep(5). It gets worse.  <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Nobody ever fixed it. They just learned its moods.</span>  <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · custom card · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="classic" data-box="output"><span class="tag">classic</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6"> X(n+1) = (a*X(n) + c) mod m</span>                            <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6"> @   @   @   @    points fall</span>                           <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   @   @   @   @  on few planes</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“random numbers should not be generated with a method   <span class="di"> ┊</span>
+<span class="di">┊ </span>chosen at random.”                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Donald Knuth, The Art of Computer Programming, Vol. 2,</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">1969</span>                                                    <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · linear congruential generator · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="mild" data-box="output"><span class="tag">mild</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">  $ git diff --stat</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   1 file changed, 1000 deletions(-)</span>                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   ----------------------------------------</span>             <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“One of my most productive days was throwing away 1000  <span class="di"> ┊</span>
+<span class="di">┊ </span>lines of code.”                                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Ken Thompson, as quoted in Eric S. Raymond, The Art of</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Unix Programming, 2003</span>                                  <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · mild · deleting code · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="deep-cut" data-box="output"><span class="tag">deep-cut</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">     .-.          .-.</span>                                   <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6"> 0.7 | v   0.3    v | 0.4</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">     (A) -------&gt; (B)</span>                                   <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">         &lt;-------</span>                                       <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">           0.6</span>                                          <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“A physical system, or a mathematical model of a system <span class="di"> ┊</span>
+<span class="di">┊ </span>which produces such a sequence of symbols governed by a <span class="di"> ┊</span>
+<span class="di">┊ </span>set of probabilities, is known as a stochastic process.”<span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Claude Shannon, A Mathematical Theory of</span>              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Communication, 1948</span>                                     <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · deep-cut · Markov chain · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="custom" data-box="output"><span class="tag">agent life</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f3 bo">Friday Force-Push  ★ rare</span>                             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di">Git · weapon of last resort</span>                           <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   main:   o---o---o---o---o</span>                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">                        \</span>                             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   you:                  o  --force</span>                   <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   main:   o---o---o  where did it go</span>                 <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">regret    ▰▰▰▰▰▰▰▰▰▰ 10</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">courage   ▰▰▰▰▰▰▰▰▱▱ 8</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">history   ▱▱▱▱▱▱▱▱▱▱ 0</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span>Rewrite the past. Everyone who pulled this morning now<span class="di"> ┊</span>
+<span class="di">┊ </span>owns a branch that does not exist.                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">"It's fine, I'm the only one on this branch." He was</span>  <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">not.</span>                                                  <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · custom card · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="deep-cut" data-box="output"><span class="tag">deep-cut</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">          [ CMDR ]</span>                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   attack /      \ attack</span>                             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">     [ G1 ]      [ G2 ]</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">        &lt;- 'retreat' -   traitor?</span>                     <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span>“Reliable computer systems must handle malfunctioning <span class="di"> ┊</span>
+<span class="di">┊ </span>components that give conflicting information to       <span class="di"> ┊</span>
+<span class="di">┊ </span>different parts of the system.”                       <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Leslie Lamport, The Byzantine Generals Problem, 1982</span><span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · deep-cut · Byzantine generals · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="mild" data-box="output"><span class="tag">mild</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">  $_=~s/\$#@!%&amp;*//g;</span>                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">  daughter: "is that swearing?"</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">  Larry:    "...it's Perl 4"</span>                            <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>“I'm reminded of the day my daughter came in, looked    <span class="di"> ┊</span>
+<span class="di">┊ </span>over my shoulder at some Perl 4 code, and said, 'What is<span class="di"> ┊</span>
+<span class="di">┊ </span>that, swearing?'”                                       <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Larry Wall, Usenet post, 1998</span>                         <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · mild · Code as line noise · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="unusual" data-box="output"><span class="tag">unusual</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">  team A --- team B --- team C</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">    |          |          |</span>                            <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">  svc A ---- svc B ---- svc C</span>                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">  org chart  =  architecture</span>                           <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                       <span class="di"> ┊</span>
+<span class="di">┊ </span>“organizations which design systems (in the broad sense<span class="di"> ┊</span>
+<span class="di">┊ </span>used here) are constrained to produce designs which are<span class="di"> ┊</span>
+<span class="di">┊ </span>copies of the communication structures of these        <span class="di"> ┊</span>
+<span class="di">┊ </span>organizations.”                                        <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Melvin Conway, How Do Committees Invent?, Datamation,</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">1968</span>                                                   <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · unusual · Conway's law · /nofun stops these</span></pre></div></figure>
+<figure class="tile" data-tier="custom" data-box="output"><span class="tag">agent life</span><div class="facebox"><pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f3 bo">It's Always DNS  ✶ mythic</span>                             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di">Network · usual suspect</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   is it the code?        no</span>                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   is it the firewall?    no</span>                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   is it the cloud?       no</span>                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   is it DNS?             ...</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">                          it's DNS</span>                    <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">guilt     ▰▰▰▰▰▰▰▰▰▰ 10</span>                               <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">subtlety  ▰▰▰▰▰▰▰▰▰▱ 9</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">TTL       ▰▰▰▰▰▰▰▱▱▱ 7</span>                                <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                      <span class="di"> ┊</span>
+<span class="di">┊ </span>Shows up at the end of every outage review. Always has<span class="di"> ┊</span>
+<span class="di">┊ </span>an alibi. Never true.                                 <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">It wasn't DNS. Then it was DNS.</span>                       <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · custom card · /nofun stops these</span></pre></div></figure>
+<!-- fun:wall:end -->
+</div>
 </div></section>
-<section class="block" id="packs"><div class="wrap">
-<h2>Make your own pack</h2>
 
-<p>A pack is a JSON file in the <code>pack.v1</code> format. Put it in <code>~/.config/fun/packs/</code> and its cards join the deal. The decks are <code>mind</code> (a quotation with its source and an optional picture), <code>custom</code> (a named card with type, up to four stats on a 0 to 10 bar, an ability and a flavour line) and <code>card</code> (a flashcard that names the repository and document it was checked against). This is the pack that made the custom card above:</p>
-<pre class="code">{
- "schema_version": 1,
+<section class="block" id="work"><div class="wrap wide two-up">
+<div>
+<h2>Where it shows up while you work</h2>
+<p>Put one line in your shell start-up file and every new terminal opens with a card, at most one every two hours:</p>
+<div class="cmd" data-box="command"><pre id="cmd-start"><span class="dollar">$ </span>echo 'foremain fun deal --at-most 2h' &gt;&gt; ~/.bashrc</pre><button class="copy" data-copy="cmd-start" type="button">Copy</button></div>
+<p>In Claude Code the lens side panel deals one between steps, at most every fifteen minutes. <code>/nofun</code> stops them there and in the terminal; <code>/fun</code> brings them back and shows one now.</p>
+<p class="note">The capture on the right is a fresh terminal on a test machine: the start-up line dealt the card, then the person got on with their day.</p>
+</div>
+<figure class="stage" data-box="output">
+<div class="stage-head"><b>new terminal</b><span>100 x 26</span></div>
+<div class="term">
+<!-- fun:start:start -->
+<pre class="term-lines"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f6">   p1 ---- p2</span>                                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   |  \ /  |</span>                                           <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   |   X   |   solve one,</span>                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   |  / \  |   move the others</span>                         <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   p3 ---- p4</span>                                          <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                       <span class="di"> ┊</span>
+<span class="di">┊ </span>“...dynamic situations that consist of complex systems <span class="di"> ┊</span>
+<span class="di">┊ </span>of changing problems that interact with each other. I  <span class="di"> ┊</span>
+<span class="di">┊ </span>call such situations messes.”                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">— Russell Ackoff, The Future of Operational Research is</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">Past, J. Operational Research Society (1979)</span>           <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · deep-cut · a mess of problems · /nofun stops these</span>
+<span class="f2">you@host-a</span>:<span class="f4">~/widgets</span>$ git log --oneline
+<span class="f3">5afebfd (</span><span class="f6 bo">HEAD</span><span class="f3"> -&gt; </span><span class="f2 bo">main</span><span class="f3">)</span> first commit
+<span class="f2">you@host-a</span>:<span class="f4">~/widgets</span>$</pre>
+<!-- fun:start:end -->
+</div>
+</figure>
+</div></section>
+
+<section class="block" id="make"><div class="wrap wide">
+<h2>Make your own</h2>
+<p class="sub">A pack is a JSON file. Drop it in <code>~/.config/fun/packs/</code> and its cards join the deal, in the terminal and in lens alike. A <code>custom</code> card has a name, a rarity, up to four stats on a 0 to 10 bar, a picture, an ability and a flavour line:</p>
+<div class="pair">
+<pre class="code" data-box="output">{
  "kind": "custom",
  "items": [
   {
-   "name": "Zero-point pressure",
+   "name": "Rubber Duck",
    "rarity": "rare",
-   "type": "Physics \u00b7 the Casimir effect",
+   "type": "Debugger · silent",
    "art": [
-    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
-    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
-    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
-    "   all modes  few   all modes",
-    "         --&gt; |   | &lt;--",
-    "   vacuum pushes the plates together"
+    "        __",
+    "      &lt;(o )___",
+    "       ( ._&gt; /",
+    "        `---'    ...",
+    "   you explain the bug, you find the bug"
    ],
-   "stats": {
-    "strange": 8,
-    "tiny": 9,
-    "real": 10
-   },
-   "ability": "Two metal plates a hair apart in a vacuum are pushed together: fewer modes of the field fit between them than outside.",
-   "flavor": "Measured in 1997, predicted in 1948."
+   "stats": { "listening": 10, "talking": 0, "bugs found": 9 },
+   "ability": "Say the problem out loud, slowly, to the duck. Halfway through, swear, and fix it.",
+   "flavor": "It has never once said anything. It is the best engineer on the team."
   }
  ]
 }</pre>
-<p>Text pictures are checked before anyone sees them: a card whose art has a character of uncertain width, a stroke that drifts a column, or a word touching a line is withheld, and <code>foremain fun check</code> says which line and column failed.</p>
-<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i><code>foremain fun</code>, the built-in pack, user packs</i></li><li><b class="st written">written</b> <i>the card-art check, in an open pull request</i></li></ul>
-
+<figure class="stage" data-box="output"><div class="stage-head"><b><code>foremain fun deal custom</code></b></div><div class="term">
+<!-- fun:duck:start -->
+<pre class="face"><span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di">┊ </span><span class="f3 bo">Rubber Duck  ★ rare</span>                                     <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di">Debugger · silent</span>                                       <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">        __</span>                                              <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">      &lt;(o )___</span>                                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">       ( ._&gt; /</span>                                          <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">        `---'    ...</span>                                    <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f6">   you explain the bug, you find the bug</span>                <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">listening ▰▰▰▰▰▰▰▰▰▰ 10</span>                                 <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">talking   ▱▱▱▱▱▱▱▱▱▱ 0</span>                                  <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="f5">bugs found ▰▰▰▰▰▰▰▰▰▱ 9</span>                                 <span class="di"> ┊</span>
+<span class="di">┊ </span>                                                        <span class="di"> ┊</span>
+<span class="di">┊ </span>Say the problem out loud, slowly, to the duck. Halfway  <span class="di"> ┊</span>
+<span class="di">┊ </span>through, swear, and fix it.                             <span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">It has never once said anything. It is the best engineer</span><span class="di"> ┊</span>
+<span class="di">┊ </span><span class="di it">on the team.</span>                                            <span class="di"> ┊</span>
+<span class="di">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="di it">  ✦ for fun · custom card · /nofun stops these</span></pre>
+<!-- fun:duck:end -->
+</div></figure>
+</div>
+<h3>Bad art does not ship</h3>
+<p>Every picture is checked before anyone sees it: one column per character in every terminal, strokes that line up, words clear of the lines. Here is the same Casimir card drawn with double-line strokes and Unicode arrows. <code>foremain fun check</code> names each broken line and column, exits 1, and the card is withheld from the deal until it is fixed:</p>
+<div class="pair art-pair">
+<figure class="stage" data-box="output"><div class="stage-head"><b>refused</b><span>the art in ~/broken.json</span></div><div class="term"><pre class="face">  ~~~~~~~~~ ║ ~ ~ ║ ~~~~~~~~~
+  ~~~~~~~~~ ║ ~ ~ ║ ~~~~~~~~~
+   all modes ║fewer║ all modes
+         →→ ║     ║ ←←
+   vacuum pushes the plates together</pre></div></figure>
+<figure class="stage" data-box="output"><div class="stage-head"><b>dealt</b><span>the art in agent-life.json</span></div><div class="term"><pre class="face">  ~~~~~~~~~ |  ~  | ~~~~~~~~~
+  ~~~~~~~~~ |  ~  | ~~~~~~~~~
+  ~~~~~~~~~ |  ~  | ~~~~~~~~~
+   all modes  few   all modes
+         --&gt; |   | &lt;--
+   vacuum pushes the plates together</pre></div></figure>
+</div>
+<figure class="stage" data-box="output">
+<div class="stage-head"><b>~/widgets</b><span><code>foremain fun check</code></span></div>
+<div class="term">
+<!-- fun:check:start -->
+<pre class="term-lines"><span class="f2">you@host-a</span>:<span class="f4">~/widgets</span>$ cp ~/broken.json ~/.config/fun/packs/my-cards.json
+<span class="f2">you@host-a</span>:<span class="f4">~/widgets</span>$ foremain fun check
+no flashcards
+art FAILED  /tmp/you/.config/fun/packs/my-cards.json#0  custom "Zero-point pressure"
+    line 1 col 13: width: U+2551 '║' is 1 column(s) in most terminals and 2 where East Asian ambiguous c
+haracters are wide; use a plain ASCII character (1 more on this line)
+    line 2 col 13: width: U+2551 '║' is 1 column(s) in most terminals and 2 where East Asian ambiguous c
+haracters are wide; use a plain ASCII character (1 more on this line)
+    line 3 col 14: width: U+2551 '║' is 1 column(s) in most terminals and 2 where East Asian ambiguous c
+haracters are wide; use a plain ASCII character (1 more on this line)
+    line 3 col 14: drift: this stroke continues the one at line 2 col 13 one column off; put it in col 1
+3
+    line 3 col 15: label-touches-stroke: "fewer" touches a vertical stroke; leave a space between
+    line 3 col 19: label-crosses-stroke: "fewer" sits in the column of the stroke above and below it; mo
+ve the word into its own lane
+    line 3 col 20: drift: this stroke continues the one at line 2 col 19 one column off; put it in col 1
+9
+    line 4 col 10: width: U+2192 '→' is 1 column(s) in most terminals and 2 where East Asian ambiguous c
+haracters are wide; use a plain ASCII character (5 more on this line)
+    line 4 col 13: drift: this stroke continues the one at line 3 col 14 one column off; put it in col 1
+4
+    line 4 col 19: drift: this stroke continues the one at line 3 col 20 one column off; put it in col 2
+0
+art: FAILED, 1 of 1076 pictures break a rule; they are withheld until fixed
+<span class="f2">you@host-a</span>:<span class="f4">~/widgets</span>$</pre>
+<!-- fun:check:end -->
+</div>
+</figure>
+<h3>Take it out</h3>
+<p>The cards need nothing else from foremAIn. Install the binary and draw; add the agent-life pack this page deals from, if you want it:</p>
+<div class="cmd" data-box="command"><pre id="cmd-install"><span class="ln"><span class="dollar">$ </span>curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh</span><span class="ln"><span class="dollar">$ </span>mkdir -p ~/.config/fun/packs</span><span class="ln"><span class="dollar">$ </span>curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/packs/examples/agent-life.json -o ~/.config/fun/packs/agent-life.json</span><span class="ln"><span class="dollar">$ </span>foremain fun</span></pre><button class="copy" data-copy="cmd-install" type="button">Copy</button></div>
+<p>The deal, the card codes and the faces are one module, <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/cards.rs"><code>foremain-core/src/cards.rs</code></a>, with no filesystem, clock or network, so the same code runs natively and as WebAssembly in the lens panel. To put cards in another tool, call <code>foremain fun deal</code> from it, or take the module and the pack format and draw the faces your own way.</p>
 </div></section>
-<section class="block" id="takeout"><div class="wrap">
-<h2>Take it out and use it elsewhere</h2>
 
-<p>The deal, the card codes and the card faces live in one module, <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/cards.rs"><code>foremain-core/src/cards.rs</code></a>, with no filesystem, clock or network: randomness comes in as numbers, so the same code runs natively and as WebAssembly in the lens panel. Packs are plain JSON. To put cards in another tool, call <code>foremain fun deal</code> from it, or take the module and the pack format and render the faces your own way.</p>
-
+<section class="block" id="control"><div class="wrap">
+<h2>The knobs</h2>
+<div class="scroll"><table>
+<tr><th>Command</th><th>Does</th></tr>
+<tr><td><code>foremain fun off</code>, or <code>/nofun</code> in Claude Code</td><td>Stops the cards in the terminal and in lens; <code>foremain fun on</code> or <code>/fun</code> brings them back</td></tr>
+<tr><td><code>foremain fun deal [mind|custom|card]</code></td><td>Draws one card now, by the decks' odds or from one deck</td></tr>
+<tr><td><code>foremain fun deal --at-most 2h</code></td><td>Draws only when fun is on and no card was shown in the last two hours: the line for a shell start-up file</td></tr>
+<tr><td><code>foremain fun weights mind=4 custom=1 card=1</code></td><td>Shows or sets the odds between decks</td></tr>
+<tr><td><code>foremain fun stats</code></td><td>Deck sizes and how many cards are left before a repeat; no card repeats until the deck runs out</td></tr>
+<tr><td><code>foremain fun check</code></td><td>Checks every card's art, and each flashcard against the document it teaches; withholds what fails</td></tr>
+<tr><td><code>fun.max_tier</code> in <code>~/.config/foremain/config.yaml</code></td><td>The loudest tier dealt: <code>unusual</code> by default; <code>mild</code>, <code>spicy</code> and <code>scorching</code> above it</td></tr>
+</table></div>
 </div></section>
-<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/packs/sample-minds.json">the built-in pack</a></p></div>
+<div class="wrap"><p class="src">Sources: <a href="https://github.com/dfarrel1/foremain/blob/main/packs/minds.json">packs/minds.json</a>, the illustrated quotations first collected for the lens plugin in <a href="https://github.com/dfarrel1/dots">dfarrel1/dots</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/packs/examples/agent-life.json">packs/examples/agent-life.json</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/packs/sample-minds.json">packs/sample-minds.json</a></p></div>
 </main>
 <!-- foot:start -->
 <footer class="fm-foot">
@@ -161,5 +431,8 @@
 </nav>
 </footer>
 <!-- foot:end -->
+<script src="../assets/site.js"></script>
+<script src="deck.js" defer></script>
+<script src="fun.js" defer></script>
 </body>
 </html>

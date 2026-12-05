@@ -1,0 +1,99 @@
+/* The fun page's own layout, on the design system's tokens (site/design/system.css): the dealt card and
+   its deck, the wall of cards, and the side-by-side pairs. Card faces are real output of `foremain fun`,
+   in --term-mono and the terminal colours, each inside a box that scrolls on its own.
+   A tier wears a state colour: clean tiers the link blue, mild amber, spicy and scorching red,
+   the agent-life pack the accent green. */
+.fun [data-tier="classic"], .fun [data-tier="deep-cut"], .fun [data-tier="unusual"] { --tier: var(--link); }
+.fun [data-tier="mild"] { --tier: var(--warn); }
+.fun [data-tier="spicy"], .fun [data-tier="scorching"] { --tier: var(--fail); }
+.fun [data-tier="custom"] { --tier: var(--accent); }
+.t-loud { color: var(--fail); }
+
+.fun .wide { max-width: var(--page-wide); }
+
+/* the first screen: the deck, running. Wide: words left, the deck right, its controls under it.
+   Narrow: the card comes straight after the headline. */
+.deal { border-bottom: 1px solid var(--rule); padding: var(--s-6) 0 var(--s-7);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px; background-position: -1px -1px; }
+.deal-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "head stack" "dek stack" "dek ctl";
+  grid-template-rows: auto auto 1fr; column-gap: var(--s-7); row-gap: var(--s-4); }
+.deal-head { grid-area: head; align-self: end; }
+.deal-head h1 { max-width: 14ch; }
+.deal .dek { grid-area: dek; margin: 0; }
+.deal .dek b { color: var(--accent); font-weight: 600; }
+.deck-stack { grid-area: stack; position: relative; min-width: 0; }
+.deal-ctl { grid-area: ctl; min-width: 0; }
+.deal-ctl .buttons { margin-bottom: var(--s-3); }
+.btn.big { font-size: var(--fs-4); padding: var(--s-3) var(--s-5); }
+.btn { cursor: pointer; }
+.btn kbd { font: 600 var(--fs-1) var(--mono); border: 1px solid currentColor; border-radius: var(--radius); padding: 0 var(--s-1); }
+.decks { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-3); }
+.chip { font: 600 var(--fs-1) var(--mono); padding: var(--s-1) var(--s-3); border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 999px; cursor: pointer; }
+.chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn.hot { border: 2px solid var(--fail); color: var(--fail); background: var(--fail-soft); flex-direction: column; align-items: flex-start; gap: 0; padding: var(--s-1) var(--s-4); line-height: 1.3; cursor: pointer; }
+.btn.hot span { font: var(--fs-1) var(--mono); color: var(--ink); }
+.btn.hot b { font-weight: 600; }
+.btn.hot.on { background: var(--fail); color: var(--paper); }
+.btn.hot.on span { color: var(--paper); }
+.decks { align-items: center; }
+.tally { font: var(--fs-1)/1.6 var(--mono); color: var(--quiet); min-height: 3.2em; margin: 0; }
+.tally b { color: var(--ink); font-weight: 600; }
+
+/* the dealt card sits on the deck: two more cards behind it, edged in the current card's tier colour.
+   They are inset, not offset, so nothing passes the frame's right edge. */
+.deck-stack::before, .deck-stack::after { content: ""; position: absolute; inset: var(--s-2); border: 2px solid var(--tier, var(--accent)); border-radius: var(--radius); background: var(--term-bg); }
+.deck-stack::before { transform: rotate(2.4deg); }
+.deck-stack::after { transform: rotate(-1.6deg); border-color: var(--ink); }
+.dealt { position: relative; z-index: 1; border: 2px solid var(--ink); box-shadow: var(--s-2) var(--s-2) 0 var(--tier, var(--accent)); margin-right: var(--s-2); }
+
+/* a card face: the terminal's monospace, in a box that scrolls on its own when the face is wider than it */
+.face { margin: 0; padding: var(--s-3) var(--s-4); font: 14px/1.38 var(--term-mono); color: var(--term-ink); white-space: pre; width: max-content; }
+.facebox { max-width: 100%; overflow-x: auto; }
+.dealt { --fs: clamp(9px, calc((100vw - 64px) / 38), 14px); }
+.dealt .term { min-height: calc(var(--fs) * 1.38 * 21 + var(--s-6)); display: flex; align-items: center; perspective: 1400px; }
+.dealt .facebox { width: 100%; }
+.dealt .face { font-size: var(--fs); }
+.flip { transform-origin: 50% 50%; }
+.flip.out { animation: flip-out .16s ease-in forwards; }
+.flip.in { animation: flip-in .2s ease-out; }
+@keyframes flip-out { to { transform: rotateY(90deg); } }
+@keyframes flip-in { from { transform: rotateY(-90deg); } to { transform: rotateY(0); } }
+.flip.riffle { animation: riffle .5s ease-in-out; }
+@keyframes riffle { 20% { transform: translateX(-12px) rotate(-2deg); } 45% { transform: translateX(12px) rotate(2deg); } 70% { transform: translateX(-6px) rotate(-1deg); } }
+
+/* the wall: a dense mosaic of real faces, each edged in its tier */
+.wall-block { background: var(--panel); }
+.tiers { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: 0 0 var(--s-4); font: 600 var(--fs-1) var(--mono); }
+.tiers span { color: var(--tier); }
+.tiers span::before { content: "■ "; }
+.mosaic { columns: 3 400px; column-gap: var(--s-4); }
+.tile { break-inside: avoid; margin: 0 0 var(--s-4); position: relative; background: var(--term-bg); border: 1px solid var(--rule); border-top: 5px solid var(--tier);
+  border-radius: var(--radius); cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.tile:hover, .tile:focus-visible { transform: translateY(-3px); box-shadow: var(--s-1) var(--s-1) 0 var(--tier); outline: none; }
+.tile .face { font-size: 10.5px; padding: 22px var(--s-2) var(--s-3); }
+.tile .tag { position: absolute; top: var(--s-1); right: var(--s-2); font: 600 var(--fs-1) var(--mono); color: var(--tier); text-transform: uppercase; letter-spacing: .04em; background: var(--term-bg); padding: 0 var(--s-1); }
+
+/* working, making */
+.two-up { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s-6); align-items: start; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; margin: var(--s-2) 0 var(--s-5); }
+.pair pre.code { margin: 0; font-size: var(--fs-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pair .face { font-size: var(--fs-1); }
+.art-pair .face { font-size: var(--fs-2); }
+#make .cmd { max-width: none; }
+#make .cmd pre .ln { display: block; padding-left: 2ch; text-indent: -2ch; }
+.fun section.block h3 { margin-top: var(--s-5); }
+
+@media (max-width: 1100px) {
+  .deal-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "stack" "ctl" "dek"; grid-template-rows: auto; row-gap: var(--s-5); }
+  .deal-head h1 { max-width: 18ch; }
+  .two-up, .pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .deal { padding-top: var(--s-4); }
+  .btn.big { font-size: var(--fs-3); padding: var(--s-2) var(--s-4); }
+  .dealt { box-shadow: var(--s-1) var(--s-1) 0 var(--tier, var(--accent)); margin-right: var(--s-1); }
+  .mosaic { columns: 1; }
+  .mosaic .tile:nth-child(n+7) { display: none; }
+  .tile .face { font-size: calc((100vw - 56px) / 40); }
+}

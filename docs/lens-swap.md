@@ -20,11 +20,8 @@ above the prompt, and the fun card rotation. It makes no model calls. Guide mode
    `foremain fun stats` lists `mind`, `custom` and `card` with their sizes and the pack directories it read.
 
 2. Private packs: every pack in `~/.config/fun/packs` whose `"kind"` names today's private deck must say
-   `"kind": "custom"`. A pack of any other kind is not read. To add the full mind deck kept outside the repository:
-
-   ```sh
-   ln -s ~/.local/share/foremain/packs/minds.json ~/.config/fun/packs/minds.json
-   ```
+   `"kind": "custom"`. A pack of any other kind is not read. The full mind deck, `minds.json`, is built into the
+   binary; remove a copy in `~/.config/fun/packs`, or each card is dealt twice as often.
 
 3. Bring the flashcard withheld list up to date, so the lens skips cards whose doc changed:
 
