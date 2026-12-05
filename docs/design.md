@@ -3661,7 +3661,7 @@ The corpus above holds the shapes chosen for it. Ten corpora foremAIn did not wr
 | Veles detector tests of OSV-SCALIBR: each input its detectors found a secret in, with the secret parts they reported, from commit `367ac68` (Apache 2.0) | 694 | yes, from #91, when the rules of #89 still missed 39 | 44, by the rules of #81 | 14 |
 | Titus rule examples not in the Nosey Parker set, from commit `98fe664` (Apache 2.0) | 222 | yes, from #91, when the rules of #89 still missed 28 | 31, by the rules of #81 | 6 |
 | whispers test fixtures: each value its credential rules report, in its whole fixture file, from commit `24ee0f0` (BSD 3-Clause) | 196 | yes, from #91, after one measurement part-way through it (48 missed) | 52, by the rules of #81 | 10 |
-| betterleaks rule tests, for the 237 rules gitleaks' set does not have, from commit `6412114` (MIT) | 513 | yes, from #PRN, when the rules of #91 still missed 11 | 29, by the rules of #81 | 2 |
+| betterleaks rule tests, for the 237 rules gitleaks' set does not have, from commit `6412114` (MIT) | 513 | yes, from #93, when the rules of #91 still missed 11 | 29, by the rules of #81 | 2 |
 | trivy's secret test data: each secret its built-in rules find, in its whole test file, from commit `4670659` (Apache 2.0) | 47 | no | 7, by the rules of #81 | 6 |
 | Microsoft security-utilities' generated examples: bare keys, no name beside them, from commit `72d0f96` (MIT) | 380 | no | 349, by the rules of #81 | 349 |
 | All eleven | 4096 | | 1295 | 403 |
