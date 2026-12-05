@@ -70,7 +70,7 @@ loop run <name>` runs it in the loop's own worktree (design 15.3). With
 `runner: interactive`, the first run records the baseline; after that, make one
 change and run `foremain loop run <name> --idea "<what you tried>"` to score it.
 With `runner: codex`, each iteration is one headless turn until the cap.
-`foremain loop status`, `stop` and `finish` show, end and sum up the loop.
+`foremain loop status <name>`, `stop <name>` and `finish <name>` show, end and sum up the loop.
 
 ## Unattended-run checklist
 

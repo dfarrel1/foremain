@@ -78,6 +78,13 @@ foremain doctor
 
 In the repository, `adapter install codex --apply` writes `.codex/hooks.json` and a managed block in `AGENTS.md`, and it installs the skills in `~/.agents/skills`. Commit the two repository files or ignore them as your project prefers. `foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
 
+**5. Adopt each repository you work in.** `foremain adopt` writes `.foremain.yaml` (tracks, the bus and the main-checkout guards on) and adds `.foremain/worktrees/` to `.gitignore`; commit both. Without it, track worktrees show as untracked files in the repository. `foremain adopt --local` adds only the ignore line to `.git/info/exclude` and commits nothing.
+
+```sh
+foremain adopt
+git add .foremain.yaml .gitignore && git commit -m "adopt foremAIn"
+```
+
 ### Run the audit without installing
 
 From the first release on, either of these prints the `foremain audit` receipt and leaves nothing installed (design 35.10):
