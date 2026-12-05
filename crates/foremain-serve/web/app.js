@@ -57,15 +57,15 @@ function act(button, fn) {
   return button;
 }
 
-function renderAsks(asks) {
+function renderAsks(asks, skipped) {
   const s = $("asks");
   s.replaceChildren();
   $("asks-count").textContent = asks.length ? "(" + asks.length + ")" : "";
-  if (!asks.length) { s.append(el("p", "Nothing needs you right now.", "meta")); return; }
+  if (!asks.length) s.append(el("p", "Nothing needs you right now.", "meta"));
   for (const a of asks) {
     const c = el("div", null, "card"), path = "/api/asks/" + encodeURIComponent(a.id);
     c.id = "ask-" + a.id;
-    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine].filter(Boolean).join(" · "), "meta"));
+    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine, a.remote && "via bus " + a.remote.bus].filter(Boolean).join(" · "), "meta"));
     if (a.why) c.append(el("p", a.why, "why"));
     if (a.if_silent) c.append(el("p", "If silent: " + a.if_silent, "meta"));
     const opts = el("div", null, "options");
@@ -84,6 +84,7 @@ function renderAsks(asks) {
     c.append(opts, row);
     s.append(c);
   }
+  for (const k of skipped) s.append(el("p", "Not read: " + k, "warn"));
   const m = location.hash.match(/^#ask=(.+)$/), target = m && $("ask-" + decodeURIComponent(m[1]));
   if (target) { show("asks"); target.classList.add("focus"); target.scrollIntoView(); history.replaceState(null, "", "/"); }
 }
@@ -124,7 +125,7 @@ function renderStatus(status, loops) {
 
 function render(v, fetchedAt) {
   const now = v.now || Math.floor(Date.now() / 1000);
-  renderAsks(v.asks || []);
+  renderAsks(v.asks || [], v.asks_skipped || []);
   renderSessions(v.sessions || [], now);
   renderBus(v.bus);
   renderStatus(v.status, v.loops);

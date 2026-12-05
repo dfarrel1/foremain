@@ -14,6 +14,7 @@ pub mod audit;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
+pub mod claims;
 pub mod code_claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
@@ -26,12 +27,14 @@ pub mod hook;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
 pub mod peripheral;
 pub mod repo;
 pub mod review;
 pub mod run_cmd;
+pub mod scan_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
@@ -380,7 +383,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit",
+            | "review" | "fun" | "audit" | "scan",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
@@ -388,6 +391,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["otel", "export" | "flush" | "report"]
         | ["review", "inchworm"]
         | ["lab", "plan" | "run" | "report"]
+        | ["loop", "new" | "run" | "status" | "stop" | "finish"]
         | ["converge", "init" | "status"]
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
@@ -399,6 +403,26 @@ pub fn is_built(path: &[&str]) -> bool {
     }
 }
 
+/// The groups whose module builds its whole command tree.
+fn own_command(name: &str) -> Option<Command> {
+    Some(match name {
+        "bus" => bus::command(),
+        "forge" => forge_cmd::command(),
+        "team" => team_cmd::command(),
+        "serve" => serve_cmd::command(),
+        "audit" => audit::command(),
+        "usage" => usage::command(),
+        "peripheral" => peripheral::command(),
+        "otel" => otel::command(),
+        "review" => review::command(),
+        "lab" => lab::command(),
+        "scan" => scan_cmd::command(),
+        "loop" => loop_cmd::command(),
+        "fun" => fun_cmd::command(),
+        _ => return None,
+    })
+}
+
 /// Build the full command tree.
 pub fn command() -> Command {
     let mut root = Command::new("foremain")
@@ -407,48 +431,8 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true);
     for g in SURFACE {
-        if g.name == "bus" {
-            root = root.subcommand(bus::command());
-            continue;
-        }
-        if g.name == "forge" {
-            root = root.subcommand(forge_cmd::command());
-            continue;
-        }
-        if g.name == "team" {
-            root = root.subcommand(team_cmd::command());
-            continue;
-        }
-        if g.name == "serve" {
-            root = root.subcommand(serve_cmd::command());
-            continue;
-        }
-        if g.name == "audit" {
-            root = root.subcommand(audit::command());
-            continue;
-        }
-        if g.name == "usage" {
-            root = root.subcommand(usage::command());
-            continue;
-        }
-        if g.name == "peripheral" {
-            root = root.subcommand(peripheral::command());
-            continue;
-        }
-        if g.name == "otel" {
-            root = root.subcommand(otel::command());
-            continue;
-        }
-        if g.name == "review" {
-            root = root.subcommand(review::command());
-            continue;
-        }
-        if g.name == "lab" {
-            root = root.subcommand(lab::command());
-            continue;
-        }
-        if g.name == "fun" {
-            root = root.subcommand(fun_cmd::command());
+        if let Some(built) = own_command(g.name) {
+            root = root.subcommand(built);
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -679,6 +663,8 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("scan", _) => scan_cmd::run(gm),
+        ("loop", _) => loop_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),

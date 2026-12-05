@@ -65,8 +65,12 @@ is committed with the score, every other change is reverted (`git restore`),
 and each row goes into `.foremain/loops/<name>.results.tsv`. The shape follows
 Andrej Karpathy's `autoresearch` and Geoffrey Huntley's Ralph loop.
 
-The runner that does this unattended (`foremain loop run`, design 15.3) is designed, not built.
-Until it is, run the iterations yourself by exactly these rules.
+`foremain loop new <name>` writes the program file to fill in, and `foremain
+loop run <name>` runs it in the loop's own worktree (design 15.3). With
+`runner: interactive`, the first run records the baseline; after that, make one
+change and run `foremain loop run <name> --idea "<what you tried>"` to score it.
+With `runner: codex`, each iteration is one headless turn until the cap.
+`foremain loop status`, `stop` and `finish` show, end and sum up the loop.
 
 ## Unattended-run checklist
 

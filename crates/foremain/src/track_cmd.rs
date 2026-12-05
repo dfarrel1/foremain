@@ -592,6 +592,23 @@ fn pickup(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
             repo.rel(&store.completed_path(&name))
         );
     }
+    // A claim posted on the bus by another person holds the name on every
+    // teammate's machine before their record is pushed.
+    let claims = crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd)?;
+    if let Some(b) = &claims {
+        let (me, my_party) = b.me();
+        if let Some(h) = b.held().get(&format!("track:{name}"))
+            && let Some(other) = h
+                .holders
+                .iter()
+                .find(|x| x.owner != me || x.party != my_party)
+        {
+            return Err(format!(
+                "track {name:?} is claimed by {}@{} on the bus (since {})\n  why: two people on one track write over each other's work\n  fix: pick another name, or ask {} to release it (foremain asks raise --route person:{} ...)",
+                other.owner, other.party, other.ts, other.owner, other.owner
+            ));
+        }
+    }
     let place = work_place(ctx, repo, &name, m.get_flag("master"));
     let flags = rules::Pickup {
         scope: s(m, "scope"),
@@ -622,6 +639,33 @@ fn pickup(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
         );
     }
     stage(repo, &path, "pickup", &name, io);
+    if let Some(b) = &claims {
+        let paths = if t.paths.is_empty() {
+            t.scope.clone()
+        } else {
+            t.paths.clone()
+        };
+        for o in b.overlaps(&paths) {
+            say!(io.err, "warning: {}", o.warning());
+        }
+        let mut c = foremain_core::claim::Claim::new(
+            &format!("track:{name}"),
+            foremain_core::claim::Action::Take,
+        );
+        c.paths = paths;
+        if !t.eta.is_empty() {
+            c.eta = Some(t.eta.clone());
+        }
+        match b.post(&c) {
+            Ok((ns, note)) => {
+                say!(io.err, "  claim posted on {ns}");
+                if let Some(n) = note {
+                    say!(io.err, "  {n}");
+                }
+            }
+            Err(e) => say!(io.err, "  claim not posted: {e}"),
+        }
+    }
     Ok(0)
 }
 
@@ -913,6 +957,20 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
         )
     })?;
     say!(io.err, "released {name:?}: {}", repo.rel(&done_path));
+    match crate::claims::ClaimBus::from_vars(&ctx.vars, &ctx.cwd) {
+        Ok(Some(bus)) => {
+            let claim = foremain_core::claim::Claim::new(
+                &format!("track:{name}"),
+                foremain_core::claim::Action::Release,
+            );
+            match bus.post(&claim) {
+                Ok((ns, _)) => say!(io.err, "  release posted on {ns}"),
+                Err(e) => say!(io.err, "  release not posted: {e}"),
+            }
+        }
+        Ok(None) => {}
+        Err(e) => say!(io.err, "  release not posted: {e}"),
+    }
     say!(
         io.err,
         "  next: fill in summary: (goal, work and result, one plain paragraph for a cold reader)"

@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LoopView",
+  "description": "One loop: its program, results and state (`loop.v1`).",
+  "type": "object",
+  "properties": {
+    "baseline": {
+      "description": "The baseline score.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "best": {
+      "description": "The best score so far.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "direction": {
+      "$ref": "#/$defs/Direction"
+    },
+    "editable": {
+      "description": "Paths an iteration may change.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "goal": {
+      "description": "The goal, the program file's prose.",
+      "type": "string"
+    },
+    "guard": {
+      "description": "The guard command.",
+      "type": "string"
+    },
+    "iterations": {
+      "description": "Iterations run, the baseline not counted.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "max_iterations": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "max_minutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "metric": {
+      "description": "The metric command.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The loop's name (its program file is `.foremain/loops/<name>.md`).",
+      "type": "string"
+    },
+    "pid": {
+      "description": "The running process, while running.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "rows": {
+      "description": "Every row of the results table, oldest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Row"
+      }
+    },
+    "runner": {
+      "description": "`interactive`, `codex` or `claude-code`.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "started_unix": {
+      "description": "When the running process started (Unix seconds), while running.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "state": {
+      "$ref": "#/$defs/State"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "goal",
+    "runner",
+    "direction",
+    "metric",
+    "guard",
+    "editable",
+    "iterations",
+    "state",
+    "rows"
+  ],
+  "$defs": {
+    "Direction": {
+      "description": "Which way the metric improves.",
+      "type": "string",
+      "enum": [
+        "higher",
+        "lower"
+      ]
+    },
+    "Outcome": {
+      "description": "What an iteration came to.",
+      "oneOf": [
+        {
+          "description": "The score of the starting commit, before any change.",
+          "type": "string",
+          "const": "baseline"
+        },
+        {
+          "description": "Better than the best so far: committed.",
+          "type": "string",
+          "const": "kept"
+        },
+        {
+          "description": "No better, the guard failed, or nothing changed: restored.",
+          "type": "string",
+          "const": "reverted"
+        },
+        {
+          "description": "A path outside `editable`, or the program file, changed: the whole\niteration was restored without scoring.",
+          "type": "string",
+          "const": "violation"
+        }
+      ]
+    },
+    "Row": {
+      "description": "One row of `.foremain/loops/<name>.results.tsv`.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The kept commit, or the starting commit on the baseline row; empty\notherwise.",
+          "type": "string"
+        },
+        "idea": {
+          "description": "What the iteration tried, in one line.",
+          "type": "string"
+        },
+        "iteration": {
+          "description": "0 for the baseline, then 1, 2, ...",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "runner": {
+          "description": "`interactive`, `codex` or `claude-code`.",
+          "type": "string"
+        },
+        "score": {
+          "description": "The metric's score; none when the iteration was not scored.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "iteration",
+        "runner",
+        "outcome",
+        "commit",
+        "idea"
+      ]
+    },
+    "State": {
+      "description": "Whether a loop is running.",
+      "oneOf": [
+        {
+          "description": "No live process holds the lock.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "A live process holds the lock.",
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "description": "Running, and asked to end after its current iteration.",
+          "type": "string",
+          "const": "stopping"
+        }
+      ]
+    }
+  }
+}
