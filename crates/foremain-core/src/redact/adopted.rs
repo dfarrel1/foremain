@@ -324,8 +324,9 @@ fn line_of(text: &str, start: usize, end: usize) -> &str {
     &text[a..b]
 }
 
-/// The byte ranges of every secret the adopted rules find in `text`.
-fn spans(text: &str) -> Vec<(usize, usize)> {
+/// The byte ranges of every secret the adopted rules find in `text`, each
+/// with where its rule's whole match starts.
+fn spans(text: &str) -> Vec<(usize, usize, usize)> {
     let set = &*SET;
     let lower = text.to_lowercase();
     let mut out = Vec::new();
@@ -357,16 +358,21 @@ fn spans(text: &str) -> Vec<(usize, usize)> {
             {
                 continue;
             }
-            out.push((m.start(), m.end()));
+            out.push((m.start(), m.end(), whole.start()));
         }
     }
     out
 }
 
 /// `text` with every secret the adopted rules find replaced by `with`,
-/// except a secret `keep` says to keep (references such as `$VAR`).
-pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str) -> bool) -> String {
-    let mut spans = spans(text);
+/// except one `keep` says to keep, given the text its rule matched before
+/// it and the secret (references such as `$VAR`, identifying UUIDs).
+pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str, &str) -> bool) -> String {
+    let mut spans: Vec<(usize, usize)> = spans(text)
+        .into_iter()
+        .filter(|&(a, b, w)| !keep(&text[w..a], &text[a..b]))
+        .map(|(a, b, _)| (a, b))
+        .collect();
     if spans.is_empty() {
         return text.to_owned();
     }
@@ -382,11 +388,7 @@ pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str) -> bool) -> String {
     let mut at = 0;
     for (a, b) in merged {
         out.push_str(&text[at..a]);
-        if keep(&text[a..b]) {
-            out.push_str(&text[a..b]);
-        } else {
-            out.push_str(with);
-        }
+        out.push_str(with);
         at = b;
     }
     out.push_str(&text[at..]);

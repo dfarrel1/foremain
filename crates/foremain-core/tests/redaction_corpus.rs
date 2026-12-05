@@ -91,9 +91,9 @@ fn the_corpus_is_the_same_every_run_and_covers_every_category() {
 }
 
 /// The rules leave foremAIn's own prose alone: over the design document,
-/// the README, the team end-to-end guide and the changelog, at most one
-/// line changes (the line of design 39.6 that lists credential forms as
-/// examples).
+/// the README, the team end-to-end guide and the changelog, at most three
+/// lines change (the three lines of design 39.6 that list credential
+/// forms as examples).
 #[test]
 fn foremains_own_documents_are_left_alone() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -117,5 +117,32 @@ fn foremains_own_documents_are_left_alone() {
         &format!("{} of {lines} lines changed\n", changed.len()),
     );
     assert!(lines > 1000, "the documents were not read");
-    assert!(changed.len() <= 1, "lines changed: {changed:#?}");
+    assert!(changed.len() <= 3, "lines changed: {changed:#?}");
+}
+
+/// Most UUIDs are identifiers. `fixtures/uuid-logs.txt` is 400 entries of
+/// ordinary log and config output (request, trace, session, user, client,
+/// token, key, order and job ids, `X-Request-ID`, Kubernetes uids), made by
+/// a seeded generator; redaction changes none of them. A UUID after a
+/// credential name or a vendor whose UUIDs are credentials is withheld.
+#[test]
+fn uuids_that_identify_are_kept_and_uuid_credentials_are_withheld() {
+    let logs = include_str!("fixtures/uuid-logs.txt");
+    let changed: Vec<&str> = logs.lines().filter(|l| redact::secrets(l) != *l).collect();
+    println!(
+        "UUID log lines changed: {} of {}",
+        changed.len(),
+        logs.lines().count()
+    );
+    assert!(changed.is_empty(), "{changed:#?}");
+    let u = "824fef2e-8faa-16ab-381c-ebf454d288ac";
+    for line in [
+        format!("HEROKU_API_KEY={u}"),
+        format!("cypress = \"{u}\""),
+        format!("postmark: \"{u}\""),
+        format!("api_key: {u}"),
+        format!("SNYK_TOKEN={u}"),
+    ] {
+        assert!(!redact::secrets(&line).contains(u), "{line}");
+    }
 }

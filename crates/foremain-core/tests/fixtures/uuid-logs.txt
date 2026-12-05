@@ -1,0 +1,420 @@
+2026-12-05T10:09:25Z INFO scheduler request_id=892f902b-d23f-4824-928b-2f330c5c7fd0 method=GET path=/v1/items status=200 dur_ms=97
+{"ts": "2026-12-05T11:37:03Z", "level": "info", "trace_id": "099950d8-36f6-45cc-81e7-4ef5e8e25d94", "span_id": "11e20b8f-6b0d-44", "msg": "handled request"}
+2026-12-05T07:05:35Z WARN auth session_id: 90c192cf-d3ac-44af-8f21-ddb66cad4a26 user_id: a170b338-3926-4059-b28c-105d1fb17c23 reason=expired
+  resource_id: "0cb1e29c-658c-4a14-95e6-0af593bd04cf"
+2026-12-05T07:02:35Z INFO token refresh ok token_id=6b4cb242-4a23-4596-a217-beaddbc496cb client_id=92276658-1e27-41c0-8a6a-63ec24ede6a4
+2026-12-05T09:35:52Z DEBUG api: correlation=94e3bf91-1a61-4be2-ae44-158bae97ba94 upstream=billing
+{"event": "order.created", "order": "b64ce422-8c38-4b29-98f1-35d25f557203", "customer": "9e7769b1-0f42-45b4-907a-70c31012f037", "tenant": "881ed162-ae2e-4154-bf15-052434b9b5df"}
+key_id = "7403e430-ec66-4787-95e7-61d17731af10"
+2026-12-05T11:19:15Z INFO job c7a2ea20-b2f1-4c94-ae05-319acb5c7427 finished in 16s
+  - name: worker-9
+    uid: 57ee05cd-e009-42c7-bebf-f20686734721
+2026-12-05T23:28:18Z ERROR db: deadlock tx=1e398f10-12bd-4ace-baec-bd389be4bcfc retry=1
+subscription: eeeacbe2-26e8-4555-9790-f82ec1d3fcff
+2026-12-05T15:26:02Z INFO apikey lookup for account_id=c3baea9e-13de-4f86-ab10-31d0f646e1f4 found=true
+X-Request-ID: 57124242-5051-41cc-917f-9acae01f5057
+2026-12-05T22:22:38Z INFO deploy release=74c9df6a-cc01-4cdd-9474-031b7f26144b env=staging
+"secretRef": {"name": "db", "uid": "b2715945-795e-4229-851a-bd81f1d69ed6"}
+auth_request: a5aa3c81-4f42-4dcb-b394-fb36bb2d420f state=pending
+2026-12-05T18:43:52Z INFO upload object=62c33a4f-b774-4b52-88db-40af72158370.png bucket=media
+device: 2b0537e6-5aff-4229-b631-a992f0ce5835
+2026-12-05T19:07:31Z INFO cypress run 49952399-c4aa-4ac1-b7dc-76fb0f17a300 spec=login.cy.ts passed
+2026-12-05T04:47:15Z INFO worker request_id=7f1b103c-df15-42b0-aab4-77d26415479c method=GET path=/v1/items status=200 dur_ms=83
+{"ts": "2026-12-05T05:28:25Z", "level": "info", "trace_id": "230d977e-e225-4159-8720-771f8ca81811", "span_id": "8cdb305f-dd2e-46", "msg": "handled request"}
+2026-12-05T08:45:26Z WARN auth session_id: e25a7605-aec6-4024-9bd8-6d40fc891b4a user_id: 26a2c0bd-3b12-47ff-b52d-df5d616499c9 reason=expired
+  resource_id: "0316909e-3bbb-49ea-a894-8c893b618676"
+2026-12-05T15:53:37Z INFO token refresh ok token_id=010c4759-482c-4cbc-8343-5cc52eae05cf client_id=5e8766ed-88da-4401-ab40-13ef254b0c4e
+2026-12-05T19:36:20Z DEBUG api: correlation=dbf4a8b2-b0c4-412d-a020-3626f3fe39c0 upstream=billing
+{"event": "order.created", "order": "74e69a5d-0dd2-4a65-bd62-8881ad1b72db", "customer": "f3aed0b6-c7ac-4491-9ef8-8334e647cb8f", "tenant": "8f2c6ec8-cc41-49a3-ae3a-2b7fdfe01893"}
+key_id = "a260cd0b-7b45-445c-9a81-682c64e50cad"
+2026-12-05T12:03:12Z INFO job 70ccec31-3571-410a-bc13-2d0d113db17d finished in 11s
+  - name: worker-29
+    uid: 9118bb16-000f-49c8-9a35-8ca00d75985d
+2026-12-05T04:34:06Z ERROR db: deadlock tx=068739fa-9d1d-42a0-9d15-8a2ff2ee4e45 retry=1
+subscription: a268aa87-2607-479d-a050-914a9d33a01c
+2026-12-05T08:22:38Z INFO apikey lookup for account_id=1d87cec3-1f72-46ab-b961-fd925d39d0a8 found=true
+X-Request-ID: 24e4e25a-15fc-499e-8fd5-8dbe7bdc968b
+2026-12-05T03:47:21Z INFO deploy release=d42fddbb-7a86-47a2-83c7-1b9abd87a865 env=staging
+"secretRef": {"name": "db", "uid": "f3b7a50d-f373-4a53-b488-f87605e999f3"}
+auth_request: 06ec41ad-ea05-4543-8b0d-590bb0a844e5 state=pending
+2026-12-05T16:19:41Z INFO upload object=d86f40f6-b239-43c7-974c-77a2dd02de92.png bucket=media
+device: c59db916-5b0e-476f-aac3-4446e883a1d4
+2026-12-05T07:34:34Z INFO cypress run a2eddbbd-5464-4cc2-80b0-c08bc7702420 spec=login.cy.ts passed
+2026-12-05T07:39:51Z INFO search request_id=31f51707-da45-418a-8221-6b02fc241d0b method=GET path=/v1/items status=200 dur_ms=826
+{"ts": "2026-12-05T07:52:25Z", "level": "info", "trace_id": "332dd331-3a0b-4965-8da6-c6fdbd685167", "span_id": "bb2313f5-5b06-45", "msg": "handled request"}
+2026-12-05T00:01:50Z WARN auth session_id: 3192b704-4259-4052-b8e4-b98d4787f93b user_id: 5822cb77-f4de-4c08-9aea-6429b1491e24 reason=expired
+  resource_id: "f47aebdd-597a-4ecf-bcf0-0fecb91ee9e5"
+2026-12-05T11:05:14Z INFO token refresh ok token_id=325b55dd-7857-4976-ba12-917c1a26f889 client_id=9fc2d0a1-7b8f-4ab5-b451-d0135675f6ad
+2026-12-05T19:53:00Z DEBUG api: correlation=5810d60e-a729-41b9-a8c1-47437abec539 upstream=billing
+{"event": "order.created", "order": "63771407-e8e7-4789-9eb2-0109a91c2439", "customer": "330698a1-c009-4492-b624-6771c8450070", "tenant": "6f15b6ad-2db3-497f-a396-39be7a605a91"}
+key_id = "b8c9817a-f8be-4831-b237-e45acd02c5e1"
+2026-12-05T12:29:25Z INFO job b98c67c2-15bd-448f-b261-49edbe4c5ce6 finished in 11s
+  - name: worker-49
+    uid: 77216e9e-e7a4-4309-973f-798626b1cffc
+2026-12-05T20:09:39Z ERROR db: deadlock tx=796f74ad-faf5-4496-988a-f3fbd39630d6 retry=1
+subscription: 2188287e-8c5c-415f-8c74-fc1e27e9e06f
+2026-12-05T00:00:51Z INFO apikey lookup for account_id=1a4f44f9-a651-4445-b9f3-635cf88c422b found=true
+X-Request-ID: df2a8b79-fc8e-40b3-af0e-228923a5ef88
+2026-12-05T06:52:55Z INFO deploy release=3678bc8d-4078-4f0a-872a-98d23606defc env=staging
+"secretRef": {"name": "db", "uid": "4265bb31-5374-4902-9620-bf0dc38084a0"}
+auth_request: bd6b881a-e8f6-40bd-8f97-7044218e0b7b state=pending
+2026-12-05T11:57:29Z INFO upload object=e77ffe48-d0a6-4c17-9556-585ea997f351.png bucket=media
+device: 2179b37d-806c-40b5-a0cf-ab4ceaefc4d2
+2026-12-05T17:09:33Z INFO cypress run 70ac06ac-df70-4017-84c9-d78d82b33599 spec=login.cy.ts passed
+2026-12-05T05:38:00Z INFO search request_id=243d3570-2c1e-4a1f-a659-74a7cc966f46 method=GET path=/v1/items status=200 dur_ms=485
+{"ts": "2026-12-05T19:46:07Z", "level": "info", "trace_id": "aead44b0-5373-40e5-8fcf-31ca8e752fdf", "span_id": "7b8444d1-8e31-40", "msg": "handled request"}
+2026-12-05T03:56:35Z WARN auth session_id: 46e40990-30f9-4058-bf9d-52f90e8bec94 user_id: 81f98b52-1905-4591-85b2-e75a0acd8be1 reason=expired
+  resource_id: "1038f0b5-e998-40ee-a4dd-f9b9c28ee907"
+2026-12-05T14:20:39Z INFO token refresh ok token_id=831d03bf-9b2b-46c0-816b-ee06f92e2339 client_id=73ccef03-46f5-41b4-b156-d1ad330c16a3
+2026-12-05T16:34:51Z DEBUG api: correlation=3f665ede-f106-47ce-81fc-069e7a609683 upstream=billing
+{"event": "order.created", "order": "4274a3eb-ed84-491e-b132-bf2de040015c", "customer": "f179f2d2-e48b-4662-8f3c-4be3ec3b9605", "tenant": "231b3e14-7291-45bd-970a-39d133dcd77f"}
+key_id = "abd0d7fb-1292-4185-90e4-0d54712ea6b3"
+2026-12-05T07:27:04Z INFO job c8b007ee-4d82-4eac-ab62-86cd3672d6ae finished in 8s
+  - name: worker-69
+    uid: 40cbacd0-249a-4584-9dbe-3023a906922f
+2026-12-05T04:29:14Z ERROR db: deadlock tx=65f42986-1818-4af4-b3d7-4f82bf268ea0 retry=1
+subscription: b4d19ec1-2955-46f0-b945-336bd51b1815
+2026-12-05T13:32:25Z INFO apikey lookup for account_id=5b4b1b75-321c-4296-abd8-c67656d050cd found=true
+X-Request-ID: 8dd63cb9-5685-4624-84fc-d5555daf106d
+2026-12-05T14:28:45Z INFO deploy release=84768b8c-54dd-4ba5-a264-67ba04a10547 env=staging
+"secretRef": {"name": "db", "uid": "fc2e6a59-1ce3-4c0c-9075-5c97f5f554ed"}
+auth_request: 0a227385-459c-445c-83fc-052715850a03 state=pending
+2026-12-05T05:17:48Z INFO upload object=d97e967b-6c18-4982-91dc-ec53212a8d9b.png bucket=media
+device: eb4ed2e3-895e-4b6b-a63c-fa5e67ec326a
+2026-12-05T16:36:31Z INFO cypress run 4770a087-16e6-4ec3-93b9-7377b34e8ece spec=login.cy.ts passed
+2026-12-05T01:51:44Z INFO billing request_id=44d82a53-1289-4afa-a531-69606ce193c2 method=GET path=/v1/items status=200 dur_ms=18
+{"ts": "2026-12-05T20:05:51Z", "level": "info", "trace_id": "db31ccd2-9bb1-43e1-9570-266b42b38755", "span_id": "dcded204-43b3-4f", "msg": "handled request"}
+2026-12-05T03:29:00Z WARN auth session_id: 6af25748-8d95-4c31-be8a-d4a156d2a68c user_id: 9f27f52c-4492-44d2-aa59-679aed3a32a8 reason=expired
+  resource_id: "1c0502c6-f029-4531-bd0a-270bb5a432cf"
+2026-12-05T05:16:03Z INFO token refresh ok token_id=4fdebbec-eea7-4b64-b3a7-15682e5f950c client_id=c26e7a42-87f5-4ddd-8e14-d571a0f096da
+2026-12-05T06:18:28Z DEBUG api: correlation=4540f426-2d8a-48c0-ac12-7e938005ce74 upstream=billing
+{"event": "order.created", "order": "03edb920-0975-4340-801d-68fbfe977c56", "customer": "8d118e37-8172-4a07-bbab-27f604b8157d", "tenant": "7989e9d0-83a4-4629-b080-3889fa619774"}
+key_id = "a66d58b5-d1a4-401e-a887-ae221b35411b"
+2026-12-05T13:42:31Z INFO job 64a149f5-e383-4b9e-95a9-422a8bc08311 finished in 33s
+  - name: worker-89
+    uid: 32d90dcd-57bb-4d97-bac4-da9afb813921
+2026-12-05T22:46:40Z ERROR db: deadlock tx=58f92dea-fd4b-4030-a79a-44dd23c49cae retry=1
+subscription: bdaaea00-a01d-416f-921a-e3e603a63966
+2026-12-05T08:27:10Z INFO apikey lookup for account_id=d75d6769-aa4c-4c60-95a0-cce60e2ec40a found=true
+X-Request-ID: 99498ac4-482c-478e-b88e-de10aba8b9b3
+2026-12-05T07:44:18Z INFO deploy release=28541424-2f73-4b05-b59e-b5590b94af3a env=staging
+"secretRef": {"name": "db", "uid": "54348156-f637-4468-9d38-5e064363e5d9"}
+auth_request: 4f3e885e-e1e4-47b7-b735-efe608d18011 state=pending
+2026-12-05T06:22:11Z INFO upload object=1579da0a-61b2-480c-95d8-5e8d00460d69.png bucket=media
+device: 81365acc-3f88-4f59-b373-6dcca7f0c99e
+2026-12-05T00:05:16Z INFO cypress run 66465d28-24d4-489c-96fa-1421d129d067 spec=login.cy.ts passed
+2026-12-05T18:02:25Z INFO api request_id=3b996870-a132-4b9d-8de2-f8ad4cb59aa7 method=GET path=/v1/items status=200 dur_ms=87
+{"ts": "2026-12-05T18:33:54Z", "level": "info", "trace_id": "e48e9e02-a854-4834-a7be-9ab1c0236e49", "span_id": "98b81c66-e10c-46", "msg": "handled request"}
+2026-12-05T12:48:20Z WARN auth session_id: 26433798-7e83-4904-bc17-3498b87e4e2b user_id: a4aa07b4-9e63-47d4-b962-45d348bfcbcf reason=expired
+  resource_id: "8352bc85-e456-459c-b70a-f5f2d5d5891f"
+2026-12-05T20:27:46Z INFO token refresh ok token_id=23a9a9da-816b-4332-8fed-943bb3783a7c client_id=811e7616-c0bb-46ed-8614-f504e8ee65a1
+2026-12-05T18:53:52Z DEBUG api: correlation=afbc9ca9-d38f-4c45-841d-cd94cdff5a1c upstream=billing
+{"event": "order.created", "order": "b17dd255-f4c1-4226-aed2-3b0fb6104b84", "customer": "07fa22f7-15c8-41ff-badd-6527a4946d15", "tenant": "5c57532b-a31a-49dd-a212-65400ab77988"}
+key_id = "a0b55864-0cff-4054-8efb-a442738e0b77"
+2026-12-05T00:40:34Z INFO job 4387ee7b-7d42-446f-be9b-768fae4001e3 finished in 1s
+  - name: worker-109
+    uid: e5d9fe81-80c2-45f1-aeb8-9ff1bf8e51aa
+2026-12-05T17:05:42Z ERROR db: deadlock tx=bc9e28ea-bee8-4626-90e8-ad0186a74a63 retry=1
+subscription: 3c1ae917-43fb-4fbc-989c-36b2130f27b2
+2026-12-05T23:48:13Z INFO apikey lookup for account_id=f9c9c679-a661-462c-bd65-680c3b1185d9 found=true
+X-Request-ID: e91457db-7aa0-48f1-93a5-397f61ef7bd1
+2026-12-05T21:18:49Z INFO deploy release=a48c1d5c-a1fe-4624-9df2-025f0bf7a4bd env=staging
+"secretRef": {"name": "db", "uid": "a6caf4a3-4102-4aed-94ef-125a25bda659"}
+auth_request: 03312ead-2229-40ae-9158-d4a89f03bc5a state=pending
+2026-12-05T15:03:31Z INFO upload object=197a14e2-ac08-4ba5-b8f6-59ac44ce4ab3.png bucket=media
+device: 843baee9-b578-409c-8a75-91f27d575d17
+2026-12-05T09:29:29Z INFO cypress run fe48ef63-1e56-4408-8465-3cde776200b5 spec=login.cy.ts passed
+2026-12-05T17:12:19Z INFO api request_id=4a227f39-047b-4c10-b912-ef4aefae5d4e method=GET path=/v1/items status=200 dur_ms=470
+{"ts": "2026-12-05T02:52:32Z", "level": "info", "trace_id": "fe749e67-730f-47f1-be9e-b4adf7d5f124", "span_id": "eaa3556c-35b7-44", "msg": "handled request"}
+2026-12-05T06:04:37Z WARN auth session_id: 86292bb5-bf5b-411b-a449-1df6171e1a8c user_id: 21f267e2-5c0b-440f-b3e6-ca734305e986 reason=expired
+  resource_id: "1cd86fc1-e309-4619-8791-c2e9823d11ed"
+2026-12-05T22:23:14Z INFO token refresh ok token_id=7c73b6c9-e04b-4dce-a5d0-0a4d7f7595b5 client_id=00eb4e11-28b8-4073-865b-8c3564e27602
+2026-12-05T15:43:28Z DEBUG api: correlation=24056360-ba28-4679-8d4c-a9c767c98fb9 upstream=billing
+{"event": "order.created", "order": "54d1ac6b-d719-4189-9ef3-ea4450ea7da7", "customer": "569908f6-c030-4b21-9315-8ce400721f84", "tenant": "f09c0afb-1ebb-4794-a5f4-56aad6cff718"}
+key_id = "40d28406-4a32-4e2d-bd6a-996de6cd10f1"
+2026-12-05T11:04:25Z INFO job 96d4480f-deb6-4ae7-bfb0-dd9e63e19869 finished in 5s
+  - name: worker-129
+    uid: 0c5b4c59-dab0-4929-8670-9312c172b298
+2026-12-05T08:06:03Z ERROR db: deadlock tx=a28cf7b1-491e-49f5-a977-66fbd5ad5360 retry=1
+subscription: 3099f271-50cb-407a-82ce-786f6fad7936
+2026-12-05T11:50:27Z INFO apikey lookup for account_id=c2fbd8a3-cfdc-4257-876d-490ae25f4b1c found=true
+X-Request-ID: 8c9a3751-8ddc-483c-b0d1-ab56e02f9a72
+2026-12-05T06:46:05Z INFO deploy release=692fd360-bb7b-438e-aef7-95cd0caa7612 env=staging
+"secretRef": {"name": "db", "uid": "4944f2ce-de96-4a6d-a4fd-57c523797d45"}
+auth_request: 2bb71c68-2097-498c-8cd3-e418ed4142ba state=pending
+2026-12-05T15:26:21Z INFO upload object=bd313bee-4178-4bc6-8c3a-c6fc48208231.png bucket=media
+device: 4d039b72-3d19-46ac-a7ef-4f5d67fd5499
+2026-12-05T15:35:42Z INFO cypress run a4a915d0-2ad6-4ce9-9ea7-722864f54969 spec=login.cy.ts passed
+2026-12-05T05:04:13Z INFO gateway request_id=8ce621ef-7f40-4bc8-8fd3-dd72e7ecfd0c method=GET path=/v1/items status=200 dur_ms=226
+{"ts": "2026-12-05T14:58:21Z", "level": "info", "trace_id": "6d6b987a-7330-4b95-825e-114fff18fe33", "span_id": "3e7c6567-3141-47", "msg": "handled request"}
+2026-12-05T02:11:21Z WARN auth session_id: 3d376642-51bc-477a-9751-f5798e4dc3a3 user_id: 91d277f2-cf32-4d63-8223-b8aa5e49422a reason=expired
+  resource_id: "6201a9d3-69ac-4f03-9ee0-a843bfe98f8c"
+2026-12-05T13:47:33Z INFO token refresh ok token_id=56947a7a-452e-404d-a07a-473235c2e229 client_id=470b4fad-7f86-4d5f-8fe3-21ecc08a58d7
+2026-12-05T18:23:08Z DEBUG api: correlation=a12f3a94-877b-45cb-80de-8b3eafcf0e77 upstream=billing
+{"event": "order.created", "order": "66567bc4-6272-42f8-bf9a-a884e59409c1", "customer": "f435a573-6e8c-494e-b223-c68aa5529b05", "tenant": "df75c883-d078-44b7-9943-55414fe04802"}
+key_id = "e54c5de6-c381-4ce6-b5a2-90616cd9e62a"
+2026-12-05T15:37:31Z INFO job ee241c43-643a-49e2-92b9-2a01000bb5f9 finished in 60s
+  - name: worker-149
+    uid: c879b663-3f9b-4bb2-b2ee-6a2ef8e4cb5c
+2026-12-05T03:14:09Z ERROR db: deadlock tx=ae9c78bd-f8cd-4ec3-85b9-c09a26edf1bd retry=1
+subscription: c3c9f7e3-d8b4-4831-a5b8-9b2fb374fab6
+2026-12-05T14:05:35Z INFO apikey lookup for account_id=c844b8fd-0059-465a-8a1f-b43bc6e0673a found=true
+X-Request-ID: b70ba858-a53f-4dc9-899f-9c9feb7fe26b
+2026-12-05T09:08:40Z INFO deploy release=6ffb726a-a2e3-493a-873b-99034075916e env=staging
+"secretRef": {"name": "db", "uid": "86417b60-4ce3-40cc-9202-952f197536b1"}
+auth_request: 99df209b-ca5d-4e7d-b93c-bcdd42c927b9 state=pending
+2026-12-05T00:00:34Z INFO upload object=47529194-75ef-4233-bf12-5eb44d307fe4.png bucket=media
+device: 86ba22dd-79ad-4999-be0b-25cde23f03cc
+2026-12-05T07:35:15Z INFO cypress run b4642ea4-696c-43d6-b5ea-d065077ef32a spec=login.cy.ts passed
+2026-12-05T20:19:03Z INFO api request_id=aca99fd0-e285-4ec6-bf91-428631b1891a method=GET path=/v1/items status=200 dur_ms=663
+{"ts": "2026-12-05T13:05:16Z", "level": "info", "trace_id": "ecd7570b-6ca0-4496-aad7-c7c03a53c176", "span_id": "08ba9bd9-7e31-4a", "msg": "handled request"}
+2026-12-05T22:21:45Z WARN auth session_id: 6577bb54-aebc-40aa-9cc0-ff066ba99d01 user_id: 4ac7ccc3-cc0c-4682-81ba-985a32b558fd reason=expired
+  resource_id: "f848a956-7ee5-4857-b489-3498114340ff"
+2026-12-05T06:19:49Z INFO token refresh ok token_id=7711b757-3b16-4943-b1a5-9c4ad1ebd086 client_id=e3ab6283-c2ae-45d2-83d8-7a9738b079e1
+2026-12-05T09:06:39Z DEBUG api: correlation=e57f7691-2ff3-423c-9c2f-67237eea6fe1 upstream=billing
+{"event": "order.created", "order": "f2e2054d-0e71-497a-aa50-b96fe90fb651", "customer": "64b9cb1c-ec03-4e6b-a579-5c189844f476", "tenant": "f95fe8a0-060c-4804-b683-d4bc0dea6e4e"}
+key_id = "2f217e72-0f65-4638-b5b9-4af30d456be0"
+2026-12-05T12:28:57Z INFO job bb93c8eb-506f-48ac-a232-8994b647e8a8 finished in 8s
+  - name: worker-169
+    uid: a70828a7-2f7d-4a08-b0d0-a2b8544940e1
+2026-12-05T16:47:29Z ERROR db: deadlock tx=b9b253e3-aa18-4345-8fd3-e758082a2f4d retry=1
+subscription: 2b54af77-7143-4e1d-94ea-2061fc27d683
+2026-12-05T03:00:05Z INFO apikey lookup for account_id=6b911f97-59f9-4b79-94ac-e1cb47a164e4 found=true
+X-Request-ID: c4cba038-5b4c-4d73-a150-2dee35185376
+2026-12-05T09:52:51Z INFO deploy release=b48bb075-0c9c-40ef-9677-74ef6eb4fff8 env=staging
+"secretRef": {"name": "db", "uid": "316a2a12-7243-447c-ab64-c5c48aa1a59c"}
+auth_request: a1b49bf7-07c0-409c-b97b-1538e5a15b79 state=pending
+2026-12-05T13:15:51Z INFO upload object=0a68013d-679f-4d9e-8444-5aaea01ac23a.png bucket=media
+device: 0fdf7cc6-eb8a-45fc-8da7-907710053d2c
+2026-12-05T08:12:47Z INFO cypress run 56cd42d2-9b09-4b55-a607-7d7910170d2b spec=login.cy.ts passed
+2026-12-05T11:17:21Z INFO gateway request_id=b77570a4-bf16-4da7-831d-bc3f0b286c70 method=GET path=/v1/items status=200 dur_ms=707
+{"ts": "2026-12-05T10:59:17Z", "level": "info", "trace_id": "c1726f06-b8b8-4270-80f7-2d3c4c22cab7", "span_id": "a24c8407-ce3f-40", "msg": "handled request"}
+2026-12-05T02:01:52Z WARN auth session_id: b72fac4a-79a5-4d62-9b75-7b203bdea8c3 user_id: c6bf4fa2-f433-4bd1-b73a-fe02f4ef6142 reason=expired
+  resource_id: "7e544d56-d096-4fd6-ae10-6c0ee9de0479"
+2026-12-05T04:59:31Z INFO token refresh ok token_id=ee59b397-cd75-4e08-823a-80a22ed51b12 client_id=b12e1de2-d2a0-469d-8da6-0990bd0d8cfe
+2026-12-05T04:38:15Z DEBUG api: correlation=75f5c1a0-51cd-42f9-9c7a-615d53eab031 upstream=billing
+{"event": "order.created", "order": "32830689-830a-419e-943a-51809880e88b", "customer": "3f4f8b9d-28f1-481b-80bd-1d8464457ea4", "tenant": "08ab4ae4-a648-458c-9092-57f76862bf79"}
+key_id = "6d32a901-faf2-4ac0-a923-22d35364e64d"
+2026-12-05T03:04:16Z INFO job 18af266c-3555-46ae-9586-6ffb9fe5e399 finished in 27s
+  - name: worker-189
+    uid: 6ab6114f-2207-46c0-bbf4-49fd2c564d56
+2026-12-05T14:39:57Z ERROR db: deadlock tx=89df5e79-bf7b-4c6c-bc24-96ebac9261f1 retry=1
+subscription: 4b354e93-4b3e-40b7-9743-5571c79dbc12
+2026-12-05T08:36:17Z INFO apikey lookup for account_id=42a55162-bcf1-4cb5-8109-d8d65f7b07b8 found=true
+X-Request-ID: 27401fa0-3c49-4dbd-bece-9f2c2f8c6c08
+2026-12-05T09:56:58Z INFO deploy release=10970046-538a-41c1-b031-2932940a3537 env=staging
+"secretRef": {"name": "db", "uid": "a64ed996-3b3b-4813-86bc-2b9981e004fb"}
+auth_request: 012664f6-1a32-4537-897a-5942fdaf4513 state=pending
+2026-12-05T15:56:52Z INFO upload object=ea14843a-72c3-4a28-972e-b3a13b2a421a.png bucket=media
+device: 0ce66f73-1e84-4b36-bb9e-dacb4b2e7245
+2026-12-05T06:38:52Z INFO cypress run 133ad73d-ee1f-4de0-b1b4-932c954c2fc1 spec=login.cy.ts passed
+2026-12-05T11:32:55Z INFO billing request_id=c6664843-428b-4773-9a60-f91972f92026 method=GET path=/v1/items status=200 dur_ms=797
+{"ts": "2026-12-05T21:00:06Z", "level": "info", "trace_id": "9eb4e92e-b5af-4c8a-989d-181ca33066bd", "span_id": "5e63af16-0996-4e", "msg": "handled request"}
+2026-12-05T10:09:02Z WARN auth session_id: 09c9d592-4142-45c6-bff7-ba0d3437ccaa user_id: e9f8f71f-a6d2-4040-bb73-52c19973cf5c reason=expired
+  resource_id: "ada65cc4-68b3-43aa-93c6-9b0ad19f0be9"
+2026-12-05T11:11:39Z INFO token refresh ok token_id=080e31b0-3412-4822-93f3-88704fec0f40 client_id=7bc71df3-8c4c-4a83-bee1-4b90cb978be3
+2026-12-05T02:26:06Z DEBUG api: correlation=8cd5d187-a9fd-42ef-a532-2a48cbbc6c94 upstream=billing
+{"event": "order.created", "order": "65d464fd-29e7-4b06-a72e-d5081755c6de", "customer": "fcfd36d1-68e7-4d23-856b-312cb2061ecc", "tenant": "6af7ea31-4ebe-4880-aaf5-a86e48866d48"}
+key_id = "6a01260f-5b70-42df-a239-d3d79107756f"
+2026-12-05T13:01:55Z INFO job 5d20c6a6-cd5e-4aa0-bf22-82e6c4440054 finished in 42s
+  - name: worker-209
+    uid: 018120f8-f126-4642-b423-880b67ac56f8
+2026-12-05T13:57:10Z ERROR db: deadlock tx=172a390a-d203-4cfe-9d10-e9316c7b31e2 retry=1
+subscription: 299c858d-c5e6-462f-b5fd-f37c5d5ec1ad
+2026-12-05T04:00:03Z INFO apikey lookup for account_id=ce74b3c4-a402-4b72-a47a-abb58d323d9e found=true
+X-Request-ID: bcbc58a3-5eef-4b8b-ad5e-c9049f48250d
+2026-12-05T16:10:09Z INFO deploy release=856aab1d-296c-408c-8886-058b5912eb60 env=staging
+"secretRef": {"name": "db", "uid": "c0e908a8-7d92-4a56-a23c-70ce1bd9d912"}
+auth_request: f9bd6bbb-0b22-4431-b16d-68f3d658c99a state=pending
+2026-12-05T15:20:03Z INFO upload object=634d1952-a2e8-4ec0-ad19-557a9b8e9a82.png bucket=media
+device: e4219307-d316-45e5-b02e-f5f79ececbff
+2026-12-05T05:40:50Z INFO cypress run 678c4cb9-9efd-45d2-b8d9-e9abdb495244 spec=login.cy.ts passed
+2026-12-05T19:54:12Z INFO search request_id=37d7d190-90bf-4792-aed6-d460791397a3 method=GET path=/v1/items status=200 dur_ms=43
+{"ts": "2026-12-05T12:33:10Z", "level": "info", "trace_id": "26437a8e-1f80-44e8-9bf5-08a062320fa3", "span_id": "d0ce6bc4-b991-49", "msg": "handled request"}
+2026-12-05T06:02:56Z WARN auth session_id: ac18cd4e-c1e8-4b16-97ad-18a78ff5ba77 user_id: 52fef478-d694-4ded-aafb-429409c2cd73 reason=expired
+  resource_id: "a085da1f-d958-41e6-8cd0-326074aaf340"
+2026-12-05T09:41:26Z INFO token refresh ok token_id=6cfd4940-3fcf-4d85-9526-e3d04ee6f4ff client_id=7260ca26-5e11-4423-a8a9-ea6263a366aa
+2026-12-05T16:28:11Z DEBUG api: correlation=fc7383bf-9e6f-42b7-80e5-e81305fbec3a upstream=billing
+{"event": "order.created", "order": "c7ac6f37-9e5a-42a4-8379-023e7262b8a9", "customer": "2df83c66-d627-42b8-b552-6e31d1a80888", "tenant": "1b69567e-667c-460b-b924-dedecf7eda11"}
+key_id = "cd625a7f-177a-4334-9d86-6b346e3bbc97"
+2026-12-05T14:32:32Z INFO job a2ed8962-0a68-453a-8a6f-b154a8376dcd finished in 9s
+  - name: worker-229
+    uid: 82f0779d-b86b-44d6-8713-289150505652
+2026-12-05T02:03:48Z ERROR db: deadlock tx=a71a56c6-60bb-4aee-a516-093181012ad6 retry=1
+subscription: bb69e1f0-9d37-4731-bf01-fe8010fe52d4
+2026-12-05T22:52:07Z INFO apikey lookup for account_id=e2bce763-fb52-482f-a1b1-aed23196cd44 found=true
+X-Request-ID: afa6798a-2a44-4f93-8b83-89fbea81ad63
+2026-12-05T23:59:14Z INFO deploy release=9c461992-59d4-497f-9541-da5610c5ab83 env=staging
+"secretRef": {"name": "db", "uid": "e7b227e9-4665-4a19-9d10-6a37e58376fb"}
+auth_request: 7ae85484-eb7f-4414-b6de-2fbe80915aaf state=pending
+2026-12-05T06:37:16Z INFO upload object=51af1074-3cc6-4141-8189-ac459da968f2.png bucket=media
+device: a2f65e36-2946-4388-a749-83142e9dde73
+2026-12-05T08:43:20Z INFO cypress run cac8a61c-2b32-4da9-a078-a406e539cb16 spec=login.cy.ts passed
+2026-12-05T08:07:49Z INFO gateway request_id=5c1a7c01-dbb8-436b-a2e5-c7d70c6f2fcc method=GET path=/v1/items status=200 dur_ms=894
+{"ts": "2026-12-05T14:35:33Z", "level": "info", "trace_id": "e566e133-e1ed-4f3e-b050-864e947dbe2d", "span_id": "8923b7f6-fe32-45", "msg": "handled request"}
+2026-12-05T20:54:25Z WARN auth session_id: 43c6ed1e-5f18-4904-8c34-2416bce88796 user_id: 93cde609-5e73-452b-bd91-4b0e60307b75 reason=expired
+  resource_id: "3ae46155-7139-4e71-94d5-aea4c3bf64e9"
+2026-12-05T05:39:47Z INFO token refresh ok token_id=d1e0014e-4bdf-4851-8c5c-d43bf53e2c38 client_id=a3a51759-4f60-4846-80ef-5ec2841f92ca
+2026-12-05T18:59:42Z DEBUG api: correlation=00755f64-bba8-4df7-9009-c0a9e54e19e5 upstream=billing
+{"event": "order.created", "order": "a0288056-9db5-4658-8a7d-1dbc263cc4dc", "customer": "5d359777-833e-4d4b-aaed-88726ea6d05e", "tenant": "7d076c0b-21cc-4751-8c3b-1266e542453d"}
+key_id = "00ab68b8-0dec-43b5-85b4-c4250bab5f9f"
+2026-12-05T18:22:19Z INFO job 88bba317-5b6e-48b0-85e9-251c1b3a953c finished in 15s
+  - name: worker-249
+    uid: 5dc18bce-3445-4d5b-a23b-e9e796ceb525
+2026-12-05T19:53:30Z ERROR db: deadlock tx=efc46c08-039c-4862-a27e-e409289b8ba9 retry=1
+subscription: a361bca2-104c-468a-9886-a7ba736b1be2
+2026-12-05T04:55:42Z INFO apikey lookup for account_id=cfc31601-66e6-426d-850f-002ac83b6269 found=true
+X-Request-ID: e486737d-8ff4-4f93-9225-3c87a51b453f
+2026-12-05T11:38:41Z INFO deploy release=efe98772-9a14-475a-b199-e0b39416c610 env=staging
+"secretRef": {"name": "db", "uid": "001a2fd3-e74c-40f4-aa43-f0473f9d8024"}
+auth_request: 3cd7dcef-2f87-466e-a7ee-e0990675295f state=pending
+2026-12-05T05:03:58Z INFO upload object=9cd5f2bb-0329-402a-9adb-e533c7642bde.png bucket=media
+device: 84ac8fe6-3313-4101-a9c6-0d1b246b9480
+2026-12-05T19:41:32Z INFO cypress run d039b963-6a4d-46e6-a43d-ede7a5c8e5c5 spec=login.cy.ts passed
+2026-12-05T19:11:32Z INFO auth request_id=0c69e424-a03f-4a2b-8cde-3e5a10530be2 method=GET path=/v1/items status=200 dur_ms=742
+{"ts": "2026-12-05T15:45:34Z", "level": "info", "trace_id": "6fc820d2-d82c-4a01-a00a-673201a01d42", "span_id": "149a3e17-771b-44", "msg": "handled request"}
+2026-12-05T23:41:28Z WARN auth session_id: 1af3bda5-ff21-4d5a-b9d7-c1402ce678fe user_id: 09eff2b4-a4de-4a8d-bb77-cbb442ecdcf9 reason=expired
+  resource_id: "f15ea89d-b1f2-4d8b-acd8-7a48bfe95413"
+2026-12-05T08:45:03Z INFO token refresh ok token_id=ade25655-8dc5-48c6-a2c8-1c324417c530 client_id=ead28c16-c9d7-4c2a-af8c-3e746fa126a8
+2026-12-05T16:16:18Z DEBUG api: correlation=e4e8d8d2-f713-47dc-adb6-ce85a45a5209 upstream=billing
+{"event": "order.created", "order": "42a78500-2b76-44fe-83e5-f68481e6d6c8", "customer": "be6ed515-d77b-46d3-bc71-a896e79a95aa", "tenant": "bf03c644-28c0-4f25-b1d7-b8aa33e92723"}
+key_id = "3d3a1902-99ea-4514-941c-18d563825046"
+2026-12-05T12:58:54Z INFO job fb4e1d36-b15e-47e6-abf3-153ca1754ba6 finished in 43s
+  - name: worker-269
+    uid: 01a23b4e-b297-4b77-87d6-9991d6f75151
+2026-12-05T00:27:46Z ERROR db: deadlock tx=4ec8c223-e27f-4be8-9201-d55a3bdc2efd retry=1
+subscription: e9298400-90b1-4f30-93ea-dac395d85675
+2026-12-05T05:09:02Z INFO apikey lookup for account_id=9f395ef1-1b4f-463f-9ca5-05c106e315e3 found=true
+X-Request-ID: 0aa989b4-07e7-466b-875b-058bb363af43
+2026-12-05T04:44:41Z INFO deploy release=115d27cf-b26f-4928-8aea-de9ba245d658 env=staging
+"secretRef": {"name": "db", "uid": "5d082eea-c303-4515-9729-39b0db437386"}
+auth_request: 10e1fec9-aa06-4dd3-a42a-f0ad88ad4972 state=pending
+2026-12-05T22:24:06Z INFO upload object=1caa0c48-3402-42a6-b4aa-4a203f1fb241.png bucket=media
+device: a2592559-c0f6-41ad-8fe0-7a63e93e9707
+2026-12-05T02:52:48Z INFO cypress run 7a243b32-4990-4224-a1db-bd89a1ac6036 spec=login.cy.ts passed
+2026-12-05T03:08:06Z INFO search request_id=4b61b0fd-347a-4325-a575-3d8bc1e299a3 method=GET path=/v1/items status=200 dur_ms=327
+{"ts": "2026-12-05T10:27:16Z", "level": "info", "trace_id": "ee1addc8-41b7-4d54-99d4-a28c055ae98e", "span_id": "c285a8c6-b73c-40", "msg": "handled request"}
+2026-12-05T11:58:20Z WARN auth session_id: 80f4edd8-9a1d-4876-b6c8-a64ac4ecbfa2 user_id: 9e475394-49a3-4964-99f3-dd4579e08f86 reason=expired
+  resource_id: "84c46f72-6fbb-48f3-87ff-e38e69b52fc2"
+2026-12-05T03:22:30Z INFO token refresh ok token_id=90ebc2c3-89b2-4a18-8c51-66f0b4649035 client_id=d3eca751-dcbb-4757-b6e2-44823771690c
+2026-12-05T02:36:52Z DEBUG api: correlation=00552293-6fa1-46ac-ab9d-736449800525 upstream=billing
+{"event": "order.created", "order": "0dd09e51-fa55-4835-8021-fa1bc31e4b97", "customer": "187f132d-7da6-4370-9909-a958011dd8b3", "tenant": "d34979b3-cbf9-4e3f-b1f9-25cb7dd1e6c7"}
+key_id = "83e03b8d-d4f3-418e-b50b-7e1d58e1290d"
+2026-12-05T08:36:10Z INFO job f033b915-36f7-44cc-90b3-a17548a28354 finished in 45s
+  - name: worker-289
+    uid: c44da161-a2f3-4d5d-b04f-62941c23edee
+2026-12-05T02:31:50Z ERROR db: deadlock tx=c974732b-8fae-425e-b278-f801fdb9ba32 retry=1
+subscription: edb27a0f-66b9-4af9-985b-a6635b09b845
+2026-12-05T12:57:56Z INFO apikey lookup for account_id=e371613e-6c10-4601-960f-6d6ebec6b7ec found=true
+X-Request-ID: 6d956563-4360-466a-8d9a-a69634c411c3
+2026-12-05T17:32:10Z INFO deploy release=a17870d5-e24c-4c60-bb7f-36ee611a245e env=staging
+"secretRef": {"name": "db", "uid": "b071b0da-c125-416b-9816-2c6788134e5e"}
+auth_request: 85903d97-53a0-40dc-94e2-7f7759365783 state=pending
+2026-12-05T04:55:53Z INFO upload object=bdf2e077-8dc1-443e-a97f-65bd73474aa9.png bucket=media
+device: 41d8b452-c5ff-4933-b066-53507055114e
+2026-12-05T18:14:08Z INFO cypress run e2979619-a488-4c45-b646-cf5755848bff spec=login.cy.ts passed
+2026-12-05T22:15:32Z INFO billing request_id=b402b288-c136-4fe5-8d2f-9bba4479c074 method=GET path=/v1/items status=200 dur_ms=847
+{"ts": "2026-12-05T19:09:46Z", "level": "info", "trace_id": "b92101a2-3f61-4877-b98a-5a3427eeae0a", "span_id": "593ff3df-85ad-41", "msg": "handled request"}
+2026-12-05T05:15:20Z WARN auth session_id: f9a3500b-4239-4323-b074-38e6f4aedd02 user_id: 1a0ffed5-feb3-4d43-ba8e-3338f478d090 reason=expired
+  resource_id: "fbdc773b-26a5-4215-a25d-165b3207d5a3"
+2026-12-05T04:50:19Z INFO token refresh ok token_id=46191aa0-6f57-4d36-8c22-b1f4bbb91047 client_id=e951acba-a352-46b5-9bf9-b683323991af
+2026-12-05T03:17:13Z DEBUG api: correlation=08afbded-76c3-48fa-a36a-5479e29f9ecb upstream=billing
+{"event": "order.created", "order": "38f2a031-b185-4dc0-afc0-4d79ca7f41e3", "customer": "4bd4a21c-a1e3-41f9-bb1b-0902801fe30b", "tenant": "41d8bf61-244d-437f-85a9-7aab76997819"}
+key_id = "e872f15c-3e06-471b-bdae-9f9301699af8"
+2026-12-05T13:44:36Z INFO job 6bd0cd12-a5ae-48a6-bfc5-056e96619afb finished in 55s
+  - name: worker-309
+    uid: c628087d-e0aa-4aba-a14c-bde5a7094548
+2026-12-05T20:44:37Z ERROR db: deadlock tx=2e771bd6-adfa-49b0-ba85-eed0da39c4ea retry=1
+subscription: a0d6c1fe-4282-4843-9021-b4206eba35e0
+2026-12-05T22:06:57Z INFO apikey lookup for account_id=666f0c32-c849-4d81-be0d-ac1c6b699f07 found=true
+X-Request-ID: 6c6fba96-d974-4ec5-8003-ff33280da853
+2026-12-05T15:29:01Z INFO deploy release=84ac2e30-68ca-4fe6-9bc9-1d049f1f2193 env=staging
+"secretRef": {"name": "db", "uid": "a78ca31e-e4fd-460e-aedd-27f7df7c758b"}
+auth_request: e87f44b1-7d66-4a32-94f5-869263826536 state=pending
+2026-12-05T03:02:16Z INFO upload object=b759efcf-292c-4b34-b7c7-14cf8b19a2b6.png bucket=media
+device: 74efd764-9316-4586-98df-71f419e0d64a
+2026-12-05T17:13:45Z INFO cypress run a3a6a0a9-041f-4d71-831e-f5c379c9cdb6 spec=login.cy.ts passed
+2026-12-05T11:33:21Z INFO worker request_id=35c86b78-74f8-46f2-b2ae-556fbdfaea88 method=GET path=/v1/items status=200 dur_ms=701
+{"ts": "2026-12-05T05:25:32Z", "level": "info", "trace_id": "baa6b8e6-1f55-411e-aec4-e799c3406a1a", "span_id": "a337b5a6-5b00-47", "msg": "handled request"}
+2026-12-05T01:16:17Z WARN auth session_id: 03682cec-0fbe-4716-a651-b3c461c00cbe user_id: 6ba8f8ee-ea59-4dda-ab28-38e0133f5243 reason=expired
+  resource_id: "1bf85d11-43e1-4c55-9486-5d855a24dd36"
+2026-12-05T07:19:47Z INFO token refresh ok token_id=86ee7b4f-f41e-44e6-b09f-57916685b4b8 client_id=cd2e4676-fe85-4fb1-b80a-b1d7f8b44bc2
+2026-12-05T12:29:13Z DEBUG api: correlation=c6cfbfe5-edee-45ef-a119-c05c2a1edb8c upstream=billing
+{"event": "order.created", "order": "a4672c0c-781a-478f-b173-b8d9a261621f", "customer": "d08c33c8-39da-457a-b880-1b298fe2c3f4", "tenant": "aa8173cf-5a66-471a-a571-85b5f6bfce1a"}
+key_id = "77d5759d-69cd-4483-90f1-1e05cb95f372"
+2026-12-05T09:48:35Z INFO job d5704724-c7a4-484b-a00a-e258a64cadd5 finished in 31s
+  - name: worker-329
+    uid: 604b4496-b446-48f9-8475-ee533aff076f
+2026-12-05T21:16:27Z ERROR db: deadlock tx=00b09f63-7b48-4ae2-af96-781fadc70e94 retry=1
+subscription: 4d4417ea-a786-4ffc-beb6-2c1c5ba46881
+2026-12-05T10:30:31Z INFO apikey lookup for account_id=15de2f14-a326-4bd0-9f94-c7556db1bc28 found=true
+X-Request-ID: dabcf004-4d9c-4671-adc1-0021271ad4c0
+2026-12-05T12:03:05Z INFO deploy release=531f98d1-e7e2-4607-9088-ec8ad3f13f19 env=staging
+"secretRef": {"name": "db", "uid": "03d61cbf-951b-4b26-a216-ed03585bc3ad"}
+auth_request: 4b018c9f-a7ec-47ee-926e-90a3f3a71b00 state=pending
+2026-12-05T08:38:06Z INFO upload object=3bcfecf9-daab-4302-a48a-1edf9417bb43.png bucket=media
+device: 3562efe9-2715-418d-88ee-3c6e58b08f1f
+2026-12-05T12:50:34Z INFO cypress run b0227a15-e421-4251-9c09-119a2afc54b0 spec=login.cy.ts passed
+2026-12-05T19:50:05Z INFO scheduler request_id=c9bf34ca-8c6a-4fcf-a4d7-738ae6d20df9 method=GET path=/v1/items status=200 dur_ms=652
+{"ts": "2026-12-05T09:12:31Z", "level": "info", "trace_id": "14201d4d-87e2-4671-b68d-c5bfb15adcf2", "span_id": "abd5a1ae-7047-4e", "msg": "handled request"}
+2026-12-05T03:35:07Z WARN auth session_id: d3b9cd98-3bf2-4108-ab46-159a43b5e670 user_id: 8ea4dc66-7e3a-46a3-b926-5fef23abac2e reason=expired
+  resource_id: "7dca9202-b34e-44fa-a4f8-c385e7cc7215"
+2026-12-05T07:31:10Z INFO token refresh ok token_id=bc0e0865-dce5-4d7d-997f-7df08a1f7883 client_id=521858f4-d73c-4a36-a90d-2ec301b0fb6a
+2026-12-05T14:44:36Z DEBUG api: correlation=d72f537c-4bfc-4a30-aa51-22f77f6323a3 upstream=billing
+{"event": "order.created", "order": "ad0ad387-f5ea-44c1-bffc-bff76b379413", "customer": "5c418d05-a315-4d0c-ae36-7dcb134d2c81", "tenant": "054367ba-074d-45fe-a582-6fb2a2d92973"}
+key_id = "5498c004-ffbd-4d4a-ae76-53c9bc8df872"
+2026-12-05T03:32:30Z INFO job 24fd4172-e5c6-4b8e-81d6-023d7c13b267 finished in 3s
+  - name: worker-349
+    uid: 182ee0e5-56ae-4b42-a07c-9f6ca01235b8
+2026-12-05T21:23:21Z ERROR db: deadlock tx=8ddb2bc1-8689-421e-874d-5921797b0779 retry=1
+subscription: 8dd4c0f7-4067-4507-ac21-a8d6578a628f
+2026-12-05T01:52:18Z INFO apikey lookup for account_id=7e651ba5-d3e6-4159-9aec-fabb4afa5e69 found=true
+X-Request-ID: 81a5008a-df7a-4c99-858d-ff2dfbfa3797
+2026-12-05T11:13:41Z INFO deploy release=54b59e2d-1e30-4b51-8abd-4f537e005bd9 env=staging
+"secretRef": {"name": "db", "uid": "f9061ffb-9621-49d3-a0a8-79324c99a6af"}
+auth_request: b9015459-661c-441c-8a40-c9e8ff1a5c0c state=pending
+2026-12-05T17:56:25Z INFO upload object=6602ec12-0cb9-4cbe-92f4-8d218b9f684a.png bucket=media
+device: ebe2eb3b-d26c-4cf8-b09f-f5b20be0a71d
+2026-12-05T15:38:49Z INFO cypress run 80373ba8-c9fd-4c3d-8f65-e8f4a873af26 spec=login.cy.ts passed
+2026-12-05T17:39:24Z INFO gateway request_id=b247801d-ac77-4055-a076-e64b25a52d39 method=GET path=/v1/items status=200 dur_ms=706
+{"ts": "2026-12-05T19:56:43Z", "level": "info", "trace_id": "aac0a780-0a1a-4aea-b666-7dc9153fb2cd", "span_id": "c33ea73e-a012-42", "msg": "handled request"}
+2026-12-05T05:06:42Z WARN auth session_id: 6bec1ab7-0977-4df3-9e84-465a2e698e5f user_id: ee36196b-ea01-4583-99c1-4c26c647ebd1 reason=expired
+  resource_id: "c95ab050-2381-41e9-9296-9d35df3648fb"
+2026-12-05T09:35:45Z INFO token refresh ok token_id=2f4d8051-4d52-44b5-9cc9-8e43420c7738 client_id=053869eb-5187-46ec-88c4-01a16bfa1535
+2026-12-05T13:36:41Z DEBUG api: correlation=0dfb6f3a-e9f0-4f41-af11-5a1b940a1624 upstream=billing
+{"event": "order.created", "order": "c6164261-1e6c-4084-9323-39ae0a14c579", "customer": "b21a30cc-9348-4239-abcb-5706cf71e7f5", "tenant": "11354113-724b-480b-a797-0ab1eb2b50b5"}
+key_id = "f00e60f8-fe3d-456b-978b-66419807633c"
+2026-12-05T21:09:30Z INFO job 1a1f80d1-8c7e-40c1-a994-2abdc5174a9f finished in 6s
+  - name: worker-369
+    uid: 03f9c73e-a07c-40a8-a6da-053ee551550e
+2026-12-05T13:00:00Z ERROR db: deadlock tx=fc94fa42-1f25-423d-ab5b-95f4af0af748 retry=1
+subscription: 048d09c8-78ea-4c3a-a104-14281f10a0b3
+2026-12-05T08:46:36Z INFO apikey lookup for account_id=be845f95-bbca-4b41-b366-19a23e056e80 found=true
+X-Request-ID: b6ab58ca-bf4b-4d45-8626-60645da9e5c9
+2026-12-05T22:54:09Z INFO deploy release=4b0b708d-1594-411e-8264-ab93bacf0bd8 env=staging
+"secretRef": {"name": "db", "uid": "eeae4612-ab67-4e4d-b5e8-8d7e7f834533"}
+auth_request: 0f8044a8-02eb-4c86-882f-1a43b79b14f3 state=pending
+2026-12-05T00:56:41Z INFO upload object=1465f233-9e43-4933-913d-6b96afc79745.png bucket=media
+device: f52bc655-2a7e-4806-99a1-6b9ebabcb4aa
+2026-12-05T15:38:03Z INFO cypress run 9330ca45-f2e1-4ecd-9e18-c71250f7b168 spec=login.cy.ts passed
+2026-12-05T23:28:30Z INFO scheduler request_id=cc1fd5c7-f763-4f70-a518-98072a9dcb87 method=GET path=/v1/items status=200 dur_ms=120
+{"ts": "2026-12-05T11:41:10Z", "level": "info", "trace_id": "7a1a3293-6aff-4c9a-8d45-f31aa13475fe", "span_id": "73e7c95d-c947-4c", "msg": "handled request"}
+2026-12-05T08:50:48Z WARN auth session_id: 47a7fde0-4ad9-4598-9579-85e0911ae38d user_id: a6a476a3-f954-4d9e-9f31-63050f85f59b reason=expired
+  resource_id: "9b1737bc-de9b-4dec-9500-932f99933bf7"
+2026-12-05T23:00:53Z INFO token refresh ok token_id=4f0042f5-d526-48f9-99e4-226426afd434 client_id=e35c18a0-f9f4-486c-adb6-3aed95acd14a
+2026-12-05T07:24:24Z DEBUG api: correlation=c57d72fe-9a0e-43e2-a04e-a2ffaf507de3 upstream=billing
+{"event": "order.created", "order": "524f853f-006e-4da2-b045-16b74886f572", "customer": "284387ee-6c28-4618-849d-27f94356e358", "tenant": "c3693486-d0e4-4843-abac-31fb962e3c84"}
+key_id = "de01282a-e3ff-4dd0-8fcf-01962402eeb0"
+2026-12-05T18:09:17Z INFO job ce99b522-cc19-493d-99e7-1957f9b1de86 finished in 36s
+  - name: worker-389
+    uid: 15c6b9a6-88d8-40a5-98cb-5fde7ffe6c7d
+2026-12-05T17:35:31Z ERROR db: deadlock tx=c9a61015-334f-4a84-a1b9-9161cc21a87a retry=1
+subscription: ad7b4176-0ebc-4be5-9b5d-ae4e4f397397
+2026-12-05T12:29:45Z INFO apikey lookup for account_id=961d8bc0-4136-49b2-ad0e-452834e2d3b9 found=true
+X-Request-ID: 89414113-1673-4251-8a62-43fd75b00b15
+2026-12-05T11:49:04Z INFO deploy release=8562da19-9460-49c1-a5ef-8db03b9d226a env=staging
+"secretRef": {"name": "db", "uid": "8194455d-7a01-4e0c-922c-95838598853a"}
+auth_request: 2e41ea06-1799-47da-b13b-7e293673174d state=pending
+2026-12-05T22:18:23Z INFO upload object=6709ab4c-5be0-4057-907e-897c93ef0704.png bucket=media
+device: ff44abde-ec30-43c2-8b6a-8ad23f0dd583
+2026-12-05T15:23:55Z INFO cypress run 76a399f8-a1fb-48f1-9f25-a7fe1b2a9134 spec=login.cy.ts passed
