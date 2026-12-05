@@ -216,12 +216,25 @@ pre.block { margin: 0; background: var(--term-bg); color: var(--term-ink); borde
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <a class="brand" href="../"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="6" style="fill:var(--panel);stroke:var(--rule);stroke-width:2"/><path d="M7 16h18" style="stroke:var(--accent);stroke-width:3;fill:none"/><path d="M11 16v-6h6M17 16v6h6" style="stroke:var(--ink);stroke-width:2;fill:none"/></svg><span>fore<span class="ai">m<b>AI</b>n</span> audit</span></a>
-    <nav aria-label="Sections"><a href="#lines">The lines</a><a href="#private">Private</a><a href="#time">30 seconds</a><a href="#week">Week over week</a><a href="#share">Share</a><a class="gh" href="https://github.com/dfarrel1/foremain">GitHub</a></nav>
-  </header>
-</div>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Audit</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html" aria-current="page"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 <main>
 <section class="hero" aria-labelledby="h1">
   <div class="wrap hero-grid">
@@ -578,5 +591,15 @@ document.querySelectorAll('button.copy').forEach(function (b) {
   });
 });
 </script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html" aria-current="page">Audit</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body>
 </html>

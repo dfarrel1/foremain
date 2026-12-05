@@ -1,0 +1,555 @@
+//! The shared nav: one list of the site's pages in four groups, written into
+//! every page as a header (between `<!-- nav:start -->` and `<!-- nav:end -->`)
+//! and a footer (between `<!-- foot:start -->` and `<!-- foot:end -->`).
+//!
+//! The header is the wordmark, the current page's name, and one menu per
+//! group whose entries carry a one-line hook; on a phone one button opens the
+//! same groups full screen. The footer has the next page in the same group and
+//! a sitemap of every page. `nav --write` writes both blocks into each page;
+//! `check` fails when an HTML page under `site/` is not in [`PAGES`], an entry
+//! names a page that does not exist, a page's blocks differ from what
+//! `nav --write` writes, or a link in them does not resolve.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The groups, in header order: (key, title).
+pub const GROUPS: &[(&str, &str)] = &[
+    ("tool", "The tool"),
+    ("doctrine", "The doctrine"),
+    ("modules", "Take-out modules"),
+    ("story", "The story"),
+];
+
+/// One entry: its link under `site/` (a page, or a page and an anchor), its
+/// label, its group, the entry it sits under, and its one-line hook.
+pub struct Page {
+    pub path: &'static str,
+    pub label: &'static str,
+    pub group: &'static str,
+    pub parent: Option<&'static str>,
+    pub hook: &'static str,
+}
+
+const fn p(
+    group: &'static str,
+    path: &'static str,
+    label: &'static str,
+    hook: &'static str,
+) -> Page {
+    Page {
+        path,
+        label,
+        group,
+        parent: None,
+        hook,
+    }
+}
+
+const fn sub(
+    parent: &'static str,
+    path: &'static str,
+    label: &'static str,
+    hook: &'static str,
+) -> Page {
+    Page {
+        path,
+        label,
+        group: "",
+        parent: Some(parent),
+        hook,
+    }
+}
+
+/// Every entry of the site, in order within its group. A new page is added
+/// here, then `nav --write` puts it in every page's header and footer.
+pub const PAGES: &[Page] = &[
+    p(
+        "",
+        "index.html",
+        "Home",
+        "Guards, tracks and an agent bus for coding agents",
+    ),
+    p(
+        "tool",
+        "audit/index.html",
+        "Audit",
+        "Where a week of agent time went, from your own records",
+    ),
+    p(
+        "doctrine",
+        "inchworm/index.html",
+        "Inchworm",
+        "Probe in seconds before a slow run",
+    ),
+    sub(
+        "inchworm/index.html",
+        "inchworm/why/index.html",
+        "Why the middle is hard",
+        "The research behind the doctrine",
+    ),
+    p(
+        "story",
+        "wip/index.html",
+        "Work in progress",
+        "What is proven so far, and at what scale",
+    ),
+];
+
+pub const GITHUB: &str = "https://github.com/dfarrel1/foremain";
+pub const HEAD: &str = "nav";
+pub const FOOT: &str = "foot";
+
+/// The file part of an entry's link.
+fn file(path: &str) -> &str {
+    path.split('#').next().unwrap_or(path)
+}
+
+/// Whether an entry is a page of its own (not an anchor on another page).
+fn is_page(e: &Page) -> bool {
+    !e.path.contains('#')
+}
+
+/// An entry's group: its own, or its parent's.
+fn group_of(e: &Page) -> &'static str {
+    match e.parent {
+        Some(par) => PAGES.iter().find(|q| q.path == par).map_or("", |q| q.group),
+        None => e.group,
+    }
+}
+
+/// `to` (a path under `site/`) as a link from the page at `from`.
+pub fn href(from: &str, to: &str) -> String {
+    let depth = from.matches('/').count();
+    format!("{}{to}", "../".repeat(depth))
+}
+
+fn current(from: &str, e: &Page) -> &'static str {
+    if is_page(e) && e.path == from {
+        " aria-current=\"page\""
+    } else {
+        ""
+    }
+}
+
+fn top_level(group: &str) -> impl Iterator<Item = &'static Page> + '_ {
+    PAGES
+        .iter()
+        .filter(move |e| e.parent.is_none() && e.group == group)
+}
+
+fn children(parent: &str) -> impl Iterator<Item = &'static Page> + '_ {
+    PAGES.iter().filter(move |e| e.parent == Some(parent))
+}
+
+fn home_current(from: &str) -> &'static str {
+    if from == "index.html" {
+        " aria-current=\"page\""
+    } else {
+        ""
+    }
+}
+
+/// The header for the page at `from` (a path under `site/`).
+pub fn render(from: &str) -> String {
+    let me = PAGES.iter().find(|e| e.path == from);
+    let my_group = me.map_or("", group_of);
+    let mut s = format!(
+        "\n<link rel=\"stylesheet\" href=\"{}\">\n<header class=\"fm-nav\">\n<a class=\"fm-home\" href=\"{}\"{}>fore<span>m<b>AI</b>n</span></a>",
+        href(from, "assets/nav.css"),
+        href(from, "index.html"),
+        home_current(from)
+    );
+    if let Some(e) = me.filter(|e| e.path != "index.html") {
+        s.push_str(&format!("<span class=\"fm-here\">{}</span>", e.label));
+    }
+    s.push_str(
+        "\n<input type=\"checkbox\" id=\"fm-open\" class=\"fm-toggle\" aria-label=\"Open the menu of pages\">\
+         <label for=\"fm-open\" class=\"fm-menu\"><span class=\"fm-o\">Menu</span><span class=\"fm-c\">Close</span></label>\n\
+         <nav class=\"fm-groups\" aria-label=\"foremAIn pages\">\n",
+    );
+    for (key, title) in GROUPS {
+        let entries: Vec<&Page> = top_level(key).collect();
+        if entries.is_empty() {
+            continue;
+        }
+        let here = if *key == my_group { " fm-in" } else { "" };
+        s.push_str(&format!(
+            "<div class=\"fm-g{here}\"><button type=\"button\" class=\"fm-gb\">{title}</button><ul class=\"fm-p\">\n"
+        ));
+        for e in entries {
+            s.push_str(&format!(
+                "<li><a href=\"{}\"{}><b>{}</b><span>{}</span></a>",
+                href(from, e.path),
+                current(from, e),
+                e.label,
+                e.hook
+            ));
+            let kids: Vec<&Page> = children(e.path).collect();
+            if !kids.is_empty() {
+                s.push_str("<ul class=\"fm-kids\">");
+                for k in kids {
+                    s.push_str(&format!(
+                        "<li><a href=\"{}\"{} title=\"{}\">{}</a></li>",
+                        href(from, k.path),
+                        current(from, k),
+                        k.hook,
+                        k.label
+                    ));
+                }
+                s.push_str("</ul>");
+            }
+            s.push_str("</li>\n");
+        }
+        s.push_str("</ul></div>\n");
+    }
+    s.push_str(&format!(
+        "<a class=\"fm-gh\" href=\"{GITHUB}\">GitHub</a>\n</nav>\n</header>\n"
+    ));
+    s
+}
+
+/// The page after `from` in its group (among its siblings for a page under
+/// another), wrapping round; none for a group of one.
+fn next(from: &str) -> Option<&'static Page> {
+    let me = PAGES.iter().find(|e| e.path == from)?;
+    let run: Vec<&Page> = match me.parent {
+        Some(par) => children(par).collect(),
+        None => top_level(me.group).collect(),
+    };
+    if run.len() < 2 {
+        return None;
+    }
+    let i = run.iter().position(|e| e.path == from)?;
+    Some(run[(i + 1) % run.len()])
+}
+
+/// The footer for the page at `from`: the next page in its group, and a
+/// sitemap of every page.
+pub fn render_foot(from: &str) -> String {
+    let mut s = String::from("\n<footer class=\"fm-foot\">\n");
+    if let Some(n) = next(from) {
+        let g = PAGES.iter().find(|e| e.path == from).map_or("", group_of);
+        let title = GROUPS.iter().find(|(k, _)| *k == g).map_or("", |(_, t)| t);
+        s.push_str(&format!(
+            "<p class=\"fm-next\">Next in {title}: <a href=\"{}\">{}</a> <span>{}</span></p>\n",
+            href(from, n.path),
+            n.label,
+            n.hook
+        ));
+    }
+    s.push_str("<nav class=\"fm-map\" aria-label=\"Every page\">\n");
+    s.push_str(&format!(
+        "<div><h2>foremAIn</h2><ul><li><a href=\"{}\"{}>Home</a></li><li><a href=\"{GITHUB}\">GitHub</a></li></ul></div>\n",
+        href(from, "index.html"),
+        home_current(from)
+    ));
+    for (key, title) in GROUPS {
+        let entries: Vec<&Page> = top_level(key).collect();
+        if entries.is_empty() {
+            continue;
+        }
+        s.push_str(&format!("<div><h2>{title}</h2><ul>"));
+        for e in entries {
+            s.push_str(&format!(
+                "<li><a href=\"{}\"{}>{}</a>",
+                href(from, e.path),
+                current(from, e),
+                e.label
+            ));
+            let kids: Vec<&Page> = children(e.path).collect();
+            if !kids.is_empty() {
+                s.push_str("<ul>");
+                for k in kids {
+                    s.push_str(&format!(
+                        "<li><a href=\"{}\"{}>{}</a></li>",
+                        href(from, k.path),
+                        current(from, k),
+                        k.label
+                    ));
+                }
+                s.push_str("</ul>");
+            }
+            s.push_str("</li>");
+        }
+        s.push_str("</ul></div>\n");
+    }
+    s.push_str("</nav>\n</footer>\n");
+    s
+}
+
+/// Every `.html` file under `site`, as paths under it, leaving out the
+/// site's tools and vendored libraries.
+pub fn html_files(site: &Path) -> Vec<String> {
+    fn walk(dir: &Path, site: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                if !matches!(name.as_str(), "tools" | "vendor" | "node_modules") {
+                    walk(&p, site, out);
+                }
+            } else if name.ends_with(".html")
+                && let Ok(rel) = p.strip_prefix(site)
+            {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(site, site, &mut out);
+    out.sort();
+    out
+}
+
+/// Every `href="..."` in `html`.
+fn hrefs(html: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find("href=\"") {
+        rest = &rest[i + 6..];
+        let Some(q) = rest.find('"') else { break };
+        out.push(&rest[..q]);
+        rest = &rest[q..];
+    }
+    out
+}
+
+/// Resolve a relative link from the page at `from` to a path under `site`.
+fn resolve(from: &str, link: &str) -> PathBuf {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    let link = link.split(['#', '?']).next().unwrap_or("");
+    for seg in link.split('/') {
+        match seg {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            s => parts.push(s),
+        }
+    }
+    let mut p = PathBuf::new();
+    for s in parts {
+        p.push(s);
+    }
+    p
+}
+
+/// What is wrong with the nav across `site`; empty when nothing is.
+pub fn problems(site: &Path) -> Vec<String> {
+    let mut bad = Vec::new();
+    for f in &html_files(site) {
+        if !PAGES.iter().any(|e| is_page(e) && e.path == f) {
+            bad.push(format!(
+                "site/{f}: not in the nav; add it to PAGES in site/tools/src/nav.rs"
+            ));
+        }
+    }
+    for e in PAGES {
+        if !site.join(file(e.path)).is_file() {
+            bad.push(format!(
+                "site/tools/src/nav.rs: the nav lists {}, which does not exist",
+                e.path
+            ));
+        }
+    }
+    let mut stale = false;
+    for e in PAGES.iter().filter(|e| is_page(e)) {
+        let Ok(html) = fs::read_to_string(site.join(e.path)) else {
+            continue;
+        };
+        for (name, want) in [(HEAD, render(e.path)), (FOOT, render_foot(e.path))] {
+            let open = format!("<!-- {name}:start -->");
+            if html.matches(&open).count() > 1 {
+                bad.push(format!("site/{}: more than one {name} block", e.path));
+            }
+            match crate::page::between(&html, name) {
+                None => {
+                    stale = true;
+                    bad.push(format!("site/{}: no <!-- {name}:start --> block", e.path));
+                }
+                Some(b) if b != want => {
+                    stale = true;
+                    bad.push(format!("site/{}: the {name} block is out of date", e.path));
+                }
+                Some(b) => {
+                    for h in hrefs(b) {
+                        if !h.starts_with("https://") && !site.join(resolve(e.path, h)).is_file() {
+                            bad.push(format!("site/{}: link {h} does not resolve", e.path));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if stale {
+        bad.push(
+            "fix: cargo run --manifest-path site/tools/Cargo.toml -- nav --write \
+             (a page with no blocks needs <!-- nav:start --><!-- nav:end --> after <body> \
+             and <!-- foot:start --><!-- foot:end --> before </body> first)"
+                .into(),
+        );
+    }
+    bad
+}
+
+/// Write the header and footer into every listed page that has the markers.
+pub fn write(site: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    for e in PAGES.iter().filter(|e| is_page(e)) {
+        let path = site.join(e.path);
+        let Ok(html) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut new = html.clone();
+        for (name, body) in [(HEAD, render(e.path)), (FOOT, render_foot(e.path))] {
+            if crate::page::between(&new, name).is_some() {
+                new = crate::page::replace_between(&new, name, &body)?;
+            }
+        }
+        if new != html {
+            fs::write(&path, new).map_err(|err| format!("site/{}: {err}", e.path))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn site(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fm-nav-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for e in PAGES.iter().filter(|e| is_page(e)) {
+            let f = d.join(e.path);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(
+                &f,
+                "<body>\n<!-- nav:start --><!-- nav:end -->\n<!-- foot:start --><!-- foot:end -->\n</body>",
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(d.join("assets")).unwrap();
+        fs::write(d.join("assets/nav.css"), "").unwrap();
+        write(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn links_are_relative_to_the_page() {
+        assert_eq!(href("index.html", "audit/index.html"), "audit/index.html");
+        assert_eq!(
+            href("inchworm/why/index.html", "index.html"),
+            "../../index.html"
+        );
+        assert_eq!(
+            resolve("inchworm/why/index.html", "../../audit/index.html"),
+            PathBuf::from("audit/index.html")
+        );
+    }
+
+    #[test]
+    fn every_page_links_to_every_page_and_marks_itself_once() {
+        for e in PAGES.iter().filter(|e| is_page(e)) {
+            for (b, name) in [(render(e.path), "header"), (render_foot(e.path), "footer")] {
+                for q in PAGES {
+                    assert!(
+                        b.contains(&format!("href=\"{}\"", href(e.path, q.path))),
+                        "{} {name} lacks {}",
+                        e.path,
+                        q.path
+                    );
+                }
+                assert!(b.contains(GITHUB));
+                assert_eq!(
+                    b.matches("aria-current=\"page\"").count(),
+                    1,
+                    "{} {name}",
+                    e.path
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_entry_has_a_group_and_a_hook() {
+        for e in PAGES.iter().filter(|e| e.path != "index.html") {
+            assert!(GROUPS.iter().any(|(k, _)| *k == group_of(e)), "{}", e.path);
+            assert!(!e.hook.is_empty(), "{}", e.path);
+        }
+    }
+
+    #[test]
+    fn a_written_site_passes() {
+        let d = site("ok");
+        assert_eq!(problems(&d), Vec::<String>::new());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_page_missing_from_the_nav_fails() {
+        let d = site("missing");
+        fs::create_dir_all(d.join("extra")).unwrap();
+        fs::write(d.join("extra/index.html"), "<body></body>").unwrap();
+        assert!(
+            problems(&d)
+                .iter()
+                .any(|b| b.contains("site/extra/index.html: not in the nav"))
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_stale_or_missing_block_fails() {
+        let d = site("stale");
+        fs::write(d.join("wip/index.html"), "<body></body>").unwrap();
+        let f = d.join("audit/index.html");
+        let html = fs::read_to_string(&f)
+            .unwrap()
+            .replace("Home</a>", "Home!</a>");
+        fs::write(&f, html).unwrap();
+        let bad = problems(&d);
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("site/wip/index.html: no <!-- nav"))
+        );
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("site/wip/index.html: no <!-- foot"))
+        );
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("site/audit/index.html: the foot block is out of date"))
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_entry_with_no_page_fails() {
+        let d = site("dead");
+        fs::remove_file(d.join("audit/index.html")).unwrap();
+        let bad = problems(&d);
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("lists audit/index.html, which does not exist"))
+        );
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("audit/index.html does not resolve"))
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn vendored_files_are_not_pages() {
+        let d = site("vendor");
+        fs::create_dir_all(d.join("x/vendor/y")).unwrap();
+        fs::write(d.join("x/vendor/y/demo.html"), "").unwrap();
+        assert_eq!(problems(&d), Vec::<String>::new());
+        fs::remove_dir_all(&d).unwrap();
+    }
+}

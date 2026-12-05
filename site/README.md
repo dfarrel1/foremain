@@ -58,3 +58,22 @@ fixture (`tools/src/capture.rs`):
 Times are written relative to the moment of the capture. Repositories are `acme/widgets`
 and `acme/gadgets` under `example.com`. The same run writes the start of
 `adapters/claude-code/plugin/hooks/hooks.json` faint behind the first screen.
+
+## The nav
+
+Every page carries the same header and footer, written into it by `site/tools` from one
+list, `site/tools/src/nav.rs`, which puts each page in one of four groups (the tool, the
+doctrine, the take-out modules, the story) with a one-line hook. The header is the
+wordmark, the current page's name and one menu per group; on a phone one button opens the
+same groups full screen. The footer links the next page in the group and every page.
+Styles are `assets/nav.css`; no script.
+
+```sh
+cargo run --manifest-path site/tools/Cargo.toml -- nav --write   # write the header and footer into every page
+```
+
+`check` fails when an HTML page under `site/` (outside `tools/` and `vendor/`) is not in
+the list, a listed page does not exist, a page's header or footer differs from what
+`nav --write` writes, or one of their links does not resolve. A new page: add it to the
+list, put `<!-- nav:start --><!-- nav:end -->` after `<body>` and
+`<!-- foot:start --><!-- foot:end -->` before `</body>`, and run `nav --write`.
