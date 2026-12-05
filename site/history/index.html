@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn history: what was built when, and where each idea came from</title>
+<meta name="description" content="A 3D map of foremAIn's components from January to December 2026: when each appeared, how much work it took, what it builds on, and the outside practices it borrowed.">
+<link rel="icon" href="data:image/svg+xml,&lt;svg viewBox=&quot;0 0 32 32&quot; aria-hidden=&quot;true&quot;&gt;&lt;rect x=&quot;1&quot; y=&quot;1&quot; width=&quot;30&quot; height=&quot;30&quot; rx=&quot;6&quot; style=&quot;fill:%23fff;stroke:%23ccc;stroke-width:2&quot;/&gt;&lt;path d=&quot;M7 16h18&quot; style=&quot;stroke:%23146c3f;stroke-width:3;fill:none&quot;/&gt;&lt;path d=&quot;M11 16v-6h6M17 16v6h6&quot; style=&quot;stroke:%2314202b;stroke-width:2;fill:none&quot;/&gt;&lt;/svg&gt;">
+<style>
+:root { --bg:#05080c; --ink:#e6edf3; --quiet:#8f9bab; --rule:#1d2733; --mint:#6fd08f; --blue:#86b8f0; --panel:rgba(10,15,21,.82);
+  --font:-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font); }
+a { color: var(--blue); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.ai b { color: var(--mint); font-weight: inherit; }
+
+#stage { position: relative; height: 100vh; height: 100svh; min-height: 520px; overflow: hidden; background: radial-gradient(ellipse at 55% 45%, #0b1520 0%, var(--bg) 70%); }
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#gl:active { cursor: grabbing; }
+#flat { position: absolute; inset: 0; display: none; overflow: auto; }
+#flat svg { display: block; width: 100%; height: auto; }
+.title { position: absolute; left: 18px; top: 14px; margin: 0; font: 600 13px var(--mono); color: var(--ink); letter-spacing: .01em; pointer-events: none; z-index: 2; }
+.title span { color: var(--quiet); font-weight: 400; }
+.legend { position: absolute; left: 18px; bottom: 16px; z-index: 2; margin: 0; padding: 0; list-style: none; font: 12px/1.7 var(--mono); color: var(--quiet); }
+.legend li { display: flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; flex: none; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 6px var(--mint); }
+.dot.ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--blue); }
+.dia { width: 7px; height: 7px; background: var(--blue); transform: rotate(45deg); margin: 0 1px; }
+.ln { width: 16px; height: 0; border-top: 2px solid; }
+.ln.b { border-color: var(--blue); } .ln.o { border-color: #c9d6e2; opacity: .7; } .ln.a { border-color: var(--mint); }
+.legend a { color: var(--quiet); }
+.scrub { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 2; display: flex; align-items: center; gap: 10px; font: 12px var(--mono); color: var(--quiet); width: min(520px, 40vw); }
+.scrub input { flex: 1; accent-color: var(--mint); }
+.scrub button { background: none; border: 1px solid var(--rule); color: var(--mint); font: 12px var(--mono); border-radius: 3px; padding: 2px 7px; cursor: pointer; }
+.scrub output { min-width: 64px; text-align: right; color: var(--ink); }
+.tip { position: absolute; z-index: 3; pointer-events: none; font: 12px var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); padding: 3px 7px; border-radius: 3px; white-space: nowrap; display: none; }
+.chip-unused { position: absolute; right: 18px; bottom: 16px; z-index: 3; font: 12px/1.6 var(--mono); color: var(--quiet); background: var(--panel); border: 1px solid var(--rule); padding: 6px 10px; border-radius: 3px; max-width: 300px; display: none; }
+.chip b { color: var(--ink); font-weight: 600; }
+.chip a { margin-right: 6px; }
+.down { position: absolute; right: 18px; top: 14px; z-index: 2; font: 12px var(--mono); color: var(--quiet); text-decoration: none; }
+
+#panel { position: absolute; top: 0; right: 0; bottom: 0; width: 344px; z-index: 4; overflow-y: auto; padding: 16px 18px 22px; background: rgba(7,11,16,.95); border-left: 1px solid var(--rule);
+  font: 12.5px/1.55 var(--font); color: #c3ccd6; transform: translateX(105%); transition: transform .22s ease; }
+#panel.open { transform: none; }
+@media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
+#panel .x { position: absolute; top: 8px; right: 10px; background: none; border: 1px solid var(--rule); color: var(--ink); font: 16px/1 var(--mono); width: 26px; height: 26px; border-radius: 3px; cursor: pointer; }
+#panel .kind { margin: 0; font: 12px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--quiet); }
+#panel h3 { margin: 4px 30px 0 0; font: 600 15px/1.3 var(--font); color: var(--ink); }
+#panel .when { margin: 2px 0 8px; font: 12px var(--mono); color: var(--mint); }
+#panel .blurb { margin: 0 0 12px; }
+#panel .fig { display: block; width: 100%; height: auto; margin: 4px 0 0; overflow: visible; }
+#panel .fig text { fill: #8f9bab; font: 9px var(--mono); }
+#panel .fig text.dim { fill: #5f6f80; }
+#panel .cap { margin: 2px 0 12px; font: 12px var(--mono); color: #6f7c89; }
+#panel a.hop { cursor: pointer; }
+#panel a.hop:hover text { fill: var(--mint); }
+#panel a.hop:focus-visible { outline: 2px dashed var(--mint); }
+#panel .acts { margin: 0 0 12px; }
+#panel button.loc { background: none; border: 1px dashed #2f5a40; color: var(--mint); font: 12px var(--mono); padding: 3px 8px; border-radius: 12px; cursor: pointer; }
+#panel .prefs { margin: 4px 0 0; padding-left: 0; list-style: none; font-size: 12px; color: #9aa6b2; }
+#panel .prefs li { margin: 0 0 7px; }
+#panel .primary { margin: 0 0 10px; font-size: 12.5px; }
+a.ext { color: var(--blue); text-decoration: none; border-bottom: 1px solid rgba(134,184,240,.35); }
+a.ext:hover { border-bottom-color: var(--blue); }
+a.ext .tail { white-space: nowrap; }
+.panel-open .down { display: none; }
+@media (min-width: 701px) { .panel-open #gl { width: calc(100% - 344px); } .panel-open #flat { right: 344px; } .panel-open .scrub { left: calc(50% - 172px); } }
+#panel .kind:first-of-type { margin-right: 34px; }
+a.ext .xi { width: 10px; height: 10px; margin: 0 2px 0 3px; vertical-align: -1px; }
+a.ext .dom { font: 12px var(--mono); color: #6d8aa8; margin-left: 2px; padding: 0 4px; border: 1px solid #22344a; border-radius: 8px; white-space: nowrap; }
+#flat.sel [data-id]:not([data-sel]), #flat.sel path:not([data-sel]) { opacity: .25; }
+#refs { max-width: 980px; margin: 0 auto; padding: 48px 24px 64px; }
+#refs h2 { font: 600 13px var(--mono); color: var(--quiet); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 6px; }
+#refs p { margin: 0 0 20px; color: var(--quiet); font-size: 14px; }
+#refs ol { margin: 0; padding-left: 2.6em; font-size: 13.5px; color: #c3ccd6; }
+#refs li { margin: 0 0 3px; padding-left: 4px; }
+#refs li:target { background: #13301f; outline: 1px solid var(--mint); }
+#refs code { font: 12.5px var(--mono); }
+footer:not(.fm-foot) { border-top: 1px solid var(--rule); padding: 20px 24px 36px; text-align: center; font: 12px var(--mono); color: var(--quiet); }
+footer:not(.fm-foot) a { margin: 0 9px; color: var(--quiet); }
+
+@media (max-width: 700px) {
+  #stage { height: auto; min-height: 0; overflow: visible; }
+  #gl { display: none; }
+  #flat { position: relative; display: block; padding: 46px 0 8px; }
+  .title { position: absolute; font-size: 12px; left: 12px; top: 10px; right: 12px; }
+  .title span { display: block; }
+  .legend { position: static; padding: 10px 14px 4px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  .scrub, .down { display: none; }
+  #panel { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 62vh; border-left: 0; border-top: 1px solid var(--rule); border-radius: 10px 10px 0 0; transform: translateY(105%); box-shadow: 0 -8px 30px rgba(0,0,0,.5); }
+  #refs { padding: 28px 14px 48px; }
+  #refs ol { padding-left: 2.2em; font-size: 13px; }
+}
+.flat-mode #gl, .flat-mode .scrub { display: none; }
+.flat-mode #flat { display: block; }
+</style>
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">History</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html" aria-current="page"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<div id="stage">
+  <canvas id="gl" aria-label="3D map of foremAIn's components over time; references are listed below"></canvas>
+  <div id="flat" role="img" aria-label="Map of foremAIn's components over time; references are listed below"></div>
+  <p class="title">fore<span class="ai" style="display:inline;color:inherit">m<b>AI</b>n</span>, January to December 2026 <span>· what was built when, and where each idea came from</span></p>
+  <a class="down" href="#refs">references ↓</a>
+  <ul class="legend">
+    <li><i class="dot"></i>original component</li>
+    <li><i class="dot ring"></i>borrowed practice</li>
+    <li><i class="dia"></i>outside source</li>
+    <li><i class="ln b"></i>borrowed from</li>
+    <li><i class="ln o"></i>builds on</li>
+    <li><i class="ln a"></i>adopted into foremAIn</li>
+    <li>size = commits <a href="#r1">[1]</a> · axis <a href="#r2">[2]</a></li>
+  </ul>
+  <div class="scrub"><button id="play" type="button" aria-label="Replay">▶</button><input id="t" type="range" min="0" max="1000" value="1000" aria-label="Time"><output id="tl"></output></div>
+  <div class="tip" id="tip"></div>
+  <aside id="panel" aria-label="Details"></aside>
+</div>
+
+<section id="refs" aria-labelledby="refs-h">
+  <h2 id="refs-h">References</h2>
+  <p>The record is these sources; the picture above only draws them.</p>
+  <ol>
+    <li id="r1">Node size is effort: the number of commits that touched each component's files, counted with <code>git log -- &lt;paths&gt;</code> across the six repositories the work lived in (two public: <a href="https://github.com/dfarrel1/dots">dfarrel1/dots</a>, <a href="https://github.com/dfarrel1/foremain-lite">dfarrel1/foremain-lite</a>; foremAIn; three private), on 5 Dec 2026. A commit carried twice by a merged history counts once.</li>
+    <li id="r2">Time runs left to right. Before 2026 the axis is logarithmic; from 1 November 2026 the axis is drawn wider than the rest of the year so its many nodes can be told apart.</li>
+    <li id="r3">foremAIn named, and the tools rebuilt as one workspace: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">foremain docs/design.md</a>, 29 Nov 2026</li>
+    <li id="r4">Cloud compliance with AI, first appearance (January 2026): first commit, then the compliance scanner. Private repository, commits in January and February 2026</li>
+    <li id="r5">Tracks, first appearance (March 2026): a cross-session progress tracker, then the work command. Private repository, commits in March and April 2026</li>
+    <li id="r6">Tracks adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/track.rs">foremain crates/foremain-core/src/track.rs</a></li>
+    <li id="r7">Handoff, first appearance (March 2026): a note for the next session, then a skill with hooks. Private repository, commits in March and May 2026</li>
+    <li id="r8">Handoff adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r9">Commit conventions and DCO, first appearance (April 2026): Conventional Commits subjects, then DCO sign-off. Private repository, commits in April 2026</li>
+    <li id="r10">Commit conventions and DCO adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#211-patterns">foremain design 21.1</a></li>
+    <li id="r11">Inchworm, first appearance (April 2026): a phase-by-phase test driver, then a skill. Private repository, commits in April and September 2026</li>
+    <li id="r12">Inchworm adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#38-the-inchworm-gate-for-long-runs">foremain design 38</a></li>
+    <li id="r13">OpenTelemetry export, first appearance (May 2026): OpenTelemetry in the infrastructure work. Private repository, commit in May 2026</li>
+    <li id="r14">OpenTelemetry export adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/otel">foremain crates/foremain/src/otel</a></li>
+    <li id="r15">Worktree per session, first appearance (May 2026): One worktree per session, after a trial on the main checkout. Private repository, commits in May 2026</li>
+    <li id="r16">Worktree per session adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/reap.rs">foremain crates/foremain-core/src/reap.rs</a></li>
+    <li id="r17">Session bus, first appearance (May 2026): Session bus in one clone; addressed messages with acknowledgement; across computers. Private repository, commits in May, August and November 2026</li>
+    <li id="r18">Session bus adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#3-components">foremain design 3</a></li>
+    <li id="r19">Skills as SKILL.md, first appearance (May 2026): First skills in the repository. Private repository, commit in May 2026</li>
+    <li id="r20">Skills as SKILL.md adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r21">Guards, first appearance (May 2026): Destructive-git guard, then guards on the main checkout. Private repository, commits in May 2026</li>
+    <li id="r22">Guards adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#133-guards">foremain design 13.3</a></li>
+    <li id="r23">Close-out, first appearance (August 2026): Close-out with a checked verdict, then open-item classes. Private repository, commits in August and September 2026</li>
+    <li id="r24">Close-out adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/closeout.rs">foremain crates/foremain-core/src/closeout.rs</a></li>
+    <li id="r25">Instruction-file budget, first appearance (September 2026): A size cap on the agent instruction file, then the frugality skill. Private repository, commits in September 2026</li>
+    <li id="r26">Instruction-file budget adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/tree/main/skills/instruction-frugality">foremain skills/instruction-frugality</a></li>
+    <li id="r27">Design-work, first appearance (September 2026): Design-work skill. Private repository, commit in September 2026</li>
+    <li id="r28">Design-work adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r29">Loose-end, first appearance (September 2026): Loose-end skill. Private repository, commit in September 2026</li>
+    <li id="r30">Loose-end adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r31">Cold start, first appearance (October 2026): Cold-start skill and hook. Private repository, commit in October 2026</li>
+    <li id="r32">Cold start adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/coldstart.rs">foremain crates/foremain-core/src/coldstart.rs</a></li>
+    <li id="r33">Fun cards, first appearance (October 2026): A hidden game in a command-line tool, then card rotation. Private repository, commit in October 2026; <a href="https://github.com/dfarrel1/dots/commit/9b373d1">dots 9b373d1</a></li>
+    <li id="r34">Fun cards adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/fun.rs">foremain crates/foremain-core/src/fun.rs</a></li>
+    <li id="r35">Zero-knowledge credentials, first appearance (October 2026): Credential store rebuilt to hold ciphertext only. Private repository, commit in October 2026</li>
+    <li id="r36">Zero-knowledge credentials adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#14-security-opsec-and-credentials">foremain design 14</a></li>
+    <li id="r37">Memory budget, first appearance (November 2026): Memory seeds in the agent-workflow plugin. <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r38">Memory budget adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/memory.rs">foremain crates/foremain-core/src/memory.rs</a></li>
+    <li id="r39">Visualization, first appearance (November 2026): Visualization skill in the agent-workflow plugin. <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r40">Visualization adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents">foremain design 8.3</a></li>
+    <li id="r41">Merge-train, first appearance (November 2026): Merge-train skill and pull-request overlap check. <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#16-practices">foremain design 16</a></li>
+    <li id="r42">Merge-train adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/tree/main/skills/merge-train">foremain skills/merge-train</a></li>
+    <li id="r43">Lens, first appearance (November 2026): Lens, a mod that narrates a Claude Code session. <a href="https://github.com/dfarrel1/dots/commit/f5abac7">dots f5abac7</a></li>
+    <li id="r44">Lens adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/tree/main/adapters/claude-code/lens">foremain adapters/claude-code/lens</a></li>
+    <li id="r45">top: every session, first appearance (November 2026): All-sessions live view. <a href="https://github.com/dfarrel1/dots/commit/9b373d1">dots 9b373d1</a></li>
+    <li id="r46">top: every session adopted into foremAIn: <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/sessions">foremain crates/foremain/src/sessions</a></li>
+    <li id="r47">Adapters for any agent, first appearance (November 2026): Claude Code and Codex CLI adapters, then pi, Hermes, Gemini CLI, Antigravity. <a href="https://github.com/dfarrel1/foremain/tree/main/adapters">foremain adapters</a></li>
+    <li id="r48">Team mode, first appearance (November 2026): Team data model. <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/team.rs">foremain crates/foremain-core/src/team.rs</a></li>
+    <li id="r49">Baseline on entering a worktree, first appearance (November 2026): track start records a baseline check. <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#157-baseline-on-entering-a-worktree">foremain design 15.7</a></li>
+    <li id="r50">Unschmuckify, first appearance (December 2026): a catalog and scan for AI habits. <a href="https://github.com/dfarrel1/dots/commit/371ce49">dots 371ce49</a></li>
+    <li id="r51">Token ledger and capacity, first appearance (December 2026): Token ledger from the agents' own records. <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/usage.rs">foremain crates/foremain/src/usage.rs</a></li>
+    <li id="r52">Phone page, first appearance (December 2026): Phone page notifications, then Web Push. <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain-serve">foremain crates/foremain-serve</a></li>
+    <li id="r53">Pull-based operations, first appearance (December 2026): Signed desired state, plan, apply, drift. <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain-converge">foremain crates/foremain-converge</a></li>
+    <li id="r54">Forges and git plane, first appearance (December 2026): GitHub, Forgejo and plain-git forge interface. <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain-forge">foremain crates/foremain-forge</a></li>
+    <li id="r55">foremain audit, first appearance (December 2026): The waste receipt over local agent logs. <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/audit">foremain crates/foremain/src/audit</a></li>
+    <li id="r56">Peripheral awareness, first appearance (December 2026): What sessions on each machine start with, and drift. <a href="https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/peripheral">foremain crates/foremain/src/peripheral</a></li>
+    <li id="r57">Keep/discard loop, first appearance (December 2026): foremain loop. <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/loop_cmd.rs">foremain crates/foremain/src/loop_cmd.rs</a></li>
+    <li id="r58">Reviewer, first appearance (December 2026): Read-only reviewer subagent and skill. <a href="https://github.com/dfarrel1/foremain/blob/main/agents/reviewer.md">foremain agents/reviewer.md</a></li>
+    <li id="r59">Corrections become mechanisms, first appearance (December 2026): Close-out lists each correction and the mechanism it produced. <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/closeout_corrections.rs">foremain crates/foremain/tests/closeout_corrections.rs</a></li>
+    <li id="r60">Specialist AI routing, first appearance (December 2026): Pictures and video routed to a specialist AI. Private repository, commit in December 2026</li>
+    <li id="r61">Borrowed by Commit conventions and DCO: Linux kernel, <a href="https://developercertificate.org">Developer Certificate of Origin</a>, 2004</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r62">Borrowed by Zero-knowledge credentials: 1Password, <a href="https://1password.com/security">1Password security model</a>, 2006</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r63">Borrowed by Merge-train: Graydon Hoare, <a href="https://graydon2.dreamwidth.org/1597.html">The Not Rocket Science Rule</a>, 2014</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r64">Borrowed by Visualization: Grant Sanderson, <a href="https://www.3blue1brown.com">3Blue1Brown</a>, 2015</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r65">Borrowed by Worktree per session: Git 2.5, <a href="https://git-scm.com/docs/git-worktree">git worktree</a>, 2015</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r66">Borrowed by Commit conventions and DCO: conventionalcommits.org, <a href="https://www.conventionalcommits.org">Conventional Commits</a>, 2017</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r67">Borrowed by Pull-based operations: Weaveworks, <a href="https://opengitops.dev">GitOps</a>, 2017</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r68">Borrowed by OpenTelemetry export: CNCF, <a href="https://opentelemetry.io">OpenTelemetry</a>, 2019</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r69">Borrowed by OpenTelemetry export: OpenTelemetry, <a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">GenAI semantic conventions</a>, 2024</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r70">Borrowed by Reviewer: Anthropic, <a href="https://www.anthropic.com/engineering/claude-code-best-practices">Claude Code best practices</a>, 2025</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r71">Borrowed by Keep/discard loop: Geoffrey Huntley, <a href="https://ghuntley.com/ralph/">The Ralph loop</a>, 2025</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r72">Borrowed by Unschmuckify: WikiProject AI Cleanup, <a href="https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing">Signs of AI writing</a>, 2025</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r73">Borrowed by Reviewer: Jesse Vincent, <a href="https://github.com/obra/superpowers">superpowers</a>, 2025</li>
+    <li id="r74">Borrowed by Skills as SKILL.md: Anthropic, <a href="https://agentskills.io">Agent Skills</a>, 2025</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r75">Borrowed by Corrections become mechanisms: Kieran Klaassen, Every, <a href="https://every.to/source-code/compound-engineering-gets-an-upgrade">Compound engineering</a>, 2025</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r76">Borrowed by Corrections become mechanisms: Mitchell Hashimoto, <a href="https://mitchellh.com/writing/my-ai-adoption-journey">My AI Adoption Journey</a>, 2026</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r77">Borrowed by Corrections become mechanisms: OpenAI, <a href="https://openai.com/index/harness-engineering/">Harness engineering</a>, 2026</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r78">Borrowed by Baseline on entering a worktree: Simon Willison, <a href="https://simonwillison.net/guides/agentic-engineering-patterns/first-run-the-tests/">First run the tests</a>, 2026</li> <!-- no-personal: allow (a cited source) -->
+    <li id="r79">Borrowed by Keep/discard loop: Andrej Karpathy, <a href="https://github.com/karpathy/autoresearch">autoresearch</a>, 2026</li>
+    <li id="r80">Builds-on edges drawn from foremAIn's design, section 1: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#1-summary">design.md §1</a></li>
+    <li id="r81">Builds-on edges drawn from foremAIn's design, section 13.3: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#133-guards">design.md §13.3</a></li>
+    <li id="r82">Builds-on edges drawn from foremAIn's design, section 15.7: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#157-baseline-on-entering-a-worktree">design.md §15.7</a></li>
+    <li id="r83">Builds-on edges drawn from foremAIn's design, section 16: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#16-practices">design.md §16</a></li>
+    <li id="r84">Builds-on edges drawn from foremAIn's design, section 15.6: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#156-corrections-become-mechanisms">design.md §15.6</a></li>
+    <li id="r85">Builds-on edges drawn from foremAIn's design, section 5.2: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#52-forge-support-matrix">design.md §5.2</a></li>
+    <li id="r86">Builds-on edges drawn from foremAIn's design, section 15.2: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#152-reviewer">design.md §15.2</a></li>
+    <li id="r87">Builds-on edges drawn from foremAIn's design, section 27.2: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#272-rows-where-they-come-from">design.md §27.2</a></li>
+    <li id="r88">Builds-on edges drawn from foremAIn's design, section 11.1: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#111-what-the-page-shows-and-does">design.md §11.1</a></li>
+    <li id="r89">Builds-on edges drawn from foremAIn's design, section 3: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#3-components">design.md §3</a></li>
+    <li id="r90">Builds-on edges drawn from foremAIn's design, section 31.7: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#317-observability-and-top">design.md §31.7</a></li>
+    <li id="r91">Builds-on edges drawn from foremAIn's design, section 20.2: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#202-what-extends-unchanged">design.md §20.2</a></li>
+    <li id="r92">Builds-on edges drawn from foremAIn's design, section 20.4: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#204-the-team-directory">design.md §20.4</a></li>
+    <li id="r93">Builds-on edges drawn from foremAIn's design, section 21.1: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#211-patterns">design.md §21.1</a></li>
+    <li id="r94">Builds-on edges drawn from foremAIn's design, section 35.3: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#353-waste-categories">design.md §35.3</a></li>
+    <li id="r95">Builds-on edges drawn from foremAIn's design, section 15.10: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#1510-daily-inchworm-review">design.md §15.10</a></li>
+    <li id="r96">Builds-on edges drawn from foremAIn's design, section 9: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#9-hook-handlers">design.md §9</a></li>
+    <li id="r97">Builds-on edges drawn from foremAIn's design, section 15.3: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#153-keepdiscard-loop">design.md §15.3</a></li>
+    <li id="r98">Builds-on edges drawn from foremAIn's design, section 4.2: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#42-what-an-adapter-does">design.md §4.2</a></li>
+    <li id="r99">Builds-on edges drawn from foremAIn's design, section 4.3: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#43-adapters">design.md §4.3</a></li>
+    <li id="r100">Builds-on edges drawn from foremAIn's design, section 30.4: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#304-converge">design.md §30.4</a></li>
+  </ol>
+</section>
+<footer><a href="../index.html">foremAIn</a><a href="https://github.com/dfarrel1/foremain">Repository</a><a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">Design</a></footer>
+
+<script id="data" type="application/json">{"families":["guards and tracks","coordination and bus","doctrine and skills","observability and audit","interfaces","operations and team"],"nodes":[{"id":"compliance","name":"Cloud compliance with AI","fam":5,"born":"2026-01","commits":448,"refs":[4],"adopted":false,"borrowed":false,"months":[2,379,0,0,27,23,0,6,11,0,0,0],"what":"first commit, then the compliance scanner","firstRef":4,"adoptRef":null,"adoptDate":null},{"id":"tracks","name":"Tracks","fam":0,"born":"2026-03","commits":60,"refs":[5,6,80,82,87,91],"adopted":true,"borrowed":false,"months":[0,0,0,2,23,0,0,4,6,5,11,9],"what":"a cross-session progress tracker, then the work command","firstRef":5,"adoptRef":6,"adoptDate":"2026-11-29"},{"id":"handoff","name":"Handoff","fam":1,"born":"2026-03","commits":6,"refs":[7,8,83],"adopted":true,"borrowed":false,"months":[0,0,0,0,3,0,0,0,0,1,2,0],"what":"a note for the next session, then a skill with hooks","firstRef":7,"adoptRef":8,"adoptDate":"2026-11-29"},{"id":"commits","name":"Commit conventions and DCO","fam":0,"born":"2026-04","commits":18,"refs":[9,10,61,66,93],"adopted":true,"borrowed":true,"months":[0,0,0,1,2,0,0,5,7,2,1,0],"what":"Conventional Commits subjects, then DCO sign-off","firstRef":9,"adoptRef":10,"adoptDate":"2026-11-29"},{"id":"inchworm","name":"Inchworm","fam":2,"born":"2026-04","commits":37,"refs":[11,12,95,96],"adopted":true,"borrowed":false,"months":[0,0,0,1,14,0,0,2,1,2,3,14],"what":"a phase-by-phase test driver, then a skill","firstRef":11,"adoptRef":12,"adoptDate":"2026-11-29"},{"id":"otel","name":"OpenTelemetry export","fam":3,"born":"2026-05","commits":24,"refs":[13,14,68,69,94,95],"adopted":true,"borrowed":true,"months":[0,0,0,0,6,2,0,2,2,0,2,10],"what":"OpenTelemetry in the infrastructure work","firstRef":13,"adoptRef":14,"adoptDate":"2026-12-02"},{"id":"worktrees","name":"Worktree per session","fam":0,"born":"2026-05","commits":6,"refs":[15,16,65,80,81,97],"adopted":true,"borrowed":true,"months":[0,0,0,0,3,0,0,0,0,0,3,0],"what":"One worktree per session, after a trial on the main checkout","firstRef":15,"adoptRef":16,"adoptDate":"2026-11-29"},{"id":"bus","name":"Session bus","fam":1,"born":"2026-05","commits":137,"refs":[17,18,85,87,88,91],"adopted":true,"borrowed":false,"months":[0,0,0,0,1,0,0,2,1,0,39,94],"what":"Session bus in one clone; addressed messages with acknowledgement; across computers","firstRef":17,"adoptRef":18,"adoptDate":"2026-11-29"},{"id":"skills","name":"Skills as SKILL.md","fam":2,"born":"2026-05","commits":5,"refs":[19,20,74,99],"adopted":true,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,1,4],"what":"First skills in the repository","firstRef":19,"adoptRef":20,"adoptDate":"2026-11-29"},{"id":"guards","name":"Guards","fam":0,"born":"2026-05","commits":56,"refs":[21,22,81,96,97,98],"adopted":true,"borrowed":false,"months":[0,0,0,0,4,0,4,2,2,0,11,33],"what":"Destructive-git guard, then guards on the main checkout","firstRef":21,"adoptRef":22,"adoptDate":"2026-11-29"},{"id":"closeout","name":"Close-out","fam":1,"born":"2026-08","commits":15,"refs":[23,24,83,80,84,86],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,1,7,2,4,1],"what":"Close-out with a checked verdict, then open-item classes","firstRef":23,"adoptRef":24,"adoptDate":"2026-11-29"},{"id":"instructions","name":"Instruction-file budget","fam":2,"born":"2026-09","commits":10,"refs":[25,26],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,1,0,1,1,3,4],"what":"A size cap on the agent instruction file, then the frugality skill","firstRef":25,"adoptRef":26,"adoptDate":"2026-11-29"},{"id":"designwork","name":"Design-work","fam":2,"born":"2026-09","commits":7,"refs":[27,28],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,1,1,2,3],"what":"Design-work skill","firstRef":27,"adoptRef":28,"adoptDate":"2026-11-29"},{"id":"looseend","name":"Loose-end","fam":1,"born":"2026-09","commits":4,"refs":[29,30,83],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,1,1,2,0],"what":"Loose-end skill","firstRef":29,"adoptRef":30,"adoptDate":"2026-11-29"},{"id":"coldstart","name":"Cold start","fam":1,"born":"2026-10","commits":7,"refs":[31,32,80,83],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,2,4,1],"what":"Cold-start skill and hook","firstRef":31,"adoptRef":32,"adoptDate":"2026-11-29"},{"id":"fun","name":"Fun cards","fam":4,"born":"2026-10","commits":7,"refs":[33,34,89],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,1,4,2],"what":"A hidden game in a command-line tool, then card rotation","firstRef":33,"adoptRef":34,"adoptDate":"2026-12-04"},{"id":"zeroknow","name":"Zero-knowledge credentials","fam":5,"born":"2026-10","commits":18,"refs":[35,36,62],"adopted":true,"borrowed":true,"months":[0,0,0,0,0,0,0,0,1,12,5,0],"what":"Credential store rebuilt to hold ciphertext only","firstRef":35,"adoptRef":36,"adoptDate":"2026-11-29"},{"id":"memory","name":"Memory budget","fam":2,"born":"2026-11-07","commits":3,"refs":[37,38],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,3,0],"what":"Memory seeds in the agent-workflow plugin","firstRef":37,"adoptRef":38,"adoptDate":"2026-11-29"},{"id":"visualization","name":"Visualization","fam":2,"born":"2026-11-07","commits":5,"refs":[39,40,64],"adopted":true,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,2,3],"what":"Visualization skill in the agent-workflow plugin","firstRef":39,"adoptRef":40,"adoptDate":"2026-11-29"},{"id":"mergetrain","name":"Merge-train","fam":1,"born":"2026-11-20","commits":3,"refs":[41,42,63,85,86],"adopted":true,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,3,0],"what":"Merge-train skill and pull-request overlap check","firstRef":41,"adoptRef":42,"adoptDate":"2026-11-29"},{"id":"lens","name":"Lens","fam":4,"born":"2026-11-29","commits":45,"refs":[43,44,80,89],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,30,15],"what":"Lens, a mod that narrates a Claude Code session","firstRef":43,"adoptRef":44,"adoptDate":"2026-12-04"},{"id":"top","name":"top: every session","fam":4,"born":"2026-11-29","commits":85,"refs":[45,46,87,80,88,90],"adopted":true,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,17,68],"what":"All-sessions live view","firstRef":45,"adoptRef":46,"adoptDate":"2026-11-29"},{"id":"adapters","name":"Adapters for any agent","fam":5,"born":"2026-11-29","commits":25,"refs":[47,98,99],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,6,19],"what":"Claude Code and Codex CLI adapters, then pi, Hermes, Gemini CLI, Antigravity","firstRef":47,"adoptRef":null,"adoptDate":null},{"id":"team","name":"Team mode","fam":5,"born":"2026-11-29","commits":24,"refs":[48,91,92],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,1,23],"what":"Team data model","firstRef":48,"adoptRef":null,"adoptDate":null},{"id":"baseline","name":"Baseline on entering a worktree","fam":0,"born":"2026-11-29","commits":7,"refs":[49,78,82],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,1,6],"what":"track start records a baseline check","firstRef":49,"adoptRef":null,"adoptDate":null},{"id":"unschmuckify","name":"Unschmuckify","fam":2,"born":"2026-12-01","commits":11,"refs":[50,72],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,0,11],"what":"a catalog and scan for AI habits","firstRef":50,"adoptRef":null,"adoptDate":null},{"id":"capacity","name":"Token ledger and capacity","fam":3,"born":"2026-12-01","commits":4,"refs":[51,90],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,4],"what":"Token ledger from the agents' own records","firstRef":51,"adoptRef":null,"adoptDate":null},{"id":"phone","name":"Phone page","fam":4,"born":"2026-12-01","commits":8,"refs":[52,88],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,8],"what":"Phone page notifications, then Web Push","firstRef":52,"adoptRef":null,"adoptDate":null},{"id":"converge","name":"Pull-based operations","fam":5,"born":"2026-12-01","commits":9,"refs":[53,67,92,100],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,0,9],"what":"Signed desired state, plan, apply, drift","firstRef":53,"adoptRef":null,"adoptDate":null},{"id":"forge","name":"Forges and git plane","fam":5,"born":"2026-12-01","commits":4,"refs":[54,93],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,4],"what":"GitHub, Forgejo and plain-git forge interface","firstRef":54,"adoptRef":null,"adoptDate":null},{"id":"audit","name":"foremain audit","fam":3,"born":"2026-12-04","commits":14,"refs":[55,94],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,14],"what":"The waste receipt over local agent logs","firstRef":55,"adoptRef":null,"adoptDate":null},{"id":"peripheral","name":"Peripheral awareness","fam":3,"born":"2026-12-04","commits":12,"refs":[56,100],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,12],"what":"What sessions on each machine start with, and drift","firstRef":56,"adoptRef":null,"adoptDate":null},{"id":"loop","name":"Keep/discard loop","fam":2,"born":"2026-12-04","commits":3,"refs":[57,71,79,97],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,0,3],"what":"foremain loop","firstRef":57,"adoptRef":null,"adoptDate":null},{"id":"reviewer","name":"Reviewer","fam":2,"born":"2026-12-04","commits":1,"refs":[58,70,73,86],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,0,1],"what":"Read-only reviewer subagent and skill","firstRef":58,"adoptRef":null,"adoptDate":null},{"id":"corrections","name":"Corrections become mechanisms","fam":1,"born":"2026-12-04","commits":1,"refs":[59,75,76,77,84],"adopted":false,"borrowed":true,"months":[0,0,0,0,0,0,0,0,0,0,0,1],"what":"Close-out lists each correction and the mechanism it produced","firstRef":59,"adoptRef":null,"adoptDate":null},{"id":"specialist","name":"Specialist AI routing","fam":1,"born":"2026-12","commits":1,"refs":[60],"adopted":false,"borrowed":false,"months":[0,0,0,0,0,0,0,0,0,0,0,1],"what":"Pictures and video routed to a specialist AI","firstRef":60,"adoptRef":null,"adoptDate":null}],"sources":[{"id":"s_dco","name":"Developer Certificate of Origin","who":"Linux kernel","year":2004.3,"feeds":["commits"],"refs":[61],"url":"https://developercertificate.org"},{"id":"s_1pw","name":"1Password security model","who":"1Password","year":2006.5,"feeds":["zeroknow"],"refs":[62],"url":"https://1password.com/security"},{"id":"s_nrsr","name":"The Not Rocket Science Rule","who":"Graydon Hoare","year":2014.1,"feeds":["mergetrain"],"refs":[63],"url":"https://graydon2.dreamwidth.org/1597.html"},{"id":"s_3b1b","name":"3Blue1Brown","who":"Grant Sanderson","year":2015.2,"feeds":["visualization"],"refs":[64],"url":"https://www.3blue1brown.com"},{"id":"s_wt","name":"git worktree","who":"Git 2.5","year":2015.55,"feeds":["worktrees"],"refs":[65],"url":"https://git-scm.com/docs/git-worktree"},{"id":"s_cc","name":"Conventional Commits","who":"conventionalcommits.org","year":2017.3,"feeds":["commits"],"refs":[66],"url":"https://www.conventionalcommits.org"},{"id":"s_gitops","name":"GitOps","who":"Weaveworks","year":2017.6,"feeds":["converge"],"refs":[67],"url":"https://opengitops.dev"},{"id":"s_otel","name":"OpenTelemetry","who":"CNCF","year":2019.4,"feeds":["otel"],"refs":[68],"url":"https://opentelemetry.io"},{"id":"s_genai","name":"GenAI semantic conventions","who":"OpenTelemetry","year":2024.5,"feeds":["otel"],"refs":[69],"url":"https://opentelemetry.io/docs/specs/semconv/gen-ai/"},{"id":"s_anth","name":"Claude Code best practices","who":"Anthropic","year":2025.3,"feeds":["reviewer"],"refs":[70],"url":"https://www.anthropic.com/engineering/claude-code-best-practices"},{"id":"s_ralph","name":"The Ralph loop","who":"Geoffrey Huntley","year":2025.55,"feeds":["loop"],"refs":[71],"url":"https://ghuntley.com/ralph/"},{"id":"s_wiki","name":"Signs of AI writing","who":"WikiProject AI Cleanup","year":2025.68,"feeds":["unschmuckify"],"refs":[72],"url":"https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing"},{"id":"s_sp","name":"superpowers","who":"Jesse Vincent","year":2025.77,"feeds":["reviewer"],"refs":[73],"url":"https://github.com/obra/superpowers"},{"id":"s_skills","name":"Agent Skills","who":"Anthropic","year":2025.79,"feeds":["skills"],"refs":[74],"url":"https://agentskills.io"},{"id":"s_every","name":"Compound engineering","who":"Kieran Klaassen, Every","year":2025.9,"feeds":["corrections"],"refs":[75],"url":"https://every.to/source-code/compound-engineering-gets-an-upgrade"},{"id":"s_hash","name":"My AI Adoption Journey","who":"Mitchell Hashimoto","year":2026.096,"feeds":["corrections"],"refs":[76],"url":"https://mitchellh.com/writing/my-ai-adoption-journey"},{"id":"s_oai","name":"Harness engineering","who":"OpenAI","year":2026.115,"feeds":["corrections"],"refs":[77],"url":"https://openai.com/index/harness-engineering/"},{"id":"s_will","name":"First run the tests","who":"Simon Willison","year":2026.148,"feeds":["baseline"],"refs":[78],"url":"https://simonwillison.net/guides/agentic-engineering-patterns/first-run-the-tests/"},{"id":"s_auto","name":"autoresearch","who":"Andrej Karpathy","year":2026.18,"feeds":["loop"],"refs":[79],"url":"https://github.com/karpathy/autoresearch"}],"builds":[{"from":"tracks","to":"worktrees","ref":80,"sec":"1"},{"from":"worktrees","to":"guards","ref":81,"sec":"13.3"},{"from":"tracks","to":"baseline","ref":82,"sec":"15.7"},{"from":"looseend","to":"closeout","ref":83,"sec":"16"},{"from":"closeout","to":"coldstart","ref":80,"sec":"1"},{"from":"handoff","to":"coldstart","ref":83,"sec":"16"},{"from":"closeout","to":"corrections","ref":84,"sec":"15.6"},{"from":"bus","to":"mergetrain","ref":85,"sec":"5.2"},{"from":"closeout","to":"reviewer","ref":86,"sec":"15.2"},{"from":"mergetrain","to":"reviewer","ref":86,"sec":"15.2"},{"from":"bus","to":"top","ref":87,"sec":"27.2"},{"from":"tracks","to":"top","ref":87,"sec":"27.2"},{"from":"top","to":"lens","ref":80,"sec":"1"},{"from":"top","to":"phone","ref":88,"sec":"11.1"},{"from":"bus","to":"phone","ref":88,"sec":"11.1"},{"from":"lens","to":"fun","ref":89,"sec":"3"},{"from":"top","to":"capacity","ref":90,"sec":"31.7"},{"from":"bus","to":"team","ref":91,"sec":"20.2"},{"from":"tracks","to":"team","ref":91,"sec":"20.2"},{"from":"converge","to":"team","ref":92,"sec":"20.4"},{"from":"commits","to":"forge","ref":93,"sec":"21.1"},{"from":"otel","to":"audit","ref":94,"sec":"35.3"},{"from":"otel","to":"inchworm","ref":95,"sec":"15.10"},{"from":"guards","to":"inchworm","ref":96,"sec":"9"},{"from":"worktrees","to":"loop","ref":97,"sec":"15.3"},{"from":"guards","to":"loop","ref":97,"sec":"15.3"},{"from":"guards","to":"adapters","ref":98,"sec":"4.2"},{"from":"skills","to":"adapters","ref":99,"sec":"4.3"},{"from":"converge","to":"peripheral","ref":100,"sec":"30.4"}],"hub":{"id":"hub","name":"foremAIn","born":"2026-11-29","refs":[3]},"refs":{"measure":1,"time":2},"refHtml":["Node size is effort: the number of commits that touched each component's files, counted with <code>git log -- &lt;paths&gt;<\/code> across the six repositories the work lived in (two public: <a href=\"https://github.com/dfarrel1/dots\">dfarrel1/dots<\/a>, <a href=\"https://github.com/dfarrel1/foremain-lite\">dfarrel1/foremain-lite<\/a>; foremAIn; three private), on 5 Dec 2026. A commit carried twice by a merged history counts once.","Time runs left to right. Before 2026 the axis is logarithmic; from 1 November 2026 the axis is drawn wider than the rest of the year so its many nodes can be told apart.","foremAIn named, and the tools rebuilt as one workspace: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md\">foremain docs/design.md<\/a>, 29 Nov 2026","Cloud compliance with AI, first appearance (January 2026): first commit, then the compliance scanner. Private repository, commits in January and February 2026","Tracks, first appearance (March 2026): a cross-session progress tracker, then the work command. Private repository, commits in March and April 2026","Tracks adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/track.rs\">foremain crates/foremain-core/src/track.rs<\/a>","Handoff, first appearance (March 2026): a note for the next session, then a skill with hooks. Private repository, commits in March and May 2026","Handoff adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Commit conventions and DCO, first appearance (April 2026): Conventional Commits subjects, then DCO sign-off. Private repository, commits in April 2026","Commit conventions and DCO adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#211-patterns\">foremain design 21.1<\/a>","Inchworm, first appearance (April 2026): a phase-by-phase test driver, then a skill. Private repository, commits in April and September 2026","Inchworm adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#38-the-inchworm-gate-for-long-runs\">foremain design 38<\/a>","OpenTelemetry export, first appearance (May 2026): OpenTelemetry in the infrastructure work. Private repository, commit in May 2026","OpenTelemetry export adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/otel\">foremain crates/foremain/src/otel<\/a>","Worktree per session, first appearance (May 2026): One worktree per session, after a trial on the main checkout. Private repository, commits in May 2026","Worktree per session adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/reap.rs\">foremain crates/foremain-core/src/reap.rs<\/a>","Session bus, first appearance (May 2026): Session bus in one clone; addressed messages with acknowledgement; across computers. Private repository, commits in May, August and November 2026","Session bus adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#3-components\">foremain design 3<\/a>","Skills as SKILL.md, first appearance (May 2026): First skills in the repository. Private repository, commit in May 2026","Skills as SKILL.md adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Guards, first appearance (May 2026): Destructive-git guard, then guards on the main checkout. Private repository, commits in May 2026","Guards adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#133-guards\">foremain design 13.3<\/a>","Close-out, first appearance (August 2026): Close-out with a checked verdict, then open-item classes. Private repository, commits in August and September 2026","Close-out adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/closeout.rs\">foremain crates/foremain-core/src/closeout.rs<\/a>","Instruction-file budget, first appearance (September 2026): A size cap on the agent instruction file, then the frugality skill. Private repository, commits in September 2026","Instruction-file budget adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/tree/main/skills/instruction-frugality\">foremain skills/instruction-frugality<\/a>","Design-work, first appearance (September 2026): Design-work skill. Private repository, commit in September 2026","Design-work adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Loose-end, first appearance (September 2026): Loose-end skill. Private repository, commit in September 2026","Loose-end adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Cold start, first appearance (October 2026): Cold-start skill and hook. Private repository, commit in October 2026","Cold start adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/coldstart.rs\">foremain crates/foremain-core/src/coldstart.rs<\/a>","Fun cards, first appearance (October 2026): A hidden game in a command-line tool, then card rotation. Private repository, commit in October 2026; <a href=\"https://github.com/dfarrel1/dots/commit/9b373d1\">dots 9b373d1<\/a>","Fun cards adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/fun.rs\">foremain crates/foremain-core/src/fun.rs<\/a>","Zero-knowledge credentials, first appearance (October 2026): Credential store rebuilt to hold ciphertext only. Private repository, commit in October 2026","Zero-knowledge credentials adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#14-security-opsec-and-credentials\">foremain design 14<\/a>","Memory budget, first appearance (November 2026): Memory seeds in the agent-workflow plugin. <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Memory budget adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/memory.rs\">foremain crates/foremain-core/src/memory.rs<\/a>","Visualization, first appearance (November 2026): Visualization skill in the agent-workflow plugin. <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Visualization adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#83-skills-and-agents\">foremain design 8.3<\/a>","Merge-train, first appearance (November 2026): Merge-train skill and pull-request overlap check. <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#16-practices\">foremain design 16<\/a>","Merge-train adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/tree/main/skills/merge-train\">foremain skills/merge-train<\/a>","Lens, first appearance (November 2026): Lens, a mod that narrates a Claude Code session. <a href=\"https://github.com/dfarrel1/dots/commit/f5abac7\">dots f5abac7<\/a>","Lens adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/tree/main/adapters/claude-code/lens\">foremain adapters/claude-code/lens<\/a>","top: every session, first appearance (November 2026): All-sessions live view. <a href=\"https://github.com/dfarrel1/dots/commit/9b373d1\">dots 9b373d1<\/a>","top: every session adopted into foremAIn: <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/sessions\">foremain crates/foremain/src/sessions<\/a>","Adapters for any agent, first appearance (November 2026): Claude Code and Codex CLI adapters, then pi, Hermes, Gemini CLI, Antigravity. <a href=\"https://github.com/dfarrel1/foremain/tree/main/adapters\">foremain adapters<\/a>","Team mode, first appearance (November 2026): Team data model. <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/team.rs\">foremain crates/foremain-core/src/team.rs<\/a>","Baseline on entering a worktree, first appearance (November 2026): track start records a baseline check. <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#157-baseline-on-entering-a-worktree\">foremain design 15.7<\/a>","Unschmuckify, first appearance (December 2026): a catalog and scan for AI habits. <a href=\"https://github.com/dfarrel1/dots/commit/371ce49\">dots 371ce49<\/a>","Token ledger and capacity, first appearance (December 2026): Token ledger from the agents' own records. <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/usage.rs\">foremain crates/foremain/src/usage.rs<\/a>","Phone page, first appearance (December 2026): Phone page notifications, then Web Push. <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain-serve\">foremain crates/foremain-serve<\/a>","Pull-based operations, first appearance (December 2026): Signed desired state, plan, apply, drift. <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain-converge\">foremain crates/foremain-converge<\/a>","Forges and git plane, first appearance (December 2026): GitHub, Forgejo and plain-git forge interface. <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain-forge\">foremain crates/foremain-forge<\/a>","foremain audit, first appearance (December 2026): The waste receipt over local agent logs. <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/audit\">foremain crates/foremain/src/audit<\/a>","Peripheral awareness, first appearance (December 2026): What sessions on each machine start with, and drift. <a href=\"https://github.com/dfarrel1/foremain/tree/main/crates/foremain/src/peripheral\">foremain crates/foremain/src/peripheral<\/a>","Keep/discard loop, first appearance (December 2026): foremain loop. <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/loop_cmd.rs\">foremain crates/foremain/src/loop_cmd.rs<\/a>","Reviewer, first appearance (December 2026): Read-only reviewer subagent and skill. <a href=\"https://github.com/dfarrel1/foremain/blob/main/agents/reviewer.md\">foremain agents/reviewer.md<\/a>","Corrections become mechanisms, first appearance (December 2026): Close-out lists each correction and the mechanism it produced. <a href=\"https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/closeout_corrections.rs\">foremain crates/foremain/tests/closeout_corrections.rs<\/a>","Specialist AI routing, first appearance (December 2026): Pictures and video routed to a specialist AI. Private repository, commit in December 2026","Borrowed by Commit conventions and DCO: Linux kernel, <a href=\"https://developercertificate.org\">Developer Certificate of Origin<\/a>, 2004","Borrowed by Zero-knowledge credentials: 1Password, <a href=\"https://1password.com/security\">1Password security model<\/a>, 2006","Borrowed by Merge-train: Graydon Hoare, <a href=\"https://graydon2.dreamwidth.org/1597.html\">The Not Rocket Science Rule<\/a>, 2014","Borrowed by Visualization: Grant Sanderson, <a href=\"https://www.3blue1brown.com\">3Blue1Brown<\/a>, 2015","Borrowed by Worktree per session: Git 2.5, <a href=\"https://git-scm.com/docs/git-worktree\">git worktree<\/a>, 2015","Borrowed by Commit conventions and DCO: conventionalcommits.org, <a href=\"https://www.conventionalcommits.org\">Conventional Commits<\/a>, 2017","Borrowed by Pull-based operations: Weaveworks, <a href=\"https://opengitops.dev\">GitOps<\/a>, 2017","Borrowed by OpenTelemetry export: CNCF, <a href=\"https://opentelemetry.io\">OpenTelemetry<\/a>, 2019","Borrowed by OpenTelemetry export: OpenTelemetry, <a href=\"https://opentelemetry.io/docs/specs/semconv/gen-ai/\">GenAI semantic conventions<\/a>, 2024","Borrowed by Reviewer: Anthropic, <a href=\"https://www.anthropic.com/engineering/claude-code-best-practices\">Claude Code best practices<\/a>, 2025","Borrowed by Keep/discard loop: Geoffrey Huntley, <a href=\"https://ghuntley.com/ralph/\">The Ralph loop<\/a>, 2025","Borrowed by Unschmuckify: WikiProject AI Cleanup, <a href=\"https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing\">Signs of AI writing<\/a>, 2025","Borrowed by Reviewer: Jesse Vincent, <a href=\"https://github.com/obra/superpowers\">superpowers<\/a>, 2025","Borrowed by Skills as SKILL.md: Anthropic, <a href=\"https://agentskills.io\">Agent Skills<\/a>, 2025","Borrowed by Corrections become mechanisms: Kieran Klaassen, Every, <a href=\"https://every.to/source-code/compound-engineering-gets-an-upgrade\">Compound engineering<\/a>, 2025","Borrowed by Corrections become mechanisms: Mitchell Hashimoto, <a href=\"https://mitchellh.com/writing/my-ai-adoption-journey\">My AI Adoption Journey<\/a>, 2026","Borrowed by Corrections become mechanisms: OpenAI, <a href=\"https://openai.com/index/harness-engineering/\">Harness engineering<\/a>, 2026","Borrowed by Baseline on entering a worktree: Simon Willison, <a href=\"https://simonwillison.net/guides/agentic-engineering-patterns/first-run-the-tests/\">First run the tests<\/a>, 2026","Borrowed by Keep/discard loop: Andrej Karpathy, <a href=\"https://github.com/karpathy/autoresearch\">autoresearch<\/a>, 2026","Builds-on edges drawn from foremAIn's design, section 1: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#1-summary\">design.md \u00a71<\/a>","Builds-on edges drawn from foremAIn's design, section 13.3: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#133-guards\">design.md \u00a713.3<\/a>","Builds-on edges drawn from foremAIn's design, section 15.7: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#157-baseline-on-entering-a-worktree\">design.md \u00a715.7<\/a>","Builds-on edges drawn from foremAIn's design, section 16: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#16-practices\">design.md \u00a716<\/a>","Builds-on edges drawn from foremAIn's design, section 15.6: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#156-corrections-become-mechanisms\">design.md \u00a715.6<\/a>","Builds-on edges drawn from foremAIn's design, section 5.2: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#52-forge-support-matrix\">design.md \u00a75.2<\/a>","Builds-on edges drawn from foremAIn's design, section 15.2: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#152-reviewer\">design.md \u00a715.2<\/a>","Builds-on edges drawn from foremAIn's design, section 27.2: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#272-rows-where-they-come-from\">design.md \u00a727.2<\/a>","Builds-on edges drawn from foremAIn's design, section 11.1: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#111-what-the-page-shows-and-does\">design.md \u00a711.1<\/a>","Builds-on edges drawn from foremAIn's design, section 3: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#3-components\">design.md \u00a73<\/a>","Builds-on edges drawn from foremAIn's design, section 31.7: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#317-observability-and-top\">design.md \u00a731.7<\/a>","Builds-on edges drawn from foremAIn's design, section 20.2: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#202-what-extends-unchanged\">design.md \u00a720.2<\/a>","Builds-on edges drawn from foremAIn's design, section 20.4: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#204-the-team-directory\">design.md \u00a720.4<\/a>","Builds-on edges drawn from foremAIn's design, section 21.1: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#211-patterns\">design.md \u00a721.1<\/a>","Builds-on edges drawn from foremAIn's design, section 35.3: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#353-waste-categories\">design.md \u00a735.3<\/a>","Builds-on edges drawn from foremAIn's design, section 15.10: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#1510-daily-inchworm-review\">design.md \u00a715.10<\/a>","Builds-on edges drawn from foremAIn's design, section 9: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#9-hook-handlers\">design.md \u00a79<\/a>","Builds-on edges drawn from foremAIn's design, section 15.3: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#153-keepdiscard-loop\">design.md \u00a715.3<\/a>","Builds-on edges drawn from foremAIn's design, section 4.2: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#42-what-an-adapter-does\">design.md \u00a74.2<\/a>","Builds-on edges drawn from foremAIn's design, section 4.3: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#43-adapters\">design.md \u00a74.3<\/a>","Builds-on edges drawn from foremAIn's design, section 30.4: <a href=\"https://github.com/dfarrel1/foremain/blob/main/docs/design.md#304-converge\">design.md \u00a730.4<\/a>"]}</script> <!-- no-personal: allow (the cited sources in the page data) -->
+<script type="module">
+const D = JSON.parse(document.getElementById('data').textContent);
+const MINT = 0x6fd08f, BLUE = 0x86b8f0, PALE = 0xc9d6e2;
+
+// ---------- time axis ----------
+const DAY0 = Date.UTC(2026, 0, 1);
+const dayOf = s => (Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, s.length > 7 ? +s.slice(8, 10) : 1) - DAY0) / 864e5;
+function tx(y) {               // decimal year -> axis position
+  if (y < 2026) { const t = 2026 - y; return -6 - 34 * Math.log(1 + t) / Math.log(23); }
+  const d = (y - 2026) * 365;
+  return d <= 304 ? d * 75 / 304 : 75 + (d - 304) * 65 / 37;
+}
+const yearOfDate = s => 2026 + dayOf(s) / 365;
+const XMIN = tx(2004), XMAX = tx(2026 + 340 / 365);
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function labelX(x) {
+  if (x < -6) { const t = Math.exp((-6 - x) / 34 * Math.log(23)) - 1; return String(Math.round(2026 - t)); }
+  if (x < 0) return '2026';
+  const d = x <= 75 ? x * 304 / 75 : 304 + (x - 75) * 37 / 65;
+  const dt = new Date(DAY0 + Math.min(d, 364) * 864e5);
+  return (x > 75 ? dt.getUTCDate() + ' ' : '') + MON[dt.getUTCMonth()] + ' 2026';
+}
+const monthOf = s => MON[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+
+// ---------- graph ----------
+const nodes = D.nodes.map(n => ({ ...n, kind: 'node', x: tx(yearOfDate(n.born)) }));
+const hub = { ...D.hub, kind: 'hub', fam: -1, commits: 0, x: tx(yearOfDate(D.hub.born)) };
+const srcs = D.sources.map(s => ({ ...s, kind: 'src', x: tx(s.year) }));
+const byId = Object.fromEntries([...nodes, hub, ...srcs].map(n => [n.id, n]));
+const edges = [];
+for (const s of srcs) for (const f of s.feeds) edges.push({ a: s, b: byId[f], type: 'borrow' });
+for (const e of D.builds) { const a = byId[e.from], b = byId[e.to]; edges.push(a.x <= b.x ? { a, b, type: 'build', ref: e.ref, sec: e.sec } : { a: b, b: a, type: 'build', ref: e.ref, sec: e.sec }); }
+for (const n of nodes) if (n.adopted) edges.push({ a: n, b: hub, type: 'adopt' });
+for (const e of edges) { e.x = Math.max(e.a.x, e.b.x); e.key = e.type + '-' + e.a.id + '-' + e.b.id; }
+const nodeRadius = n => n.kind === 'hub' ? 1.9 : n.kind === 'src' ? 0.55 : 0.32 + 0.23 * Math.log2(1 + n.commits);
+const label = n => n.kind === 'src' ? `${n.name} · ${n.who} · ${Math.floor(n.year)}` :
+  n.kind === 'hub' ? 'foremAIn named · Nov 2026' : `${n.name} · ${monthOf(n.born)} · ${n.commits} commit${n.commits === 1 ? '' : 's'}`;
+const refsOf = n => n.refs || [];
+
+// lane placement around the time axis: angle per family, nudged apart where nodes crowd
+const R = 19, FAM_A = f => Math.PI / 12 + f * Math.PI / 3;
+const LANE = [[20, 4], [13.5, -6], [7, 6], [-7, -6], [-14, 6], [-21.5, -4]];   // y, z per family: an orbit band of six lanes
+function place() {
+  const lanes = {};
+  for (const n of [...nodes].sort((p, q) => p.x - q.x)) {
+    const L = lanes[n.fam] || (lanes[n.fam] = []);
+    let k = 0; while (L.some(m => Math.abs(m.x - n.x) < 4.2 && m.k === k)) k++;
+    n.k = k; L.push(n);
+    const sgn = k % 2 ? 1 : -1, step = Math.ceil(k / 2);
+    n.p = [n.x, LANE[n.fam][0] + sgn * step * 2.6, LANE[n.fam][1] + sgn * step * 4.5];
+  }
+  hub.p = [hub.x, 0, 0];
+  srcs.forEach((s, i) => { const f = byId[s.feeds[0]].fam, [y, z] = LANE[f]; s.p = [s.x, y * 1.9 + ((i % 3) - 1) * 1.8, z * 1.6 + ((i % 2) ? 2 : -2)]; });
+}
+place();
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const narrow = matchMedia('(max-width: 700px)').matches;
+// ---------- drill-down panel: a docked side panel (bottom sheet on a phone), routed by #n-<id> and #e-<key> ----------
+const tip = document.getElementById('tip'), panel = document.getElementById('panel');
+const api = { highlight() {}, highlightEdge() {}, focus: null, reveal() {} };
+const MONL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const monthLong = s => MONL[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+const dayLong = s => +s.slice(8, 10) + ' ' + MONL[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+const list = a => a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const edgeByKey = Object.fromEntries(edges.map(e => [e.key, e]));
+const nbrs = n => edges.filter(e => e.a === n || e.b === n).map(e => ({ e, o: e.a === n ? e.b : e.a }));
+const EXT_ICON = '<svg class="xi" viewBox="0 0 12 12" aria-hidden="true"><path d="M5 2H2v8h8V7M7 2h3v3M10 2 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+function externalize(root) {
+  root.querySelectorAll('a[href^="http"]').forEach(a => {
+    if (a.classList.contains('ext')) return;
+    a.classList.add('ext'); a.target = '_blank'; a.rel = 'noopener';
+    const dom = new URL(a.href).hostname.replace(/^www\./, '');
+    a.setAttribute('aria-label', a.textContent + ', opens ' + dom + ' in a new tab');
+    a.insertAdjacentHTML('beforeend', `<span class="tail">${EXT_ICON}<span class="dom">${dom}</span></span>`);
+  });
+}
+const refRow = i => `<li>${D.refHtml[i - 1]}</li>`;
+const kindOf = n => n.kind === 'src' ? 'outside source' : n.kind === 'hub' ? 'foremAIn' : (n.borrowed ? 'borrowed practice' : 'original component') + ' · ' + D.families[n.fam];
+const NOTE = { unschmuckify: 'It ships in the public agent-workflow plugin and foremain-lite, not yet in foremAIn\'s own skills.',
+  specialist: 'It is not yet in foremAIn.', compliance: 'It came before foremAIn.' };
+
+function blurb(n) {
+  if (n.kind === 'hub') {
+    const ad = nodes.filter(m => m.adopted).length, built = nodes.filter(m => !m.adopted && m.x >= hub.x && !NOTE[m.id]).length;
+    return `foremAIn was named on 29 November 2026, when the existing tools were rebuilt as one workspace for any coding agent. ${ad} earlier components came into it, and ${built} more were built in it.`;
+  }
+  if (n.kind === 'src') {
+    const bs = n.feeds.map(f => byId[f]).sort((p, q) => p.x - q.x);
+    return `${esc(n.name)}, from ${esc(n.who)}, ${Math.floor(n.year)}. ` + (bs.length === 1 ? `${esc(bs[0].name)} borrows from it and first appeared here in ${monthLong(bs[0].born)}.`
+      : `${list(bs.map(b => esc(b.name)))} borrow from it; the first of them appeared here in ${monthLong(bs[0].born)}.`);
+  }
+  const deps = D.builds.filter(b => b.to === n.id).map(b => esc(byId[b.from].name));
+  const from = srcs.filter(s => s.feeds.includes(n.id)).map(s => `${esc(s.who)}'s ${esc(s.name)}`);
+  let s2 = '';
+  if (deps.length && from.length) s2 = `It builds on ${list(deps)} and borrows from ${list(from)}.`;
+  else if (deps.length) s2 = `It builds on ${list(deps)}.`;
+  else if (from.length) s2 = `It borrows from ${list(from)}.`;
+  const s3 = NOTE[n.id] || (n.adopted ? `It came into foremAIn on ${dayLong(n.adoptDate)}.` : 'It was built in foremAIn.');
+  const wt = /^[A-Z][a-z]/.test(n.what) && !n.what.startsWith(n.name.split(' ')[0]) ? n.what[0].toLowerCase() + n.what.slice(1) : n.what;
+  return `First appeared in ${monthLong(n.born)}: ${esc(wt)}. ${s2} ${s3}`;
+}
+function edgeBlurb(e) {
+  const { a, b } = e;
+  if (e.type === 'borrow') return `${esc(a.name)} comes from ${esc(a.who)}, ${Math.floor(a.year)}. ${esc(b.name)} first appeared here in ${monthLong(b.born)}.`;
+  if (e.type === 'adopt') return `${esc(a.name)} first appeared in ${monthLong(a.born)} and came into foremAIn on ${dayLong(a.adoptDate)}.`;
+  const later = D.builds.find(x => x.ref === e.ref && ((x.to === a.id && x.from === b.id) || (x.to === b.id && x.from === a.id)));
+  const L = byId[later.to], E = byId[later.from];
+  return `${esc(E.name)} first appeared in ${monthLong(E.born)}, ${esc(L.name)} in ${monthLong(L.born)}. foremAIn's design sets out the dependency in section ${later.sec}.`;
+}
+const edgeLabel = e => e.type === 'borrow' ? `${e.b.name} borrows from ${e.a.name}` : e.type === 'adopt' ? `${e.a.name} adopted into foremAIn` : (() => { const x = D.builds.find(y => y.ref === e.ref && [y.to, y.from].includes(e.a.id) && [y.to, y.from].includes(e.b.id)); return `${byId[x.to].name} builds on ${byId[x.from].name}`; })();
+const edgeRefs = e => e.type === 'build' ? [e.ref] : e.type === 'borrow' ? e.a.refs : [e.a.adoptRef];
+const COL = { borrow: '#86b8f0', build: '#c9d6e2', adopt: '#6fd08f' };
+const dotSvg = (n, x, y, r) => n.kind === 'src'
+  ? `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" transform="rotate(45 ${x} ${y})" fill="#86b8f0"/>`
+  : `<circle cx="${x}" cy="${y}" r="${r}" fill="${n.kind === 'hub' ? '#e9fff1' : '#6fd08f'}"/>` + (n.borrowed ? `<circle cx="${x}" cy="${y}" r="${r + 2.5}" fill="none" stroke="#86b8f0" stroke-width="1.2"/>` : '');
+const short = s => s.length > 17 ? s.slice(0, 16) + '…' : s;
+
+function spark(n) {
+  const m = n.months, mx = Math.max(1, ...m), W = 300, H = 46, bw = W / 12;
+  let s = `<svg viewBox="0 0 ${W} ${H + 14}" class="fig" role="img" aria-label="Commits per month in 2026">`;
+  m.forEach((v, i) => { const h = v ? Math.max(2, v / mx * H) : 0; s += `<rect x="${i * bw + 3}" y="${H - h}" width="${bw - 6}" height="${h}" rx="1" fill="#6fd08f" opacity="${v ? .9 : 0}"><title>${MON[i]}: ${v}</title></rect><rect x="${i * bw + 3}" y="${H - 1}" width="${bw - 6}" height="1" fill="#26323e"/><text x="${i * bw + bw / 2}" y="${H + 11}" text-anchor="middle">${MON[i][0]}</text>`; });
+  return s + `</svg><p class="cap">${n.commits} commit${n.commits === 1 ? '' : 's'} touched its files in 2026, by month</p>`;
+}
+function ego(n) {
+  const ns = nbrs(n), W = 300, H = ns.length > 10 ? 230 : 190, cx = W / 2, cy = H / 2, R = Math.min(cx, cy) - 26, many = ns.length > 10;
+  let s = `<svg viewBox="0 0 ${W} ${H}" class="fig ego" role="img" aria-label="${esc(n.name)} and its direct neighbours">`;
+  const ptsOf = (i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / ns.length; return [cx + R * Math.cos(a), cy + R * Math.sin(a)]; };
+  ns.forEach(({ e }, i) => { const [x, y] = ptsOf(i); s += `<a href="#e-${e.key}" class="hop"><title>${esc(edgeLabel(e))}</title><line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${COL[e.type]}" stroke-opacity=".75" stroke-width="1.4"/><line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="transparent" stroke-width="9"/></a>`; });
+  ns.forEach(({ o }, i) => { const [x, y] = ptsOf(i); const up = y < cy - 4;
+    s += `<a href="#n-${o.id}" class="hop"><title>${esc(o.name)}</title>${dotSvg(o, x, y, o.kind === 'hub' ? 6 : 4.5)}<circle cx="${x}" cy="${y}" r="11" fill="transparent"/>${many ? '' : `<text x="${x}" y="${up ? y - 9 : y + 15}" text-anchor="middle">${esc(short(o.name))}</text>`}</a>`; });
+  s += dotSvg(n, cx, cy, n.kind === 'hub' ? 9 : 7);
+  return s + `</svg><p class="cap">direct neighbours: select one to go to it${many ? ' (names on hover)' : ''}</p>`;
+}
+function srcFig(n) {
+  const W = 300, H = 74, X = x => 10 + (x - XMIN) / (XMAX - XMIN) * (W - 20), y0 = 40;
+  let s = `<svg viewBox="0 0 ${W} ${H}" class="fig" role="img" aria-label="When ${esc(n.name)} appeared, and when its borrowers did"><line x1="10" y1="${y0}" x2="${W - 10}" y2="${y0}" stroke="#26323e"/>`;
+  [[2004, '2004', 'start'], [2025.5, '2025', 'end'], [2026.45, '2026', 'middle'], [2026.93, 'Dec', 'middle']].forEach(([y, l, an]) => { s += `<text x="${X(tx(y))}" y="${y0 + 16}" text-anchor="${an}">${l}</text>`; });
+  const sx = X(n.x);
+  n.feeds.forEach(f => { const b = byId[f], bx = X(b.x); s += `<path d="M${sx} ${y0}Q${(sx + bx) / 2} ${y0 - 34} ${bx} ${y0}" fill="none" stroke="#86b8f0" stroke-opacity=".7"/><a href="#n-${b.id}" class="hop"><title>${esc(b.name)}</title>${dotSvg(b, bx, y0, 4.5)}<circle cx="${bx}" cy="${y0}" r="10" fill="transparent"/></a>`; });
+  s += dotSvg(n, sx, y0, 5);
+  return s + `</svg><p class="cap">its year, and when each borrower appeared here</p>`;
+}
+function edgeFig(e) {
+  const W = 300, H = 82, A = [40, 44], B = [260, 44];
+  return `<svg viewBox="0 0 ${W} ${H}" class="fig" role="img" aria-label="${esc(edgeLabel(e))}"><path d="M${A[0]} ${A[1]}Q150 6 ${B[0]} ${B[1]}" fill="none" stroke="${COL[e.type]}" stroke-width="2"/>
+    <a href="#n-${e.a.id}" class="hop">${dotSvg(e.a, A[0], A[1], 7)}<circle cx="${A[0]}" cy="${A[1]}" r="13" fill="transparent"/><text x="${A[0]}" y="${A[1] + 24}" text-anchor="middle">${esc(short(e.a.name))}</text></a>
+    <a href="#n-${e.b.id}" class="hop">${dotSvg(e.b, B[0], B[1], 7)}<circle cx="${B[0]}" cy="${B[1]}" r="13" fill="transparent"/><text x="${B[0]}" y="${B[1] + 24}" text-anchor="middle">${esc(short(e.b.name))}</text></a>
+    <text x="150" y="${H - 4}" text-anchor="middle" class="dim">earlier → later</text></svg>`;
+}
+function render(kind, x) {
+  let h = `<button class="x" type="button" aria-label="Close">×</button>`;
+  if (kind === 'n') {
+    const n = x, when = n.kind === 'src' ? String(Math.floor(n.year)) : n.kind === 'hub' ? '29 Nov 2026' : monthLong(n.born);
+    h += `<p class="kind">${esc(kindOf(n))}</p><h3>${esc(n.name)}</h3><p class="when">${when}</p><p class="blurb">${blurb(n)}</p>`;
+    if (n.kind === 'src') h += `<p class="primary"><a href="${n.url}">${esc(n.name)}</a></p>` + srcFig(n);
+    else { if (n.kind === 'node') h += spark(n); h += ego(n); }
+    h += `<div class="acts">${api.focus ? `<button class="loc" data-focus="${n.id}" type="button">◎ focus in the scene</button>` : ''}</div>`;
+    const rs = n.kind === 'src' ? [] : n.refs;
+    if (rs.length) h += `<p class="kind">sources</p><ol class="prefs">${rs.map(refRow).join('')}</ol>`;
+  } else {
+    const e = x;
+    h += `<p class="kind">${e.type === 'borrow' ? 'borrowed from' : e.type === 'adopt' ? 'adopted into foremAIn' : 'builds on'}</p><h3>${esc(edgeLabel(e))}</h3><p class="blurb">${edgeBlurb(e)}</p>` + edgeFig(e);
+    h += `<p class="kind">established by</p><ol class="prefs">${edgeRefs(e).map(refRow).join('')}</ol>`;
+  }
+  panel.innerHTML = h; externalize(panel); tip.style.display = 'none';
+  if (!document.body.classList.contains('panel-open')) { document.body.classList.add('panel-open'); dispatchEvent(new Event('resize')); }
+  panel.classList.add('open'); panel.scrollTop = 0;
+  panel.querySelector('.x').addEventListener('click', closePanel);
+  const f = panel.querySelector('[data-focus]'); if (f) f.addEventListener('click', () => api.focus(byId[f.dataset.focus]));
+  if (kind === 'n') api.highlight(x); else api.highlightEdge(x);
+}
+let depth = 0, pushing = false;
+function go(h) { if (location.hash === '#' + h) return route(); pushing = true; depth++; location.hash = h; }
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!pushing && depth > 0) depth--;
+  pushing = false;
+  if (h.startsWith('n-') && byId[h.slice(2)]) { api.reveal(); render('n', byId[h.slice(2)]); }
+  else if (h.startsWith('e-') && edgeByKey[h.slice(2)]) { api.reveal(); render('e', edgeByKey[h.slice(2)]); }
+  else hidePanel();
+}
+function hidePanel() { if (!panel.classList.contains('open')) return; panel.classList.remove('open'); document.body.classList.remove('panel-open'); dispatchEvent(new Event('resize')); api.highlight(null); if (api.unfocus) api.unfocus(); }
+function closePanel() {
+  if (depth > 0) { const d = depth; depth = 0; history.go(-d); }
+  else { history.replaceState(null, '', location.pathname + location.search); hidePanel(); }
+}
+addEventListener('hashchange', route);
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && panel.classList.contains('open')) closePanel(); });
+externalize(document.getElementById('refs'));
+
+// ---------- 2D projection (phone, reduced motion, no WebGL) ----------
+function flat(vertical) {
+  document.body.classList.add('flat-mode');
+  const NS = 'http://www.w3.org/2000/svg'; // no-personal: allow (the SVG namespace URI)
+  const W = vertical ? 360 : 1200, H = vertical ? 1090 : 600, VT = 132;
+  const t = x => (x - XMIN) / (XMAX - XMIN);
+  const pos = n => {
+    if (vertical) {
+      const y = VT + t(n.x) * 930;
+      const x = n.kind === 'hub' ? 170 : n.kind === 'src' ? 58 + byId[n.feeds[0]].fam * 48 + 16 : 58 + n.fam * 48 + (n.k % 2 ? 1 : -1) * Math.ceil(n.k / 2) * 11;
+      return [x, y];
+    }
+    const x = 40 + t(n.x) * 1120;
+    const y = n.kind === 'hub' ? 330 : n.kind === 'src' ? 96 + (srcs.indexOf(n) % 3) * 14 : 160 + n.fam * 66 + (n.k % 2 ? 1 : -1) * Math.ceil(n.k / 2) * 16;
+    return [x, y];
+  };
+  const s = (v => v)(vertical);
+  let out = `<svg viewBox="0 0 ${W} ${H}" xmlns="${NS}"><defs><filter id="gw" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs>`;
+  // axis and ticks
+  const ticks = [[2004,'2004'],[2015,'2015'],[2025,'2025'],...[0,2,4,6,8,10,11].map(m => [2026 + [0,31,59,90,120,151,181,212,243,273,304,334][m] / 365, MON[m]])];
+  if (vertical) {
+    out += `<line x1="22" y1="${VT - 10}" x2="22" y2="${H - 20}" stroke="#1d2733"/>`;
+    out += `<text x="26" y="${VT + t(-20) * 930}" fill="#5d6b7a" font-size="8" font-family="ui-monospace,monospace" transform="rotate(90 26 ${VT + t(-20) * 930})">log scale</text>`;
+    D.families.forEach((f, i) => { const x = 58 + i * 48; out += `<text x="${x + 3}" y="${VT - 14}" fill="#7d8b99" font-size="8" font-family="ui-monospace,monospace" transform="rotate(-90 ${x + 3} ${VT - 14})">${f}</text><line x1="${x}" y1="${VT - 8}" x2="${x}" y2="${H - 20}" stroke="#101820"/>`; });
+    for (const [y, l] of ticks) { const yy = VT + t(tx(y)) * 930; out += `<line x1="18" y1="${yy}" x2="${W - 8}" y2="${yy}" stroke="#121a23"/><text x="2" y="${yy + 3}" fill="#6f7c89" font-size="8" font-family="ui-monospace,monospace">${l}</text>`; }
+  } else {
+    out += `<line x1="40" y1="${H - 34}" x2="${W - 30}" y2="${H - 34}" stroke="#1d2733"/>`;
+    out += `<text x="${40 + t(-20) * 1120}" y="${H - 8}" fill="#5d6b7a" font-size="10" text-anchor="middle" font-family="ui-monospace,monospace">log scale</text>`;
+    for (const [y, l] of ticks) { const xx = 40 + t(tx(y)) * 1120; out += `<line x1="${xx}" y1="40" x2="${xx}" y2="${H - 34}" stroke="#121a23"/><text x="${xx}" y="${H - 20}" fill="#6f7c89" font-size="10" text-anchor="middle" font-family="ui-monospace,monospace">${l}</text>`; }
+    D.families.forEach((f, i) => { const x0 = Math.min(...nodes.filter(n => n.fam === i).map(n => pos(n)[0])); out += `<text x="${x0 - 30}" y="${160 + i * 66 + 3}" fill="#7d8b99" font-size="10" font-family="ui-monospace,monospace" text-anchor="end">${f}</text>`; });
+  }
+  for (const e of edges) {
+    const [x1, y1] = pos(e.a), [x2, y2] = pos(e.b);
+    const bend = e.type === 'borrow' ? 0.25 : 0.12, side = vertical ? ((e.a.fam ?? 2) < 3 ? -1 : 1) : 1;
+    const cx = (x1 + x2) / 2 + (vertical ? side * Math.min(40, Math.abs(y2 - y1) * 0.06) : -(y2 - y1) * bend), cy = (y1 + y2) / 2 + (vertical ? 0 : -Math.min(70, Math.abs(x2 - x1) * bend * 0.4));
+    const col = e.type === 'borrow' ? '#86b8f0' : e.type === 'adopt' ? '#6fd08f' : '#c9d6e2';
+    out += `<path data-edge="${e.key}" d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${col}" stroke-opacity="${e.type === 'build' ? .35 : .5}" stroke-width="${vertical ? 0.8 : 1.1}"/><path data-edge="${e.key}" d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}" fill="none" stroke="transparent" stroke-width="${vertical ? 7 : 9}" style="cursor:pointer"><title>${esc(edgeLabel(e))}</title></path>`;
+  }
+  const sc = vertical ? 0.62 : 1;
+  for (const n of [...srcs, ...nodes, hub]) {
+    const [x, y] = pos(n), r = (n.kind === 'hub' ? 11 : n.kind === 'src' ? 3.2 : 2 + 2.2 * Math.log2(1 + n.commits)) * sc + (vertical ? 1 : 0);
+    const id = n.id;
+    if (n.kind === 'src') out += `<rect data-id="${id}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" transform="rotate(45 ${x} ${y})" fill="#86b8f0"/>`;
+    else {
+      out += `<circle cx="${x}" cy="${y}" r="${r * 1.6}" fill="${n.kind === 'hub' ? '#e6fff0' : '#6fd08f'}" opacity=".45" filter="url(#gw)"/>`;
+      if (n.borrowed) out += `<circle cx="${x}" cy="${y}" r="${r + 2.2}" fill="none" stroke="#86b8f0" stroke-width="1.3"/>`;
+      out += `<circle data-id="${id}" cx="${x}" cy="${y}" r="${r}" fill="${n.kind === 'hub' ? '#e6fff0' : '#6fd08f'}"/>`;
+    }
+    out += `<circle data-id="${id}" cx="${x}" cy="${y}" r="${Math.max(r, 9)}" fill="transparent" style="cursor:pointer"><title>${esc(label(n))}</title></circle>`;
+  }
+  out += '</svg>';
+  const host = document.getElementById('flat');
+  host.innerHTML = out;
+  api.highlight = n => { host.querySelectorAll('[data-sel]').forEach(el => el.removeAttribute('data-sel')); host.classList.toggle('sel', !!n); if (n) host.querySelectorAll(`[data-id="${n.id}"]`).forEach(el => el.setAttribute('data-sel', '')); };
+  api.highlightEdge = e => { api.highlight(null); host.classList.add('sel'); host.querySelectorAll(`[data-edge="${e.key}"],[data-id="${e.a.id}"],[data-id="${e.b.id}"]`).forEach(el => el.setAttribute('data-sel', '')); };
+  host.addEventListener('click', ev => {
+    const t = ev.target.closest ? ev.target.closest('[data-id],[data-edge]') : null;
+    if (t && t.dataset.id) go('n-' + t.dataset.id);
+    else if (t && t.dataset.edge) go('e-' + t.dataset.edge);
+    else if (panel.classList.contains('open')) closePanel();
+  });
+}
+
+// ---------- 3D ----------
+async function three() {
+  const THREE = await import('./vendor/three/three.module.min.js');
+  const canvas = document.getElementById('gl');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 2000);
+  const target = new THREE.Vector3((XMIN + XMAX) / 2 - 1, -1, 0);
+  const orbit = { r: 182, th: -0.05, ph: 1.47 };
+  function placeCam() {
+    camera.position.set(target.x + orbit.r * Math.sin(orbit.ph) * Math.sin(orbit.th), target.y + orbit.r * Math.cos(orbit.ph), target.z + orbit.r * Math.sin(orbit.ph) * Math.cos(orbit.th));
+    camera.lookAt(target);
+  }
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h;
+    orbit.r = 182 * Math.max(1, 1.6 / camera.aspect);
+    camera.updateProjectionMatrix(); placeCam();
+  }
+
+  // textures
+  const tex = (draw, s = 128) => { const c = document.createElement('canvas'); c.width = c.height = s; draw(c.getContext('2d'), s); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const glowT = tex((g, s) => { const gr = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.18, 'rgba(255,255,255,.55)'); gr.addColorStop(.45, 'rgba(255,255,255,.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); });
+  const ringT = tex((g, s) => { g.strokeStyle = '#fff'; g.lineWidth = s * 0.045; g.beginPath(); g.arc(s/2, s/2, s * 0.42, 0, Math.PI * 2); g.stroke(); });
+  function textSprite(str, px, color, h) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    g.font = `${px}px ui-monospace, Menlo, monospace`; const w = Math.ceil(g.measureText(str).width) + 8;
+    c.width = w; c.height = px + 10; g.font = `${px}px ui-monospace, Menlo, monospace`; g.fillStyle = color; g.textBaseline = 'middle'; g.fillText(str, 4, c.height / 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+    sp.scale.set(h * c.width / c.height, h, 1); return sp;
+  }
+
+  // stars
+  { const g = new THREE.BufferGeometry(), N = 1400, p = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(500 + Math.random() * 500); p.set([v.x + 40, v.y, v.z], i * 3); }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x6f8296, size: 1.3, sizeAttenuation: false, transparent: true, opacity: .55 }))); }
+
+  // ribbon: the flow of time
+  const uni = { time: { value: 0 }, cursor: { value: XMAX } };
+  { const L = XMAX - XMIN + 8, g = new THREE.PlaneGeometry(L, 2.6, 600, 1);
+    g.translate(XMIN - 2 + L / 2, 0, 0);
+    const m = new THREE.ShaderMaterial({ uniforms: uni, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec2 vP; uniform float time; void main(){ vec3 p = position; float a = p.x*0.02 + 1.2; float yy = p.y; p.y = yy*cos(a) + sin(p.x*0.06+time*0.2)*0.6; p.z = yy*sin(a); vP = vec2(position.x, yy); gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
+      fragmentShader: `varying vec2 vP; uniform float time; uniform float cursor; void main(){ float edge = 1.0 - smoothstep(0.6, 1.3, abs(vP.y)); float s = fract((vP.x - time*2.2)/7.0); float stripe = smoothstep(0.0,0.05,s)*(1.0-smoothstep(0.05,0.6,s)); float logseg = step(vP.x, -6.0); float gap = smoothstep(-6.0,-5.0,vP.x)*(1.0-smoothstep(-1.0,0.0,vP.x)); float lit = step(vP.x, cursor); float a = edge*(0.16 + 0.42*stripe)*(1.0 - 0.45*logseg)*(1.0-0.8*gap)*(0.25+0.75*lit); vec3 c = mix(vec3(0.44,0.82,0.56), vec3(0.53,0.72,0.94), logseg*0.6); gl_FragColor = vec4(c, a); }` });
+    scene.add(new THREE.Mesh(g, m)); }
+
+  // ticks and lane names
+  const tickY = -2.6;
+  for (const [y, l] of [[2004, '2004'], [2015, '2015'], [2025, '2025']]) { const s = textSprite(l, 34, '#6d8aa8', 1.9); s.position.set(tx(y), tickY, 0); scene.add(s); }
+  [0, 2, 4, 6, 8, 10, 11].forEach(m => { const d = [0,31,59,90,120,151,181,212,243,273,304,334][m]; const s = textSprite(MON[m], 34, '#7d8b99', 1.9); s.position.set(tx(2026 + d / 365), tickY, 0); scene.add(s); });
+  { const s = textSprite('log scale', 30, '#53677c', 1.6); s.position.set(tx(2010), tickY - 2.2, 0); scene.add(s);
+    const w = textSprite('Nov–Dec drawn wider', 30, '#53677c', 1.6); w.position.set(tx(2026 + 322 / 365), tickY - 2.2, 0); scene.add(w); }
+  D.families.forEach((f, i) => { const s = textSprite(f, 32, '#6a7d90', 1.8); s.center.set(1, 0.5); const x0 = Math.min(...nodes.filter(n => n.fam === i).map(n => n.x)); s.position.set(x0 - 2.5, LANE[i][0], LANE[i][1]); scene.add(s); });
+
+  // cursor ring
+  const cursorRing = new THREE.Mesh(new THREE.TorusGeometry(24, 0.06, 6, 160), new THREE.MeshBasicMaterial({ color: MINT, transparent: true, opacity: .35 }));
+  cursorRing.rotation.y = Math.PI / 2; scene.add(cursorRing);
+
+  // nodes
+  const pick = [], pickE = [];
+  const items = [];
+  for (const n of [...srcs, ...nodes, hub]) {
+    const g = new THREE.Group(); g.position.set(...n.p);
+    const r = nodeRadius(n);
+    const col = n.kind === 'src' ? BLUE : n.kind === 'hub' ? 0xe9fff1 : MINT;
+    const core = new THREE.Mesh(n.kind === 'src' ? new THREE.OctahedronGeometry(r) : new THREE.SphereGeometry(r, 28, 18), new THREE.MeshBasicMaterial({ color: col, transparent: true }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: n.kind === 'src' ? BLUE : MINT, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: n.kind === 'hub' ? 1 : .85 }));
+    glow.scale.setScalar(r * (n.kind === 'hub' ? 9 : 7));
+    g.add(glow, core);
+    if (n.borrowed || n.kind === 'hub') { const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringT, color: n.kind === 'hub' ? MINT : BLUE, transparent: true, depthWrite: false })); ring.scale.setScalar(r * 3.1); g.add(ring); }
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(r * 1.3, 1.4), 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.userData.n = n; g.add(hit); pick.push(hit);
+    g.scale.setScalar(0.0001);
+    scene.add(g);
+    const it = { n, g, x: n.x, mats: [core.material, glow.material, ...g.children.slice(2).map(c => c.material).filter(m => m.map === ringT)], born: null };
+    n.item = it; items.push(it);
+  }
+
+  // edges as tubes with a pulse moving forward in time
+  const eVert = `varying float vU; void main(){ vU = uv.x; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+  const eFrag = `varying float vU; uniform vec3 color; uniform float time; uniform float reveal; uniform float alpha; uniform float dim; uniform float phase;
+    void main(){ if (vU > reveal) discard; float p = fract(vU*1.6 - time*0.16 + phase); float pulse = smoothstep(0.0,0.04,p)*(1.0-smoothstep(0.04,0.42,p));
+      gl_FragColor = vec4(color*(0.55+1.5*pulse), alpha*(0.28+0.72*pulse)*dim); }`;
+  const v3 = p => new THREE.Vector3(...p);
+  for (const e of edges) {
+    const A = v3(e.a.p), B = v3(e.b.p), mid = A.clone().add(B).multiplyScalar(.5);
+    const out = new THREE.Vector3(0, mid.y, mid.z); const len = A.distanceTo(B);
+    let ctrl;
+    if (e.type === 'adopt') ctrl = mid.clone().add(out.multiplyScalar(-0.35)).add(new THREE.Vector3(0, 0, 0));
+    else if (e.type === 'borrow') ctrl = mid.clone().add(out.normalize().multiplyScalar(Math.min(12, len * 0.12)));
+    else ctrl = mid.clone().add((out.lengthSq() > 0.01 ? out.normalize() : new THREE.Vector3(0, 1, 0)).multiplyScalar(Math.min(6, len * 0.2)));
+    const curve = new THREE.QuadraticBezierCurve3(A, ctrl, B); e.curve = curve;
+    const geo = new THREE.TubeGeometry(curve, 64, e.type === 'build' ? 0.06 : 0.08, 5, false);
+    const color = new THREE.Color(e.type === 'borrow' ? BLUE : e.type === 'adopt' ? MINT : PALE);
+    const mat = new THREE.ShaderMaterial({ vertexShader: eVert, fragmentShader: eFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { color: { value: color }, time: uni.time, reveal: { value: 0 }, alpha: { value: e.type === 'build' ? .55 : .8 }, dim: { value: 1 }, phase: { value: Math.random() } } });
+    const mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
+    e.mesh = mesh; e.mat = mat; e.born = null;
+    const hitE = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.55, 4, false), new THREE.MeshBasicMaterial({ visible: false }));
+    hitE.userData.e = e; scene.add(hitE); pickE.push(hitE);
+  }
+
+  // interaction
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  let drag = null, moved = 0, hover = null, hoverE = null, selected = null;
+  canvas.addEventListener('pointerdown', ev => { drag = { x: ev.clientX, y: ev.clientY, th: orbit.th, ph: orbit.ph }; moved = 0; try { canvas.setPointerCapture(ev.pointerId); } catch {} });
+  canvas.addEventListener('pointermove', ev => {
+    if (drag) { const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+      orbit.th = drag.th - dx * 0.006; orbit.ph = Math.min(2.9, Math.max(0.25, drag.ph - dy * 0.006)); placeCam(); }
+    const r = canvas.getBoundingClientRect(); mouse.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(mouse, camera);
+    const hit = ray.intersectObjects(pick.filter(p => p.parent.scale.x > 0.5), false)[0];
+    hover = hit ? hit.object.userData.n : null;
+    hoverE = null;
+    if (!hover) { const he = ray.intersectObjects(pickE.filter(p => p.userData.e.mat.uniforms.reveal.value > 0.9), false)[0]; hoverE = he ? he.object.userData.e : null; }
+    canvas.style.cursor = drag ? 'grabbing' : (hover || hoverE) ? 'pointer' : 'grab';
+    if ((hover || hoverE) && !drag) { tip.textContent = hover ? label(hover) : edgeLabel(hoverE); tip.style.display = 'block'; tip.style.left = (ev.clientX - r.left + 14) + 'px'; tip.style.top = (ev.clientY - r.top + 10) + 'px'; }
+    else tip.style.display = 'none';
+  });
+  canvas.addEventListener('pointerup', () => { if (drag && moved < 5) { if (hover) go('n-' + hover.id); else if (hoverE) go('e-' + hoverE.key); else if (panel.classList.contains('open')) closePanel(); } drag = null; });
+  canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  canvas.addEventListener('wheel', ev => { ev.preventDefault(); orbit.r = Math.min(320, Math.max(35, orbit.r * (1 + ev.deltaY * 0.001))); placeCam(); }, { passive: false });
+  function select(n) {
+    selected = n || null;
+    const near = new Set();
+    for (const e of edges) { const on = !n || e.a === n || e.b === n; e.mat.uniforms.dim.value = on ? (n ? 1.8 : 1) : 0.12; if (n && on) { near.add(e.a); near.add(e.b); } }
+    for (const it of items) { const on = !n || it.n === n || near.has(it.n); it.mats.forEach(m => m.opacity = on ? (m.map === glowT ? .85 : 1) : 0.15); }
+  }
+  function selectEdge(x) {
+    for (const e of edges) e.mat.uniforms.dim.value = e === x ? 2 : 0.1;
+    for (const it of items) { const on = it.n === x.a || it.n === x.b; it.mats.forEach(m => m.opacity = on ? (m.map === glowT ? .85 : 1) : 0.15); }
+  }
+  const home = { t: target.clone(), r: null }; let goal = null;
+  api.highlight = select; api.highlightEdge = selectEdge;
+  api.focus = n => { if (home.r === null) home.r = orbit.r; goal = { t: new THREE.Vector3(...n.p), r: 70 }; };
+  api.unfocus = () => { if (home.r !== null) { goal = { t: home.t.clone(), r: home.r }; home.r = null; } };
+  api.reveal = () => { if (cursor < XMAX) { sweeping = false; cursor = XMAX + 0.5; } };
+
+  // time: sweep on load, then scrubber
+  const slider = document.getElementById('t'), out = document.getElementById('tl'), play = document.getElementById('play');
+  const toX = v => XMIN + (XMAX - XMIN) * v / 1000;
+  let cursor = XMIN, sweepStart = performance.now() + 600, sweeping = true;
+  slider.addEventListener('input', () => { sweeping = false; cursor = toX(+slider.value); });
+  play.addEventListener('click', () => { sweeping = true; sweepStart = performance.now(); cursor = XMIN; });
+  const SWEEP = 12000, ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+  addEventListener('resize', resize); resize();
+  const clock = new THREE.Clock();
+  function frame(now) {
+    const dt = clock.getDelta(), t = clock.elapsedTime;
+    uni.time.value = t;
+    if (goal) { target.lerp(goal.t, 0.08); orbit.r += (goal.r - orbit.r) * 0.08; placeCam(); if (target.distanceTo(goal.t) < 0.05 && Math.abs(goal.r - orbit.r) < 0.1) goal = null; }
+    if (sweeping) { const k = Math.min(1, Math.max(0, (now - sweepStart) / SWEEP)), e = ease(k); cursor = e < 0.18 ? XMIN + (0 - XMIN) * e / 0.18 : (XMAX + 0.5) * (e - 0.18) / 0.82; if (k >= 1) sweeping = false; slider.value = Math.round((Math.min(cursor, XMAX) - XMIN) / (XMAX - XMIN) * 1000); }
+    uni.cursor.value = cursor; cursorRing.position.x = Math.min(cursor, XMAX); cursorRing.material.opacity = sweeping ? .35 : (cursor < XMAX - 0.5 ? .2 : 0);
+    out.textContent = labelX(Math.min(cursor, XMAX));
+    for (const it of items) {
+      if (it.x <= cursor) { if (it.born === null) it.born = t; const k = Math.min(1, (t - it.born) / 0.7); const s = k < 1 ? 1 + 0.35 * Math.sin(k * Math.PI) * (1 - k) + (k - 1) * 0 : 1; it.g.scale.setScalar(Math.max(0.0001, Math.min(1.25, k * 1.0 + 0.35 * Math.sin(k * Math.PI)))); if (k >= 1) it.g.scale.setScalar(1); }
+      else { it.born = null; it.g.scale.setScalar(0.0001); }
+    }
+    for (const e of edges) {
+      if (e.x <= cursor) { if (e.born === null) e.born = t; e.mat.uniforms.reveal.value = Math.min(1.001, (t - e.born) / 1.4); }
+      else { e.born = null; e.mat.uniforms.reveal.value = -1; }
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  if (location.hash.length > 1) route();
+  window.__fm = { setCursor: x => { sweeping = false; cursor = x; }, sweepAt: ms => { sweeping = true; sweepStart = performance.now() - ms; }, select: id => select(id ? byId[id] : null), orbit, placeCam,
+    screen: (id, edgeKey) => { const v = (edgeKey ? edgeByKey[edgeKey].curve.getPoint(0.5) : new THREE.Vector3(...byId[id].p)).project(camera); const b = canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; } };
+}
+
+function hasGL() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } }
+function flatStart(v) { flat(v); if (location.hash.length > 1) route(); }
+if (narrow) flatStart(true);
+else if (reduced || !hasGL()) flatStart(false);
+else three().catch(() => flatStart(false));
+</script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The story: <a href="../wip/index.html">Work in progress</a> <span>What is proven so far, and at what scale</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html" aria-current="page">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>

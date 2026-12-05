@@ -9,15 +9,36 @@
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<div class="wrap wide">
-  <header class="top">
-    <a class="brand" href="#top"><img src="assets/icon.svg" width="28" height="28" alt=""><span>fore<span class="ai">m<b>AI</b>n</span></span></a>
-    <nav aria-label="Sections">
-      <a href="#what">What it is</a><a href="#differs">How it differs</a><a href="#install">Install</a><a href="inchworm/index.html">Inchworm</a><a href="wip/index.html">Work in progress</a><a href="audit/index.html">Audit</a>
-      <a class="gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
-    </nav>
-  </header>
-</div>
+<!-- nav:start -->
+<link rel="stylesheet" href="assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="index.html" aria-current="page"><img class="fm-mark" src="assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 
 <main id="top">
 <section class="hero" aria-labelledby="name">
@@ -66,9 +87,9 @@
             "command": "foremain hook --harness claude-code --from-plugin turn.end",
             "timeout": 10<!-- bgcode:end --></pre>
   <div class="wrap wide hero-grid">
+    <h1 class="hero-brand" id="name"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.webp" width="681" height="178"><img src="assets/brand/wordmark-light.webp" alt="foremAIn: an inchworm in a hard hat, holding a wrench, beside the name" width="684" height="178"></picture></h1>
     <div class="hero-text">
       <p class="prompt">&gt;_ foremain top<span class="cur" aria-hidden="true"></span></p>
-      <h1 class="wordmark" id="name">fore<span class="ai">m<b>AI</b>n</span></h1>
       <p class="tagline">Guards, tracks and a bus for coding agents, with a person in charge.</p>
       <p class="lede">One Rust binary that wires into Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. Claude Code is in daily use; the other adapters are experimental: tested against recorded sessions. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and shows every session on every computer, the ones waiting for a person first.</p>
       <div class="buttons">
@@ -113,9 +134,42 @@
     <div class="numbers">
       <div><span class="n" data-measure="adapters">7</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
       <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
-      <div><span class="n" data-measure="tests">1100+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
+      <div><span class="n" data-measure="tests">1150+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
       <div><span class="n" data-measure="skills">17</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
     </div>
+  </div>
+</section>
+<section class="band fm-show" id="pages" aria-labelledby="pages-h">
+  <div class="wrap wide">
+    <h2 id="pages-h">What is in it</h2>
+    <p class="sub">The tool, the doctrine behind it, the parts you can take out and use alone, and the story so far. Each picture is from the page it opens.</p>
+<!-- showcase:start -->
+<h3 class="fm-tg">The tool</h3>
+<ul class="fm-tiles">
+<li><a href="audit/index.html"><img src="assets/tiles/audit.jpg" alt="" width="600" height="375" loading="lazy"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="index.html#top"><img src="assets/tiles/top.jpg" alt="" width="600" height="375" loading="lazy"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="bus/index.html"><img src="assets/tiles/bus.jpg" alt="" width="600" height="375" loading="lazy"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="observability/index.html"><img src="assets/tiles/observability.jpg" alt="" width="600" height="375" loading="lazy"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="setup/index.html"><img src="assets/tiles/setup.jpg" alt="" width="600" height="375" loading="lazy"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul>
+<h3 class="fm-tg">The doctrine</h3>
+<ul class="fm-tiles">
+<li><a href="inchworm/index.html"><img src="assets/tiles/inchworm.jpg" alt="" width="600" height="375" loading="lazy"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a></li>
+<li><a href="inchworm/why/index.html"><img src="assets/tiles/inchworm-why.jpg" alt="" width="600" height="375" loading="lazy"><b>Why the middle is hard</b><span>The research behind the doctrine</span></a></li>
+<li><a href="unschmuckify/index.html"><img src="assets/tiles/unschmuckify.jpg" alt="" width="600" height="375" loading="lazy"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul>
+<h3 class="fm-tg">Take-out modules</h3>
+<ul class="fm-tiles">
+<li><a href="fun/index.html"><img src="assets/tiles/fun.jpg" alt="" width="600" height="375" loading="lazy"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="lite/index.html"><img src="assets/tiles/lite.jpg" alt="" width="600" height="375" loading="lazy"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="skills/index.html"><img src="assets/tiles/skills.jpg" alt="" width="600" height="375" loading="lazy"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a></li>
+</ul>
+<h3 class="fm-tg">The story</h3>
+<ul class="fm-tiles">
+<li><a href="history/index.html"><img src="assets/tiles/history.jpg" alt="" width="600" height="375" loading="lazy"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="wip/index.html"><img src="assets/tiles/wip.jpg" alt="" width="600" height="375" loading="lazy"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul>
+<!-- showcase:end -->
   </div>
 </section>
 
@@ -211,5 +265,16 @@
   </div>
 </footer>
 <script src="assets/site.js" defer></script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="index.html"><img src="assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="index.html" aria-current="page">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="audit/index.html">Audit</a></li><li><a href="index.html#top">Top and sessions</a></li><li><a href="bus/index.html">Bus</a></li><li><a href="observability/index.html">Observability</a></li><li><a href="setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="inchworm/index.html">Inchworm</a><ul><li><a href="inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="fun/index.html">Fun pack</a></li><li><a href="lite/index.html">foremAIn-lite</a></li><li><a href="skills/index.html">Skills</a><ul><li><a href="skills/visualization/index.html">visualization</a></li><li><a href="skills/design-work/index.html">design-work</a></li><li><a href="skills/merge-train/index.html">merge-train</a></li><li><a href="skills/closeout/index.html">closeout</a></li><li><a href="skills/team-lead/index.html">team-lead</a></li><li><a href="skills/reviewer/index.html">reviewer</a></li><li><a href="skills/memory/index.html">memory</a></li><li><a href="skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="history/index.html">History</a></li><li><a href="wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body>
 </html>

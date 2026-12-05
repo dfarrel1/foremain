@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn: unschmuckify</title>
+<meta name="description" content="Six Claude skills and checkers that stop AI agents from shoddy writing, documents, pages, code, system designs and PR text, each judged by what it costs the reader or breaks.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="stylesheet" href="../assets/page.css">
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">Unschmuckify</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html" aria-current="page"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<main class="pg">
+<header class="intro"><div class="wrap">
+<p class="kicker">Unschmuckify</p>
+<h1>Stop agents from doing shoddy work</h1>
+<p class="dek">Six skills, each with a checker: writing, documents, pages and figures, code, system designs, and the text of pull requests and changelogs. Each pattern is judged by what it costs the reader or what it breaks.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>six skills and their checkers, in foremAIn-lite</i></li></ul>
+</div></header>
+<section class="block" id="what"><div class="wrap">
+<h2>Six checks for six kinds of shoddy work</h2>
+
+<p>Agents produce a recognisable kind of bad work: sentences that perform instead of inform, documents that are all bullets and bold, pages of cards and gradients, code that swallows its errors, designs with no load numbers, and pull-request text nobody can act on. Each unschmuckify skill names the patterns for one kind of work, judges them by what they cost the reader or what they break, and ships a checker that flags them. A router skill, <code>unschmuckify</code>, picks the right one when a piece of work spans several.</p>
+<p>The examples below are invented, one per skill.</p>
+<h3 id="writing"><code>unschmuckify-writing</code></h3>
+<p>Hedge stacks, “not X, but Y”, “it's worth noting”, flattery, tricolons, closing lines, vague safety concerns.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>Great question! It's worth noting that the deploy might potentially fail in some cases, so it may be worth considering a different approach.</p></div><div class="after"><p class="lab">after</p><p>The deploy fails when the cache is cold: the health check passes 2 s after start and the warm-up takes 40 s. Make the health check wait for the warm-up.</p></div></div>
+<h3 id="documents"><code>unschmuckify-documents</code></h3>
+<p>Bullet fragments in place of prose, bold on every line, a heading over every two sentences, Overview and Conclusion sections that restate.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">## Overview
+- **Purpose:** this doc
+- **Key point:** uploads
+## Summary
+- **In summary:** uploads</pre></div><div class="after"><p class="lab">after</p><pre class="code">Uploads go to object storage, not the database, because files over 1 MB made the nightly backup take hours.</pre></div></div>
+<h3 id="ui"><code>unschmuckify-ui</code></h3>
+<p>Decoration over information, gradients, emoji as icons, card soup, invented dashboard numbers, tiny text, too many sizes and colours.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>Six gradient cards with an emoji each, three numbers nobody measured, and the one fact the reader came for in 11 px grey text at the bottom.</p></div><div class="after"><p class="lab">after</p><p>One table: each service, its p95 latency from last week's measurement, and the one over budget marked in the warning colour.</p></div></div>
+<h3 id="code"><code>unschmuckify-code</code></h3>
+<p>Errors swallowed, silent fallbacks to defaults, skipped tests, sleeps that hide races, hardcoded home paths, stubs that ship.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">try:
+    cfg = load(path)
+except Exception:
+    cfg = {}  # fallback</pre></div><div class="after"><p class="lab">after</p><pre class="code">cfg = load(path)  # a missing or broken config stops the run with its path and error</pre></div></div>
+<h3 id="systems"><code>unschmuckify-systems</code></h3>
+<p>No failure modes or rollback, retries with no budget, buzzword architecture with no load numbers, options with no recommendation.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><p>We will use microservices and Kafka for scalability and future-proofing.</p></div><div class="after"><p class="lab">after</p><p>One Postgres table takes the 40 writes per second we measured at peak. Past 2,000 a second we add a queue; until then a queue is a second system to run.</p></div></div>
+<h3 id="generated"><code>unschmuckify-generated</code></h3>
+<p>PR and commit text with no orienting first line, file-by-file dumps, internal codes, emoji headings, ticked test plans with no command.</p>
+<div class="two" data-lint="nohead"><div class="before"><p class="lab">before</p><pre class="code">feat: various fixes and improvements 🚀
+
+- updated upload.rs
+- updated tests
+- [x] tested</pre></div><div class="after"><p class="lab">after</p><pre class="code">Uploads over 1 MB no longer time out
+
+The upload handler streamed to the database; it now streams
+to object storage. Run: cargo test -p upload (12 new cases).</pre></div></div>
+
+</div></section>
+<section class="block" id="install"><div class="wrap">
+<h2>Install</h2>
+
+<p>The unschmuckify skills ship in <a href="../lite/index.html">foremAIn-lite</a>, with their checkers built in Rust and shipped as WebAssembly inside each skill, so they run wherever Node.js 18 or later does.</p>
+<pre class="code"><span class="c"># Claude Code</span>
+<span class="p">$ </span>/plugin marketplace add dfarrel1/foremain-lite
+<span class="p">$ </span>/plugin install foremain-lite@foremain-lite</pre>
+<p>In the Claude app, on the desktop or the web, download <a href="https://github.com/dfarrel1/foremain-lite/releases/latest/download/foremain-lite-all-skills.zip"><code>foremain-lite-all-skills.zip</code></a>, turn on code execution in Settings, and upload the <code>unschmuckify</code> zips under Skills. Each skill also works on its own.</p>
+
+</div></section>
+<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain-lite/tree/main/skills">the skills</a> · <a href="../lite/index.html">foremAIn-lite</a></p></div>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The doctrine: <a href="../inchworm/index.html">Inchworm</a> <span>Probe in seconds before a slow run</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html" aria-current="page">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>

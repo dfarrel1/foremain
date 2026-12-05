@@ -4,13 +4,16 @@
 //! cargo run --manifest-path site/tools/Cargo.toml -- check            # numbers, captures, placeholders; then Chrome
 //! cargo run --manifest-path site/tools/Cargo.toml -- measure [--write] # the four numbers; --write puts them on the page
 //! cargo run --manifest-path site/tools/Cargo.toml -- capture [--bin P] # rebuild foremain, rerun the captures (needs tmux)
+//! cargo run --manifest-path site/tools/Cargo.toml -- nav [--write]     # the shared nav on every page; --write rewrites it
 //! ```
 
 mod ansi;
 mod browser;
 mod capture;
 mod measure;
+mod nav;
 mod page;
+mod quote;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,6 +24,18 @@ pub fn root() -> PathBuf {
     here.parent()
         .and_then(|p| p.parent())
         .map_or(here.clone(), std::path::Path::to_path_buf)
+}
+
+/// The page that shows the home page's `bus watch` capture again, between the same markers.
+pub const WATCH_COPY: &str = "bus/index.html";
+
+/// Write the home page's watch capture into [`WATCH_COPY`].
+pub fn copy_watch(home: &str) -> Result<(), String> {
+    let body = page::between(home, "capture:watch").ok_or("site/index.html: no capture:watch")?;
+    let path = root().join("site").join(WATCH_COPY);
+    let html = std::fs::read_to_string(&path).map_err(|e| format!("site/{WATCH_COPY}: {e}"))?;
+    let new = page::replace_between(&html, "capture:watch", body)?;
+    std::fs::write(&path, new).map_err(|e| format!("site/{WATCH_COPY}: {e}"))
 }
 
 const FIX_NUMBERS: &str = "cargo run --manifest-path site/tools/Cargo.toml -- measure --write";
@@ -64,6 +79,14 @@ fn check_text() -> Result<(), String> {
         }
     }
     let site = root().join("site");
+    bad.extend(nav::problems(&site));
+    bad.extend(quote::problems(&site));
+    let copy = std::fs::read_to_string(site.join(WATCH_COPY)).unwrap_or_default();
+    if page::between(&copy, "capture:watch") != page::between(&html, "capture:watch") {
+        bad.push(format!(
+            "site/{WATCH_COPY}: its bus watch capture differs from site/index.html's; run: cargo run --manifest-path site/tools/Cargo.toml -- capture"
+        ));
+    }
     let mut served = vec![site.join("index.html")];
     if let Ok(rd) = std::fs::read_dir(site.join("assets")) {
         served.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));
@@ -83,6 +106,10 @@ fn check_text() -> Result<(), String> {
     if bad.is_empty() {
         let list: Vec<String> = measured.iter().map(|(k, v)| format!("{k}={v}")).collect();
         println!("site: numbers match the tree: {}", list.join(", "));
+        println!(
+            "site: the nav is on all {} pages, every link resolves",
+            nav::PAGES.len()
+        );
         Ok(())
     } else {
         if bad
@@ -111,11 +138,27 @@ fn measure(write: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn nav_cmd(write: bool) -> Result<(), String> {
+    let site = root().join("site");
+    if write {
+        let n = nav::write(&site)?;
+        println!("nav: rewrote the block in {n} pages");
+    }
+    let bad = nav::problems(&site);
+    if bad.is_empty() {
+        println!("nav: {} pages, each with the whole nav", nav::PAGES.len());
+        Ok(())
+    } else {
+        Err(bad.join("\n"))
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("check") => check_text().and_then(|()| browser::check(&root().join("site"))),
         Some("check-text") => check_text(),
+        Some("nav") => nav_cmd(args.iter().any(|a| a == "--write")),
         Some("measure") => measure(args.iter().any(|a| a == "--write")),
         Some("capture") => {
             let bin = args
@@ -126,7 +169,7 @@ fn main() -> ExitCode {
             capture::run(bin)
         }
         _ => Err(
-            "usage: foremain-site check | check-text | measure [--write] | capture [--bin PATH]"
+            "usage: foremain-site check | check-text | nav [--write] | measure [--write] | capture [--bin PATH]"
                 .into(),
         ),
     };

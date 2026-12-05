@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn: the fun pack</title>
+<meta name="description" content="Cards dealt into agent console output to break up the monotony: real quotations, cards of your own with art and stats, and checked flashcards; /nofun stops them; packs are plain JSON.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="stylesheet" href="../assets/page.css">
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">Fun pack</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html" aria-current="page"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<main class="pg">
+<header class="intro"><div class="wrap">
+<p class="kicker">The fun pack</p>
+<h1>A card now and then, to break up the scroll</h1>
+<p class="dek">Real quotations with their sources, cards you make yourself, and flashcards checked against their documents, dealt into the terminal and the side panel while agents work. <code>/nofun</code> stops them.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>foremain fun and packs</i></li></ul>
+</div></header>
+<section class="block" id="what"><div class="wrap">
+<h2>A card between the walls of agent output</h2>
+
+<p>Watching agents work is long stretches of logs. Now and then foremAIn deals a card into that stream: a real quotation with its source, a card you made yourself, or a flashcard checked against the document it teaches. Every card says how to stop them. They are drawn by <code>foremain fun</code> in a terminal and shown in the lens side panel in Claude Code.</p>
+<div class="cards">
+<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">┊ </span>                                                  <span class="d"> ┊</span>
+<span class="d">┊ </span>“When you have eliminated the impossible, whatever<span class="d"> ┊</span>
+<span class="d">┊ </span>remains, however improbable, must be the truth.”  <span class="d"> ┊</span>
+<span class="d">┊ </span>— Arthur Conan Doyle, The Sign of the Four, 1890  <span class="d"> ┊</span>
+<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">  ✦ for fun · elimination · /nofun stops these</span></pre><figcaption>A <code>mind</code> card from the built-in pack: 24 public-domain quotations, each with its source.</figcaption></figure>
+<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">┊ </span>                                         <span class="d"> ┊</span>
+<span class="d">┊ </span>“Natura enim non nisi parendo vincitur.” <span class="d"> ┊</span>
+<span class="d">┊ </span>(Nature is only mastered by obeying her.)<span class="d"> ┊</span>
+<span class="d">┊ </span>— Francis Bacon, Novum Organum, 1620     <span class="d"> ┊</span>
+<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">  ✦ for fun · working with constraints · /nofun stops these</span></pre><figcaption>Another, drawn by the same command.</figcaption></figure>
+<figure><pre><span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">┊ </span><span class="t">Zero-point pressure  ★ rare                             </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="d">Physics · the Casimir effect                            </span><span class="d"> ┊</span>
+<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">  ~~~~~~~~~ |  ~  | ~~~~~~~~~                           </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">   all modes  few   all modes                           </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">         --&gt; |   | &lt;--                                  </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="a">   vacuum pushes the plates together                    </span><span class="d"> ┊</span>
+<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
+<span class="d">┊ </span><span class="s">strange   ▰▰▰▰▰▰▰▰▱▱ 8                                  </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="s">tiny      ▰▰▰▰▰▰▰▰▰▱ 9                                  </span><span class="d"> ┊</span>
+<span class="d">┊ </span><span class="s">real      ▰▰▰▰▰▰▰▰▰▰ 10                                 </span><span class="d"> ┊</span>
+<span class="d">┊ </span>                                                        <span class="d"> ┊</span>
+<span class="d">┊ </span>Two metal plates a hair apart in a vacuum are pushed    <span class="d"> ┊</span>
+<span class="d">┊ </span>together: fewer modes of the field fit between them than<span class="d"> ┊</span>
+<span class="d">┊ </span>outside.                                                <span class="d"> ┊</span>
+<span class="d">┊ </span>Measured in 1997, predicted in 1948.                    <span class="d"> ┊</span>
+<span class="d">·┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈·</span>
+<span class="d">  ✦ for fun · custom card · /nofun stops these</span></pre><figcaption>A <code>custom</code> card from a pack of your own, with art and stats. Its art passes the card-art check.</figcaption></figure>
+</div>
+<p class="note">Each card above is the real output of <code>foremain fun deal</code>, copied from the terminal.</p>
+
+</div></section>
+<section class="block" id="control"><div class="wrap">
+<h2>Turning them off, and how often they come</h2>
+
+<div class="scroll"><table>
+<tr><th>Command</th><th>Does</th></tr>
+<tr><td><code>foremain fun off</code>, or <code>/nofun</code> in Claude Code</td><td>Stops the cards in the terminal and in lens; <code>foremain fun on</code> brings them back</td></tr>
+<tr><td><code>foremain fun deal [mind|custom|card]</code></td><td>Draws one card now, by the decks' odds or from one deck</td></tr>
+<tr><td><code>foremain fun deal --at-most 2h</code></td><td>Draws only when fun is on and no card was shown in the last two hours: the line for a shell start-up file</td></tr>
+<tr><td><code>foremain fun weights mind=4 custom=1 card=1</code></td><td>Shows or sets the odds between decks</td></tr>
+<tr><td><code>foremain fun stats</code></td><td>Deck sizes and how many cards are left before a repeat</td></tr>
+<tr><td><code>foremain fun check</code></td><td>Checks each flashcard against the document it was checked on, and withholds the cards whose source changed or is gone</td></tr>
+</table></div>
+<p>By default the deal stops short of the profane tiers (<code>fun.max_tier: unusual</code>), and no shell start-up card is installed unless you add the line yourself.</p>
+
+</div></section>
+<section class="block" id="packs"><div class="wrap">
+<h2>Make your own pack</h2>
+
+<p>A pack is a JSON file in the <code>pack.v1</code> format. Put it in <code>~/.config/fun/packs/</code> and its cards join the deal. The decks are <code>mind</code> (a quotation with its source and an optional picture), <code>custom</code> (a named card with type, up to four stats on a 0 to 10 bar, an ability and a flavour line) and <code>card</code> (a flashcard that names the repository and document it was checked against). This is the pack that made the custom card above:</p>
+<pre class="code">{
+ "schema_version": 1,
+ "kind": "custom",
+ "items": [
+  {
+   "name": "Zero-point pressure",
+   "rarity": "rare",
+   "type": "Physics \u00b7 the Casimir effect",
+   "art": [
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "  ~~~~~~~~~ |  ~  | ~~~~~~~~~",
+    "   all modes  few   all modes",
+    "         --&gt; |   | &lt;--",
+    "   vacuum pushes the plates together"
+   ],
+   "stats": {
+    "strange": 8,
+    "tiny": 9,
+    "real": 10
+   },
+   "ability": "Two metal plates a hair apart in a vacuum are pushed together: fewer modes of the field fit between them than outside.",
+   "flavor": "Measured in 1997, predicted in 1948."
+  }
+ ]
+}</pre>
+<p>Text pictures are checked before anyone sees them: a card whose art has a character of uncertain width, a stroke that drifts a column, or a word touching a line is withheld, and <code>foremain fun check</code> says which line and column failed.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>foremain fun, the built-in pack, user packs</i></li><li><b class="st written">written</b> <i>the card-art check, in an open pull request</i></li></ul>
+
+</div></section>
+<section class="block" id="takeout"><div class="wrap">
+<h2>Take it out and use it elsewhere</h2>
+
+<p>The deal, the card codes and the card faces live in one module, <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/cards.rs"><code>foremain-core/src/cards.rs</code></a>, with no filesystem, clock or network: randomness comes in as numbers, so the same code runs natively and as WebAssembly in the lens panel. Packs are plain JSON. To put cards in another tool, call <code>foremain fun deal</code> from it, or take the module and the pack format and render the faces your own way.</p>
+
+</div></section>
+<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/packs/sample-minds.json">the built-in pack</a></p></div>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in Take-out modules: <a href="../lite/index.html">foremAIn-lite</a> <span>The writing and figure skills, on their own</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html" aria-current="page">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>

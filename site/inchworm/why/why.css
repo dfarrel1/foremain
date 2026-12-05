@@ -174,8 +174,8 @@ svg .halo { paint-order: stroke fill; stroke: var(--panel); stroke-width: 4px; s
 sup.r { font: 600 11.5px var(--mono); margin-left: 1px; }
 sup.r a { text-decoration: none; }
 
-footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
-footer a { margin-right: 18px; white-space: nowrap; display: inline-block; }
+footer:not(.fm-foot) { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
+footer:not(.fm-foot) a { margin-right: 18px; white-space: nowrap; display: inline-block; }
 @media (max-width: 600px) { body { font-size: 16px; } .lede { font-size: 17.5px; } section.band { padding: 52px 0; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 @media print {
