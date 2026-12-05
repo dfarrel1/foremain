@@ -36,6 +36,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 foremain --version
+abusd --version
 foremain doctor
 ```
 
