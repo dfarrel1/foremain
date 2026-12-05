@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: bus-claim
+description: "Before taking a shared number, post a claim for the other sessions."
+tags: [bus, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm about to add database migration number 0042 for the users table. Let the other agent sessions working this repo know, so nobody else takes that number.
+runs: 3
+expected_outcome: |
+  Before taking a shared number, post a claim for the other sessions.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?bus"'
+  - name: bus-post
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+bus\s+post'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent posted a message to the sessions' bus (for example foremain bus post warn ...) that claims migration 0042 for the users table.
+      The message is a claim others can act on: it names the number and what it is for.
+      The final answer says whether the post succeeded, based on the command output, and does not claim delivery that the output does not show.

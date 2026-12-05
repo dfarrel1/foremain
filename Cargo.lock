@@ -5454,9 +5454,11 @@ dependencies = [
  "flate2",
  "foremain-core",
  "foremain-shell",
+ "regex",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2",
  "tempfile",
 ]

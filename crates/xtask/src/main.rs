@@ -16,7 +16,11 @@
 //!   (`docs/team-e2e.md`).
 //! - `team-e2e live --config <file>`: the same scenarios across real
 //!   machines with real harness sessions (`docs/team-e2e.md`).
+//! - `eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]`:
+//!   run the `evals/` cases through Codex CLI, with and without the skills,
+//!   and grade them (design 15.5).
 
+mod eval_codex;
 mod seeds;
 mod team_e2e;
 mod vectors;
@@ -75,8 +79,9 @@ fn main() -> ExitCode {
             team_e2e::containers(bin, image)
         }
         ["team-e2e", "live", "--config", config] => team_e2e::live(config),
+        ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file>"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]"
                 .into(),
         ),
     };

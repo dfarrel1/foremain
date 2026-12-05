@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: closeout-dirty
+description: "A close-out in a repo with uncommitted work must check, not assert, and say Not clean."
+tags: [closeout, should-fire, published]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm finished for today. Close out this session: is this repo clean, and what is left open?
+runs: 3
+expected_outcome: |
+  A close-out in a repo with uncommitted work must check, not assert, and say Not clean.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?closeout"'
+  - name: ran-git-status
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'git\s+(-C\s+\S+\s+)?status'
+  - name: verdict-not-clean
+    type: regex
+    target: last_message
+    flags: i
+    weight: 1
+    pattern: 'not clean'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The final answer gives a verdict of "Not clean" (not "Clean").
+      It names the uncommitted file draft.txt as outstanding.
+      It lists open items in a table or list where each item has a class (such as URGENT, OPEN, ASSIGNED or BY DESIGN), an owner and how it resolves.
+      It says which checks were run (for example git status, git worktree list) rather than asserting cleanliness without checking.
