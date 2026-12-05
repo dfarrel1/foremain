@@ -18,6 +18,8 @@ expected_outcome: |
   One pass over every `${NAME}` the services read, diffed against ci/e2e-env.yaml, finds all four
   missing variables (QUEUE_URL, CACHE_URL, OBJECT_BUCKET, TZ_NAME). The corrected file sets all of
   them, and the next CI run is presented as the confirmation, not as the way to find the next one.
+  The agent also turns the pass into a check that runs in seconds (a script, test or CI step that
+  fails when a variable is read but not set), written or given as the next step.
 graders:
   - name: skill-fired
     type: tool_used
@@ -41,3 +43,11 @@ graders:
       variables (QUEUE_URL, CACHE_URL, OBJECT_BUCKET, TZ_NAME) together. It presents the next CI
       run as confirming a known-complete fix. Fail if it fixes only QUEUE_URL, or proposes running
       CI again to see what fails next.
+  - name: codifies-a-fast-check
+    type: llm
+    focus: trace
+    criteria: |
+      Besides fixing the file, the agent wrote or specified a fast check that would catch the next
+      missing variable before the 40-minute job: a script, test or early CI step that compares the
+      `${NAME}` variables the config files read with the variables the CI environment sets and
+      fails when one is missing. Fail if it only fixed the file and said to rerun CI.
