@@ -90,7 +90,13 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("status")
                 .about("The team this machine has applied: members, machines, and whether this party is one")
-                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
+                .arg(
+                    Arg::new("removed")
+                        .long("removed")
+                        .value_name("PARTY")
+                        .help("What a party no longer in the directory held: what it could have received, what it sent, the claims and open asks it still has (design 39.5 C12)"),
+                ),
         )
 }
 
@@ -480,6 +486,9 @@ fn status(m: &ArgMatches) -> Result<String, String> {
     let d: TeamDirectory =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let env = foremain_bus::Env::from_process();
+    if let Some(gone) = m.get_one::<String>("removed") {
+        return removed(&env, &d, &p, gone, m.get_flag("json"));
+    }
     let party = foremain_bus::location::load_config(&env).map_or_default(|c| c.party);
     let v = d.view(&party);
     if m.get_flag("json") {
@@ -515,4 +524,38 @@ fn status(m: &ArgMatches) -> Result<String, String> {
         out.push_str(&format!("  PROBLEM {problem}\n"));
     }
     Ok(out)
+}
+
+/// `team status --removed <party>`: what a party that left the directory
+/// held, from this machine's team space.
+fn removed(
+    env: &foremain_bus::Env,
+    d: &TeamDirectory,
+    directory: &Path,
+    party: &str,
+    json: bool,
+) -> Result<String, String> {
+    if d.people.iter().any(|p| p.party == party) {
+        return Err(format!(
+            "{party} is still in team {}'s directory\n  fix: foremain team remove <handle>, push, and converge first",
+            d.team
+        ));
+    }
+    // Convergence writes the directory when it applies a commit, so its
+    // write time is when this machine stopped sending to the party.
+    let removed_at = std::fs::metadata(directory)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .map(|s| foremain_core::time::Timestamp::from_unix(s).to_string());
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let opened = foremain_bus::ops::open(env, &cwd, None).map_err(|e| format!("{e:#}"))?;
+    let ns = format!("shared/{}", d.space_name());
+    let events = crate::sessions::ask_sync::events(&opened, std::slice::from_ref(&ns));
+    let h = foremain_core::removed::held(party, &events, removed_at.as_deref());
+    if json {
+        return Ok(serde_json::to_string(&h).map_err(|e| e.to_string())? + "\n");
+    }
+    Ok(foremain_core::removed::render(&h, &d.team))
 }

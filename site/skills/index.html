@@ -7,6 +7,7 @@
 <meta name="description" content="Agent skills from foremAIn worth using on their own: visualization, design-work, merge-train, closeout, team-lead, reviewer, memory, handoff and coldstart.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -45,25 +46,1248 @@
 <header class="intro"><div class="wrap">
 <p class="kicker">Skills</p>
 <h1>Practices an agent loads when the work calls for them</h1>
-<p class="dek">Each skill is a short <code>SKILL.md</code> that tells an agent how to do one kind of work well, and when. Eight of them are worth taking on their own.</p>
-
+<p class="dek">Each skill is a short <code>SKILL.md</code> that tells an agent how to do one kind of work well, and when. These eight work on their own, with or without the rest of foremAIn. Each tile shows its skill at work; open one for the mechanics, a real run and the files.</p>
 </div></header>
 <section class="block" id="all"><div class="wrap">
-<h2>Skills worth taking on their own</h2>
-
-<p>foremAIn ships its practices as skills: a <code>SKILL.md</code> that an agent loads when the work calls for it. These eight are useful well beyond foremAIn. Each works as a plain skill; where it runs a <code>foremain</code> command, its page says so.</p>
-<div class="grid">
-<div><h3><a href="visualization/index.html">visualization</a></h3><p>Illustrations, diagrams, charts and animated or interactive explainers in the style of 3Blue1Brown, measured before they are drawn and checked in a real browser in every way a reader sees them.</p><p class="use">Use it for: Any figure, diagram, chart or explainer, and any figure that looks wrong: overlaps, clipped text, tiny labels, bad dark mode.</p></div><div><h3><a href="design-work/index.html">design-work</a></h3><p>Establish what the reader needs before writing, check the work against it, and write so someone who was not there can follow it and act on it.</p><p class="use">Use it for: Design docs, specs, plans, runbooks, reports and handovers; any document that reads badly.</p></div><div><h3><a href="merge-train/index.html">merge-train</a></h3><p>The four causes of serial merge conflicts when several agents push to one repository, the one-holder merge slot for shared core, and an overlap check that finds a conflict before it lands.</p><p class="use">Use it for: More than two sessions opening pull requests to one repository.</p></div><div><h3><a href="closeout/index.html">closeout</a></h3><p>Run the cleanliness checks and report Clean or Not clean, classify every open item with an owner, and leave a record a cold reader can follow.</p><p class="use">Use it for: The end of any session or piece of work.</p></div><div><h3><a href="team-lead/index.html">team-lead</a></h3><p>Before a second agent starts, the one command that decides done exists, runs and has failed. Progress is read from it, never from reports.</p><p class="use">Use it for: Leading more than one agent on one goal.</p></div><div><h3><a href="reviewer/index.html">reviewer</a></h3><p>A fresh-context review that compares the diff with the spec, cites each requirement's code, reports what is missing, and cannot edit anything.</p><p class="use">Use it for: Before every pull request.</p></div><div><h3><a href="memory/index.html">memory</a></h3><p>Write agent memories that stay findable, and keep the memory index under the harness's load cap so nothing is silently cut.</p><p class="use">Use it for: Writing a memory; an index near or over its cap.</p></div><div><h3><a href="handoff/index.html">handoff and coldstart</a></h3><p>A baton commit carries the state of unfinished work; a cold-start marker restarts local services and points the next session at the baton.</p><p class="use">Use it for: A usage limit, a context clear, the end of a day with work unfinished.</p></div>
+<h2>Eight skills, each shown at work</h2>
+<div class="cards shelf">
+<a class="card" href="visualization/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="14 14 642 312" aria-hidden="true">
+<rect x="20" y="20" width="630" height="300" rx="6" class="pn"/>
+<text x="34" y="44" class="sm mo q">the figure</text>
+<g class="vz-t an" style="--ax:28px;--ay:34px">
+<text x="50" y="90" class="lg b tr vz-rough an">Probe flow</text>
+<text x="50" y="90" class="lg b vz-clean an">A probe decides before the slow run</text>
+</g>
+<g class="vz-b0 an" style="--ax:-18px;--ay:22px">
+<rect x="50" y="130" width="140" height="90" rx="8" class="sf"/>
+<text x="120" y="182" class="b" text-anchor="middle">probe</text>
+</g>
+<text x="120" y="246" class="sm q vz-clean an" text-anchor="middle">seconds</text>
+<g class="vz-b1 an" style="--ax:14px;--ay:-26px">
+<rect x="270" y="130" width="140" height="90" rx="8" class="sf"/>
+<text x="340" y="182" class="b" text-anchor="middle">decide</text>
+</g>
+<text x="340" y="246" class="sm q vz-clean an" text-anchor="middle">one answer</text>
+<g class="vz-b2 an" style="--ax:34px;--ay:16px">
+<rect x="490" y="130" width="140" height="90" rx="8" class="oac"/>
+</g>
+<text x="560" y="182" class="b vz-l2 an" style="--ax:56px;--ay:4px" text-anchor="middle">slow run</text>
+<text x="560" y="246" class="sm q vz-clean an" text-anchor="middle">minutes</text>
+<g class="vz-a0 an" style="--ax:-14px;--ay:30px">
+<line x1="194" y1="175" x2="258" y2="175" class="lnk"/>
+<path d="M256 168 l9 7 l-9 7" class="lnk"/>
+</g>
+<g class="vz-a1 an" style="--ax:10px;--ay:-22px">
+<line x1="414" y1="175" x2="478" y2="175" class="lnk"/>
+<path d="M476 168 l9 7 l-9 7" class="lnk"/>
+</g>
+<text x="270" y="266" class="sm tr lowc vz-rough an">measured in seconds</text>
+<g class="tr vz-m0 an">
+<circle cx="44" cy="120" r="12" class="ocr"/>
+<text x="44" y="125" class="sm b cr" text-anchor="middle">1</text>
+</g>
+<g class="tr vz-m1 an">
+<circle cx="282" cy="228" r="12" class="ocr"/>
+<text x="282" y="233" class="sm b cr" text-anchor="middle">2</text>
+</g>
+<g class="tr vz-m2 an">
+<circle cx="638" cy="114" r="12" class="ocr"/>
+<text x="638" y="119" class="sm b cr" text-anchor="middle">3</text>
+</g>
+<g class="tr vz-m3 an">
+<circle cx="252" cy="262" r="12" class="ocr"/>
+<text x="252" y="267" class="sm b cr" text-anchor="middle">4</text>
+</g>
+<g class="tr vz-m4 an">
+<circle cx="200" cy="92" r="12" class="ocr"/>
+<text x="200" y="97" class="sm b cr" text-anchor="middle">5</text>
+</g>
+<g class="tr vz-scan an" style="--ax:-590px;--ay:0px">
+<line x1="630" y1="30" x2="630" y2="310" class="lnli"/>
+</g>
+<rect x="680" y="20" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="20" width="300" height="60" rx="6" class="oli tr vz-g0 an"/>
+<text x="694" y="44" class="sm mo b">Construction</text>
+<text x="694" y="64" class="sm q">overlaps, arrows off target</text>
+<text x="968" y="44" class="sm b cr tr vz-e0 an" text-anchor="end">errors 1, 2</text>
+<text x="968" y="44" class="sm b ac vz-z0 an" text-anchor="end">0 errors</text>
+<rect x="680" y="88" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="88" width="300" height="60" rx="6" class="oli tr vz-g1 an"/>
+<text x="694" y="112" class="sm mo b">Browser lint</text>
+<text x="694" y="132" class="sm q">clipped text, overflow</text>
+<text x="968" y="112" class="sm b cr tr vz-e1 an" text-anchor="end">error 3</text>
+<text x="968" y="112" class="sm b ac vz-z1 an" text-anchor="end">0 errors</text>
+<rect x="680" y="156" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="156" width="300" height="60" rx="6" class="oli tr vz-g2 an"/>
+<text x="694" y="180" class="sm mo b">Tokens</text>
+<text x="694" y="200" class="sm q">contrast, light and dark</text>
+<text x="968" y="180" class="sm b cr tr vz-e2 an" text-anchor="end">error 4</text>
+<text x="968" y="180" class="sm b ac vz-z2 an" text-anchor="end">0 errors</text>
+<rect x="680" y="224" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="224" width="300" height="60" rx="6" class="oli tr vz-g3 an"/>
+<text x="694" y="248" class="sm mo b">Look, in rounds</text>
+<text x="694" y="268" class="sm q">what the gates miss</text>
+<text x="968" y="248" class="sm b cr tr vz-e3 an" text-anchor="end">error 5</text>
+<text x="968" y="248" class="sm b ac vz-z3 an" text-anchor="end">0 errors</text>
+<g class="vz-stamp an">
+<rect x="155" y="266" width="360" height="60" rx="5" class="oac" style="stroke-width:3"/>
+<text x="335" y="290" class="sm b ac keep" text-anchor="middle">checked: zero errors</text>
+<text x="335" y="310" class="sm ac" text-anchor="middle">light, dark and print; 900 and 680 px</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 0 360 165" aria-hidden="true">
+<rect x="4" y="4" width="352" height="156" rx="6" class="pn"/>
+<text x="14" y="24" class="sm mo q">the figure</text>
+<g class="vz-t an" style="--ax:15.4px;--ay:18.7px">
+<text x="16" y="47" class="b b tr vz-rough an">Probe flow</text>
+<text x="16" y="47" class="b b vz-clean an">A probe decides before the slow run</text>
+</g>
+<g class="vz-b0 an" style="--ax:-9.9px;--ay:12.1px">
+<rect x="16" y="69" width="77" height="49.5" rx="8" class="sf"/>
+<text x="54.5" y="97.6" class="b" text-anchor="middle">probe</text>
+</g>
+<text x="54.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">seconds</text>
+<g class="vz-b1 an" style="--ax:7.7px;--ay:-14.3px">
+<rect x="137" y="69" width="77" height="49.5" rx="8" class="sf"/>
+<text x="175.5" y="97.6" class="b" text-anchor="middle">decide</text>
+</g>
+<text x="175.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">one answer</text>
+<g class="vz-b2 an" style="--ax:18.7px;--ay:8.8px">
+<rect x="258" y="69" width="77" height="49.5" rx="8" class="oac"/>
+</g>
+<text x="296.5" y="97.6" class="b vz-l2 an" style="--ax:30.8px;--ay:2.2px" text-anchor="middle">slow run</text>
+<text x="296.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">minutes</text>
+<g class="vz-a0 an" style="--ax:-7.7px;--ay:16.5px">
+<line x1="95.2" y1="93.75" x2="130.4" y2="93.75" class="lnk"/>
+<path d="M129.3 86.75 l9 7 l-9 7" class="lnk"/>
+</g>
+<g class="vz-a1 an" style="--ax:5.5px;--ay:-12.1px">
+<line x1="216.2" y1="93.75" x2="251.4" y2="93.75" class="lnk"/>
+<path d="M250.3 86.75 l9 7 l-9 7" class="lnk"/>
+</g>
+<text x="137" y="143.8" class="sm tr lowc vz-rough an">measured in seconds</text>
+<g class="tr vz-m0 an">
+<circle cx="12.7" cy="63.5" r="12" class="ocr"/>
+<text x="12.7" y="68.5" class="sm b cr" text-anchor="middle">1</text>
+</g>
+<g class="tr vz-m1 an">
+<circle cx="143.6" cy="122.9" r="12" class="ocr"/>
+<text x="143.6" y="127.9" class="sm b cr" text-anchor="middle">2</text>
+</g>
+<g class="tr vz-m2 an">
+<circle cx="339.4" cy="60.2" r="12" class="ocr"/>
+<text x="339.4" y="65.2" class="sm b cr" text-anchor="middle">3</text>
+</g>
+<g class="tr vz-m3 an">
+<circle cx="127.1" cy="141.6" r="12" class="ocr"/>
+<text x="127.1" y="146.6" class="sm b cr" text-anchor="middle">4</text>
+</g>
+<g class="tr vz-m4 an">
+<circle cx="98.5" cy="48.1" r="12" class="ocr"/>
+<text x="98.5" y="53.1" class="sm b cr" text-anchor="middle">5</text>
+</g>
+<g class="tr vz-scan an" style="--ax:-330px;--ay:0px">
+<line x1="346" y1="12" x2="346" y2="152" class="lnli"/>
+</g>
+<rect x="4" y="172" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="172" width="352" height="56" rx="6" class="oli tr vz-g0 an"/>
+<text x="18" y="196" class="sm mo b">Construction</text>
+<text x="18" y="216" class="sm q">overlaps, arrows off target</text>
+<text x="344" y="196" class="sm b cr tr vz-e0 an" text-anchor="end">errors 1, 2</text>
+<text x="344" y="196" class="sm b ac vz-z0 an" text-anchor="end">0 errors</text>
+<rect x="4" y="236" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="236" width="352" height="56" rx="6" class="oli tr vz-g1 an"/>
+<text x="18" y="260" class="sm mo b">Browser lint</text>
+<text x="18" y="280" class="sm q">clipped text, overflow</text>
+<text x="344" y="260" class="sm b cr tr vz-e1 an" text-anchor="end">error 3</text>
+<text x="344" y="260" class="sm b ac vz-z1 an" text-anchor="end">0 errors</text>
+<rect x="4" y="300" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="300" width="352" height="56" rx="6" class="oli tr vz-g2 an"/>
+<text x="18" y="324" class="sm mo b">Tokens</text>
+<text x="18" y="344" class="sm q">contrast, light and dark</text>
+<text x="344" y="324" class="sm b cr tr vz-e2 an" text-anchor="end">error 4</text>
+<text x="344" y="324" class="sm b ac vz-z2 an" text-anchor="end">0 errors</text>
+<rect x="4" y="364" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="364" width="352" height="56" rx="6" class="oli tr vz-g3 an"/>
+<text x="18" y="388" class="sm mo b">Look, in rounds</text>
+<text x="18" y="408" class="sm q">what the gates miss</text>
+<text x="344" y="388" class="sm b cr tr vz-e3 an" text-anchor="end">error 5</text>
+<text x="344" y="388" class="sm b ac vz-z3 an" text-anchor="end">0 errors</text>
+<g class="vz-stamp an">
+<rect x="15" y="452" width="330" height="60" rx="5" class="oac" style="stroke-width:3"/>
+<text x="180" y="476" class="sm b ac keep" text-anchor="middle">checked: zero errors</text>
+<text x="180" y="496" class="sm ac" text-anchor="middle">light, dark, print; 900, 680 px</text>
+</g>
+</svg></span>
+<span class="tx"><b>visualization</b><span>Figures measured before they are drawn. A rough figure through the gates to a checked one.</span><span class="use">Use it for: Any figure, diagram, chart or explainer.</span></span></a>
+<a class="card" href="design-work/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="294 14 696 296" aria-hidden="true">
+<rect x="20" y="20" width="250" height="196" rx="6" class="oli"/>
+<text x="34" y="46" class="sm mo b li">1  intent, before a word</text>
+<g class="dw-i0 an" style="--ux:0px;--uy:8px">
+<text x="34" y="76" class="sm b">for</text>
+<text x="34" y="96" class="sm">a decision on the deploy fix</text>
+</g>
+<g class="dw-i1 an" style="--ux:0px;--uy:8px">
+<text x="34" y="128" class="sm b">reader</text>
+<text x="34" y="148" class="sm">someone who was not there</text>
+</g>
+<g class="dw-i2 an" style="--ux:0px;--uy:8px">
+<text x="34" y="180" class="sm b">done</text>
+<text x="34" y="200" class="sm">they act with no follow-up</text>
+</g>
+<rect x="300" y="20" width="380" height="284" rx="6" class="pn"/>
+<text x="314" y="46" class="sm mo b">2  the draft</text>
+<text x="666" y="46" class="sm b" text-anchor="end">Deploy timeouts</text>
+<text x="314" y="78" class="sm dw-d0 an">To be clear, the deploy was slow.</text>
+<g class="tr dw-f0 an">
+<rect x="308" y="61" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="100" class="sm b cr" text-anchor="end">performed care</text>
+</g>
+<text x="314" y="78" class="sm dw-w0 an">Requests time out after a deploy: new</text>
+<text x="314" y="98" class="sm dw-w0 an">instances take traffic before caches warm.</text>
+<text x="314" y="136" class="sm dw-d1 an">It turns out the check passes early.</text>
+<g class="tr dw-f1 an">
+<rect x="308" y="119" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="158" class="sm b cr" text-anchor="end">derivation</text>
+</g>
+<text x="314" y="136" class="sm dw-w1 an">The health check passes 2 s after start;</text>
+<text x="314" y="194" class="sm dw-d2 an">The config file sets it.</text>
+<g class="tr dw-f2 an">
+<rect x="308" y="177" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="216" class="sm b cr" text-anchor="end">too thin</text>
+</g>
+<text x="314" y="194" class="sm dw-w2 an">the warm-up in warm.rs:41 takes about 40 s.</text>
+<text x="314" y="252" class="sm dw-d3 an">We tested a fix.</text>
+<g class="tr dw-f3 an">
+<rect x="308" y="235" width="364" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="664" y="274" class="sm b cr" text-anchor="end">status word</text>
+</g>
+<text x="314" y="252" class="sm dw-w3 an">Designed: the check waits for the warm-up flag.</text>
+<rect x="710" y="20" width="270" height="210" rx="6" class="pn"/>
+<text x="724" y="46" class="sm mo b ac">3  checked against it</text>
+<rect x="724" y="59" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 68 l5 5 l9 -10" class="lnk dw-c0 an"/>
+<text x="752" y="73" class="sm">intent stated, reader named</text>
+<rect x="724" y="93" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 102 l5 5 l9 -10" class="lnk dw-c1 an"/>
+<text x="752" y="107" class="sm">plain claim first, then detail</text>
+<rect x="724" y="127" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 136 l5 5 l9 -10" class="lnk dw-c2 an"/>
+<text x="752" y="141" class="sm">no performed care</text>
+<rect x="724" y="161" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 170 l5 5 l9 -10" class="lnk dw-c3 an"/>
+<text x="752" y="175" class="sm">real names: paths, numbers</text>
+<rect x="724" y="195" width="18" height="18" rx="3" class="oq"/>
+<path d="M727 204 l5 5 l9 -10" class="lnk dw-c4 an"/>
+<text x="752" y="209" class="sm">status words exact</text>
+<g class="dw-ok an">
+<rect x="730" y="248" width="230" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="845" y="272" class="b ac keep" text-anchor="middle">meets the intent</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 500 360 278" aria-hidden="true">
+<rect x="4" y="4" width="352" height="196" rx="6" class="oli"/>
+<text x="18" y="30" class="sm mo b li">1  intent, before a word</text>
+<g class="dw-i0 an" style="--ux:0px;--uy:8px">
+<text x="18" y="60" class="sm b">for</text>
+<text x="18" y="80" class="sm">a decision on the deploy fix</text>
+</g>
+<g class="dw-i1 an" style="--ux:0px;--uy:8px">
+<text x="18" y="112" class="sm b">reader</text>
+<text x="18" y="132" class="sm">someone who was not there</text>
+</g>
+<g class="dw-i2 an" style="--ux:0px;--uy:8px">
+<text x="18" y="164" class="sm b">done</text>
+<text x="18" y="184" class="sm">they act with no follow-up</text>
+</g>
+<rect x="4" y="212" width="352" height="284" rx="6" class="pn"/>
+<text x="18" y="238" class="sm mo b">2  the draft</text>
+<text x="342" y="238" class="sm b" text-anchor="end">Deploy timeouts</text>
+<text x="18" y="270" class="sm dw-d0 an">To be clear, the deploy was slow.</text>
+<g class="tr dw-f0 an">
+<rect x="12" y="253" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="292" class="sm b cr" text-anchor="end">performed care</text>
+</g>
+<text x="18" y="270" class="sm dw-w0 an">Requests time out after a deploy: new</text>
+<text x="18" y="290" class="sm dw-w0 an">instances take traffic before caches warm.</text>
+<text x="18" y="328" class="sm dw-d1 an">It turns out the check passes early.</text>
+<g class="tr dw-f1 an">
+<rect x="12" y="311" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="350" class="sm b cr" text-anchor="end">derivation</text>
+</g>
+<text x="18" y="328" class="sm dw-w1 an">The health check passes 2 s after start;</text>
+<text x="18" y="386" class="sm dw-d2 an">The config file sets it.</text>
+<g class="tr dw-f2 an">
+<rect x="12" y="369" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="408" class="sm b cr" text-anchor="end">too thin</text>
+</g>
+<text x="18" y="386" class="sm dw-w2 an">the warm-up in warm.rs:41 takes about 40 s.</text>
+<text x="18" y="444" class="sm dw-d3 an">We tested a fix.</text>
+<g class="tr dw-f3 an">
+<rect x="12" y="427" width="336" height="25" rx="3" class="ocr" style="stroke-width:1.5;fill:none"/>
+<text x="340" y="466" class="sm b cr" text-anchor="end">status word</text>
+</g>
+<text x="18" y="444" class="sm dw-w3 an">Designed: the check waits for the warm-up flag.</text>
+<rect x="4" y="508" width="352" height="210" rx="6" class="pn"/>
+<text x="18" y="534" class="sm mo b ac">3  checked against it</text>
+<rect x="18" y="547" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 556 l5 5 l9 -10" class="lnk dw-c0 an"/>
+<text x="46" y="561" class="sm">intent stated, reader named</text>
+<rect x="18" y="581" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 590 l5 5 l9 -10" class="lnk dw-c1 an"/>
+<text x="46" y="595" class="sm">plain claim first, then detail</text>
+<rect x="18" y="615" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 624 l5 5 l9 -10" class="lnk dw-c2 an"/>
+<text x="46" y="629" class="sm">no performed care</text>
+<rect x="18" y="649" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 658 l5 5 l9 -10" class="lnk dw-c3 an"/>
+<text x="46" y="663" class="sm">real names: paths, numbers</text>
+<rect x="18" y="683" width="18" height="18" rx="3" class="oq"/>
+<path d="M21 692 l5 5 l9 -10" class="lnk dw-c4 an"/>
+<text x="46" y="697" class="sm">status words exact</text>
+<g class="dw-ok an">
+<rect x="65" y="730" width="230" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="180" y="754" class="b ac keep" text-anchor="middle">meets the intent</text>
+</g>
+</svg></span>
+<span class="tx"><b>design-work</b><span>Documents people can read cold, that do what was asked. Intent first, then a draft checked against it.</span><span class="use">Use it for: Design docs, specs, plans, reports.</span></span></a>
+<a class="card" href="merge-train/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="350 0 640 335" aria-hidden="true">
+<line x1="34" y1="242" x2="34" y2="258" class="tie"/>
+<line x1="60" y1="242" x2="60" y2="258" class="tie"/>
+<line x1="86" y1="242" x2="86" y2="258" class="tie"/>
+<line x1="112" y1="242" x2="112" y2="258" class="tie"/>
+<line x1="138" y1="242" x2="138" y2="258" class="tie"/>
+<line x1="164" y1="242" x2="164" y2="258" class="tie"/>
+<line x1="190" y1="242" x2="190" y2="258" class="tie"/>
+<line x1="216" y1="242" x2="216" y2="258" class="tie"/>
+<line x1="242" y1="242" x2="242" y2="258" class="tie"/>
+<line x1="268" y1="242" x2="268" y2="258" class="tie"/>
+<line x1="294" y1="242" x2="294" y2="258" class="tie"/>
+<line x1="320" y1="242" x2="320" y2="258" class="tie"/>
+<line x1="346" y1="242" x2="346" y2="258" class="tie"/>
+<line x1="372" y1="242" x2="372" y2="258" class="tie"/>
+<line x1="398" y1="242" x2="398" y2="258" class="tie"/>
+<line x1="424" y1="242" x2="424" y2="258" class="tie"/>
+<line x1="450" y1="242" x2="450" y2="258" class="tie"/>
+<line x1="476" y1="242" x2="476" y2="258" class="tie"/>
+<line x1="502" y1="242" x2="502" y2="258" class="tie"/>
+<line x1="528" y1="242" x2="528" y2="258" class="tie"/>
+<line x1="554" y1="242" x2="554" y2="258" class="tie"/>
+<line x1="580" y1="242" x2="580" y2="258" class="tie"/>
+<line x1="606" y1="242" x2="606" y2="258" class="tie"/>
+<line x1="632" y1="242" x2="632" y2="258" class="tie"/>
+<line x1="658" y1="242" x2="658" y2="258" class="tie"/>
+<line x1="684" y1="242" x2="684" y2="258" class="tie"/>
+<line x1="710" y1="242" x2="710" y2="258" class="tie"/>
+<line x1="736" y1="242" x2="736" y2="258" class="tie"/>
+<line x1="762" y1="242" x2="762" y2="258" class="tie"/>
+<line x1="788" y1="242" x2="788" y2="258" class="tie"/>
+<line x1="814" y1="242" x2="814" y2="258" class="tie"/>
+<line x1="840" y1="242" x2="840" y2="258" class="tie"/>
+<line x1="866" y1="242" x2="866" y2="258" class="tie"/>
+<line x1="892" y1="242" x2="892" y2="258" class="tie"/>
+<line x1="10" y1="250" x2="905" y2="250" class="rail"/>
+<path d="M200 250 C 245 250, 245 112, 295 112 L 520 112 C 570 112, 570 250, 620 250" class="rail"/>
+<text x="20" y="190" class="sm q">open PRs</text>
+<text x="20" y="210" class="sm q">arrive →</text>
+<rect x="905" y="194" width="85" height="58" rx="4" class="oac"/>
+<text x="947" y="229" class="b mo lg ac" text-anchor="middle">main</text>
+<text x="20" y="24" class="sm mo b q">bus</text>
+<text x="20" y="46" class="sm mo wa">warn  MERGE SLOT: #1 core</text>
+<text x="20" y="66" class="sm mo ac mt-bus2 an">info  SLOT FREE: #1</text>
+<rect x="356" y="59" width="104" height="46" rx="7" class="nofill" style="stroke:var(--quiet);stroke-width:1.5;stroke-dasharray:5 4"/>
+<text x="408" y="87" class="sm q" text-anchor="middle">#3 rebased</text>
+<rect x="296" y="14" width="224" height="44" rx="6" class="pn"/>
+<rect x="296" y="14" width="224" height="44" rx="6" class="owa tr mt-hl an"/>
+<text x="408" y="41" class="sm" text-anchor="middle">rebase onto main, rerun tests</text>
+<line x1="130" y1="254" x2="130" y2="272" class="rail" style="stroke-width:2"/>
+<rect x="112" y="272" width="36" height="52" rx="8" class="pn"/>
+<circle cx="130" cy="286" r="9" class="fcr tr mt-lampr an"/>
+<circle cx="130" cy="310" r="9" class="fac mt-lampg an"/>
+<text x="160" y="292" class="sm mo">overlap check</text>
+<text x="160" y="314" class="sm mo b cr tr mt-tag an">CONFLICTS-WITH-TRUNK #3</text>
+<text x="990" y="300" class="q" text-anchor="end">Merge core-slot PRs first,</text>
+<text x="990" y="322" class="q" text-anchor="end">then stacks in order, then additive PRs</text>
+<g class="mt-c1 an" style="--ax:-937px;--ay:0px">
+<g class="mt-flag an">
+<line x1="809" y1="197" x2="809" y2="173" class="rail" style="stroke-width:2"/>
+<rect x="809" y="171" width="46" height="20" rx="2" class="owa"/>
+<text x="832" y="185.5" class="sm b wa mo" text-anchor="middle">SLOT</text>
+</g>
+<rect x="795" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="847" y="217" class="b mo" text-anchor="middle">#1</text>
+<text x="847" y="235" class="sm" text-anchor="middle">core slot</text>
+<circle cx="897" cy="199" r="10" class="oac mt-k1 an"/>
+<path d="M892.0 199 l4 4 l7 -8" class="lnk mt-k1 an" style="stroke-width:2"/>
+<circle cx="817" cy="244" r="6" class="fq"/>
+<circle cx="877" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c2 an" style="--ax:-827px;--ay:0px">
+<rect x="685" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="737" y="217" class="b mo" text-anchor="middle">#2</text>
+<text x="737" y="235" class="sm" text-anchor="middle">stack 1</text>
+<circle cx="787" cy="199" r="10" class="oac mt-k2 an"/>
+<path d="M782.0 199 l4 4 l7 -8" class="lnk mt-k2 an" style="stroke-width:2"/>
+<circle cx="707" cy="244" r="6" class="fq"/>
+<circle cx="767" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c3 an" style="--ax:-717px;--ay:0px;--bx:-547px;--by:0px;--cx:-427px;--cy:0px;--dx:-365px;--dy:-80px;--ex:-219px;--ey:-138px;--fx:-97px;--fy:-134px;--gx:-37px;--gy:-50px">
+<rect x="575" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="627" y="217" class="b mo" text-anchor="middle">#3</text>
+<text x="627" y="235" class="sm" text-anchor="middle">stack 2</text>
+<circle cx="677" cy="199" r="10" class="oac mt-k3 an"/>
+<path d="M672.0 199 l4 4 l7 -8" class="lnk mt-k3 an" style="stroke-width:2"/>
+<circle cx="597" cy="244" r="6" class="fq"/>
+<circle cx="657" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c4 an" style="--ax:-607px;--ay:0px">
+<rect x="465" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="517" y="217" class="b mo" text-anchor="middle">#4</text>
+<text x="517" y="235" class="sm" text-anchor="middle">docs</text>
+<circle cx="567" cy="199" r="10" class="oac mt-k4 an"/>
+<path d="M562.0 199 l4 4 l7 -8" class="lnk mt-k4 an" style="stroke-width:2"/>
+<circle cx="487" cy="244" r="6" class="fq"/>
+<circle cx="547" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c5 an" style="--ax:-497px;--ay:0px">
+<rect x="355" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="407" y="217" class="b mo" text-anchor="middle">#5</text>
+<text x="407" y="235" class="sm" text-anchor="middle">data</text>
+<circle cx="457" cy="199" r="10" class="oac mt-k5 an"/>
+<path d="M452.0 199 l4 4 l7 -8" class="lnk mt-k5 an" style="stroke-width:2"/>
+<circle cx="377" cy="244" r="6" class="fq"/>
+<circle cx="437" cy="244" r="6" class="fq"/>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 300 360 340" aria-hidden="true">
+<line x1="150" y1="0" x2="150" y2="566" class="rail"/>
+<path d="M150 150 C 150 200, 292 170, 292 225 L 292 365 C 292 420, 150 395, 150 445" class="rail"/>
+<text x="176" y="20" class="sm q">open PRs arrive ↓</text>
+<rect x="88" y="566" width="124" height="50" rx="4" class="oac"/>
+<text x="150" y="597" class="b mo lg ac" text-anchor="middle">main</text>
+<rect x="234" y="268" width="116" height="44" rx="7" class="nofill" style="stroke:var(--quiet);stroke-width:1.5;stroke-dasharray:5 4"/>
+<text x="292" y="295" class="sm q" text-anchor="middle">#3 rebased</text>
+<rect x="220" y="458" width="136" height="50" rx="6" class="pn"/>
+<rect x="220" y="458" width="136" height="50" rx="6" class="owa tr mt-hl an"/>
+<text x="288" y="479" class="sm" text-anchor="middle">rebase onto main,</text>
+<text x="288" y="498" class="sm" text-anchor="middle">rerun tests</text>
+<line x1="146" y1="118" x2="76" y2="118" class="rail" style="stroke-width:2"/>
+<rect x="40" y="92" width="36" height="52" rx="8" class="pn"/>
+<circle cx="58" cy="106" r="9" class="fcr tr mt-lampr an"/>
+<circle cx="58" cy="130" r="9" class="fac mt-lampg an"/>
+<text x="8" y="166" class="sm mo">overlap</text>
+<text x="8" y="184" class="sm mo">check</text>
+<text x="352" y="56" class="sm mo b cr tr mt-tag an" text-anchor="end">CONFLICTS-WITH-TRUNK #3</text>
+<text x="88" y="646" class="sm mo b q">bus</text>
+<text x="88" y="666" class="sm mo wa">MERGE SLOT: #1 core</text>
+<text x="88" y="686" class="sm mo ac mt-bus2 an">SLOT FREE: #1</text>
+<text x="180" y="722" class="q" text-anchor="middle">Core-slot PRs first, then stacks</text>
+<text x="180" y="742" class="q" text-anchor="middle">in order, then additive PRs</text>
+<g class="mt-c1 an" style="--ax:0px;--ay:-576px">
+<g class="mt-flag an">
+<line x1="106" y1="514" x2="106" y2="490" class="rail" style="stroke-width:2"/>
+<rect x="106" y="488" width="46" height="20" rx="2" class="owa"/>
+<text x="129" y="502.5" class="sm b wa mo" text-anchor="middle">SLOT</text>
+</g>
+<rect x="92" y="514" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="533" class="b mo" text-anchor="middle">#1</text>
+<text x="150" y="551" class="sm" text-anchor="middle">core slot</text>
+<circle cx="206" cy="516" r="10" class="oac mt-k1 an"/>
+<path d="M201.0 516.0 l4 4 l7 -8" class="lnk mt-k1 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c2 an" style="--ax:0px;--ay:-524px">
+<rect x="92" y="462" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="481" class="b mo" text-anchor="middle">#2</text>
+<text x="150" y="499" class="sm" text-anchor="middle">stack 1</text>
+<circle cx="206" cy="464" r="10" class="oac mt-k2 an"/>
+<path d="M201.0 464.0 l4 4 l7 -8" class="lnk mt-k2 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c3 an" style="--ax:0px;--ay:-472px;--bx:0px;--by:-320px;--cx:0px;--cy:-272px;--dx:72px;--dy:-246px;--ex:142px;--ey:-142px;--fx:142px;--fy:-72px;--gx:72px;--gy:-14px">
+<rect x="92" y="410" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="429" class="b mo" text-anchor="middle">#3</text>
+<text x="150" y="447" class="sm" text-anchor="middle">stack 2</text>
+<circle cx="206" cy="412" r="10" class="oac mt-k3 an"/>
+<path d="M201.0 412.0 l4 4 l7 -8" class="lnk mt-k3 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c4 an" style="--ax:0px;--ay:-420px">
+<rect x="92" y="358" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="377" class="b mo" text-anchor="middle">#4</text>
+<text x="150" y="395" class="sm" text-anchor="middle">docs</text>
+<circle cx="206" cy="360" r="10" class="oac mt-k4 an"/>
+<path d="M201.0 360.0 l4 4 l7 -8" class="lnk mt-k4 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c5 an" style="--ax:0px;--ay:-368px">
+<rect x="92" y="306" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="325" class="b mo" text-anchor="middle">#5</text>
+<text x="150" y="343" class="sm" text-anchor="middle">data</text>
+<circle cx="206" cy="308" r="10" class="oac mt-k5 an"/>
+<path d="M201.0 308.0 l4 4 l7 -8" class="lnk mt-k5 an" style="stroke-width:2"/>
+</g>
+</svg></span>
+<span class="tx"><b>merge-train</b><span>Many agents&#x27; pull requests, no conflict pile-up. PRs coupling onto main in order; a conflict rebased on a siding.</span><span class="use">Use it for: More than two sessions on one repository.</span></span></a>
+<a class="card" href="closeout/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="404 160 596 215" aria-hidden="true">
+<text x="20" y="22" class="mo b">closeout check</text>
+<circle cx="26" cy="47" r="5.5" class="fac"/>
+<text x="38" y="52" class="sm q">worktrees</text>
+<circle cx="136" cy="47" r="5.5" class="fac"/>
+<text x="148" y="52" class="sm q">uncommitted</text>
+<circle cx="268" cy="47" r="5.5" class="fli"/>
+<text x="280" y="52" class="sm q">open PRs</text>
+<circle cx="378" cy="47" r="5.5" class="fli"/>
+<text x="390" y="52" class="sm q">track/* branches</text>
+<circle cx="534" cy="47" r="5.5" class="fcr"/>
+<text x="546" y="52" class="sm q">key material</text>
+<circle cx="666" cy="47" r="5.5" class="fwa"/>
+<text x="678" y="52" class="sm q">open items</text>
+<text x="400" y="118" class="sm q co-sorted an" text-anchor="middle">six loose ends found; each sorted into one class below</text>
+<rect x="20" y="166" width="182" height="196" rx="6" class="ocr"/>
+<text x="32" y="192" class="b mo cr">URGENT</text>
+<text x="32" y="212" class="sm q">Not clean</text>
+<text x="111" y="266" class="q co-none an" text-anchor="middle">none</text>
+<rect x="212" y="166" width="182" height="196" rx="6" class="owa"/>
+<text x="224" y="192" class="b mo wa">OPEN</text>
+<text x="224" y="212" class="sm q">Not clean</text>
+<text x="303" y="266" class="q co-none2 an" text-anchor="middle">none</text>
+<rect x="404" y="166" width="182" height="196" rx="6" class="oli"/>
+<text x="416" y="192" class="b mo li">ASSIGNED</text>
+<text x="416" y="212" class="sm q">Compatible with Clean</text>
+<rect x="596" y="166" width="182" height="196" rx="6" class="oq"/>
+<text x="608" y="192" class="b mo q">BY DESIGN</text>
+<text x="608" y="212" class="sm q">Compatible with Clean</text>
+<g class="co-c0 an" style="--ax:-8px;--ay:-156px">
+<rect x="28" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="111" y="250" class="sm" text-anchor="middle">key file in temp space</text>
+<g class="tr co-del an">
+<line x1="40" y1="245" x2="182" y2="245" class="lncr" style="stroke-dasharray:none"/>
+</g>
+</g>
+<g class="co-c1 an" style="--ax:-192px;--ay:-240px;--bx:-192px;--by:-84px">
+<rect x="412" y="312" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="334" class="sm" text-anchor="middle">fix nobody tracks yet</text>
+<g class="tr co-filed an">
+<rect x="508" y="300" width="76" height="20" rx="3" class="oli"/>
+<text x="546" y="314.5" class="sm b li" text-anchor="middle">loose end</text>
+</g>
+</g>
+<g class="co-c2 an" style="--ax:8px;--ay:-156px">
+<rect x="412" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="250" class="sm" text-anchor="middle">PR #31 awaiting review</text>
+</g>
+<g class="co-c3 an" style="--ax:-392px;--ay:-156px">
+<rect x="412" y="270" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="292" class="sm" text-anchor="middle">teammate&#x27;s track branch</text>
+</g>
+<g class="co-c4 an" style="--ax:-384px;--ay:-114px">
+<rect x="604" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="687" y="250" class="sm" text-anchor="middle">soak until the gate</text>
+</g>
+<g class="co-c5 an" style="--ax:-184px;--ay:-156px">
+<rect x="604" y="270" width="166" height="34" rx="17" class="mu"/>
+<text x="687" y="292" class="sm" text-anchor="middle">phase gate before rollout</text>
+</g>
+<g class="tr co-not an">
+<rect x="790" y="202" width="190" height="68" rx="6" class="ocr" style="stroke-width:4"/>
+<rect x="797" y="209" width="176" height="54" rx="3" class="ocr" style="stroke-width:1.5"/>
+<text x="885" y="246" class="xl cr keep" text-anchor="middle">NOT CLEAN</text>
+</g>
+<g class="co-clean an">
+<rect x="790" y="202" width="190" height="68" rx="6" class="oac" style="stroke-width:4"/>
+<rect x="797" y="209" width="176" height="54" rx="3" class="oac" style="stroke-width:1.5"/>
+<text x="885" y="246" class="xl ac keep" text-anchor="middle">CLEAN</text>
+</g>
+<text x="885" y="314" class="sm q" text-anchor="middle">A Clean verdict never</text>
+<text x="885" y="334" class="sm q" text-anchor="middle">appears beside an</text>
+<text x="885" y="354" class="sm q" text-anchor="middle">OPEN or URGENT item.</text>
+</svg><svg class="hx m-narrow" viewBox="0 432 360 330" aria-hidden="true">
+<text x="8" y="18" class="mo b">closeout check</text>
+<circle cx="13" cy="39" r="5" class="fac"/>
+<text x="23" y="44" class="sm q">worktrees</text>
+<circle cx="131" cy="39" r="5" class="fac"/>
+<text x="141" y="44" class="sm q">uncommitted</text>
+<circle cx="249" cy="39" r="5" class="fli"/>
+<text x="259" y="44" class="sm q">open PRs</text>
+<circle cx="13" cy="63" r="5" class="fli"/>
+<text x="23" y="68" class="sm q">track/* branches</text>
+<circle cx="131" cy="63" r="5" class="fcr"/>
+<text x="141" y="68" class="sm q">key material</text>
+<circle cx="249" cy="63" r="5" class="fwa"/>
+<text x="259" y="68" class="sm q">open items</text>
+<text x="180" y="140" class="sm q co-sorted an" text-anchor="middle">six loose ends found;</text>
+<text x="180" y="160" class="sm q co-sorted an" text-anchor="middle">each sorted into one class below</text>
+<rect x="4" y="222" width="174" height="196" rx="6" class="ocr"/>
+<text x="16" y="248" class="b mo cr">URGENT</text>
+<text x="16" y="268" class="sm q">Not clean</text>
+<text x="91" y="322" class="q co-none an" text-anchor="middle">none</text>
+<rect x="182" y="222" width="174" height="196" rx="6" class="owa"/>
+<text x="194" y="248" class="b mo wa">OPEN</text>
+<text x="194" y="268" class="sm q">Not clean</text>
+<text x="269" y="322" class="q co-none2 an" text-anchor="middle">none</text>
+<rect x="4" y="432" width="174" height="196" rx="6" class="oli"/>
+<text x="16" y="458" class="b mo li">ASSIGNED</text>
+<text x="16" y="478" class="sm q">Compatible with Clean</text>
+<rect x="182" y="432" width="174" height="196" rx="6" class="oq"/>
+<text x="194" y="458" class="b mo q">BY DESIGN</text>
+<text x="194" y="478" class="sm q">Compatible with Clean</text>
+<g class="co-c0 an" style="--ax:0px;--ay:-200px">
+<rect x="8" y="284" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="306" class="sm" text-anchor="middle">key file in temp space</text>
+<g class="tr co-del an">
+<line x1="20" y1="301" x2="162" y2="301" class="lncr" style="stroke-dasharray:none"/>
+</g>
+</g>
+<g class="co-c1 an" style="--ax:176px;--ay:-494px;--bx:178px;--by:-294px">
+<rect x="8" y="578" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="600" class="sm" text-anchor="middle">fix nobody tracks yet</text>
+<g class="tr co-filed an">
+<rect x="104" y="566" width="76" height="20" rx="3" class="oli"/>
+<text x="142" y="580.5" class="sm b li" text-anchor="middle">loose end</text>
+</g>
+</g>
+<g class="co-c2 an" style="--ax:0px;--ay:-368px">
+<rect x="8" y="494" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="516" class="sm" text-anchor="middle">PR #31 awaiting review</text>
+</g>
+<g class="co-c3 an" style="--ax:176px;--ay:-410px">
+<rect x="8" y="536" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="558" class="sm" text-anchor="middle">teammate&#x27;s track branch</text>
+</g>
+<g class="co-c4 an" style="--ax:-178px;--ay:-326px">
+<rect x="186" y="494" width="166" height="34" rx="17" class="mu"/>
+<text x="269" y="516" class="sm" text-anchor="middle">soak until the gate</text>
+</g>
+<g class="co-c5 an" style="--ax:-2px;--ay:-368px">
+<rect x="186" y="536" width="166" height="34" rx="17" class="mu"/>
+<text x="269" y="558" class="sm" text-anchor="middle">phase gate before rollout</text>
+</g>
+<g class="tr co-not an">
+<rect x="70" y="648" width="220" height="68" rx="6" class="ocr" style="stroke-width:4"/>
+<rect x="77" y="655" width="206" height="54" rx="3" class="ocr" style="stroke-width:1.5"/>
+<text x="180" y="692" class="xl cr keep" text-anchor="middle">NOT CLEAN</text>
+</g>
+<g class="co-clean an">
+<rect x="70" y="648" width="220" height="68" rx="6" class="oac" style="stroke-width:4"/>
+<rect x="77" y="655" width="206" height="54" rx="3" class="oac" style="stroke-width:1.5"/>
+<text x="180" y="692" class="xl ac keep" text-anchor="middle">CLEAN</text>
+</g>
+<text x="180" y="752" class="sm q" text-anchor="middle">A Clean verdict never appears</text>
+<text x="180" y="772" class="sm q" text-anchor="middle">beside an OPEN or URGENT item.</text>
+</svg></span>
+<span class="tx"><b>closeout</b><span>A checked verdict at the end of a session. Loose ends sorted into four classes, then the verdict.</span><span class="use">Use it for: The end of any session.</span></span></a>
+<a class="card" href="team-lead/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="0 0 360 262" aria-hidden="true">
+<rect x="4" y="4" width="120" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="64" y="28" class="mo b ac" text-anchor="middle">lead</text>
+<line x1="64" y1="40" x2="64" y2="56" class="lnk"/>
+<g class="tl-proof an">
+<rect x="4" y="56" width="352" height="92" rx="6" class="pn" style="stroke-width:2"/>
+<text x="16" y="78" class="sm mo b">proof</text>
+<text x="16" y="96" class="sm q">one command decides done</text>
+<rect x="16" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="16" y="108" width="46" height="28" rx="4" class="sf tl-s1 an"/>
+<text x="39" y="127" class="sm mo b" text-anchor="middle">1</text>
+<rect x="68" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="68" y="108" width="46" height="28" rx="4" class="sf tl-s2 an"/>
+<text x="91" y="127" class="sm mo b" text-anchor="middle">2</text>
+<rect x="120" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="120" y="108" width="46" height="28" rx="4" class="sf tl-s3 an"/>
+<text x="143" y="127" class="sm mo b" text-anchor="middle">3</text>
+<rect x="172" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="172" y="108" width="46" height="28" rx="4" class="sf tl-s4 an"/>
+<text x="195" y="127" class="sm mo b" text-anchor="middle">4</text>
+<rect x="224" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="224" y="108" width="46" height="28" rx="4" class="sf tl-s5 an"/>
+<text x="247" y="127" class="sm mo b" text-anchor="middle">5</text>
+<rect x="276" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="276" y="108" width="46" height="28" rx="4" class="sf tl-s6 an"/>
+<text x="299" y="127" class="sm mo b" text-anchor="middle">6</text>
+</g>
+<text x="326" y="40" class="xxl keep ac tl-n0 an" text-anchor="middle">0</text>
+<text x="326" y="40" class="xxl keep cr tl-n1 an" text-anchor="middle">1</text>
+<text x="326" y="40" class="xxl keep cr tl-n2 an" text-anchor="middle">2</text>
+<text x="326" y="40" class="xxl keep cr tl-n3 an" text-anchor="middle">3</text>
+<text x="326" y="40" class="xxl keep cr tl-n4 an" text-anchor="middle">4</text>
+<text x="326" y="40" class="xxl keep cr tl-n5 an" text-anchor="middle">5</text>
+<text x="326" y="40" class="xxl keep cr tl-n6 an" text-anchor="middle">6</text>
+<text x="300" y="34" class="sm q" text-anchor="end">remaining</text>
+<text x="176" y="28" class="b mo cr tr keep tl-fail an" text-anchor="middle">FAIL</text>
+<text x="176" y="28" class="b mo ac keep tl-pass an" text-anchor="middle">PASS</text>
+<g class="tl-team an" style="--ux:0px;--uy:12px">
+<rect x="4" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="46" y="394" class="sm b" text-anchor="middle">A</text>
+<rect x="94" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="136" y="394" class="sm b" text-anchor="middle">B</text>
+<rect x="184" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="226" y="394" class="sm b" text-anchor="middle">C</text>
+<rect x="274" y="162" width="82" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="315" y="394" class="sm b" text-anchor="middle">one</text>
+<text x="315" y="412" class="sm q" text-anchor="middle">writer</text>
+</g>
+<g class="tl-i1 an" style="--ax:0px;--ay:156px">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="46" y="194" class="sm mo b" text-anchor="middle">item 1</text>
+<g class="tl-s1 an">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="46" y="194" class="sm mo b ac" text-anchor="middle">item 1</text>
+</g>
+</g>
+<g class="tl-i4 an" style="--ax:0px;--ay:156px">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="226" y="194" class="sm mo b" text-anchor="middle">item 4</text>
+<g class="tl-s4 an">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="226" y="194" class="sm mo b ac" text-anchor="middle">item 4</text>
+</g>
+</g>
+<g class="tl-i3 an" style="--ax:0px;--ay:156px">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="194" class="sm mo b" text-anchor="middle">item 3</text>
+<g class="tl-s3 an">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="194" class="sm mo b ac" text-anchor="middle">item 3</text>
+</g>
+</g>
+<g class="tl-i5 an" style="--ax:0px;--ay:156px">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="194" class="sm mo b" text-anchor="middle">item 5</text>
+<g class="tl-s5 an">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="194" class="sm mo b ac" text-anchor="middle">item 5</text>
+</g>
+</g>
+<g class="tl-i2 an" style="--ax:0px;--ay:114px;--hx:0px;--hy:27px">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="236" class="sm mo b" text-anchor="middle">item 2</text>
+<g class="tl-s2 an">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="236" class="sm mo b ac" text-anchor="middle">item 2</text>
+</g>
+</g>
+<g class="tr tl-unit an">
+<rect x="78" y="279" width="116" height="24" rx="3" class="owa"/>
+<text x="136" y="296" class="sm b wa" text-anchor="middle">unit test only</text>
+</g>
+<g class="tl-i6 an" style="--ax:0px;--ay:70px">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="236" class="sm mo b" text-anchor="middle">item 6</text>
+<g class="tl-s6 an">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="236" class="sm mo b ac" text-anchor="middle">item 6</text>
+</g>
+</g>
+<g class="tr tl-hidden an">
+<rect x="277" y="284" width="76" height="34" rx="5" class="oq" style="stroke-dasharray:4 4"/>
+<text x="315" y="306" class="sm q" text-anchor="middle">hidden</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 0 360 262" aria-hidden="true">
+<rect x="4" y="4" width="120" height="36" rx="18" class="oac" style="stroke-width:3"/>
+<text x="64" y="28" class="mo b ac" text-anchor="middle">lead</text>
+<line x1="64" y1="40" x2="64" y2="56" class="lnk"/>
+<g class="tl-proof an">
+<rect x="4" y="56" width="352" height="92" rx="6" class="pn" style="stroke-width:2"/>
+<text x="16" y="78" class="sm mo b">proof</text>
+<text x="16" y="96" class="sm q">one command decides done</text>
+<rect x="16" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="16" y="108" width="46" height="28" rx="4" class="sf tl-s1 an"/>
+<text x="39" y="127" class="sm mo b" text-anchor="middle">1</text>
+<rect x="68" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="68" y="108" width="46" height="28" rx="4" class="sf tl-s2 an"/>
+<text x="91" y="127" class="sm mo b" text-anchor="middle">2</text>
+<rect x="120" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="120" y="108" width="46" height="28" rx="4" class="sf tl-s3 an"/>
+<text x="143" y="127" class="sm mo b" text-anchor="middle">3</text>
+<rect x="172" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="172" y="108" width="46" height="28" rx="4" class="sf tl-s4 an"/>
+<text x="195" y="127" class="sm mo b" text-anchor="middle">4</text>
+<rect x="224" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="224" y="108" width="46" height="28" rx="4" class="sf tl-s5 an"/>
+<text x="247" y="127" class="sm mo b" text-anchor="middle">5</text>
+<rect x="276" y="108" width="46" height="28" rx="4" class="ocr" style="stroke-width:1.5"/>
+<rect x="276" y="108" width="46" height="28" rx="4" class="sf tl-s6 an"/>
+<text x="299" y="127" class="sm mo b" text-anchor="middle">6</text>
+</g>
+<text x="326" y="40" class="xxl keep ac tl-n0 an" text-anchor="middle">0</text>
+<text x="326" y="40" class="xxl keep cr tl-n1 an" text-anchor="middle">1</text>
+<text x="326" y="40" class="xxl keep cr tl-n2 an" text-anchor="middle">2</text>
+<text x="326" y="40" class="xxl keep cr tl-n3 an" text-anchor="middle">3</text>
+<text x="326" y="40" class="xxl keep cr tl-n4 an" text-anchor="middle">4</text>
+<text x="326" y="40" class="xxl keep cr tl-n5 an" text-anchor="middle">5</text>
+<text x="326" y="40" class="xxl keep cr tl-n6 an" text-anchor="middle">6</text>
+<text x="300" y="34" class="sm q" text-anchor="end">remaining</text>
+<text x="176" y="28" class="b mo cr tr keep tl-fail an" text-anchor="middle">FAIL</text>
+<text x="176" y="28" class="b mo ac keep tl-pass an" text-anchor="middle">PASS</text>
+<g class="tl-team an" style="--ux:0px;--uy:12px">
+<rect x="4" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="46" y="394" class="sm b" text-anchor="middle">A</text>
+<rect x="94" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="136" y="394" class="sm b" text-anchor="middle">B</text>
+<rect x="184" y="162" width="84" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="226" y="394" class="sm b" text-anchor="middle">C</text>
+<rect x="274" y="162" width="82" height="210" rx="6" class="mu" style="stroke-dasharray:5 5"/>
+<text x="315" y="394" class="sm b" text-anchor="middle">one</text>
+<text x="315" y="412" class="sm q" text-anchor="middle">writer</text>
+</g>
+<g class="tl-i1 an" style="--ax:0px;--ay:156px">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="46" y="194" class="sm mo b" text-anchor="middle">item 1</text>
+<g class="tl-s1 an">
+<rect x="8" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="46" y="194" class="sm mo b ac" text-anchor="middle">item 1</text>
+</g>
+</g>
+<g class="tl-i4 an" style="--ax:0px;--ay:156px">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="226" y="194" class="sm mo b" text-anchor="middle">item 4</text>
+<g class="tl-s4 an">
+<rect x="188" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="226" y="194" class="sm mo b ac" text-anchor="middle">item 4</text>
+</g>
+</g>
+<g class="tl-i3 an" style="--ax:0px;--ay:156px">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="194" class="sm mo b" text-anchor="middle">item 3</text>
+<g class="tl-s3 an">
+<rect x="98" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="194" class="sm mo b ac" text-anchor="middle">item 3</text>
+</g>
+</g>
+<g class="tl-i5 an" style="--ax:0px;--ay:156px">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="194" class="sm mo b" text-anchor="middle">item 5</text>
+<g class="tl-s5 an">
+<rect x="277" y="172" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="194" class="sm mo b ac" text-anchor="middle">item 5</text>
+</g>
+</g>
+<g class="tl-i2 an" style="--ax:0px;--ay:114px;--hx:0px;--hy:27px">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="136" y="236" class="sm mo b" text-anchor="middle">item 2</text>
+<g class="tl-s2 an">
+<rect x="98" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="136" y="236" class="sm mo b ac" text-anchor="middle">item 2</text>
+</g>
+</g>
+<g class="tr tl-unit an">
+<rect x="78" y="279" width="116" height="24" rx="3" class="owa"/>
+<text x="136" y="296" class="sm b wa" text-anchor="middle">unit test only</text>
+</g>
+<g class="tl-i6 an" style="--ax:0px;--ay:70px">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oq"/>
+<text x="315" y="236" class="sm mo b" text-anchor="middle">item 6</text>
+<g class="tl-s6 an">
+<rect x="277" y="214" width="76" height="34" rx="5" class="oac"/>
+<text x="315" y="236" class="sm mo b ac" text-anchor="middle">item 6</text>
+</g>
+</g>
+<g class="tr tl-hidden an">
+<rect x="277" y="284" width="76" height="34" rx="5" class="oq" style="stroke-dasharray:4 4"/>
+<text x="315" y="306" class="sm q" text-anchor="middle">hidden</text>
+</g>
+</svg></span>
+<span class="tx"><b>team-lead</b><span>Proof before team. The proof fails first; the team drives its count to zero.</span><span class="use">Use it for: Leading more than one agent.</span></span></a>
+<a class="card" href="reviewer/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="256 10 734 300" aria-hidden="true">
+<rect x="20" y="20" width="210" height="236" rx="6" class="pn"/>
+<text x="34" y="47" class="sm mo b">spec</text>
+<rect x="32" y="64" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="87" class="sm mo b">R1</text>
+<text x="76" y="87" class="sm">retry on a 503</text>
+<rect x="32" y="110" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="133" class="sm mo b">R2</text>
+<text x="76" y="133" class="sm">at most 3 tries</text>
+<rect x="32" y="156" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="179" class="sm mo b">R3</text>
+<text x="76" y="179" class="sm">log retries</text>
+<rect x="32" y="202" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="225" class="sm mo b">R4</text>
+<text x="76" y="225" class="sm">an error is an error</text>
+<rect x="262" y="20" width="410" height="297" rx="6" class="pn"/>
+<text x="276" y="47" class="sm mo b">diff  src/fetch.rs</text>
+<rect x="264" y="199" width="406" height="27" rx="2" class="ocr tr rv-bad an" style="stroke-width:1.5"/>
+<text x="274" y="82.5" class="sm mo q">40</text>
+<text x="300" y="82.5" class="sm mo ac b"> </text>
+<text x="314" y="82.5" class="sm mo">fn fetch(u: &amp;str) -&gt; Result&lt;Body&gt; {</text>
+<text x="274" y="109.5" class="sm mo q">41</text>
+<text x="300" y="109.5" class="sm mo ac b">+</text>
+<text x="314" y="109.5" class="sm mo">  for _ in 0..3 {</text>
+<text x="274" y="136.5" class="sm mo q">42</text>
+<text x="300" y="136.5" class="sm mo ac b">+</text>
+<text x="314" y="136.5" class="sm mo">    match get(u) {</text>
+<text x="274" y="163.5" class="sm mo q">43</text>
+<text x="300" y="163.5" class="sm mo ac b">+</text>
+<text x="314" y="163.5" class="sm mo">      Ok(b) =&gt; return Ok(b),</text>
+<text x="274" y="190.5" class="sm mo q">44</text>
+<text x="300" y="190.5" class="sm mo ac b">+</text>
+<text x="314" y="190.5" class="sm mo">      Err(e) if e.is_503() =&gt; continue,</text>
+<text x="274" y="217.5" class="sm mo q">45</text>
+<text x="300" y="217.5" class="sm mo ac b">+</text>
+<text x="314" y="217.5" class="sm mo">      Err(_) =&gt; return Ok(empty()),</text>
+<text x="274" y="244.5" class="sm mo q">46</text>
+<text x="300" y="244.5" class="sm mo ac b">+</text>
+<text x="314" y="244.5" class="sm mo">    }</text>
+<text x="274" y="271.5" class="sm mo q">47</text>
+<text x="300" y="271.5" class="sm mo ac b">+</text>
+<text x="314" y="271.5" class="sm mo">  }</text>
+<text x="274" y="298.5" class="sm mo q">48</text>
+<text x="300" y="298.5" class="sm mo ac b"> </text>
+<text x="314" y="298.5" class="sm mo">}</text>
+<rect x="264" y="280" width="406" height="27" rx="2" class="oli tr rv-lens an" style="--l0x:0px;--l0y:-216px;--l1x:0px;--l1y:-189px;--l2x:0px;--l2y:-162px;--l3x:0px;--l3y:-135px;--l4x:0px;--l4y:-108px;--l5x:0px;--l5y:-81px;--l6x:0px;--l6y:-54px;--l7x:0px;--l7y:-27px" style="stroke-width:2"/>
+<path d="M218 82 C 245 82, 240 185.5, 262 185.5" class="lnk dr rv-pin0 an" pathLength="1"/>
+<text x="662" y="190.5" class="sm mo b ac rv-tag0 an" text-anchor="end">R1</text>
+<path d="M218 128 C 245 128, 240 104.5, 262 104.5" class="lnk dr rv-pin1 an" pathLength="1"/>
+<text x="662" y="109.5" class="sm mo b ac rv-tag1 an" text-anchor="end">R2</text>
+<g class="tr rv-miss an">
+<rect x="32" y="156" width="186" height="36" rx="5" class="ocr"/>
+<text x="44" y="179" class="sm mo b">R3</text>
+<text x="76" y="179" class="sm">log retries</text>
+<text x="210" y="179" class="sm b cr" text-anchor="end">no code</text>
+</g>
+<path d="M218 220 C 245 220, 240 212.5, 262 212.5" class="lnk dr rv-pin3 an" pathLength="1"/>
+<text x="662" y="217.5" class="sm mo b ac rv-tag3 an" text-anchor="end">R4</text>
+<rect x="20" y="274" width="210" height="82" rx="6" class="oli"/>
+<text x="34" y="298" class="sm b li">the reviewer</text>
+<text x="34" y="318" class="sm mo">tools: Read, Grep, Glob</text>
+<text x="34" y="338" class="sm q">it cannot write</text>
+<text x="262" y="398" class="sm mo q">tree hash before = tree hash after: nothing was edited</text>
+<g class="rv-f0 an" style="--bx:0px;--by:78px">
+<rect x="700" y="20" width="280" height="68" rx="5" class="ocr"/>
+<text x="712" y="41" class="sm mo b cr">must</text>
+<text x="766" y="41" class="sm mo">src/fetch.rs:45</text>
+<text x="712" y="61" class="sm">an error returns Ok(empty()); the</text>
+<text x="712" y="80" class="sm">caller cannot tell it failed (R4)</text>
+</g>
+<g class="rv-f1 an" style="--cx:0px;--cy:78px">
+<rect x="700" y="98" width="280" height="49" rx="5" class="ocr"/>
+<text x="712" y="119" class="sm mo b cr">must</text>
+<text x="766" y="119" class="sm mo">spec R3</text>
+<text x="712" y="139" class="sm">no code logs a retry</text>
+</g>
+<g class="rv-f2 an" style="--ax:0px;--ay:-137px">
+<rect x="700" y="157" width="280" height="68" rx="5" class="owa"/>
+<text x="712" y="178" class="sm mo b wa">should</text>
+<text x="766" y="178" class="sm mo">src/fetch.rs:41</text>
+<text x="712" y="198" class="sm">3 is a bare number; the spec</text>
+<text x="712" y="217" class="sm">calls it the cap (R2)</text>
+</g>
+<g class="rv-verdict an">
+<rect x="700" y="243" width="280" height="36" rx="5" class="ocr" style="stroke-width:3"/>
+<text x="840" y="267" class="mo b cr" text-anchor="middle">verdict: not ready</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 470 360 275" aria-hidden="true">
+<text x="4" y="18" class="sm mo b">spec</text>
+<rect x="4" y="28" width="174" height="34" rx="5" class="mu"/>
+<text x="14" y="50" class="sm mo b">R1</text>
+<text x="44" y="50" class="sm">retry on a 503</text>
+<rect x="182" y="28" width="174" height="34" rx="5" class="mu"/>
+<text x="192" y="50" class="sm mo b">R2</text>
+<text x="222" y="50" class="sm">at most 3 tries</text>
+<rect x="4" y="70" width="174" height="34" rx="5" class="mu"/>
+<text x="14" y="92" class="sm mo b">R3</text>
+<text x="44" y="92" class="sm">log retries</text>
+<rect x="182" y="70" width="174" height="34" rx="5" class="mu"/>
+<text x="192" y="92" class="sm mo b">R4</text>
+<text x="222" y="92" class="sm">an error is an error</text>
+<rect x="0" y="122" width="360" height="279" rx="6" class="pn"/>
+<text x="14" y="149" class="sm mo b">diff  src/fetch.rs</text>
+<rect x="2" y="291" width="356" height="25" rx="2" class="ocr tr rv-bad an" style="stroke-width:1.5"/>
+<text x="30" y="183.5" class="sm mo q">40</text>
+<text x="56" y="183.5" class="sm mo">fn fetch(u: &amp;str) -&gt; Result&lt;Body&gt; {</text>
+<text x="30" y="208.5" class="sm mo q">41</text>
+<text x="56" y="208.5" class="sm mo">for _ in 0..3 {</text>
+<text x="30" y="233.5" class="sm mo q">42</text>
+<text x="56" y="233.5" class="sm mo"> match get(u) {</text>
+<text x="30" y="258.5" class="sm mo q">43</text>
+<text x="56" y="258.5" class="sm mo">  Ok(b) =&gt; return Ok(b),</text>
+<text x="30" y="283.5" class="sm mo q">44</text>
+<text x="56" y="283.5" class="sm mo">  Err(e) if e.is_503() =&gt; continue,</text>
+<text x="30" y="308.5" class="sm mo q">45</text>
+<text x="56" y="308.5" class="sm mo">  Err(_) =&gt; return Ok(empty()),</text>
+<text x="30" y="333.5" class="sm mo q">46</text>
+<text x="56" y="333.5" class="sm mo"> }</text>
+<text x="30" y="358.5" class="sm mo q">47</text>
+<text x="56" y="358.5" class="sm mo">}</text>
+<text x="30" y="383.5" class="sm mo q">48</text>
+<text x="56" y="383.5" class="sm mo">}</text>
+<rect x="2" y="366" width="356" height="25" rx="2" class="oli tr rv-lens an" style="--l0x:0px;--l0y:-200px;--l1x:0px;--l1y:-175px;--l2x:0px;--l2y:-150px;--l3x:0px;--l3y:-125px;--l4x:0px;--l4y:-100px;--l5x:0px;--l5y:-75px;--l6x:0px;--l6y:-50px;--l7x:0px;--l7y:-25px" style="stroke-width:2"/>
+<text x="6" y="283.5" class="sm mo b ac rv-tag0 an">R1</text>
+<text x="6" y="208.5" class="sm mo b ac rv-tag1 an">R2</text>
+<text x="6" y="308.5" class="sm mo b ac rv-tag3 an">R4</text>
+<g class="tr rv-miss an">
+<rect x="4" y="70" width="174" height="34" rx="5" class="ocr"/>
+<text x="14" y="92" class="sm mo b">R3</text>
+<text x="44" y="92" class="sm">log retries</text>
+<text x="4" y="438" class="sm b cr">R3 has no code: a finding</text>
+</g>
+<text x="4" y="462" class="sm mo li">tools: Read, Grep, Glob; it cannot write</text>
+<g class="rv-f0 an" style="--bx:0px;--by:78px">
+<rect x="0" y="478" width="360" height="68" rx="5" class="ocr"/>
+<text x="12" y="499" class="sm mo b cr">must</text>
+<text x="66" y="499" class="sm mo">src/fetch.rs:45</text>
+<text x="12" y="519" class="sm">an error returns Ok(empty()); the</text>
+<text x="12" y="538" class="sm">caller cannot tell it failed (R4)</text>
+</g>
+<g class="rv-f1 an" style="--cx:0px;--cy:78px">
+<rect x="0" y="556" width="360" height="49" rx="5" class="ocr"/>
+<text x="12" y="577" class="sm mo b cr">must</text>
+<text x="66" y="577" class="sm mo">spec R3</text>
+<text x="12" y="597" class="sm">no code logs a retry</text>
+</g>
+<g class="rv-f2 an" style="--ax:0px;--ay:-137px">
+<rect x="0" y="615" width="360" height="68" rx="5" class="owa"/>
+<text x="12" y="636" class="sm mo b wa">should</text>
+<text x="66" y="636" class="sm mo">src/fetch.rs:41</text>
+<text x="12" y="656" class="sm">3 is a bare number; the spec</text>
+<text x="12" y="675" class="sm">calls it the cap (R2)</text>
+</g>
+<g class="rv-verdict an">
+<rect x="0" y="701" width="360" height="36" rx="5" class="ocr" style="stroke-width:3"/>
+<text x="180" y="725" class="mo b cr" text-anchor="middle">verdict: not ready</text>
+</g>
+</svg></span>
+<span class="tx"><b>reviewer</b><span>A read-only second look before the pull request. Each requirement pinned to a line, findings ranked.</span><span class="use">Use it for: Before every pull request.</span></span></a>
+<a class="card" href="memory/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="10 62 525 336" aria-hidden="true">
+<g class="me-ask an" style="--ux:0px;--uy:-10px">
+<rect x="20" y="10" width="420" height="42" rx="8" class="owa"/>
+<text x="34" y="36" class="sm">session is about to run</text>
+</g>
+<text x="200" y="36" class="mo b wa me-ask an" style="--ux:0px;--uy:-10px">git reset --hard</text>
+<rect x="20" y="70" width="500" height="384" rx="6" class="pn"/>
+<text x="34" y="96" class="mo b">MEMORY.md</text>
+<text x="506" y="96" class="sm q" text-anchor="end">loaded whole at session start</text>
+<line x1="20" y1="110" x2="520" y2="110" class="lnq" style="stroke-dasharray:none"/>
+<rect x="26" y="284" width="488" height="24" rx="3" class="oq me-scan an" style="--l0x:0px;--l0y:-162px;--l1x:0px;--l1y:-135px;--l2x:0px;--l2y:-108px;--l3x:0px;--l3y:-81px;--l4x:0px;--l4y:-54px;--l5x:0px;--l5y:-27px"/>
+<rect x="26" y="284" width="488" height="24" rx="3" class="sf me-hit an"/>
+<text x="34" y="139.5" class="sm"><tspan class="li">[main-worktree-readonly]</tspan> <tspan class="q">In a repo with master_readonly set…</tspan></text>
+<text x="34" y="166.5" class="sm"><tspan class="li">[worktree-from-first-write]</tspan> <tspan class="q">Write files inside the track&#x27;s worktree from…</tspan></text>
+<text x="34" y="193.5" class="sm"><tspan class="li">[track-start-on-track-shaped-work]</tspan> <tspan class="q">When a task is track-shaped, run…</tspan></text>
+<text x="34" y="220.5" class="sm"><tspan class="li">[bus-post-at-release]</tspan> <tspan class="q">Before releasing a track, post to the bus…</tspan></text>
+<text x="34" y="247.5" class="sm"><tspan class="li">[claim-record-numbers]</tspan> <tspan class="q">When you take a new record number (ADR…</tspan></text>
+<text x="34" y="274.5" class="sm"><tspan class="li">[handoff-at-pause-points]</tspan> <tspan class="q">Leave a handoff baton at natural pause points…</tspan></text>
+<text x="34" y="301.5" class="sm"><tspan class="li">[no-destructive-git-without-check]</tspan> <tspan class="q">Never run reset --hard, force-push…</tspan></text>
+<text x="34" y="328.5" class="sm"><tspan class="li">[pr-title-scope-lowercase]</tspan> <tspan class="q">PR titles are Conventional Commits with one…</tspan></text>
+<line x1="26" y1="352" x2="514" y2="352" class="lncr"/>
+<text x="34" y="372" class="sm cr b">load cap: 200 lines / 25,000 bytes</text>
+<text x="34" y="390" class="sm q">past the cap, lines are cut without a word</text>
+<rect x="34" y="408" width="472" height="10" rx="5" class="mu"/>
+<rect x="34" y="408" width="27.7347" height="10" rx="5" class="fac"/>
+<line x1="411.6" y1="404" x2="411.6" y2="422" class="rail" style="stroke-width:2"/>
+<text x="34" y="438" class="sm mo ac">1,469 bytes, 8 lines: ok</text>
+<text x="411.6" y="438" class="sm q" text-anchor="middle">target 80%</text>
+<text x="590" y="88" class="mo b">memory/  one fact per file</text>
+<text x="590" y="120" class="sm mo">feedback_bus_post_at_release.md</text>
+<text x="590" y="147" class="sm mo">feedback_claim_record_numbers.md</text>
+<text x="590" y="174" class="sm mo">feedback_handoff_at_pause_points.md</text>
+<text x="590" y="201" class="sm mo">feedback_main_worktree_readonly.md</text>
+<rect x="584" y="210" width="396" height="24" rx="3" class="sf me-file an"/>
+<text x="590" y="228" class="sm mo">feedback_no_destructive_git_without_check.md</text>
+<text x="590" y="255" class="sm mo">feedback_pr_title_scope_lowercase.md</text>
+<text x="590" y="282" class="sm mo">feedback_track_start_on_track_shaped_work.md</text>
+<text x="590" y="309" class="sm mo">feedback_worktree_from_first_write.md</text>
+<path d="M520 296 C 552 296, 556 222, 584 222" class="lnk dr me-link an" pathLength="1"/>
+<g class="me-body an" style="--ux:0px;--uy:12px">
+<rect x="590" y="330" width="396" height="134" rx="6" class="sf"/>
+<text x="604" y="356" class="sm">Do not run git reset --hard, git push --force</text>
+<text x="604" y="376" class="sm">(use --force-with-lease), git branch -D, …</text>
+<text x="604" y="396" class="sm b">Why: each can destroy uncommitted work</text>
+<text x="604" y="416" class="sm">without warning, and the stash is one ref</text>
+<text x="604" y="436" class="sm">shared by every worktree and session.</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 60 360 330" aria-hidden="true">
+<g class="me-ask an" style="--ux:0px;--uy:-10px">
+<rect x="4" y="4" width="352" height="42" rx="8" class="owa"/>
+<text x="18" y="30" class="sm">session is about to run</text>
+</g>
+<text x="196" y="30" class="mo b wa me-ask an" style="--ux:0px;--uy:-10px">git reset --hard</text>
+<rect x="4" y="62" width="352" height="376" rx="6" class="pn"/>
+<text x="18" y="88" class="mo b">MEMORY.md</text>
+<text x="342" y="88" class="sm q" text-anchor="end">loaded whole at session start</text>
+<line x1="4" y1="102" x2="356" y2="102" class="lnq" style="stroke-dasharray:none"/>
+<rect x="10" y="270" width="340" height="23" rx="3" class="oq me-scan an" style="--l0x:0px;--l0y:-156px;--l1x:0px;--l1y:-130px;--l2x:0px;--l2y:-104px;--l3x:0px;--l3y:-78px;--l4x:0px;--l4y:-52px;--l5x:0px;--l5y:-26px"/>
+<rect x="10" y="270" width="340" height="23" rx="3" class="sf me-hit an"/>
+<text x="18" y="131" class="sm mo"><tspan class="li">[main-worktree-readonly]</tspan></text>
+<text x="18" y="157" class="sm mo"><tspan class="li">[worktree-from-first-write]</tspan></text>
+<text x="18" y="183" class="sm mo"><tspan class="li">[track-start-on-track-shaped-work]</tspan></text>
+<text x="18" y="209" class="sm mo"><tspan class="li">[bus-post-at-release]</tspan></text>
+<text x="18" y="235" class="sm mo"><tspan class="li">[claim-record-numbers]</tspan></text>
+<text x="18" y="261" class="sm mo"><tspan class="li">[handoff-at-pause-points]</tspan></text>
+<text x="18" y="287" class="sm mo"><tspan class="li">[no-destructive-git-without-check]</tspan></text>
+<text x="18" y="313" class="sm mo"><tspan class="li">[pr-title-scope-lowercase]</tspan></text>
+<line x1="10" y1="336" x2="350" y2="336" class="lncr"/>
+<text x="18" y="356" class="sm cr b">load cap: 200 lines / 25,000 bytes</text>
+<text x="18" y="374" class="sm q">past the cap, lines are cut without a word</text>
+<rect x="18" y="392" width="324" height="10" rx="5" class="mu"/>
+<rect x="18" y="392" width="19.0382" height="10" rx="5" class="fac"/>
+<line x1="277.2" y1="388" x2="277.2" y2="406" class="rail" style="stroke-width:2"/>
+<text x="18" y="422" class="sm mo ac">1,469 bytes, 8 lines: ok</text>
+<text x="277.2" y="422" class="sm q" text-anchor="middle">target 80%</text>
+<path d="M180 442 L180 476" class="lnk dr me-link an" pathLength="1"/>
+<g class="me-file an">
+<rect x="4" y="476" width="352" height="52" rx="4" class="sf"/>
+<text x="16" y="497" class="sm mo">feedback_no_destructive_git_</text>
+<text x="16" y="517" class="sm mo">without_check.md</text>
+</g>
+<g class="me-body an" style="--ux:0px;--uy:12px">
+<rect x="4" y="536" width="352" height="134" rx="6" class="sf"/>
+<text x="18" y="562" class="sm">Do not run git reset --hard, git push --force</text>
+<text x="18" y="582" class="sm">(use --force-with-lease), git branch -D, …</text>
+<text x="18" y="602" class="sm b">Why: each can destroy uncommitted work</text>
+<text x="18" y="622" class="sm">without warning, and the stash is one ref</text>
+<text x="18" y="642" class="sm">shared by every worktree and session.</text>
+</g>
+</svg></span>
+<span class="tx"><b>memory</b><span>One fact per file, an index that loads whole. An index under its cap; one recall lights a file.</span><span class="use">Use it for: Writing a memory; an index near its cap.</span></span></a>
+<a class="card" href="handoff/index.html"><span class="mini" aria-hidden="true"><svg class="hx m-wide" viewBox="338 20 652 395" aria-hidden="true">
+<g class="ho-a an">
+<rect x="20" y="20" width="286" height="290" rx="8" class="pn"/>
+<rect x="20" y="20" width="286" height="32" rx="8" class="mu"/>
+<rect x="20" y="40" width="286" height="12" rx="0" class="mu" style="stroke:none"/>
+<circle cx="36" cy="36" r="4.5" class="frule"/>
+<circle cx="50" cy="36" r="4.5" class="frule"/>
+<circle cx="64" cy="36" r="4.5" class="frule"/>
+<text x="82" y="41" class="sm mo">session 1</text>
+</g>
+<text x="36" y="300" class="sm q ho-a an">a usage limit, /clear, end of day</text>
+<g class="ho-b an">
+<rect x="694" y="20" width="286" height="290" rx="8" class="pn"/>
+<rect x="694" y="20" width="286" height="32" rx="8" class="mu"/>
+<rect x="694" y="40" width="286" height="12" rx="0" class="mu" style="stroke:none"/>
+<circle cx="710" cy="36" r="4.5" class="frule"/>
+<circle cx="724" cy="36" r="4.5" class="frule"/>
+<circle cx="738" cy="36" r="4.5" class="frule"/>
+<text x="756" y="41" class="sm mo">session 2</text>
+</g>
+<text x="500" y="36" class="sm mo q" text-anchor="middle">git: track/&lt;name&gt;</text>
+<line x1="352" y1="76" x2="648" y2="76" class="rail" style="stroke-width:2"/>
+<circle cx="370" cy="76" r="7" class="fq"/>
+<circle cx="410" cy="76" r="7" class="fq"/>
+<circle cx="450" cy="76" r="7" class="fq"/>
+<g class="ho-baton an">
+<rect x="420" y="48" width="212" height="56" rx="28" class="oac" style="stroke-width:3"/>
+<text x="526" y="72" class="sm mo b ac" text-anchor="middle">wip(&lt;track&gt;):</text>
+<text x="526" y="91" class="sm mo b ac" text-anchor="middle">handoff baton</text>
+</g>
+<text x="500" y="152" class="sm mo q" text-anchor="middle">${XDG_STATE_HOME}/foremain/coldstart/</text>
+<g class="ho-marker an" style="--ux:0px;--uy:-10px">
+<rect x="375" y="166" width="250" height="120" rx="4" class="owa"/>
+<text x="387" y="188" class="sm b wa">cold-start marker</text>
+<text x="387" y="212" class="sm mo">## Run</text>
+<text x="387" y="230" class="sm q">start local services</text>
+<text x="387" y="254" class="sm mo">## Then</text>
+<text x="387" y="272" class="sm q">read the baton, go on</text>
+</g>
+<g class="tr ho-fired an">
+<rect x="521" y="174" width="98" height="22" rx="3" class="ocr"/>
+<text x="570" y="190" class="sm b cr" text-anchor="middle">fired once</text>
+</g>
+<text x="500" y="308" class="sm mo ho-marker an" text-anchor="middle">coldstart leave</text>
+<line x1="20" y1="350" x2="470" y2="350" class="rail"/>
+<line x1="530" y1="350" x2="980" y2="350" class="rail"/>
+<path d="M470 350 l8 -12 l10 24 l10 -24 l10 24 l10 -24 l12 12" class="lncr ho-break an" style="stroke-dasharray:none"/>
+<text x="500" y="378" class="sm b cr ho-break an" text-anchor="middle">the break</text>
+<text x="163" y="378" class="sm mo q" text-anchor="middle">session 1</text>
+<text x="837" y="378" class="sm mo q" text-anchor="middle">session 2: coldstart check</text>
+<text x="708" y="300" class="sm mo ac ho-run an">## Run: local services started</text>
+<text x="500" y="402" class="sm b ac ho-done an" text-anchor="middle">Target: working again within two minutes.</text>
+<g class="ho-r0 an" style="--ax:-674px;--ay:0px;--bx:-311px;--by:-6px">
+<rect x="708" y="64" width="258" height="36" rx="5" class="sf"/>
+<text x="720" y="87" class="sm b">Task snapshot</text>
+<text x="954" y="87" class="sm q" text-anchor="end">[x] done  [ ] pending</text>
+</g>
+<g class="ho-r1 an" style="--ax:-674px;--ay:0px;--bx:-311px;--by:-50px">
+<rect x="708" y="108" width="258" height="36" rx="5" class="sf"/>
+<text x="720" y="131" class="sm b">Active hypothesis</text>
+<text x="954" y="131" class="sm q" text-anchor="end">what, and why</text>
+</g>
+<g class="ho-r2 an" style="--ax:-674px;--ay:0px;--bx:-311px;--by:-94px">
+<rect x="708" y="152" width="258" height="36" rx="5" class="sf"/>
+<text x="720" y="175" class="sm b">Ruled out</text>
+<text x="954" y="175" class="sm q" text-anchor="end">tried X; failed because Y</text>
+</g>
+<g class="ho-r3 an" style="--ax:-674px;--ay:0px;--bx:-311px;--by:-138px">
+<rect x="708" y="196" width="258" height="36" rx="5" class="sf"/>
+<text x="720" y="219" class="sm b">Next concrete step</text>
+<text x="954" y="219" class="sm q" text-anchor="end">one sentence</text>
+</g>
+<g class="ho-r4 an" style="--ax:-674px;--ay:0px;--bx:-311px;--by:-182px">
+<rect x="708" y="240" width="258" height="36" rx="5" class="sf"/>
+<text x="720" y="263" class="sm b">WIP files</text>
+<text x="954" y="263" class="sm q" text-anchor="end">path: what is mid-edit</text>
+</g>
+</svg><svg class="hx m-narrow" viewBox="0 280 360 300" aria-hidden="true">
+<g class="ho-a an">
+<rect x="4" y="4" width="352" height="262" rx="8" class="pn"/>
+<rect x="4" y="4" width="352" height="32" rx="8" class="mu"/>
+<rect x="4" y="24" width="352" height="12" rx="0" class="mu" style="stroke:none"/>
+<circle cx="20" cy="20" r="4.5" class="frule"/>
+<circle cx="34" cy="20" r="4.5" class="frule"/>
+<circle cx="48" cy="20" r="4.5" class="frule"/>
+<text x="66" y="25" class="sm mo">session 1</text>
+</g>
+<text x="16" y="256" class="sm q ho-a an">a usage limit, /clear, end of day</text>
+<text x="8" y="290" class="sm mo q">git: track/&lt;name&gt;</text>
+<g class="ho-baton an">
+<rect x="4" y="300" width="168" height="56" rx="28" class="oac" style="stroke-width:3"/>
+<text x="88" y="324" class="sm mo b ac" text-anchor="middle">wip(&lt;track&gt;):</text>
+<text x="88" y="343" class="sm mo b ac" text-anchor="middle">handoff baton</text>
+</g>
+<text x="184" y="290" class="sm mo q">coldstart/&lt;repo&gt;.md</text>
+<g class="ho-marker an" style="--ux:0px;--uy:-10px">
+<rect x="184" y="300" width="172" height="120" rx="4" class="owa"/>
+<text x="196" y="322" class="sm b wa">cold-start marker</text>
+<text x="196" y="346" class="sm mo">## Run</text>
+<text x="196" y="364" class="sm q">start local services</text>
+<text x="196" y="388" class="sm mo">## Then</text>
+<text x="196" y="406" class="sm q">read the baton, go on</text>
+</g>
+<g class="tr ho-fired an">
+<rect x="40" y="380" width="98" height="22" rx="3" class="ocr"/>
+<text x="89" y="396" class="sm b cr" text-anchor="middle">fired once</text>
+</g>
+<line x1="4" y1="452" x2="150" y2="452" class="rail"/>
+<line x1="210" y1="452" x2="356" y2="452" class="rail"/>
+<path d="M150 452 l8 -12 l10 24 l10 -24 l10 24 l12 -12" class="lncr ho-break an" style="stroke-dasharray:none"/>
+<text x="180" y="478" class="sm b cr ho-break an" text-anchor="middle">the break</text>
+<g class="ho-b an">
+<rect x="4" y="494" width="352" height="252" rx="8" class="pn"/>
+<rect x="4" y="494" width="352" height="32" rx="8" class="mu"/>
+<rect x="4" y="514" width="352" height="12" rx="0" class="mu" style="stroke:none"/>
+<circle cx="20" cy="510" r="4.5" class="frule"/>
+<circle cx="34" cy="510" r="4.5" class="frule"/>
+<circle cx="48" cy="510" r="4.5" class="frule"/>
+<text x="66" y="515" class="sm mo">session 2: coldstart check</text>
+</g>
+<text x="16" y="738" class="sm mo ac ho-run an">## Run: local services started</text>
+<text x="180" y="772" class="sm b ac ho-done an" text-anchor="middle">Target: working again</text>
+<text x="180" y="792" class="sm b ac ho-done an" text-anchor="middle">within two minutes.</text>
+<g class="ho-r0 an" style="--ax:0px;--ay:-494px;--bx:-92px;--by:-228px">
+<rect x="16" y="538" width="328" height="36" rx="5" class="sf"/>
+<text x="28" y="561" class="sm b">Task snapshot</text>
+<text x="332" y="561" class="sm q" text-anchor="end">[x] done  [ ] pending</text>
+</g>
+<g class="ho-r1 an" style="--ax:0px;--ay:-494px;--bx:-92px;--by:-266px">
+<rect x="16" y="576" width="328" height="36" rx="5" class="sf"/>
+<text x="28" y="599" class="sm b">Active hypothesis</text>
+<text x="332" y="599" class="sm q" text-anchor="end">what, and why</text>
+</g>
+<g class="ho-r2 an" style="--ax:0px;--ay:-494px;--bx:-92px;--by:-304px">
+<rect x="16" y="614" width="328" height="36" rx="5" class="sf"/>
+<text x="28" y="637" class="sm b">Ruled out</text>
+<text x="332" y="637" class="sm q" text-anchor="end">tried X; failed because Y</text>
+</g>
+<g class="ho-r3 an" style="--ax:0px;--ay:-494px;--bx:-92px;--by:-342px">
+<rect x="16" y="652" width="328" height="36" rx="5" class="sf"/>
+<text x="28" y="675" class="sm b">Next concrete step</text>
+<text x="332" y="675" class="sm q" text-anchor="end">one sentence</text>
+</g>
+<g class="ho-r4 an" style="--ax:0px;--ay:-494px;--bx:-92px;--by:-380px">
+<rect x="16" y="690" width="328" height="36" rx="5" class="sf"/>
+<text x="28" y="713" class="sm b">WIP files</text>
+<text x="332" y="713" class="sm q" text-anchor="end">path: what is mid-edit</text>
+</g>
+</svg></span>
+<span class="tx"><b>handoff and coldstart</b><span>Resume work after a break, without being told how. State packed into a baton; the next session unpacks it.</span><span class="use">Use it for: A usage limit, a context clear, the end of a day.</span></span></a>
 </div>
-
-</div></section><section class="block" id="install"><div class="wrap">
-<h2>Install</h2>
-
+</div></section>
+<section class="block" id="install"><div class="wrap">
+<h2>One plugin installs all eight</h2>
 <p>All of them come with foremAIn's Claude Code plugin:</p>
-<pre class="code"><span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
+<pre class="code" data-box="command"><span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
 <p>To take one skill alone, copy its folder from <a href="https://github.com/dfarrel1/foremain/tree/main/skills"><code>skills/</code></a> into your harness's skills directory, for example <code>~/.claude/skills/&lt;name&gt;/</code> for Claude Code. For Codex CLI, Gemini CLI and Antigravity, <code>foremain adapter install &lt;harness&gt; --apply</code> installs the skills with the rest.</p>
-
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/tree/main/skills">skills/ on GitHub</a></p></div>
 </main>

@@ -50,6 +50,7 @@ pub mod reap;
 pub mod records;
 pub mod recover;
 pub mod redact;
+pub mod removed;
 pub mod resubmit;
 pub mod retention;
 pub mod schema;

@@ -7,6 +7,7 @@
 <meta name="description" content="closeout: Run the cleanliness checks and report Clean or Not clean, classify every open item with an owner, and leave a record a cold reader can follow.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,42 +43,206 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · closeout</p>
 <h1>A checked verdict at the end of a session</h1>
-<p class="dek">Run the cleanliness checks and report Clean or Not clean, classify every open item with an owner, and leave a record a cold reader can follow. Use it for: the end of any session or piece of work.</p>
+<p class="dek">A session can believe it finished when it did not. closeout runs the checks, classes every loose end, and says Clean or Not clean.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill and <code>foremain closeout check</code></i></li></ul>
+</div>
+<div><p class="caplabel">This repository, checked: Not clean, and why</p><div class="stage skill-cap" data-box="output"><div class="stage-head"><span><b><code>foremain closeout check</code></b> · this repository; checks 1-3, 5, 6 passed and are cut; temp paths shortened</span></div>
+<div class="term"><pre class="term-lines">$ foremain closeout check
+==&gt; closeout check on dfarrel1/foremain
+…
+<span class="hd">4. your open pull requests</span>
+  <span class="bad">OUTSTANDING</span>: 8 pull request(s) still open
+  #37 track/sec-revoke-read: fix(abusd): a machine removed from trust.json stops receiving, not only sending
+  #36 track/site-setup-illustrated: site(setup): illustrated setup page with one map, first-day steps and a card per area
+  #33 track/site-unschmuckify-tool: site: unschmuckify is a take-out module, not doctrine
+  …
+  fix: merge or close each, or name it as an open item with its owner
+…
+<span class="hd">7. key material left in the temp directory</span>
+  <span class="bad">OUTSTANDING</span>: $TMPDIR/…/pki/core-key.pem
+  $TMPDIR/…/signer.key
+  fix: delete the key files, and rotate any key that was real
+…
+<span class="bad">==&gt; REPO NOT CLEAN.</span> Every <span class="bad">OUTSTANDING</span> and NOT RUN line above goes in the open-items table under its true scope.</pre></div>
+<div class="stage-foot">Two OUTSTANDING results make the verdict Not clean: open pull requests, and two key files an earlier test run left in temp space. Each goes into the open-items table with its owner.</div></div></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 380" role="img" aria-label="Six loose ends found by the close-out checks fly into four bins. A key file left in temp space goes to URGENT and a fix nobody tracks goes to OPEN, so the stamp reads NOT CLEAN. The key file is deleted and the fix is filed as a loose end, which moves it to ASSIGNED; with URGENT and OPEN empty, the stamp turns to CLEAN. A PR awaiting review and a teammate&#x27;s branch stay ASSIGNED, and a soak and a phase gate are BY DESIGN.">
+<text x="20" y="22" class="mo b">closeout check</text>
+<circle cx="26" cy="47" r="5.5" class="fac"/>
+<text x="38" y="52" class="sm q">worktrees</text>
+<circle cx="136" cy="47" r="5.5" class="fac"/>
+<text x="148" y="52" class="sm q">uncommitted</text>
+<circle cx="268" cy="47" r="5.5" class="fli"/>
+<text x="280" y="52" class="sm q">open PRs</text>
+<circle cx="378" cy="47" r="5.5" class="fli"/>
+<text x="390" y="52" class="sm q">track/* branches</text>
+<circle cx="534" cy="47" r="5.5" class="fcr"/>
+<text x="546" y="52" class="sm q">key material</text>
+<circle cx="666" cy="47" r="5.5" class="fwa"/>
+<text x="678" y="52" class="sm q">open items</text>
+<text x="400" y="118" class="sm q co-sorted an" text-anchor="middle">six loose ends found; each sorted into one class below</text>
+<rect x="20" y="166" width="182" height="196" rx="6" class="ocr"/>
+<text x="32" y="192" class="b mo cr">URGENT</text>
+<text x="32" y="212" class="sm q">Not clean</text>
+<text x="111" y="266" class="q co-none an" text-anchor="middle">none</text>
+<rect x="212" y="166" width="182" height="196" rx="6" class="owa"/>
+<text x="224" y="192" class="b mo wa">OPEN</text>
+<text x="224" y="212" class="sm q">Not clean</text>
+<text x="303" y="266" class="q co-none2 an" text-anchor="middle">none</text>
+<rect x="404" y="166" width="182" height="196" rx="6" class="oli"/>
+<text x="416" y="192" class="b mo li">ASSIGNED</text>
+<text x="416" y="212" class="sm q">Compatible with Clean</text>
+<rect x="596" y="166" width="182" height="196" rx="6" class="oq"/>
+<text x="608" y="192" class="b mo q">BY DESIGN</text>
+<text x="608" y="212" class="sm q">Compatible with Clean</text>
+<g class="co-c0 an" style="--ax:-8px;--ay:-156px">
+<rect x="28" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="111" y="250" class="sm" text-anchor="middle">key file in temp space</text>
+<g class="tr co-del an">
+<line x1="40" y1="245" x2="182" y2="245" class="lncr" style="stroke-dasharray:none"/>
+</g>
+</g>
+<g class="co-c1 an" style="--ax:-192px;--ay:-240px;--bx:-192px;--by:-84px">
+<rect x="412" y="312" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="334" class="sm" text-anchor="middle">fix nobody tracks yet</text>
+<g class="tr co-filed an">
+<rect x="508" y="300" width="76" height="20" rx="3" class="oli"/>
+<text x="546" y="314.5" class="sm b li" text-anchor="middle">loose end</text>
+</g>
+</g>
+<g class="co-c2 an" style="--ax:8px;--ay:-156px">
+<rect x="412" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="250" class="sm" text-anchor="middle">PR #31 awaiting review</text>
+</g>
+<g class="co-c3 an" style="--ax:-392px;--ay:-156px">
+<rect x="412" y="270" width="166" height="34" rx="17" class="mu"/>
+<text x="495" y="292" class="sm" text-anchor="middle">teammate&#x27;s track branch</text>
+</g>
+<g class="co-c4 an" style="--ax:-384px;--ay:-114px">
+<rect x="604" y="228" width="166" height="34" rx="17" class="mu"/>
+<text x="687" y="250" class="sm" text-anchor="middle">soak until the gate</text>
+</g>
+<g class="co-c5 an" style="--ax:-184px;--ay:-156px">
+<rect x="604" y="270" width="166" height="34" rx="17" class="mu"/>
+<text x="687" y="292" class="sm" text-anchor="middle">phase gate before rollout</text>
+</g>
+<g class="tr co-not an">
+<rect x="790" y="202" width="190" height="68" rx="6" class="ocr" style="stroke-width:4"/>
+<rect x="797" y="209" width="176" height="54" rx="3" class="ocr" style="stroke-width:1.5"/>
+<text x="885" y="246" class="xl cr keep" text-anchor="middle">NOT CLEAN</text>
+</g>
+<g class="co-clean an">
+<rect x="790" y="202" width="190" height="68" rx="6" class="oac" style="stroke-width:4"/>
+<rect x="797" y="209" width="176" height="54" rx="3" class="oac" style="stroke-width:1.5"/>
+<text x="885" y="246" class="xl ac keep" text-anchor="middle">CLEAN</text>
+</g>
+<text x="885" y="314" class="sm q" text-anchor="middle">A Clean verdict never</text>
+<text x="885" y="334" class="sm q" text-anchor="middle">appears beside an</text>
+<text x="885" y="354" class="sm q" text-anchor="middle">OPEN or URGENT item.</text>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 812" role="img" aria-label="Six loose ends found by the close-out checks fly into four bins. A key file left in temp space goes to URGENT and a fix nobody tracks goes to OPEN, so the stamp reads NOT CLEAN. The key file is deleted and the fix is filed as a loose end, which moves it to ASSIGNED; with URGENT and OPEN empty, the stamp turns to CLEAN. A PR awaiting review and a teammate&#x27;s branch stay ASSIGNED, and a soak and a phase gate are BY DESIGN.">
+<text x="8" y="18" class="mo b">closeout check</text>
+<circle cx="13" cy="39" r="5" class="fac"/>
+<text x="23" y="44" class="sm q">worktrees</text>
+<circle cx="131" cy="39" r="5" class="fac"/>
+<text x="141" y="44" class="sm q">uncommitted</text>
+<circle cx="249" cy="39" r="5" class="fli"/>
+<text x="259" y="44" class="sm q">open PRs</text>
+<circle cx="13" cy="63" r="5" class="fli"/>
+<text x="23" y="68" class="sm q">track/* branches</text>
+<circle cx="131" cy="63" r="5" class="fcr"/>
+<text x="141" y="68" class="sm q">key material</text>
+<circle cx="249" cy="63" r="5" class="fwa"/>
+<text x="259" y="68" class="sm q">open items</text>
+<text x="180" y="140" class="sm q co-sorted an" text-anchor="middle">six loose ends found;</text>
+<text x="180" y="160" class="sm q co-sorted an" text-anchor="middle">each sorted into one class below</text>
+<rect x="4" y="222" width="174" height="196" rx="6" class="ocr"/>
+<text x="16" y="248" class="b mo cr">URGENT</text>
+<text x="16" y="268" class="sm q">Not clean</text>
+<text x="91" y="322" class="q co-none an" text-anchor="middle">none</text>
+<rect x="182" y="222" width="174" height="196" rx="6" class="owa"/>
+<text x="194" y="248" class="b mo wa">OPEN</text>
+<text x="194" y="268" class="sm q">Not clean</text>
+<text x="269" y="322" class="q co-none2 an" text-anchor="middle">none</text>
+<rect x="4" y="432" width="174" height="196" rx="6" class="oli"/>
+<text x="16" y="458" class="b mo li">ASSIGNED</text>
+<text x="16" y="478" class="sm q">Compatible with Clean</text>
+<rect x="182" y="432" width="174" height="196" rx="6" class="oq"/>
+<text x="194" y="458" class="b mo q">BY DESIGN</text>
+<text x="194" y="478" class="sm q">Compatible with Clean</text>
+<g class="co-c0 an" style="--ax:0px;--ay:-200px">
+<rect x="8" y="284" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="306" class="sm" text-anchor="middle">key file in temp space</text>
+<g class="tr co-del an">
+<line x1="20" y1="301" x2="162" y2="301" class="lncr" style="stroke-dasharray:none"/>
+</g>
+</g>
+<g class="co-c1 an" style="--ax:176px;--ay:-494px;--bx:178px;--by:-294px">
+<rect x="8" y="578" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="600" class="sm" text-anchor="middle">fix nobody tracks yet</text>
+<g class="tr co-filed an">
+<rect x="104" y="566" width="76" height="20" rx="3" class="oli"/>
+<text x="142" y="580.5" class="sm b li" text-anchor="middle">loose end</text>
+</g>
+</g>
+<g class="co-c2 an" style="--ax:0px;--ay:-368px">
+<rect x="8" y="494" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="516" class="sm" text-anchor="middle">PR #31 awaiting review</text>
+</g>
+<g class="co-c3 an" style="--ax:176px;--ay:-410px">
+<rect x="8" y="536" width="166" height="34" rx="17" class="mu"/>
+<text x="91" y="558" class="sm" text-anchor="middle">teammate&#x27;s track branch</text>
+</g>
+<g class="co-c4 an" style="--ax:-178px;--ay:-326px">
+<rect x="186" y="494" width="166" height="34" rx="17" class="mu"/>
+<text x="269" y="516" class="sm" text-anchor="middle">soak until the gate</text>
+</g>
+<g class="co-c5 an" style="--ax:-2px;--ay:-368px">
+<rect x="186" y="536" width="166" height="34" rx="17" class="mu"/>
+<text x="269" y="558" class="sm" text-anchor="middle">phase gate before rollout</text>
+</g>
+<g class="tr co-not an">
+<rect x="70" y="648" width="220" height="68" rx="6" class="ocr" style="stroke-width:4"/>
+<rect x="77" y="655" width="206" height="54" rx="3" class="ocr" style="stroke-width:1.5"/>
+<text x="180" y="692" class="xl cr keep" text-anchor="middle">NOT CLEAN</text>
+</g>
+<g class="co-clean an">
+<rect x="70" y="648" width="220" height="68" rx="6" class="oac" style="stroke-width:4"/>
+<rect x="77" y="655" width="206" height="54" rx="3" class="oac" style="stroke-width:1.5"/>
+<text x="180" y="692" class="xl ac keep" text-anchor="middle">CLEAN</text>
+</g>
+<text x="180" y="752" class="sm q" text-anchor="middle">A Clean verdict never appears</text>
+<text x="180" y="772" class="sm q" text-anchor="middle">beside an OPEN or URGENT item.</text>
+</svg>
+<figcaption>Every open item gets one class. URGENT or OPEN makes the session Not clean; deleting the key file and filing the untracked fix as a loose end empties both, and the verdict turns Clean.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="verdict"><div class="wrap">
-<h2>Clean or Not clean, checked rather than asserted</h2>
-
-<p>A session can believe it finished when it did not. closeout runs the checks instead: worktrees left behind, uncommitted files, open pull requests, remote branches, the track's record, key material in temp space and how much temp space is left. Branches are compared by content, so a squash-merged branch counts as merged.</p>
-<pre class="code"><span class="p">$ </span>foremain closeout check                 # every check, its result, and the verdict
-<span class="p">$ </span>foremain closeout check --track parser  # also that track's PR, branch and record</pre>
-<p>The verdict is exactly one of <b>Clean</b> (nothing left, the work on trunk) or <b>Not clean</b>, with what is outstanding and why.</p>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>Every loose end gets a class, and the classes decide the verdict</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>The person asks to close out, clean up or wrap up <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li><code>foremain track release &lt;name&gt;</code> runs <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>Off only with <code>FOREMAIN_CLOSEOUT_PROTOCOL=off</code> <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>Run <code>foremain closeout check</code>; never assume a result <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L15">SKILL.md:15</a></li><li>Empty the session&#x27;s own temp space; over 1 GB is Not clean <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L30">SKILL.md:30</a></li><li>Class every open item: URGENT, OPEN, ASSIGNED or BY DESIGN <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L50">SKILL.md:50</a></li><li>Turn each correction into a mechanism that runs <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L78">SKILL.md:78</a></li><li>Record every prompt and what each turn did <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L92">SKILL.md:92</a></li><li>Leave a cold-start marker if anything is unfinished <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L127">SKILL.md:127</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>The verdict: Clean or Not clean, with numbers <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L37">SKILL.md:37</a></li><li>Two open-item tables, this session first <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L74">SKILL.md:74</a></li><li>A cold-read report from report-template.html <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L101">SKILL.md:101</a></li></ul></div>
+</div>
+<h3 class="rules-h">The four classes</h3>
+<details class="drill"><summary>URGENT</summary><p>Needs a person now, or something breaks; listed first, and the verdict is Not clean. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L61">SKILL.md:61</a></p></details><details class="drill"><summary>OPEN</summary><p>This session&#x27;s work that nothing else tracks; Not clean. File it as a loose end to give it an owner. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L62">SKILL.md:62</a></p></details><details class="drill"><summary>ASSIGNED</summary><p>A named owner and a home a reader can look up: a PR, an issue, a track record. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L63">SKILL.md:63</a></p></details><details class="drill"><summary>BY DESIGN</summary><p>Left open by the plan at this stage, a soak or a phase gate, with what resolves it. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md?plain=1#L64">SKILL.md:64</a></p></details>
 </div></section>
-<section class="block" id="items"><div class="wrap">
-<h2>Every open item has a class, an owner and how it resolves</h2>
 
-<div class="scroll"><table>
-<tr><th>Class</th><th>Meaning</th><th>Verdict</th></tr>
-<tr><td>URGENT</td><td>Needs a person now, or something stays broken</td><td>Listed first; Not clean</td></tr>
-<tr><td>OPEN</td><td>Unresolved work this session owns that nothing else tracks</td><td>Not clean</td></tr>
-<tr><td>ASSIGNED</td><td>Open, with an owner and a tracked home: a PR, an issue, a track record</td><td>Can be Clean</td></tr>
-<tr><td>BY DESIGN</td><td>Left open by the designed progression, with what closes it</td><td>Can be Clean</td></tr>
-</table></div>
-<p>The close-out also lists each correction the person made during the session and the mechanism it produced, a table of every prompt and what was done, and a report a cold reader can follow, from the skill's HTML template.</p>
 
-</div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where closeout lives</h3><dl><dt>the protocol, the classes, the report</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md">skills/closeout/SKILL.md</a></dd><dt>report-template.html</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/report-template.html">skills/closeout/report-template.html</a></dd><dt><code>foremain closeout check</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/tools/closeout.rs">crates/foremain/src/tools/closeout.rs</a></dd><dt>the verdict logic</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/closeout.rs">crates/foremain-core/src/closeout.rs</a></dd><dt><code>foremain worktree reap</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/tools/reap.rs">crates/foremain/src/tools/reap.rs</a></dd><dt><code>foremain scratch report</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/tools/scratch.rs">crates/foremain/src/tools/scratch.rs</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/closeout"><code>skills/closeout/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). The checks are <code>foremain closeout check</code>; without foremAIn, the skill's list of checks can be run by hand.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/closeout"><code>skills/closeout/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/closeout/SKILL.md">closeout SKILL.md</a></p></div>
 </main>

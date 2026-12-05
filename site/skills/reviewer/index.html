@@ -7,6 +7,7 @@
 <meta name="description" content="reviewer: A fresh-context review that compares the diff with the spec, cites each requirement&#x27;s code, reports what is missing, and cannot edit anything.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,31 +43,209 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · reviewer</p>
 <h1>A read-only second look before the pull request</h1>
-<p class="dek">A fresh-context review that compares the diff with the spec, cites each requirement's code, reports what is missing, and cannot edit anything. Use it for: before every pull request.</p>
+<p class="dek">A review in a fresh context catches what the author&#x27;s context hides. The reviewer reads, cites a line for every requirement, and cannot change a file.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill and <code>foremain review</code></i></li></ul>
+</div>
+<div><p class="caplabel">A review of these pages, before their pull request</p><div class="stage skill-cap wrapcap" data-box="output"><div class="stage-head"><span><b><code>reviewer</code></b> · the brief, run read-only on the first batch of these pages before it was pushed</span></div>
+<div class="term"><pre class="term-lines"><span class="di"># the reviewer brief, run as a read-only subagent on this site's first batch of skill pages</span>
+<span class="bad">- must</span>: site/skills/merge-train/index.html:243-248, closeout/index.html:231-236, memory/index.html:170-175: every `SKILL.md#L&lt;n&gt;` link points at `blob/main/...SKILL.md#L&lt;n&gt;`. GitHub shows a `.md` file rendered, where `#L&lt;n&gt;` does nothing, so each link opens the top of the file instead of the cited line. That defeats R2, which asks for links to the exact line. They need `?plain=1#L&lt;n&gt;`. No page under site/ uses `?plain=1` yet, so the same fix applies to the 47 existing links.
+<span class="y">- should</span>: site/skills/merge-train/index.html:245: &quot;A merge order nobody has to rebase twice&quot; links to SKILL.md:29, which says the order is the order of claims. Nothing in SKILL.md says nobody rebases twice; the nearest text is line 57-58, &quot;instead of rebasing again&quot;. The page claims something the source does not say.
+<span class="y">- should</span>: site/skills/merge-train/index.html:244, memory/index.html:163, memory/index.html:170: the code span wraps the sentence as well as the command, as in `&lt;code&gt;foremain pr overlap before every push&lt;/code&gt;` and `&lt;code&gt;foremain memory budget measures it against the cap&lt;/code&gt;`. The prose renders as code, and readers cannot tell where the command ends.
+<span class="y">- should</span>: site/skills/memory/index.html:69: the capture&#x27;s footer says &quot;The figure above is this store&quot;, but the figure comes after the capture (line 71), at every width. A reader looks in the wrong place.
+<span class="y">- should</span>: site/skills/skills.css:9,13: the wide hero has a 1000-unit viewBox and 13.5-unit labels, and it stays in use down to an 821 px viewport. There it draws at about 780 px wide, so labels render near 10.5 px, under the 13 px floor in design/README.md:35. The narrow variant should start at a wider breakpoint, or the labels should scale up.
+<span class="y">- should</span>: site/skills/memory/index.html:77,125: the &quot;git reset --hard&quot; text has class `me-ask` but no `--ux`/`--uy` values, while its sibling group has them. During the fade-in the two drift about 10 px apart. Only the first second of each loop is affected, not the rest state.
+
+<span class="bad">verdict: not ready</span></pre></div>
+<div class="stage-foot">One must and five shoulds, each with the line it is about. All six were fixed before the batch was pushed; the must was a real defect: GitHub ignores #L on a rendered Markdown file.</div></div></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 424" role="img" aria-label="A reviewer with read-only tools reads a spec of four requirements and a nine-line diff of src/fetch.rs. It pins R1, R2 and R4 to the lines that meet them, finds no code for R3, and flags line 45, where an error returns Ok. The findings arrive as found, then rank with the two musts above the should, and the verdict is not ready. The tree hash is the same before and after.">
+<rect x="20" y="20" width="210" height="236" rx="6" class="pn"/>
+<text x="34" y="47" class="sm mo b">spec</text>
+<rect x="32" y="64" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="87" class="sm mo b">R1</text>
+<text x="76" y="87" class="sm">retry on a 503</text>
+<rect x="32" y="110" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="133" class="sm mo b">R2</text>
+<text x="76" y="133" class="sm">at most 3 tries</text>
+<rect x="32" y="156" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="179" class="sm mo b">R3</text>
+<text x="76" y="179" class="sm">log retries</text>
+<rect x="32" y="202" width="186" height="36" rx="5" class="mu"/>
+<text x="44" y="225" class="sm mo b">R4</text>
+<text x="76" y="225" class="sm">an error is an error</text>
+<rect x="262" y="20" width="410" height="297" rx="6" class="pn"/>
+<text x="276" y="47" class="sm mo b">diff  src/fetch.rs</text>
+<rect x="264" y="199" width="406" height="27" rx="2" class="ocr tr rv-bad an" style="stroke-width:1.5"/>
+<text x="274" y="82.5" class="sm mo q">40</text>
+<text x="300" y="82.5" class="sm mo ac b"> </text>
+<text x="314" y="82.5" class="sm mo">fn fetch(u: &amp;str) -&gt; Result&lt;Body&gt; {</text>
+<text x="274" y="109.5" class="sm mo q">41</text>
+<text x="300" y="109.5" class="sm mo ac b">+</text>
+<text x="314" y="109.5" class="sm mo">  for _ in 0..3 {</text>
+<text x="274" y="136.5" class="sm mo q">42</text>
+<text x="300" y="136.5" class="sm mo ac b">+</text>
+<text x="314" y="136.5" class="sm mo">    match get(u) {</text>
+<text x="274" y="163.5" class="sm mo q">43</text>
+<text x="300" y="163.5" class="sm mo ac b">+</text>
+<text x="314" y="163.5" class="sm mo">      Ok(b) =&gt; return Ok(b),</text>
+<text x="274" y="190.5" class="sm mo q">44</text>
+<text x="300" y="190.5" class="sm mo ac b">+</text>
+<text x="314" y="190.5" class="sm mo">      Err(e) if e.is_503() =&gt; continue,</text>
+<text x="274" y="217.5" class="sm mo q">45</text>
+<text x="300" y="217.5" class="sm mo ac b">+</text>
+<text x="314" y="217.5" class="sm mo">      Err(_) =&gt; return Ok(empty()),</text>
+<text x="274" y="244.5" class="sm mo q">46</text>
+<text x="300" y="244.5" class="sm mo ac b">+</text>
+<text x="314" y="244.5" class="sm mo">    }</text>
+<text x="274" y="271.5" class="sm mo q">47</text>
+<text x="300" y="271.5" class="sm mo ac b">+</text>
+<text x="314" y="271.5" class="sm mo">  }</text>
+<text x="274" y="298.5" class="sm mo q">48</text>
+<text x="300" y="298.5" class="sm mo ac b"> </text>
+<text x="314" y="298.5" class="sm mo">}</text>
+<rect x="264" y="280" width="406" height="27" rx="2" class="oli tr rv-lens an" style="--l0x:0px;--l0y:-216px;--l1x:0px;--l1y:-189px;--l2x:0px;--l2y:-162px;--l3x:0px;--l3y:-135px;--l4x:0px;--l4y:-108px;--l5x:0px;--l5y:-81px;--l6x:0px;--l6y:-54px;--l7x:0px;--l7y:-27px" style="stroke-width:2"/>
+<path d="M218 82 C 245 82, 240 185.5, 262 185.5" class="lnk dr rv-pin0 an" pathLength="1"/>
+<text x="662" y="190.5" class="sm mo b ac rv-tag0 an" text-anchor="end">R1</text>
+<path d="M218 128 C 245 128, 240 104.5, 262 104.5" class="lnk dr rv-pin1 an" pathLength="1"/>
+<text x="662" y="109.5" class="sm mo b ac rv-tag1 an" text-anchor="end">R2</text>
+<g class="tr rv-miss an">
+<rect x="32" y="156" width="186" height="36" rx="5" class="ocr"/>
+<text x="44" y="179" class="sm mo b">R3</text>
+<text x="76" y="179" class="sm">log retries</text>
+<text x="210" y="179" class="sm b cr" text-anchor="end">no code</text>
+</g>
+<path d="M218 220 C 245 220, 240 212.5, 262 212.5" class="lnk dr rv-pin3 an" pathLength="1"/>
+<text x="662" y="217.5" class="sm mo b ac rv-tag3 an" text-anchor="end">R4</text>
+<rect x="20" y="274" width="210" height="82" rx="6" class="oli"/>
+<text x="34" y="298" class="sm b li">the reviewer</text>
+<text x="34" y="318" class="sm mo">tools: Read, Grep, Glob</text>
+<text x="34" y="338" class="sm q">it cannot write</text>
+<text x="262" y="398" class="sm mo q">tree hash before = tree hash after: nothing was edited</text>
+<g class="rv-f0 an" style="--bx:0px;--by:78px">
+<rect x="700" y="20" width="280" height="68" rx="5" class="ocr"/>
+<text x="712" y="41" class="sm mo b cr">must</text>
+<text x="766" y="41" class="sm mo">src/fetch.rs:45</text>
+<text x="712" y="61" class="sm">an error returns Ok(empty()); the</text>
+<text x="712" y="80" class="sm">caller cannot tell it failed (R4)</text>
+</g>
+<g class="rv-f1 an" style="--cx:0px;--cy:78px">
+<rect x="700" y="98" width="280" height="49" rx="5" class="ocr"/>
+<text x="712" y="119" class="sm mo b cr">must</text>
+<text x="766" y="119" class="sm mo">spec R3</text>
+<text x="712" y="139" class="sm">no code logs a retry</text>
+</g>
+<g class="rv-f2 an" style="--ax:0px;--ay:-137px">
+<rect x="700" y="157" width="280" height="68" rx="5" class="owa"/>
+<text x="712" y="178" class="sm mo b wa">should</text>
+<text x="766" y="178" class="sm mo">src/fetch.rs:41</text>
+<text x="712" y="198" class="sm">3 is a bare number; the spec</text>
+<text x="712" y="217" class="sm">calls it the cap (R2)</text>
+</g>
+<g class="rv-verdict an">
+<rect x="700" y="243" width="280" height="36" rx="5" class="ocr" style="stroke-width:3"/>
+<text x="840" y="267" class="mo b cr" text-anchor="middle">verdict: not ready</text>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 745" role="img" aria-label="A reviewer with read-only tools reads a spec of four requirements and a nine-line diff of src/fetch.rs. It pins R1, R2 and R4 to the lines that meet them, finds no code for R3, and flags line 45, where an error returns Ok. The findings arrive as found, then rank with the two musts above the should, and the verdict is not ready. The tree hash is the same before and after.">
+<text x="4" y="18" class="sm mo b">spec</text>
+<rect x="4" y="28" width="174" height="34" rx="5" class="mu"/>
+<text x="14" y="50" class="sm mo b">R1</text>
+<text x="44" y="50" class="sm">retry on a 503</text>
+<rect x="182" y="28" width="174" height="34" rx="5" class="mu"/>
+<text x="192" y="50" class="sm mo b">R2</text>
+<text x="222" y="50" class="sm">at most 3 tries</text>
+<rect x="4" y="70" width="174" height="34" rx="5" class="mu"/>
+<text x="14" y="92" class="sm mo b">R3</text>
+<text x="44" y="92" class="sm">log retries</text>
+<rect x="182" y="70" width="174" height="34" rx="5" class="mu"/>
+<text x="192" y="92" class="sm mo b">R4</text>
+<text x="222" y="92" class="sm">an error is an error</text>
+<rect x="0" y="122" width="360" height="279" rx="6" class="pn"/>
+<text x="14" y="149" class="sm mo b">diff  src/fetch.rs</text>
+<rect x="2" y="291" width="356" height="25" rx="2" class="ocr tr rv-bad an" style="stroke-width:1.5"/>
+<text x="30" y="183.5" class="sm mo q">40</text>
+<text x="56" y="183.5" class="sm mo">fn fetch(u: &amp;str) -&gt; Result&lt;Body&gt; {</text>
+<text x="30" y="208.5" class="sm mo q">41</text>
+<text x="56" y="208.5" class="sm mo">for _ in 0..3 {</text>
+<text x="30" y="233.5" class="sm mo q">42</text>
+<text x="56" y="233.5" class="sm mo"> match get(u) {</text>
+<text x="30" y="258.5" class="sm mo q">43</text>
+<text x="56" y="258.5" class="sm mo">  Ok(b) =&gt; return Ok(b),</text>
+<text x="30" y="283.5" class="sm mo q">44</text>
+<text x="56" y="283.5" class="sm mo">  Err(e) if e.is_503() =&gt; continue,</text>
+<text x="30" y="308.5" class="sm mo q">45</text>
+<text x="56" y="308.5" class="sm mo">  Err(_) =&gt; return Ok(empty()),</text>
+<text x="30" y="333.5" class="sm mo q">46</text>
+<text x="56" y="333.5" class="sm mo"> }</text>
+<text x="30" y="358.5" class="sm mo q">47</text>
+<text x="56" y="358.5" class="sm mo">}</text>
+<text x="30" y="383.5" class="sm mo q">48</text>
+<text x="56" y="383.5" class="sm mo">}</text>
+<rect x="2" y="366" width="356" height="25" rx="2" class="oli tr rv-lens an" style="--l0x:0px;--l0y:-200px;--l1x:0px;--l1y:-175px;--l2x:0px;--l2y:-150px;--l3x:0px;--l3y:-125px;--l4x:0px;--l4y:-100px;--l5x:0px;--l5y:-75px;--l6x:0px;--l6y:-50px;--l7x:0px;--l7y:-25px" style="stroke-width:2"/>
+<text x="6" y="283.5" class="sm mo b ac rv-tag0 an">R1</text>
+<text x="6" y="208.5" class="sm mo b ac rv-tag1 an">R2</text>
+<text x="6" y="308.5" class="sm mo b ac rv-tag3 an">R4</text>
+<g class="tr rv-miss an">
+<rect x="4" y="70" width="174" height="34" rx="5" class="ocr"/>
+<text x="14" y="92" class="sm mo b">R3</text>
+<text x="44" y="92" class="sm">log retries</text>
+<text x="4" y="438" class="sm b cr">R3 has no code: a finding</text>
+</g>
+<text x="4" y="462" class="sm mo li">tools: Read, Grep, Glob; it cannot write</text>
+<g class="rv-f0 an" style="--bx:0px;--by:78px">
+<rect x="0" y="478" width="360" height="68" rx="5" class="ocr"/>
+<text x="12" y="499" class="sm mo b cr">must</text>
+<text x="66" y="499" class="sm mo">src/fetch.rs:45</text>
+<text x="12" y="519" class="sm">an error returns Ok(empty()); the</text>
+<text x="12" y="538" class="sm">caller cannot tell it failed (R4)</text>
+</g>
+<g class="rv-f1 an" style="--cx:0px;--cy:78px">
+<rect x="0" y="556" width="360" height="49" rx="5" class="ocr"/>
+<text x="12" y="577" class="sm mo b cr">must</text>
+<text x="66" y="577" class="sm mo">spec R3</text>
+<text x="12" y="597" class="sm">no code logs a retry</text>
+</g>
+<g class="rv-f2 an" style="--ax:0px;--ay:-137px">
+<rect x="0" y="615" width="360" height="68" rx="5" class="owa"/>
+<text x="12" y="636" class="sm mo b wa">should</text>
+<text x="66" y="636" class="sm mo">src/fetch.rs:41</text>
+<text x="12" y="656" class="sm">3 is a bare number; the spec</text>
+<text x="12" y="675" class="sm">calls it the cap (R2)</text>
+</g>
+<g class="rv-verdict an">
+<rect x="0" y="701" width="360" height="36" rx="5" class="ocr" style="stroke-width:3"/>
+<text x="180" y="725" class="mo b cr" text-anchor="middle">verdict: not ready</text>
+</g>
+</svg>
+<figcaption>Each requirement is cited to a line or becomes a finding. Musts block the pull request, shoulds do not, and the reviewer has no tool that writes.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="how"><div class="wrap">
-<h2>A fresh context catches what the author's context hides</h2>
-
-<p>The reviewer reads the spec, plan or track record, then the diff. For each requirement it finds the code that meets it and cites it as <code>path:line</code>; a requirement with no such code is a finding. It looks for wrong logic, missed cases, error paths that pass, tests that do not test what they claim, and claims in the PR text the code does not back. It never edits.</p>
-<pre class="code"><span class="p">$ </span>foremain review --harness codex --spec docs/plan.md   # one fresh read-only turn
-must: src/upload.rs:88: a file over the limit is accepted, the spec says refuse it
-should: tests/upload.rs:12: the test name says 'refuses' but asserts nothing
-verdict: not ready</pre>
-<p>In Claude Code it runs as a subagent whose only tools are Read, Grep and Glob. Headless, <code>foremain review</code> starts one turn (<code>codex exec --sandbox read-only</code>, or Claude Code with read-only tools), hashes the tree before and after, and exits 1 if anything changed.</p>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>Every requirement is cited to a line or becomes a finding</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>Before a pull request opens <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>From closeout and merge-train <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>On a large change, on the plan before the code <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L24">SKILL.md:24</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>Start fresh: the reviewer subagent, or <code>foremain review</code> <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L12">SKILL.md:12</a></li><li>Read the spec, plan or track record, then the diff <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L37">SKILL.md:37</a></li><li>Cite the code that meets each requirement as path:line <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L38">SKILL.md:38</a></li><li>Look for logic gaps, error paths that pass, hollow tests <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L40">SKILL.md:40</a></li><li>Re-read every code claim in the PR text at this commit <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L43">SKILL.md:43</a></li><li>Hash the tree before and after; a change fails the run <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L19">SKILL.md:19</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>One line per finding: must or should, path:line, why <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L49">SKILL.md:49</a></li><li>verdict: ready, or verdict: not ready <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L51">SKILL.md:51</a></li><li>Nothing written: the tools are Read, Grep and Glob <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L15">SKILL.md:15</a></li></ul></div>
+</div>
+<h3 class="rules-h">What a finding is</h3>
+<details class="drill"><summary>A requirement with no code</summary><p>Each requirement is cited to the line that meets it; one with no such line is a finding. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L39">SKILL.md:39</a></p></details><details class="drill"><summary>A claim the code does not back</summary><p>A PR text that says X does Y is re-read at the cited line; if the line no longer says it, it is a finding. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L45">SKILL.md:45</a></p></details><details class="drill"><summary>must against should</summary><p>A must blocks the PR; a should does not. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L50">SKILL.md:50</a></p></details><details class="drill"><summary>Style is not a finding</summary><p>Naming and formatting are skipped unless they hide a defect. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md?plain=1#L47">SKILL.md:47</a></p></details>
 </div></section>
-<section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
 
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+
+<section class="block" id="get"><div class="wrap">
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where reviewer lives</h3><dl><dt>when to run it, the brief</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md">skills/reviewer/SKILL.md</a></dd><dt>the subagent: Read, Grep and Glob only</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/agents/reviewer.md">agents/reviewer.md</a></dd><dt><code>foremain review</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/review/mod.rs">crates/foremain/src/review/mod.rs</a></dd><dt>the diff it reads</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/review/diff.rs">crates/foremain/src/review/diff.rs</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/reviewer"><code>skills/reviewer/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). In Claude Code the subagent needs nothing else; the headless run is <code>foremain review</code>.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/reviewer"><code>skills/reviewer/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/reviewer/SKILL.md">reviewer SKILL.md</a></p></div>
 </main>
