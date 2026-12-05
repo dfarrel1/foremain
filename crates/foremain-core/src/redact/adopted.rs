@@ -120,9 +120,8 @@ fn parse(text: &str) -> Option<Toml> {
                         }
                     }
                     Value::List(out)
-                } else if let Some(first) = v
-                    .strip_prefix("\'\'\'")
-                    .filter(|r| !r.contains("\'\'\'"))
+                } else if let Some(first) =
+                    v.strip_prefix("\'\'\'").filter(|r| !r.contains("\'\'\'"))
                 {
                     // A multi-line literal string, to the line that closes it.
                     let mut text = first.to_owned();
@@ -340,14 +339,11 @@ static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
                 .capture_names()
                 .position(|n| n == Some("refine"))
                 .unwrap_or(0);
-            let keywords = p["Signatures"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|k| k.as_str().map(str::to_lowercase))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let keywords = p["Signatures"].as_array().map_or_default(|a| {
+                a.iter()
+                    .filter_map(|k| k.as_str().map(str::to_lowercase))
+                    .collect()
+            });
             rules.push(Rule {
                 regex,
                 whole_trimmed: refine == 0,
@@ -373,15 +369,15 @@ static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
 static BETTERLEAKS_TOML: &str = include_str!("betterleaks/betterleaks.toml");
 
 static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
-    let doc = parse(BETTERLEAKS_TOML).expect("betterleaks/betterleaks.toml in the TOML subset read here");
+    let doc =
+        parse(BETTERLEAKS_TOML).expect("betterleaks/betterleaks.toml in the TOML subset read here");
     let gitleaks: std::collections::HashSet<&str> = parse(GITLEAKS_TOML)
-        .map(|g| {
+        .map_or_default(|g| {
             g.rules
                 .iter()
-                .filter_map(|(r, _)| get_str(r, "id").map(|s| s.to_owned()))
+                .filter_map(|(r, _)| get_str(r, "id").map(ToOwned::to_owned))
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_default()
         .leak()
         .iter()
         .map(String::as_str)
@@ -394,7 +390,10 @@ static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
     let mut skipped = Vec::new();
     for (r, _) in &doc.rules {
         let id = get_str(r, "id").unwrap_or("");
-        let base = id.rsplit_once('.').filter(|(_, n)| n.parse::<u32>().is_ok()).map_or(id, |(b, _)| b);
+        let base = id
+            .rsplit_once('.')
+            .filter(|(_, n)| n.parse::<u32>().is_ok())
+            .map_or(id, |(b, _)| b);
         if gitleaks.contains(base) || gitleaks.contains(id) {
             continue;
         }
@@ -405,7 +404,9 @@ static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
         let entropy = if filter.is_empty() {
             None
         } else if let Some(c) = floor.captures(filter) {
-            c[2].parse::<f64>().ok().map(|n| if &c[1] == "<=" { n + 1e-9 } else { n })
+            c[2].parse::<f64>()
+                .ok()
+                .map(|n| if &c[1] == "<=" { n + 1e-9 } else { n })
         } else {
             skipped.push(format!("{id}: filter"));
             continue;
@@ -420,7 +421,10 @@ static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             secret_group: get_num(r, "valueGroup").map_or(0, |g| g as usize),
             entropy,
-            keywords: get_list(r, "keywords").iter().map(|k| k.to_lowercase()).collect(),
+            keywords: get_list(r, "keywords")
+                .iter()
+                .map(|k| k.to_lowercase())
+                .collect(),
             allows: Vec::new(),
         });
     }
@@ -479,7 +483,12 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
     let set = &*SET;
     let lower = text.to_lowercase();
     let mut out = Vec::new();
-    for rule in set.rules.iter().chain(MS.0.iter()).chain(BETTERLEAKS.0.iter()) {
+    for rule in set
+        .rules
+        .iter()
+        .chain(MS.0.iter())
+        .chain(BETTERLEAKS.0.iter())
+    {
         if !rule.keywords.is_empty() && !rule.keywords.iter().any(|k| lower.contains(k.as_str())) {
             continue;
         }
@@ -560,8 +569,14 @@ mod tests {
     #[test]
     fn betterleaks_rules_new_to_gitleaks_are_adopted() {
         let (rules, skipped) = &*BETTERLEAKS;
-        println!("betterleaks: {} rules adopted; left out: {skipped:?}", rules.len());
-        assert!(skipped.iter().all(|s| s.ends_with(": filter")), "{skipped:?}");
+        println!(
+            "betterleaks: {} rules adopted; left out: {skipped:?}",
+            rules.len()
+        );
+        assert!(
+            skipped.iter().all(|s| s.ends_with(": filter")),
+            "{skipped:?}"
+        );
         assert!(rules.len() > 200, "{}", rules.len());
     }
 

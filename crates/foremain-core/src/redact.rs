@@ -342,7 +342,7 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // `name - 'x'`: a dash as the separator after a credential name.
         r#"(?i)(\b[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|access[_-]?key)\w*[ \t]+-[ \t]+["'])([^"'\n]+)"#,
         // A credential element's whole text: `<secret>{AQAAABAAA x}</secret>`.
-        r#"(?i)(<(?:[\w.-]*:)?(?:secret|password|passwd|token|apikey|api_key|privatekey|private_key)>)([^<]+)"#,
+        r"(?i)(<(?:[\w.-]*:)?(?:secret|password|passwd|token|apikey|api_key|privatekey|private_key)>)([^<]+)",
         // Docker's `"auth": "<base64>"` in a registry config.
         r#"(?i)(\\?"auth\\?"[ \t]*:[ \t]*\\?")([A-Za-z0-9+/]{8,}={0,2})"#,
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
@@ -409,13 +409,17 @@ fn uuid_is_credential(name: &str) -> bool {
 /// or a further quoted alternative after a value (`= 'x' | 'y'`): withheld
 /// when the value reads as random ([`reads_random`]).
 static QUOTED_AFTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    re(r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{8,200})(?:["']|\b)"#)
+    re(
+        r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{8,200})(?:["']|\b)"#,
+    )
 });
 
 /// Prose that states a key: `your API key is x`, `the token is x`, the
 /// value unquoted and reading as random.
 static PROSE_KEY: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})")
+    re(
+        r"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})",
+    )
 });
 
 /// Candidates for the high-entropy rule.
@@ -658,12 +662,21 @@ pub fn secrets(input: &str) -> String {
     let s = QUOTED_AFTER_WORD.replace_all(&s, |c: &Captures<'_>| {
         let whole = c.get(0).expect("match");
         // An alternative after a value already withheld is a credential too.
-        let alternative = c[1].starts_with(['"', '\''])
-            && before[..whole.start()].ends_with(WITHHELD);
-        let word = c[1].split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-        let digest = ["commit", "sha", "hash", "digest", "checksum", "version", "id", "uuid"]
-            .iter()
-            .any(|d| word.trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric()).ends_with(d));
+        let alternative =
+            c[1].starts_with(['"', '\'']) && before[..whole.start()].ends_with(WITHHELD);
+        let word = c[1]
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let digest = [
+            "commit", "sha", "hash", "digest", "checksum", "version", "id", "uuid",
+        ]
+        .iter()
+        .any(|d| {
+            word.trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .ends_with(d)
+        });
         // Unquoted after a bare word, a value needs 20 or more characters
         // and is not a ULID (26 upper-case letters and digits, an event id).
         let quoted = c[1].ends_with(['"', '\'']);
