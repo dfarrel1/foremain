@@ -29,7 +29,6 @@ pub const PENDING: &[&str] = &[
     "wip/",
     "setup/",
     "audit/",
-    "index.html",
 ];
 
 fn pending(rel: &str) -> bool {
