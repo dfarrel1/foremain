@@ -91,3 +91,9 @@
 .fm-tiles img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--rule, #d3d6cf); background: var(--paper, #f4f4ef); }
 .fm-tiles b { display: block; padding: 10px 14px 2px; font-size: 17px; }
 .fm-tiles span { display: block; padding: 0 14px 14px; color: var(--quiet, #4a5562); font-size: 15px; line-height: 1.45; }
+
+/* the inchworm: its head beside the name in the header, the whole mascot on a slate tile in the footer */
+.fm-home { display: inline-flex; align-items: center; gap: 8px; }
+.fm-mark { display: block; width: 30px; height: 30px; flex: none; }
+.fm-mascot { display: inline-block; margin: 0 0 12px; padding: 8px 10px; background: #15202b; border-radius: 10px; line-height: 0; }
+.fm-mascot img { display: block; width: 112px; height: auto; }

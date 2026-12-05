@@ -12,6 +12,7 @@ light and dark through `prefers-color-scheme`.
 | `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map draws with three.js r160, MIT, vendored in `history/vendor/three/`), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
 | `assets/nav.css` | the shared header, footer and home showcase |
 | `assets/page.css` | the layout shared by the bus, observability, fun, unschmuckify, lite and skills pages |
+| `assets/brand/` | the inchworm mascot from `docs/readme/`: the wordmark (light and dark WebP) that leads the home page, and `mascot-dark.svg` beside the inchworm page's title and in every footer; `assets/icon.svg` is its head in every header |
 | `assets/tiles/` | the showcase pictures: a screenshot of a real figure, capture or frame from each page, 600 x 375 JPEG |
 | `assets/site.css` | its styles, light and dark, and the sixteen terminal colours for each |
 | `assets/site.js` | the copy buttons |

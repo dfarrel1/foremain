@@ -55,7 +55,8 @@ code { font-size: .9em; }
 .prompt .cur { display: inline-block; width: .6em; height: 1.05em; vertical-align: -.15em; background: var(--accent); margin-left: 4px; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .prompt .cur { animation: none; } }
-.wordmark { font: 900 clamp(44px, 5.4vw, 84px)/1.02 var(--mono); letter-spacing: -0.04em; margin: 0; white-space: nowrap; }
+.brand { grid-column: 1 / -1; margin: 0; line-height: 0; }
+.brand img { display: block; width: 684px; max-width: 100%; height: auto; }
 .tagline { font-weight: 700; font-size: clamp(19px, 1.7vw, 24px); line-height: 1.3; color: var(--accent); margin: 14px 0 10px; }
 .lede { color: var(--quiet); margin: 0 0 24px; max-width: 36em; }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
