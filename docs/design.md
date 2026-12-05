@@ -3678,7 +3678,7 @@ foremAIn withholds credentials and personal data from text it moves off the pers
 
 The previous function missed, per category: JWTs 16 of 16, AWS secret access keys 16 of 18, Stripe keys 7 of 7, npm tokens 7 of 8, GitLab tokens 7 of 8, GitHub tokens 10 of 27, Slack tokens 8 of 14, opaque bearer tokens 6 of 8, password assignments in JSON, YAML and quoted form 6 of 16, and every token wrapped in Markdown backticks.
 
-The corpus holds the shapes chosen for it; a second corpus from an independent source (the public test data of an established secret scanner, under its license) is step S5 (39.13).
+The corpus above holds the shapes chosen for it. A second corpus, which foremAIn's rules were not written against, measures what they miss: 1017 true positives of 214 rules of gitleaks (MIT), at most five per rule, each with the part its rule calls the secret, taken from gitleaks commit `5f6ec56` by running its rule generator with its validator writing each true positive out (`crates/foremain/tests/fixtures/gitleaks/`, gzipped). `an_independent_corpus_is_measured_and_does_not_regress` in `crates/foremain/tests/redaction_independent.rs` counts a miss when the secret is still in the output of `redact::text`. Measured on 5 December 2026: **318 of 1017 missed; 147 of 214 rules have at least one miss**. Most misses are provider tokens with no known prefix in contexts the assignment rules do not read (`name := "value"`, `name => value`, URL query parameters, headers other than `Authorization`). The test holds the count at or below 318, so a change that misses more fails; improving the rules against this corpus would tune them to it, so each improvement is measured again on a third corpus before the baseline moves.
 
 ### 39.7 Secure defaults on a fresh install (written)
 
@@ -3758,7 +3758,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S2 (written) | C8, C9, C12 and C14 | Their tests in 39.5 pass in CI |
 | S3 (written) | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
-| S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
+| S5 | C11 on the release archive in the install-paths job; C3 with the corpus (written); an independent second corpus (written: 318 of 1017 missed) | CI job; corpus tests |
 | S6 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
 | S7 | The pilot (39.11) | Its exit criteria |
 
