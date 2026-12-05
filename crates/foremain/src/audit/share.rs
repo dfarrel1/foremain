@@ -79,7 +79,7 @@ fn open_url(url: &str) -> bool {
 }
 
 /// Write the images, copy one, open the post page, and say what happened.
-pub fn share(r: &Receipt, size: Size) -> Result<(), String> {
+pub fn share(r: &Receipt, size: Size, character: &str) -> Result<(), String> {
     let dir: PathBuf = std::env::temp_dir().join(format!("foremain-audit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut chosen = PathBuf::new();
@@ -88,7 +88,7 @@ pub fn share(r: &Receipt, size: Size) -> Result<(), String> {
         (Size::Portrait, "foremain-audit-portrait.png"),
     ] {
         let path = dir.join(name);
-        let bytes = image::png(&image::svg(r, s))?;
+        let bytes = image::png(&image::svg(r, s, character))?;
         std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         if s == size {
             chosen.clone_from(&path);

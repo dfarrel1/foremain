@@ -28,7 +28,6 @@ pub const SYSTEM: &str = "design/system.css";
 /// work that brings it on. Remove an entry in the change that fixes the page.
 #[rustfmt::skip] // one entry per line, so branches that each remove one merge cleanly
 pub const PENDING: &[&str] = &[
-    "audit/",
 ];
 
 fn pending(rel: &str) -> bool {
