@@ -41,12 +41,13 @@ footer{padding:28px 0;color:var(--mute);font-size:14px}
 .cap{position:absolute;left:max(4vw,16px);top:clamp(14px,3vw,32px);display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .chip{background:rgba(5,8,9,.78);border:1px solid var(--mint);color:var(--ink);padding:8px 12px;font-size:clamp(13px,1.5vw,16px);opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s;max-width:32ch}
 .chip.on{opacity:1;transform:none}.chip b{color:var(--mint);margin-right:6px}
-.big{position:absolute;right:max(4vw,16px);top:clamp(14px,3vw,32px);font:800 clamp(22px,4vw,52px)/1 system-ui,sans-serif;color:var(--mint);opacity:0;transition:opacity .3s;text-shadow:0 2px 18px rgba(0,0,0,.6);text-align:right}
+.big{position:absolute;right:max(4vw,16px);max-width:22ch;top:clamp(14px,3vw,32px);font:800 clamp(20px,3.4vw,44px)/1.1 system-ui,sans-serif;color:var(--mint);opacity:0;transition:opacity .3s;text-shadow:0 2px 18px rgba(0,0,0,.6);text-align:right}
 .big.on{opacity:1}
 .pay{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
 .pay .n{font:800 clamp(40px,6vw,72px)/1 system-ui,sans-serif;color:var(--mint)}
 @media(max-width:760px){.pay{grid-template-columns:minmax(0,1fr)}.cap{display:none}}
 @media(max-width:760px){.fixes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}nav span a:not(:last-child){display:none}}
+@media(max-width:760px){.big{left:16px;right:16px;top:10px;max-width:none;font-size:15px;line-height:1.25;text-align:left}}
 @media(prefers-reduced-motion:reduce){.hero video{display:none}.hero img.still{display:block!important}}
 </style></head><body>
 <div class="wrap"><nav><a href="../index.html" style="color:inherit;text-decoration:none"><b>forem<i>AI</i>n</b></a><span><a href="#doctrine">Doctrine</a><a href="#machinery">Machinery</a><a href="why/">Why it is hard</a></span></nav></div>
@@ -112,14 +113,15 @@ footer{padding:28px 0;color:var(--mute);font-size:14px}
 {
 const v=document.querySelector('.hero video'),cap=document.getElementById('cap'),big=document.getElementById('big');
 const fixes=[[1.75,'a test that failed the same way every run'],[3.0,'a value read from the wrong place'],[4.5,'a name built in eight places'],[6.25,'a failed job sent again, unchanged']];
-const gates=[[11.4,'CI'],[11.9,'tests'],[12.4,'deploy'],[12.9,'develop'],[13.4,'manage']];
+const gates=[[19.4,'CI'],[19.9,'tests'],[20.4,'deploy'],[20.9,'develop'],[21.4,'manage']];
 cap.innerHTML=fixes.map(f=>`<div class="chip"><b>fixed</b>${f[1]}</div>`).join('');
 const chips=[...cap.children];
+const lines=[[8.4,11.5,'zoomed out: a long run stalls at the same fault, again and again'],[11.5,14.6,'each inch fixes one fault in minutes'],[14.6,16.1,'every fault fixed: the whole track is clear'],[16.1,19.4,'now it runs']];
 const tick=()=>{if(!v)return;const t=v.currentTime;
- chips.forEach((c,i)=>c.classList.toggle('on',t>=fixes[i][0]&&t<8.6));
- let msg='';if(t>=8.4&&t<11.4)msg='every small fault fixed:<br>now it runs';
+ chips.forEach((c,i)=>c.classList.toggle('on',t>=fixes[i][0]&&t<8.2));
+ let msg='';for(const l of lines)if(t>=l[0]&&t<l[1])msg=l[2];
  for(const g of gates)if(t>=g[0])msg=g[1];
- if(t>=14.4)msg='fastest of all';
+ if(t>=22.4)msg='fastest of all';
  big.innerHTML=msg;big.classList.toggle('on',!!msg);
  requestAnimationFrame(tick);};
 if(v&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(tick);
