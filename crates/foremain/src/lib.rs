@@ -14,6 +14,7 @@ pub mod audit;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
+pub mod claims;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
