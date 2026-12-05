@@ -68,6 +68,11 @@ pub struct TestResult {
     pub first_fail: Option<String>,
     /// Names of the tests that passed, in order.
     pub passed_names: Vec<String>,
+    /// Every test libtest reported, with its outcome (`ok`, `FAILED`,
+    /// `ignored`), in order.
+    pub results: Vec<(String, String)>,
+    /// The compiler's errors, when the crate did not build.
+    pub build_error: Option<String>,
 }
 
 impl TaskSet {
@@ -151,6 +156,135 @@ impl TaskSet {
         let declared = u32::try_from(body.matches("#[test]").count()).unwrap_or(0);
         Ok(parse_test_output(&out, declared))
     }
+
+    /// The team's CI: build the crate and run every test it has, the
+    /// worker's own unit tests in `src/` and `tests/visible.rs`, failing
+    /// none fast. With a build failure, `build_error` holds the compiler's
+    /// errors.
+    pub fn ci(&self, task: &str, work: &Path, timeout: Duration) -> Result<TestResult, String> {
+        let src = self.dir.join(task).join("visible").join("visible.rs");
+        let body = fs::read_to_string(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+        fs::create_dir_all(work.join("tests")).map_err(|e| e.to_string())?;
+        fs::write(work.join("tests").join("visible.rs"), &body).map_err(|e| e.to_string())?;
+        let mut declared = declared_tests(&body).len();
+        let mut stack = vec![work.join("src")];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    declared += declared_tests(&fs::read_to_string(&p).unwrap_or_default()).len();
+                }
+            }
+        }
+        let stderr_path = work.join("ci-stderr.txt");
+        let stderr = fs::File::create(&stderr_path).map_err(|e| e.to_string())?;
+        let child = Command::new("cargo")
+            .args([
+                "test",
+                "--offline",
+                "--no-fail-fast",
+                "--lib",
+                "--test",
+                "visible",
+                "--",
+                "--test-threads=1",
+            ])
+            .current_dir(work)
+            .env("CARGO_TARGET_DIR", work.join("target"))
+            .env_remove("RUSTFLAGS")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(stderr)
+            .spawn()
+            .map_err(|e| format!("cargo: {e}"))?;
+        let (out, timed_out) = match wait_with_timeout(child, timeout) {
+            Ok(o) => (o, None),
+            Err(e) => (String::new(), Some(e)),
+        };
+        let err = fs::read_to_string(&stderr_path).unwrap_or_default();
+        let _ = fs::remove_file(&stderr_path);
+        let mut r = parse_test_output(&out, u32::try_from(declared).unwrap_or(u32::MAX));
+        if r.first_fail.as_deref() == Some("build") {
+            r.build_error = Some(timed_out.unwrap_or_else(|| compiler_errors(&err)));
+        }
+        Ok(r)
+    }
+}
+
+/// The names of the `#[test]` functions declared in Rust source `text`,
+/// in order. Commented-out lines are skipped.
+pub fn declared_tests(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut pending = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("//") {
+            continue;
+        }
+        let rest = if let Some(after) = t.strip_prefix("#[test]") {
+            pending = true;
+            after.trim()
+        } else {
+            t
+        };
+        if !pending {
+            continue;
+        }
+        if let Some(i) = rest.find("fn ") {
+            let name: String = rest[i + 3..]
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                names.push(name);
+            }
+            pending = false;
+        }
+    }
+    names
+}
+
+/// Declared tests that a CI result does not name, compared by the last path
+/// segment (`tests::edge` names `edge`). Empty when the crate did not build:
+/// then no test ran, and that is the team's fault, not the harness's.
+pub fn missing_from_ci(declared: &[String], r: &TestResult) -> Vec<String> {
+    if r.build_error.is_some() || r.first_fail.as_deref() == Some("build") {
+        return Vec::new();
+    }
+    let seen: std::collections::BTreeSet<&str> = r
+        .results
+        .iter()
+        .map(|(n, _)| n.rsplit("::").next().unwrap_or(n))
+        .collect();
+    declared
+        .iter()
+        .filter(|d| !seen.contains(d.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The compiler's error blocks from cargo's stderr, at most 40 lines.
+fn compiler_errors(stderr: &str) -> String {
+    let mut out = Vec::new();
+    let mut in_error = false;
+    for line in stderr.lines() {
+        if line.starts_with("error") {
+            in_error = true;
+        } else if line.starts_with("warning") || line.trim_start().starts_with("Compiling") {
+            in_error = false;
+        }
+        if in_error {
+            out.push(line);
+        }
+    }
+    if out.is_empty() {
+        return "the crate did not build".into();
+    }
+    out.truncate(40);
+    out.join("\n")
 }
 
 /// Parse libtest output; with no result line, the build failed and every
@@ -162,7 +296,8 @@ pub fn parse_test_output(out: &str, declared: u32) -> TestResult {
         if let Some(rest) = line.strip_prefix("test ")
             && let Some((name, outcome)) = rest.rsplit_once(" ... ")
         {
-            match outcome.trim() {
+            let outcome = outcome.trim();
+            match outcome {
                 "ok" => {
                     r.passed += 1;
                     r.passed_names.push(name.trim().to_string());
@@ -174,6 +309,14 @@ pub fn parse_test_output(out: &str, declared: u32) -> TestResult {
                     }
                 }
                 _ => {}
+            }
+            let o = if outcome.starts_with("FAILED") {
+                "FAILED"
+            } else {
+                outcome
+            };
+            if matches!(o, "ok" | "FAILED" | "ignored") {
+                r.results.push((name.trim().to_string(), o.to_string()));
             }
         }
         if line.starts_with("test result:") {
@@ -188,6 +331,8 @@ pub fn parse_test_output(out: &str, declared: u32) -> TestResult {
             failed,
             first_fail: r.first_fail.or_else(|| Some("build".into())),
             passed_names: r.passed_names,
+            results: r.results,
+            build_error: None,
         };
     }
     r
@@ -248,6 +393,12 @@ mod tests {
                 failed: 1,
                 first_fail: Some("b".into()),
                 passed_names: vec!["a".into(), "c".into()],
+                results: vec![
+                    ("a".into(), "ok".into()),
+                    ("b".into(), "FAILED".into()),
+                    ("c".into(), "ok".into()),
+                ],
+                build_error: None,
             }
         );
     }
@@ -261,8 +412,27 @@ mod tests {
                 failed: 5,
                 first_fail: Some("build".into()),
                 passed_names: vec![],
+                results: vec![],
+                build_error: None,
             }
         );
+    }
+
+    #[test]
+    fn finds_declared_tests_and_skips_comments() {
+        let src = "fn helper() {}\n#[test]\nfn a() {}\n// #[test]\n// fn not_me() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    #[should_panic]\n    fn b_2() {}\n    #[test] fn c() {}\n}\n";
+        assert_eq!(declared_tests(src), vec!["a", "b_2", "c"]);
+    }
+
+    #[test]
+    fn a_declared_test_ci_did_not_name_is_missing() {
+        let out = "running 1 test\ntest tests::edge ... ok\n\ntest result: ok. 1 passed;\nrunning 1 test\ntest small ... ok\n\ntest result: ok. 1 passed;";
+        let r = parse_test_output(out, 3);
+        let declared = vec!["edge".to_string(), "small".into(), "corner".into()];
+        assert_eq!(missing_from_ci(&declared, &r), vec!["corner".to_string()]);
+        // A crate that does not build ran nothing: not a harness fault.
+        let broken = parse_test_output("error[E0425]", 3);
+        assert_eq!(missing_from_ci(&declared, &broken), Vec::<String>::new());
     }
 
     #[test]

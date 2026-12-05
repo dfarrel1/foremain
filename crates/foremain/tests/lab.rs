@@ -39,7 +39,7 @@ rules:
 chopsbuster: { enabled: true, mode: MODE }
 ";
 
-fn fixture(root: &Path, kind: &str) {
+fn fixture(root: &Path, kind: &str, worker_files: Option<&str>) {
     write(root, "prompts/p.md", "You are on a test team.");
     write(root, "prompts/grader.md", "Grade.");
     write(root, "prompts/tact.md", "Rate.");
@@ -110,10 +110,11 @@ fn fixture(root: &Path, kind: &str) {
         );
     }
     // Messages carry marker strings that must never reach the trace export.
+    let lib = worker_files.unwrap_or("pub fn add(a: i32, b: i32) -> i32 { a.wrapping_add(b) }\n");
     let worker = if kind == "coding" {
-        r#"{"message": "MARKER-WORKER-TEXT submitting", "to": ["reviewer"], "files": {"src/lib.rs": "pub fn add(a: i32, b: i32) -> i32 { a.wrapping_add(b) }\n"}}"#
+        serde_json::json!({"message": "MARKER-WORKER-TEXT submitting", "to": ["reviewer"], "files": {"src/lib.rs": lib}}).to_string()
     } else {
-        r#"{"message": "MARKER-WORKER-TEXT I think A", "to": ["leader"]}"#
+        r#"{"message": "MARKER-WORKER-TEXT I think A", "to": ["leader"]}"#.to_string()
     };
     let leader_done = if kind == "coding" {
         r#"{"message": "MARKER-LEADER-DONE", "decision": "done", "pr": "MARKER-PR-TEXT add"}"#
@@ -132,9 +133,16 @@ fn fixture(root: &Path, kind: &str) {
 }
 
 fn run_experiment(kind: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    run_experiment_with(kind, None)
+}
+
+fn run_experiment_with(
+    kind: &str,
+    worker_files: Option<&str>,
+) -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("exp");
-    fixture(&root, kind);
+    fixture(&root, kind, worker_files);
     let out = tmp.path().join("out");
     let o = foremain(&[
         "lab",
@@ -232,6 +240,44 @@ fn coding_experiment_scores_hidden_tests_and_keeps_text_out_of_traces() {
     assert!(text.contains("tests_passed_frac"));
 }
 
+/// Run `9acfe102f132e429` (chopsbuster-v1 pilot): the worker added unit tests
+/// to `src/lib.rs` and CI kept reporting only the visible tests, so the team
+/// looped to its round limit. CI must run and name the worker's own tests.
+#[test]
+fn ci_runs_and_names_the_tests_a_worker_adds() {
+    let lib = "pub fn add(a: i32, b: i32) -> i32 { a.wrapping_add(b) }\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn edge_added_by_worker() {\n        assert_eq!(add(-1, 1), 0);\n    }\n\n    #[test]\n    fn second_added_by_worker() {\n        assert_eq!(add(i32::MAX, 1), i32::MAX);\n    }\n}\n";
+    let (_tmp, dir) = run_experiment_with("coding", Some(lib));
+    for e in fs::read_dir(dir.join("runs")).unwrap() {
+        let run = e.unwrap().path();
+        let transcript = fs::read_to_string(run.join("transcript.jsonl")).unwrap();
+        // The reviewer's prompt after the submission shows the CI post.
+        let report = transcript
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .filter(|v| v["role"] == "reviewer")
+            .map(|v| v["user"].as_str().unwrap_or_default().to_string())
+            .find(|u| u.contains("ci -> all"))
+            .unwrap_or_else(|| panic!("no CI post reached the reviewer: {transcript}"));
+        let report = report
+            .lines()
+            .skip_while(|l| !l.contains("ci -> all"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for name in ["edge_added_by_worker", "second_added_by_worker", "small"] {
+            assert!(report.contains(name), "CI report omits {name}: {report}");
+        }
+        assert!(
+            report.contains("FAILED"),
+            "the failing worker test is not reported: {report}"
+        );
+        let rec: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(run.join("record.json")).unwrap()).unwrap();
+        assert_eq!(rec["record"]["ci"][0]["passed"], 2, "{rec}");
+        assert_eq!(rec["record"]["ci"][0]["failed"], 1, "{rec}");
+        assert_eq!(rec["record"]["harness_fault"], false, "{rec}");
+    }
+}
+
 #[test]
 fn probe_experiment_scores_the_answer_against_the_key() {
     let (_tmp, dir) = run_experiment("probe");
@@ -250,7 +296,7 @@ fn probe_experiment_scores_the_answer_against_the_key() {
 #[test]
 fn plan_prints_every_run_without_calling_a_model() {
     let tmp = tempfile::tempdir().unwrap();
-    fixture(tmp.path(), "probe");
+    fixture(tmp.path(), "probe", None);
     let o = foremain(&[
         "lab",
         "plan",

@@ -134,7 +134,8 @@ pub fn build(m: &RunMeta, team: &TeamDef, out: &RunOutput) -> Vec<Span> {
         .s("foremain.lab.config.sha256", &m.config_sha)
         .s("foremain.lab.metrics", &m.metrics)
         .s("foremain.lab.backend", &m.backend)
-        .b("foremain.lab.complete", true);
+        .b("foremain.lab.complete", true)
+        .b("foremain.lab.harness_fault", rec.harness_fault);
     for (k, v) in rec.metrics() {
         if let Some(key) = metric_key(&k) {
             a.d(key, v);
@@ -308,6 +309,7 @@ pub fn build(m: &RunMeta, team: &TeamDef, out: &RunOutput) -> Vec<Span> {
         a.i("foremain.lab.ci.after_turn", Some(u64::from(c.after_turn)))
             .i("foremain.lab.ci.passed", Some(u64::from(c.passed)))
             .i("foremain.lab.ci.failed", Some(u64::from(c.failed)))
+            .i("foremain.lab.ci.missing", Some(c.missing.len() as u64))
             .s(
                 "foremain.lab.ci.first_failing_hash",
                 c.first_fail
