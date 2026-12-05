@@ -1,6 +1,7 @@
 //! Every page of the nav is loaded in headless Chrome at 1440 and 390 px, light
-//! and dark, and must not scroll sideways or put an element past the right
-//! edge. The landing page and the audit page get the full check: in
+//! and dark, and must not scroll sideways, put an element past the right edge,
+//! or lay out a step flow (`ol.flow`) on more than one row (or one column), or
+//! with more than six steps. The landing page and the audit page get the full check: in
 //! the light and the dark scheme, at 1440, 1280 and 390 px wide, each must
 //! - never scroll sideways, and keep every element's right edge inside the
 //!   page (an element cut off by a clipping ancestor counts; one inside a box
@@ -67,6 +68,13 @@ function measure(doc, w, mode) {
       if (o === 'auto' || o === 'scroll') { scrolls = true; break; }
     }
     if (!scrolls) { bad.push('past the right edge (' + Math.round(r.right) + ' > ' + edge + '): <' + el.tagName.toLowerCase() + (el.className ? ' class="' + el.className + '"' : '') + '> "' + label(el) + '"'); break; }
+  }
+  for (const fl of doc.querySelectorAll('ol.flow')) {
+    const items = [...fl.children].filter(li => li.getClientRects().length);
+    if (items.length > 6) bad.push('a flow of ' + items.length + ' steps (at most six): "' + label(fl) + '"');
+    const tops = new Set(items.map(li => Math.round(li.getBoundingClientRect().top)));
+    const lefts = new Set(items.map(li => Math.round(li.getBoundingClientRect().left)));
+    if (tops.size > 1 && lefts.size > 1) bad.push('a flow wraps onto ' + tops.size + ' rows at ' + w + ' px: "' + label(fl) + '"');
   }
   if (mode === 'edge') return { bad, paper: -1, checked: -1 };
   const seen = new Set();
@@ -350,7 +358,7 @@ pub fn check(site: &Path) -> Result<(), String> {
     }
     if failures.is_empty() {
         println!(
-            "browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge; home and audit also at 1280 px: every box fits, every text passes contrast"
+            "browser: every page, light and dark, at 1440 and 390 px: no sideways scroll, nothing past the right edge, every flow on one row or one column; home and audit also at 1280 px: every box fits, every text passes contrast"
         );
         Ok(())
     } else {

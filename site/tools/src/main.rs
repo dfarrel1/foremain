@@ -4,6 +4,7 @@
 //! cargo run --manifest-path site/tools/Cargo.toml -- check            # numbers, captures, placeholders; then Chrome
 //! cargo run --manifest-path site/tools/Cargo.toml -- measure [--write] # the four numbers; --write puts them on the page
 //! cargo run --manifest-path site/tools/Cargo.toml -- capture [--bin P] # rebuild foremain, rerun the captures (needs tmux)
+//! cargo run --manifest-path site/tools/Cargo.toml -- fun --bin P     # the fun page's deck, wall and captures from foremain fun (needs script, tmux)
 //! cargo run --manifest-path site/tools/Cargo.toml -- nav [--write]     # the shared nav on every page; --write rewrites it
 //! ```
 
@@ -11,6 +12,7 @@ mod ansi;
 mod brand;
 mod browser;
 mod capture;
+mod fun;
 mod measure;
 mod nav;
 mod page;
@@ -172,6 +174,10 @@ fn main() -> ExitCode {
         Some("check-text") => check_text(),
         Some("nav") => nav_cmd(args.iter().any(|a| a == "--write")),
         Some("measure") => measure(args.iter().any(|a| a == "--write")),
+        Some("fun") => match args.iter().position(|a| a == "--bin").and_then(|i| args.get(i + 1)) {
+            Some(b) => fun::run(std::path::Path::new(b)),
+            None => Err("usage: foremain-site fun --bin PATH (a foremain built from this tree)".into()),
+        },
         Some("capture") => {
             let bin = args
                 .iter()
@@ -181,7 +187,7 @@ fn main() -> ExitCode {
             capture::run(bin)
         }
         _ => Err(
-            "usage: foremain-site check | check-text | nav [--write] | measure [--write] | capture [--bin PATH]"
+            "usage: foremain-site check | check-text | nav [--write] | measure [--write] | capture [--bin PATH] | fun --bin PATH"
                 .into(),
         ),
     };

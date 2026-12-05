@@ -57,10 +57,12 @@ pub fn common_name(party: &str, machine: &str) -> String {
 
 // ---------- files ----------
 
-/// Writes a new file with the given mode; refuses to overwrite.
+/// Writes a new file with the given mode; refuses to overwrite. Missing
+/// directories are made 0700, so another user on the computer cannot list
+/// the certificates and keys (design 39.8).
 fn write_new(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     if let Some(d) = path.parent() {
-        fs::create_dir_all(d)?;
+        foremain_sys::fsx::ensure_private_dir(d)?;
     }
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);

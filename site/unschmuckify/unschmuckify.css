@@ -64,10 +64,9 @@ textarea.ed { display: block; width: 100%; min-height: 300px; margin: 0; padding
 .tabs button[aria-selected=true] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
 .dpanel { padding-top: var(--s-5); }
 .dpanel[hidden] { display: none; }
-.dhead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); align-items: start; }
+.dhead { display: block; max-width: var(--measure); }
 .dhead p { color: var(--quiet); max-width: var(--measure); }
 .dhead code { color: var(--ink); }
-.dhead .fig { margin: 0; }
 @media (max-width: 900px) { .dhead { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); } }
 .pairs { display: grid; gap: var(--s-7); margin-top: var(--s-6); }
 .pair h3 { margin-bottom: var(--s-1); }
@@ -134,7 +133,6 @@ ol.hand li.reg::before { background: var(--accent); color: var(--on-accent); }
 .steps code.out { display: block; margin-top: var(--s-2); font: 13px/1.5 var(--mono); background: var(--term-bg); border: 1px solid var(--rule); padding: 6px 8px; border-radius: var(--radius); overflow-wrap: anywhere; color: var(--term-ink); }
 .steps code.out .F { color: var(--fail); font-weight: 700; }
 .steps code.out .P { color: var(--accent); font-weight: 700; }
-.steps li > div { width: 12em; }
 
 /* ---- the parts written by unschmuckify-dev site build (foremain-lite): .gen wraps each */
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin: 0 0 24px; }

@@ -578,3 +578,79 @@ fn a_narrow_terminal_gets_a_receipt_that_fits() {
         }
     }
 }
+
+/// Every `MARKER...` word in `text` replaced by the next corpus sample,
+/// JSON-escaped (the fixtures are JSON lines), starting at sample `next`.
+fn fill_with_corpus(
+    text: &str,
+    samples: &[foremain_core::redact::corpus::Sample],
+    next: &mut usize,
+) -> String {
+    let re = regex::Regex::new("MARKER[A-Z_]*").unwrap();
+    re.replace_all(text, |_: &regex::Captures<'_>| {
+        let s = &samples[*next % samples.len()];
+        *next += 1;
+        let quoted = serde_json::to_string(&s.text).unwrap();
+        quoted[1..quoted.len() - 1].to_owned()
+    })
+    .into_owned()
+}
+
+/// Design 39.5 C3 with the redaction corpus: the audit fixture's text
+/// fields carry the corpus's credentials and personal data in place of its
+/// markers, round after round until every sample has been in a log; none
+/// reaches the receipt, the JSON, the history file or the share image.
+#[test]
+fn no_corpus_sample_reaches_any_audit_output() {
+    use foremain_core::redact::corpus;
+    let samples = corpus::samples();
+    let mut next = 0usize;
+    let mut rounds = 0;
+    while next < samples.len() {
+        rounds += 1;
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let mut stack = vec![d.path().to_path_buf()];
+        let before = next;
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(t) = std::fs::read_to_string(&p) {
+                    std::fs::write(&p, fill_with_corpus(&t, &samples, &mut next)).unwrap();
+                }
+            }
+        }
+        assert!(next > before, "the fixture has no markers to replace");
+        let placed = &samples[before..next.min(samples.len())];
+        let svg = d.path().join("receipt.svg");
+        let mut out = String::new();
+        for extra in [
+            &["--no-save"][..],
+            &["--json", "--no-save"][..],
+            &["--no-save", "--image", svg.to_str().unwrap()][..],
+            &[][..],
+        ] {
+            let o = audit(d.path(), extra, None);
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            out.push_str(&String::from_utf8_lossy(&o.stdout));
+            out.push_str(&String::from_utf8_lossy(&o.stderr));
+        }
+        out.push_str(&std::fs::read_to_string(&svg).unwrap());
+        out.push_str(
+            &std::fs::read_to_string(d.path().join("state/foremain/audit/history.jsonl"))
+                .unwrap_or_default(),
+        );
+        let leaked: Vec<_> = placed
+            .iter()
+            .filter(|s| out.contains(&s.needle))
+            .map(|s| (s.category, s.carrier))
+            .collect();
+        assert!(leaked.is_empty(), "round {rounds}: {leaked:?}");
+    }
+    println!(
+        "audit: {} corpus samples over {rounds} round(s), 0 in any output",
+        samples.len()
+    );
+}

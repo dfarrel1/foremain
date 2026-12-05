@@ -49,8 +49,8 @@
 <h1>Six checkers that fail shoddy agent work before a person reads it</h1>
 <p class="dek">Writing, documents, pages, code, system designs and PR text. Each checker is a small program with no model call: it prints the line, the name of the flaw and the fix, and exits 1 until the line is rewritten. The writing checker is running in this page, on the reply shown here.</p>
 <div class="cmd"><pre id="c1" data-box="command"><span class="dollar">$ </span><span class="ln">unschmuckify check reply.md</span></pre><button class="copy" data-copy="c1" type="button">Copy</button></div>
-<p class="note">The same checker runs as <code>scripts/check</code> inside each skill, on Node.js 18 or later, or as the <code>unschmuckify</code> binary from the <a href="#install">release</a>. It also fails engineering mistakes: <a href="#engineering">a production default, a skipped test, an action pinned to a branch, a design with no rollback</a>.</p>
-<figure class="fig"><img data-theme="neutral" src="scenes/hero.webp" alt="The foreman at the end of a conveyor belt slams a rubber stamp on an emoji-covered cake while shredded reports, a duct-taped pipe and a box of packing peanuts drop through a trapdoor into a dumpster; one plain box goes through." width="1200" height="670"><figcaption>What the checker does to an agent's output: the shoddy parts go in the bin, the plain box ships.</figcaption></figure>
+<p class="note">The same checker runs as <code>scripts/check</code> inside each skill, on Node.js 18 or later, or as the <code>unschmuckify</code> binary from the <a href="#install">release</a>. It also catches engineering mistakes: <a href="#engineering">a production default, a skipped test, an action pinned to a branch, a design with no rollback</a>.</p>
+<figure class="fig"><img data-theme="neutral" src="scenes/redpen.webp" alt="The foreman crosses out phrases in red pen on a long printed reply that runs off his desk; a short printed page beside it has no marks." width="1200" height="670"><figcaption>The writing checker marks each phrase a reader does not need. For &ldquo;Great question&rdquo; it prints <code>FAIL sycophancy</code> and the fix, delete it and answer. With every marked phrase fixed, the sample reply in the live checker drops from 101 words to 73.</figcaption></figure>
 </div>
 <div>
 <div class="stage" id="stage" role="region" aria-label="The writing checker, running in this page on a sample chat reply written by an AI model. The checker marks each flaw it finds: flattery, a concession before the objection, a wind-up, a denial nobody made, stacked hedges, vague caution, announced precision, self-praise, a choice handed back to the reader, a restating summary and a needless question. The After button shows the rewritten reply, which passes.">
@@ -99,27 +99,27 @@ In summary, the change is solid, but the timing matters. Want me to open the PR?
 <button type="button" role="tab" id="tab-generated" aria-controls="panel-generated" aria-selected="false" tabindex="-1">PRs and changelogs</button>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-writing" aria-labelledby="tab-writing" tabindex="0">
-<div class="dhead"><div><p>Sentences in replies, email, review comments, help text and briefs for other agents: flattery, a denial nobody made, stacked hedges, announced honesty, a choice handed back to the reader.</p><p><code>unschmuckify-writing/scripts/check</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/writing.webp" alt="A bowing robot butler pours pink cotton-candy fluff that fills the office waist-deep while the foreman pulls one small brass key out of it." width="1200" height="670" loading="lazy"><figcaption>The writing checker digs the one sentence that answers out of the fluff.</figcaption></figure></div>
+<div class="dhead"><div><p>The writing checker reads the sentences of a reply, an email, a review comment or a brief and flags flattery, stacked hedges, wind-ups and choices handed back to the reader, one line each, for example <code>FAIL hedge-stack "could, potentially" -&gt; keep at most one qualifier</code>.</p><p><code>unschmuckify-writing/scripts/check</code></p></div></div>
 <div class="pairs" data-domain="writing"></div>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents" tabindex="0" hidden>
-<div class="dhead"><div><p>The layout of a README, report, runbook or brief: bold on every phrase, a heading over every sentence, a summary at both ends, reasoning broken into bullet fragments.</p><p><code>unschmuckify-documents/scripts/check-doc</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/documents.webp" alt="The foreman on a stepladder squints through a magnifying glass at a wall-sized corkboard where one report has been cut into hundreds of highlighted strips." width="1200" height="670" loading="lazy"><figcaption>A report cut into bullet strips, every one in bold.</figcaption></figure></div>
+<div class="dhead"><div><p>The documents checker reads the layout of a README, report or runbook and flags bold on every phrase, a heading over every sentence, a summary at both ends and reasoning cut into bullets, for example <code>FAIL bullet-fragmentation "15 of 17 text lines are short bullets (88%)"</code>.</p><p><code>unschmuckify-documents/scripts/check-doc</code></p></div></div>
 <div class="pairs" data-domain="documents"></div>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-ui" aria-labelledby="tab-ui" tabindex="0" hidden>
-<div class="dhead"><div><p>Pages, dashboards and SVG figures: gradients on everything, emoji as headings, cards inside cards, a percent change with no baseline, ten colors that encode nothing.</p><p><code>unschmuckify-ui/scripts/check-page</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/ui.webp" alt="In a control room full of rainbow pie charts, gradient blobs, spinning dials and a disco ball, the foreman reads one tiny sticky note through a loupe." width="1200" height="670" loading="lazy"><figcaption>A dashboard of decoration, with the one real number on a sticky note.</figcaption></figure></div>
+<div class="dhead"><div><p>The page checker reads the HTML, CSS and SVG of a page or figure and flags emoji headings, cards inside cards, text under 12 px and changes shown with no baseline, for example <code>FAIL card-soup "class="inner card" inside line 33"</code>.</p><p><code>unschmuckify-ui/scripts/check-page</code></p></div></div>
 <div class="pairs" data-domain="ui"></div>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-code" aria-labelledby="tab-code" tabindex="0" hidden>
-<div class="dhead"><div><p>Code, judged by what breaks: an exception caught and dropped so the failure passes silently, a test that checks nothing, a stub that ships, a flag that is always off, a base class with one subclass.</p><p><code>unschmuckify-code/scripts/check-code</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/code.webp" alt="The foreman stands ankle-deep in water in a server room where every leaking pipe is wrapped in duct tape and a cheerful robot keeps adding more." width="1200" height="670" loading="lazy"><figcaption>Errors taped over so the run looks green.</figcaption></figure></div>
+<div class="dhead"><div><p>The code checker reads source files and flags errors that pass silently, tests that are skipped or cannot fail, sleeps that hide races and stubs that ship, for example <code>FAIL swallowed-error "except Exception: pass"</code>.</p><p><code>unschmuckify-code/scripts/check-code</code></p></div></div>
 <div class="pairs" data-domain="code"></div>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-systems" aria-labelledby="tab-systems" tabindex="0" hidden>
-<div class="dhead"><div><p>Design docs and architecture proposals, judged by what breaks: goals with no load numbers, checks that check nothing, a service for every noun, options listed with no choice, a rewrite moved over in one step.</p><p><code>unschmuckify-systems/scripts/check-design</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/systems.webp" alt="A warehouse-sized contraption of sheds, conveyor belts, cranes and tubes carries one envelope toward a desk one step from where it started, while the foreman waits there." width="1200" height="670" loading="lazy"><figcaption>Five services and a queue to move one envelope one desk over.</figcaption></figure></div>
+<div class="dhead"><div><p>The design checker reads design docs and proposals and flags a design with no failure modes, architecture named before any load number and options listed with no choice, for example <code>FAIL options-without-recommendation "Options"</code>.</p><p><code>unschmuckify-systems/scripts/check-design</code></p></div></div>
 <div class="pairs" data-domain="systems"></div>
 </div>
 <div class="dpanel" role="tabpanel" id="panel-generated" aria-labelledby="tab-generated" tabindex="0" hidden>
-<div class="dhead"><div><p>PR descriptions, commit messages, changelogs and status reports: no opening that says what changed, a list of file paths, a test plan with no command, the breaking change at the bottom.</p><p><code>unschmuckify-generated/scripts/check-generated</code></p></div><figure class="fig"><img data-theme="neutral" src="scenes/generated.webp" alt="At a loading dock a proud robot hands the foreman a huge crate overflowing with confetti, rocket stickers and packing peanuts; he digs through it for the one bolt he ordered." width="1200" height="670" loading="lazy"><figcaption>A pull request delivered as a crate of confetti.</figcaption></figure></div>
+<div class="dhead"><div><p>The PR text checker reads PR descriptions, commit messages and changelogs and flags an opening that never says what changed, a list of file paths and a test plan with no command, for example <code>FAIL test-plan-theater "- [x] Tested locally"</code>.</p><p><code>unschmuckify-generated/scripts/check-generated</code></p></div></div>
 <div class="pairs" data-domain="generated"></div>
 </div>
 </div></section>
@@ -144,21 +144,21 @@ In summary, the change is solid, but the timing matters. Want me to open the PR?
 <ol class="flow steps">
 <li><div><b>Finish the work</b>The reply, page, file or PR body as it would be sent.<code class="out">reply.md · 101 words</code></div></li>
 <li><div><b>Run the checker</b>No model call; prints only its hits, at most 10 WARN lines.<code class="out">reply.md:3: <span class="F">FAIL</span> hedge-stack "could, potentially"</code></div></li>
-<li><div><b>Edit those lines</b>Only the reported lines. No re-reading, no rewrite of the whole text.<code class="out">line 3: name the failure and the time it blocks</code></div></li>
+<li><div><b>Edit those lines</b>Only the reported lines. No re-reading, no rewrite of the whole text.<code class="out">line 3: “could potentially have unintended consequences” becomes “a merge today would block that import”</code></div></li>
 <li><div><b>Run it once more</b>A remaining FAIL gets one more line edit, never a second rewrite.<code class="out">check: <span class="P">PASS</span> reply-fixed.md: 0 fail, 0 warn</code></div></li>
 <li><div><b>Ship</b>A page or report carries its final checker lines at its foot.<code class="out">exit 0</code></div></li>
 </ol>
 <div class="reg">
 <h3>The register check: compare the output with the ask</h3>
-<p>Satire, a meme or blunt critique carries its point in the edge, and agents sand it off. The sanded line reads as fine on its own, so no rule on the output alone can find it. The check takes the person's own words, names the register they asked for, and reads the output against it.</p>
+<p>A joke, a meme or a blunt critique makes its point by being blunt, and agents tend to soften it. The softened line reads as fine on its own, so no rule applied to the output alone can find it. The check takes the person's own words, names the tone they asked for (brash, blunt or neutral), and reads the output against that.</p>
 <figure class="reg-fig">
 <div class="reg-row">
-<div class="ask"><p class="lab">The ask, verbatim</p>“A brash meme about our release process. Fourteen sign-offs to change one line.”</div>
+<div class="ask"><p class="lab">The ask, as written</p>“A brash meme about our release process. Fourteen sign-offs to change one line.”</div>
 <div class="vs" aria-label="does not match">≠</div>
 <div class="example"><p class="lab">The output</p>“Fourteen sign-offs to change one line. Truly a masterpiece of efficiency. <s>(To be fair, every step exists for a good reason and the team works hard.)</s>”</div>
 </div>
 <div class="meter" aria-hidden="true"><span class="track"></span><span class="drift"></span><span class="pin ask">asked</span><span class="pin out">delivered</span><span class="end">brash</span><span class="end r">polite</span></div>
-<figcaption>The <code>over-sanitized</code> entry in the writing catalog: the caveat after the joke drifts the line toward polite. The fix drops it. Without the person's own words the check reports that it could not run, never that it passed.</figcaption>
+<figcaption>An example from the writing catalog's <code>over-sanitized</code> entry: the output adds a polite caveat that the ask did not want, so the check flags it and the fix deletes the caveat. Without the person's own words, the check reports that it could not run, never that it passed.</figcaption>
 </figure>
 </div>
 </div></section>
@@ -194,7 +194,7 @@ In summary, the change is solid, but the timing matters. Want me to open the PR?
 <p>The same skills ship in the dots plugin (<code>/plugin install agent-workflow@dots</code>), as one zip per skill for the Claude app, and as the <code>unschmuckify</code> binary for a shell or a CI job, all on the <a href="https://github.com/dfarrel1/foremain-lite/releases/latest">foremAIn-lite release</a>.</p>
 </div></section>
 
-<div class="wrap"><p class="note">This page is checked by its own checkers: <span class="checks"><!-- gen:footer-checks --><code>check: PASS site/unschmuckify/index.html: 0 fail, 0 warn, 1271 words checked</code><code>check-page: PASS site/unschmuckify/index.html: 0 fail, 0 warn</code><!-- /gen:footer-checks --></span></p></div>
+<div class="wrap"><p class="note">This page is checked by its own checkers: <span class="checks"><!-- gen:footer-checks --><code>check: PASS site/unschmuckify/index.html: 0 fail, 0 warn, 1246 words checked</code><code>check-page: PASS site/unschmuckify/index.html: 0 fail, 0 warn</code><!-- /gen:footer-checks --></span></p></div>
 
 </main>
 <!-- foot:start -->

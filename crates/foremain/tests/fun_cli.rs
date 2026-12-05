@@ -126,7 +126,9 @@ fn stats_count_the_built_in_mind_deck() {
     let s = out(&run(t.path(), &["fun", "stats"]));
     let mind = s.lines().find(|l| l.starts_with("mind")).unwrap();
     let n: usize = mind.split_whitespace().nth(1).unwrap().parse().unwrap();
-    assert_eq!(n, 24, "{s}");
+    // 24 in sample-minds.json and 1,012 of minds.json's 1,076 at or below
+    // the default tier limit, `unusual`.
+    assert_eq!(n, 1036, "{s}");
     assert!(s.contains("custom     4 cards, 4 before a repeat"), "{s}");
     assert!(s.contains("card       0 cards"), "{s}");
 }
@@ -216,7 +218,10 @@ fn check_withholds_a_flashcard_whose_doc_changed() {
     assert!(s.contains("gone      Gone  (org-a/r f.md)"), "{s}");
     assert!(s.contains("not here  Elsewhere  (org-b/q d.md)"), "{s}");
     assert!(s.contains("changed=1 gone=1 not here=1 ok=1\n"), "{s}");
-    assert!(s.trim_end().ends_with("art: 0 pictures, all pass"), "{s}");
+    assert!(
+        s.trim_end().ends_with("art: 1075 pictures, all pass"),
+        "{s}"
+    );
     let w: serde_json::Value =
         serde_json::from_slice(&std::fs::read(t.path().join("state/fun/withheld.json")).unwrap())
             .unwrap();
@@ -254,8 +259,9 @@ fn check_fails_on_broken_art_names_the_card_and_withholds_it() {
     assert!(s.contains("line 3 col 6: drift:"), "{s}");
     assert!(!s.contains("Square"), "{s}");
     assert!(
-        s.trim_end()
-            .ends_with("art: FAILED, 1 of 2 pictures break a rule; they are withheld until fixed"),
+        s.trim_end().ends_with(
+            "art: FAILED, 1 of 1077 pictures break a rule; they are withheld until fixed"
+        ),
         "{s}"
     );
     let w: serde_json::Value =

@@ -43,7 +43,7 @@
 </header>
 <!-- nav:end -->
 
-<main id="top">
+<main>
 <section class="hero" aria-labelledby="name">
 <pre class="bgcode" aria-hidden="true"><!-- bgcode:start -->{
   "description": "foremAIn: every event calls the foremain binary once; it runs every handler for that event (design 9).",
@@ -104,6 +104,24 @@
       <div class="cmd"><pre data-box="command"><span class="ln"><span class="dollar">$ </span><code id="c-install">curl -fsSL <span class="w">https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh</span> | sh</code></span></pre><button class="copy" type="button" data-copy="c-install">Copy</button></div>
     </div>
 
+    <figure class="hero-art">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero/hero-dark.webp" width="1800" height="800"><img src="assets/hero/hero-light.webp" width="1800" height="800" alt="On the left, a few people at desks fan out into many AI agents, laptops and servers, with messages flying between them along glowing threads. On the right, a tower of software under construction: cranes lift modules into place, gears turn and conveyor belts carry packages. Between them, the foremAIn inchworm in a hard hat stands on a steel beam where the threads from the left gather into straight lines that feed the build."></picture>
+    </figure>
+  </div>
+
+  <div class="wrap wide">
+    <div class="numbers">
+      <div><span class="n" data-measure="adapters">7</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
+      <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
+      <div><span class="n" data-measure="tests">1200+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
+      <div><span class="n" data-measure="skills">18</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
+    </div>
+  </div>
+</section>
+<section class="band" id="top" aria-labelledby="top-h">
+  <div class="wrap wide">
+    <h2 id="top-h">Every session on every computer, on one screen</h2>
+    <p class="sub"><code>foremain top</code> sorts the sessions on every computer you use into needs you, working, stopped and waiting, the ones waiting for a person first, with each account's limits below.</p>
     <figure class="stage" aria-label="A capture of foremain top in a terminal. Eight sessions on three computers, host-a, host-b and host-c, in four groups. Needs you: a Claude Code session on host-b asks whether to push the release 1.4 track. Working: a Codex CLI session on host-a rewriting the tokenizer, a pi session on host-c rewriting docs, and an integration suite on host-b. Stuck or stopped: two sessions on host-b whose account reached its weekly limit, with the reset time. Waiting for the next message: a Hermes session with benchmarks done and a Claude Code session that fixed a login redirect. Below, each account's limits.">
       <div class="stage-head"><span><b><code>foremain top</code></b> &middot; host-a, host-b, host-c</span><span class="size">96 &times; 23 terminal</span></div>
       <div class="term" data-box="output"><pre class="term-lines" aria-hidden="true" data-contrast><!-- capture:top:start --><!-- foremain 0.0.0, 96x23 pane, 2026-12-03T20:45:48Z; regenerate: cargo run --manifest-path site/tools/Cargo.toml -- capture --><span class="bo"> foremain top  20:45:50 UTC   </span><span class="f5 bo">◆ 1 need you   </span><span class="f2 bo">● 3 working   </span><span class="f1 bo">⏸ 2 stopped   </span><span class="f3 bo">○ 2 waiting   </span>
@@ -131,15 +149,6 @@
 <span class="rf rb"> ↑↓ select   enter details   o go to its tab   a quiet   m one computer   v summary   u accounts</span><!-- capture:top:end --></pre></div>
       <figcaption class="stage-foot">The real <code>foremain top</code>, built from this tree and run in a terminal against fixture sessions on three computers. <code>site/tools</code> regenerates it.</figcaption>
     </figure>
-  </div>
-
-  <div class="wrap wide">
-    <div class="numbers">
-      <div><span class="n" data-measure="adapters">7</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
-      <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
-      <div><span class="n" data-measure="tests">1200+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
-      <div><span class="n" data-measure="skills">18</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
-    </div>
   </div>
 </section>
 <section class="band fm-show" id="pages" aria-labelledby="pages-h">

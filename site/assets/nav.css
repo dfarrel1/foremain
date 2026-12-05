@@ -82,6 +82,11 @@
 .fm-show .fm-tg { font: 700 13px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); margin: 28px 0 10px; }
 .fm-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
 .fm-tiles li { margin: 0; }
+/* four or five boxes never leave one alone on a last row: 4 = 4 or 2 a row, 5 = 5, 3 + 2, or one a row */
+.fm-tiles:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fm-tiles:has(> :nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .fm-tiles:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fm-tiles:has(> :nth-child(5):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .fm-tiles:has(> :nth-child(4):last-child), .fm-tiles:has(> :nth-child(5):last-child) { grid-template-columns: minmax(0, 1fr); } }
 .fm-tiles a { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--rule); background: var(--panel); border-radius: 4px; overflow: hidden; color: var(--ink); text-decoration: none; }
 .fm-tiles a:hover { border-color: var(--accent); }
 .fm-tiles a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

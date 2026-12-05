@@ -283,6 +283,15 @@ jobs:
             *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
           esac
           cargo xtask team-e2e containers --bin-dir target/debug --image "$image"
+      - name: two OS users on one computer; the second reads none of the first's foremAIn state (design 39.8)
+        run: |
+          . /etc/os-release
+          case "$VERSION_CODENAME" in
+            noble) image=$E2E_IMAGE_NOBLE ;;
+            resolute) image=$E2E_IMAGE_RESOLUTE ;;
+            *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
+          esac
+          cargo xtask isolation-e2e --bin-dir target/debug --image "$image"
       - name: remove every container and network the job made
         if: always()
         run: |
@@ -350,6 +359,27 @@ jobs:
               grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
               # Nothing but ~/.local/bin was written in HOME: no startup file edited.
               test "$(find "$HOME" -mindepth 1 -not -path "$HOME/.local" -not -path "$HOME/.local/bin" -not -path "$HOME/.local/bin/*" | wc -l)" -eq 0
+            '
+      - name: the installed release archive turns nothing on, and nothing listens (design 39.5 C11)
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
+            -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel "$ALPINE_IMAGE" sh -euc '
+              export HOME=/tmp/home PATH="/tmp/home/.local/bin:$PATH" && mkdir -p "$HOME/repo"
+              sh /install.sh > /dev/null
+              cd "$HOME/repo"
+              netstat -ltn > /tmp/before
+              for c in "--version" "doctor" "top --json" "lens --once" "asks list" "bus status" "converge" \
+                       "sessions keeper install" "serve service install" "bus service install" \
+                       "adapter install codex" "adapter install git" "retention"; do
+                foremain $c > /dev/null 2>&1 || true
+              done
+              netstat -ltn > /tmp/after
+              if ! cmp -s /tmp/before /tmp/after; then echo "a listener appeared:"; diff /tmp/before /tmp/after; exit 1; fi
+              if ps | grep -v grep | grep -q -e foremain -e abusd; then ps; echo "a foremain or abusd process is still running"; exit 1; fi
+              outside=$(find "$HOME" -mindepth 1 -not -path "$HOME/repo*" -not -path "$HOME/.local" \
+                -not -path "$HOME/.local/bin*" -not -path "$HOME/.local/state" -not -path "$HOME/.local/state/foremain*")
+              if [ -n "$outside" ]; then echo "written outside foremain own state:"; echo "$outside"; exit 1; fi
+              echo "release archive: 13 commands, no listener, no process left, nothing outside ~/.local/bin and ~/.local/state/foremain"
             '
       - name: install.sh --audit runs foremain once and leaves nothing
         run: |
