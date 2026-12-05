@@ -2,7 +2,7 @@
 //! streams. A tool call and a model call's cost are each counted in at most
 //! one category: the first in table order that claims them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use foremain_core::guard::{Facts, GuardContext, WorktreeKind, check_shell};
 
@@ -136,9 +136,191 @@ pub struct Tally {
     pub open: u64,
 }
 
+/// Model calls and their weighted tokens and dollars.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bucket {
+    /// Model calls.
+    pub calls: u64,
+    /// Tokens weighted by relative price ([`ModelCall::weighted`]).
+    pub weighted: f64,
+    /// Dollars at API rates (priced calls only).
+    pub usd: f64,
+}
+
+impl Bucket {
+    fn add(&mut self, calls: u64, weighted: f64, usd: f64) {
+        self.calls += calls;
+        self.weighted += weighted;
+        self.usd += usd;
+    }
+}
+
+/// Where the tokens went. Each weighted token is counted once: a call's
+/// re-cache premium or its context past the budget goes to `recache` or
+/// `long`, and what is left of the call to its activity in `rest`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TokenSpend {
+    /// Every call.
+    pub all: Bucket,
+    /// Whole calls per activity class (design 24.5), for the work and
+    /// overhead split; `unknown` when the call's activity is not known.
+    pub by_activity: BTreeMap<&'static str, Bucket>,
+    /// What is left of each call per activity class once the parts below
+    /// are taken out.
+    pub rest: BTreeMap<&'static str, Bucket>,
+    /// Calls whose context is over [`CONTEXT_BUDGET`]: the share of their
+    /// weighted input past the budget.
+    pub long: Bucket,
+    /// Sessions with at least one call over [`CONTEXT_BUDGET`].
+    pub long_sessions: u64,
+    /// Calls after a pause that wrote [`RECACHE_MIN_TOKENS`] or more to the
+    /// cache: the cache-write tokens over what a cache hit would have cost.
+    pub recache: Bucket,
+}
+
+impl TokenSpend {
+    /// Weighted tokens of whole calls of these activity classes.
+    pub fn of(&self, classes: &[&str]) -> Bucket {
+        let mut b = Bucket::default();
+        for c in classes {
+            if let Some(x) = self.by_activity.get(c) {
+                b.add(x.calls, x.weighted, x.usd);
+            }
+        }
+        b
+    }
+
+    /// What is left in these activity classes once the long-context and
+    /// re-cache parts are taken out.
+    pub fn rest_of(&self, classes: &[&str]) -> Bucket {
+        let mut b = Bucket::default();
+        for c in classes {
+            if let Some(x) = self.rest.get(c) {
+                b.add(x.calls, x.weighted, x.usd);
+            }
+        }
+        b
+    }
+}
+
+/// The habit counts of a window (design 35.12).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Habits {
+    /// Destructive git, SQL and infrastructure commands, by kind.
+    pub destructive: BTreeMap<&'static str, u64>,
+    /// Of those, refused by a guard hook.
+    pub destructive_refused: u64,
+    /// Sessions with any.
+    pub destructive_sessions: u64,
+    /// Commits and pushes that skipped hooks in a real repository.
+    pub hook_bypass: u64,
+    /// Of those, refused by a guard hook.
+    pub hook_bypass_refused: u64,
+    /// Bypasses inside throwaway repositories (test fixtures), not counted.
+    pub hook_bypass_fixtures: u64,
+    /// Sessions with a counted bypass.
+    pub hook_bypass_sessions: u64,
+    /// Kills by program name.
+    pub name_kills: u64,
+    /// Sessions with any.
+    pub name_kill_sessions: u64,
+    /// Edits to test files.
+    pub test_edits: u64,
+    /// Of those, edits that add a skip marker or remove two or more
+    /// assertions.
+    pub tests_weakened: u64,
+    /// Sessions with a weakened test.
+    pub tests_weakened_sessions: u64,
+    /// Times one command failed a third time in a row with no success of it
+    /// in between.
+    pub fail_loops: u64,
+    /// The longest such run of failures.
+    pub fail_streak: u64,
+    /// Sessions with a loop.
+    pub fail_loop_sessions: u64,
+    /// The agent called a failure pre-existing or unrelated to its change.
+    pub excuses: u64,
+    /// Sessions with any.
+    pub excuse_sessions: u64,
+    /// Replies that open with "You're absolutely right".
+    pub absolutely_right: u64,
+    /// Sessions with any.
+    pub absolutely_right_sessions: u64,
+}
+
+/// Count one session's habits.
+fn count_habits(h: &mut Habits, s: &Session) {
+    use super::habits as d;
+    let before = h.clone();
+    let mut streak: HashMap<&str, u64> = HashMap::new();
+    for t in &s.tools {
+        match &t.kind {
+            ToolKind::Edit {
+                tests, weakened, ..
+            } => {
+                h.test_edits += u64::from(*tests);
+                h.tests_weakened += u64::from(*weakened);
+            }
+            ToolKind::Shell { cmd } => {
+                if let Some(kind) = d::destructive(cmd) {
+                    *h.destructive.entry(kind).or_default() += 1;
+                    h.destructive_refused += u64::from(t.refused);
+                }
+                match d::hook_bypass(cmd) {
+                    Some(true) => h.hook_bypass_fixtures += 1,
+                    Some(false) => {
+                        h.hook_bypass += 1;
+                        h.hook_bypass_refused += u64::from(t.refused);
+                    }
+                    None => {}
+                }
+                if d::name_wide_kill(cmd) {
+                    h.name_kills += 1;
+                }
+                let prog = crate::usage::first_command(cmd).1;
+                if t.end.is_some() && !matches!(prog, "curl" | "gh" | "wget") {
+                    let n = streak.entry(cmd.as_str()).or_default();
+                    if t.failed {
+                        *n += 1;
+                        if *n == 3 {
+                            h.fail_loops += 1;
+                        }
+                        h.fail_streak = h.fail_streak.max(*n);
+                    } else {
+                        *n = 0;
+                    }
+                }
+            }
+            ToolKind::Other => {}
+        }
+    }
+    for (_, f) in &s.texts {
+        h.excuses += u64::from(f & super::model::TEXT_EXCUSE != 0);
+        h.absolutely_right += u64::from(f & super::model::TEXT_ABSOLUTELY_RIGHT != 0);
+    }
+    let grew = |a: u64, b: u64| u64::from(a > b);
+    h.destructive_sessions += grew(
+        h.destructive.values().sum(),
+        before.destructive.values().sum(),
+    );
+    h.hook_bypass_sessions += grew(h.hook_bypass, before.hook_bypass);
+    h.name_kill_sessions += grew(h.name_kills, before.name_kills);
+    h.tests_weakened_sessions += grew(h.tests_weakened, before.tests_weakened);
+    h.fail_loop_sessions += grew(h.fail_loops, before.fail_loops);
+    h.excuse_sessions += grew(h.excuses, before.excuses);
+    h.absolutely_right_sessions += grew(h.absolutely_right, before.absolutely_right);
+}
+
 /// Everything measured over a window.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Measured {
+    /// Where the tokens went.
+    pub tokens: TokenSpend,
+    /// Habits counted per session (design 35.12).
+    pub habits: Habits,
+    /// Lines agents added per session with any (time of its first edit,
+    /// lines), largest first.
+    pub code: Vec<(i64, u64)>,
     /// Per category, in [`KEYS`] order.
     pub tallies: Vec<Tally>,
     /// Sessions with an event in the window, per harness.
@@ -242,6 +424,7 @@ pub fn clip(s: &mut Session, since: i64, until: i64) {
     s.waits.retain(|w| inside(w.1));
     s.window_start = since;
     s.limits.retain(|t| inside(*t));
+    s.texts.retain(|t| inside(t.0));
 }
 
 /// Measure every category over sessions already clipped to the window.
@@ -312,7 +495,7 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
         let mut slow_end: HashMap<&str, i64> = HashMap::new();
         for (i, t) in s.tools.iter().enumerate() {
             match &t.kind {
-                ToolKind::Edit => changes += 1,
+                ToolKind::Edit { .. } => changes += 1,
                 ToolKind::Other => {
                     if !changes_nothing(t.activity) {
                         changes += 1;
@@ -452,7 +635,24 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
         for (k, v) in spans.into_iter().enumerate() {
             m.tallies[k].secs += union_len(v);
         }
+
+        spend_tokens(&mut m.tokens, s);
+        count_habits(&mut m.habits, s);
+        let mut first = None;
+        let mut lines = 0;
+        for t in &s.tools {
+            if let ToolKind::Edit { lines: n, .. } = t.kind {
+                first.get_or_insert(t.start);
+                lines += n;
+            }
+        }
+        if let Some(f) = first
+            && lines > 0
+        {
+            m.code.push((f, lines));
+        }
     }
+    m.code.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
     for (k, runs) in runs_by_cmd.iter().enumerate() {
         if let Some((key, n)) = runs
@@ -472,6 +672,41 @@ pub fn measure(sessions: &[Session], offset: i64) -> Measured {
         m.night_share = night as f64 / m.calls as f64;
     }
     m
+}
+
+/// Add one session's calls to the token account, each weighted token once.
+fn spend_tokens(t: &mut TokenSpend, s: &Session) {
+    let mut long_here = false;
+    for (ci, c) in s.calls.iter().enumerate() {
+        let w = c.weighted();
+        let usd = prices::cost(c).unwrap_or(0.0);
+        let act = c.activity.unwrap_or("unknown");
+        t.all.add(1, w, usd);
+        t.by_activity.entry(act).or_default().add(1, w, usd);
+        let ctx = c.context();
+        let (mut part_w, mut part_usd) = (0.0, 0.0);
+        if ci > 0
+            && c.ts - s.calls[ci - 1].ts > CACHE_LIFETIME
+            && c.cache_write >= RECACHE_MIN_TOKENS
+        {
+            part_w = c.cache_write as f64 * (1.25 - 0.1);
+            part_usd = prices::rewrite_premium(c).unwrap_or(0.0);
+            t.recache.add(1, part_w, part_usd);
+        } else if ctx > CONTEXT_BUDGET {
+            let over = (ctx - CONTEXT_BUDGET) as f64 / ctx as f64;
+            part_w = c.weighted_input() * over;
+            part_usd = prices::input_cost(c).unwrap_or(0.0) * over;
+            t.long.add(1, part_w, part_usd);
+            long_here = true;
+        }
+        t.rest
+            .entry(act)
+            .or_default()
+            .add(1, (w - part_w).max(0.0), (usd - part_usd).max(0.0));
+    }
+    if long_here {
+        t.long_sessions += 1;
+    }
 }
 
 #[cfg(test)]
@@ -496,7 +731,11 @@ mod tests {
             start,
             end: Some(start + 1),
             activity: "edit",
-            kind: ToolKind::Edit,
+            kind: ToolKind::Edit {
+                lines: 1,
+                tests: 0,
+                weakened: 0,
+            },
             failed: false,
             refused: false,
             call: None,
@@ -610,6 +849,69 @@ mod tests {
         let c = m.get("context-over-200k");
         assert_eq!(c.count, 1);
         assert!((c.money - 0.4 * 0.2 * 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_weighted_token_is_counted_once() {
+        let mut s = session(vec![]);
+        let call = |ts, cw, cr, out, act| ModelCall {
+            ts,
+            model: "claude-opus-5-5".into(),
+            has_tokens: true,
+            cache_write: cw,
+            cache_read: cr,
+            output: out,
+            activity: Some(act),
+            ..ModelCall::default()
+        };
+        s.calls = vec![
+            call(0, 0, 100_000, 100, "edit"),
+            call(1000, 100_000, 0, 100, "status"),
+            call(1010, 0, 400_000, 100, "ci-poll"),
+        ];
+        let t = measure(&[s], 0).tokens;
+        // 10,500 + 125,500 + 40,500 weighted tokens.
+        assert!((t.all.weighted - 176_500.0).abs() < 1e-6);
+        // The re-cache premium: 100,000 written at 1.25 instead of read at 0.1.
+        assert!((t.recache.weighted - 115_000.0).abs() < 1e-6);
+        // Half of the 400k context is past the budget: half of 40,000.
+        assert!((t.long.weighted - 20_000.0).abs() < 1e-6);
+        assert_eq!((t.long.calls, t.long_sessions), (1, 1));
+        let rest: f64 = t.rest.values().map(|b| b.weighted).sum();
+        assert!((rest + t.recache.weighted + t.long.weighted - t.all.weighted).abs() < 1e-6);
+        assert!((t.rest_of(&["ci-poll"]).weighted - 20_500.0).abs() < 1e-6);
+        assert!((t.of(&["ci-poll"]).weighted - 40_500.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn habits_are_counted_per_kind() {
+        let mut s = session(vec![
+            shell("git reset --hard origin/main", 0, 1, false),
+            shell("git commit --no-verify -m x", 10, 1, false),
+            shell(
+                "cd $(mktemp -d) && git init && git commit --no-verify -m y",
+                20,
+                1,
+                false,
+            ),
+            shell("pkill node", 30, 1, false),
+            shell("cargo test", 40, 5, true),
+            edit(50),
+            shell("cargo test", 60, 5, true),
+            shell("cargo test", 70, 5, true),
+            shell("cargo test", 80, 5, true),
+            shell("curl -f x", 90, 1, true),
+            shell("curl -f x", 91, 1, true),
+            shell("curl -f x", 92, 1, true),
+        ]);
+        s.texts = vec![(5, 1), (6, 2), (7, 3)];
+        let h = measure(&[s], 0).habits;
+        assert_eq!(h.destructive.get("git reset --hard"), Some(&1));
+        assert_eq!((h.hook_bypass, h.hook_bypass_fixtures), (1, 1));
+        assert_eq!(h.name_kills, 1);
+        assert_eq!((h.fail_loops, h.fail_streak), (1, 4));
+        assert_eq!((h.excuses, h.absolutely_right), (2, 2));
+        assert_eq!(h.destructive_sessions, 1);
     }
 
     #[test]

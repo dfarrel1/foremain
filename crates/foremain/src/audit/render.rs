@@ -1,9 +1,11 @@
-//! The receipt: its data (`audit.v1`, design 35.8) and the terminal form.
+//! The audit result: its data (`audit.v2`, design 35.8) and the terminal form.
 
 use serde::Serialize;
 
-use super::persona::{count, duration, money};
+use super::findings::{Code, Finding, Habit};
+use super::fmt::{count, hours, money, pl, share, short_day, tokens};
 use super::rules::{KEYS, META, Measured};
+use crate::usage::Activity;
 
 /// One receipt line.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -69,15 +71,51 @@ pub struct Previous {
     pub totals: Totals,
     /// `logs` or `history`.
     pub from: &'static str,
+    /// The work share of weighted tokens, when known (history lines from
+    /// before `audit.v2` do not carry it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_share: Option<f64>,
 }
 
-/// The operator type.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct OperatorType {
-    /// Name.
-    pub name: &'static str,
-    /// Its line.
-    pub line: &'static str,
+/// Where the weighted tokens went, by the activity classes of design 24.5.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct Split {
+    /// All weighted tokens.
+    pub weighted: f64,
+    /// Their dollars at API rates.
+    pub usd: f64,
+    /// Share of edit, read and build-test calls.
+    pub work: f64,
+    /// Share of wait, ci-poll, git-pr, messaging, status and tooling calls.
+    pub overhead: f64,
+    /// Share of the rest: remote and unclassified shell commands, and calls
+    /// whose activity is not known.
+    pub other: f64,
+}
+
+/// The split of a measured window.
+pub fn split(m: &Measured) -> Split {
+    let all = m.tokens.all.weighted;
+    let (mut work, mut overhead) = (0.0, 0.0);
+    for (k, b) in &m.tokens.by_activity {
+        if Activity::is_work(k) {
+            work += b.weighted;
+        } else if Activity::is_overhead(k) {
+            overhead += b.weighted;
+        }
+    }
+    let s = |x: f64| if all > 0.0 { x / all } else { 0.0 };
+    Split {
+        weighted: all,
+        usd: m.tokens.all.usd,
+        work: s(work),
+        overhead: s(overhead),
+        other: if all > 0.0 {
+            (1.0 - s(work) - s(overhead)).max(0.0)
+        } else {
+            0.0
+        },
+    }
 }
 
 /// The window.
@@ -94,7 +132,7 @@ pub struct Window {
 /// The whole receipt, as `--json` prints it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Receipt {
-    /// `audit.v1`.
+    /// `audit.v2`.
     pub schema: &'static str,
     /// foremAIn version.
     pub version: &'static str,
@@ -116,16 +154,20 @@ pub struct Receipt {
     pub billing: &'static str,
     /// The date the price table was read.
     pub prices_read_on: &'static str,
+    /// Where the weighted tokens went.
+    pub tokens: Split,
+    /// The measured sources of waste, largest share first.
+    pub findings: Vec<Finding>,
+    /// Lines the agents added, when any.
+    pub code: Option<Code>,
+    /// Habits counted, in a fixed order.
+    pub habits: Vec<Habit>,
     /// One line per category.
     pub categories: Vec<Line>,
     /// Wasted totals.
     pub wasted: Totals,
     /// The previous window, when known.
     pub previous: Option<Previous>,
-    /// The operator type.
-    pub operator_type: OperatorType,
-    /// The closing line.
-    pub closing: String,
 }
 
 /// Wasted totals of a measured window.
@@ -175,7 +217,7 @@ impl Style {
             Self {
                 bold: "\x1b[1m",
                 dim: "\x1b[2m",
-                accent: "\x1b[1;38;5;208m",
+                accent: "\x1b[1;32m",
                 reset: "\x1b[0m",
             }
         } else {
@@ -219,196 +261,250 @@ fn dots(label: &str, width: usize) -> String {
     format!("{label} {}", ".".repeat(width - n - 1))
 }
 
-/// The terminal receipt. `width` is the terminal's columns.
+/// A finding's size: `35% of tokens · $1,817` or `7h 48m of agent time (2%)`.
+pub fn size_text(f: &Finding, api: &str) -> String {
+    if f.measure == "tokens" {
+        if f.usd >= 0.005 {
+            format!("{} of tokens · {} {api}", share(f.share), money(f.usd))
+        } else {
+            format!("{} of tokens", share(f.share))
+        }
+    } else {
+        format!(
+            "{} of agent time ({})",
+            hours(f.amount as i64),
+            share(f.share)
+        )
+    }
+}
+
+/// How many findings the receipt leads with.
+pub const LEAD: usize = 3;
+
+fn push_wrapped(o: &mut String, text: &str, indent: usize, inner: usize, pre: &str, post: &str) {
+    let pad = " ".repeat(indent);
+    for chunk in wrap(text, inner.saturating_sub(indent)) {
+        o.push_str(&format!("  {pad}{pre}{chunk}{post}\n"));
+    }
+}
+
+/// The terminal output. `width` is the terminal's columns.
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
     let w = width.clamp(40, 72);
-    let wide = w >= 68;
     let inner = w - 2;
     let mut o = String::new();
     let rule = |c: char| format!("  {}\n", c.to_string().repeat(inner));
+    let api = if r.billing == "api-equivalent" {
+        "API-equiv."
+    } else {
+        "at API rates"
+    };
     let title = "FOREMAIN AUDIT";
     let when = span_text(&r.window.since, &r.window.until);
-    let pad = inner
-        .saturating_sub(title.len() + when.chars().count())
-        .max(1);
-    o.push_str(&format!(
-        "\n  {}{title}{}{}{when}\n",
-        st.bold,
-        st.reset,
-        " ".repeat(pad)
-    ));
-    let who: Vec<String> = r
-        .harnesses
-        .iter()
-        .map(|h| format!("{} {}", h.name, count(h.sessions)))
-        .collect();
-    let sessions = format!(
-        "{} sessions ({}) · {} model calls",
+    if title.len() + when.chars().count() < inner {
+        let pad = inner - title.len() - when.chars().count();
+        o.push_str(&format!(
+            "\n  {}{title}{}{}{when}\n",
+            st.bold,
+            st.reset,
+            " ".repeat(pad)
+        ));
+    } else {
+        o.push_str(&format!("\n  {}{title}{}\n  {when}\n", st.bold, st.reset));
+    }
+    let t = &r.tokens;
+    let head = format!(
+        "{} sessions · {} model calls · {} weighted tokens · {} {api}",
         count(r.sessions),
-        if who.is_empty() {
-            "none".to_owned()
-        } else {
-            who.join(", ")
-        },
-        count(r.model_calls)
+        count(r.model_calls),
+        tokens(t.weighted),
+        money(t.usd)
     );
-    for chunk in wrap(&sessions, inner) {
-        o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
+    push_wrapped(&mut o, &head, 0, inner, st.dim, st.reset);
+    if t.weighted > 0.0 {
+        let mut line = format!(
+            "Work {} · overhead {} · other {} of the tokens",
+            share(t.work),
+            share(t.overhead),
+            share(t.other)
+        );
+        if let Some(p) = r.previous.as_ref().and_then(|p| p.work_share) {
+            line.push_str(&format!(
+                " (work, previous {} days: {})",
+                r.window.days,
+                share(p)
+            ));
+        }
+        push_wrapped(&mut o, &line, 0, inner, "", "");
     }
     o.push_str(&rule('─'));
-    let cost_head = if r.billing == "api-equivalent" {
-        "API-equiv"
+
+    if r.findings.is_empty() {
+        o.push_str("  No waste found by any rule.\n");
     } else {
-        "cost"
-    };
-    if wide {
-        o.push_str(&format!(
-            "  {}{:>44}{:>10}{:>10}{}\n",
-            st.dim, "count", "time", cost_head, st.reset
-        ));
-    }
-    let shown: Vec<&Line> = r.categories.iter().filter(|l| l.count > 0).collect();
-    if shown.is_empty() {
-        o.push_str("  Nothing on the receipt: no waste found by any rule.\n");
-    }
-    for l in &shown {
-        let time = if l.seconds > 0 {
-            duration(l.seconds)
-        } else {
-            String::new()
-        };
-        let cost = if l.usd >= 0.005 {
-            money(l.usd)
-        } else {
-            String::new()
-        };
-        let (time, cost) = if l.key == "destructive" {
-            let note = match l.refused {
-                Some(r) if r == l.count => "(all refused by a hook)".to_owned(),
-                Some(r) if r > 0 => format!("({} already refused)", count(r)),
-                _ => "(would be refused)".to_owned(),
-            };
-            (String::new(), note)
-        } else {
-            (time, cost)
-        };
-        if wide {
-            if l.key == "destructive" {
-                o.push_str(&format!(
-                    "  {}{:>8}  {:>22}\n",
-                    dots(l.label, 36),
-                    count(l.count),
-                    cost
-                ));
-            } else {
-                o.push_str(&format!(
-                    "  {}{:>8}{:>10}{:>10}\n",
-                    dots(l.label, 36),
-                    count(l.count),
-                    time,
-                    cost
-                ));
-            }
-        } else {
-            o.push_str(&format!("  {}\n", l.label));
-            let parts: Vec<String> = [format!("{} {}", count(l.count), l.unit), time, cost]
-                .into_iter()
-                .filter(|p| !p.is_empty())
-                .collect();
-            o.push_str(&format!("    {}\n", parts.join("  ")));
-        }
-        let status = if l.fix_status == "built" {
-            String::new()
-        } else {
-            format!(" ({})", l.fix_status)
-        };
-        for chunk in wrap(&format!("fix: {}{status}", l.fix), inner - 4) {
-            o.push_str(&format!("  {}    {chunk}{}\n", st.dim, st.reset));
-        }
-    }
-    o.push_str(&rule('═'));
-    let t = r.wasted;
-    let total_time = if t.seconds > 0 {
-        duration(t.seconds)
-    } else {
-        "0m".into()
-    };
-    if wide {
-        o.push_str(&format!(
-            "  {}{:<44}{:>10}{:>10}{}\n",
+        push_wrapped(
+            &mut o,
+            "BIGGEST WASTE, MEASURED ON THIS COMPUTER'S LOGS",
+            0,
+            inner,
             st.bold,
-            "WASTED",
-            total_time,
-            money(t.usd),
-            st.reset
-        ));
-    } else {
-        o.push_str(&format!(
-            "  {}WASTED  {total_time}  {}{}\n",
-            st.bold,
-            money(t.usd),
-            st.reset
-        ));
+            st.reset,
+        );
+        o.push('\n');
     }
-    if r.spend_usd > 0.0 {
-        let share = 100.0 * t.usd / r.spend_usd;
-        o.push_str(&format!(
-            "  {}of {} spent at API rates ({share:.0}% of it){}\n",
+    for (i, f) in r.findings.iter().take(LEAD).enumerate() {
+        let head = format!("{}. {}", i + 1, f.title);
+        push_wrapped(&mut o, &head, 0, inner, st.bold, st.reset);
+        push_wrapped(&mut o, &size_text(f, api), 3, inner, st.accent, st.reset);
+        push_wrapped(
+            &mut o,
+            &format!("Measured: {}", f.measured),
+            3,
+            inner,
             st.dim,
-            money(r.spend_usd),
-            st.reset
-        ));
-    }
-    if let Some(p) = &r.previous {
-        let dt = t.seconds - p.totals.seconds;
-        let dm = t.usd - p.totals.usd;
-        let sign = |x: f64| if x < 0.0 { "−" } else { "+" };
-        let label = format!("vs previous {} days", r.window.days);
-        let a = format!("{}{}", sign(dt as f64), duration(dt.abs()));
-        let b = format!("{}{}", sign(dm), money(dm.abs()));
-        if wide {
-            o.push_str(&format!(
-                "  {}{label:<44}{a:>10}{b:>10}{}\n",
-                st.dim, st.reset
-            ));
-        } else {
-            o.push_str(&format!("  {}{label}: {a} {b}{}\n", st.dim, st.reset));
+            st.reset,
+        );
+        push_wrapped(&mut o, &format!("Fix: {}", f.fix), 3, inner, "", "");
+        if !f.action.is_empty() {
+            push_wrapped(
+                &mut o,
+                &format!("→ {}", f.action),
+                3,
+                inner,
+                st.accent,
+                st.reset,
+            );
         }
+        o.push('\n');
     }
-    o.push('\n');
-    if 15 + r.operator_type.name.chars().count() <= inner {
-        o.push_str(&format!(
-            "  OPERATOR TYPE  {}{}{}\n",
-            st.accent, r.operator_type.name, st.reset
-        ));
-    } else {
-        o.push_str(&format!(
-            "  OPERATOR TYPE\n  {}{}{}\n",
-            st.accent, r.operator_type.name, st.reset
-        ));
+
+    if let Some(c) = &r.code {
+        o.push_str(&format!("  {}CODE THE AGENTS WROTE{}\n", st.bold, st.reset));
+        let largest: Vec<String> = c
+            .largest
+            .iter()
+            .map(|(d, n)| format!("{} ({})", count(*n), short_day(d)))
+            .collect();
+        push_wrapped(
+            &mut o,
+            &format!(
+                "{} added in {}; the median session added {}.",
+                pl(c.lines, "line"),
+                pl(c.sessions, "session"),
+                count(c.median)
+            ),
+            3,
+            inner,
+            st.accent,
+            st.reset,
+        );
+        if c.sessions > 1 {
+            push_wrapped(
+                &mut o,
+                &format!(
+                    "The {} largest sessions: {}, together {} of all lines.",
+                    ["", "one", "two", "three"]
+                        .get(largest.len())
+                        .copied()
+                        .unwrap_or(""),
+                    largest.join(", "),
+                    share(c.largest_share)
+                ),
+                3,
+                inner,
+                "",
+                "",
+            );
+        }
+        push_wrapped(
+            &mut o,
+            &format!("Measured: {}", c.measured),
+            3,
+            inner,
+            st.dim,
+            st.reset,
+        );
+        push_wrapped(&mut o, &format!("Fix: {}", c.fix), 3, inner, "", "");
+        o.push('\n');
     }
-    for chunk in wrap(r.operator_type.line, inner) {
-        o.push_str(&format!("  {chunk}\n"));
+
+    if !r.habits.is_empty() {
+        push_wrapped(&mut o, "HABITS, COUNTED", 0, inner, st.bold, st.reset);
+        for h in &r.habits {
+            push_wrapped(
+                &mut o,
+                &format!("{}: {}", h.title, count(h.count)),
+                0,
+                inner,
+                st.bold,
+                st.reset,
+            );
+            push_wrapped(
+                &mut o,
+                &format!("Measured: {}", h.measured),
+                3,
+                inner,
+                st.dim,
+                st.reset,
+            );
+            push_wrapped(&mut o, &format!("Fix: {}", h.fix), 3, inner, "", "");
+        }
+        o.push('\n');
     }
-    o.push('\n');
-    for chunk in wrap(&format!("\u{201c}{}\u{201d}", r.closing), inner) {
-        o.push_str(&format!("  {chunk}\n"));
+
+    // The rest, one line each.
+    let mut rest: Vec<(String, String)> = r
+        .findings
+        .iter()
+        .skip(LEAD)
+        .map(|f| (f.title.to_owned(), size_text(f, api)))
+        .collect();
+    for l in &r.categories {
+        let v = match l.key {
+            "idle-on-you" if l.count > 0 => {
+                format!("{} over {}", hours(l.seconds), pl(l.count, "wait"))
+            }
+            "limit-wait" if l.count > 0 => {
+                format!("{} over {}", hours(l.seconds), pl(l.count, "stop"))
+            }
+            _ => continue,
+        };
+        rest.push((l.label.to_owned(), v));
     }
-    o.push('\n');
+    if !rest.is_empty() {
+        o.push_str(&format!("  {}THE REST{}\n", st.bold, st.reset));
+        let wide = inner >= 66;
+        for (label, v) in rest {
+            if wide && label.chars().count() + v.chars().count() + 4 <= inner {
+                let lw = inner - v.chars().count() - 1;
+                o.push_str(&format!("  {} {v}\n", dots(&label, lw)));
+            } else {
+                push_wrapped(&mut o, &label, 0, inner, "", "");
+                push_wrapped(&mut o, &v, 3, inner, "", "");
+            }
+        }
+        o.push('\n');
+    }
+
+    o.push_str(&rule('─'));
+    let mut notes = vec![
+        "Weighted tokens = input + cache write × 1.25 + cache read × 0.1 + output × 5. Each token is counted in one finding at most.".to_owned(),
+        "Agent time is summed over sessions running at once, so it can exceed the window.".to_owned(),
+    ];
     let read: Vec<String> = r
         .harnesses
         .iter()
         .map(|h| format!("{} ({} files)", h.name, count(h.files)))
         .collect();
-    let mut notes = vec![format!(
+    notes.push(format!(
         "Read: {}.",
         if read.is_empty() {
             "nothing".into()
         } else {
             read.join(", ")
         }
-    )];
+    ));
     let not_read: Vec<&str> = r
         .skipped
         .iter()
@@ -425,31 +521,18 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
             count(unpriced)
         ));
     }
-    for n in notes {
-        for chunk in wrap(&n, inner) {
-            o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
-        }
-    }
-    let billing = if r.billing == "api-equivalent" {
-        "Dollars are API list prices for these tokens (read 4 Dec 2026). You have a subscription sign-in, so this is the API-equivalent, not your bill."
+    notes.push(if r.billing == "api-equivalent" {
+        "Dollars are API list prices (read 4 Dec 2026); with a subscription this is the API-equivalent, not your bill.".to_owned()
     } else {
-        "Dollars are API list prices for these tokens (read 4 Dec 2026)."
-    };
-    for chunk in wrap(billing, inner) {
-        o.push_str(&format!("  {}{chunk}{}\n", st.dim, st.reset));
+        "Dollars are API list prices (read 4 Dec 2026).".to_owned()
+    });
+    notes.push(
+        "Read-only; nothing left this computer. Every rule: foremain audit --explain".to_owned(),
+    );
+    for n in notes {
+        push_wrapped(&mut o, &n, 0, inner, st.dim, st.reset);
     }
-    o.push_str(&format!(
-        "  {}Read-only. Nothing left this computer.{}\n\n",
-        st.dim, st.reset
-    ));
-    o.push_str(&format!(
-        "  Share it   {}foremain audit --share{}\n",
-        st.bold, st.reset
-    ));
-    o.push_str(&format!(
-        "  Fix it     {}github.com/dfarrel1/foremain{}\n\n",
-        st.bold, st.reset
-    ));
+    o.push('\n');
     o
 }
 

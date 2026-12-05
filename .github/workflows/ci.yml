@@ -356,7 +356,7 @@ jobs:
           docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" \
             -e FOREMAIN_BASE_URL=http://127.0.0.1:8000/rel -e FOREMAIN_NO_ATTESTATION=1 "$NODE_IMAGE" sh -euc '
               export HOME=/tmp/home && mkdir -p "$HOME"
-              sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v1\"" /tmp/a.json
+              sh /install.sh --audit --no-save --json > /tmp/a.json && grep -q "\"schema\": \"audit.v2\"" /tmp/a.json
               test ! -e "$HOME/.local/bin/foremain"
               test -z "$(ls -d /tmp/foremain-* 2>/dev/null)"
             '

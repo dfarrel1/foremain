@@ -9,9 +9,11 @@
     clippy::cast_possible_wrap
 )]
 
+pub mod findings;
+pub mod fmt;
+pub mod habits;
 pub mod image;
 pub mod model;
-pub mod persona;
 pub mod prices;
 pub mod readers;
 pub mod render;
@@ -27,16 +29,16 @@ use serde_json::{Value, json};
 
 use model::Session;
 use readers::{Format, Homes, Store};
-use render::{OperatorType, Previous, Read, Receipt, Skipped, Style, Totals, Window};
+use render::{Previous, Read, Receipt, Skipped, Style, Totals, Window};
 
 /// The clap command.
 pub fn command() -> Command {
     Command::new("audit")
-        .about("A receipt of the time and money your agents wasted this week, from the logs on this computer (design 35)")
+        .about("The biggest measured sources of agent waste on this computer's logs, each with its fix (design 35)")
         .arg(Arg::new("since").long("since").value_name("7d|30d|YYYY-MM-DD").default_value("7d").help("Window start: a number of days back, or a date"))
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the receipt as JSON (audit.v1)"))
+        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the result as JSON (audit.v2)"))
         .arg(Arg::new("no-save").long("no-save").action(ArgAction::SetTrue).help("Do not append this receipt's numbers to the local history file"))
-        .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue).help("Print each category's rule and what removes it"))
+        .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue).help("Print how each finding and category is measured and what removes it"))
         .arg(Arg::new("image").long("image").value_name("FILE.png").help("Also write the share image to this file (SVG when the name ends in .svg)"))
         .arg(Arg::new("size").long("size").value_name("landscape|portrait").default_value("landscape").help("The image's shape: landscape 1200x630 (X, LinkedIn) or portrait 1080x1350 (phones)"))
         .arg(Arg::new("share").long("share").action(ArgAction::SetTrue).help("Write both images, copy one to the clipboard and open a prefilled post; foremAIn uploads nothing"))
@@ -120,8 +122,8 @@ pub fn gather(
                     let n = next.load(std::sync::atomic::Ordering::Relaxed).min(total);
                     eprint!(
                         "\r  Reading {} of {} agent session files ({gb:.1} GB) on this computer...",
-                        persona::count(n as u64),
-                        persona::count(total as u64)
+                        fmt::count(n as u64),
+                        fmt::count(total as u64)
                     );
                     std::thread::sleep(std::time::Duration::from_millis(200));
                 }
@@ -190,7 +192,7 @@ fn history_path(home: &Path) -> PathBuf {
     state.join("foremain/audit/history.jsonl")
 }
 
-fn from_history(path: &Path, before: i64) -> Option<Totals> {
+fn from_history(path: &Path, before: i64) -> Option<(Totals, Option<f64>)> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -199,15 +201,20 @@ fn from_history(path: &Path, before: i64) -> Option<Totals> {
                 .and_then(Value::as_i64)
                 .is_some_and(|u| u <= before)
         })
-        .map(|v| Totals {
-            seconds: v
-                .pointer("/wasted/seconds")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-            usd: v
-                .pointer("/wasted/usd")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
+        .map(|v| {
+            (
+                Totals {
+                    seconds: v
+                        .pointer("/wasted/seconds")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0),
+                    usd: v
+                        .pointer("/wasted/usd")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                },
+                v.get("work_share").and_then(Value::as_f64),
+            )
         })
 }
 
@@ -221,13 +228,16 @@ fn save_history(path: &Path, r: &Receipt, until: i64) -> std::io::Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut f = o.open(path)?;
     let line = json!({
-        "schema": "audit-history.v1",
+        "schema": "audit-history.v2",
         "until_unix": until,
         "window": r.window,
         "wasted": r.wasted,
         "spend_usd": r.spend_usd,
         "categories": r.categories.iter().map(|l| json!({"key": l.key, "count": l.count, "seconds": l.seconds, "usd": l.usd})).collect::<Vec<_>>(),
-        "operator_type": r.operator_type.name,
+        "work_share": r.tokens.work,
+        "findings": r.findings.iter().map(|f| json!({"key": f.key, "share": f.share, "amount": f.amount, "usd": f.usd})).collect::<Vec<_>>(),
+        "code_lines": r.code.as_ref().map_or(0, |c| c.lines),
+        "habits": r.habits.iter().map(|h| json!({"key": h.key, "count": h.count})).collect::<Vec<_>>(),
         "version": foremain_core::VERSION,
     });
     writeln!(f, "{line}")
@@ -260,14 +270,17 @@ pub fn audit(o: &Opts) -> Receipt {
         .any(|s| s.calls.first().is_some_and(|c| c.ts < o.since - len / 2));
     let previous = if reaches_back {
         let p = rules::measure(&clipped(&sessions, o.since - len, o.since - 1), o.offset);
+        let sp = render::split(&p);
         Some(Previous {
             totals: render::totals(&p),
             from: "logs",
+            work_share: (sp.weighted > 0.0).then_some(sp.work),
         })
     } else {
-        from_history(&history_path(&o.homes.home), o.since + 3600).map(|t| Previous {
+        from_history(&history_path(&o.homes.home), o.since + 3600).map(|(t, w)| Previous {
             totals: t,
             from: "history",
+            work_share: w,
         })
     };
     let harnesses = counts
@@ -291,9 +304,8 @@ pub fn audit(o: &Opts) -> Receipt {
             })
         })
         .collect();
-    let p = persona::pick(&m);
     Receipt {
-        schema: "audit.v1",
+        schema: "audit.v2",
         version: foremain_core::VERSION,
         window: Window {
             since: foremain_core::time::utc_seconds(o.since),
@@ -312,21 +324,78 @@ pub fn audit(o: &Opts) -> Receipt {
             "api"
         },
         prices_read_on: prices::READ_ON,
+        tokens: render::split(&m),
+        findings: findings::findings(&m),
+        code: findings::code(&m, o.offset),
+        habits: findings::habits(&m),
         categories: render::lines(&m),
         wasted: render::totals(&m),
         previous,
-        operator_type: OperatorType {
-            name: p.name,
-            line: p.line,
-        },
-        closing: persona::closing(&m),
     }
 }
 
 /// `--explain`.
 pub fn explain() -> String {
+    let mut o = String::from(
+        "FINDINGS (ranked by share; each weighted token is counted in one finding at most)\n\n",
+    );
+    let rows = [
+        (
+            "Long sessions",
+            "Model calls whose context (input + cache write + cache read) is over 200,000 tokens: the part of each call's weighted input past 200k.",
+            "End the session at each task boundary; carry a handoff note, not the transcript.",
+        ),
+        (
+            "Waiting and polling",
+            "Model calls whose tool was a wait or a CI poll (sleep, until, Monitor, gh pr checks, gh run, --watch): their weighted tokens.",
+            "Wait in one shell command that returns when the thing is done.",
+        ),
+        (
+            "Git and PR upkeep",
+            "Model calls whose tool was git or gh housekeeping: their weighted tokens.",
+            "Script the routine sequence; merge with gh pr merge --auto.",
+        ),
+        (
+            "Status and messaging",
+            "Model calls with no work tool (replies, summaries, to-do updates) or that message other agents: their weighted tokens.",
+            "Ask for one report when the task ends.",
+        ),
+        (
+            "Context cached again",
+            "A call after a pause of over 5 minutes that writes 50,000 tokens or more to the cache: the write over a cache hit.",
+            "Answer within 5 minutes or end the session first.",
+        ),
+        (
+            "Slow commands run again",
+            "A shell command of 60 s or more run again unchanged in the same session within 30 minutes: agent time of the repeats, as a share of active agent time.",
+            "Probe the one question in seconds (the inchworm skill).",
+        ),
+        (
+            "Failing commands run again",
+            "A failed shell command run again with no edit in between: agent time of the repeats.",
+            "Read the error and change something first.",
+        ),
+        (
+            "Code the agents wrote",
+            "Lines added by edit tools per session (new lines of each edit, every line of a written file, + lines of a patch); the largest sessions by size and date.",
+            "Size the ask; plan and expected diff size first; read before merging; delete more than you add when simplifying.",
+        ),
+    ];
+    for (name, rule, fix) in rows {
+        o.push_str(&format!(
+            "{name}\n  measured: {rule}\n  fix:      {fix}\n\n"
+        ));
+    }
+    o.push_str("HABITS (counted)\n\n");
+    for h in findings::HABITS {
+        o.push_str(&format!(
+            "{}\n  fix:      {}\n  change:   {}\n\n",
+            h.title, h.fix, h.action
+        ));
+    }
+    o.push_str("Weighted tokens = input + cache write x 1.25 + cache read x 0.1 + output x 5.\nWork = edit, read, build-test calls; overhead = wait, ci-poll, git-pr, messaging, status, tooling; other = the rest.\n\nCATEGORIES (in the JSON and THE REST)\n\n");
     let rules = [
-        "A shell command fails, and the identical command runs again in the same session with nothing in between that could change a file (no edit, no build, no other command but reads, waits and messages). Each such run counts while it keeps failing.",
+        "A shell command fails, and the identical command runs again in the same session with nothing in between that could change a file.",
         "A shell command runs 60 seconds or more and the identical command runs again in the same session within 30 minutes.",
         "Tool calls that poll CI (gh pr checks, gh run, --watch) or wait (sleep, Monitor), and the model calls that asked for them.",
         "From a usage-limit notice to the session's next model call.",
@@ -335,12 +404,8 @@ pub fn explain() -> String {
         "Model calls whose context is over 200,000 tokens: the input cost of the part past 200k.",
         "Shell commands foremAIn's guards refuse (force push, hard reset, branch -D, clean -f, ...), counted once per session.",
     ];
-    let mut o = String::new();
     for (i, meta) in rules::META.iter().enumerate() {
-        o.push_str(&format!(
-            "{}\n  rule: {}\n  fix:  {} ({})\n\n",
-            meta.label, rules[i], meta.fix, meta.status
-        ));
+        o.push_str(&format!("{}\n  rule: {}\n\n", meta.label, rules[i]));
     }
     o.push_str("Every number is read from the agent logs on this computer. Nothing leaves it.\n");
     o
