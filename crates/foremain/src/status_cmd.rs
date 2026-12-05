@@ -2,13 +2,14 @@
 //! when it changes (design 25.5). Coordinators read the post, or run the
 //! command once; no session runs status turns on a timer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::session_view::{self, Row};
+use foremain_core::stalled;
 use foremain_core::status_board::{self, PrLine};
 use foremain_forge::{Check, CheckState, Op, PrQuery, StateFilter, Support};
 
@@ -77,6 +78,13 @@ fn rows(ctx: &Ctx) -> Vec<Row> {
         hs.into_iter().filter_map(|h| h.join().ok()).collect()
     });
     rows.extend(remote.into_iter().flatten());
+    // Computers not read over SSH, from their published summaries.
+    if let Some(bus) = config.bus.as_deref() {
+        crate::sessions::recover::add_published(
+            &mut rows,
+            crate::sessions::recover::published_rows(ctx, bus),
+        );
+    }
     session_view::settle(&mut rows, ctx.now);
     rows
 }
@@ -175,14 +183,95 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         for l in &lines {
             println!("{l}");
         }
+        // Stalled bus requests, read from the bus the keeper posts to.
+        if let Some(bus) = ctx.config.bus.as_deref() {
+            let msgs = messages(&ctx, bus).unwrap_or_default();
+            for s in stalled::stalls(&rows, &msgs, ctx.now)
+                .iter()
+                .filter(|s| s.key.starts_with("request:"))
+            {
+                println!("stalled {}", s.what);
+            }
+        }
     }
     ExitCode::SUCCESS
 }
 
-/// The keeper's pass: every [`KEEPER_EVERY_SECS`], compute the status and,
-/// when a bus is configured and a line differs from the last post, post the
-/// change (topic `status`). Returns a line for the keeper's log when it
-/// posted or failed.
+/// The bus messages of `bus` the watch would show (the recent part of each
+/// namespace), with answers linked.
+fn messages(ctx: &Ctx, bus: &str) -> Result<Vec<foremain_core::bus_view::Msg>, String> {
+    let mut r =
+        crate::bus_watch::Reader::new(&ctx.env, &[bus.to_owned()]).map_err(|e| format!("{e:#}"))?;
+    r.poll();
+    Ok(r.messages())
+}
+
+/// Post `msg` to `bus` with `topic`, addressed to `to` when given.
+fn post(ctx: &Ctx, bus: &str, topic: &str, to: Option<&str>, msg: String) -> Result<(), String> {
+    let opened =
+        foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)).map_err(|e| e.to_string())?;
+    let o = foremain_bus::ops::PostOpts {
+        level: "info".into(),
+        topic: topic.into(),
+        to: to.map_or_else(Vec::new, |t| vec![t.to_owned()]),
+        msg,
+        force: true,
+        ..Default::default()
+    };
+    foremain_bus::ops::post(&opened.bus, &opened.identity, &o).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Post the status when a line differs from the last post.
+fn status_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<Option<usize>, String> {
+    let lines = status_board::lines(rows, &prs(rows));
+    let path = ctx.keeper_dir().join("status.last");
+    let before: Vec<String> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let Some(msg) = status_board::change(&before, &lines) else {
+        return Ok(None);
+    };
+    post(ctx, bus, "status", None, msg)?;
+    let text = serde_json::to_vec(&lines).map_err(|e| e.to_string())?;
+    state::write_private(&path, &text).map_err(|e| e.to_string())?;
+    Ok(Some(lines.len()))
+}
+
+/// Send each stalled wait's resolver its notice: once, and once more after
+/// [`stalled::REPEAT_SECS`] (design 25.5). Returns how many were sent.
+fn stalled_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<usize, String> {
+    let msgs = messages(ctx, bus)?;
+    let all = stalled::stalls(rows, &msgs, ctx.now);
+    let path = ctx.keeper_dir().join("stalled-notified.json");
+    let sent: BTreeMap<String, stalled::Sent> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let mut posted = Vec::new();
+    for (s, last) in stalled::due(&all, &sent, ctx.now) {
+        post(
+            ctx,
+            bus,
+            "stalled",
+            s.to.as_deref(),
+            stalled::notice(s, last),
+        )?;
+        posted.push(s.key.as_str());
+    }
+    let now_sent = stalled::record(&sent, &all, &posted, ctx.now);
+    if now_sent != sent {
+        let text = serde_json::to_vec(&now_sent).map_err(|e| e.to_string())?;
+        state::write_private(&path, &text).map_err(|e| e.to_string())?;
+    }
+    Ok(posted.len())
+}
+
+/// The keeper's pass, every [`KEEPER_EVERY_SECS`] when a bus is configured:
+/// post the status when a line changed (topic `status`), and send stalled
+/// waits' notices (topic `stalled`). Returns a line for the keeper's log
+/// when it posted or failed.
 pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<String> {
     let bus = ctx.config.bus.clone()?;
     if last.is_some_and(|t| t.elapsed() < Duration::from_secs(KEEPER_EVERY_SECS)) {
@@ -190,31 +279,21 @@ pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<String> {
     }
     *last = Some(Instant::now());
     let rows = rows(ctx);
-    let lines = status_board::lines(&rows, &prs(&rows));
-    let path = ctx.keeper_dir().join("status.last");
-    let before: Vec<String> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let msg = status_board::change(&before, &lines)?;
-    let post = || -> Result<(), String> {
-        let opened =
-            foremain_bus::ops::open(&ctx.env, &ctx.home, Some(&bus)).map_err(|e| e.to_string())?;
-        let o = foremain_bus::ops::PostOpts {
-            level: "info".into(),
-            topic: "status".into(),
-            msg,
-            force: true,
-            ..Default::default()
-        };
-        foremain_bus::ops::post(&opened.bus, &opened.identity, &o).map_err(|e| e.to_string())?;
-        let text = serde_json::to_vec(&lines).map_err(|e| e.to_string())?;
-        state::write_private(&path, &text).map_err(|e| e.to_string())
-    };
-    Some(match post() {
-        Ok(()) => format!("status: posted a change ({} lines)", lines.len()),
-        Err(e) => format!("status: {e}"),
-    })
+    let mut said = Vec::new();
+    match status_pass(ctx, &bus, &rows) {
+        Ok(Some(n)) => said.push(format!("status: posted a change ({n} lines)")),
+        Ok(None) => {}
+        Err(e) => said.push(format!("status: {e}")),
+    }
+    match stalled_pass(ctx, &bus, &rows) {
+        Ok(0) => {}
+        Ok(n) => said.push(format!(
+            "stalled: sent {n} notice{}",
+            if n == 1 { "" } else { "s" }
+        )),
+        Err(e) => said.push(format!("stalled: {e}")),
+    }
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 #[cfg(test)]
