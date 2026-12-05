@@ -2559,7 +2559,7 @@ Every computer runs its own resource check, so a computer that fills up or overl
 placement:
   roles:
     laptop: interactive
-    cloud-workhorse: build
+    build-1: build
   heavy: ['^make\b']   # optional, regexes on one command segment
 ```
 

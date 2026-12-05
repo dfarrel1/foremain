@@ -58,8 +58,8 @@ fn path_of(ctx: &GuardContext, value: &str) -> Option<String> {
     ctx.resolve(&ctx.cwd, &v)
 }
 
-/// The home folder's entry `path` is in or is (`/home/p/x` for
-/// `/home/p/x/y`): the one a command making `path` would create when it is
+/// The home folder's entry `path` is in or is (`/srv/u/x` for
+/// `/srv/u/x/y`): the one a command making `path` would create when it is
 /// missing (`mkdir -p`, a build folder, a clone all make their parents).
 fn top_entry(ctx: &GuardContext, path: &str) -> Option<String> {
     let home = ctx.home.as_deref()?.trim_end_matches('/');

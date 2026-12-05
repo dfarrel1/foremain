@@ -4,7 +4,7 @@
 
 use foremain_core::guard::{Facts, GuardContext, GuardId, WorktreeKind, check_shell};
 
-/// The home folder `/home/p` holds `src`, `.cache` and `.bashrc`.
+/// The home folder `/srv/u` holds `src`, `.cache` and `.bashrc`.
 struct Home;
 
 impl Facts for Home {
@@ -15,19 +15,13 @@ impl Facts for Home {
         None
     }
     fn exists(&self, path: &str) -> bool {
-        [
-            "/home/p",
-            "/home/p/src",
-            "/home/p/.cache",
-            "/home/p/.bashrc",
-        ]
-        .contains(&path)
+        ["/srv/u", "/srv/u/src", "/srv/u/.cache", "/srv/u/.bashrc"].contains(&path)
     }
 }
 
 fn ctx(cwd: &str) -> GuardContext {
     let mut c = GuardContext::new(cwd);
-    c.home = Some("/home/p".into());
+    c.home = Some("/srv/u".into());
     c
 }
 
@@ -39,11 +33,11 @@ fn refused(cmd: &str, cwd: &str) -> Option<String> {
 
 #[test]
 fn cargo_build_folders_in_the_home_folder_are_refused_with_where_to_build() {
-    let wt = "/home/p/src/goatcore";
+    let wt = "/srv/u/src/proj";
     for c in [
         "CARGO_TARGET_DIR=~/c1-target cargo build --release",
         "export CARGO_TARGET_DIR=$HOME/c1-j14 && cargo test",
-        "env CARGO_TARGET_DIR=/home/p/c1-node1 cargo test",
+        "env CARGO_TARGET_DIR=/srv/u/c1-node1 cargo test",
         "cargo test --target-dir ~/c1-run7b",
         "cargo build --target-dir=${HOME}/c1-state/x",
     ] {
@@ -57,7 +51,7 @@ fn cargo_build_folders_in_the_home_folder_are_refused_with_where_to_build() {
     assert!(
         refused("cargo build --target-dir=${HOME}/c1-state/x", wt)
             .unwrap()
-            .contains("new entry in the home folder: /home/p/c1-state\n")
+            .contains("new entry in the home folder: /srv/u/c1-state\n")
     );
 }
 
@@ -65,16 +59,13 @@ fn cargo_build_folders_in_the_home_folder_are_refused_with_where_to_build() {
 fn folders_clones_worktrees_and_files_in_the_home_folder_are_refused() {
     for (c, cwd) in [
         ("mkdir -p ~/c1-state", "/tmp"),
-        ("mkdir newdir", "/home/p"),
+        ("mkdir newdir", "/srv/u"),
         ("git clone https://example.org/x.git ~/x", "/tmp"),
-        (
-            "git -C ~/src/goatcore worktree add ~/wt-lane -b lane",
-            "/tmp",
-        ),
+        ("git -C ~/src/proj worktree add ~/wt-lane -b lane", "/tmp"),
         ("curl -sL -o ~/dl.tar.gz https://example.org/a", "/tmp"),
-        ("echo /home/p/src/wt > ~/goatcore.last-worktree", "/tmp"),
-        ("printf x > notes.txt", "/home/p"),
-        ("git clone git@example.org:o/repo.git", "/home/p"),
+        ("echo /srv/u/src/wt > ~/proj.last-worktree", "/tmp"),
+        ("printf x > notes.txt", "/srv/u"),
+        ("git clone git@example.org:o/repo.git", "/srv/u"),
     ] {
         assert!(refused(c, cwd).is_some(), "not refused: {c} (in {cwd})");
     }
@@ -86,14 +77,14 @@ fn existing_entries_deeper_paths_bare_words_and_stated_reasons_pass() {
         ("echo 'alias x=y' >> ~/.bashrc", "/tmp"),
         ("mkdir -p ~/src/github.com/o/r", "/tmp"),
         (
-            "CARGO_TARGET_DIR=~/.cache/cargo-target/goatcore cargo build",
+            "CARGO_TARGET_DIR=~/.cache/cargo-target/proj cargo build",
             "/tmp",
         ),
-        ("cargo build", "/home/p/src/goatcore"),
-        ("ps -o pid,comm", "/home/p"),
-        ("mkdir -p /tmp/claude/scratch", "/home/p"),
-        ("git clone https://example.org/x.git", "/home/p/src"),
-        ("echo x > /dev/null", "/home/p"),
+        ("cargo build", "/srv/u/src/proj"),
+        ("ps -o pid,comm", "/srv/u"),
+        ("mkdir -p /tmp/claude/scratch", "/srv/u"),
+        ("git clone https://example.org/x.git", "/srv/u/src"),
+        ("echo x > /dev/null", "/srv/u"),
         (
             "FOREMAIN_ALLOW=home-root FOREMAIN_REASON='the person asked for ~/notes' mkdir ~/notes",
             "/tmp",

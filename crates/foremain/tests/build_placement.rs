@@ -16,15 +16,15 @@ fn placement() -> Placement {
         heavy: vec![Regex::new(r"^make\b").unwrap()],
         targets: vec![
             Target {
-                machine: "workhorse".into(),
-                route: "workhorse".into(),
+                machine: "build-2".into(),
+                route: "build-2".into(),
                 load_per_core: Some(0.6),
                 disk_free: Some(50_000_000_000),
                 age_min: Some(4),
             },
             Target {
-                machine: "cloud-workhorse".into(),
-                route: "cloud-workhorse".into(),
+                machine: "build-1".into(),
+                route: "build-1".into(),
                 load_per_core: Some(0.05),
                 disk_free: Some(400_000_000_000),
                 age_min: Some(2),
@@ -34,8 +34,8 @@ fn placement() -> Placement {
 }
 
 fn ctx() -> GuardContext {
-    let mut c = GuardContext::new("/home/p/src/repo");
-    c.home = Some("/home/p".into());
+    let mut c = GuardContext::new("/srv/u/src/repo");
+    c.home = Some("/srv/u".into());
     c
 }
 
@@ -53,20 +53,19 @@ fn a_cargo_build_on_an_interactive_machine_names_the_least_loaded_build_machine(
     assert_eq!(r.guard, GuardId::BuildPlacement);
     assert_eq!(r.what, "cargo test");
     assert!(
-        r.text.contains(
-            "Run it on cloud-workhorse (load 0.05 per core, 400 GB free, read 2 min ago)"
-        ),
+        r.text
+            .contains("Run it on build-1 (load 0.05 per core, 400 GB free, read 2 min ago)"),
         "{}",
         r.text
     );
     assert!(
         r.text
-            .contains("ssh cloud-workhorse 'cd ~/src/repo && cargo +nightly -q test --workspace'"),
+            .contains("ssh build-1 'cd ~/src/repo && cargo +nightly -q test --workspace'"),
         "{}",
         r.text
     );
     assert!(
-        r.text.contains("Other build machines: workhorse."),
+        r.text.contains("Other build machines: build-2."),
         "{}",
         r.text
     );
@@ -79,7 +78,7 @@ fn light_commands_build_machines_and_unconfigured_roles_pass() {
         "cargo fmt --all",
         "cargo --version",
         "git status",
-        "ssh cloud-workhorse 'cargo test'",
+        "ssh build-1 'cargo test'",
     ] {
         assert_eq!(run(c, &placement()), None, "{c}");
     }
@@ -118,7 +117,7 @@ fn a_build_machine_with_no_reading_comes_after_those_with_one() {
         },
     );
     let names: Vec<&str> = p.ranked().iter().map(|t| t.machine.as_str()).collect();
-    assert_eq!(names, ["cloud-workhorse", "workhorse", "spare"]);
+    assert_eq!(names, ["build-1", "build-2", "spare"]);
     p.targets.retain(|t| t.machine == "spare");
     let r = run("cargo build", &p).unwrap();
     assert!(r.text.contains("no recent reading"), "{}", r.text);

@@ -621,7 +621,7 @@ mod users_tests {
             parse_ps(ps, true),
             ["rustc 4.0G", "cargo 2.0G", "Code Helper 1.0G"]
         );
-        let du = "125829120\t/home/p/src\n2097152\t/home/p/.cache\n230686720\t/home/p\n";
-        assert_eq!(parse_du(du, "/home/p"), ["src 120G", ".cache 2G"]);
+        let du = "125829120\t/srv/u/src\n2097152\t/srv/u/.cache\n230686720\t/srv/u\n";
+        assert_eq!(parse_du(du, "/srv/u"), ["src 120G", ".cache 2G"]);
     }
 }

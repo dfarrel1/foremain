@@ -8,7 +8,7 @@
 //! placement:
 //!   roles:
 //!     laptop: interactive
-//!     cloud-workhorse: build
+//!     build-1: build
 //!   heavy:            # optional, regexes on one command segment
 //!     - '^make\b'
 //! ```
@@ -139,7 +139,7 @@ pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -
 mod tests {
     use super::*;
 
-    const CFG: &str = "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    cloud-workhorse: build\n    spare: build\n  heavy:\n    - '^make\\b'\n";
+    const CFG: &str = "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    build-1: build\n    spare: build\n  heavy:\n    - '^make\\b'\n";
 
     #[test]
     fn the_config_names_roles_in_order_and_the_cache_ranks_build_machines() {
@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(c.heavy, ["^make\\b"]);
         let mut cache = BTreeMap::new();
         cache.insert(
-            "cloud-workhorse".to_owned(),
+            "build-1".to_owned(),
             Reading {
                 at: 1000,
                 load_per_core: 0.1,
@@ -168,10 +168,10 @@ mod tests {
         let names: Vec<&str> = p.ranked().iter().map(|t| t.machine.as_str()).collect();
         assert_eq!(
             names,
-            ["cloud-workhorse", "spare"],
+            ["build-1", "spare"],
             "a stale reading counts as none"
         );
-        assert!(!placement(&c, "cloud-workhorse", &cache, 1000).interactive);
+        assert!(!placement(&c, "build-1", &cache, 1000).interactive);
         assert_eq!(config("sessions: {}\n").0.roles.len(), 0);
     }
 }
