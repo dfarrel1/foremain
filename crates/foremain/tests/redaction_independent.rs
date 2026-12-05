@@ -266,7 +266,8 @@ fn the_security_utilities_corpus_is_measured_and_does_not_regress() {
 /// clones trufflehog at a pinned commit and records what its detectors
 /// report while their own tests run; it is used under trufflehog's own
 /// licence (AGPL-3.0) and never committed or redistributed with foremAIn.
-/// Without `FOREMAIN_TRUFFLEHOG_DUMP` naming that record, the test prints
+/// The test is ignored unless run with `--ignored`, so CI lists it as
+/// skipped. Without `FOREMAIN_TRUFFLEHOG_DUMP` naming that record, it prints
 /// that it was skipped and why; with it, a record that is missing, empty or
 /// short of samples fails the test.
 ///
@@ -280,6 +281,7 @@ fn the_security_utilities_corpus_is_measured_and_does_not_regress() {
 /// of #81 missed 140) and the held-out half was measured once, with the
 /// rules frozen: 17 of 744 (the rules of #81: 115).
 #[test]
+#[ignore = "needs the trufflehog record: run tests/trufflehog-dump.sh, set FOREMAIN_TRUFFLEHOG_DUMP, and pass --ignored"]
 fn the_trufflehog_held_out_half_is_measured() {
     use sha2::{Digest, Sha256};
     let Ok(path) = std::env::var("FOREMAIN_TRUFFLEHOG_DUMP") else {

@@ -7,7 +7,7 @@
 # `the_trufflehog_held_out_half_is_measured` in redaction_independent.rs.
 #
 #   bash crates/foremain/tests/trufflehog-dump.sh DIR OUT
-#   FOREMAIN_TRUFFLEHOG_DUMP=OUT cargo test -p foremain --test redaction_independent trufflehog -- --nocapture
+#   FOREMAIN_TRUFFLEHOG_DUMP=OUT cargo test -p foremain --test redaction_independent trufflehog -- --ignored --nocapture
 #
 # Needs git and Go.
 set -eu
