@@ -36,6 +36,10 @@ On macOS, Claude Code keeps one sign-in in the keychain for every config directo
 
 The keeper sends a stopped session only Escape, Enter, `/exit`, the resume command and a fixed continue text. `capacity::keys_are_free` refuses any keystroke that picks a menu option or text naming credits, funds, upgrades or purchases, so it can never accept a paid add-on.
 
+## GitHub identities
+
+Several GitHub identities on one machine (your own account, an organization, a client) are set up by folder, not by switching: see [github.md](github.md#several-owners-and-identities-on-one-machine), after [MULTI-GIT-USERS.md](https://github.com/dfarrel1/dots/blob/main/MULTI-GIT-USERS.md) in the dots repository.
+
 ## Least privilege
 
 | Grant | Why |

@@ -15,3 +15,13 @@ are hand-laid isometric SVG inline in the page; every colour is a `site.css` tok
 | 2 | cards, 390 px | `site.css`'s `.card` padding inset the figures | The page uses `site.css`'s card with no inner padding around a figure |
 
 Checked at 1440 and 390 px, light and dark: no sideways scroll; the map scrolls inside its frame on a phone.
+
+## Editor review of PR #36
+
+| Item | Change |
+|---|---|
+| Nine repeated "agent can / cannot / left to you" blocks | One table, one row per area, under "Every grant is narrow enough to hand to an agent"; the cards keep two lines and the commands |
+| Lead with the boundary figure | The map sits in the hero, under the title, in the first screen |
+| Prior work for accounts | The identity section of `docs/setup/github.md` follows dots' MULTI-GIT-USERS.md: identity by folder, SSH host aliases, `gh` checked per owner, no wrapper |
+| Design system | Built on `site/design/system.css` components (intro, block, flow, cmd, cards, drill, stack tables, fig); the illustrations take every colour from its tokens through `light-dark()` and `color-mix()`; the page is off `style::PENDING` |
+| Light and dark | Every picture is inline SVG on the tokens, so each scheme draws its own; the home tile is rendered in both (`assets/tiles/setup.jpg`, `setup-dark.jpg`) |

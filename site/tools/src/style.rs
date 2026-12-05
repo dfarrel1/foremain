@@ -27,7 +27,6 @@ pub const PENDING: &[&str] = &[
     "inchworm/",
     "security/",
     "wip/",
-    "setup/",
     "audit/",
 ];
 
