@@ -759,3 +759,28 @@ fn every_reportable_class_has_its_scenes_on_the_page() {
         missing.join("\n")
     );
 }
+
+/// Writes the site's example run: the fixture logs above, through the real
+/// binary, as JSON and as the 72-column terminal receipt, into the folder
+/// named by `FOREMAIN_SITE_EXAMPLE`. Run it by hand to refresh
+/// site/audit/data: `FOREMAIN_SITE_EXAMPLE=site/audit/data cargo test -p
+/// foremain --test audit write_the_site_example -- --ignored`.
+#[test]
+#[ignore = "writes site/audit/data; run by hand"]
+fn write_the_site_example() {
+    let out = std::path::PathBuf::from(
+        std::env::var("FOREMAIN_SITE_EXAMPLE").expect("set FOREMAIN_SITE_EXAMPLE to a folder"),
+    );
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
+    let json = audit(d.path(), &["--json", "--no-save"], None);
+    let v = json_of(&json);
+    std::fs::write(
+        out.join("example.json"),
+        serde_json::to_string_pretty(&v).unwrap() + "\n",
+    )
+    .unwrap();
+    let text = audit(d.path(), &["--no-save"], None);
+    assert!(text.status.success());
+    std::fs::write(out.join("terminal.txt"), &text.stdout).unwrap();
+}

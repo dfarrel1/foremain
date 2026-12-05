@@ -6,10 +6,6 @@
 <style>
 /* Work in progress: dated status per capability. The design system's tokens; the evidence bar is the
    page's one picture: four steps, green for proven, blue for built, hatched for not yet exercised. */
-.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:var(--s-4);margin:var(--s-5) 0 0}
-.scale div{border-top:2px solid var(--ink);padding-top:var(--s-2)}
-.scale b{display:block;font:600 28px/1.15 var(--mono);color:var(--accent)}
-.scale span{color:var(--quiet);font-size:var(--fs-2)}
 .key{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);color:var(--quiet);font-size:var(--fs-2);margin:var(--s-1) 0 var(--s-3)}
 .lv{display:inline-flex;gap:2px;vertical-align:middle}
 .lv i{display:block;width:15px;height:9px;background:var(--rule)}
@@ -53,17 +49,12 @@ td.c{font-weight:600}td small{display:block;color:var(--quiet);font-weight:400}
 <p class="kicker">Work in progress</p>
 <h1>What's proven so far, and at what scale</h1>
 <p class="dek">Each capability, the evidence behind it, and where it still breaks. A snapshot of 5 December 2026; the code is the record.</p>
-<div class="scale">
-<div><b>1</b><span>person has used it so far</span></div>
-<div><b>1</b><span>agent tool in daily use (Claude Code)</span></div>
-<div><b>4–6</b><span>machines: a laptop, workstations, cloud hosts</span></div>
-<div><b>40–50</b><span>agent sessions at once, the most so far</span></div>
-</div>
+
 </div></header>
 
 <section class="block"><div class="wrap">
 <h2>Capability by capability</h2>
-<div class="key"><span><span class="lv l4"><i></i><i></i><i></i><i></i></span> proven in daily use at the scale above</span><span><span class="lv l3"><i></i><i></i><i></i><i></i></span> proven, still breaking at the top of that scale</span><span><span class="lv l2"><i></i><i></i><i></i><i></i></span> built and tested, little real use</span><span><span class="lv l1"><i></i><i></i><i></i><i></i></span> not yet exercised</span></div>
+<div class="key"><span><span class="lv l4"><i></i><i></i><i></i><i></i></span> proven in daily use</span><span><span class="lv l3"><i></i><i></i><i></i><i></i></span> proven, still breaking at the largest scale tried</span><span><span class="lv l2"><i></i><i></i><i></i><i></i></span> built and tested, little real use</span><span><span class="lv l1"><i></i><i></i><i></i><i></i></span> not yet exercised</span></div>
 <div class="scroll"><table class="stack">
 <thead><tr><th>Capability</th><th>Evidence</th><th>What the evidence is</th><th>Where it is still weak</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
@@ -94,7 +85,7 @@ const R=[
 ['Tracks and worktrees: one branch per piece of work',3,'Daily practice for over a year.','With 40 or more agents on one repository, branch conflicts and pull-request upkeep become a large share of the effort.'],
 ['Telemetry (OpenTelemetry) and saved queries',3,'Running across machines; it is how the figures on this page were found.','Machine names can split one machine into several in the reports.'],
 ['foremain top: one view of every session and job',3,'In use all day; fixed for the largest scale.','The fix for the largest scale is days old.'],
-['Many agent sessions working one program together',2,'Has delivered large amounts of merged work.','The least proven part. At 40–50 sessions only about a quarter of model use goes to the work itself; the rest is coordination, waiting and very long contexts.'],
+['Many agent sessions working one program together',2,'Has delivered large amounts of merged work.','The least proven part: as sessions are added, coordination, waiting and very long contexts take a growing share of model use.'],
 ['Recovering sessions after a restart',2,'Built with tests.','The full restart drill has not been run.'],
 ['The inchworm check before runs over 30 minutes',2,'Built; in use since 5 December, enforced on the job relay.','Days of use, not months.'],
 ['Routing work to specialist AI tools (images, video)',2,'Built and in use.','Days of use.'],
