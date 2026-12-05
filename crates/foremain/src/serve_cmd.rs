@@ -215,6 +215,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
 }
 
 fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCode {
+    if let Some(why) = crate::doctor::isolation_refusal("foremain serve") {
+        return fail("", &why);
+    }
     let addr = m
         .get_one::<String>("listen")
         .cloned()
