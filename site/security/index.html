@@ -116,14 +116,14 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <h2>Two sets foremAIn did not write</h2>
 <p>Each sample is a line with a secret in it; a miss is a sample whose secret is still in the output.</p>
 <div class="scroll"><table>
-<thead><tr><th>Set</th><th class="n">Samples</th><th>Tuned against</th><th class="n">Missed before</th><th class="n">Missed now</th></tr></thead>
+<thead><tr><th>Set</th><th class="n">Samples</th><th>Tuned against</th><th class="n">Missed at its first measurement</th><th class="n">Missed now</th></tr></thead>
 <tbody>
-<tr><td>foremAIn's own corpus (above)</td><td class="n">357</td><td>yes</td><td class="n">256</td><td class="n">0</td></tr>
-<tr><td>gitleaks true positives, 214 rules (MIT)</td><td class="n">1,017</td><td>yes</td><td class="n">318</td><td class="n">3</td></tr>
-<tr><td>Nosey Parker examples, 168 rules (Apache 2.0)</td><td class="n">359</td><td>no</td><td class="n">122</td><td class="n">95</td></tr>
+<tr><td>foremAIn's own corpus (above)</td><td class="n">357</td><td>yes</td><td class="n">256, by the activity stream's function that redaction replaced (#4)</td><td class="n">0, since #4</td></tr>
+<tr><td>gitleaks true positives, 214 rules (MIT)</td><td class="n">1,017</td><td>yes</td><td class="n">318, by the rules of #4</td><td class="n">3</td></tr>
+<tr><td>Nosey Parker examples, 168 rules (Apache 2.0)</td><td class="n">359</td><td>no</td><td class="n">122, by the rules of #4</td><td class="n">95</td></tr>
 <tr><td><b>All three</b></td><td class="n"><b>1,733</b></td><td></td><td class="n"><b>696</b></td><td class="n"><b>98</b></td></tr>
 </tbody></table></div>
-<p>Benign texts changed: 0 of 36 in foremAIn's corpus. Lines of foremAIn's own documents changed: 1 of 4,033. Tests: <code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code>.</p>
+<p>Benign texts changed: 0 of 36 in foremAIn's corpus. Lines of foremAIn's own design document, README, team guide and changelog changed: 1, of about 4,000 (<code>foremains_own_documents_are_left_alone</code>, which fails above 1). Tests: <code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code>.</p>
 </div></section>
 
 <section class="block"><div class="wrap">
