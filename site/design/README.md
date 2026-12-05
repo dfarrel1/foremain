@@ -62,7 +62,9 @@ figures and the header up to `--page-wide` (1400 px), running text at most `--me
 
 ## The real material is one click away
 
-A page explains and illustrates; the source stays in the repository. Never paste a source file,
+A page explains and illustrates; the source stays in the repository. A link to a line of a
+Markdown file carries `?plain=1` (`SKILL.md?plain=1#L19-L21`): GitHub ignores the line on a rendered
+`.md` and opens its top. **Checked.** Never paste a source file,
 a skill's text or long code into a page. Each claim and each part of a figure links to the exact
 file, at the exact line where it matters, on GitHub main. A quote is at most one sentence, and only
 where the exact wording is the point. A command a reader will run is shown whole (`.cmd`).
@@ -72,7 +74,8 @@ where the exact wording is the point. A command a reader will run is shown whole
 Every picture reads in both schemes. **Checked:** an `<img>` of a capture, a table or a figure
 sits in a `<picture>` with a `<source media="(prefers-color-scheme: dark)">`, or is an SVG drawn
 with `currentColor` or these tokens; a picture that reads on both (a photo, a drawn scene) carries
-`data-theme="neutral"`. A terminal capture is drawn in the terminal tokens, so it follows the scheme.
+`data-theme="neutral"`; so does a render of a printed page or a slide (white paper reads on both).
+A terminal capture is drawn in the terminal tokens, so it follows the scheme.
 A screenshot of a page is taken twice, once in each scheme. The home showcase tiles are the top of
 each page's first screen, at a size where the headline is readable, in light and in dark.
 
