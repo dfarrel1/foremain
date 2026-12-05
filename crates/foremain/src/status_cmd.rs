@@ -3,6 +3,7 @@
 //! command once; no session runs status turns on a timer.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -180,22 +181,38 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         let doc = serde_json::json!({ "lines": lines, "prs": prs });
         println!("{doc}");
     } else {
-        for l in &lines {
-            println!("{l}");
-        }
         // Stalled bus requests, read from the bus the keeper posts to.
+        let mut requests = Vec::new();
         if let Some(bus) = ctx.config.bus.as_deref() {
             let msgs = messages(&ctx, bus).unwrap_or_default();
-            for s in stalled::stalls(&rows, &msgs, ctx.now)
-                .iter()
+            requests = stalled::stalls(&rows, &msgs, ctx.now)
+                .into_iter()
                 .filter(|s| s.key.starts_with("request:"))
-            {
-                println!("stalled {}", s.what);
-            }
+                .map(|s| s.what)
+                .collect();
+        }
+        for l in text(&lines, &requests, std::io::stdout().is_terminal()) {
+            println!("{l}");
         }
     }
     ExitCode::SUCCESS
 }
+
+/// What `foremain status` prints without `--json`: the lines, then each
+/// stalled bus request. With nothing to show, a person at a terminal is
+/// told what was checked; piped output stays empty, so a script reading it
+/// sees no lines.
+fn text(lines: &[String], stalled_requests: &[String], terminal: bool) -> Vec<String> {
+    let mut out: Vec<String> = lines.to_vec();
+    out.extend(stalled_requests.iter().map(|w| format!("stalled {w}")));
+    if out.is_empty() && terminal {
+        out.push(NOTHING_TO_REPORT.to_owned());
+    }
+    out
+}
+
+/// The line a terminal shows when no status line applies.
+const NOTHING_TO_REPORT: &str = "nothing to report: no job runners, jobs held by the inchworm check, stalled sessions, stalled bus requests or open pull requests";
 
 /// The bus messages of `bus` the watch would show (the recent part of each
 /// namespace), with answers linked.
@@ -308,6 +325,18 @@ mod tests {
             required,
             source: Source::Forge,
         }
+    }
+
+    #[test]
+    fn nothing_to_report_only_on_a_terminal() {
+        assert_eq!(text(&[], &[], true), vec![NOTHING_TO_REPORT.to_owned()]);
+        assert_eq!(text(&[], &[], false), Vec::<String>::new());
+        let lines = vec!["runner m1: 2/4 slots".to_owned()];
+        assert_eq!(text(&lines, &[], true), lines);
+        assert_eq!(
+            text(&[], &["request r1 from a (5 min)".to_owned()], true),
+            vec!["stalled request r1 from a (5 min)".to_owned()]
+        );
     }
 
     #[test]
