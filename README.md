@@ -1,124 +1,122 @@
-# foremAIn
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wordmark-dark.webp">
+    <img src="docs/readme/wordmark-light.webp" alt="foremAIn" width="360">
+  </picture>
+</p>
 
-foremAIn runs coding agents on engineering work with a person in charge. It is one Rust binary, wired into the agent's harness through hooks. It refuses destructive git before it runs, puts each piece of work on its own branch and worktree, passes messages between sessions and computers, and shows every session in one view.
+<p align="center"><strong>Guards, tracks and a bus for coding agents, with a person in charge.</strong></p>
 
-**Status: 0.x, so formats may change.** Command output, configuration files and record formats can change between releases.
+<p align="center">
+  <a href="https://github.com/dfarrel1/foremain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/dfarrel1/foremain/ci.yml?branch=main&label=ci"></a><!-- no-personal: allow (badge service) -->
+  <a href="https://github.com/dfarrel1/foremain/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dfarrel1/foremain?label=release"></a><!-- no-personal: allow (badge service) -->
+  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue"></a><!-- no-personal: allow (badge service) -->
+  <a href="#install"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757"></a><!-- no-personal: allow (badge service) -->
+  <a href="https://dfarrel1.github.io/foremain/"><img alt="Project site" src="https://img.shields.io/badge/site-dfarrel1.github.io%2Fforemain-2f7d4f"></a><!-- no-personal: allow (badge service) -->
+</p>
 
-| | |
-|---|---|
-| **Proven** | One operator, every day, on Claude Code: the guards, tracks, the bus, sessions and the tools below |
-| **Experimental** | Teams; harnesses other than Claude Code (Codex CLI, Gemini CLI, Antigravity, pi, Hermes, plain git); the phone page |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/top-dark.webp">
+    <img src="docs/readme/top-light.webp" alt="foremain top in a terminal: eight sessions on three computers, sorted into needs you, working, stopped and done, with each account's weekly limit at the bottom." width="780">
+  </picture>
+</p>
 
-Experimental means not in daily use yet: expect rough edges and changes. The table below says which parts are built and which are only written.
+foremAIn is one Rust binary that wires into a coding agent's hooks: Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and passes messages between sessions on every computer you use. `foremain top` shows all of those sessions in one view, the ones waiting for a person first.
 
-Work in progress: what is proven, and at what scale. [site/wip/index.html](site/wip/index.html) rates each capability by its evidence, as of 5 December 2026.
-
-The project page is in [site/](site/index.html); it is served at [dfarrel1.github.io/foremain](https://dfarrel1.github.io/foremain/). The design is in [docs/design.md](docs/design.md); its first lines say what is built and what is designed.
-
-What is in the binary today. Each row is built unless it says written (code and tests on fixture input, not yet measured against the real tool); how far each harness adapter has been checked is in [docs/harnesses.md](docs/harnesses.md).
-
-| Area | Commands |
-|---|---|
-| Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>`; the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
-| Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale`; the binary also answers as `work` for the track verbs |
-| Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
-| Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch` |
-| Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
-| Audit | `foremain audit [--since 7d] [--json] [--explain]`: a receipt of the time and money agents spent on waste foremAIn removes, read from Claude Code, Codex and pi logs on this computer; read-only, no network (design 35) |
-| Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
-| Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |
-| Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
-| Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
-| Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
-| Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
-
-Every other command prints "designed, not built" and exits 2.
+It is in daily use by one person, on Claude Code, across a few machines. Teams, the other harnesses and the phone page are experimental; the [work-in-progress page](https://dfarrel1.github.io/foremain/wip/) rates each capability by its evidence.
 
 ## Install
-
-Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. You need `curl` (or `wget`) and `git` 2.25 or newer.
-
-**1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
 ```
 
-The script checks each archive against the release's `SHA256SUMS` and stops on a mismatch. When the GitHub CLI (`gh`) is installed it also checks each archive's build attestation with `gh attestation verify`. It never uses `sudo`, never edits your shell startup files and wires no harness. Two settings, as environment variables before `sh`:
+This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin` for macOS or Linux, after checking each archive against the release's `SHA256SUMS`. It never uses `sudo` and wires nothing. Then wire your agent:
 
-| Variable | Use |
+| Agent | Wire it |
 |---|---|
-| `FOREMAIN_VERSION=v0.1.0` | Install that release instead of the latest |
-| `FOREMAIN_BASE_URL=<url>` | Download from a mirror or a local directory (`https://`, `http://` or `file://`) holding the archives and `SHA256SUMS` |
+| Claude Code | In Claude Code: `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` |
+| Codex CLI | `foremain adapter install codex --apply`, then approve the hooks with `/hooks` in `codex` |
+| Gemini CLI, Antigravity, pi, Hermes | `foremain adapter install <gemini\|antigravity\|pi\|hermes> --apply` |
+| Any other agent, plain git | `foremain adapter install git --apply` |
 
-**From source.** You need a C compiler and linker (on Debian and Ubuntu: `sudo apt-get install build-essential`) and Rust from [rustup](https://rustup.rs); the clone's `rust-toolchain.toml` makes rustup fetch the pinned Rust 1.100.0 on the first build. This puts `foremain` and `abusd` in `~/.cargo/bin`, which rustup adds to your PATH, and takes a few minutes:
+Without `--apply`, `adapter install` shows the change and writes nothing. In each repository you work in, `foremain adopt` writes `.foremain.yaml`; commit it. [docs/install.md](docs/install.md) has the full steps: building from source, PATH, `foremain doctor`, pinning a version and installing from a mirror.
 
-```sh
-git clone https://github.com/dfarrel1/foremain.git
-cd foremain
-cargo install --path crates/foremain --locked
-cargo install --path crates/abusd --locked
-```
+## A one-minute tour
 
-The binary answers as `work` for the track verbs when it is called by that name: `ln -s foremain ~/.cargo/bin/work` (or `~/.local/bin/work`).
+**Destructive git is refused before it runs.** The same refusal reaches Claude Code's pre-tool hook, every other harness's hook, and a `git` shim that covers people and agents with no hooks. Each refusal names the safe alternative and the one-shot override.
 
-**2. Put the install directory on your PATH** if it is not already: `~/.local/bin` for the script (it says when it is missing), `~/.cargo/bin` from source. Add the line to your shell's startup file and open a new shell:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/guard-dark.webp">
+  <img src="docs/readme/guard-light.webp" alt="git reset --hard in a terminal, refused by the foremAIn git shim with the reason, safer alternatives and the override FOREMAIN_ALLOW=destructive-git." width="640">
+</picture>
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
+**Each piece of work is a track, on its own branch and worktree.** The main checkout stays on trunk; `foremain track release` refuses until the branch is merged.
 
-**3. Check the install.** `foremain doctor` prints one line per check and a fix for each one that fails:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/track-dark.webp">
+  <img src="docs/readme/track-light.webp" alt="foremain track start parser: the track record is picked up and a worktree is ready on branch track/parser.">
+</picture>
 
-```sh
-foremain --version
-foremain doctor
-```
+**Sessions talk over the bus.** Agents in any harness post requests, decisions and status; a request stays open until someone acknowledges it. `abusd` carries the bus between computers over TLS, signed.
 
-**4. Wire foremAIn into your harness.** The install script prints the line for each harness it found on your PATH. Run `adapter install` inside the repository you work in (or pass `--user` for user-level config, where the harness has one). It shows the change and writes nothing until you add `--apply`. Install and sign in to the harness itself first; foremAIn does not install it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/bus-dark.webp">
+  <img src="docs/readme/bus-light.webp" alt="foremain bus watch: requests, an acknowledgement, an owner's decision and status lines from sessions on three computers.">
+</picture>
 
-| Harness | Command |
-|---|---|
-| Claude Code | From a release: in Claude Code, `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain`. From a clone instead: start Claude Code with `claude --plugin-dir <path to your clone>` |
-| Codex CLI | `foremain adapter install codex`, then the same with `--apply`. Then start `codex` and approve the hooks with `/hooks`; Codex runs a project's hooks only once you trust the project and its hooks |
-| Gemini CLI, Antigravity, pi, Hermes | `foremain adapter install gemini` (or `antigravity`, `pi`, `hermes`), then with `--apply` |
-| Any other agent, plain git | `foremain adapter install git`, then with `--apply` |
+Every picture here is the `foremain` 0.1.0 release binary, run in a terminal against an example repository and fixture sessions on three computers.
 
-In the repository, `adapter install codex --apply` writes `.codex/hooks.json` and a managed block in `AGENTS.md`, and it installs the skills in `~/.agents/skills`. Commit the two repository files or ignore them as your project prefers. `foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
+## What is in it
 
-**5. Adopt each repository you work in.** `foremain adopt` writes `.foremain.yaml` (tracks, the bus and the main-checkout guards on) and adds `.foremain/worktrees/` to `.gitignore`; commit both. Without it, track worktrees show as untracked files in the repository. `foremain adopt --local` adds only the ignore line to `.git/info/exclude` and commits nothing.
+| Capability | What it does | Status |
+|---|---|---|
+| [Guards](https://dfarrel1.github.io/foremain/#what) | Refuse `git reset --hard`, force pushes, forced worktree removal and edits to the main checkout, in every harness's hook and in a `git` shim | Daily use |
+| [Tracks](https://dfarrel1.github.io/foremain/#what) | One record, branch and worktree per piece of work; `track start`, `status`, `release` | Daily use |
+| [Bus](https://dfarrel1.github.io/foremain/#bus) | Messages between sessions and computers; `bus post --wait-ack` waits for the answer | Daily use |
+| [`foremain top`](https://dfarrel1.github.io/foremain/#top) | Every session of every harness on every computer, with each account's limits | Daily use |
+| [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Daily use |
+| [Skills](skills/) | Tracks, the bus, close-out, handoff, inchworm and eleven more, scored with and without the skill below | Built |
+| [Audit](https://dfarrel1.github.io/foremain/audit/) | `foremain audit`: the time and money agents spent on waste this week, read from local logs, no network | Built |
+| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Experimental |
+| [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
-```sh
-foremain adopt
-git add .foremain.yaml .gitignore && git commit -m "adopt foremAIn"
-```
-
-### Run the audit without installing
-
-Either of these prints the `foremain audit` receipt and leaves nothing installed (design 35.10):
-
-```sh
-npx foremain audit
-curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh -s -- --audit
-```
+Every command, grouped by area, is in [docs/commands.md](docs/commands.md).
 
 ## Skill evals
 
-Each skill is scored on cases in [evals/](evals/) (design 15.5), with the skill and without it. A case scores the weight of its passed graders over their total: commands the skill calls for, required content, and a rubric judged by Claude Haiku. Each skill has one over-application case where the right behaviour is to leave the skill unused; those count toward the score the same way.
+Each skill is scored on cases in [evals/](evals/), run with the skill installed and without it. A case scores the weight of its passed graders over their total: commands the skill calls for, required content, and a rubric judged by Claude Haiku. Each skill has one over-application case, where the right behaviour is to leave the skill unused.
 
-| Skill | Cases | Codex CLI 0.172.0, with skill | Without | Delta |
-|---|---|---|---|---|
-| bus | 3 | 0.78 | 0.33 | +0.44 |
-| closeout | 3 | 0.78 | 0.50 | +0.28 |
-| loose-end | 3 | 0.56 | 0.33 | +0.22 |
-| track | 3 | 0.78 | 0.56 | +0.22 |
-| inchworm | 2 | 0.42 | 0.80 | -0.38 |
-| All 14 | 14 | 0.68 | 0.48 | +0.20 |
+The agent under test is **Codex CLI 0.172.0**, run by `cargo xtask eval-codex --tag published`. Claude Code scores are added when its run completes.
 
-Codex CLI: one run per case and arm, `cargo xtask eval-codex --tag published`, 4 December 2026; the three track cases 5 December 2026. Claude Code scores are added when its run completes.
+| Skill | Cases | Runs per case and arm | With skill | Without | Delta | Measured |
+|---|---|---|---|---|---|---|
+| bus | 3 | 1 | 0.78 | 0.33 | +0.44 | 4 December 2026 |
+| closeout | 3 | 1 | 0.78 | 0.50 | +0.28 | 4 December 2026 |
+| loose-end | 3 | 1 | 0.56 | 0.33 | +0.22 | 4 December 2026 |
+| track | 3 | 1 | 0.78 | 0.56 | +0.22 | 5 December 2026 |
+| inchworm | 2 | 6 | 0.79 | 0.66 | +0.13 | 5 December 2026 |
+| All 14 | 14 | | 0.73 | 0.46 | +0.27 | |
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [Project site](https://dfarrel1.github.io/foremain/) | What foremAIn is and how it differs, with live captures |
+| [Work in progress](https://dfarrel1.github.io/foremain/wip/) | Each capability rated by its evidence |
+| [docs/design.md](docs/design.md) | The design; its first lines say what is built and what is designed |
+| [docs/install.md](docs/install.md) | Every install path and setting |
+| [docs/commands.md](docs/commands.md) | Every command |
+| [docs/harnesses.md](docs/harnesses.md) | How far each harness adapter has been checked |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
+
+foremAIn is 0.x: command output, configuration files and record formats can change between releases.
 
 ## Contributing
 
 Take an issue before you start on it, so no two people or agents work on the same one. `foremain issue take <number>` assigns it to you, comments on it, and starts a track tied to it; when someone else holds it, the command names them and starts nothing. `foremain issue list --free` shows the issues nobody holds. Open one pull request per change from the track's branch; the pull request that closes the issue releases it.
+
+## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

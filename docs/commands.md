@@ -1,0 +1,20 @@
+# Commands
+
+Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --help` prints the options of each one. A row is built unless it says written: written means code and tests on fixture input, not yet measured against the real tool. How far each harness adapter has been checked is in [harnesses.md](harnesses.md); the full surface, built and designed, is in [design section 8](design.md#8-command-surface).
+
+| Area | Commands |
+|---|---|
+| Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>`; the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
+| Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale`; the binary also answers as `work` for the track verbs |
+| Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
+| Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch` |
+| Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
+| Audit | `foremain audit [--since 7d] [--json] [--explain]`: a receipt of the time and money agents spent on waste foremAIn removes, read from Claude Code, Codex and pi logs on this computer; read-only, no network ([design 35](design.md)) |
+| Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
+| Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |
+| Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
+| Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
+| Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
+| Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
+
+Every other command prints "designed, not built" and exits 2.
