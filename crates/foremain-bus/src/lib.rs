@@ -15,6 +15,7 @@ pub mod location;
 pub mod mcp;
 pub mod ops;
 pub mod service;
+pub mod syncssh;
 
 pub use env::Env;
 

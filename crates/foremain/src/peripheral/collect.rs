@@ -47,6 +47,8 @@ pub struct Inputs {
     pub version: VersionFn,
     /// The process exists.
     pub alive: AliveFn,
+    /// CPU, memory and disk, read by the caller (30.8).
+    pub resources: Option<foremain_core::peripheral_resources::Resources>,
 }
 
 impl std::fmt::Debug for Inputs {
@@ -105,6 +107,7 @@ pub fn fingerprint(i: &Inputs) -> Fingerprint {
         harnesses,
         projects,
         sessions: sessions.into_iter().map(|(s, _)| s).collect(),
+        resources: i.resources.clone(),
     }
 }
 
@@ -708,6 +711,7 @@ mod tests {
             extra_cwds: vec![],
             version: Box::new(|p| (p == "claude").then(|| "2.1.336 (Claude Code)".to_owned())),
             alive: Box::new(|pid| pid == 42),
+            resources: None,
         }
     }
 
