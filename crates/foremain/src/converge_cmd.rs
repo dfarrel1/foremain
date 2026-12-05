@@ -171,6 +171,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 fix_drift: m.get_flag("fix-drift"),
                 to: m.get_one::<String>("to").cloned(),
                 now: crate::sessions::ctx::unix_now(),
+                targets: crate::peripheral::converge_targets().ok(),
             };
             match foremain_converge::converge(&p, &opts) {
                 Ok(r) if m.get_flag("json") => {

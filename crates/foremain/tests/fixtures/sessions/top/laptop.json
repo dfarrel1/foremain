@@ -139,5 +139,21 @@
  },
  "buses": [
   "bus team-bus: last from buildbox 1m"
- ]
+ ],
+ "resources": {
+  "at": 1799999990,
+  "cores": 8,
+  "load1": 12.2,
+  "load5": 11.0,
+  "load15": 9.0,
+  "mem_total": 17179869184,
+  "mem_available": 3221225472,
+  "disks": [
+   {
+    "mount": "/",
+    "total": 1067299373056,
+    "available": 536870912000
+   }
+  ]
+ }
 }
