@@ -122,5 +122,5 @@ fn mention_parsing() {
     assert!(built(&["track", "start"]));
     assert!(built(&["asks"]));
     assert!(built(&["loop", "run"]));
-    assert!(!built(&["fun", "deal"]));
+    assert!(!built(&["instructions", "render"]));
 }
