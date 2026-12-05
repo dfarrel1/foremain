@@ -36,8 +36,6 @@ sha2.workspace = true
 # The share image of `foremain audit` (design 35.9): SVG to PNG in-process,
 # with the fonts compiled in and no system fonts.
 resvg = { version = "0.50", default-features = false, features = ["text"] }
-# The habit detectors of `foremain audit` (design 35.12).
-regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case", "unicode-bool"] }
 # Terminal column widths for the `fun` card frame.
 unicode-width = "0.2"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }

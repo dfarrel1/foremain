@@ -217,7 +217,7 @@ pub const REGISTRY: &[Class] = &[
         title: "Waiting and polling inside model turns",
         measure: "tokens",
         fix: "Wait in the shell, not in model turns: one blocking command that returns when the thing is done, so the model wakes once.",
-        action: "gh pr checks <pr> --watch (or until <check>; do sleep 30; done) as a single command",
+        action: "foremain wait pr <n> checks (or gh pr checks <n> --watch) as a single command",
         detect: polling,
     },
     Class {

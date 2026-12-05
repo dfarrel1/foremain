@@ -2882,7 +2882,7 @@ Each token-measured finding is a share of all weighted tokens in the window, the
 | Finding | Measured | Fix | Command or setting |
 |---|---|---|---|
 | `long-sessions` | Calls whose context is over 200,000 tokens: the part of each call's weighted input past 200k; with the share of calls and the number of sessions | End the session when its task is done; start the next in a new one with a short handoff note | `/clear` (Claude Code) or `/new` (Codex) at each task boundary |
-| `polling` | What is left of calls whose activity is `wait` or `ci-poll` | Wait in one shell command that returns when the thing is done | `gh pr checks <pr> --watch`, or `until <check>; do sleep 30; done`, as one command |
+| `polling` | What is left of calls whose activity is `wait` or `ci-poll` | Wait in one shell command that returns when the thing is done | `foremain wait pr <n> checks` (8.1), or `gh pr checks <n> --watch`, as one command |
 | `pr-upkeep` | What is left of `git-pr` calls | One script for the routine sequence; the forge merges when checks pass | `gh pr merge --auto --squash` |
 | `status` | What is left of `status` and `messaging` calls | One report when the task ends; message other agents on a change only | a line in `CLAUDE.md` or `AGENTS.md` |
 | `recache` | The `cache-expired` rule of 35.3, in weighted tokens: cache-write tokens × (1.25 − 0.1) | Answer within 5 minutes, or end the session before a break | `/clear` before a break |
