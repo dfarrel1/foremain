@@ -28,9 +28,10 @@ cargo run --manifest-path site/tools/Cargo.toml -- capture           # rebuild f
 python3 -m http.server 8000 --directory site                          # preview at http://127.0.0.1:8000/
 ```
 
-`check` loads the page in headless Chrome (`$CHROME`, else Chrome on `PATH` or the macOS
-application) in the light and the dark scheme, at 1440 and 390 px, and fails when the page
-scrolls sideways, a command box is cut off, an output box is cut off at 1440 px, a `<pre>`
+`check` loads the landing page and the audit page in headless Chrome (`$CHROME`, else Chrome
+on `PATH` or the macOS application) in the light and the dark scheme, at 1440, 1280 and 390 px,
+and fails when a page scrolls sideways, an element's right edge passes the page (inside a box
+that scrolls on its own excepted), a command box is cut off, an output box is cut off at 1440 px, a `<pre>`
 carries no `data-box` mark, or any visible text has less than 4.5:1 contrast (3:1 for large
 text). It also fails when either run is not in the scheme it asked for.
 
