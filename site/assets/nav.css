@@ -94,6 +94,6 @@
 
 /* the inchworm: its head beside the name in the header, the whole mascot on a slate tile in the footer */
 .fm-home { display: inline-flex; align-items: center; gap: 8px; }
-.fm-mark { display: block; width: 30px; height: 30px; flex: none; }
-.fm-mascot { display: inline-block; margin: 0 0 12px; padding: 8px 10px; background: #15202b; border-radius: 10px; line-height: 0; }
-.fm-mascot img { display: block; width: 112px; height: auto; }
+.fm-mark { display: block; width: auto; height: 40px; flex: none; }
+.fm-lockup { display: inline-block; margin: 0 0 12px; line-height: 0; }
+.fm-foot-mark { display: block; width: auto; height: 56px; }

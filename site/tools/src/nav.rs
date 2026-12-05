@@ -318,16 +318,27 @@ fn home_current(from: &str) -> &'static str {
     }
 }
 
+/// The compact lockup (the name with the inchworm on it) from the brand
+/// folder, light or dark with the reader's colour scheme. Every header and
+/// footer draws the name and logo through this one function.
+fn lockup(from: &str, class: &str) -> String {
+    format!(
+        "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{}\"><img class=\"{class}\" src=\"{}\" alt=\"foremAIn\" width=\"471\" height=\"179\"></picture>",
+        href(from, "assets/brand/lockup-dark.svg"),
+        href(from, "assets/brand/lockup-light.svg")
+    )
+}
+
 /// The header for the page at `from` (a path under `site/`).
 pub fn render(from: &str) -> String {
     let me = PAGES.iter().find(|e| e.path == from);
     let my_group = me.map_or("", group_of);
     let mut s = format!(
-        "\n<link rel=\"stylesheet\" href=\"{}\">\n<header class=\"fm-nav\">\n<a class=\"fm-home\" href=\"{}\"{}><img class=\"fm-mark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>fore<span>m<b>AI</b>n</span></span></a>",
+        "\n<link rel=\"stylesheet\" href=\"{}\">\n<header class=\"fm-nav\">\n<a class=\"fm-home\" href=\"{}\"{}>{}</a>",
         href(from, "assets/nav.css"),
         href(from, "index.html"),
         home_current(from),
-        href(from, "assets/icon.svg")
+        lockup(from, "fm-mark")
     );
     if let Some(e) = me.filter(|e| e.path != "index.html") {
         s.push_str(&format!("<span class=\"fm-here\">{}</span>", e.label));
@@ -409,9 +420,9 @@ pub fn render_foot(from: &str) -> String {
     }
     s.push_str("<nav class=\"fm-map\" aria-label=\"Every page\">\n");
     s.push_str(&format!(
-        "<div><h2>foremAIn</h2><a class=\"fm-mascot\" href=\"{}\"><img src=\"{}\" alt=\"The foremAIn inchworm: a hard hat and a wrench\" width=\"112\" height=\"80\"></a><ul><li><a href=\"{}\"{}>Home</a></li><li><a href=\"{GITHUB}\">GitHub</a></li></ul></div>\n",
+        "<div><a class=\"fm-lockup\" href=\"{}\">{}</a><ul><li><a href=\"{}\"{}>Home</a></li><li><a href=\"{GITHUB}\">GitHub</a></li></ul></div>\n",
         href(from, "index.html"),
-        href(from, "assets/brand/mascot-dark.svg"),
+        lockup(from, "fm-foot-mark"),
         href(from, "index.html"),
         home_current(from)
     ));

@@ -23,7 +23,7 @@ below its ceiling, runs this skill headless with a turn cap and a wall-clock
 cap, checks that the page and its Markdown were written, and posts the page's
 path on the bus. `--dry-run` collects the bundle and prints the prompt without
 a model run. The keeper starts it once a day when `review.inchworm.at` is set
-in the foremain config. A session asked for the review interactively runs
+in foremAIn's config. A session asked for the review interactively runs
 `foremain review inchworm --dry-run` for the bundle and then does the review
 itself.
 
