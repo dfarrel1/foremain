@@ -12,6 +12,24 @@ use serde::Serialize;
 /// Directories never scanned when the tree is not a git checkout.
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules"];
 
+/// Third-party files kept byte for byte as their project published them, by
+/// path and the SHA-256 of the published file. The scan skips such a file only
+/// while its bytes match, so any edit to it is scanned again.
+const VENDORED: &[(&str, &str)] = &[(
+    // three.js r160 (MIT), npm three@0.160.0 build/three.module.min.js: the Web
+    // Audio property names in it hold a listed word as a substring.
+    "site/history/vendor/three/three.module.min.js",
+    "3e690ac7d180b0aadf0891bea39eec643e29e2d3e75c99b18689518665f69ba6",
+)];
+
+/// Whether `rel` is a [`VENDORED`] file with exactly its published bytes.
+fn is_vendored(rel: &str, bytes: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    VENDORED
+        .iter()
+        .any(|(path, sum)| *path == rel && hex::encode(Sha256::digest(bytes)) == *sum)
+}
+
 /// Result of a scan.
 #[derive(Debug, Serialize)]
 pub struct Report {
@@ -103,7 +121,7 @@ pub fn scan(root: &Path, needles_text: Option<&str>) -> std::io::Result<Report> 
     let mut files_scanned = 0;
     for rel in &files {
         let bytes = std::fs::read(root.join(rel))?;
-        if bytes.iter().take(8192).any(|b| *b == 0) {
+        if bytes.iter().take(8192).any(|b| *b == 0) || is_vendored(rel, &bytes) {
             continue;
         }
         files_scanned += 1;
@@ -274,5 +292,31 @@ mod tests {
             default_needles_path(&env),
             Some(PathBuf::from("/h/.config/foremain/needles"))
         );
+    }
+
+    #[test]
+    fn a_vendored_file_is_skipped_only_while_its_bytes_match() {
+        let (path, _) = VENDORED[0];
+        let tree = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path);
+        assert!(
+            is_vendored(path, &fs::read(tree).unwrap()),
+            "{path} differs from its published bytes"
+        );
+        assert!(!is_vendored(path, b"anything else"));
+        assert!(!is_vendored("site/other.js", b""));
+        let r = std::env::temp_dir().join(format!("np-vendored-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&r);
+        let f = r.join(path);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(&f, "see /Users/alice/x\n").unwrap(); // no-personal: allow
+        let report = scan(&r, None).unwrap();
+        assert_eq!(
+            report.findings.len(),
+            1,
+            "an edited vendored file is scanned"
+        );
+        fs::remove_dir_all(&r).unwrap();
     }
 }

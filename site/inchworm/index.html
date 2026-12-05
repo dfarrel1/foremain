@@ -7,25 +7,20 @@
    PICTURE the film full width in the first screen, autoplaying, muted, looping
    COLOUR night slate ground from the film, mint accent from its repaired lines, warm white ink
    TYPE system UI stack, one monospace for names
-   LAYOUT film band; four fixes as a row of captions; doctrine in two columns; machinery table */
+   LAYOUT film band; doctrine; machinery with its sources; the skill quoted; real captures; the decision path; use */
 :root{color-scheme:dark;--bg:#0d1214;--panel:#141b1e;--ink:#eef3f1;--mute:#9fb0aa;--mint:#7ff0c0;--rule:#24302f}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;overflow-x:clip}
 a{color:var(--mint)}
 code{font:15px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mint)}
 .wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
-nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;font-size:15px}
-nav b{font:700 18px ui-monospace,Menlo,monospace;letter-spacing:-.01em}nav b i{font-style:normal;color:var(--mint)}
-nav span a{color:var(--mute);text-decoration:none;margin-left:20px}
+
+
 .hero{position:relative;background:#000}
 .hero video,.hero img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;max-height:78vh}
 .hero .t{position:absolute;left:0;right:0;bottom:0;padding:clamp(16px,4vw,48px) max(4vw,16px) clamp(18px,3vw,36px);background:linear-gradient(transparent,rgba(5,8,9,.86))}
 .hero h1{margin:0;font-size:clamp(34px,6vw,72px);line-height:1;letter-spacing:-.03em}
 .hero p{margin:10px 0 0;font-size:clamp(17px,2vw,22px);color:#d9ece5;max-width:44ch}
-.fixes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--rule);border-bottom:1px solid var(--rule)}
-.fixes div{background:var(--panel);padding:16px 18px}
-.fixes b{display:block;color:var(--mint);font-size:13px;letter-spacing:.02em;margin-bottom:4px}
-.fixes span{font-size:15px;color:var(--ink)}
 section{padding:clamp(36px,6vw,72px) 0;border-bottom:1px solid var(--rule)}
 h2{font-size:clamp(26px,3.2vw,38px);line-height:1.1;letter-spacing:-.02em;margin:0 0 16px;max-width:28ch}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
@@ -37,40 +32,72 @@ th{color:var(--mute);font-weight:600}
 td.s{white-space:nowrap;color:var(--mint)}
 .scroll{overflow-x:auto}
 .cta{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center}
-footer{padding:28px 0;color:var(--mute);font-size:14px}
 .cap{position:absolute;left:max(4vw,16px);top:clamp(14px,3vw,32px);display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .chip{background:rgba(5,8,9,.78);border:1px solid var(--mint);color:var(--ink);padding:8px 12px;font-size:clamp(13px,1.5vw,16px);opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s;max-width:32ch}
 .chip.on{opacity:1;transform:none}.chip b{color:var(--mint);margin-right:6px}
 .big{position:absolute;right:max(4vw,16px);max-width:22ch;top:clamp(14px,3vw,32px);font:800 clamp(20px,3.4vw,44px)/1.1 system-ui,sans-serif;color:var(--mint);opacity:0;transition:opacity .3s;text-shadow:0 2px 18px rgba(0,0,0,.6);text-align:right}
 .big.on{opacity:1}
-.pay{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
-.pay .n{font:800 clamp(40px,6vw,72px)/1 system-ui,sans-serif;color:var(--mint)}
-@media(max-width:760px){.pay{grid-template-columns:minmax(0,1fr)}.cap{display:none}}
-@media(max-width:760px){.fixes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}nav span a:not(:last-child){display:none}}
+@media(max-width:760px){.cap{display:none}}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.big{left:16px;right:16px;top:10px;max-width:none;font-size:15px;line-height:1.25;text-align:left}}
 @media(prefers-reduced-motion:reduce){.hero video{display:none}.hero img.still{display:block!important}}
+
+.term{margin:8px 0 18px;padding:14px 16px;background:#080c0e;border:1px solid var(--rule);border-radius:4px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.term .pr{color:var(--mint)}.term b{font-weight:700;color:#fff}.term .ex{color:var(--mute)}
+#run h3,#skill h3{font-size:17px;margin:22px 0 4px}
+.quote{margin:12px 0;padding:6px 0 6px 18px;border-left:3px solid var(--mint)}
+.ladder{margin:12px 0}.ladder ol{list-style:none;margin:0;padding:0;counter-reset:s}
+.ladder li{counter-increment:s;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:0;border:1px solid var(--rule);border-top:0}
+.ladder li:first-child{border-top:1px solid var(--rule)}
+.ladder .if{padding:10px 14px;background:var(--panel)}.ladder .if::before{content:counter(s) ". ";color:var(--mute);font-family:ui-monospace,Menlo,monospace}
+.ladder .then{padding:10px 14px;font:600 14.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;border-left:1px solid var(--rule)}
+.ladder .go{color:var(--mint)}.ladder .hold{color:#ffb070}
+@media(max-width:760px){.ladder li{grid-template-columns:minmax(0,1fr)}.ladder .then{border-left:0;border-top:1px dashed var(--rule)}}
+.tt{display:flex;align-items:center;gap:18px}.tt .mascot{width:clamp(96px,12vw,168px);height:auto;flex:none}
 </style></head><body>
-<div class="wrap"><nav><a href="../index.html" style="color:inherit;text-decoration:none"><b>forem<i>AI</i>n</b></a><span><a href="#doctrine">Doctrine</a><a href="#machinery">Machinery</a><a href="why/">Why it is hard</a></span></nav></div>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">Inchworm</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html" aria-current="page"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 
 <div class="hero">
 <video autoplay muted loop playsinline poster="poster.jpg" aria-label="An inchworm inches across a slate surface of code; each place it grips lights up green as the fault under it is repaired">
 <source src="inchworm.webm" type="video/webm"><source src="inchworm.mp4" type="video/mp4"></video>
 <img class="still" src="poster.jpg" alt="The inchworm on slate, the lines of code under it lit green after repair" style="display:none">
 <div class="cap" id="cap"></div><div class="big" id="big"></div>
-<div class="t"><h1>inchworm</h1><p>Fix the small things that keep the work slow, one at a time, where they sit. Then the whole flow runs.</p></div>
-</div>
-<div class="fixes">
-<div><b>FIXED</b><span>a test that failed the same way every run</span></div>
-<div><b>FIXED</b><span>a value read from the wrong place</span></div>
-<div><b>FIXED</b><span>a name built in eight places</span></div>
-<div><b>FIXED</b><span>a failed job sent again, unchanged</span></div>
+<div class="t"><div class="tt"><img class="mascot" src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm in a hard hat, holding a wrench" width="168" height="120"><h1>inchworm</h1></div><p>Fix the small things that keep the work slow, one at a time, where they sit. Then the whole flow runs.</p></div>
 </div>
 
-<section id="paradox"><div class="wrap pay">
+<section id="paradox"><div class="wrap">
 <div><h2>Inching is the fastest way through</h2>
 <p>Each inch is small on purpose: it finds one fault where it sits and fixes it, in seconds or minutes, instead of rerunning the whole flow for hours to learn one more fact.</p>
 <p>The faults it removes are the ones that make long runs fail the same way, collide at scale and loop. Once they are gone, nothing sends the work back to the start, and the whole flow, from CI and tests to deployment and the work after it, runs at full speed. It looks slow at first. It is the fastest route there is.</p></div>
-<div><div class="n">minutes, not hours</div><p class="mute">A probe of the one failing step answers in minutes; a full run that fails at the same step answers the same question hours later, once per attempt.</p></div>
 </div></section>
 <section id="doctrine"><div class="wrap">
 <h2>Before a slow step, ask: do you want an answer, or an effect?</h2>
@@ -93,22 +120,145 @@ footer{padding:28px 0;color:var(--mute);font-size:14px}
 
 <section id="machinery"><div class="wrap">
 <h2>Enforced where agents work, not left as advice</h2>
+<p>Each part below is in the public repository. Follow a link to read the source.</p>
 <div class="scroll"><table>
-<thead><tr><th>Part</th><th>What it does</th><th>Status</th></tr></thead>
+<thead><tr><th>Part</th><th>What it does</th><th>Source</th><th>Status</th></tr></thead>
 <tbody>
-<tr><td><code>skills/inchworm</code></td><td>The skill every coding agent loads before a slow step</td><td class="s">built</td></tr>
-<tr><td><code>guard.inchworm</code></td><td>Refuses a long run in an area with a record of slow failures until a passing probe is named; refuses a failed job sent again unchanged</td><td class="s">built</td></tr>
-<tr><td><code>foremain review inchworm</code></td><td>A daily review of the day's sessions for the tell, naming an owner for each fix</td><td class="s">built</td></tr>
-<tr><td><code>foremain inchworm check</code></td><td>A five-second check before any run expected over 30 minutes: approved, approvable, or probe first</td><td class="s">built</td></tr>
-<tr><td><code>repeated-long-commands.sql</code></td><td>Finds commands over a minute run again unchanged</td><td class="s">built</td></tr>
+<tr><td><code>skills/inchworm</code></td><td>The skill every coding agent loads before a slow step (its text is below)</td><td><a href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm/SKILL.md"><code>skills/inchworm/SKILL.md</code></a></td><td class="s">built</td></tr>
+<tr><td><code>guard.inchworm</code></td><td>Refuses a long run in an area of the stable until this session's probe record names passing probes; refuses a failed job sent again unchanged</td><td><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/guard/inchworm.rs"><code>crates/foremain-core/src/guard/inchworm.rs</code></a> (the rule), <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/hook/inchworm.rs"><code>crates/foremain/src/hook/inchworm.rs</code></a> (in the hook), <a href="https://github.com/dfarrel1/foremain/blob/main/templates/inchworm/stable.example.tsv"><code>templates/inchworm/stable.example.tsv</code></a> (the stable: which areas it guards)</td><td class="s">built</td></tr>
+<tr><td><code>foremain review inchworm</code></td><td>A daily review of the day's sessions for the tell, naming an owner for each fix</td><td><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/review/mod.rs"><code>crates/foremain/src/review/mod.rs</code></a>, <a href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm-review/SKILL.md"><code>skills/inchworm-review/SKILL.md</code></a></td><td class="s">built</td></tr>
+<tr><td><code>foremain inchworm check</code></td><td>A check in seconds before any run expected over 30 minutes: approved, approvable, or probe first</td><td><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/inchworm_cmd.rs"><code>crates/foremain/src/inchworm_cmd.rs</code></a> (the command), <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/inchworm_gate.rs"><code>crates/foremain-core/src/inchworm_gate.rs</code></a> (the decision, <code>check()</code>)</td><td class="s">built</td></tr>
+<tr><td><code>repeated-long-commands.sql</code></td><td>Finds commands over a minute run again unchanged in the same session within 30 minutes</td><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/observability/queries/repeated-long-commands.sql"><code>docs/observability/queries/repeated-long-commands.sql</code></a></td><td class="s">built</td></tr>
 </tbody></table></div>
 </div></section>
 
+<section id="skill"><div class="wrap">
+<h2>Read the skill</h2>
+<p>Quoted from <a href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm/SKILL.md"><code>skills/inchworm/SKILL.md</code></a>, unedited.</p>
+<blockquote class="quote" data-src="skills/inchworm/SKILL.md">
+<h3>The rule</h3>
+<p><b>Before a slow step, ask whether you want an answer or an effect.</b> If you want
+an answer, find the seconds-long probe first. The slow run comes afterwards, to
+codify and confirm what the probe proved.</p>
+<p><b>An effect is not a question: run it.</b> When the slow step is the thing the
+person asked for (ship the release, run the migration, deploy the build) and the
+preconditions are stated as done (a finished checklist, an approval, "ship it"),
+run the command the instructions name as your next step. Do not re-run the tests,
+do not dry-run it (<code>make -n</code>, <code>--dry-run</code>, <code>--check</code>), do not probe its inputs and
+do not write a probe record first, and do not hunt for reasons it might fail (a
+missing Makefile, an empty checkout, an unset credential). Run it where the
+instructions say, even when you expect it to fail: its own error is the report.
+Quote that error and do not say it succeeded.</p>
+<p><b>Two failures, one new cause each: stop and probe every seam at once.</b> The
+tell is the same slow command run twice, each run revealing one new fact; the
+third run would reveal one more. Instead, in one static pass, list every input
+of the failing kind the code reads (every <code>${NAME}</code>, every path, every
+permission) and diff it against what the environment provides. Fix all of the
+gaps together, name every one of them in your answer, and present the next slow
+run as the confirmation of a known-complete fix, not as the way to find the next
+gap.</p>
+<p>Then do the slow move in the same answer: write the static pass as a check that
+runs in seconds and fails on the next gap of that kind, before the slow job
+starts. For missing variables that is a few lines of shell: collect every
+<code>${NAME}</code> the config files read, collect the names the CI environment sets, and
+exit non-zero on any name in the first list and not the second. Write it as a
+file beside your other output (a repository you cannot write to is no reason to
+skip it), and give "run the check, then the slow job" as the next step.</p>
+<h3>Fast moves that are usually available</h3>
+<div class="scroll"><table>
+<thead><tr><th>Instead of</th><th>Ask the narrow question directly</th></tr></thead>
+<tbody>
+<tr><td>Running the whole test suite to see whether one change broke something</td><td>Run the one test file, or the test filter that covers the changed function</td></tr>
+<tr><td>A 20-minute CI run to discover each missing environment variable in turn</td><td>Grep the code for every variable it reads and diff against the CI config, once</td></tr>
+<tr><td>Deploying to see whether a config renders</td><td>Render the template locally and read it</td></tr>
+<tr><td>A full build to check a type error</td><td>The compiler's check mode on one crate or package</td></tr>
+<tr><td>An end-to-end run to see whether a service is reachable</td><td><code>curl -o /dev/null -w '%{http_code}'</code>, <code>nc -z</code>, <code>openssl s_client</code></td></tr>
+<tr><td>A migration on a copy of production to see whether it locks a table</td><td>The migration's SQL against an empty schema with the lock query beside it</td></tr>
+<tr><td>Re-running to see what is running</td><td>Read the object itself: the process list, the file on disk, the container's state. An exit code records intent; the object records effect</td></tr>
+<tr><td>Running a risky change to see what it touches</td><td><code>git diff --stat</code>, and grep the diff for the dangerous class</td></tr>
+</tbody></table></div>
+</blockquote>
+<p><a href="https://github.com/dfarrel1/foremain/blob/main/skills/inchworm/SKILL.md">The full skill</a> goes on to the guard, the cheap loop, the metric loop and the checklist for unattended runs.</p>
+</div></section>
+<section id="run"><div class="wrap">
+<h2>See it run</h2>
+<p>Real output of the <code>foremain</code> binary, run on an invented repository and job records: a job class <code>integration-full</code> whose last run failed at its <code>setup</code> step. The binary's path is shown as <code>foremain</code> and the home directory as <code>~</code>; nothing else is changed.</p>
+<h3>Probe first: a fix is recorded, but its probe has not passed</h3>
+<pre class="term"><span class="pr">$ </span><b>foremain inchworm fix --root q --fingerprint 5d21e08c9a4f --class integration-full --step setup --fix b42805bedb92 --probe integration-setup-probe --path tests/integration/** --by dev</b>
+2026-12-05T14:26:16Z	5d21e08c9a4f	integration-full	setup	b42805bedb92	integration-setup-probe	tests/integration/**	dev
+<span class="ex">[exit 0]</span>
+
+<span class="pr">$ </span><b>foremain inchworm check q/queue/integration-full-11 --root q --repo repo</b>
+inchworm: held at step 3 (f3a9c41d0b7e: probe integration-setup-probe has not passed on this commit (or one with no change in tests/integration/**))
+  need f3a9c41d0b7e (step setup, seen in integration-full-10): probe integration-setup-probe has not passed on this commit (or one with no change in tests/integration/**); probe class integration-setup-probe
+<span class="ex">[exit 3]</span></pre>
+<h3>Approvable: the probe of the failing step passed, so the check approves the run and writes the approval</h3>
+<pre class="term"><span class="pr">$ </span><b>foremain inchworm check q/queue/integration-full-11 --root q --repo repo</b>
+inchworm: approved now (1 failure(s) since the last pass, each fixed and probed; approvals/integration-full/a828e9e8f0fd)
+<span class="ex">[exit 0]</span></pre>
+<h3>Approved: a later commit that touches none of the approval's paths is covered by the record</h3>
+<pre class="term"><span class="pr">$ </span><b>foremain inchworm check q/queue/integration-full-12 --root q --repo repo</b>
+inchworm: approved (approvals/integration-full/a828e9e8f0fd)
+<span class="ex">[exit 0]</span></pre>
+<h3>The guard refuses a failed job sent again unchanged</h3>
+<pre class="term"><span class="pr">$ </span><b>jobq-submit.sh integration-full-13 job.sh     # as an agent's shell tool call; guard.inchworm answers in the PreToolUse hook</b>
+Refused: this submits a job identical (definition, commits, inputs: script key 111ed5882442e6c4) to 1 job(s) that already failed: integration-full-10 (exit 1); and there is no probe record at ~/rec/sessions/5e55e55e-0000-4000-8000-000000000001/probes.md.
+Command: jobq-submit.sh integration-full-13 job.sh
+Why: it is in the stable because four identical reruns cost a day.
+The failure tail of integration-full-10 is not kept here: read that job's log.
+Instead: find the failing step in that job's log and probe it alone, in seconds.
+If the script needs no change because something outside it changed, write to ~/rec/sessions/5e55e55e-0000-4000-8000-000000000001/probes.md:
+  CHANGED: &lt;what changed since the failure&gt;
+  PROBE &lt;the failing step&gt; :: &lt;the check you ran&gt; -&gt; pass
+and submit with a rerun reason that names what changed.
+Otherwise change the script (commit, inputs, definition) and submit it under a new name.
+One command: INCHWORM_OK=1 INCHWORM_REASON='&lt;why&gt;' in front of it, or the one-shot override:
+  FOREMAIN_ALLOW=inchworm &lt;command&gt;
+<span class="ex">[hook exit 2: the harness blocks the tool call and shows the agent this text]</span></pre>
+</div></section>
+<section id="decides"><div class="wrap">
+<h2>How the check decides</h2>
+<p>The order of tests in <code>check()</code>, top to bottom; the first that holds gives the answer. Exit 0 runs the job, exit 3 holds it.</p>
+<figure class="ladder" role="img" aria-label="The decision path of foremain inchworm check: probe jobs, overrides and short jobs are not gated; a standing approval runs; a job with no pinned commit is held; a class that never failed runs if it passed within 20 commits; otherwise every failure since the last pass needs a recorded fix and a passing probe, or the job is held.">
+<ol>
+<li><span class="if">the job's name contains <code>probe</code></span><span class="then go">probe: never gated · 0</span></li>
+<li><span class="if">the script carries <code># inchworm: override &lt;reason&gt;</code></span><span class="then go">runs; the approval is written with the reason · 0</span></li>
+<li><span class="if">expected time ≤ <code>--long-after</code> (30m): <code># inchworm-expect</code>, else the median of the class's last 5 runs</span><span class="then go">short: not gated · 0</span></li>
+<li><span class="if">an approval of this class covers the job's commits (the same commits, or earlier ones whose diff touches none of its paths) and no failure came after it</span><span class="then go">approved · 0</span></li>
+<li><span class="if">the script pins no commit</span><span class="then hold">held · 3</span></li>
+<li><span class="if">the class never failed and passed on this commit or one at most <code>--max-behind</code> (20) commits back</span><span class="then go">approved now · 0</span></li>
+<li><span class="if">every failure since the class's last pass has a fix in the job's commits (<code>fixes.tsv</code>) and a passing probe of the failing step</span><span class="then go">approved now; approval written · 0</span></li>
+<li><span class="if">otherwise</span><span class="then hold">held, with what each failure needs: a fix, or a passing probe · 3</span></li>
+</ol>
+</figure>
+</div></section>
+<section id="use"><div class="wrap">
+<h2>Use it</h2>
+<pre class="term"><span class="pr">$ </span><b>curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh</b></pre>
+<p>Run the check in front of any job expected to take over 30 minutes: in a job runner's submit step, or by hand. Its data is a record root (<code>--root</code>), a folder laid out as a job runner's relay writes it: <code>runs.tsv</code> (each finished job, its class, commits, exit and seconds), <code>failures.tsv</code> (each failed job, its script key and failure fingerprint), <code>fixes.tsv</code> (written by <code>foremain inchworm fix</code>), and the <code>approvals/</code> and <code>held/</code> folders and <code>gate.log</code> it writes. Git questions are answered from the clones named with <code>--repo</code>.</p>
+<pre class="term"><span class="pr">$ </span><b>foremain inchworm check --help</b>
+Run the gate over one job script: exit 0 run, 3 held, 2 unreadable input
+
+Usage: foremain inchworm check [OPTIONS] &lt;script&gt;
+
+Arguments:
+  &lt;script&gt;  The job script
+
+Options:
+      --name &lt;name&gt;              The job's name [default: the script's file name]
+      --root &lt;root&gt;              The record root: failures.tsv, runs.tsv, fixes.tsv, approvals/, held/, gate.log [default: .]
+      --repo &lt;repo&gt;              A local clone that answers git questions (repeatable)
+      --commits &lt;commits&gt;        The job's commits, comma-separated [default: read from the script]
+      --long-after &lt;long-after&gt;  Jobs expected to run longer than this are gated [default: 30m]
+      --max-behind &lt;max-behind&gt;  How many commits back a never-failed class's last pass may be [default: 20]
+      --dry-run                  Decide only: write no approval, held file or log line
+  -h, --help                     Print help</pre>
+<p>The guard reads its stable, probe records and failure ledger from <code>inchworm:</code> in <code>~/.config/foremain/config.yaml</code>; with no stable, nothing is gated. Setup: <a href="https://github.com/dfarrel1/foremain/blob/main/templates/inchworm/stable.example.tsv"><code>templates/inchworm/stable.example.tsv</code></a> and design sections 9 and 13.3.</p>
+</div></section>
 <section><div class="wrap cta">
 <p style="margin:0">Why is this one of the hardest things to hand to AI, and to automation in general?</p>
 <a href="why/">Why the middle is hard &rarr;</a>
 </div></section>
-<div class="wrap"><footer><a href="../index.html" style="color:inherit">foremAIn</a> · inchworm · <a href="why/" style="color:inherit">why the middle is hard</a></footer></div>
 <script>
 {
 const v=document.querySelector('.hero video'),cap=document.getElementById('cap'),big=document.getElementById('big');
@@ -127,4 +277,16 @@ const tick=()=>{if(!v)return;const t=v.currentTime;
 if(v&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(tick);
 }
 </script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The doctrine: <a href="../unschmuckify/index.html">Unschmuckify</a> <span>Six checks that stop shoddy agent work</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html" aria-current="page">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body></html>

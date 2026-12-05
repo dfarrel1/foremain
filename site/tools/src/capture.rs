@@ -435,8 +435,10 @@ pub fn run(bin: Option<PathBuf>) -> Result<(), String> {
         .replace('>', "&gt;");
     html = page::replace_between(&html, "bgcode", &bg)?;
     page::write(&html)?;
+    crate::copy_watch(&html)?;
     println!(
-        "capture: wrote the top and bus watch captures into site/index.html ({version}, {stamp})"
+        "capture: wrote the top and bus watch captures into site/index.html and site/{} ({version}, {stamp})",
+        crate::WATCH_COPY
     );
     Ok(())
 }

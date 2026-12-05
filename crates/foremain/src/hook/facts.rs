@@ -136,6 +136,10 @@ pub struct GitFacts {
 }
 
 impl Facts for GitFacts {
+    fn exists(&self, path: &str) -> bool {
+        Path::new(path).symlink_metadata().is_ok()
+    }
+
     fn worktree_kind(&self, path: &str) -> WorktreeKind {
         if let Some(k) = self.kinds.borrow().get(path) {
             return *k;

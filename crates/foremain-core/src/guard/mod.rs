@@ -6,8 +6,10 @@
 //! use a table).
 
 mod agent_refs;
+pub mod build_placement;
 mod container_vm;
 mod destructive_git;
+pub mod home_root;
 pub mod inchworm;
 mod main_checkout;
 pub mod wait_in_turn;
@@ -39,6 +41,12 @@ pub enum GuardId {
     /// Refuse a foreground shell call that waits in a sleep loop and may run
     /// past three minutes (off by default).
     WaitInTurn,
+    /// Refuse a heavy build on a machine marked interactive, naming the
+    /// least-loaded build machine (off until machine roles are set).
+    BuildPlacement,
+    /// Refuse a command that makes a new entry directly in the home folder
+    /// (on by default).
+    HomeRoot,
     /// Refuse a tool call whose hook input could not be read or parsed. Not
     /// in [`GuardId::ALL`]: it is not a policy and has no override.
     HookInput,
@@ -46,14 +54,16 @@ pub enum GuardId {
 
 impl GuardId {
     /// Every guard, in the order they run.
-    pub const ALL: [GuardId; 8] = [
+    pub const ALL: [GuardId; 10] = [
         GuardId::DestructiveGit,
         GuardId::WorktreePath,
+        GuardId::HomeRoot,
         GuardId::MainCheckout,
         GuardId::ContainerVm,
         GuardId::AgentRefs,
         GuardId::Inchworm,
         GuardId::WaitInTurn,
+        GuardId::BuildPlacement,
         GuardId::IssueClaim,
     ];
 
@@ -68,6 +78,8 @@ impl GuardId {
             GuardId::Inchworm => "inchworm",
             GuardId::WorktreePath => "worktree-path",
             GuardId::WaitInTurn => "wait-in-turn",
+            GuardId::BuildPlacement => "build-placement",
+            GuardId::HomeRoot => "home-root",
             GuardId::HookInput => "hook-input",
         }
     }
@@ -82,7 +94,11 @@ impl GuardId {
             GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
             GuardId::Inchworm => &["INCHWORM_OK"],
             GuardId::WaitInTurn => &["AGENT_ALLOW_WAIT"],
-            GuardId::IssueClaim | GuardId::HookInput | GuardId::WorktreePath => &[],
+            GuardId::IssueClaim
+            | GuardId::HookInput
+            | GuardId::WorktreePath
+            | GuardId::BuildPlacement
+            | GuardId::HomeRoot => &[],
         }
     }
 
@@ -138,6 +154,12 @@ pub trait Facts {
     /// The text of a file (absolute path), for message files; `None` when it
     /// cannot be read.
     fn read_text(&self, path: &str) -> Option<String>;
+    /// Whether `path` (absolute) exists. The default says yes, so a guard
+    /// asking it refuses nothing where the filesystem is not read.
+    fn exists(&self, path: &str) -> bool {
+        let _ = path;
+        true
+    }
 }
 
 /// The agent-reference guard's mode.
@@ -272,6 +294,15 @@ pub(crate) fn shown(cmd: &SimpleCommand) -> String {
     }
 }
 
+/// True when the command states a reason for its override
+/// (`FOREMAIN_REASON='<why>'`), as the guards that require one ask.
+pub(crate) fn stated_reason(cmd: &SimpleCommand) -> bool {
+    let (env, _) = cmd.effective();
+    env.iter()
+        .chain(cmd.scope.iter())
+        .any(|(k, v)| k == "FOREMAIN_REASON" && !v.text().trim().is_empty())
+}
+
 /// The override line every refusal ends with.
 pub fn override_line(guard: GuardId) -> String {
     format!(
@@ -288,6 +319,7 @@ pub fn check_shell(
 ) -> Option<Refusal> {
     destructive_git::check(parsed, ctx)
         .or_else(|| worktree_path::check(parsed, ctx))
+        .or_else(|| home_root::check(parsed, ctx, facts))
         .or_else(|| main_checkout::check_shell(parsed, ctx, facts))
         .or_else(|| container_vm::check(parsed, ctx))
         .or_else(|| agent_refs::check(parsed, ctx, facts))

@@ -35,13 +35,6 @@ code { font-size: .9em; }
 .ai b { color: var(--accent); font-weight: inherit; }
 
 /* top bar */
-.top { position: relative; z-index: 2; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font: 700 17px var(--mono); }
-.brand img { width: 28px; height: 28px; }
-.top nav { display: flex; gap: 22px; font: 15px var(--mono); }
-.top nav a { color: var(--quiet); text-decoration: none; }
-.top nav a:hover { color: var(--ink); }
-@media (max-width: 760px) { .top nav a:not(.gh) { display: none; } }
 
 /* hero: fills the first screen; the numbers strip sits at its bottom edge */
 .hero { position: relative; overflow: hidden; min-height: calc(100svh - 64px); display: flex; flex-direction: column;
@@ -55,7 +48,8 @@ code { font-size: .9em; }
 .prompt .cur { display: inline-block; width: .6em; height: 1.05em; vertical-align: -.15em; background: var(--accent); margin-left: 4px; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .prompt .cur { animation: none; } }
-.wordmark { font: 900 clamp(44px, 5.4vw, 84px)/1.02 var(--mono); letter-spacing: -0.04em; margin: 0; white-space: nowrap; }
+.hero-brand { grid-column: 1 / -1; margin: 0; line-height: 0; }
+.hero-brand img { display: block; width: 684px; max-width: 100%; height: auto; }
 .tagline { font-weight: 700; font-size: clamp(19px, 1.7vw, 24px); line-height: 1.3; color: var(--accent); margin: 14px 0 10px; }
 .lede { color: var(--quiet); margin: 0 0 24px; max-width: 36em; }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
@@ -158,5 +152,5 @@ pre.block { background: var(--code-bg); border: 1px solid var(--rule); padding: 
 .cmd pre .ln, pre.block .ln { display: block; padding-left: 2ch; text-indent: -2ch; }
 /* a word with a hyphen or slash moves to the next line whole, and breaks only if it alone is wider than the box */
 pre .ln .w { display: inline-block; max-width: 100%; text-indent: 0; }
-footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
-footer a { margin-right: 18px; white-space: nowrap; display: inline-block; }
+footer:not(.fm-foot) { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
+footer:not(.fm-foot) a { margin-right: 18px; white-space: nowrap; display: inline-block; }

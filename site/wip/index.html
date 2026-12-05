@@ -5,20 +5,20 @@
 /* VOICE a public status note: plain, exact, modest; status per capability, no stories
    IDEA a field notebook page: dated, provisional, the code is the record
    PICTURE the four-step evidence bar on every row
-   COLOUR the site's paper ground, ink, its one green for evidence, a hatched grey for untested
+   COLOUR white ground, ink, one blue for evidence, a hatched grey for untested
    TYPE system UI, monospace for names
    LAYOUT disclaimer box first; the scale it holds at; the table; how to help */
-:root{color-scheme:light dark;--bg:light-dark(#f4f4ef,#0c1117);--ink:light-dark(#15202b,#e6edf3);--mute:light-dark(#4a5562,#9eabb8);--rule:light-dark(#d3d6cf,#27323e);--zone:light-dark(#ffffff,#111821);--p:light-dark(#17663a,#6fd08f);--w:light-dark(#7fae8f,#3f7a55);--hatch:light-dark(#b9bdb4,#3a4550);--link:light-dark(#1d5594,#86bdf2)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1216);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#55606c,#a2acb8);--rule:light-dark(#dfe4ea,#262c34);--zone:light-dark(#f4f6f9,#161b21);--p:light-dark(#1d4ed8,#7aa2ff);--w:light-dark(#7c93c7,#4a6299);--hatch:light-dark(#c9d0da,#3a434f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;overflow-x:clip}
 .wrap{max-width:1120px;margin:0 auto;padding:0 max(4vw,16px)}
 header{padding:40px 0 20px}
 h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:24ch}
 h2{font-size:22px;margin:0 0 10px}
 p{max-width:70ch;margin:0 0 12px}
-a{color:var(--link)}
-code{font:14px ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+a{color:var(--p)}
+code{font:14px ui-monospace,Menlo,monospace}
 .note{background:var(--zone);border-left:4px solid var(--ink);padding:14px 18px;margin:8px 0 6px}
 .note p{margin:0 0 8px;max-width:none}.note p:last-child{margin:0}
 .scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px;margin:18px 0 4px}
@@ -36,13 +36,42 @@ th{color:var(--mute);font-weight:600;font-size:14px}
 td.c{font-weight:600}td small{display:block;color:var(--mute);font-weight:400}
 .scroll{overflow-x:auto}
 ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
-footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 @media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
 </style></head><body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html"><img class="fm-mark" src="../assets/icon.svg" alt="" width="30" height="30"><span>fore<span>m<b>AI</b>n</span></span></a><span class="fm-here">Work in progress</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html" aria-current="page"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 <header><div class="wrap">
 <h1>What's proven so far, and at what scale</h1>
 <div class="note">
-<p><b>Snapshot, 5 December 2026.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
+<p><b>Snapshot, 5 December 2026, evening.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
 </div>
 <div class="scale">
 <div><b>1</b><span>person has used it so far</span></div>
@@ -69,12 +98,11 @@ footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 </ul>
 <h2 style="margin-top:20px">How to help</h2>
 <ul>
-<li>Open an issue with what you ran, what you expected and what happened.</li>
+<li>Open an issue on the <a href="https://github.com/dfarrel1/foremain/issues">issue tracker</a> with what you ran, what you expected and what happened.</li>
 <li>If telemetry is on, attach the output of <code>foremain otel report</code>. It carries counts and timings, never prompts, commands or file contents.</li>
 <li>Most wanted: a second person installing it and joining a team.</li>
 </ul>
 </div></section>
-<div class="wrap"><footer>foremAIn · work in progress · the code is the record</footer></div>
 
 <script>
 {
@@ -85,19 +113,32 @@ const R=[
 ['The session bus between agents and machines',3,'Carries every message between dozens of sessions on several machines.','Links between machines can stall or drop silently; a watchdog that redials is written, not yet in use. A message to a session that changed its id can be lost.'],
 ['Tracks and worktrees: one branch per piece of work',3,'Daily practice for over a year.','With 40 or more agents on one repository, branch conflicts and pull-request upkeep become a large share of the effort.'],
 ['Telemetry (OpenTelemetry) and saved queries',3,'Running across machines; it is how the figures on this page were found.','Machine names can split one machine into several in the reports.'],
-['foremain top: one view of every session and job',3,'Used all day.','Its session states were wrong at the largest scale; fixed, still new.'],
+['foremain top: one view of every session and job',3,'In use all day; fixed for the largest scale.','The fix for the largest scale is days old.'],
 ['Many agent sessions working one program together',2,'Has delivered large amounts of merged work.','The least proven part. At 40–50 sessions only about a quarter of model use goes to the work itself; the rest is coordination, waiting and very long contexts.'],
 ['Recovering sessions after a restart',2,'Built with tests.','The full restart drill has not been run.'],
-['The inchworm check before runs over 30 minutes',2,'Built; in early use.','Days of use, not months.'],
-['Routing work to specialist AI tools (images, video)',2,'Designed and in early use.','Days of use.'],
+['The inchworm check before runs over 30 minutes',2,'Built; in use since 5 December, enforced on the job relay.','Days of use, not months.'],
+['Routing work to specialist AI tools (images, video)',2,'Built and in use.','Days of use.'],
 ['Other agent tools (Codex, Gemini CLI, Antigravity, pi, Hermes)',2,'Adapters built and tested against recorded sessions.','No daily use yet.'],
 ['The phone page',2,'Built with CI tests.','Not yet used on real phones.'],
 ['Teams: more than one person',1,'Test identities only.','No second person has used it. This release is how that evidence starts.'],
-['Installing from the README alone',1,'Being checked on a clean machine before release.','Not yet done by a stranger.']
+['Installing from the README alone',2,'Built and checked on a clean Ubuntu 24.04 machine before release.','Not yet done by a stranger.'],
+['Public release',2,'v0.1.0 released 5 December, with archives and SHA256SUMS for Linux and macOS.','No outside users yet.']
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const N={4:'proven in daily use',3:'proven, still breaking at scale',2:'built, little real use',1:'not yet exercised'};
 document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">${esc(c)}</td><td><span class="lv l${l}" title="${N[l]}"><i></i><i></i><i></i><i></i></span><small>${N[l]}</small></td><td>${esc(e)}</td><td>${esc(w)}</td></tr>`).join('');
 }
 </script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The story: <a href="../history/index.html">History</a> <span>What was built when, and where each idea came from</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><a class="fm-mascot" href="../index.html"><img src="../assets/brand/mascot-dark.svg" alt="The foremAIn inchworm: a hard hat and a wrench" width="112" height="80"></a><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html" aria-current="page">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body></html>
