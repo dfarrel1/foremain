@@ -134,7 +134,7 @@ pub fn pending_bytes(proc_net_tcp: &str, ports: &[u16]) -> u64 {
     total
 }
 
-/// The TCP ports of endpoints such as `tls/100.114.108.122:7451`.
+/// The TCP ports of endpoints such as `tls/100.64.0.5:7451`.
 pub fn endpoint_ports(endpoints: &[String]) -> Vec<u16> {
     endpoints
         .iter()
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(pending_bytes(t, &[7451]), 0xC8000);
         assert_eq!(pending_bytes(t, &[9999]), 0);
         assert_eq!(
-            endpoint_ports(&["tls/100.114.108.122:7451".into(), "tcp/[::1]:80".into()]),
+            endpoint_ports(&["tls/100.64.0.5:7451".into(), "tcp/[::1]:80".into()]),
             vec![7451, 80]
         );
     }

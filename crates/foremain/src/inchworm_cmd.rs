@@ -2,7 +2,7 @@
 //! four steps over one job script against a record root; `fix` records what
 //! solves a failure; `status` lists held jobs.
 //!
-//! The record root is the cloud-horse relay's queue folder or any folder
+//! The record root is a job runner relay's queue folder or any folder
 //! laid out the same way (design 38.3). Git questions are answered from the
 //! `--repo` clones and from every clone under `<root>/inchworm/mirrors/`.
 

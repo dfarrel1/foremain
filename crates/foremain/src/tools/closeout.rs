@@ -535,7 +535,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("k");
         for (text, want) in [
-            ("x\n-----BEGIN PRIVATE KEY-----\n", true),
+            ("x\n-----BEGIN PRIVATE KEY-----\n", true), // gitleaks:allow (a test of the private-key detector)
             ("-----BEGIN OPENSSH PRIVATE KEY-----\n", true),
             ("-----BEGIN EC PRIVATE KEY-----\n", true),
             ("-----BEGIN PUBLIC KEY-----\n", false),

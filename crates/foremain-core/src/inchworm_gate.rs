@@ -15,7 +15,7 @@
 //!    handle them, and step 2 approves once the probe passes.
 //!
 //! Pure: the caller reads the records and passes them in, and answers git
-//! questions through [`Git`]. Record formats are the ones the cloud-horse
+//! questions through [`Git`]. Record formats are the ones a job runner's
 //! relay writes (design 38.3); `failures.tsv` is [`crate::resubmit`]'s ledger.
 
 use std::sync::LazyLock;
@@ -373,14 +373,11 @@ pub fn override_reason(script: &str) -> Option<String> {
     (!r.is_empty()).then(|| r.to_owned())
 }
 
-/// Expected seconds: the script's `# cloud-horse-expect:` or
-/// `# inchworm-expect:` line, else the median of the class's last
+/// Expected seconds: the script's `# inchworm-expect:` line, else the median of the class's last
 /// [`MEDIAN_OF`] runs that were not killed (exit 143), else `None` (counts
 /// as long).
 pub fn expected_secs(script: &str, runs: &[Run], class: &str) -> Option<u64> {
-    if let Some(s) =
-        header_value(script, &["cloud-horse-expect", "inchworm-expect"]).and_then(parse_duration)
-    {
+    if let Some(s) = header_value(script, &["inchworm-expect"]).and_then(parse_duration) {
         return Some(s);
     }
     let mut last: Vec<&Run> = runs
