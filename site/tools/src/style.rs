@@ -11,6 +11,10 @@
 //!   it sits in a `<picture>` with a `prefers-color-scheme: dark` source, or
 //!   carries `data-theme="neutral"` (a photo or drawn scene that reads on both).
 //!
+//! - A link to a line of a Markdown file on GitHub carries `?plain=1`
+//!   (`SKILL.md?plain=1#L19`): GitHub ignores `#L19` on a rendered `.md` and
+//!   opens the top of the file. This one holds on every page, pending or not.
+//!
 //! Pages listed in [`PENDING`] are being rebuilt onto the system; their
 //! problems are reported as notes, not failures. A page leaves the list in the
 //! change that brings it onto the system, and the list only shrinks.
@@ -80,6 +84,9 @@ pub fn problems(site: &Path) -> (Vec<String>, Vec<String>) {
             notes.extend(found);
         } else {
             bad.extend(found);
+        }
+        if ext == "html" || ext == "js" {
+            bad.extend(md_line_links(&text, &rel));
         }
     }
     (bad, notes)
@@ -302,6 +309,48 @@ fn dark_pictures(html: &str, rel: &str) -> Vec<String> {
     out
 }
 
+/// Whether `b` starts with a line anchor, `L12` or `L12-L20`, and ends there
+/// (a heading anchor such as `L3-components` does not count).
+fn is_line_anchor(b: &[u8]) -> bool {
+    let digits = |b: &[u8]| b.iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut n = 1 + digits(&b[1..]);
+    if n == 1 {
+        return false;
+    }
+    if b[n..].starts_with(b"-L") {
+        let m = digits(&b[n + 2..]);
+        if m == 0 {
+            return false;
+        }
+        n += 2 + m;
+    }
+    !b.get(n)
+        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+}
+
+/// Links to a line of a Markdown file that GitHub would open at the top.
+fn md_line_links(text: &str, rel: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = text[at..].find(".md#L") {
+        let i = at + i;
+        at = i + 5;
+        let digit = is_line_anchor(&text.as_bytes()[i + 4..]);
+        let start = text[..i]
+            .rfind(['"', '\'', ' ', '(', '\n'])
+            .map_or(0, |s| s + 1);
+        if digit && text[start..i].contains("github.com/") {
+            out.push(format!(
+                "site/{rel}:{}: {}#L... opens the top of the rendered file\nfix: link {}?plain=1#L...",
+                line_of(text, i),
+                &text[start..i + 3],
+                &text[start..i + 3]
+            ));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,6 +384,18 @@ mod tests {
             1
         );
         assert!(fonts("a::before { content: \"■\"; }", "x.css").is_empty());
+    }
+
+    #[test]
+    fn a_line_link_to_markdown_needs_plain() {
+        let bad = "<a href=\"https://github.com/o/r/blob/main/skills/x/SKILL.md#L19-L21\">";
+        assert_eq!(md_line_links(bad, "p.html").len(), 1);
+        let ok = "<a href=\"https://github.com/o/r/blob/main/skills/x/SKILL.md?plain=1#L19-L21\">";
+        assert!(md_line_links(ok, "p.html").is_empty());
+        let heading = "<a href=\"https://github.com/o/r/blob/main/docs/design.md#L3-components\">";
+        assert!(md_line_links(heading, "p.html").is_empty());
+        let local = "<a href=\"notes.md#L4\">";
+        assert!(md_line_links(local, "p.html").is_empty());
     }
 
     #[test]
