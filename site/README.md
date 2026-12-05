@@ -17,6 +17,7 @@ light and dark through `prefers-color-scheme`. Every page is built on one design
 | `unschmuckify/` | the unschmuckify page: foremAIn-lite's live checker (`app.js`, `data.js`, the two `.wasm.gz` checkers and the fixture pages in `vendor/previews/`) and the generated parts of `index.html`, all written by `unschmuckify-dev site build --foremain <this checkout>` in dfarrel1/foremain-lite; `unschmuckify.css` draws them in the design system's tokens; `scenes/` holds one drawn scene per checker, made with flowgen in the audit page's style |
 | `assets/anatomy.css` | the bus and observability pages' own layout for their anatomy figures, on the design system's tokens: the wide and tall drawing of each lead figure, the numbered steps under it, the SVG roles |
 | `assets/brand/` | the inchworm mascot from `docs/readme/`: the wordmark (light and dark WebP) that leads the home page, and `mascot-dark.svg` beside the inchworm page's title and in every footer; `assets/icon.svg` is its head in every header |
+| `assets/hero/` | the home page hero illustration, light and dark WebP (1800 x 800), made with flowgen; the README shows the same picture from `docs/readme/hero-*.webp` |
 | `assets/tiles/` | the showcase pictures: a screenshot of a real figure, capture or frame from each page, 600 x 375 JPEG |
 | `assets/site.css` | the home page's own layout, on the design system's tokens |
 | `assets/site.js` | the copy buttons |
