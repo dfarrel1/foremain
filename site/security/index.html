@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>foremAIn: security and privacy evidence</title>
+<meta name="description" content="Each security and privacy control of foremAIn for use by more than one person, its status, and the test that proves it.">
+<style>
+/* VOICE a public evidence register: each control, its status, the test that proves it; no claims without a test
+   COLOUR the site's paper ground and ink; green only for a control whose test passes; grey for designed or not built
+   TYPE system UI, monospace for test names and commands */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4ef,#0c1117);--ink:light-dark(#15202b,#e6edf3);--mute:light-dark(#4a5562,#9eabb8);--rule:light-dark(#d3d6cf,#27323e);--zone:light-dark(#ffffff,#111821);--p:light-dark(#17663a,#6fd08f);--pbg:light-dark(#dcece1,#13301f);--gbg:light-dark(#ecebe6,#1f252c);--link:light-dark(#1d5594,#86bdf2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;overflow-x:clip}
+.wrap{max-width:1120px;margin:0 auto;padding:0 max(4vw,16px)}
+nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;font:15px ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+nav a{color:var(--mute);text-decoration:none;margin-left:20px}nav a:hover{color:var(--ink)}nav .home{color:var(--ink);margin-left:0}nav .home i{color:var(--p);font-style:normal}
+header{padding:24px 0 20px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:26ch}
+h2{font-size:22px;margin:0 0 10px}
+p{max-width:72ch;margin:0 0 12px}
+a{color:var(--link)}
+code{font:14px ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;overflow-wrap:anywhere}
+.note{background:var(--zone);border-left:4px solid var(--ink);padding:14px 18px;margin:8px 0 6px}
+.note p{margin:0 0 8px;max-width:none}.note p:last-child{margin:0}
+.scale{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px;margin:18px 0 4px}
+.scale div{border-top:2px solid var(--ink);padding-top:8px}
+.scale b{display:block;font-size:24px;line-height:1.15}
+.scale span{color:var(--mute);font-size:14px}
+section{padding:26px 0;border-top:1px solid var(--rule)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:14px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;white-space:nowrap}
+.st.ok{background:var(--pbg);color:var(--p)}.st.no{background:var(--gbg);color:var(--mute)}
+.scroll{overflow-x:auto}
+pre{background:var(--zone);border:1px solid var(--rule);padding:12px 16px;overflow-x:auto;font:14px/1.5 ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
+@media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}nav a:not(.home){display:none}}
+</style></head><body>
+<div class="wrap"><nav aria-label="Site"><a class="home" href="../index.html"><b>forem<i>AI</i>n</b></a><span><a href="../index.html#install">Install</a><a href="../wip/index.html">Work in progress</a><a href="../audit/index.html">Audit</a><a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">Design</a></span></nav></div>
+<header><div class="wrap">
+<h1>Security and privacy controls, and the test behind each</h1>
+<p>foremAIn coordinates agents across several people's machines. This page lists each control for that use, its status, and the test that proves it. A control is shown as met only when its test passes in CI on <code>main</code>. The threat model and the full evidence plan are in <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">design section 39</a>.</p>
+<div class="note">
+<p><b>Measured on 5 December 2026</b> from the tests named below. Rerun them with the commands at the end of the page.</p>
+</div>
+<div class="scale">
+<div><b>357</b><span>redaction samples in 16 categories</span></div>
+<div><b>0</b><span>samples missed by redaction</span></div>
+<div><b>0 of 26</b><span>benign texts changed</span></div>
+<div><b>8 of 18</b><span>controls met, each with a passing test</span></div>
+</div>
+</div></header>
+
+<section><div class="wrap">
+<h2>Controls</h2>
+<div class="scroll"><table>
+<thead><tr><th>Control</th><th>Status</th><th>Test</th><th>Passing means</th></tr></thead>
+<tbody>
+<tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code></td><td>Zero misses over the corpus; zero benign texts changed</td></tr>
+<tr><td>Redaction on the bus and the phone</td><td><span class="st ok">met</span></td><td><code>the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone</code></td><td>No corpus credential in the bus file; no corpus sample in anything a paired phone is shown, which push notifications are made from</td></tr>
+<tr><td>Telemetry, audit receipt and share image carry no text</td><td><span class="st ok">met</span></td><td><code>no_text_content_leaves</code>, <code>no_text_content_leaves_the_bus_hops</code>, <code>no_text_from_the_logs_reaches_any_output</code>, <code>share_images_carry_numbers_only_in_both_sizes</code></td><td>No marker string from any text field in the export, receipt, SVG or PNG</td></tr>
+<tr><td>Mutual TLS required between machines</td><td><span class="st ok">met</span></td><td><code>run_and_check_refusals</code>, <code>mutual_tls_own_party</code></td><td><code>abusd</code> refuses to run without a TLS key or on a plain endpoint; a certificate from another authority is refused</td></tr>
+<tr><td>Agent sandboxes preserved</td><td><span class="st ok">met</span></td><td><code>adapter_codex_dry_run_apply_status_uninstall</code>, <code>adapter_git_dry_run_apply_refuse_uninstall</code>, <code>gemini_project_install_status_uninstall_round_trip</code>, <code>pi_adapter_install_status_uninstall</code>, <code>hermes_adapter_install_status_uninstall</code></td><td>Dry run writes nothing; removal restores the file exactly; no permission-skipping or trust-bypass setting is written</td></tr>
+<tr><td>Phone interface and unattended automation off on a fresh install</td><td><span class="st ok">met</span></td><td><code>a_fresh_install_turns_nothing_on</code></td><td>Everyday commands and every install without <code>--apply</code> write only foremAIn's own state: no unit, phone device, key, git setting or repository change</td></tr>
+<tr><td>Member removal: no sending, no receiving</td><td><span class="st ok">met</span></td><td><code>scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart</code>, <code>tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party</code></td><td>The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after removal</td></tr>
+<tr><td>Phone device revocation</td><td><span class="st ok">met</span></td><td><code>revoked_devices_stop_at_once_and_conflicts_are_reported</code></td><td>A revoked device's next request gets 401</td></tr>
+<tr><td>Member removal: list of what the removed member held</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Machine key revocation without a restart</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Machine certificate revocation within one person's machines</td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
+<tr><td>Team links refuse <code>"tls": false</code></td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
+<tr><td>Forge token revocation fails closed</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Log retention over every store</td><td><span class="st no">not built</span></td><td>—</td><td>—</td></tr>
+<tr><td>Organisation-managed identities for team membership</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Separate OS user or VM, tested</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Warning or refusal on a personal home</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+<tr><td>Fresh-install check on the release archive, no listening socket</td><td><span class="st no">designed</span></td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section><div class="wrap">
+<h2>Redaction, per category</h2>
+<p>Every value is generated from a fixed seed, so no credential-shaped string is stored in the repository and each run measures the same samples. Each value appears in up to eleven carrier texts: bare, in a sentence, in JSON, in a shell command, in a log line, in Markdown, across lines, and in the forms natural to its kind (an environment variable, an <code>Authorization</code> header, a YAML key). A miss is a sample whose secret is still in the output.</p>
+<div class="scroll"><table>
+<thead><tr><th>Category</th><th>Kind</th><th class="n">Samples</th><th class="n">Misses now</th><th class="n">Misses before</th></tr></thead>
+<tbody>
+<tr><td>AWS access key ID</td><td>credential</td><td class="n">18</td><td class="n">0</td><td class="n">2</td></tr>
+<tr><td>AWS secret access key</td><td>credential</td><td class="n">18</td><td class="n">0</td><td class="n">16</td></tr>
+<tr><td>GitHub token</td><td>credential</td><td class="n">27</td><td class="n">0</td><td class="n">10</td></tr>
+<tr><td>GitLab token</td><td>credential</td><td class="n">8</td><td class="n">0</td><td class="n">7</td></tr>
+<tr><td>Slack token and webhook</td><td>credential</td><td class="n">14</td><td class="n">0</td><td class="n">8</td></tr>
+<tr><td>Model API key</td><td>credential</td><td class="n">16</td><td class="n">0</td><td class="n">2</td></tr>
+<tr><td>Google API key</td><td>credential</td><td class="n">7</td><td class="n">0</td><td class="n">1</td></tr>
+<tr><td>Stripe key</td><td>credential</td><td class="n">7</td><td class="n">0</td><td class="n">7</td></tr>
+<tr><td>npm token</td><td>credential</td><td class="n">8</td><td class="n">0</td><td class="n">7</td></tr>
+<tr><td>Private key block</td><td>credential</td><td class="n">20</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>JWT</td><td>credential</td><td class="n">16</td><td class="n">0</td><td class="n">16</td></tr>
+<tr><td>Bearer token</td><td>credential</td><td class="n">8</td><td class="n">0</td><td class="n">6</td></tr>
+<tr><td>Password in a URL</td><td>credential</td><td class="n">6</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>Password assignment</td><td>credential</td><td class="n">16</td><td class="n">0</td><td class="n">6</td></tr>
+<tr><td>Email address</td><td>personal</td><td class="n">36</td><td class="n">0</td><td class="n">36</td></tr>
+<tr><td>Home-directory path</td><td>personal</td><td class="n">132</td><td class="n">0</td><td class="n">132</td></tr>
+<tr><td><b>All</b></td><td></td><td class="n"><b>357</b></td><td class="n"><b>0</b></td><td class="n"><b>256</b></td></tr>
+</tbody></table></div>
+<p>"Before" is the redaction foremAIn used for its activity stream until this change, over the same corpus; it also changed 3 of the 26 benign texts. Through the real surfaces (posted with <code>foremain bus post</code>, read back by a paired phone from a running <code>foremain serve</code>) the misses are 0 of 189 credentials in the bus file and 0 of 357 samples on the phone.</p>
+</div></section>
+
+<section><div class="wrap">
+<h2>Rerun the evidence</h2>
+<pre>cargo test -p foremain-core --test redaction_corpus -- --nocapture
+cargo test -p foremain --test serve_cli redaction
+cargo test -p foremain --test secure_defaults
+cargo test -p abusd --test tls --test team
+cargo test -p foremain --test team_e2e scenario_4
+cargo test -p foremain --test otel_export --test audit</pre>
+</div></section>
+
+<footer><div class="wrap"><p><a href="../index.html">foremAIn</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/SECURITY.md">Report a vulnerability</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">Design section 39</a></p></div></footer>
+</body></html>
