@@ -443,6 +443,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain converge status` / `service install\|uninstall` | Applied commit, drift, age; the periodic keeper unit | New |
 | `foremain forge status` | Detected forge, API reachability, which features are available and which degrade | New |
 | `foremain forge pr create\|list\|checks\|reviews` | Thin forge operations used by tracks, merge-train and close-out | Parts of `work release`, `pr-overlap` |
+| `foremain forge pr automerge <pr\|branch> [--on-review] [--method merge\|squash\|rebase]` | Turn on the forge's auto-merge so the merge queue merges the PR when its checks pass; with `--on-review`, first wait for its review round to pass (25.5) | A session watching a PR to merge it |
 | `foremain usage [--by harness\|model\|repo\|track\|day\|billing] [--session <ref>]` / `usage retro` / `usage scan` | Token usage of every model call, in summary and per session, and a deterministic efficiency review (section 24; designed) | New |
 | `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside a job runner's relay |
 | `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
@@ -1264,6 +1265,7 @@ foremAIn needs these operations from a forge. Each implementation declares which
 | `pr.create`, `pr.list`, `pr.get` | Branch, base, title, body → PR reference, state, head commit, mergeability |
 | `pr.merged_proof` | Branch → the merged PR and its merge commit, or none |
 | `reviews.list`, `reviews.request` | PR → reviews with author and state; request a reviewer |
+| `pr.automerge` | PR, merge method → the forge merges it when its required checks and reviews pass (GitHub: `gh pr merge --auto`; Forgejo: designed; plain git: unavailable, the merge-train slot stands in) |
 | `checks.list` | Commit → each check's name, state, conclusion; required checks marked |
 | `protection.get` | Branch → required reviews, required checks, signed-commit rule, who may push |
 | `issues.get`, `issues.list`, `issues.comment` | Issue reference → title, state, labels, assignees, last update; comment |
@@ -1961,6 +1963,25 @@ The work share is work-class tokens over all tokens, weighted as in 24.5; `forem
 | O1 | Watchers that exit with one result line: built as `foremain wait pr\|job\|bus\|file` (8.1); deploy watchers and the merge driver as `foremain forge queue`: designed | A watched PR wakes the agent once, with the result; no model turn runs while it waits |
 | O2 | Context budget and automatic handoff | A session past the budget hands off and the next session finishes the task from the baton alone |
 | O3 | Priority program, message budget, lane cap | A three-lane fixture team runs with overhead under 10 percent in the ledger |
+
+### 25.5 Programs in place of watching turns
+
+A session should never spend a model turn to look at something a program can compute. Three programs do the looking: one turns a passed review into a queued merge, one posts status only when it changes, and one finds waits that nobody will resolve and tells the one who can. None of them refuses anything or changes work; the only action any of them takes is the one a lane or reviewer asked for (queueing a merge), and the merge queue still requires green checks and the branch's protection.
+
+**Merge on review.** `foremain forge automerge <pr>` turns on the forge's auto-merge for one pull request (GitHub: `gh pr merge <pr> --auto`, through a new forge operation `pr_automerge`), so the merge queue merges it when its required checks pass. A lane whose PR needs no review calls it when it opens the PR. With `--on-review` it first waits, as `foremain wait` does (8.1, the same poll loop and exit codes), for the PR's one review round: a GitHub review `APPROVED` on the head commit, or a bus message that names `#<pr>` and whose last verdict line is `verdict: ready` (the reviewer skill's verdict line). A `CHANGES_REQUESTED` review on the head commit, or a `verdict: not ready` for `#<pr>` posted after the wait began, ends it with exit 1 and nothing turned on; an older `not ready` is a round the lane has since answered. A lane runs `--on-review` as a background command at PR open; no session watches the PR after that. Written: `crates/foremain/src/automerge.rs`, tested against a fake `gh` (`tests/automerge_cli.rs`).
+
+**Status on change.** `foremain status` prints one line per item: inchworm gate holds (`held/` under each job queue the session view reads, 27.2), runner slots in use and queued (the relay's `STATUS`), and each open PR of the repository with its state (checks pending, passing or failing; review round; auto-merge on). `--json` gives the same as data. The keeper (13.1) computes it every 3 minutes and posts it to the bus (topic `status`) only when it differs from the last post, kept in `${XDG_STATE_HOME}/foremain/status.last`. A coordinator reads the bus, or runs `foremain status` once; it does not run periodic status turns. Designed.
+
+**Stalled waits.** Every wait foremAIn can see is a record with three parts: what is waited on, who resolves it (a live session, or a role such as `review` or `operator`), and a bound. The session view (27.4) already holds waits on background tasks, wakes, ledger runs and asks; four sources are added:
+
+| Wait | Resolver | Bound | Stalled when |
+|---|---|---|---|
+| A background `foremain wait` in a transcript | the `--from` sender (bus); CI (`pr checks`); `review` (`pr merged`); the job (`job`) | its `--timeout` | the resolver session is not live, the job failed, the PR closed, or the bound passed |
+| A relay job held by the inchworm gate (`held/<job>`) | the session that queued it, else `operator` | 15 minutes from `since:` | its resolver has not cleared a `need:` within the bound |
+| A bus message to one session (`--to session:<id>`) not read by it | that session | 30 minutes | the addressed id is not a live session (a moved or ended session), or it has not read the message within the bound |
+| An open PR whose checks pass, with no review verdict and auto-merge off | `review` | 30 minutes from the checks passing | the bound passed |
+
+`top` shows each stalled wait in its stalled group with the reason, as for the waits it shows today. The keeper sends the resolver one bus notice per stalled wait, naming the wait and what clears it (`answer 01M93…`, `run the fix named in held/test-all-3`, `review #230`); if the wait is still stalled one bound later, it sends it once more, and never again. A resolver that is not a live session (a moved id) gets no notice; the notice goes to the waiting session instead, naming the dead resolver. Sent notices are kept in `${XDG_STATE_HOME}/foremain/waits-notified.jsonl` by wait. Bounds are fixed in code (`session_view::WAIT_BOUNDS`), not configured. Designed.
 
 ## 26. Observability
 

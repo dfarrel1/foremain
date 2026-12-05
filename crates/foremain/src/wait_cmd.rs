@@ -50,7 +50,7 @@ pub trait Clock {
     fn sleep(&mut self, d: Duration);
 }
 
-struct Real(Instant);
+pub(crate) struct Real(pub(crate) Instant);
 
 impl Clock for Real {
     fn elapsed(&self) -> Duration {
@@ -230,7 +230,7 @@ pub fn file_seen(path: &Path, pattern: Option<&Regex>) -> Seen {
     }
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(crate) fn clip(s: &str, n: usize) -> String {
     let one: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -251,7 +251,7 @@ pub fn bus_from(ev: &foremain_core::bus::Event, from: &str) -> bool {
         || ev.track == from
 }
 
-fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
+pub(crate) fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
     m.try_get_one::<String>(k)
         .ok()
         .flatten()
@@ -349,7 +349,7 @@ pub fn command() -> Command {
         )
 }
 
-fn usage_error(verb: &str, msg: &str) -> ExitCode {
+pub(crate) fn usage_error(verb: &str, msg: &str) -> ExitCode {
     eprintln!("foremain wait {verb}: {msg}");
     ExitCode::from(2)
 }
@@ -419,24 +419,34 @@ fn jobs_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("state/jobs")
 }
 
-type Probe = Box<dyn FnMut() -> Result<Seen, String>>;
+pub(crate) type Probe = Box<dyn FnMut() -> Result<Seen, String>>;
 
-fn pr_probe(m: &ArgMatches) -> Result<Probe, ExitCode> {
-    let repo = crate::tools::common::Repo::here("wait pr")?;
+/// The forge for `--remote` (else the first remote), or the GitHub
+/// repository `--repo` or `GH_REPO` names, as in `closeout check`.
+pub(crate) fn detect(m: &ArgMatches, verb: &str) -> Result<Detected, ExitCode> {
+    let repo = crate::tools::common::Repo::here(verb)?;
     let remote = match s(m, "remote") {
         Some(r) => r.to_owned(),
         None => match repo.remotes().into_iter().next() {
             Some(r) => r,
-            None => return Err(usage_error("pr", "no remote: a forge is found through one")),
+            None => return Err(say(verb, "no remote: a forge is found through one")),
         },
     };
     // --repo and GH_REPO name a GitHub repository, as in `closeout check`.
     let named = s(m, "repo")
         .map(str::to_owned)
         .or_else(|| std::env::var("GH_REPO").ok().filter(|r| !r.is_empty()));
-    let d: Detected =
-        crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, named.as_deref())
-            .map_err(|e| usage_error("pr", &e.to_string()))?;
+    crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, named.as_deref())
+        .map_err(|e| say(verb, &e.to_string()))
+}
+
+fn say(verb: &str, msg: &str) -> ExitCode {
+    eprintln!("foremain {verb}: {msg}");
+    ExitCode::from(2)
+}
+
+fn pr_probe(m: &ArgMatches) -> Result<Probe, ExitCode> {
+    let d = detect(m, "wait pr")?;
     let which = s(m, "pr").unwrap_or_default().to_owned();
     let checks = s(m, "until") == Some("checks");
     let protected = d.forge.support(Op::ProtectionGet) == Support::Full;
@@ -478,7 +488,7 @@ fn pr_probe(m: &ArgMatches) -> Result<Probe, ExitCode> {
 /// A forge error: refused credentials, a missing `gh` or an operation the
 /// forge does not do end the wait; a rate limit or anything else is polled
 /// again.
-fn forge_error(e: &foremain_forge::ForgeError) -> Result<Seen, String> {
+pub(crate) fn forge_error(e: &foremain_forge::ForgeError) -> Result<Seen, String> {
     use foremain_forge::ErrorKind;
     let text = e.to_string();
     let lasting = matches!(
@@ -492,7 +502,7 @@ fn forge_error(e: &foremain_forge::ForgeError) -> Result<Seen, String> {
     }
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

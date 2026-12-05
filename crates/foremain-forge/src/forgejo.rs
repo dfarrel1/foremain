@@ -246,6 +246,9 @@ impl Forge for Forgejo {
             Op::EventsPoll => {
                 Support::Unavailable("designed, not built (polling; webhook receiver opt-in)")
             }
+            Op::PrAutomerge => {
+                Support::Unavailable("designed, not built (merge_when_checks_succeed)")
+            }
             _ => Support::Full,
         }
     }
@@ -334,6 +337,14 @@ impl Forge for Forgejo {
                 })
             })
             .collect())
+    }
+
+    fn pr_automerge(&self, _pr: &Pr, _method: Option<&str>) -> Result<()> {
+        Err(ForgeError::unsupported(
+            Kind::Forgejo,
+            Op::PrAutomerge,
+            "designed, not built: merge it with the forge's \"merge when checks succeed\"",
+        ))
     }
 
     fn reviews_request(&self, pr: &Pr, reviewer: &str) -> Result<()> {

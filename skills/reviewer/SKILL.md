@@ -24,6 +24,10 @@ a list of findings the author acts on.
 On a large change, review the plan first (`--spec` on the plan file, before
 code), then the diff.
 
+The author posts the verdict for a pull request on the bus, naming it as
+`#<n>`: `foremain forge pr automerge <n> --on-review` turns its auto-merge on
+when the verdict is `ready`.
+
 ## The brief
 
 You are reviewing a change you did not write. You may read files and search

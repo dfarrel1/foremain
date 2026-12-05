@@ -327,6 +327,15 @@ impl Forge for GitHub {
         }))
     }
 
+    fn pr_automerge(&self, pr: &Pr, method: Option<&str>) -> Result<()> {
+        let n = pr.number.to_string();
+        let flag = method.map(|m| format!("--{m}"));
+        let mut args = vec!["pr", "merge", &n, "--repo", &self.slug, "--auto"];
+        args.extend(flag.as_deref());
+        self.gh(&args)?;
+        Ok(())
+    }
+
     fn reviews_request(&self, pr: &Pr, reviewer: &str) -> Result<()> {
         let n = pr.number.to_string();
         self.gh(&[

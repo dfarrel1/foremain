@@ -503,6 +503,9 @@ impl Forge for PlainGit {
             Op::ChecksList => Support::Degraded("signed check notes in refs/notes/checks"),
             Op::PrGet => Support::Unavailable("no pull request numbers without a forge"),
             Op::MergedProof => Support::Unavailable("not applicable: merge proof is by patch id"),
+            Op::PrAutomerge => Support::Unavailable(
+                "no merge queue without a forge; merge-train holds the merge slot",
+            ),
             Op::ProtectionGet => Support::Unavailable("the SSH access list is the only gate"),
             Op::IssuesGet | Op::IssuesList | Op::IssuesComment => {
                 Support::Unavailable("track records only")
@@ -613,6 +616,14 @@ impl Forge for PlainGit {
             });
         }
         Ok(v)
+    }
+
+    fn pr_automerge(&self, _pr: &Pr, _method: Option<&str>) -> Result<()> {
+        Err(ForgeError::unsupported(
+            Kind::Git,
+            Op::PrAutomerge,
+            "plain git has no merge queue: merge with the merge-train skill's bus merge slot",
+        ))
     }
 
     fn reviews_request(&self, _pr: &Pr, _reviewer: &str) -> Result<()> {

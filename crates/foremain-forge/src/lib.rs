@@ -81,6 +81,8 @@ pub enum Op {
     PrGet,
     /// `pr.merged_proof`.
     MergedProof,
+    /// `pr.automerge`.
+    PrAutomerge,
     /// `reviews.list`.
     ReviewsList,
     /// `reviews.request`.
@@ -110,6 +112,7 @@ impl Op {
         Op::PrList,
         Op::PrGet,
         Op::MergedProof,
+        Op::PrAutomerge,
         Op::ReviewsList,
         Op::ReviewsRequest,
         Op::ChecksList,
@@ -129,6 +132,7 @@ impl Op {
             Op::PrList => "pr.list",
             Op::PrGet => "pr.get",
             Op::MergedProof => "pr.merged_proof",
+            Op::PrAutomerge => "pr.automerge",
             Op::ReviewsList => "reviews.list",
             Op::ReviewsRequest => "reviews.request",
             Op::ChecksList => "checks.list",
@@ -597,6 +601,11 @@ pub trait Forge: fmt::Debug {
     /// commit is exactly `tip` (so a branch reused after a merge is not
     /// taken as merged).
     fn merged_proof(&self, branch: &str, tip: Option<&str>) -> Result<Option<MergedProof>>;
+    /// Turn on the forge's auto-merge: the pull request merges (through the
+    /// merge queue where the base has one) once its required checks and
+    /// reviews pass. `method` is `merge`, `squash` or `rebase`; none leaves
+    /// it to the forge.
+    fn pr_automerge(&self, pr: &Pr, method: Option<&str>) -> Result<()>;
     /// Reviews of a pull request.
     fn reviews_list(&self, pr: &Pr) -> Result<Vec<Review>>;
     /// Ask `reviewer` to review.

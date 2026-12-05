@@ -12,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 pub mod adapter_cmd;
 pub mod ascii_art;
 pub mod audit;
+pub mod automerge;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
