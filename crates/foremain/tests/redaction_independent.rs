@@ -9,22 +9,24 @@
 //!   generator (`go run ./cmd/generate/config <out>`) with `utils.Validate`
 //!   writing each true positive and the secret its rule found. foremAIn's
 //!   rules were tuned against this set.
-//! - `fixtures/noseyparker/examples.json.gz`: 355 examples of the 163
+//! - `fixtures/noseyparker/examples.json.gz`: 356 examples of the 163
 //!   rules in the `secret` category of Nosey Parker (Apache License 2.0,
 //!   `fixtures/noseyparker/LICENSE-APACHE` and `NOTICE.txt`), commit
-//!   2e6e7f36ce36619852532bbe698d8cb7a26d2da7, each with every part its
-//!   rule's capture groups find (a rule for a connection string captures
-//!   the user, the password and the host). Examples whose captured parts
-//!   are all references (`$VAR`, `%VAR%`, `#{...}`) are left out: they are
-//!   not credentials, and foremAIn keeps references by design. foremAIn's
-//!   rules were not tuned against this set.
+//!   2e6e7f36ce36619852532bbe698d8cb7a26d2da7. Each sample lists what its
+//!   rule's capture groups find, split by role: `secrets` (passwords, keys,
+//!   tokens, client secrets) and `identifiers` (user names, hosts, account
+//!   names, key and client ids, which redaction keeps by design). The role
+//!   of each group of the 23 rules with more than one group was assigned
+//!   by hand from the rule; a reader can check it against `first_group` and
+//!   `all_groups`, which hold what the rule captured. Examples whose secret
+//!   parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out:
+//!   references are kept by design. foremAIn's rules were not tuned
+//!   against this set.
 //!
 //! Samples whose secret is under 8 characters are left out of both. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
-//! sit in the tree as text. A miss is a sample whose secret is still in
-//! the output of `redact::text`; for a sample with several captured parts,
-//! one whose every part is still there (the user name and host of a
-//! connection string are kept by design; the password is not). Each test holds its count at or below the
+//! sit in the tree as text. A miss is a sample with any secret part still
+//! in the output of `redact::text`. Each test holds its count at or below the
 //! measured baseline, so a change that misses more fails, and prints the
 //! rules with misses.
 
@@ -47,14 +49,14 @@ fn measure(file: &str, name: &str, samples: usize, baseline: usize) {
     let mut missed = 0;
     for s in &all {
         let (rule, text) = (s["rule"].as_str().unwrap(), s["text"].as_str().unwrap());
-        let parts: Vec<&str> = match s["secrets"].as_array() {
+        let secrets: Vec<&str> = match s["secrets"].as_array() {
             Some(a) => a.iter().map(|p| p.as_str().unwrap()).collect(),
             None => vec![s["secret"].as_str().unwrap()],
         };
         let e = by_rule.entry(rule).or_default();
         e.0 += 1;
         let out = foremain_core::redact::text(text);
-        if parts.iter().all(|p| out.contains(p)) {
+        if secrets.iter().any(|p| out.contains(p)) {
             e.1 += 1;
             missed += 1;
         }
@@ -99,7 +101,7 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
     measure(
         "noseyparker/examples.json.gz",
         "Nosey Parker examples (not tuned against)",
-        355,
-        46,
+        356,
+        52,
     );
 }

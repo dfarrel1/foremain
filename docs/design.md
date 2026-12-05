@@ -3651,10 +3651,10 @@ The corpus above holds the shapes chosen for it. Two corpora foremAIn did not wr
 |---|---|---|---|---|
 | foremAIn's own (`foremain_core::redact::corpus`) | 357 | yes | 256, by the activity stream's function that `redact` replaced (#4) | 0, since #4 |
 | gitleaks true positives: 214 rules, at most five each, from commit `5f6ec56` (MIT) | 1017 | yes | 318, by the rules of #4 | 3 |
-| Nosey Parker examples: 163 rules in its `secret` category, from commit `2e6e7f3` (Apache 2.0) | 355 | no | 70, by the rules of #4 | 46 |
-| All three | 1729 | | 644 | 49 |
+| Nosey Parker examples: 163 rules in its `secret` category, from commit `2e6e7f3` (Apache 2.0) | 356 | no | 75, by the rules of #4 | 52 |
+| All three | 1730 | | 649 | 55 |
 
-The gitleaks set was used to add the assignment forms and token shapes above; the Nosey Parker set was not. For Nosey Parker a sample holds every part its rule captures (a connection-string rule captures the user, the password and the host), and a miss is a sample whose every part is still in the output: the user and host are kept by design, the password is not. Its 22 examples whose captured parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out, because references are kept by design. Each test holds its count at or below the number now, so a change that misses more fails.
+The gitleaks set was used to add the assignment forms and token shapes above; the Nosey Parker set was not. Each Nosey Parker sample lists what its rule captures by role: secret parts (passwords, keys, tokens, client secrets) and identifiers (user names, hosts, account names, key and client ids), which redaction keeps by design; the roles of the 23 rules with more than one group were set by hand and are in the fixture beside what each rule captured. A miss is a sample with any secret part still in the output. The 24 examples whose secret parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out, because references are kept by design. Each test holds its count at or below the number now, so a change that misses more fails.
 
 ### 39.7 Secure defaults on a fresh install (written)
 
