@@ -107,6 +107,8 @@ stands in for a figure. No stock icons, no emoji as icons, no decorative gradien
 
 A page passes when a newcomer can say in ten seconds what it shows; its first screen holds a real
 picture of the thing; every heading states a claim; every internal name is explained where it first
-appears or links to a public page that explains it; no source file or skill text is pasted in; it uses these components and tokens only;
+appears or links to a public page that explains it; no source file or skill text is pasted in; every caption reads as plain sentences on its own, and the action
+each picture shows, stated in one sentence, is what its caption and alt text say (a picture that
+animates is checked at its end state and in reduced motion); it uses these components and tokens only;
 nothing runs past the right edge at 390 px (**checked**); and it passes the unschmuckify
 ui, documents and writing reviews.
