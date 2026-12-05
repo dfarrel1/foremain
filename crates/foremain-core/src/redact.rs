@@ -55,37 +55,99 @@ static AUTHORIZATION: LazyLock<Regex> = LazyLock::new(|| {
 /// Tokens whose shape alone says what they are.
 static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     re(concat!(
-        r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA|ABIA|ACCA)[A-Z0-9]{16}\b",
+        r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA|ABIA|ACCA|A3T[A-Z0-9])[A-Z0-9]{16}\b",
         r"|\bgh[pousr]_[A-Za-z0-9]{30,}",
         r"|\bgithub_pat_[A-Za-z0-9_]{30,}",
-        r"|\bglpat-[A-Za-z0-9_-]{20,}",
+        r"|\bgl(?:pat|oas|soat|ptt|rt|cbt|imt|agent|ft|dt|ffct|sat|ddt)-[A-Za-z0-9_-]{16,}",
+        r"|\bGR1348941[A-Za-z0-9_-]{20,}",
         r"|\bxox[abposre]-[A-Za-z0-9-]{10,}",
-        r"|https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+",
+        r"|\bxapp-\d-[A-Za-z0-9-]{20,}",
+        r"|hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]+",
         r"|\bsk-[A-Za-z0-9_-]{20,}",
         r"|\bAIza[0-9A-Za-z_-]{30,}",
-        r"|\b[rs]k_(?:live|test)_[0-9A-Za-z]{16,}",
+        r"|\b[rsp]k_(?:live|test)_[0-9A-Za-z]{16,}",
+        r"|\bwhsec_[0-9A-Za-z]{24,}",
         r"|\bnpm_[A-Za-z0-9]{30,}",
         r"|\bhf_[A-Za-z0-9]{30,}",
         r"|\bops_[A-Za-z0-9_-]{20,}",
         r"|\bya29\.[0-9A-Za-z_-]{20,}",
         r"|\bpypi-[A-Za-z0-9_-]{40,}",
+        r"|\bAGE-SECRET-KEY-1[0-9A-Z]{50,}",
+        r"|\bdapi[0-9a-f]{32}(?:-\d)?\b",
+        r"|\bLTAI[0-9A-Za-z]{12,}",
+        r"|\bpat[0-9A-Za-z]{14}\.[0-9a-f]{64}",
+        r"|\bx(?:keysib|smtpsib)-[0-9a-f]{64}-[0-9A-Za-z]{16}",
+        r"|\bpul-[0-9a-f]{40}",
+        r"|\bpnu_[0-9A-Za-z]{36}",
+        r"|\bpscale_(?:oauth|pw|tkn)_[0-9A-Za-z_.=-]{30,}",
+        r"|\brubygems_[0-9a-f]{48}",
+        r"|\bsgp_(?:[0-9a-fA-F]{16}_)?[0-9a-fA-F]{40}",
+        r"|\bs-s4t2(?:ud|af)-[0-9a-f]{64}",
+        r"|\bSK[0-9a-fA-F]{32}\b",
+        r"|\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}",
+        r"|\bdo[opr]_v1_[0-9a-f]{64}",
+        r"|\bglc_[A-Za-z0-9+/]{32,}={0,2}",
+        r"|\bglsa_[A-Za-z0-9]{32}_[0-9a-fA-F]{8}",
+        r"|\bhv[sb]\.[A-Za-z0-9_-]{24,}",
+        r"|\b[a-z0-9]{14}\.atlasv1\.[a-z0-9_=-]{60,}",
+        r"|\blin_(?:api|oauth)_[0-9A-Za-z]{40}",
+        r"|\bATATT3[A-Za-z0-9_=-]{50,}",
+        r"|\bdckr_pat_[A-Za-z0-9_-]{27,}",
+        r"|\bfigd_[A-Za-z0-9_-]{40,}",
+        r"|\bsntry[su]_[A-Za-z0-9+/=_-]{40,}",
+        r"|\b(?:EAA[A-Za-z0-9]{20,}|\d{15,16}\|[0-9A-Za-z_-]{20,})",
+        r"|\bABSK[A-Za-z0-9+/]{100,}={0,2}",
+        r"|\bAccountKey=[A-Za-z0-9+/]{40,}={0,2}",
     ))
 });
 
 /// Parts of a key or option name that say its value is a credential.
-const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key)";
+const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
 
-/// `name=value` with a credential-named key (also `"name" = "value"`).
+/// Parts of a name that often, not always, hold a credential (`key`,
+/// `client`, `credential`): their value is withheld only when it looks
+/// like one (see [`looks_like_credential`]).
+const MAYBE_SECRET_NAME: &str = r"(?:key|client|credential|creds?|auth|license|webhook|dsn)";
+
+/// The operators that assign a value: `=`, `:=`, `::=`, `?=`, `.=`, `+=`,
+/// `||=`, `=>`.
+const ASSIGN_OP: &str = r"(?:=>|[:?.+|]{0,3}=)";
+
+/// `name = value` with a credential-named key, in the assignment forms of
+/// shells, config files and languages: `"name" => "value"`,
+/// `name := value`, `$name .= value`, `var name string = "value"`.
 static ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)([A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?\s*=\s*["']?)([^\s"',;&]+)"#
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*{ASSIGN_OP}\s*["'`]?)([^\s"'`,;&)=][^\s"'`,;&)]*)"#
+    ))
+});
+
+/// The same forms with a name that may hold a credential.
+static MAYBE_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{MAYBE_SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*(?:{ASSIGN_OP}|:)\s*["'`]?)([^\s"'`,;&)=][^\s"'`,;&)]*)"#
     ))
 });
 
 /// `"name": "value"` (JSON) or `name: value` at the start of a line (YAML).
 static COLON: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?im)((?:^[ \t]*-?[ \t]*|["'])[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?[ \t]*:[ \t]*["']?)([^\s"',;}}]+)"#
+        r#"(?im)((?:^[ \t]*-?[ \t]*|["'])[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?[ \t]*:[ \t]*["'`]?)([^\s"'`,;{{}}\[][^\s"'`,;}}]*)"#
+    ))
+});
+
+/// `setProperty("NAME_TOKEN", "value")`, `os.Setenv("X_KEY", "value")`:
+/// a credential-named string, then its value as the next argument.
+static CALL_PAIR: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"(?i)(["'][A-Za-z0-9_.-]*(?:{SECRET_NAME}|{MAYBE_SECRET_NAME})[A-Za-z0-9_.-]*["']\s*,\s*["'`])([^"'`\s]+)"#
+    ))
+});
+
+/// `<apiToken>value</apiToken>`: an element named for a credential.
+static XML_ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r"(?i)(<([A-Za-z0-9_.:-]*{SECRET_NAME}[A-Za-z0-9_.:-]*)[^>]*>\s*)([^<\s]+)"
     ))
 });
 
@@ -95,6 +157,10 @@ static FLAG: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)(--[a-z0-9-]*{SECRET_NAME}[a-z0-9-]*[ \t]+)([^\s-][^\s]*)"
     ))
 });
+
+/// `curl -u user:password`, `--user 'user:password'`: the password part.
+static USER_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| re(r#"((?:^|\s)(?:-u|--user)[ \t]+["']?[^\s"':]*:)([^\s"']+)"#));
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -134,10 +200,28 @@ fn is_reference(v: &str) -> bool {
         || v.starts_with('[')
 }
 
-/// A value that is a number, boolean or null: a count named `tokens`, not a
-/// credential.
+/// A value that is a count, boolean or null (`max_tokens: 4096`), not a
+/// credential. A long run of digits is not a count: some services issue
+/// numeric tokens.
 fn is_scalar(v: &str) -> bool {
-    v.parse::<f64>().is_ok() || matches!(v, "true" | "false" | "null" | "~")
+    let digits = v.bytes().filter(u8::is_ascii_digit).count();
+    (v.parse::<f64>().is_ok() && digits <= 10) || matches!(v, "true" | "false" | "null" | "~")
+}
+
+/// A value that looks like a credential rather than a word, path or
+/// number: 16 or more characters with letters and digits and no spaces.
+fn looks_like_credential(v: &str) -> bool {
+    let letters = v.bytes().filter(u8::is_ascii_alphabetic).count();
+    let digits = v.bytes().filter(u8::is_ascii_digit).count();
+    v.len() >= 16 && letters >= 4 && digits >= 2 && !is_reference(v) && entropy(v) >= 3.3
+}
+
+fn withhold_if_credential(c: &Captures<'_>) -> String {
+    if looks_like_credential(&c[2]) {
+        format!("{}{WITHHELD}", &c[1])
+    } else {
+        c[0].to_owned()
+    }
 }
 
 fn keep_or_withhold(c: &Captures<'_>) -> String {
@@ -180,7 +264,27 @@ fn looks_random(s: &str) -> bool {
     let upper = s.bytes().filter(u8::is_ascii_uppercase).count();
     let lower = s.bytes().filter(u8::is_ascii_lowercase).count();
     let digit = s.bytes().filter(u8::is_ascii_digit).count();
-    upper >= 2 && lower >= 2 && digit >= 2 && entropy(s) >= 4.3
+    let mixed = upper >= 2 && lower >= 2 && digit >= 2 && entropy(s) >= 4.3;
+    // One case and digits, as many services issue: 32 or more characters,
+    // not hexadecimal (a hash or commit id), with digits throughout.
+    let not_hex = s
+        .bytes()
+        .any(|b| b.is_ascii_alphabetic() && !b.is_ascii_hexdigit());
+    // A path, URL or slug has slashes or long runs of letters; a token
+    // does not.
+    let longest_letters = s
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    let one_case = s.len() >= 32
+        && digit >= 4
+        && (upper + lower) >= 8
+        && not_hex
+        && !s.contains('/')
+        && longest_letters <= 10
+        && entropy(s) >= 4.0;
+    mixed || one_case
 }
 
 /// Withhold credentials in `input`, keeping its layout.
@@ -193,6 +297,23 @@ pub fn secrets(input: &str) -> String {
     let s = ASSIGN.replace_all(&s, keep_or_withhold);
     let s = COLON.replace_all(&s, keep_or_withhold);
     let s = FLAG.replace_all(&s, keep_or_withhold);
+    let s = CALL_PAIR.replace_all(&s, keep_or_withhold);
+    let s = XML_ELEMENT.replace_all(&s, |c: &Captures<'_>| {
+        // `<apiToken>` names a credential; `<tokenizer>` does not, so a
+        // name that only contains the word needs a value that looks like one.
+        let name = c[2].to_ascii_lowercase();
+        let names_one = ["token", "secret", "password", "passwd", "key", "pwd"]
+            .iter()
+            .any(|w| name.ends_with(w));
+        let v = &c[3];
+        if is_reference(v) || is_scalar(v) || !(names_one || looks_like_credential(v)) {
+            c[0].to_owned()
+        } else {
+            format!("{}{WITHHELD}", &c[1])
+        }
+    });
+    let s = USER_FLAG.replace_all(&s, keep_or_withhold);
+    let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
     let s = LONG_TOKEN.replace_all(&s, |c: &Captures<'_>| {
         if looks_random(&c[0]) {
             WITHHELD.to_owned()

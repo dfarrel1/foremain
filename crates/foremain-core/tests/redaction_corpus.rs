@@ -89,3 +89,33 @@ fn the_corpus_is_the_same_every_run_and_covers_every_category() {
         assert!(cats.contains(&c), "{c} has no samples");
     }
 }
+
+/// The rules leave foremAIn's own prose alone: over the design document,
+/// the README, the team end-to-end guide and the changelog, at most one
+/// line changes (the line of design 39.6 that lists credential forms as
+/// examples).
+#[test]
+fn foremains_own_documents_are_left_alone() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let (mut lines, mut changed) = (0, Vec::new());
+    for f in [
+        "docs/design.md",
+        "README.md",
+        "docs/team-e2e.md",
+        "CHANGELOG.md",
+    ] {
+        let text = std::fs::read_to_string(format!("{root}/{f}")).unwrap();
+        for l in text.lines() {
+            lines += 1;
+            if redact::secrets(l) != l {
+                changed.push(format!("{f}: {l}"));
+            }
+        }
+    }
+    report(
+        "foremAIn's own documents",
+        &format!("{} of {lines} lines changed\n", changed.len()),
+    );
+    assert!(lines > 1000, "the documents were not read");
+    assert!(changed.len() <= 1, "lines changed: {changed:#?}");
+}
