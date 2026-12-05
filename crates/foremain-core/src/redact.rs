@@ -14,6 +14,7 @@
 //! `crates/foremain-core/tests/redaction_corpus.rs` requires zero misses and
 //! zero changed benign texts.
 
+mod adopted;
 pub mod corpus;
 
 use std::sync::LazyLock;
@@ -104,6 +105,8 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bkey-[0-9a-f]{32}\b",
         r"|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{22,}",
         r"|\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}",
+        r"|tskey-[a-z]+-[A-Za-z0-9]{8,}-[A-Za-z0-9]{16,}",
+        r"|\d{5,16}:[A-Za-z0-9_-]{35}\b",
         r"|\b[MNO][A-Za-z\d]{23,27}\.[\w-]{6}\.[\w-]{27,40}",
         r"|\b(?:AC|SK)[0-9a-fA-Fx]{32}\b",
         r"|\b(?:AKC[A-Za-z0-9]{10,}|AP[0-9A-F][A-Za-z0-9]{8,})\b",
@@ -232,6 +235,52 @@ static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?i)("[^"\n]{{3,}}"|'[^'\n]{{3,}}')(\s*[!=]==?\s*[A-Za-z0-9_.-]*{SECRET_NAME})"#
     ))
 });
+
+/// A token that starts with a short lower-case vendor prefix, one to three
+/// parts joined by `_`, `.` or `-` (`sbp_`, `dp.st.`, `r8_`,
+/// `sntrya_`), then a body of 32 or more characters. A body made only of
+/// short lower-case words and numbers (`scenario_4_a_removed_teammates`,
+/// `top-10-for-agentic-applications`) is an identifier, not a token, and
+/// is kept.
+static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"\b([a-z][a-z0-9]{1,7}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{32,})")
+});
+
+fn is_word_body(body: &str) -> bool {
+    body.split(['_', '-']).all(|w| {
+        w.len() <= 15
+            && w.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    })
+}
+
+/// Any name joined to a value (`=`, `:=`, `:`, `=>`, a URL query's
+/// `&name=`, a header's `Name: `), whatever the name: the value is
+/// withheld when it reads as random, by gitleaks' generic-api-key floor of
+/// 3.5 bits of Shannon entropy per character, 16 characters or more, with
+/// both letters and digits. Kept: a value made of short lower-case words
+/// (`continuity-entry.v1`, `crates/foremain/tests/x.rs`, `RUSTSEC-2025-0134`),
+/// and the value of a digest or identifier name (`sha256:`, `commit=`,
+/// `"id":`, `gitCommitSha`). The threshold and
+/// these exceptions are set on foremAIn's benign texts and documents only.
+static GENERIC_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r#"([A-Za-z_][A-Za-z0-9_.-]{0,40}["']?[ \t]*(?:=>|:=|=|:)[ \t]*["'`]?)([A-Za-z0-9+/_.~=-]{16,200})"#,
+    )
+});
+
+fn reads_random(v: &str) -> bool {
+    let wordish = v.split(['-', '_', '.', '/', '~', '+', '=']).all(|w| {
+        w.len() <= 15
+            && (!w.bytes().any(|b| b.is_ascii_uppercase())
+                || !w.bytes().any(|b| b.is_ascii_lowercase()))
+    });
+    !wordish
+        && v.len() >= 16
+        && v.bytes().any(|b| b.is_ascii_digit())
+        && v.bytes().any(|b| b.is_ascii_alphabetic())
+        && adopted::entropy(v) >= 3.5
+}
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -385,6 +434,14 @@ pub fn secrets(input: &str) -> String {
     });
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
+    let s = quoted_and_shaped(&s);
+    adopted::withhold(&s, WITHHELD, &is_reference)
+}
+
+/// The second half of [`secrets`]: quoted values beside a credential name,
+/// prose and comparisons, flags and headers, and the shape rules.
+fn quoted_and_shaped(s: &str) -> String {
+    let s = std::borrow::Cow::Borrowed(s);
     let s = QUOTED_NEAR_NAME.replace_all(&s, |c: &Captures<'_>| {
         let v = &c[2][1..c[2].len() - 1];
         if is_reference(v) || is_scalar(v) {
@@ -416,11 +473,52 @@ pub fn secrets(input: &str) -> String {
             format!("{}{WITHHELD}{}", &c[1], &c[3])
         }
     });
+    // After the name-and-value rules, so a long key name such as
+    // `user_<uuid>_token_apiKeyClientSecret` is still a name when they run.
+    let s = PREFIXED_TOKEN.replace_all(&s, |c: &Captures<'_>| {
+        if is_word_body(&c[2]) {
+            c[0].to_owned()
+        } else {
+            WITHHELD.to_owned()
+        }
+    });
     let s = LONG_TOKEN.replace_all(&s, |c: &Captures<'_>| {
         if looks_random(&c[0]) {
             WITHHELD.to_owned()
         } else {
             c[0].to_owned()
+        }
+    });
+    let s = GENERIC_ASSIGN.replace_all(&s, |c: &Captures<'_>| {
+        let name = c[1].to_ascii_lowercase();
+        let digest = [
+            "sha1",
+            "sha256",
+            "sha384",
+            "sha512",
+            "md5",
+            "digest",
+            "hash",
+            "commit",
+            "checksum",
+            "integrity",
+            "etag",
+            "sum",
+            "sha",
+            "id",
+            "uuid",
+            "ulid",
+            "version",
+        ]
+        .iter()
+        .any(|d| {
+            name.trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .ends_with(d)
+        });
+        if digest || is_reference(&c[2]) || !reads_random(&c[2]) {
+            c[0].to_owned()
+        } else {
+            format!("{}{WITHHELD}", &c[1])
         }
     });
     s.into_owned()
