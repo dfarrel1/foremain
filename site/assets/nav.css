@@ -1,0 +1,82 @@
+/* The shared header and footer (site/tools/src/nav.rs writes them into every page).
+   Colours follow the page's own scheme through light-dark(), so they sit on the light-and-dark pages and on
+   the dark-only film page alike. System fonts only; no script. */
+.fm-nav, .fm-foot { --fm-ink: light-dark(#15202b, #e6edf3); --fm-quiet: light-dark(#4a5562, #9eabb8);
+  --fm-accent: light-dark(#17663a, #6fd08f); --fm-bg: light-dark(#f4f4ef, #0c1117); --fm-panel: light-dark(#ffffff, #111821);
+  --fm-rule: light-dark(#d3d6cf, #27323e); --fm-link: light-dark(#1d5594, #86bdf2);
+  --fm-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --fm-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  box-sizing: border-box; color: var(--fm-ink); }
+.fm-nav *, .fm-foot * { box-sizing: border-box; }
+.fm-nav ul, .fm-foot ul { list-style: none; margin: 0; padding: 0; max-width: none; }
+.fm-nav li, .fm-foot li { margin: 0; max-width: none; }
+.fm-nav a:focus-visible, .fm-foot a:focus-visible, .fm-gb:focus-visible, .fm-toggle:focus-visible + .fm-menu { outline: 3px solid var(--fm-accent); outline-offset: 2px; }
+
+/* header: wordmark, the page's name, four group menus */
+.fm-nav { position: relative; z-index: 50; display: flex; align-items: center; justify-content: flex-start; gap: 6px 14px;
+  max-width: 1400px; margin: 0 auto; padding: 12px 24px; min-height: 60px; font: 15px/1.4 var(--fm-sans); }
+.fm-home { color: var(--fm-ink); text-decoration: none; font: 700 18px var(--fm-mono); white-space: nowrap; }
+.fm-home span, .fm-home b { font: inherit; letter-spacing: normal; }
+.fm-home b { color: var(--fm-accent); }
+.fm-here { color: var(--fm-quiet); font: 15px var(--fm-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fm-here::before { content: "/"; margin-right: 12px; color: var(--fm-quiet); }
+.fm-groups { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.fm-g { position: relative; }
+.fm-gb { font: 600 15px var(--fm-sans); color: var(--fm-quiet); background: none; border: 0; border-radius: 3px; padding: 8px 10px; cursor: pointer; }
+.fm-gb::after { content: ""; display: inline-block; margin-left: 7px; vertical-align: 3px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+.fm-g:hover .fm-gb, .fm-g:focus-within .fm-gb { color: var(--fm-ink); }
+.fm-g.fm-in .fm-gb { color: var(--fm-ink); box-shadow: inset 0 -3px 0 var(--fm-accent); }
+.fm-p { display: none; position: absolute; top: 100%; right: 0; width: 360px; padding: 8px; background: var(--fm-panel);
+  border: 1px solid var(--fm-rule); border-radius: 4px; box-shadow: 0 10px 28px rgb(0 0 0 / .16); }
+.fm-g:hover .fm-p, .fm-g:focus-within .fm-p { display: block; }
+.fm-p > li > a { display: block; padding: 8px 10px; border-radius: 3px; text-decoration: none; color: var(--fm-ink); }
+.fm-p > li > a:hover { background: var(--fm-bg); }
+.fm-p b { display: block; font-weight: 700; }
+.fm-p span { display: block; color: var(--fm-quiet); font-size: 14px; }
+.fm-p a[aria-current="page"] { background: var(--fm-bg); box-shadow: inset 3px 0 0 var(--fm-accent); }
+.fm-kids { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 10px 8px; font-size: 14px; }
+.fm-kids a { color: var(--fm-link); }
+.fm-kids a[aria-current="page"] { color: var(--fm-ink); font-weight: 700; text-decoration-color: var(--fm-accent); }
+.fm-gh { color: var(--fm-quiet); text-decoration: none; font-weight: 600; padding: 8px 10px; }
+.fm-gh:hover { color: var(--fm-ink); }
+.fm-toggle { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.fm-menu { display: none; margin-left: auto; cursor: pointer; border: 1px solid var(--fm-rule); border-radius: 3px; padding: 6px 14px;
+  font: 700 15px var(--fm-sans); color: var(--fm-ink); background: var(--fm-panel); }
+.fm-menu .fm-c { display: none; }
+
+/* phone: one button opens the same groups full screen */
+@media (max-width: 900px) {
+  .fm-nav { padding: 10px 16px; }
+  .fm-menu { display: block; }
+  .fm-groups { display: none; }
+  .fm-toggle:checked ~ .fm-menu { position: fixed; top: 10px; right: 16px; z-index: 1001; }
+  .fm-toggle:checked ~ .fm-menu .fm-o { display: none; }
+  .fm-toggle:checked ~ .fm-menu .fm-c { display: inline; }
+  .fm-toggle:checked ~ .fm-groups { display: block; position: fixed; inset: 0; z-index: 1000; overflow-y: auto;
+    background: var(--fm-bg); padding: 64px 16px 32px; }
+  .fm-g { margin-bottom: 18px; }
+  .fm-gb { pointer-events: none; padding: 0 0 6px; font: 700 13px var(--fm-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--fm-accent); }
+  .fm-gb::after { content: none; }
+  .fm-g.fm-in .fm-gb { box-shadow: none; color: var(--fm-accent); }
+  .fm-p { display: block; position: static; width: auto; padding: 0; border: 0; box-shadow: none; background: none; border-top: 1px solid var(--fm-rule); }
+  .fm-p > li { border-bottom: 1px solid var(--fm-rule); }
+  .fm-p > li > a { padding: 10px 4px; }
+  .fm-kids { padding: 0 4px 12px 18px; font-size: 15px; gap: 6px 16px; }
+  .fm-gh { display: inline-block; padding: 8px 4px; }
+  body:has(.fm-toggle:checked) { overflow: hidden; }
+}
+
+/* footer: the next page in this group, then every page */
+.fm-foot { max-width: 1400px; margin: 40px auto 0; padding: 0 24px 40px; font: 15px/1.5 var(--fm-sans); }
+.fm-next { margin: 0 0 22px; padding: 14px 16px; border: 1px solid var(--fm-rule); border-left: 4px solid var(--fm-accent); background: var(--fm-panel); max-width: none; }
+.fm-next a { color: var(--fm-link); font-weight: 700; }
+.fm-next span { color: var(--fm-quiet); }
+.fm-map { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 24px; border-top: 1px solid var(--fm-rule); padding-top: 18px; }
+.fm-map h2 { font: 700 13px var(--fm-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--fm-quiet); margin: 0 0 8px; }
+.fm-map li { padding: 2px 0; }
+.fm-map li ul { padding-left: 12px; font-size: 14px; }
+.fm-map a { color: var(--fm-link); text-decoration: none; }
+.fm-map a:hover { text-decoration: underline; }
+.fm-map a[aria-current="page"] { color: var(--fm-ink); font-weight: 700; }
+@media (max-width: 900px) { .fm-foot { padding: 0 16px 32px; } .fm-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .fm-nav, .fm-foot { display: none; } }

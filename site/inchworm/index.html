@@ -14,9 +14,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-app
 a{color:var(--mint)}
 code{font:15px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mint)}
 .wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
-nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;font-size:15px}
-nav b{font:700 18px ui-monospace,Menlo,monospace;letter-spacing:-.01em}nav b i{font-style:normal;color:var(--mint)}
-nav span a{color:var(--mute);text-decoration:none;margin-left:20px}
+
+
 .hero{position:relative;background:#000}
 .hero video,.hero img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;max-height:78vh}
 .hero .t{position:absolute;left:0;right:0;bottom:0;padding:clamp(16px,4vw,48px) max(4vw,16px) clamp(18px,3vw,36px);background:linear-gradient(transparent,rgba(5,8,9,.86))}
@@ -46,11 +45,29 @@ footer{padding:28px 0;color:var(--mute);font-size:14px}
 .pay{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
 .pay .n{font:800 clamp(40px,6vw,72px)/1 system-ui,sans-serif;color:var(--mint)}
 @media(max-width:760px){.pay{grid-template-columns:minmax(0,1fr)}.cap{display:none}}
-@media(max-width:760px){.fixes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}nav span a:not(:last-child){display:none}}
+@media(max-width:760px){.fixes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.big{left:16px;right:16px;top:10px;max-width:none;font-size:15px;line-height:1.25;text-align:left}}
 @media(prefers-reduced-motion:reduce){.hero video{display:none}.hero img.still{display:block!important}}
 </style></head><body>
-<div class="wrap"><nav><a href="../index.html" style="color:inherit;text-decoration:none"><b>forem<i>AI</i>n</b></a><span><a href="#doctrine">Doctrine</a><a href="#machinery">Machinery</a><a href="why/">Why it is hard</a></span></nav></div>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Inchworm</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html" aria-current="page"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 
 <div class="hero">
 <video autoplay muted loop playsinline poster="poster.jpg" aria-label="An inchworm inches across a slate surface of code; each place it grips lights up green as the fault under it is repaired">
@@ -127,4 +144,14 @@ const tick=()=>{if(!v)return;const t=v.currentTime;
 if(v&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(tick);
 }
 </script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html" aria-current="page">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body></html>

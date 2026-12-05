@@ -39,6 +39,25 @@ ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
 footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 @media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
 </style></head><body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Work in progress</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+</ul></div>
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../wip/index.html" aria-current="page"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
 <header><div class="wrap">
 <h1>What's proven so far, and at what scale</h1>
 <div class="note">
@@ -100,4 +119,14 @@ const N={4:'proven in daily use',3:'proven, still breaking at scale',2:'built, l
 document.getElementById('rows').innerHTML=R.map(([c,l,e,w])=>`<tr><td class="c">${esc(c)}</td><td><span class="lv l${l}" title="${N[l]}"><i></i><i></i><i></i><i></i></span><small>${N[l]}</small></td><td>${esc(e)}</td><td>${esc(w)}</td></tr>`).join('');
 }
 </script>
+<!-- foot:start -->
+<footer class="fm-foot">
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../wip/index.html" aria-current="page">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
 </body></html>
