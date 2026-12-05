@@ -696,7 +696,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Harness trust bypasses (for example Codex `--dangerously-bypass-hook-trust`) | Never used | n/a; the person approves hooks in the harness |
 | Changing a terminal's global preferences | Never | n/a |
 | Bus daemon and cross-machine sync | Not running | `foremain bus service install` |
-| Bus daemon without TLS | Refuses to start | `"tls": false` in `abusd.json` |
+| Bus daemon without TLS | Refuses to start | `"tls": false` in `abusd.json`, refused when `abusd.json` has a `team` section (39.5 C8) |
 | MCP `bus_post` to a shared (cross-party) namespace | Refused | `FOREMAIN_BUS_MCP_SHARED=1` |
 | `cwd`, `host` on shared-namespace events | Omitted | n/a |
 | Session summaries with prompt text on the bus | Off | `sessions.publish_text: true` |
@@ -3349,7 +3349,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | 1. Redaction across shared messages and phone/session output | C1 redaction of bus messages, phone state and push; C2 handoff packets and lens; C3 telemetry, audit and share image carry no text | C1 written (this section's first slice); C2 written; C3 written |
 | 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organization's identity (39.9) | designed |
 | 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | designed |
-| 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 not built; C9 not built for a machine within a party, written for a removed party |
+| 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 written; C9 not built for a machine within a party, written for a removed party |
 | 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
 | 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | written |
 | 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
@@ -3395,7 +3395,7 @@ Every control has a test that runs without a person, and the same result every r
 | C5 separate environments | `cargo xtask isolation-e2e`: a Debian container with two OS users, foremAIn installed for one; the other reads none of its state, keys or transcripts | `permission denied` on every path under the first user's state and config | every PR | designed |
 | C6 personal-home check | `foremain doctor` in a fixture home with `.bash_history`, `.zsh_history`, `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, an `~/.ssh/id_*` private key | A `warn` line per file class with its fix; with `security.isolation: required`, `serve`, `bus service install --apply` and `keeper install --apply` refuse | every PR | designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
-| C8 no plaintext team link | `abusd run` with a `team` section and `"tls": false` | Refused with the fix | every PR | not built |
+| C8 no plaintext team link | `a_team_link_refuses_to_run_without_tls` in `crates/abusd/tests/team.rs`: `abusd run` and `abusd check` with a `team` section and `"tls": false`; `directory_drives_the_team_and_removal_needs_no_restart` runs its three parties over mutual TLS | `run` refuses with why and the fix; `check` reports the problem and exits 2 | every PR | written; passing |
 | C9 machine certificate revocation | Two daemons of one party; the second machine's certificate fingerprint is added to a revocation list in `abusd.json` and the daemon reloads | The second machine's TLS session is closed within `reload_ms` and refused on reconnect | every PR | not built |
 | C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
 | C11 secure defaults | `crates/foremain/tests/secure_defaults.rs` (`a_fresh_install_turns_nothing_on`): a new home runs the everyday commands and every install without `--apply` | Only files under `${XDG_STATE_HOME}/foremain/` written; no unit file, no phone device or VAPID key, no global git change, no change to the repository | every PR | written; passing |
@@ -3506,7 +3506,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 |---|---|---|
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
-| S2 | C12 list of what a removed party held; C8 refusal of a plaintext team link; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
+| S2 | C8 (written); C12 list of what a removed party held; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
 | S3 | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C9 machine certificate revocation | Two-daemon revocation test |

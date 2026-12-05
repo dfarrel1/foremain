@@ -106,22 +106,25 @@ fn team_line(n: u32, party: &str, msg: &str) -> String {
     )
 }
 
-/// Three parties, each with its own daemon, carry the team space from the
-/// directory alone (no `spaces`, `links` or other parties in trust.json).
-/// Removing one party from the directory stops its events on both other
-/// daemons without a restart, while the two remaining keep syncing; the
-/// removed daemon, which never applied the removal, keeps trying.
+/// Three parties, each with its own daemon and authority, carry the team
+/// space over mutual TLS from the directory alone (no `spaces`, `links` or
+/// other parties in trust.json). Removing one party from the directory
+/// stops its events on both other daemons without a restart, while the two
+/// remaining keep syncing; the removed daemon, which never applied the
+/// removal, keeps trying.
 #[test]
 fn directory_drives_the_team_and_removal_needs_no_restart() {
     let (ea, eb, ec) = (
-        format!("tcp/127.0.0.1:{}", free_port()),
-        format!("tcp/127.0.0.1:{}", free_port()),
-        format!("tcp/127.0.0.1:{}", free_port()),
+        format!("tls/127.0.0.1:{}", free_port()),
+        format!("tls/127.0.0.1:{}", free_port()),
+        format!("tls/127.0.0.1:{}", free_port()),
     );
     let mut a = Node::new("ta", "party-a", "host-a");
     let mut b = Node::new("tb", "party-b", "host-b");
     let mut c = Node::new("tc", "party-c", "host-c");
     for n in [&a, &b, &c] {
+        n.make_ca();
+        n.issue(n);
         n.set_trust(&[n]);
     }
     let ma = member(&a, "admin-a", "party-a", "host-a", &ea);
@@ -130,7 +133,7 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
     let all = directory(&[&ma, &mb, &mc], None);
     for (n, ep) in [(&a, &ea), (&b, &eb), (&c, &ec)] {
         set_directory(n, &all);
-        n.set_config(&team_config("tcp/127.0.0.1:0", ep, false));
+        n.set_config(&team_config("tls/127.0.0.1:0", ep, true));
     }
     let check = a.run_ok(&["check"]);
     assert!(check.contains("members party-a party-b party-c"), "{check}");
@@ -164,23 +167,9 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
     let from_b = team_line(4, "party-b", "b after removal");
     b.append(NS, &from_b);
     a.wait_for(NS, &from_b, &b);
-    // C still reaches A and B (no TLS here, so only the signature check
-    // stands between them): its event arrives and is refused.
-    wait_until(
-        || {
-            a.log_text().contains("dropped 01JCD4ZQ8N3W5X7Y9A2B4C7003")
-                || b.log_text().contains("dropped 01JCD4ZQ8N3W5X7Y9A2B4C7003")
-        },
-        "the removed party's event to be refused",
-        || {
-            format!(
-                "{}\n---\n{}\n---\n{}",
-                a.log_text(),
-                b.log_text(),
-                c.log_text()
-            )
-        },
-    );
+    // C is cut off at the link: A and B dropped its authority from the
+    // team bundle when they applied the removal. (A refused relay of a
+    // removed party's event is staged in team_e2e scenario 6.)
     std::thread::sleep(Duration::from_secs(1));
     for n in [&a, &b] {
         assert_eq!(
@@ -201,26 +190,12 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
     assert_eq!(count(&a.content(NS), &from_c), 1);
 
     // Each daemon records its relays for the hop spans (design 26.1): the
-    // accepted event from party-c, and the refusal after its removal, each
-    // with the relaying party and never the message.
+    // accepted event from party-c, with the relaying party and never the
+    // message.
     let hops = |n: &Node| {
         std::fs::read_to_string(n.home.join("state/foremain/otel/bus-hops.jsonl"))
             .unwrap_or_default()
     };
-    let refused_somewhere = [&a, &b].iter().any(|n| {
-        hops(n).lines().any(|l| {
-            l.contains("\"event_id\":\"01JCD4ZQ8N3W5X7Y9A2B4C7003\"")
-                && l.contains("\"outcome\":\"refused\"")
-                && (l.contains("\"reason\":\"unknown-signer\"")
-                    || l.contains("\"reason\":\"not-a-member\""))
-        })
-    });
-    assert!(
-        refused_somewhere,
-        "no refused relay hop:\n{}\n---\n{}",
-        hops(&a),
-        hops(&b)
-    );
     let ha = hops(&a);
     assert!(
         ha.lines().any(
@@ -331,4 +306,31 @@ fn tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(count(&a.content(NS), &late), 0, "{}", a.log_text());
     assert_eq!(occurrences(&a.log_text(), "abusd: ready"), 1, "A restarted");
+}
+
+/// Design 39.5 C8: a team link carries other people's events, so a daemon
+/// with a `team` section refuses `"tls": false`, says why, and names the
+/// fix; `abusd check` reports the same problem.
+#[test]
+fn a_team_link_refuses_to_run_without_tls() {
+    let ep = format!("tcp/127.0.0.1:{}", free_port());
+    let a = Node::new("na", "party-a", "host-a");
+    a.set_trust(&[&a]);
+    let ma = member(&a, "admin-a", "party-a", "host-a", &ep);
+    set_directory(&a, &directory(&[&ma], None));
+    a.set_config(&team_config("tcp/127.0.0.1:0", &ep, false));
+    let out = a.cmd().arg("run").output().unwrap();
+    assert!(!out.status.success(), "ran a team link without tls");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("team link") && err.contains("why:") && err.contains("fix:"),
+        "{err}"
+    );
+    let out = a.cmd().arg("check").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("PROBLEM a team link needs mutual TLS"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 }
