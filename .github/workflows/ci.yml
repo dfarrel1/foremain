@@ -64,6 +64,9 @@ jobs:
           # The signature tests fail instead of skipping when ssh-keygen or gpg is missing.
           export FOREMAIN_REQUIRE_SIGNATURE_TESTS=1
           HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" cargo test --workspace --locked
+      - name: redaction misses per category, in the job summary (design 39.6)
+        shell: bash
+        run: FOREMAIN_REDACTION_SUMMARY="$GITHUB_STEP_SUMMARY" cargo test --locked -p foremain-core --test redaction_corpus
 
   wasm:
     runs-on: ubuntu-24.04

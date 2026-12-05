@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus and redaction of bus messages, phone output and push; the fresh-install test and the evidence page are designed. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -715,7 +715,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Forge writes (PR, review, issue comments) | Only by an explicit command; no automatic comments | The command |
 | Webhook receiver | Off; forges are polled | `forge.webhook` |
 | Fewer unattended actions for sessions on smaller, local or unidentified models (29) | On: a session's tier comes from its model; unknown counts as limited; frontier sessions are unchanged | `capability.tier` or `capability.models` in the user config, or `foremain capability set` from a terminal |
-| Telemetry | None exists | n/a |
+| Telemetry export (26) | Nothing exported; no endpoint set | `OTEL_EXPORTER_OTLP_ENDPOINT`, or `endpoint` in `${XDG_CONFIG_HOME}/foremain/otel.json` |
 
 ### 13.2 Deletion
 
@@ -816,7 +816,7 @@ Each extension point is a declared command or URL in the user config (`security:
 | `secrets` | Config holds a reference and a provider command template, for example `op read {ref}`, `bw get password {ref}`, `vault kv get -field=value {ref}`, `pass show {ref}`, a keychain lookup, or `aws-vault exec {profile} --`. foremAIn runs the provider, places the value in one child process's environment as the named variable, runs the command, and drops it. Never written to disk, never printed, never passed to the agent | Closed: the command does not run | A command that needs a credential and runs without it, or with a stale one, does harm or misleads |
 | `policy` | Input: a JSON decision request (actor, harness, session, repo, action class such as `push`, `publish`, `send`, `deploy`, `credential-use`, the parsed command). Output: `allow`, `deny` with reason, or `escalate` naming an approval channel. Any engine that reads stdin and writes JSON fits | Closed for action classes the person marks `require_policy`; open otherwise, with one log line | Opt-in classes are the ones the person decided must never proceed unchecked; everything else must not break when the engine is down |
 | `approval` | Input: a request with a one-line summary, the exact command and an expiry. Channels: the phone app (one tap), a chat bridge adapter, or the terminal. Output: approve or deny, signed with the approving device's key and posted to the bus | Closed: no answer before expiry is a deny | An approval that defaults to yes is no approval |
-| `redact` | A list of patterns (built-in: common token prefixes, private-key blocks, high-entropy strings next to key-like names) plus person-added patterns. Applied to every transcript tail, hook output, bus summary, phone payload and push message foremAIn produces | Closed: text that cannot be filtered is replaced by `[withheld]` | Publishing unfiltered text is the failure this exists to prevent |
+| `redact` | A list of patterns (built-in: `foremain_core::redact`, measured against a corpus in 39.6) plus person-added patterns (designed). Applied to every transcript tail, hook output, bus message, phone payload and push message foremAIn produces | Closed: text that cannot be filtered is replaced by `[withheld]` | Publishing unfiltered text is the failure this exists to prevent |
 | `audit` | Every guard refusal, override, approval, phone action and adapter write goes to an append-only local log (`${XDG_STATE_HOME}/foremain/audit.jsonl`, one JSON object per line) and to the bus; an optional sink command receives each line | Open: the action proceeds and the failure is logged locally and shown by `foremain doctor` | Audit must not become a way to stop work; the local log remains |
 | `scan` rules | `foremain scan` loads person-added rule files (pattern, scope, message, fix) beside its built-in rules | n/a (a scan reports) | Teams add their own credential formats and policies |
 
@@ -3170,3 +3170,252 @@ All records live in one root directory (`--root`; the relay's is its queue folde
 | `~/.claude/hooks/inchworm-gate.py` and `guard.inchworm` (13.3) | Before a foreground command whose expected length is over 30 minutes | designed |
 
 Steps 1 and 2 read only local files and run a few `git` commands against local clones: the `--repo` clones and every clone under `<root>/inchworm/mirrors/` (the relay keeps bare, `--filter=blob:none` mirrors there, so diffs need no network). Measured on a copy of the relay's records of 5 Dec 2026 (178 failures, 702 finished jobs) with a clone of the jobs' repository: holding `a-j15-founder-full` (eight failures, no fix named) took under 0.01 s; approving a never-failed class at step 2, with its git calls, took 0.16 s. A test runs 300 checks over ten times that record set in under 5 seconds.
+
+## 39. Security and privacy for more than one person
+
+**Status:** designed, with the first slice written: the redaction corpus and the redaction of bus messages, phone output and push (39.6). Status words as in the header of this document; **not built** marks a control that has neither code nor a design elsewhere in this document before this section. A control counts as met only when the test named for it in 39.5 passes in CI.
+
+This section is the threat model, control map, evidence plan and pilot plan for using foremAIn across more than one person: teammates with their own accounts and machines, linked by the bus, the team directory and the phone page. Section 14 states the philosophy and the extension points; this section says which threats apply when a second person joins, which control answers each, and which executable test proves it.
+
+### 39.1 Intent
+
+The owner's words, 5 December 2026:
+
+> "let's start a new line of effort for foremain ... take this one and establish success through evidence based validation that match highest standards and current best practices in these areas"
+
+The review it responds to:
+
+> "maybe do further test of redaction across shared messages and phone/session output."
+> "Would ahve to use org-managed identities, not personal logins or credential files."
+> "Figure out how to Separate work environments from personal CLI histories using dedicated OS users or VMs."
+> "Require mutual TLS, preserve agent sandboxes, and initially leave the phone interface and unattended automation disabled."
+> "Maybe pilot with non-sensitive repositories, then test member removal, credential revocation and log retention."
+> "TLDR very useful but needs some privacy implemntation hardening i think before trusting across personal accounts"
+
+### 39.2 Baselines
+
+Each control below is mapped to the item of a published baseline it answers. Only items that apply to a local-first coordination tool are mapped: foremAIn trains no model, serves no model, holds no vector store and runs no hosted service.
+
+| Baseline | Version used | Items applied |
+|---|---|---|
+| [OWASP Top 10 for LLM Applications](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/) | 2026 (August 2026) | LLM01 Prompt Injection, LLM02 Sensitive Information Disclosure, LLM03 Excessive Agency, LLM04 Supply Chain, LLM06 Unbounded Consumption, LLM08 Hidden Context Exposure <!-- no-personal: allow -->|
+| [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) | 2026 (December 2025) | ASI01 Agent Goal Hijack, ASI02 Tool Misuse, ASI03 Identity and Privilege Abuse, ASI04 Agentic Supply Chain, ASI05 Unexpected Code Execution, ASI06 Memory and Context Poisoning, ASI07 Insecure Inter-Agent Communication, ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents <!-- no-personal: allow -->|
+| [NIST SP 800-218 SSDF](https://csrc.nist.gov/pubs/sp/800/218/final) | 1.1 (final); [1.2 initial public draft](https://csrc.nist.gov/pubs/sp/800/218/r1/ipd) read for direction | PO.5 secure environments, PS.1 to PS.3 protect and archive the software, PW.4 reuse secure components, PW.7 and PW.8 review and test, PW.9 secure defaults, RV.1 to RV.3 vulnerability response <!-- no-personal: allow -->|
+| [NIST SP 800-218A](https://csrc.nist.gov/pubs/sp/800/218/a/final) | Final, July 2024 | Its additions to the PW practices for software that handles model input and output <!-- no-personal: allow -->|
+| [NIST AI 600-1 Generative AI Profile](https://doi.org/10.6028/NIST.AI.600-1) | July 2024 | Risks "Data Privacy" and "Information Security"; actions MS-2.7 (security and resilience evaluated) and MS-2.10 (privacy risk examined) <!-- no-personal: allow -->|
+| [CISA Secure by Design](https://www.cisa.gov/securebydesign) | Principles and the [pledge](https://www.cisa.gov/securebydesign/pledge) | Secure by default, take ownership of customer security outcomes, radical transparency (published evidence), vulnerability disclosure policy <!-- no-personal: allow -->|
+| [SLSA](https://slsa.dev/spec/v1.2/) | 1.2 | Build track: L2 provenance from a hosted builder for every release archive <!-- no-personal: allow -->|
+| [OpenSSF Scorecard](https://github.com/ossf/scorecard) | v5.7.0 | Branch-Protection, Code-Review, Dangerous-Workflow, Pinned-Dependencies, Token-Permissions, Signed-Releases, Security-Policy, Vulnerabilities, SAST, Fuzzing <!-- no-personal: allow -->|
+
+### 39.3 Threat model
+
+**Assets.** What a person has at stake when they use foremAIn with others.
+
+| Asset | Where foremAIn holds or moves it |
+|---|---|
+| Prompts and replies | Harness transcripts (read only); session summaries (text only with `sessions.publish_text`); asks and answers; lens activity stream |
+| Transcripts | Harness stores, read for summaries, handoff packets (`sessions refs`), `audit` and `otel` backfill |
+| Code | Worktrees and branches; never moved by the bus |
+| Credentials | Never stored by foremAIn (14.1). At risk where text containing them passes through: hook output, bus messages, asks, phone output, push, handoff packets |
+| Bus messages | `${XDG_STATE_HOME}/agent-bus/buses/<bus>/<ns>.jsonl` on every machine of the namespace; carried by `abusd` over mutual TLS |
+| Telemetry | Spool files under `${XDG_STATE_HOME}/foremain/otel/`; exported only to an endpoint the person sets (26) |
+| Keys and trust | Machine keys, party authorities, `trust.json`, the team directory, phone device-key hashes, VAPID keys |
+| Audit records | `audit.jsonl`, `serve/actions.log`, `gate.log`, the `audit` receipt and share image |
+
+**Actors.**
+
+| Actor | Capability assumed | Goal that matters here |
+|---|---|---|
+| Team member | Holds their own party, machines and phone; reads the team space | Coordinate; must not see another person's `internal` namespace, transcripts or credentials |
+| Removed member | Kept their machines, keys and everything they received before removal | Read or post after removal |
+| Other tenant on a shared machine | A different OS user on the same computer | Read foremAIn state, transcripts or keys of another user |
+| Network peer | On the same VPN, tailnet or LAN; can connect to listeners | Connect to `abusd` or `serve`, read traffic, inject events |
+| Malicious repo or prompt injection | Controls text an agent reads: files, issues, PR comments, bus messages from another party | Make an agent post secrets to the bus, widen its permissions, act as another person |
+| The agent itself | Runs shell commands as the person's OS user, within its harness's permission mode | Exceed its task: delete work, push, leak, spend |
+
+**Trust boundaries.**
+
+| Boundary | Crossed by | Control at the boundary |
+|---|---|---|
+| Agent to foremAIn | Hook input, `foremain bus post`, MCP `bus_post` | Hooks parse and guard (13.3); redaction before a message is written (39.6); MCP shared posts refused by default |
+| OS user to OS user | Files under the person's home | State files 0600 in 0700 directories (12); separate OS user or VM per person (39.8) |
+| Machine to machine, same person | `abusd` own-party session | Mutual TLS under the person's authority; ed25519 signature per event checked against `trust.json` |
+| Person to person | `abusd` team link, team directory | Mutual TLS against the directory's authority bundle; signed directory from a verified commit (14.6, 20.8); only the team space crosses |
+| Phone to computer | HTTPS to `foremain serve` | Private listener, paired device key, origin, nonce and 60 s freshness (11.3); redacted output (39.6) |
+| foremAIn to outside services | Push services, ntfy, OTLP endpoint, forge API | Off by default; push payload without ask text by default; OTLP carries no text (26.2) |
+| Release to install | `install.sh`, npm runner, archives | SHA-256 against `SHA256SUMS`; build attestation checked when `gh` is present (18.2) |
+
+### 39.4 Control map
+
+**The reviewer's six points.** Each row names the controls that answer the point and their status today.
+
+| Point | Controls | Status |
+|---|---|---|
+| 1. Redaction across shared messages and phone/session output | C1 redaction of bus messages, phone state and push; C2 handoff packets and lens; C3 telemetry, audit and share image carry no text | C1 written (this section's first slice); C2 written; C3 written |
+| 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organisation's identity (39.9) | designed |
+| 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | designed |
+| 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 not built; C9 not built for a machine within a party, written for a removed party |
+| 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
+| 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | default-off written (13.1); the test designed |
+| 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
+| 5b. Member removal | C12 removed party can neither send nor read; what they held is listed | sending and reading written; listing designed |
+| 5c. Credential revocation | C13 phone device revoke; C14 machine revoke; C15 forge tokens through the `secrets` interface | C13 written; C14 reload written (20.8), its test designed, and C9 for TLS; C15 designed (14.3) |
+| 5d. Log retention | C16 a set retention period enforced over every store foremAIn writes (39.10) | not built |
+| 6. Privacy hardening before trusting across personal accounts | All of the above; the pilot's exit criteria (39.11) | designed |
+
+**Baseline items.**
+
+| Baseline item | Threat in foremAIn | Control | Status |
+|---|---|---|---|
+| LLM01, ASI01, ASI06 | Text from another party, an issue or a repo is obeyed as an instruction | Bus messages and answers framed as reports from other sessions; shared-space events wrapped as external data; managed instruction blocks only between markers; `foremain scan` (14.2) | written |
+| LLM02, LLM08, AI 600-1 Data Privacy | A credential or personal data in a prompt, tool output or message reaches the bus, phone, push or telemetry | C1, C2, C3 | written |
+| LLM03, ASI02, ASI10 | An agent takes destructive or outward actions beyond its task | Guards (13.3); `policy` and `approval` for outward action classes (14.3); autonomy tiers (29) | guards built; `policy` and `approval` designed |
+| LLM04, ASI04, SSDF PW.4, SLSA, Scorecard Pinned-Dependencies | A compromised dependency, action or release | `cargo deny`; actions pinned by SHA; `SHA256SUMS`; build attestations | built |
+| LLM06 | Unattended runs spend without bound | Headless loops refused without `max_budget_usd` and `max_turns` (13.1); keeper refuses paid add-ons (31) | written |
+| ASI03 | A session acts under another person's identity; a removed person keeps access | Attribution on every event (20.1); signed directory; C4, C12, C14 | attribution and C12 written; C4 designed |
+| ASI05 | Code from a cloned repo runs at session start | In-repo cold-start markers never executed (12, M6) | built |
+| ASI07 | Forged or read inter-agent messages | ed25519 signatures, mutual TLS, generated access control (12.1, 20.8); C7, C8, C9 | written; C8, C9 as above |
+| ASI09 | A person trusts a phone or push message that was altered or replayed | Device keys, nonce, freshness; every phone action on the bus with its device id (11.3) | written |
+| SSDF PW.9, CISA secure by default | Anything that serves, connects or runs unattended is on after install | C11 | default-off written; the test designed |
+| SSDF PO.5 | Work runs in the person's personal environment with personal credentials | C5, C6 | designed |
+| SSDF PW.7, PW.8, 800-218A | Untested redaction or access rules | 39.5: every control has an executable test in CI | this section |
+| SSDF RV.1 to RV.3, CISA vulnerability disclosure, Scorecard Security-Policy | Reports with no private channel | `SECURITY.md`: private advisories, supported versions | built |
+| CISA radical transparency | Claims of security without evidence | The evidence page (39.12) lists only controls with a passing test | designed |
+| Scorecard Dangerous-Workflow, Token-Permissions | Pull request code runs with secrets | Workflows `permissions: contents: read`; GitHub-hosted runners only; `persist-credentials: false` | built |
+| Scorecard Fuzzing, SAST | Parser defects in guards | Guard-parser fuzzing on every PR (18.1); clippy pedantic | built |
+
+### 39.5 Evidence plan
+
+Every control has a test that runs without a person, and the same result every run. "Passing" is stated as what the test asserts. A control's status on the evidence page (39.12) is read from this table.
+
+| Control | Test | Passing means | Runs | Status |
+|---|---|---|---|---|
+| C1 redaction function | `crates/foremain-core/tests/redaction_corpus.rs` over `foremain_core::redact::corpus` (357 samples, 16 categories, 26 benign texts) | Zero misses in every category through `redact::text` and `redact::message`; zero benign texts changed; the table of misses per category is printed and appended to the CI job summary | `test (linux)`, every PR | written; passing |
+| C1 surfaces | `the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone` in `crates/foremain/tests/serve_cli.rs`: every sample posted with `foremain bus post`, read back from a running `foremain serve` by a paired phone in batches of the page's 20 lines | No needle in any `/api/state` response (push is made from that state); no credential needle in the bus file | `test (linux)`, every PR | written; passing |
+| C1 shared namespaces | Unit tests of `redact::message` with personal data on; the `ops::post` call passes `ns != internal` | Email addresses and home-directory user names withheld on shared namespaces, kept on `internal` | every PR | written |
+| C2 handoff and lens | Existing lens and `sessions refs` tests, now through `redact::secrets` | `TOKEN=[withheld]`, no corpus credential in `lens --once` | every PR | written |
+| C3 telemetry, audit, share image | `otel_export.rs` (`no_text_content_leaves`, `no_text_content_leaves_the_bus_hops`); `audit.rs` (`no_text_from_the_logs_reaches_any_output`, `share_images_carry_numbers_only_in_both_sizes`) | No marker string from any text field in the encoded export, the receipt, the SVG or the PNG | every PR | written |
+| C3 with the corpus | The same tests with the corpus's credentials in the fixture transcripts in place of markers | No needle in any output | every PR | designed |
+| C4 identity | `team admit` refuses a handle the forge does not list as a member of the configured organisation; a scheduled membership check raises an ask for each directory member no longer in it; tests against the Forgejo job in CI and a recorded GitHub response | Refusal with the fix; the ask names the person | every PR | designed |
+| C5 separate environments | `cargo xtask isolation-e2e`: a Debian container with two OS users, foremAIn installed for one; the other reads none of its state, keys or transcripts | `permission denied` on every path under the first user's state and config | every PR | designed |
+| C6 personal-home check | `foremain doctor` in a fixture home with `.bash_history`, `.zsh_history`, `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, an `~/.ssh/id_*` private key | A `warn` line per file class with its fix; with `security.isolation: required`, `serve`, `bus service install --apply` and `keeper install --apply` refuse | every PR | designed |
+| C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
+| C8 no plaintext team link | `abusd run` with a `team` section and `"tls": false` | Refused with the fix | every PR | not built |
+| C9 machine certificate revocation | Two daemons of one party; the second machine's certificate fingerprint is added to a revocation list in `abusd.json` and the daemon reloads | The second machine's TLS session is closed within `reload_ms` and refused on reconnect | every PR | not built |
+| C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
+| C11 secure defaults | `crates/foremain/tests/secure_defaults.rs` (`a_fresh_install_turns_nothing_on`): a new home runs the everyday commands and every install without `--apply` | Only files under `${XDG_STATE_HOME}/foremain/` written; no unit file, no phone device or VAPID key, no global git change, no change to the repository | every PR | designed |
+| C11 on the release archive | The `install paths` job: after `install.sh` in the clean Alpine container, the same commands, then `netstat -ltn` | No listening socket; nothing written outside `~/.local/bin` and foremAIn's state | every PR | designed |
+| C12 member removal | `scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart` in `crates/foremain/tests/team_e2e.rs` (send); `tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party` in `crates/abusd/tests/team.rs` (read); `foremain team status --removed <handle>` listing the namespaces, asks and claims the removed party held | The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after the removal; the list matches the fixture | every PR | send and read written; listing designed |
+| C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
+| C14 machine revoke | Two daemons of one party; a machine's key removed from `trust.json` while both run | Events signed by the removed key refused within `reload_ms`, no restart | every PR | reload written (20.8); this test designed |
+| C15 forge credential revocation | Forgejo job: a token used through `secrets` is revoked; the next forge command fails closed and names the fix | No retry with a cached value | every PR | designed |
+| C16 retention | `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10 with modification times on both sides of the period; `foremain retention apply` | Nothing older than the period remains in any store; nothing newer is touched; a dry run lists the same files | every PR | not built |
+
+### 39.6 Redaction (written)
+
+foremAIn withholds credentials and personal data from text it moves off the person's terminal. `foremain_core::redact` holds the rules, and three surfaces call it.
+
+**Rules.** `redact::secrets` withholds private-key blocks (whole or cut off), JWTs, URL passwords, `Authorization` and `Bearer` values, tokens with a known shape (AWS key IDs, GitHub, GitLab, Slack, OpenAI and Anthropic keys, Google API keys, Stripe, npm, Hugging Face, password-manager service-account tokens (`ops_`), Google OAuth, PyPI), values of credential-named keys and options (`password=`, `"api_key": "..."`, YAML `token:`, `--password x`), and strings of 32 or more characters that mix upper case, lower case and digits with at least 4.3 bits of entropy per character. A reference to a secret is kept (`op://`, `bao://`, `bw://`, `vault://`, `$VAR`, a file path), and so is a number (`max_tokens: 4096`). `redact::personal` replaces email addresses with `[email]` (keeping a git remote such as `git@host:org/r.git`) and the user name of a home-directory path with `~`. `redact::text` applies both; `redact::message` applies them to each string of a message that is one JSON object and withholds whole any string under a credential-named key, so the message stays valid JSON.
+
+**Surfaces.**
+
+| Surface | Redaction | Where |
+|---|---|---|
+| Every bus message, as it is posted | Credentials on every namespace; credentials and personal data on shared namespaces | `foremain_bus::ops::post` and `ops::ack` |
+| Everything the phone page shows, and push notifications (made from the same state) | Credentials and personal data in every string | `Local::state` in `crates/foremain/src/serve_cmd.rs` |
+| Lens activity stream and handoff packets | Credentials, one line, 240 characters | `foremain_core::lens::redact` |
+| Telemetry, `audit` receipt and share image | No text exported at all (26.2, 35.9) | unchanged |
+
+**Measured.** The corpus (`foremain_core::redact::corpus`) generates every value from a fixed seed, so no credential-shaped string is in the repository and every run measures the same 357 samples: 189 credentials in 14 categories, 168 personal-data samples in 2, each value in up to 11 carrier texts (bare, sentence, JSON, shell, log line, Markdown, multi-line, and the natural carriers of its kind), plus 26 benign texts. Run on 5 December 2026:
+
+| | Credential misses | Personal-data misses | Benign texts changed |
+|---|---|---|---|
+| The previous `lens::redact` | 88 of 189 | 168 of 168 | 3 of 26 |
+| `redact::text` and `redact::message` | 0 of 189 | 0 of 168 | 0 of 26 |
+| Through `foremain bus post` and a paired phone's `/api/state` | 0 of 189 in the bus file | 0 of 357 on the phone | |
+
+The previous function missed, per category: JWTs 16 of 16, AWS secret access keys 16 of 18, Stripe keys 7 of 7, npm tokens 7 of 8, GitLab tokens 7 of 8, GitHub tokens 10 of 27, Slack tokens 8 of 14, opaque bearer tokens 6 of 8, password assignments in JSON, YAML and quoted form 6 of 16, and every token wrapped in Markdown backticks. The surface test found one more: a JSON message read string by string lost the key that marked `{"password": "..."}`; `redact::message` withholds by key name.
+
+The corpus holds the shapes chosen for it; a second corpus from an independent source (the public test data of an established secret scanner, under its licence) is step S6 (39.13).
+
+### 39.7 Secure defaults on a fresh install (designed)
+
+A person who installs foremAIn gets nothing that serves, connects, runs unattended or rewrites another tool's config until they turn it on (13.1). `a_fresh_install_turns_nothing_on` is designed to prove it on every PR: a new home with no foremAIn config runs `--version`, `doctor`, `top --json`, `lens --once`, `asks list`, `bus status`, `converge`, and every install command without `--apply` (`sessions keeper install`, `serve service install`, `bus service install`, `adapter install` for Codex, Gemini CLI, git and Claude Code). Afterwards the only files in the home are under `${XDG_STATE_HOME}/foremain/` (the machine-resources sample and the accounts view), the global git config and the repository are unchanged, and no phone device, VAPID key or unit file exists. The phone listener's own refusals (wildcard, public, undeclared proxy) are in `listener_policy_refuses_before_binding`; headless loops without a budget are refused (`refuses_what_would_make_a_loop_unsafe` in `crates/foremain-core/src/loops.rs`).
+
+### 39.8 Separate work from personal environments (designed)
+
+A person runs agents for team work under an OS user or VM that holds only work credentials, so a personal shell history, personal cloud credentials or a personal SSH key are not in reach of an agent or of foremAIn's readers.
+
+| Setup | How | Fits |
+|---|---|---|
+| Dedicated OS user | A standard (non-admin) user per person for agent work; foremAIn, the harnesses and their sign-ins installed for that user; the work repositories cloned under it | One computer per person; the cheapest separation |
+| VM or dev container | A Linux VM (or a dev container with its own home volume) with the harness and foremAIn; only the work repositories mounted | Stronger separation from the host user; the same image for every teammate |
+| Cloud agent host | The agent host of section 3, one OS user per person | Sessions that run with the laptop closed |
+
+The setup guide carries each as steps with a check. `foremain doctor` gains a `home.isolation` check (C6): it lists, by class and never by content, shell histories with lines in them, cloud and container credential files, kubeconfigs, `.netrc`, and SSH private keys in the home foremAIn runs in, each with the fix (move work to a dedicated user or VM; or remove the file from this user). It warns by default. When the team's desired state sets `security.isolation: required`, `foremain serve`, `bus service install --apply`, `sessions keeper install --apply` and `team join` refuse while the check finds anything, naming each class. The check reads only file names, sizes and whether a history file has lines; it never reads their contents.
+
+### 39.9 Organisation-managed identities (designed)
+
+Team membership follows the organisation's identity provider, so a person's access ends when their organisation account ends, and nobody joins with a personal login.
+
+| Layer | Identity | Source of truth | foremAIn's part |
+|---|---|---|---|
+| Forge | GitHub organisation membership, with SAML or OIDC single sign-on enforced by the organisation; or a Forgejo instance whose sign-in is the organisation's OIDC provider | The identity provider, through the forge | `team-directory.v1` names an `organisation`; `team admit` refuses a handle whose forge login is not a member (GitHub `GET /orgs/{org}/members/{user}`, Forgejo `GET /orgs/{org}/members/{user}`) |
+| Harness | Organisation-managed plans of each harness (for example Claude Team or Enterprise with single sign-on, ChatGPT Business or Enterprise) | The harness provider's admin console | None: foremAIn never holds a harness credential. The setup guide names the organisation plan for each harness |
+| Bus | Party authority and machine keys | The signed team directory | Admit, remove and machine revoke as signed commits (20.3) |
+| Commits | SSH signing keys | The forge's verified keys for the member | `allowed_signers` built from the directory's forge logins |
+
+A membership check (`foremain team check-members`, run by the keeper daily when `team.membership_check: on`) compares the directory with the organisation and raises an ask to an admin for each person no longer a member. Removal stays a signed commit by a person: an identity change never edits the directory by itself.
+
+### 39.10 Retention (not built)
+
+A team sets one retention period; every store foremAIn writes keeps nothing older than it. Off until set, because deletion is never a default (13.2).
+
+| Store | Today |
+|---|---|
+| Bus files `agent-bus/buses/<bus>/<ns>.jsonl` and their monthly archives `<ns>.jsonl-YYYY-MM` | Rotated monthly, archives kept with no limit |
+| `audit.jsonl`, `gate.log` | Append-only, no limit |
+| `serve/actions.log`, `foremain.log`, `deliver.log`, session activity streams | Capped at 256 KB |
+| Bus hops spool, otel spool | Kept near 4 MB |
+| Session registry, maps | Pruned after 7 days |
+| Answered and dismissed asks | Pruned after 1 day |
+| Usage ledger `usage/ledger-YYYY-MM.jsonl`, peripheral `resources.jsonl` | No limit |
+| Health files, converge state, devices, keys | Current state only |
+
+Design: `retention.days` in the user config or the team's desired state; `foremain retention apply` (dry run by default, `--apply` to delete) removes whole archive files older than the period and rewrites append-only files without lines older than it, atomically; the keeper runs it daily when set. Bus catch-up never asks a peer for events older than the period. Every run is an audit line naming the counts removed per store.
+
+### 39.11 Pilot plan
+
+A second person uses foremAIn with the first on repositories that hold nothing sensitive, and the pilot ends when three drills pass.
+
+| Step | What | Done when |
+|---|---|---|
+| 1 | Both people work under a dedicated OS user or VM (39.8); `foremain doctor` shows no `home.isolation` warning | Each person's `doctor` output, recorded |
+| 2 | Organisation identities: both are members of the forge organisation with single sign-on; harness sign-ins are organisation plans | `team admit` passes against the organisation (C4, once written; until then an admin checks by hand and records it) |
+| 3 | Team created on a non-sensitive desired-state repository; each person admitted; one public or synthetic repository shared | `foremain team status` on both machines shows both parties and the team link over mutual TLS |
+| 4 | Phone interface and unattended automation stay off (no `serve`, no keeper, no headless loops) for the first week | `a_fresh_install_turns_nothing_on` passes on the tag; `foremain top` on each machine shows no keeper |
+| 5 | Normal work for a week: claims, asks routed between the two, bus posts | Bus files on both machines scanned with the corpus scanner: zero credentials |
+| 6 | Drill: member removal | The second person is removed; within `reload_ms` their posts are refused on the first person's daemon, they receive nothing new, and the list of what they held is recorded (C12) |
+| 7 | Drill: credential revocation | A phone device revoked (401 on every route), a machine revoked (its events refused), and a forge token revoked (the next forge command fails closed) (C13, C14, C15) |
+| 8 | Drill: retention | With `retention.days` set, `foremain retention apply` leaves nothing older than the period in any store of 39.10 on either machine (C16) |
+
+Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/team-e2e.md`'s live tier, and the evidence page shows each as passing. Sensitive repositories, the phone interface and the keeper are turned on only after that.
+
+### 39.12 Evidence page (designed)
+
+`site/security/` publishes, per control, its status and the test that proves it, from the table of 39.5. A control is listed as met only when its test passes on `main`; designed and not-built controls are listed with that status. The redaction numbers on the page are the ones the corpus test prints.
+
+### 39.13 Build order
+
+| Step | What | Gate |
+|---|---|---|
+| S0 | This section | |
+| S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push | The tests of C1 pass in CI |
+| S1b | Fresh-install test (39.7); the evidence page (39.12) | The test of C11 passes in CI; the page lists only controls whose test passes |
+| S2 | C12 list of what a removed party held; C8 refusal of a plaintext team link; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
+| S3 | C16 retention | `retention.rs` |
+| S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
+| S5 | C9 machine certificate revocation | Two-daemon revocation test |
+| S6 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
+| S7 | C4 organisation identity on admit and the membership check | Forgejo and recorded-GitHub tests |
+| S8 | The pilot (39.11) | Its exit criteria |

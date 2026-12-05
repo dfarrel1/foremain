@@ -471,3 +471,63 @@ fn a_directory_that_does_not_parse_is_shown_and_nothing_is_folded_without_it() {
         "{status} {body}"
     );
 }
+
+/// Design 39.4: the redaction corpus through the real surfaces. Every
+/// sample is posted with `foremain bus post`; the bus file at rest holds no
+/// credential, and what the paired phone is shown (`/api/state`, which push
+/// notifications are made from) holds no credential and no personal data.
+/// The page shows the newest bus lines only, so the samples go through in
+/// batches of that size, each read before the next is posted.
+#[test]
+fn the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone() {
+    use foremain_core::redact::corpus;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let samples = corpus::samples();
+    // Make the bus exist before the server reads it.
+    let o = run(
+        home,
+        &["bus", "post", "--bus", "team", "info", "start", "--force"],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    let server = Server::start(home, &["--bus", "team"]);
+    let (mut phone_misses, mut shown) = (Vec::new(), 0usize);
+    for batch in samples.chunks(20) {
+        for s in batch {
+            let o = run(
+                home,
+                &[
+                    "bus", "post", "--bus", "team", "--force", "--", "info", &s.text,
+                ],
+            );
+            assert!(o.status.success(), "{}", text(&o));
+        }
+        let page = server.state().to_string();
+        shown += server.state()["bus"]["lines"]
+            .as_array()
+            .map_or(0, Vec::len);
+        for s in batch {
+            if page.contains(&s.needle) {
+                phone_misses.push((s.category, s.carrier));
+            }
+        }
+    }
+    assert!(
+        shown >= samples.len(),
+        "the page showed {shown} lines for {} samples",
+        samples.len()
+    );
+    assert!(phone_misses.is_empty(), "on the phone: {phone_misses:?}");
+    let file =
+        std::fs::read_to_string(home.join("state/agent-bus/buses/team/internal.jsonl")).unwrap();
+    let at_rest: Vec<_> = samples
+        .iter()
+        .filter(|s| s.class == corpus::Class::Credential && file.contains(&s.needle))
+        .map(|s| (s.category, s.carrier))
+        .collect();
+    assert!(at_rest.is_empty(), "in the bus file: {at_rest:?}");
+    println!(
+        "redaction surfaces: {} samples posted, phone misses 0, bus-file credential misses 0",
+        samples.len()
+    );
+}

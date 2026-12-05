@@ -655,7 +655,7 @@ impl Backend for Local {
         let ow = keeper::overwatch_state(&ctx);
         let coldstart = crate::tools::coldstart::pending_for(&self.cwd)
             .map_or_else(|| "none".to_owned(), |p| p.display().to_string());
-        json!({
+        let mut v = json!({
             "sessions": sessions,
             "asks": open,
             "asks_skipped": asks_skipped,
@@ -668,7 +668,11 @@ impl Backend for Local {
                 "push": self.push.clone(),
             },
             "loops": { "built": false },
-        })
+        });
+        // Everything the phone is shown, and every push made from it, is
+        // free of credentials and personal data (design 14.3, 39.4).
+        foremain_core::redact::json_strings(&mut v, &foremain_core::redact::text);
+        v
     }
 
     fn answer(&self, id: &str, text: &str, by: &str) -> Result<String, String> {
