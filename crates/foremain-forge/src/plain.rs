@@ -515,6 +515,7 @@ impl Forge for PlainGit {
             ),
             Op::EventsPoll => Support::Unavailable("designed, not built (polling of refs)"),
             Op::IdentityLogin => Support::Unavailable("no forge login; the signer is user.email"),
+            Op::OrgMember => Support::Unavailable("no organization without a forge"),
         }
     }
 
@@ -707,6 +708,14 @@ impl Forge for PlainGit {
             Kind::Git,
             Op::IdentityLogin,
             "no forge login; notes name user.email",
+        ))
+    }
+
+    fn org_member(&self, _org: &str, _login: &str) -> Result<bool> {
+        Err(ForgeError::unsupported(
+            Kind::Git,
+            Op::OrgMember,
+            "no organization without a forge",
         ))
     }
 }

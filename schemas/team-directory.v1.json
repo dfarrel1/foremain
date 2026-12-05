@@ -18,6 +18,17 @@
         "$ref": "#/$defs/Machine"
       }
     },
+    "organization": {
+      "description": "The organization whose members alone may join (design 39.9). When\nset, `team admit` refuses a person whose login on its forge is not\nan active member, and `team check-members` lists those who no\nlonger are.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Organization"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "people": {
       "description": "Members.",
       "type": "array",
@@ -90,6 +101,32 @@
         "party",
         "key_id",
         "certificate_name"
+      ]
+    },
+    "Organization": {
+      "description": "An organization on a forge, which holds the identity: GitHub with its\nSAML or OIDC single sign-on, or a Forgejo or Gitea whose sign-in is the\norganization's identity provider.",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "description": "`github`, `forgejo` or `gitea`; also the key of each person's\n`forge_logins` that is checked.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The organization's name on that forge.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The forge's web address, for a Forgejo or Gitea, or a GitHub\nEnterprise host; none for github.com.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "forge",
+        "name"
       ]
     },
     "Person": {

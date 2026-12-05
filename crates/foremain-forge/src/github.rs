@@ -543,6 +543,24 @@ impl Forge for GitHub {
         Ok(())
     }
 
+    fn org_member(&self, org: &str, login: &str) -> Result<bool> {
+        // The membership endpoint answers for a hidden member too, and a
+        // token not authorized for the organization's SAML single sign-on
+        // is refused (403), which is an error, never a "no".
+        match self.api(&format!("orgs/{org}/memberships/{login}")) {
+            Ok(v) => Ok(v["state"].as_str() == Some("active")),
+            Err(e) if e.kind == ErrorKind::NotFound => Ok(false),
+            Err(mut e) => {
+                if e.kind == ErrorKind::Auth {
+                    e.fix = format!(
+                        "give gh a token with read:org that is authorized for {org}'s single sign-on: gh auth refresh -s read:org, then authorize it for {org} on GitHub"
+                    );
+                }
+                Err(e)
+            }
+        }
+    }
+
     fn identity_login(&self) -> Result<String> {
         let v = self.api("user")?;
         v["login"].as_str().map(str::to_owned).ok_or_else(|| {
