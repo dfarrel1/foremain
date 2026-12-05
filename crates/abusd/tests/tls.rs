@@ -694,3 +694,71 @@ fn run_and_check_refusals() {
         );
     }
 }
+
+/// Design 39.5 C14: a machine whose key is taken out of trust.json while
+/// both daemons run is refused from then on, with no restart. B's event
+/// before the removal arrives (control); B's event after it does not, while
+/// A keeps running and keeps accepting its own sessions' lines.
+#[test]
+fn a_machine_removed_from_trust_is_refused_without_a_restart() {
+    let ep = tls_listen(free_port());
+    let mut a = Node::new("va", "p1", "alpha");
+    let mut b = Node::new("vb", "p1", "beta");
+    a.make_ca();
+    a.issue(&a);
+    a.issue(&b);
+    a.set_trust(&[&a, &b]);
+    b.set_trust(&[&a, &b]);
+    let base =
+        serde_json::json!({"buses": [BUS], "tls": {}, "poll_ms": 50, "repair_seconds": 3600});
+    let mut ca = base.clone();
+    ca["listen"] = serde_json::json!([ep]);
+    let mut cb = base;
+    cb["connect"] = serde_json::json!([ep]);
+    a.set_config(&ca);
+    b.set_config(&cb);
+    a.start();
+    b.start();
+
+    let before = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C6R01",
+        "2026-11-12T10:00:00Z",
+        "internal",
+        "p1",
+        "update",
+        "b before removal",
+    );
+    b.append("internal", &before);
+    a.wait_for("internal", &before, &b);
+
+    a.set_trust(&[&a]);
+    std::thread::sleep(Duration::from_millis(2500));
+    let after = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C6R02",
+        "2026-11-12T10:01:00Z",
+        "internal",
+        "p1",
+        "update",
+        "b after removal",
+    );
+    b.append("internal", &after);
+    let own = v2(
+        "01JCD4ZQ8N3W5X7Y9A2B4C6R03",
+        "2026-11-12T10:02:00Z",
+        "internal",
+        "p1",
+        "update",
+        "a after removal",
+    );
+    a.append("internal", &own);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        count(&a.content("internal"), &after),
+        0,
+        "a removed machine's event reached A\n{}",
+        a.log_text()
+    );
+    assert_eq!(count(&a.content("internal"), &before), 1);
+    assert!(a.exited().is_none(), "A stopped");
+    assert_eq!(occurrences(&a.log_text(), "abusd: ready"), 1, "A restarted");
+}

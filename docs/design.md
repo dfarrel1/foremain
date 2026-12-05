@@ -3301,7 +3301,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | written |
 | 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
 | 5b. Member removal | C12 removed party can neither send nor read; what they held is listed | sending and reading written; listing designed |
-| 5c. Credential revocation | C13 phone device revoke; C14 machine revoke; C15 forge tokens through the `secrets` interface | C13 written; C14 reload written (20.8), its test designed, and C9 for TLS; C15 designed (14.3) |
+| 5c. Credential revocation | C13 phone device revoke; C14 machine revoke; C15 forge tokens through the `secrets` interface | C13 written; C14 written; C9 for TLS not built; C15 designed (14.3) |
 | 5d. Log retention | C16 a set retention period enforced over every store foremAIn writes (39.10) | not built |
 | 6. Privacy hardening before trusting across personal accounts | All of the above; the pilot's exit criteria (39.11) | designed |
 
@@ -3343,13 +3343,13 @@ Every control has a test that runs without a person, and the same result every r
 | C6 personal-home check | `foremain doctor` in a fixture home with `.bash_history`, `.zsh_history`, `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, an `~/.ssh/id_*` private key | A `warn` line per file class with its fix; with `security.isolation: required`, `serve`, `bus service install --apply` and `keeper install --apply` refuse | every PR | designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
 | C8 no plaintext team link | `abusd run` with a `team` section and `"tls": false` | Refused with the fix | every PR | not built |
-| C9 machine certificate revocation | Two daemons of one party; the second machine's certificate fingerprint is added to a revocation list in `abusd.json` and the daemon reloads | The second machine's TLS session is closed within `reload_ms` and refused on reconnect | every PR | not built |
+| C9 machine certificate revocation | Two daemons of one party; the second machine's certificate fingerprint is added to a revocation list in `abusd.json` and the daemon reloads | The second machine's TLS session is closed within `reload_ms` and refused on reconnect | every PR | not built. Measured on 5 December 2026 with the C14 test's daemons: after its key leaves `trust.json`, the removed machine still receives new events over its open session |
 | C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
 | C11 secure defaults | `crates/foremain/tests/secure_defaults.rs` (`a_fresh_install_turns_nothing_on`): a new home runs the everyday commands and every install without `--apply` | Only files under `${XDG_STATE_HOME}/foremain/` written; no unit file, no phone device or VAPID key, no global git change, no change to the repository | every PR | written; passing |
 | C11 on the release archive | The `install paths` job: after `install.sh` in the clean Alpine container, the same commands, then `netstat -ltn` | No listening socket; nothing written outside `~/.local/bin` and foremAIn's state | every PR | designed |
 | C12 member removal | `scenario_4_a_removed_teammates_events_are_refused_on_every_daemon_without_a_restart` in `crates/foremain/tests/team_e2e.rs` (send); `tls_team_link_trusts_the_directory_and_cuts_off_a_removed_party` in `crates/abusd/tests/team.rs` (read); `foremain team status --removed <handle>` listing the namespaces, asks and claims the removed party held | The removed party's posts are refused on every daemon with no restart; its machine receives nothing published after the removal; the list matches the fixture | every PR | send and read written; listing designed |
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
-| C14 machine revoke | Two daemons of one party; a machine's key removed from `trust.json` while both run | Events signed by the removed key refused within `reload_ms`, no restart | every PR | reload written (20.8); this test designed |
+| C14 machine revoke | `a_machine_removed_from_trust_is_refused_without_a_restart` in `crates/abusd/tests/tls.rs`: two daemons of one party; a machine's key removed from `trust.json` while both run | Events signed by the removed key refused within `reload_ms`, no restart | every PR | written; passing |
 | C15 forge credential revocation | Forgejo job: a token used through `secrets` is revoked; the next forge command fails closed and names the fix | No retry with a cached value | every PR | designed |
 | C16 retention | `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10 with modification times on both sides of the period; `foremain retention apply` | Nothing older than the period remains in any store; nothing newer is touched; a dry run lists the same files | every PR | not built |
 
@@ -3378,7 +3378,7 @@ foremAIn withholds credentials and personal data from text it moves off the pers
 
 The previous function missed, per category: JWTs 16 of 16, AWS secret access keys 16 of 18, Stripe keys 7 of 7, npm tokens 7 of 8, GitLab tokens 7 of 8, GitHub tokens 10 of 27, Slack tokens 8 of 14, opaque bearer tokens 6 of 8, password assignments in JSON, YAML and quoted form 6 of 16, and every token wrapped in Markdown backticks.
 
-The corpus holds the shapes chosen for it; a second corpus from an independent source (the public test data of an established secret scanner, under its license) is step S6 (39.13).
+The corpus holds the shapes chosen for it; a second corpus from an independent source (the public test data of an established secret scanner, under its license) is step S5 (39.13).
 
 ### 39.7 Secure defaults on a fresh install (written)
 
@@ -3454,13 +3454,12 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test | The tests of C1 and C11 pass in CI |
 | S1b | The evidence page (39.12) | Lists only controls whose test passes |
-| S2 | C12 list of what a removed party held; C8 refusal of a plaintext team link; C14 test | `team status --removed` fixture test; `abusd` refusal and reload tests |
+| S2 | C14 test (written); C9 read-side revocation within a party: a key leaving `trust.json` closes that machine's sessions and regenerates access control; C12 list of what a removed party held; C8 refusal of a plaintext team link | The C14 test extended to the read side; `team status --removed` fixture test; `abusd` refusal test |
 | S3 | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
-| S5 | C9 machine certificate revocation | Two-daemon revocation test |
-| S6 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
-| S7 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
-| S8 | The pilot (39.11) | Its exit criteria |
+| S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
+| S6 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
+| S7 | The pilot (39.11) | Its exit criteria |
 
 ## 40. Specialist routing
 
