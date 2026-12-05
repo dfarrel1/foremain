@@ -119,6 +119,10 @@ pub struct CiRecord {
     pub failed: u32,
     /// The first failing test's name.
     pub first_fail: Option<String>,
+    /// Tests declared in the submitted files or the visible tests that the
+    /// CI report did not name: a harness fault.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 /// One chopsbuster remark, delivered or shadow (dropped drafts are kept with
@@ -179,6 +183,10 @@ pub struct RunRecord {
     pub wall_s: f64,
     /// Every role name, so agents with no turn still get a fitness.
     pub roles: Vec<String>,
+    /// A CI report omitted a declared test: the harness, not the team,
+    /// shaped the run, so the report excludes it.
+    #[serde(default)]
+    pub harness_fault: bool,
 }
 
 /// The per-run metrics of 4.1, by name; absent values are not recorded.
@@ -464,6 +472,7 @@ mod tests {
             passed: 1,
             failed: 2,
             first_fail: Some("a".into()),
+            missing: vec![],
         }];
         for (id, a) in [
             ("m1", "leader"),

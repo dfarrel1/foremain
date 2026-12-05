@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::backend::{Backend, Call, Reply};
-use super::tasks::{Kind, TaskSet, allowed_path};
+use super::tasks::{self, Kind, TaskSet, allowed_path};
 
 /// Unix nanoseconds now.
 pub fn now_ns() -> u64 {
@@ -112,6 +112,28 @@ struct Msg {
     from: String,
     to: Vec<String>,
     text: String,
+}
+
+/// The CI post: every test by name with its outcome, or the compiler's
+/// errors.
+fn ci_text(r: &tasks::TestResult) -> String {
+    if let Some(err) = &r.build_error {
+        return format!(
+            "ci (cargo test: the unit tests in src/ and tests/visible.rs): the crate does not build.\n{err}"
+        );
+    }
+    let ignored = r.results.iter().filter(|(_, o)| o == "ignored").count();
+    let mut s = format!(
+        "ci (cargo test: the unit tests in src/ and tests/visible.rs): {} passed, {} failed",
+        r.passed, r.failed
+    );
+    if ignored > 0 {
+        let _ = write!(s, ", {ignored} ignored");
+    }
+    for (name, outcome) in &r.results {
+        let _ = write!(s, "\n  {outcome:<7} {name}");
+    }
+    s
 }
 
 fn sha16(s: &str) -> String {
@@ -263,7 +285,7 @@ impl Run<'_> {
         let _ = writeln!(s, "- \"to\": recipients, from: {}.", may.join(", "));
         let _ = writeln!(s, "- \"decision\": one of {}.", decisions.join(", "));
         if a.edit.iter().any(|n| n == role) && self.c.tasks.kind == Kind::Coding {
-            s.push_str("- \"files\": {\"src/lib.rs\": \"<the whole new file>\"} to replace files; after you submit, ci runs the visible tests and posts the result.\n");
+            s.push_str("- \"files\": {\"src/lib.rs\": \"<the whole new file>\"} to replace files; after you submit, ci runs cargo test (your unit tests in src/ and the visible tests) and posts every test with its result.\n");
         }
         s.push_str("- \"revises\": {\"ref\": \"<message id>\", \"what\": \"<what you change>\"} when this turn changes something because of an earlier message; otherwise omit it.\n");
         if a.done.iter().any(|n| n == role) {
@@ -529,37 +551,40 @@ impl Run<'_> {
         let r = self
             .c
             .tasks
-            .test(
-                &self.c.plan.task,
-                self.c.work,
-                "visible",
-                self.c.test_timeout,
-            )
+            .ci(&self.c.plan.task, self.c.work, self.c.test_timeout)
             .unwrap_or_default();
         let end = now_ns();
-        let text = match &r.first_fail {
-            Some(f) if f == "build" => format!(
-                "visible tests: the crate does not build; {} tests not run",
-                r.failed
-            ),
-            Some(f) => format!(
-                "visible tests: {} passed ({}), {} failed; first failing: {f}",
-                r.passed,
-                r.passed_names.join(", "),
-                r.failed
-            ),
-            None => format!(
-                "visible tests: {} passed ({}), 0 failed",
-                r.passed,
-                r.passed_names.join(", ")
-            ),
-        };
+        let text = ci_text(&r);
+        // The guard (issue #114): every test in the submitted files and the
+        // visible tests must appear in the CI report, or the harness, not the
+        // team, decided the outcome and the run is excluded from analysis.
+        let mut declared = Vec::new();
+        for (path, body) in &self.files {
+            if path.ends_with(".rs") {
+                declared.extend(tasks::declared_tests(body));
+            }
+        }
+        let visible = self
+            .c
+            .tasks
+            .dir
+            .join(&self.c.plan.task)
+            .join("visible")
+            .join("visible.rs");
+        declared.extend(tasks::declared_tests(
+            &std::fs::read_to_string(visible).unwrap_or_default(),
+        ));
+        let missing = tasks::missing_from_ci(&declared, &r);
+        if !missing.is_empty() {
+            self.out.record.harness_fault = true;
+        }
         self.post("ci", vec!["all".into()], text);
         self.out.record.ci.push(CiRecord {
             after_turn,
             passed: r.passed,
             failed: r.failed,
             first_fail: r.first_fail,
+            missing,
         });
         self.out.steps.push(Step {
             what: "ci",

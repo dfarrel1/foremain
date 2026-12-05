@@ -198,6 +198,8 @@ pub struct Report {
     pub tact_histogram: BTreeMap<String, [u32; 5]>,
     /// Bootstrap and permutation draws.
     pub iters: usize,
+    /// Runs left out because of a harness fault.
+    pub excluded_harness_fault: Vec<String>,
 }
 
 const SUMMARY: &[&str] = &[
@@ -224,6 +226,19 @@ const SUMMARY: &[&str] = &[
 /// Build the report from rows.
 #[allow(clippy::cast_precision_loss, clippy::too_many_lines)]
 pub fn build(rows: &[Row], iters: usize) -> Result<Report, String> {
+    // Runs the harness shaped (a CI report that omitted a declared test,
+    // issue #114) are dropped whole, every span of them.
+    let excluded: BTreeSet<String> = rows
+        .iter()
+        .filter(|r| r.name == "lab.run" && r.get("foremain.lab.harness_fault") == "true")
+        .map(|r| r.get("foremain.lab.run").to_string())
+        .collect();
+    let kept: Vec<Row> = rows
+        .iter()
+        .filter(|r| !excluded.contains(r.get("foremain.lab.run")))
+        .cloned()
+        .collect();
+    let rows = &kept[..];
     // Runs in run-id order, so the seeded resampling sees the same order
     // whichever source the rows came from.
     let mut runs: Vec<&Row> = rows.iter().filter(|r| r.name == "lab.run").collect();
@@ -433,6 +448,7 @@ pub fn build(rows: &[Row], iters: usize) -> Result<Report, String> {
         bias_by_category,
         tact_histogram,
         iters,
+        excluded_harness_fault: excluded.into_iter().collect(),
     })
 }
 
@@ -463,6 +479,14 @@ pub fn render(r: &Report) -> String {
         runs.join(", "),
         r.iters
     );
+    if !r.excluded_harness_fault.is_empty() {
+        let _ = writeln!(
+            s,
+            "excluded for a harness fault ({}): {}\n",
+            r.excluded_harness_fault.len(),
+            r.excluded_harness_fault.join(", ")
+        );
+    }
     let _ = writeln!(s, "Per arm: mean [95% bootstrap interval]");
     let _ = write!(s, "{:<18}", "metric");
     for a in &r.arms {
@@ -565,6 +589,39 @@ mod tests {
             {{"key":"foremain.lab.metric.tests_passed_frac","value":{{"doubleValue":{v}}}}}]}}]}}]}}]}}"#
         )
         .replace('\n', "")
+    }
+
+    #[test]
+    fn a_run_with_a_harness_fault_is_excluded_whole() {
+        let mut rows = rows_from_otlp(
+            &[
+                run_line("control", "t1", "r0", 0.5),
+                run_line("control", "t2", "r1", 0.0),
+                run_line("treatment", "t1", "r2", 1.0),
+            ]
+            .join("\n"),
+        );
+        for r in &mut rows {
+            if r.get("foremain.lab.run") == "r1" {
+                r.attrs
+                    .insert("foremain.lab.harness_fault".into(), "true".into());
+            }
+        }
+        rows.push(Row {
+            name: "lab.turn worker".into(),
+            attrs: [
+                ("foremain.lab.run".to_string(), "r1".to_string()),
+                ("foremain.lab.arm".into(), "control".into()),
+                ("foremain.lab.role".into(), "worker".into()),
+                ("foremain.lab.message.to".into(), "reviewer".into()),
+            ]
+            .into(),
+        });
+        let r = build(&rows, 200).unwrap();
+        assert_eq!(r.runs["control"], 1);
+        assert_eq!(r.excluded_harness_fault, vec!["r1"]);
+        assert!(r.interaction.is_empty(), "{:?}", r.interaction);
+        assert!(render(&r).contains("excluded for a harness fault (1): r1"));
     }
 
     #[test]
