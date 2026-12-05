@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-<p align="center"><strong>Guards, tracks and a bus for coding agents, with a person in charge.</strong></p>
+<p align="center"><strong>Run many coding agents across people and computers, with a person in charge and security built in.</strong></p>
+
+<p align="center">Destructive git is refused before it runs (<a href="crates/foremain/tests/parity_guards.rs">guard tests</a>); every link between machines requires mutual TLS (<a href="crates/abusd/tests/tls.rs#L29">test</a>); every message is signed, and a forged or tampered one is refused (<a href="https://github.com/dfarrel1/foremain/blob/main/crates/abusd/tests/tls.rs#L790">test</a>); secrets are redacted from the bus and the phone: 0 of 357 test samples got through (<a href="crates/foremain/tests/serve_cli.rs#L482">test</a>); a fresh install turns nothing on (<a href="crates/foremain/tests/secure_defaults.rs#L31">test</a>); a removed member is refused on every machine without a restart (<a href="crates/foremain/tests/team_e2e.rs#L860">test</a>). <a href="https://dfarrel1.github.io/foremain/security/">Security evidence</a>: <span data-security-count>13 of 18</span> controls met, each with a passing test.</p>
 
 <p align="center">
   <a href="https://github.com/dfarrel1/foremain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/dfarrel1/foremain/ci.yml?branch=main&label=ci"></a><!-- no-personal: allow (badge service) -->
@@ -22,9 +24,27 @@
   </picture>
 </p>
 
-foremAIn is one Rust binary that wires into a coding agent's hooks: Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes. It refuses destructive git before it runs, gives each piece of work its own branch and worktree, and passes messages between sessions on every computer you use. `foremain top` shows all of those sessions in one view, the ones waiting for a person first.
+foremAIn is a system for running many coding agents across several people and computers, with a person in charge. It is a set of parts that work together; the `foremain` binary and the `abusd` daemon are how they install and run.
 
-It is in daily use by one person, on Claude Code, across a few machines. Teams, the other harnesses and the phone page are experimental; the [work-in-progress page](https://dfarrel1.github.io/foremain/wip/) rates each capability by its evidence.
+**Run the agents**
+- [Guards](crates/foremain-core/src/guard): refuse destructive git and writes to the main checkout before they run.
+- [Tracks and worktrees](crates/foremain-core/src/track.rs): one branch and worktree per piece of work.
+- [Adapters](adapters): the same hooks in Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes; the [Claude Code plugin](adapters/claude-code/plugin) installs them in one step.
+- [Skills](skills): practices an agent loads when the work calls for them, among them the [inchworm](skills/inchworm/SKILL.md) doctrine.
+
+**Coordinate them**
+- [The session bus](https://dfarrel1.github.io/foremain/bus/): claims, questions and decisions between sessions, acknowledged; [`abusd`](crates/abusd) carries it between computers over Zenoh with mutual TLS.
+- [`foremain top` and the sessions view](crates/foremain/src/sessions): every session on every computer, the ones waiting for a person first.
+- [Lens](adapters/claude-code/lens): narrates a Claude Code session beside it.
+
+**Observe and manage them**
+- [Observability](https://dfarrel1.github.io/foremain/observability/): OpenTelemetry export, a [collector and ClickHouse recipe](templates/observability), [saved queries](docs/observability/queries) and `foremain otel report`.
+- [The audit](https://dfarrel1.github.io/foremain/audit/): where a week of agent tokens and time went, from your own logs.
+- Management: [`doctor`](crates/foremain/src/doctor.rs) checks a machine; [accounts and the keeper](docs/setup/services.md) track each account's limits; [`converge`](crates/foremain-converge) applies signed desired state; [`retention`](crates/foremain/src/retention_cmd.rs) keeps records only as long as you set; [`team status`](crates/foremain/src/team_cmd.rs) lists who holds what on a team.
+
+**Take out and read**
+- [foremAIn-lite](https://github.com/dfarrel1/foremain-lite), the [fun pack](https://dfarrel1.github.io/foremain/fun/) and [unschmuckify](https://dfarrel1.github.io/foremain/unschmuckify/) work without the rest.
+- [The site](https://dfarrel1.github.io/foremain/) has a page for each part.
 
 <p align="center">
   <picture>
@@ -79,14 +99,14 @@ Every picture here is the `foremain` 0.1.0 release binary, run in a terminal aga
 
 | Capability | What it does | Status |
 |---|---|---|
-| [Guards](https://dfarrel1.github.io/foremain/#what) | Refuse `git reset --hard`, force pushes, forced worktree removal and edits to the main checkout, in every harness's hook and in a `git` shim | Daily use |
-| [Tracks](https://dfarrel1.github.io/foremain/#what) | One record, branch and worktree per piece of work; `track start`, `status`, `release` | Daily use |
-| [Bus](https://dfarrel1.github.io/foremain/#bus) | Messages between sessions and computers; `bus post --wait-ack` waits for the answer | Daily use |
-| [`foremain top`](https://dfarrel1.github.io/foremain/#top) | Every session of every harness on every computer, with each account's limits | Daily use |
-| [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Daily use |
+| [Guards](https://dfarrel1.github.io/foremain/#what) | Refuse `git reset --hard`, force pushes, forced worktree removal and edits to the main checkout, in every harness's hook and in a `git` shim | Built |
+| [Tracks](https://dfarrel1.github.io/foremain/#what) | One record, branch and worktree per piece of work; `track start`, `status`, `release` | Built |
+| [Bus](https://dfarrel1.github.io/foremain/#bus) | Messages between sessions and computers; `bus post --wait-ack` waits for the answer | Built |
+| [`foremain top`](https://dfarrel1.github.io/foremain/#top) | Every session of every harness on every computer, with each account's limits | Built |
+| [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Built |
 | [Skills](skills/) | Tracks, the bus, close-out, handoff, inchworm and eleven more, scored with and without the skill below | Built |
 | [Audit](https://dfarrel1.github.io/foremain/audit/) | `foremain audit`: the time and money agents spent on waste this week, read from local logs, no network | Built |
-| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Experimental |
+| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Written |
 | [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
 Every command, grouped by area, is in [docs/commands.md](docs/commands.md).

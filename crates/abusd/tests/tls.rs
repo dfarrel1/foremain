@@ -777,3 +777,126 @@ fn a_machine_removed_from_trust_can_neither_send_nor_read() {
     );
     assert_eq!(count(&a.content("internal"), &before), 1);
 }
+
+/// Design 14.2 and 39.5 C7: every line that arrives from another computer
+/// is checked against its signature and trust.json before it is written.
+/// From a peer whose certificate and name the session admits, four
+/// envelopes are put on A's internal namespace: one signed by a trusted
+/// machine key (accepted, the control), one with a forged signature, one
+/// signed correctly by a key trust.json does not hold, and one whose line
+/// was changed after signing. Each of the three is refused with its reason
+/// and never reaches A's bus file.
+#[test]
+fn only_a_well_signed_line_from_a_trusted_key_reaches_the_bus_file() {
+    use base64::Engine;
+    use ed25519_dalek::SigningKey;
+    use foremain_core::bus::sign;
+    let pa = free_port();
+    let mut a = Node::new("ga", "p1", "alpha");
+    let d = Node::new("gd", "p1", "delta");
+    a.make_ca();
+    a.issue(&a);
+    a.issue(&d);
+    a.set_trust(&[&a, &d]);
+    let ep = tls_listen(pa);
+    a.set_config(
+        &serde_json::json!({"buses": [BUS], "tls": {}, "listen": [ep], "poll_ms": 50, "repair_seconds": 3600}),
+    );
+    a.start();
+
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let key_bytes: [u8; 32] = b64
+        .decode(
+            std::fs::read_to_string(d.home.join("config/agent-bus/machine.key"))
+                .unwrap()
+                .trim(),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let trusted = SigningKey::from_bytes(&key_bytes);
+    let outsider = SigningKey::from_bytes(&[7u8; 32]);
+    let line = |n: u32, msg: &str| {
+        v2(
+            &format!("01JCD4ZQ8N3W5X7Y9A2B4C6S{n:02}"),
+            &format!("2026-11-12T11:{n:02}:00Z"),
+            "internal",
+            "p1",
+            "update",
+            msg,
+        )
+    };
+    let id = |l: &str| {
+        serde_json::from_str::<serde_json::Value>(l).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let env = |k: &SigningKey, l: &str| sign(k, "p1", "internal", BUS, &id(l), l);
+
+    let good = line(1, "signed by a trusted key");
+    let forged_line = line(2, "forged signature");
+    let mut forged = env(&trusted, &forged_line);
+    forged.sig = b64.encode([0u8; 64]);
+    let outsider_line = line(3, "signed by a key nobody trusts");
+    let unknown = env(&outsider, &outsider_line);
+    let tampered_line = line(4, "as signed");
+    let mut tampered = env(&trusted, &tampered_line);
+    tampered.line = tampered.line.replace("as signed", "changed after signing");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let root = a.tls("ca.crt");
+    let peer = RawPeer::open(
+        &rt,
+        peer_config(std::slice::from_ref(&ep), &[], Some((&d, &root))),
+    );
+    wait_until(
+        || peer.connected(&rt),
+        "the peer to connect",
+        || a.log_text(),
+    );
+    let key = format!("agentbus/v1/p1/internal/{BUS}/update");
+    for e in [&forged, &unknown, &tampered] {
+        peer.put(&rt, &key, serde_json::to_string(e).unwrap().as_bytes());
+    }
+    // The control goes last: once it is in the file, the three before it
+    // have arrived and been judged.
+    peer.put(
+        &rt,
+        &key,
+        serde_json::to_string(&env(&trusted, &good))
+            .unwrap()
+            .as_bytes(),
+    );
+    wait_until(
+        || count(&a.content("internal"), &good) == 1,
+        "the well-signed line to reach A",
+        || a.log_text(),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let file = a.content("internal");
+    let log = a.log_text();
+    for (what, l, reason) in [
+        (
+            "a forged signature",
+            &forged_line,
+            "signature does not verify",
+        ),
+        ("an unknown key", &outsider_line, "unknown signer"),
+        (
+            "a changed line",
+            &tampered.line,
+            "signature does not verify",
+        ),
+    ] {
+        assert!(
+            !file.contains(&id(l)),
+            "{what} reached the bus file:\n{file}"
+        );
+        assert!(
+            log.lines()
+                .any(|x| x.contains(&format!("dropped {}", id(l))) && x.contains(reason)),
+            "{what}: no refusal saying {reason:?}:\n{log}"
+        );
+    }
+}

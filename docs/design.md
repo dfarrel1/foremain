@@ -33,33 +33,7 @@ Everything that spends money, starts sessions, opens network connections or dele
 
 ## 2. Intent
 
-The owner's words, which this design has to satisfy:
-
-> "do a review and refactor over all of my claude code and agentic ai stuff. I want to share it with my team so that they can benefit from teh same practices including the skills and message bus and overwatch ... make sure that it all makes sense , is well built, follow the net positive do no harm approach, and is ready to share with outside folks with out weird gnarly stuff that is particular to me"
-
-> "bundle everythign together into one of my own [...] repos, a new one and try to make it go viral with gh stars. I think the angle that we have is that we are doning hardcore platform engineering and high quality work and huuman engaged across all of it. and it is different from a lot of stuff out there that is just putting vibe coding on steroids"
-
-> "remmeber that this is not just for claude alone"
-
-> "to really build somethign that is well engineered and trustable we need to move to more rigourous languages like rust and go with wasm and such" ... "yeah use rust then" ... "feel free to use other languages when it is clearly appropriaet, not by happenstance and laziness and historicity"
-
-> "'clearly requires it' or is clearly appropriaete toa degree to warrant changing off the default stance that is not the same thing as saying required"
-
-> "we should also include the inch work doctrine and machinery in our claude and ai agent tool kit release along with other things like that"
-
-> "allow me to keep track of and manage things from my personal phone instead of computer is a main thing that we never completed before."
-
-> "making sure that it works across the other ai agent control surfaces like pi and hermes and such, we started that work but might not have completed it"
-
-> "let's put a bit of throught into how seurity and opsec and credentials are protected across all of these interactiosn. I'm not sur ehta twe ned to include tha tin this repo, but perhaps include the philosphy and the interaction space for the control mechanisms to hook up, yes?"
-
-> "I want to also enable to coordination of agents over a team of account holding humasns using many different machines across that team of humans and many different agnets across those humans and machines and it should extend within th eexisting design patterns of worktrees, message busses from files, zenoh pub/subs. and if it is becoming too complex to add it on then maybe we need to adjust the engineering design, and perhaps we might need to eeven run a [...] for cross agent development coordination, not forcing it but it might be relevant."
-
-> "yes and git coordination and git ops and such things as we already do within the [...] team and across the open community as an example of the other coordination planes to consider, but also allow for private git to be in play"
-
-> "for formain, let's start from pullbased operations being incoproated in as a first class functionality from the get go incoproating things like forgejo ... not limiting ourselves to that, but not turnign it into an afterthorugh"
-
-> "I think we might need to add in some extra safety mechanisms for leveraging lesser accuracy and power models. I mostly use fable and opus for a mater of safety because I work on critical engineering, for which if even small mistakes are made it could undermine enormously imporant efforts built on top of it. [...] in those cases, we might need to enable less autonomously interaction of agents and more interation with human experts, more check points, and more factual and evidence based validation mechanisms."
+The requirements this design has to satisfy, and the sections that meet them:
 
 | Requirement | Where |
 |---|---|
@@ -763,7 +737,7 @@ Guards refuse only destructive or out-of-scope operations, and every refusal say
 ### 13.4 Nothing personal, nothing secret
 
 - No default names a person, host, employer, project or private repo. Examples use `host-a`, `host-b`, `alice`, `acme`.
-- `foremain ci no-personal` (structural, in public CI): no absolute home paths, no host names outside the example list, no email addresses outside `LICENSE*` and `Cargo.toml` authors.
+- `foremain ci no-personal` (structural, in public CI): no absolute home paths, no host names outside the example list, no email addresses outside `LICENSE*` and `Cargo.toml` authors, and no chat messages presented as a person's words (words attributed to the owner, operator or maintainer, such an attribution with a date, or text marked verbatim with a colon); a requirement or decision is stated in the document's own voice. Written: `foremain_core::personal`, tests in the same file.
 - A maintainer's own list of private strings lives outside the repo (`${XDG_CONFIG_HOME}/foremain/needles`) and is checked by the maintainer's pre-push hook, so the list itself is never published.
 - `foremain scan` runs on `skills/`, `adapters/` and `templates/` in CI.
 
@@ -1395,11 +1369,7 @@ The first allowed-signers list comes out of band, from `converge init --signers`
 
 A worker is a second machine that only runs commands another machine sends it: builds, test suites, virtual-machine runs. The machine that sends them is the controller: the person's computer, where the agent sessions run and where every credential lives. One rule governs the whole section: **a worker holds no credential, and nothing that reaches a worker can be used to reach anything else.** The rule is enforced by what foremAIn sends and checks, not by the care of the person or agent sending a job.
 
-The owner's words, which this section has to satisfy:
-
-> "the ability to use an additional machine as additional compute remotely is an important one and to do it securely without increasing the surface area of attack vectors against credentials and things like this is very valuable work, so do it consciously and excellently and work it into foremain"
-
-> "just remember that what we do here will likely be reused so make it reusable."
+This section must make an additional machine usable as remote compute without widening what an attacker can reach through credentials, and must be reusable beyond this repository:
 
 | Requirement | Where |
 |---|---|
@@ -1730,9 +1700,7 @@ Defaults follow 13.1: nothing here spends, connects or installs until a person t
 
 The rule and its scans are the first level of a ladder. Each later level removes one thing the controller still takes on trust at the level below. No later level is needed for the rule to hold, and the first build steps carry the seams that let each one be added without a rewrite. The survey behind this subsection, one claim per row with its source, is [remote-workers-foundations.md](remote-workers-foundations.md).
 
-The owner's words for this subsection:
-
-> "[...] look at confidential compute state of the art approaches and zero knowledge approaches so that we are if not setting the bar high, at least working off of a foundation that lets us bring the engineering to the highest level and beyond later when we really dig into those things."
+The first level must leave room to adopt confidential computing and zero-knowledge methods later, at the state of the art, without a rewrite.
 
 **The ladder.** "Designed" means decided here and not implemented; "researched only" means the sources were read and nothing is decided.
 
@@ -2199,7 +2167,7 @@ A session's name is short and plain: never a raw prompt. First match wins (`sess
 3. the track: the worktree the session runs in;
 4. the harness's own title (Claude Code writes `custom-title` after `/rename` and `ai-title` on its own; a person's title wins);
 5. a harness name that is not an automatic `<repo>-<2 hex>` name;
-6. a title from the last prompt: leading boilerplate removed (`The operator's words, verbatim:`, `TO session <id>:`, `LEAD to <name>:`), the first clause, cut at a word boundary;
+6. a title from the last prompt: leading boilerplate removed (an attribution ending in `verbatim` and a colon, `TO session <id>:`, `LEAD to <name>:`), the first clause, cut at a word boundary;
 7. the folder.
 
 Names are at most 36 characters. The project column carries the repository, so names do not repeat it.
@@ -2925,11 +2893,11 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 **Status:** designed. Nothing in this section is written or built. The tools named here were surveyed on 2026-12-04; the evidence for every verdict, with sources, is in [`docs/tools-survey.md`](tools-survey.md). The build order is phases R0 to R5 (33.8), which section 17 also lists. The verdict table below names the phase that takes each tool.
 
-The owner's words:
+This section must:
 
-> "also do a search for modern, well made, usage validated tools like this that are gaining heavy populatirity today and make sure that where it is possible and where it would be warranted, that foremAIn can integrate and support them as firstclass tooling inside of the foremAIn ecosystm" (pointing at Uber's AutoClean write-up, https://www.uber.com/us/en/blog/ai-code-cleanup/) <!-- no-personal: allow -->
-
-> "add that to the roadmap for foremain, not needed immediately, but do the research and planning now"
+- survey modern, well-built tools of this kind that are widely adopted and proven in use, starting from Uber's AutoClean write-up (https://www.uber.com/us/en/blog/ai-code-cleanup/); <!-- no-personal: allow -->
+- support each as first-class tooling in foremAIn where integration is possible and warranted;
+- place the work on the roadmap, with the research and planning done now and the build later.
 
 ### 33.1 The pattern
 
@@ -3088,9 +3056,7 @@ Each phase is one or a few PRs, after launch (phase 11), in this order; section 
 
 **Status:** designed. The adapters already built are listed in 4.3 and 5; nothing new in this section is written. The survey behind it, with every figure's source, is in [`docs/tools-survey.md`](tools-survey.md) (part 2), measured on 2026-12-04.
 
-The owner's words:
-
-> "for foremain I didn't fully explain before, I'm trying to make sure that it is compatible with the most popular ai tools like clawbot and things liek that so that we have the largest userbase and adoption response"
+This section must make foremAIn work with the most widely used AI coding tools, OpenClaw among them, so that it reaches the largest number of users.
 
 ### 34.1 What people use, and how foremAIn reaches each
 
@@ -3463,7 +3429,7 @@ A path inside a git checkout (`git rev-parse --show-toplevel` succeeds for its f
 
 A job or command expected to run longer than 30 minutes does not start until `foremain inchworm check` has passed it. The check answers in under 5 seconds from local records when the run is already approved, or when every failure since the class's last pass has a named fix and a passing probe of the failing step; otherwise it holds the run and names, for each unsolved failure, the step that failed and the short probe that would answer it. The full run is then the measuring run, not the way to learn the next fact. The section applies the inchworm practice (16) to the one place where it costs hours: a relay or runner that queues long jobs. Status: `check`, `fix` and `status` are **written** (`foremain_core::inchworm_gate`, `crates/foremain/src/inchworm_cmd.rs`; tests in `crates/foremain-core/tests/inchworm_gate.rs` and `crates/foremain/tests/inchworm_cli.rs`), and `check` was measured on a copy of a job runner relay's records of 5 Dec 2026; the relay call, the `top` view and the hook are **designed**.
 
-The operator's words (5 Dec 2026): "anytime that a run takes more than 30 mins, there should be an inchworm assessment that should take five seconds or less that checks first if it has already been inchworm approved, secondly if it should be inchworm approved (any failures have been shown to be solved), or it goes into inchworm assessing piece by piece (more than 5 seconds, but fast still), and then if anythign is found it goes to pre run fixes."
+Decided 5 Dec 2026: a run expected to take more than 30 minutes gets an inchworm check of 5 seconds or less first. The check passes the run if it is already approved, or if every failure since the last pass has been shown to be solved. Otherwise the run goes to a step-by-step assessment, slower than 5 seconds and still fast, and whatever that finds is fixed before the run.
 
 ### 38.1 Terms
 
@@ -3524,18 +3490,15 @@ This section is the threat model, control map, evidence plan and pilot plan for 
 
 ### 39.1 Intent
 
-The owner's words, 5 December 2026:
+Started 5 December 2026 as its own line of work. Success is established by evidence-based validation that matches the highest standards and current best practice in these areas.
 
-> "let's start a new line of effort for foremain ... take this one and establish success through evidence based validation that match highest standards and current best practices in these areas"
+A review of foremAIn found it very useful and in need of privacy hardening before it is trusted across personal accounts. This section must:
 
-The review it responds to:
-
-> "maybe do further test of redaction across shared messages and phone/session output."
-> "Would ahve to use org-managed identities, not personal logins or credential files."
-> "Figure out how to Separate work environments from personal CLI histories using dedicated OS users or VMs."
-> "Require mutual TLS, preserve agent sandboxes, and initially leave the phone interface and unattended automation disabled."
-> "Maybe pilot with non-sensitive repositories, then test member removal, credential revocation and log retention."
-> "TLDR very useful but needs some privacy implemntation hardening i think before trusting across personal accounts"
+- test redaction across shared messages and phone and session output;
+- use organization-managed identities, not personal logins or credential files;
+- separate work environments from personal command-line histories with dedicated operating-system users or virtual machines;
+- require mutual TLS, keep agent sandboxes, and leave the phone interface and unattended automation off at first;
+- pilot with non-sensitive repositories, then test member removal, credential revocation and log retention.
 
 ### 39.2 Baselines
 
@@ -3645,6 +3608,7 @@ Every control has a test that runs without a person, and the same result every r
 | C5 separate environments | `cargo xtask isolation-e2e --bin-dir <dir> --image <image>` (`crates/xtask/src/isolation_e2e.rs`), in the `team e2e across containers` CI job: one container, two OS users. `alice` installs `foremain` and `abusd` in her home and makes every kind of state (a bus post, a paired phone, a machine key, a certificate authority, the session view's samples, a retention dry run); her home is then made world-readable, so only foremAIn's own modes protect her files; as `bob` every file under her `foremain` and `agent-bus` state and config is opened and every directory listed | At least one file, and none readable or listable by `bob`. Measured 5 December 2026: 11 files, 0 readable. The run found `abusd tls` creating its directory with the person's umask (0775 under a 002 umask, listing the certificate names); `abusd` now makes every directory it creates 0700 | every PR | written; passing |
 | C6 personal-home check | `a_personal_home_is_named_by_class_and_never_read` in `crates/foremain/tests/doctor_home.rs`: `foremain doctor --json` in a fixture home with an empty and a non-empty shell history, `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.npmrc` and an `~/.ssh/id_*` key pair, each holding a marker string | `home.isolation` is `ok` on a clean home and with only an empty history; otherwise a `warn` naming each class and path, never the public key and never the marker; with `security.isolation: required`, `fail` and doctor exits 1 | every PR | check written; passing. The refusals of `serve`, `bus service install --apply`, `keeper install --apply` and `team join` are designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
+| C7a signed bus lines | `only_a_well_signed_line_from_a_trusted_key_reaches_the_bus_file` in `crates/abusd/tests/tls.rs`: from a peer the session admits, four envelopes on a daemon's internal namespace | A forged signature, a valid signature from a key not in `trust.json` and a line changed after signing are each refused with their reason (`signature does not verify`, `unknown signer`) and never reach the bus file; a well-signed line from a trusted key is written | every PR | written; passing |
 | C8 no plaintext team link | `a_team_link_refuses_to_run_without_tls` in `crates/abusd/tests/team.rs`: `abusd run` and `abusd check` with a `team` section and `"tls": false`; `directory_drives_the_team_and_removal_needs_no_restart` runs its three parties over mutual TLS | `run` refuses with why and the fix; `check` reports the problem and exits 2 | every PR | written; passing |
 | C9 machine revocation, read side | `a_machine_removed_from_trust_can_neither_send_nor_read` in `crates/abusd/tests/tls.rs`: two daemons of one party over mutual TLS; the second machine's key leaves the first's `trust.json` while both run. Before this control, the removed machine went on receiving new events over its open session (measured 5 December 2026) | The first daemon names the machine, exits non-zero, and once restarted its access control refuses the removed machine's certificate name: the removed machine receives none of its new events | every PR | written; passing |
 | C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
@@ -3771,11 +3735,10 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 
 Some deliverables are made far better by a model built for them than by a coding agent: an illustration, an animation, a video, a voice-over, music, a deep-research report. A registry names each such specialist and the command that reaches it, and `foremain specialist run` hands one a brief, puts the files it returns in a folder, and records the call. Choosing the specialist is the session's judgment, prompted by one line in the skills (40.4). Status: designed, not built.
 
-The owner's words (5 Dec 2026):
+Decided 5 Dec 2026, this section must:
 
-> "let's establish this coordinated ai specialization usage as a first class orchestration capability in foremain so that in the future if we need to do something that warrants the usage of a different ai tool, we can gracefully do that and continue momentum and velocity without failing multiple times at buidling an illustration or animation with a coding specialized agent"
-
-> "make sure that we are alwasy care to maintain the do-no-harm and net-positive rules. do not outsmart ourselves with clever rules and mechanisms that end up in complexity, sideeffects, and fragility, and inefficiencies"
+- make handing work to a specialist AI tool a first-class orchestration capability, so that work which warrants a different tool (an illustration, an animation) goes to it at once, instead of after repeated failed attempts by a coding agent;
+- keep the do-no-harm and net-positive rules: no clever rules or mechanisms that add complexity, side effects, fragility or inefficiency.
 
 ### 40.1 The registry
 
@@ -3836,13 +3799,13 @@ The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
 
 When many sessions on several accounts and machines work one program (a release gate of numbered rows, say), adding sessions does not raise throughput on its own: the remaining work is often one serial chain, and every extra coordinating session adds requests that lanes stop to answer. These rules keep the sessions on the chain. They are practice, kept by agreement between the sessions, not tooling. Status: **written** (this section); the inchworm gate (38) is the one mechanism that enforces part of them.
 
-The operator's words (5 Dec 2026), relayed as "operator-directed practice changes for the gate, from the inchworm research, effective now": "(1) CONSTRAINT FIRST (Goldratt): the overview names the current constraint at the top, updated hourly (now: step 13 on r9); any free lane, slot or reviewer works on it before starting anything new. (2) WIP LIMITS (Reinertsen, Little, Brooks): at most 2 open PRs per lane; the gate page and migrations take one PR at a time through a single owner each (the gate page: gj-rows; migrations: the registry ledger owner); a lane over its limit merges or closes before opening. (3) STOP AND SWARM (Toyota): the first repeat of a failure stops similar runs and moves free sessions to that one fault until it is fixed; name the swarm owner on the bus. (4) PAIRED REPORTING (Goodhart, METR): every progress post gives rows measured AND lead time per row AND rework count (reruns, reverts, DIRTY rebases), never merges alone." And: "the 10:40Z practice changes stay as practice, not mechanisms ... No new tooling for any of it." On who directs the lanes: "I'm fine with this '- One coordinating voice to the lanes. I recommend the laptop coordinators relay your words and stop issuing their own orders, which leaves the lead and me directing the lanes.'"
+Decided 5 Dec 2026, effective at once, from the inchworm research: constraint first (Goldratt), work-in-progress limits (Reinertsen, Little, Brooks), stop and swarm (Toyota), and paired reporting (Goodhart, METR), as in 41.1. These stay practice: no new tooling for any of them. Lanes are directed by the lead and one coordinator; any other coordinating session relays and informs, and does not issue orders.
 
 ### 41.1 The rules
 
 | Rule | What a session does |
 |---|---|
-| One coordinating voice | Lanes take direction from the program's lead and one coordinator. Any other coordinating session relays the operator's words and passes its findings to those two as information; an order from anyone else is acknowledged and not acted on |
+| One coordinating voice | Lanes take direction from the program's lead and one coordinator. Any other coordinating session relays the operator's direction and passes its findings to those two as information; an order from anyone else is acknowledged and not acted on |
 | Constraint first | The status page names the current constraint at its top and is updated at least hourly. A free lane, slot or reviewer works on the constraint before starting anything new |
 | Work in progress | At most two open pull requests per lane. A shared page (the gate page) and an ordered series (database migrations) each have one owner and take one pull request at a time, in order; a lane over its limit merges or closes before it opens another |
 | Stop and swarm | The first time a failure repeats, similar runs stop and free sessions move to that fault until it is fixed. The swarm's owner is named on the bus |
