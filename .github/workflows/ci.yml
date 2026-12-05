@@ -153,6 +153,8 @@ jobs:
         run: cargo run --quiet --locked -p foremain -- ci no-personal
       - name: agent configuration (design 15.8)
         run: cargo run --quiet --locked -p foremain -- scan skills adapters templates
+      - name: docs/commands.md matches the command tree; command names and links in the docs resolve
+        run: cargo xtask docs-check
       - name: schemas match the models, and no published version breaks
         shell: bash
         run: |
