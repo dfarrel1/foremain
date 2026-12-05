@@ -38,6 +38,7 @@ sha2.workspace = true
 resvg = { version = "0.50", default-features = false, features = ["text"] }
 # Terminal column widths for the `fun` card frame.
 unicode-width = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(unix)'.dependencies]

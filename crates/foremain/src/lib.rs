@@ -45,6 +45,7 @@ pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
 pub mod usage;
+pub mod wait_cmd;
 
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
@@ -262,6 +263,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &[],
     },
     Group {
+        name: "wait",
+        about: "Wait in the shell for a pull request, job, bus message or file, then print one line",
+        verbs: &["pr", "job", "bus", "file"],
+    },
+    Group {
         name: "usage",
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
@@ -391,7 +397,7 @@ pub fn is_built(path: &[&str]) -> bool {
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
             | "review" | "fun" | "audit" | "scan",
         ]
-        | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
+        | ["adapter" | "bus" | "forge" | "serve" | "fun" | "wait", _]
         | ["usage", "scan"]
         | ["code-claims", "check"]
         | ["otel", "export" | "flush" | "report"]
@@ -427,6 +433,7 @@ fn own_command(name: &str) -> Option<Command> {
         "scan" => scan_cmd::command(),
         "loop" => loop_cmd::command(),
         "fun" => fun_cmd::command(),
+        "wait" => wait_cmd::command(),
         _ => return None,
     })
 }
@@ -675,6 +682,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("loop", _) => loop_cmd::run(gm),
         ("inchworm", _) => inchworm_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
+        ("wait", _) => wait_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
         ("code-claims", _) => code_claims_cmd::run(gm),

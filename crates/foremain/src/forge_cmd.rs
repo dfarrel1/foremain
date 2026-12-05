@@ -485,7 +485,7 @@ fn pr_list(m: &ArgMatches) -> ExitCode {
 }
 
 /// A pull request by number, or the open one from a branch.
-fn find_pr(d: &Detected, which: &str) -> Result<Pr, ForgeError> {
+pub(crate) fn find_pr(d: &Detected, which: &str) -> Result<Pr, ForgeError> {
     if let Ok(n) = which.trim_start_matches('#').parse::<u64>()
         && d.forge.kind() != foremain_forge::Kind::Git
     {
