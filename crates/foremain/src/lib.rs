@@ -24,6 +24,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
@@ -276,6 +277,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["inchworm"],
     },
     Group {
+        name: "inchworm",
+        about: "The inchworm gate for runs over 30 minutes (design 38)",
+        verbs: &["check", "fix", "status"],
+    },
+    Group {
         name: "lab",
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
@@ -396,6 +402,7 @@ pub fn is_built(path: &[&str]) -> bool {
         | ["ci", "no-personal" | "track-lint"] => true,
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
+        ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
@@ -403,7 +410,7 @@ pub fn is_built(path: &[&str]) -> bool {
     }
 }
 
-/// The groups whose module builds its whole command tree.
+/// The groups that build their own command tree.
 fn own_command(name: &str) -> Option<Command> {
     Some(match name {
         "bus" => bus::command(),
@@ -415,6 +422,7 @@ fn own_command(name: &str) -> Option<Command> {
         "peripheral" => peripheral::command(),
         "otel" => otel::command(),
         "review" => review::command(),
+        "inchworm" => inchworm_cmd::command(),
         "lab" => lab::command(),
         "scan" => scan_cmd::command(),
         "loop" => loop_cmd::command(),
@@ -431,8 +439,8 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true);
     for g in SURFACE {
-        if let Some(built) = own_command(g.name) {
-            root = root.subcommand(built);
+        if let Some(own) = own_command(g.name) {
+            root = root.subcommand(own);
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
@@ -665,6 +673,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("lab", _) => lab::run(gm),
         ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
+        ("inchworm", _) => inchworm_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
         ("run", _) => run_cmd::run(gm),
