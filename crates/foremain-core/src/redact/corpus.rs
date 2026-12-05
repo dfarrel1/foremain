@@ -458,6 +458,16 @@ pub fn benign() -> Vec<String> {
         "VersionedSchemaRegistryFactory2Builder".into(),
         "already [withheld] once".into(),
         "line one\n  indented line two\n\nline four".into(),
+        "count := 0".into(),
+        "\"name\" => \"alice\"".into(),
+        "maxTokens = 4096".into(),
+        "if token == \"\" {".into(),
+        "cacheKey := computeKey(req)".into(),
+        "os.Setenv(\"API_KEY\", os.Getenv(\"VAULT_REF\"))".into(),
+        "curl -u $USER:$PASS https://api.example.org".into(),
+        "client: web".into(),
+        "primary key: id".into(),
+        "<tokenizer>bpe</tokenizer>".into(),
     ]
 }
 
