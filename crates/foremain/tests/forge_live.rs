@@ -474,3 +474,95 @@ fn org_member_follows_the_organization_on_the_server() {
         "the reviewer is a member once added"
     );
 }
+
+/// Standard base64, for an HTTP Basic header.
+fn b64(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in input.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for (i, shift) in [18u32, 12, 6, 0].iter().enumerate() {
+            if i <= c.len() {
+                out.push(char::from(T[((n >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Design 39.5 C15 against the real server: a forge token that is revoked
+/// fails closed. A user and a token are made, the token works, the token
+/// is deleted on the server, and the next calls with it are refused as an
+/// authentication failure that names where the token comes from; nothing
+/// in foremAIn keeps a copy that would let a later call through.
+#[test]
+fn a_revoked_forge_token_fails_closed() {
+    use foremain_forge::http::{Http, Request};
+    let Some(s) = server() else {
+        eprintln!("SKIP: no FOREMAIN_TEST_FORGE_URL; the revocation test needs a Forgejo");
+        return;
+    };
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let user = format!("revoke-{nanos}");
+    let password = format!("Pw-{nanos}-not-secret");
+    let admin = client(&s, &format!("{}/x", s.owner), &s.owner_token);
+    admin
+        .call(
+            Method::Post,
+            "/admin/users",
+            Some(&json!({
+                "username": user, "password": password, "email": format!("{user}@example.com"),
+                "must_change_password": false
+            })),
+        )
+        .expect("create the user");
+    let basic = format!("Basic {}", b64(format!("{user}:{password}").as_bytes()));
+    let http = Ureq::new();
+    let send = |method: Method, path: &str, body: Option<serde_json::Value>| {
+        http.send(&Request {
+            method,
+            url: format!("{}/api/v1{path}", s.url.trim_end_matches('/')),
+            auth: Some(basic.clone()),
+            body: body.map(|b| b.to_string()),
+        })
+        .expect("the server answers")
+    };
+    let made = send(
+        Method::Post,
+        &format!("/users/{user}/tokens"),
+        Some(json!({"name": "c15", "scopes": ["read:user", "read:organization"]})),
+    );
+    assert_eq!(made.status, 201, "{}", made.body);
+    let token = serde_json::from_str::<serde_json::Value>(&made.body).unwrap()["sha1"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let f = Forgejo::new(
+        s.kind,
+        &s.url,
+        &format!("{user}/x"),
+        Some(token),
+        "FOREMAIN_FORGE_TOKEN",
+        Box::new(Ureq::new()),
+    );
+    assert_eq!(f.identity_login().unwrap(), user, "the token works");
+
+    let gone = send(Method::Delete, &format!("/users/{user}/tokens/c15"), None);
+    assert_eq!(gone.status, 204, "{}", gone.body);
+    for attempt in 1..=2 {
+        let e = f.identity_login().unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Auth, "attempt {attempt}: {e:?}");
+        assert!(
+            e.fix.contains("FOREMAIN_FORGE_TOKEN"),
+            "attempt {attempt}: the fix does not name the token's source: {}",
+            e.fix
+        );
+    }
+}

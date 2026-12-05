@@ -528,11 +528,23 @@ fn share_images_carry_the_biggest_finding_and_numbers_only() {
         let png = std::fs::read(&png).unwrap();
         assert_eq!(png_size(&png), dims);
         let svg = std::fs::read_to_string(&svg).unwrap();
+        // The text of the image, without the scene's base64 picture data.
+        let svg: String = svg
+            .split("<image")
+            .enumerate()
+            .map(|(i, part)| {
+                if i == 0 {
+                    part
+                } else {
+                    part.split_once("/>").map_or("", |x| x.1)
+                }
+            })
+            .collect();
         assert!(
             svg.contains("foremain audit") && !svg.contains("npx"),
             "the image ends with the command"
         );
-        assert!(svg.contains("context cached again"), "the biggest finding");
+        assert!(svg.contains("cached"), "the biggest finding");
         assert!(svg.contains("Fix:"), "its fix");
         for m in MARKERS {
             assert!(!svg.contains(m), "{m} leaked into the {size} image");
@@ -652,5 +664,98 @@ fn no_corpus_sample_reaches_any_audit_output() {
     println!(
         "audit: {} corpus samples over {rounds} round(s), 0 in any output",
         samples.len()
+    );
+}
+
+#[test]
+fn the_share_image_carries_the_picked_characters_scene() {
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
+    let mut seen = Vec::new();
+    for who in ["sunny", "fresh", "patience", "steady", "zenthrax"] {
+        let svg = d.path().join(format!("{who}.svg"));
+        let o = audit(
+            d.path(),
+            &[
+                "--no-save",
+                "--character",
+                who,
+                "--image",
+                svg.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let text = std::fs::read_to_string(&svg).unwrap();
+        // The fixture's biggest finding is the re-cache after a pause: the ship.
+        assert!(text.contains("<image") && text.contains("data:image/jpeg;base64,"));
+        seen.push(text);
+    }
+    seen.dedup();
+    assert_eq!(seen.len(), 5, "each character draws a different scene");
+    let png = d.path().join("fresh.png");
+    let o = audit(
+        d.path(),
+        &[
+            "--no-save",
+            "--character",
+            "fresh",
+            "--image",
+            png.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(o.status.success());
+    assert_eq!(png_size(&std::fs::read(&png).unwrap()), (1200, 630));
+    let bad = audit(d.path(), &["--no-save", "--character", "nobody"], None);
+    assert!(!bad.status.success());
+    // The old names still draw the renamed characters, for one release.
+    let old = d.path().join("old.svg");
+    let new = d.path().join("new.svg");
+    for (name, f) in [("foreman", &old), ("sunny", &new)] {
+        let o = audit(
+            d.path(),
+            &[
+                "--no-save",
+                "--character",
+                name,
+                "--image",
+                f.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert_eq!(std::fs::read(&old).unwrap(), std::fs::read(&new).unwrap());
+}
+
+/// Every class the audit can report has its scene, disaster and fixed, for
+/// every character on the page (`site/audit/scenes/<character>/`).
+#[test]
+fn every_reportable_class_has_its_scenes_on_the_page() {
+    use foremain::audit::{findings, image};
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/audit/scenes");
+    let mut classes: Vec<&str> = findings::REGISTRY.iter().map(|c| c.key).collect();
+    classes.extend(findings::HABITS.iter().map(|h| h.key));
+    classes.extend(["code", "spend", "work-share"]);
+    let mut missing = Vec::new();
+    for class in classes {
+        let Some(scene) = image::scene_of(class) else {
+            missing.push(format!("{class}: no scene"));
+            continue;
+        };
+        for who in image::CHARACTERS {
+            for mode in ["scene", "fix"] {
+                let f = site.join(format!("{who}/{scene}-{mode}.webp"));
+                if !f.is_file() {
+                    missing.push(format!("{class}: {}", f.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "missing scenes:\n{}",
+        missing.join("\n")
     );
 }

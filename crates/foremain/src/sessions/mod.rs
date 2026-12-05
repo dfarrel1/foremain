@@ -1104,6 +1104,9 @@ pub(crate) fn unit_verb(
                 println!("\n{note}\nrun again with --apply to install it");
                 return ExitCode::SUCCESS;
             }
+            if let Some(why) = crate::doctor::isolation_refusal(&format!("{cmd} install --apply")) {
+                return fail(&format!("{cmd} install"), &why);
+            }
             if let Err(e) = crate::hook::state::write_private(&unit.path, unit.text.as_bytes()) {
                 return fail(
                     &format!("{cmd} install"),

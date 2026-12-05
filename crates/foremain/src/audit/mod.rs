@@ -41,6 +41,23 @@ pub fn command() -> Command {
         .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue).help("Print how each finding and category is measured and what removes it"))
         .arg(Arg::new("image").long("image").value_name("FILE.png").help("Also write the share image to this file (SVG when the name ends in .svg)"))
         .arg(Arg::new("size").long("size").value_name("landscape|portrait").default_value("landscape").help("The image's shape: landscape 1200x630 (X, LinkedIn) or portrait 1080x1350 (phones)"))
+        .arg(
+            Arg::new("character")
+                .long("character")
+                .value_name("NAME")
+                .default_value("sunny")
+                .value_parser(clap::builder::PossibleValuesParser::new(
+                    image::CHARACTERS.iter().map(|c| {
+                        image::OLD_NAMES
+                            .iter()
+                            .filter(|(_, new)| new == c)
+                            .fold(clap::builder::PossibleValue::new(*c), |v, (old, _)| {
+                                v.alias(*old)
+                            })
+                    }),
+                ))
+                .help("Who sits in the share image's scene: sunny, fresh, patience, steady or zenthrax"),
+        )
         .arg(Arg::new("share").long("share").action(ArgAction::SetTrue).help("Write both images, copy one to the clipboard and open a prefilled post; foremAIn uploads nothing"))
         .arg(Arg::new("now").long("now").hide(true).value_name("RFC3339"))
         .arg(Arg::new("home").long("home").hide(true).value_name("DIR"))
@@ -487,8 +504,16 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         eprintln!("foremain audit: --size {size_s}: give landscape or portrait");
         return ExitCode::from(2);
     };
+    let character = m
+        .get_one::<String>("character")
+        .map_or("sunny", String::as_str);
+    // An old name, kept as an alias for one release, draws the renamed character.
+    let character = image::OLD_NAMES
+        .iter()
+        .find(|(old, _)| *old == character)
+        .map_or(character, |(_, new)| *new);
     if let Some(file) = m.get_one::<String>("image") {
-        let svg = image::svg(&r, size);
+        let svg = image::svg(&r, size, character);
         let bytes = if Path::new(file)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
@@ -506,7 +531,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         }
     }
     if m.get_flag("share")
-        && let Err(e) = share::share(&r, size)
+        && let Err(e) = share::share(&r, size, character)
     {
         eprintln!("foremain audit: --share: {e}");
         return ExitCode::FAILURE;

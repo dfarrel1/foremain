@@ -462,6 +462,9 @@ fn invite(m: &ArgMatches) -> Result<String, String> {
 }
 
 fn join(m: &ArgMatches) -> Result<String, String> {
+    if let Some(why) = crate::doctor::isolation_refusal("foremain team join") {
+        return Err(why);
+    }
     let path = s(m, "invite");
     let inv: Invite =
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
