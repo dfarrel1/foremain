@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wordmark-dark.webp">
-    <img src="docs/readme/wordmark-light.webp" alt="foremAIn" width="360">
+    <img src="docs/readme/wordmark-light.webp" alt="foremAIn: an inchworm in a hard hat, holding a wrench, beside the name" width="480">
   </picture>
 </p>
 
