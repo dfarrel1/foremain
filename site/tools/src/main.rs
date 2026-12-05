@@ -25,6 +25,18 @@ pub fn root() -> PathBuf {
         .map_or(here.clone(), std::path::Path::to_path_buf)
 }
 
+/// The page that shows the home page's `bus watch` capture again, between the same markers.
+pub const WATCH_COPY: &str = "bus/index.html";
+
+/// Write the home page's watch capture into [`WATCH_COPY`].
+pub fn copy_watch(home: &str) -> Result<(), String> {
+    let body = page::between(home, "capture:watch").ok_or("site/index.html: no capture:watch")?;
+    let path = root().join("site").join(WATCH_COPY);
+    let html = std::fs::read_to_string(&path).map_err(|e| format!("site/{WATCH_COPY}: {e}"))?;
+    let new = page::replace_between(&html, "capture:watch", body)?;
+    std::fs::write(&path, new).map_err(|e| format!("site/{WATCH_COPY}: {e}"))
+}
+
 const FIX_NUMBERS: &str = "cargo run --manifest-path site/tools/Cargo.toml -- measure --write";
 
 /// The checks that need no browser.
@@ -67,6 +79,12 @@ fn check_text() -> Result<(), String> {
     }
     let site = root().join("site");
     bad.extend(nav::problems(&site));
+    let copy = std::fs::read_to_string(site.join(WATCH_COPY)).unwrap_or_default();
+    if page::between(&copy, "capture:watch") != page::between(&html, "capture:watch") {
+        bad.push(format!(
+            "site/{WATCH_COPY}: its bus watch capture differs from site/index.html's; run: cargo run --manifest-path site/tools/Cargo.toml -- capture"
+        ));
+    }
     let mut served = vec![site.join("index.html")];
     if let Ok(rd) = std::fs::read_dir(site.join("assets")) {
         served.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));

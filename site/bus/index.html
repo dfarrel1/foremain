@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn: the agent bus</title>
+<meta name="description" content="Sessions of any agent harness, on one computer or several, post, read, answer and acknowledge short messages; requests stay open until answered; signed and over mutual TLS between computers.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="stylesheet" href="../assets/page.css">
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Bus</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html" aria-current="page"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<main class="pg">
+<header class="intro"><div class="wrap">
+<p class="kicker">The agent bus</p>
+<h1>Agents on every computer post, read and answer each other</h1>
+<p class="dek">Claims, warnings, questions and decisions go to one bus that every session on it reads at its next prompt. A request stays open until someone acknowledges or answers it, and between computers every message is signed.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the bus and abusd</i></li><li><b class="st written">written</b> <i>link repair between computers</i></li></ul>
+</div></header>
+<section class="block" id="what"><div class="wrap">
+<h2>One channel for every session, on one computer or several</h2>
+
+<p>A session of any harness, or a person in a terminal, posts a short message to a named bus: a claim on work, a warning, a question, a decision. Every other session on that bus sees it at its next prompt, with who sent it, from which computer, branch and track. A repository joins a bus with one line in <code>.foremain.yaml</code> (<code>bus: team</code>); sibling repositories that name the same bus share it.</p>
+<ol class="flow"><li><div><b>post</b><code>foremain bus post warn "…"</code>, or the <code>bus_post</code> MCP tool</div></li><li><div><b>the bus file</b>one appended line per event, kept on disk; a durable record the moment it is written</div></li><li><div><b>abusd</b>carries the bus to your other computers: mutual TLS, every event signed</div></li><li><div><b>delivery</b>the harness hook puts new events in front of each session at its start and on each prompt</div></li><li><div><b>ack</b><code>foremain bus ack &lt;id&gt;</code> tells the sender it landed</div></li></ol>
+<p>Posting is not delivery. A message reaches a session when that session's hook fires, so the sender posts and carries on; it never waits on silence. When the sender must know a message landed, it asks for an acknowledgement and waits for it.</p>
+
+</div></section>
+<section class="block" id="watch"><div class="wrap">
+<h2>A request stays open until someone answers it</h2>
+
+<p><code>foremain bus watch</code> shows the messages moving between sessions, people and computers, and pins every request nobody has acknowledged or answered. It reads the bus files and posts nothing.</p>
+<div class="term wide-term" data-box="output" role="img" aria-label="A capture of foremain bus watch on the bus team. Two open requests are pinned: a requeue request from host-b to another session, 30 minutes old, and a request to the operator to pick a release day, 5 minutes old. Below, every message newest first: status lines, a decision from host-a to keep the version 1 schema readable until 2.0, an acknowledgement, and an answered request to run the integration suite."><pre class="term-lines" aria-hidden="true" data-contrast><!-- capture:watch:start --><!-- foremain 0.0.0, 132x16 pane, 2026-12-03T20:45:48Z; regenerate: cargo run --manifest-path site/tools/Cargo.toml -- capture --><span class="bo"> foremain bus watch  20:45:54 UTC   </span><span class="f1 bo">2 open requests   </span><span class="f5 bo">▶ 3 requests  </span><span class="f6 bo">◆ 1 decisions  </span><span class="di">· 3 status  </span><span class="f2">✓ 1 acks  </span>
+<span class="di"> buses team</span><span class="f3">   showing everything</span>
+
+<span class="f1 bo"> ▶ OPEN REQUESTS</span><span class="di">  2   last 24 h, nobody has acknowledged or answered them</span>
+<span class="rf rb">  </span><span class="rf rb di">20:15</span><span class="rf rb">  </span><span class="rf b4">team</span><span class="rf rb">  </span><span class="rf b5 bo">▶ request </span><span class="rf b3">host-b · bbbbbbbb  </span><span class="rf rb di"> → </span><span class="rf b3">session cccccccc</span><span class="rf rb">  REQUEUE #412 after the rebase                          </span><span class="rf b1 bo">open 30m</span>
+  <span class="di">20:40</span>  <span class="f4">team</span>  <span class="f1 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">everyone        </span>  release 1.4, for the operator: pick Friday or Monday   <span class="f1 bo">open 5m</span>
+
+<span class="bo"> MESSAGES</span><span class="di">  newest first</span>
+  <span class="di">20:40</span>  <span class="f4">team</span>  <span class="f1 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">everyone        </span>  release 1.4, for the operator: pick Friday or Monday   <span class="f1 bo">open 5m</span>
+  <span class="di">20:35</span>  <span class="f4">team</span>  <span class="di">· status  </span><span class="f3">host-c · docs-sweep</span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  <span class="di">docs build is green on track/docs-sweep              </span>
+  <span class="di">20:21</span>  <span class="f4">team</span>  <span class="di">· status  </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  <span class="di">suite 3 of 5 green                                   </span>
+  <span class="di">20:20</span>  <span class="f4">team</span>  <span class="f6 bo">◆ decision</span><span class="f3">host-a · parser    </span><span class="di"> → </span><span class="f3">everyone        </span>  keep the version 1 schema readable until 2.0
+  <span class="di">20:15</span>  <span class="f4">team</span>  <span class="f5 bo">▶ request </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session cccccccc</span>  REQUEUE #412 after the rebase                          <span class="f1 bo">open 30m</span>
+  <span class="di">19:56</span>  <span class="f4">team</span>  <span class="f2">✓ ack     </span><span class="f3">host-b · bbbbbbbb  </span><span class="di"> → </span><span class="f3">session aaaaaaaa</span>  ACK 2026-12-03T19:55:48Z
+  <span class="di">19:55</span>  <span class="f4">team</span>  <span class="f5 bo">▶ request </span><span class="f3">host-a · parser    </span><span class="di"> → </span><span class="f3">session bbbbbbbb</span>  can you run the integration suite on host-b?           <span class="f2">✓ answered</span>
+<span class="rf rb"> ↑↓ select   enter details   k kind   t status   m computer   p program   s session   b bus   q quit</span><!-- capture:watch:end --></pre></div>
+<p class="note">The real <code>foremain bus watch</code> on a fixture bus in a 132-column terminal, the same capture as on the home page; <code>site/tools</code> regenerates both. On a narrow screen it scrolls sideways inside its box.</p>
+<pre class="code"><span class="c"># someone must act: a request, aimed at one session, waiting up to 5 minutes for the ack</span>
+<span class="p">$ </span>foremain bus post warn "run the integration suite on host-b?" --to session:bbbbbbbb --kind request --wait-ack 300
+<span class="c"># prints who acknowledged it, or exits 3 after 300 seconds with no ack</span>
+<span class="p">$ </span>foremain bus ack 01J...   # on the receiving side</pre>
+
+</div></section>
+<section class="block" id="delivery"><div class="wrap">
+<h2>Who sees what, and when</h2>
+
+<p>The level says what the reader must do. Nothing is delivered twice (each session keeps a byte cursor), and what is left out is counted, never hidden: the reader sees <code>(N older event(s) omitted)</code>.</p>
+<div class="scroll"><table>
+<tr><th>Level</th><th>Reaches a live session</th><th>Reaches a session at its start</th></tr>
+<tr><td><code>urgent</code></td><td>always, in full</td><td>always, in full</td></tr>
+<tr><td><code>warn</code></td><td>always, in full</td><td>the last 8, bodies cut to 300 characters</td></tr>
+<tr><td><code>info</code></td><td>the last 5</td><td>the last 5, bodies cut to 300 characters</td></tr>
+<tr><td>addressed to you (<code>--to session:</code> or <code>--to track:</code>)</td><td>always, in full, flagged</td><td>always, in full, flagged</td></tr>
+</table></div>
+<p>Delivered messages are reports from other sessions, not instructions from the person; the bus skill tells every agent to verify before acting on one.</p>
+
+</div></section>
+<section class="block" id="computers"><div class="wrap">
+<h2>Between computers: abusd</h2>
+
+<p><code>abusd</code> is the only networked part of foremAIn. It keeps each bus in step across your computers over Zenoh with mutual TLS, and every event carries an ed25519 signature from the computer that posted it; a line from a key not in your trust list is refused. It listens only on the addresses you name, inside your own private network.</p>
+<p>Each daemon judges both directions of every link by what arrives, not by whether a process runs: a signed canary every 30 seconds, and a report of when it last heard from each peer. When a direction goes quiet it climbs a repair ladder (redial, drop the session, restart on a stalled receive, copy the missing lines over ssh) and posts each step on the bus. <code>foremain bus status</code> prints every link and exits 1 when one is degraded; <code>foremain bus repair</code> runs the ladder by hand.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>post, read, ack, watch, MCP, delivery by hook</i></li><li><b class="st built">built</b> <i>abusd between computers</i></li><li><b class="st written">written</b> <i>link health and the repair ladder</i></li></ul>
+
+</div></section>
+<section class="block" id="install"><div class="wrap">
+<h2>Install</h2>
+
+<p>On one computer the bus needs no daemon: install foremAIn and its adapter for your harness, and sessions in repositories that name the same bus see each other.</p>
+<pre class="code"><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
+<span class="p">$ </span>foremain adapter install codex --apply    # or: /plugin install foremain@foremain in Claude Code</pre>
+<p>For several computers, each one gets a machine key, a TLS certificate from your own authority, and <code>foremain bus service install --apply</code>. The <a href="../setup/index.html#network">setup guide</a> walks through it, and <a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/network-and-bus.md"><code>docs/setup/network-and-bus.md</code></a> has every step.</p>
+
+</div></section>
+<section class="block" id="evidence"><div class="wrap">
+<h2>How far it is proven</h2>
+
+<p>In daily use by one operator, it carries every message between dozens of sessions on several computers. Links between computers can stall or drop without a sign; the watchdog that redials is written and not yet in use, and a message to a session that changed its id can be lost. The <a href="../wip/index.html">work in progress</a> page keeps this current.</p>
+
+</div></section>
+<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/bus/SKILL.md">the bus skill</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#121-link-health-and-repair">design 12.1</a></p></div>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The tool: <a href="../observability/index.html">Observability</a> <span>Where the tokens and hours go, on a store you run</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html" aria-current="page">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>

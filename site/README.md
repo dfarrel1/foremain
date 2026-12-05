@@ -8,7 +8,11 @@ light and dark through `prefers-color-scheme`.
 
 | File | What it is |
 |---|---|
-| `index.html` | the page, with the two terminal captures written into it |
+| `index.html` | the home page, with the two terminal captures and the showcase written into it |
+| `*/index.html` | the other pages: `inchworm/` and `inchworm/why/`, `audit/`, `history/` (its 3D map draws with three.js r160, MIT, vendored in `history/vendor/three/`), `bus/` (with a copy of the `bus watch` capture), `observability/`, `fun/`, `unschmuckify/`, `lite/`, `skills/` and one page per skill, `setup/`, `wip/` |
+| `assets/nav.css` | the shared header, footer and home showcase |
+| `assets/page.css` | the layout shared by the bus, observability, fun, unschmuckify, lite and skills pages |
+| `assets/tiles/` | the showcase pictures: a screenshot of a real figure, capture or frame from each page, 600 x 375 JPEG |
 | `assets/site.css` | its styles, light and dark, and the sixteen terminal colours for each |
 | `assets/site.js` | the copy buttons |
 | `assets/icon.svg` | the page icon |
@@ -46,7 +50,8 @@ tree and fails if the page says anything else. The fix is `measure --write`.
 `capture` builds `foremain` from this tree, writes a fixture home directory in a temporary
 folder, runs `foremain top` (96 x 23) and `foremain bus watch` (132 x 16) in a detached tmux
 pane, copies each pane with its colours (`tmux capture-pane -e`), and writes them into
-`index.html` between the `capture:top` and `capture:watch` markers as HTML spans. The
+`index.html` between the `capture:top` and `capture:watch` markers as HTML spans, and the
+watch capture again into `bus/index.html` (`check` fails if the two copies differ). The
 fixture (`tools/src/capture.rs`):
 
 - three computers, `host-a` (the one running `top`), `host-b` and `host-c`;
@@ -66,7 +71,9 @@ list, `site/tools/src/nav.rs`, which puts each page in one of four groups (the t
 doctrine, the take-out modules, the story) with a one-line hook. The header is the
 wordmark, the current page's name and one menu per group; on a phone one button opens the
 same groups full screen. The footer links the next page in the group and every page.
-Styles are `assets/nav.css`; no script.
+The home page's showcase, one tile per page in the same groups with a picture from that
+page, is written from the same list; `check` also fails when it is out of date or a tile's
+picture in `assets/tiles/` is missing. Styles are `assets/nav.css`; no script.
 
 ```sh
 cargo run --manifest-path site/tools/Cargo.toml -- nav --write   # write the header and footer into every page

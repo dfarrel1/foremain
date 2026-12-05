@@ -80,3 +80,14 @@
 .fm-map a[aria-current="page"] { color: var(--fm-ink); font-weight: 700; }
 @media (max-width: 900px) { .fm-foot { padding: 0 16px 32px; } .fm-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { .fm-nav, .fm-foot { display: none; } }
+
+/* the home page's showcase: one tile per page, in the nav's groups (written by site/tools nav --write) */
+.fm-show .fm-tg { font: 700 13px var(--mono, ui-monospace, monospace); letter-spacing: .04em; text-transform: uppercase; color: var(--accent, #17663a); margin: 28px 0 10px; }
+.fm-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.fm-tiles li { margin: 0; }
+.fm-tiles a { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--rule, #d3d6cf); background: var(--panel, #fff); border-radius: 4px; overflow: hidden; color: var(--ink, #15202b); text-decoration: none; }
+.fm-tiles a:hover { border-color: var(--accent, #17663a); }
+.fm-tiles a:focus-visible { outline: 3px solid var(--accent, #17663a); outline-offset: 2px; }
+.fm-tiles img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--rule, #d3d6cf); background: var(--paper, #f4f4ef); }
+.fm-tiles b { display: block; padding: 10px 14px 2px; font-size: 17px; }
+.fm-tiles span { display: block; padding: 0 14px 14px; color: var(--quiet, #4a5562); font-size: 15px; line-height: 1.45; }

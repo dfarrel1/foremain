@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn: set it up for real</title>
+<meta name="description" content="What a new person configures and hooks up that foremAIn cannot do itself: machines, agent accounts, GitHub tokens, a password manager, a private network, telemetry. The least access to grant, where each secret lives, and why the risk is acceptable.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+/* The setup page: the site's paper, ink and one green (assets/site.css), plus the status roles the map figure
+   uses. Figures use classes only; every colour below is a role. */
+:root { --line:#7f8892; --good:#146c3f; --good-bg:#dcece1; --warn:#8a5200; --warn-bg:#fbefd6; --info:#1f5a9a; --info-bg:#e3edf8;
+  --crit:#b0261d; --crit-bg:#fbe9e6; --mute:#5a606a; --mute-bg:#ecebe6; --font:var(--sans); }
+@media (prefers-color-scheme: dark) { :root { --line:#6f7c89; --good:#6fd08f; --good-bg:#13301f; --warn:#e6b955; --warn-bg:#33291a;
+  --info:#86b8f0; --info-bg:#162537; --crit:#f28b80; --crit-bg:#3a1d1c; --mute:#9aa3ad; --mute-bg:#1f252c; } }
+
+.intro { padding: 36px 0 18px; border-bottom: 1px solid var(--rule); }
+.kicker { font: 700 14px var(--mono); color: var(--accent); margin: 0 0 6px; }
+h1 { font: 800 clamp(32px, 4.4vw, 52px)/1.08 var(--sans); letter-spacing: -0.02em; margin: 0 0 14px; max-width: 22ch; }
+.dek { font-size: 19px; color: var(--quiet); max-width: 46em; margin: 0 0 18px; }
+.jump { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 0; font: 15px var(--mono); }
+.jump a { color: var(--link); }
+section.block, section.area { padding: 34px 0; border-bottom: 1px solid var(--rule); }
+h2 { font-size: clamp(24px, 2.4vw, 30px); line-height: 1.2; margin: 0 0 12px; }
+h3 { font-size: 15px; margin: 0 0 4px; }
+p { max-width: 46em; margin: 0 0 12px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15.5px; line-height: 1.5; background: var(--panel); }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border: 1px solid var(--rule); }
+th { font-weight: 700; color: var(--quiet); font-size: 14px; }
+td.n { font: 700 15px var(--mono); color: var(--accent); width: 2.5em; }
+code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+.props { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 6px 0 22px; padding: 0; list-style: none; }
+.props li { border-top: 3px solid var(--accent); padding-top: 10px; }
+.props b { display: block; font-size: 17px; margin-bottom: 4px; }
+.note { color: var(--quiet); font-size: 15.5px; }
+
+/* the map */
+figure.map { margin: 8px 0 0; }
+figure.map .fig { border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); padding: 8px; overflow-x: auto; }
+figure.map svg { display: block; width: 100%; height: auto; min-width: 680px; font-family: var(--sans); }
+figure.map figcaption { color: var(--quiet); font-size: 15px; margin-top: 8px; max-width: 46em; }
+
+/* an area */
+.area-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.lead { font-size: 17.5px; }
+.more { font-size: 15.5px; }
+.facts { margin: 0; border-top: 1px solid var(--rule); }
+.facts div { padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.facts dt { font: 700 13px var(--mono); color: var(--accent); margin-bottom: 2px; }
+.facts dd { margin: 0; font-size: 15.5px; }
+.risk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: 18px; border: 1px solid var(--rule); background: var(--panel); }
+.risk > div { padding: 12px 16px; border-left: 1px solid var(--rule); }
+.risk > div:first-child { border-left: 0; }
+.risk p { font-size: 15.5px; margin: 0; }
+
+
+footer { padding: 26px 0 48px; color: var(--quiet); font-size: 15px; }
+
+@media (max-width: 860px) {
+  .area-grid { grid-template-columns: 1fr; gap: 14px; }
+  .risk, .props { grid-template-columns: 1fr; }
+  .risk > div { border-left: 0; border-top: 1px solid var(--rule); }
+  .risk > div:first-child { border-top: 0; }
+  table { font-size: 15px; } th, td { border: 0; padding: 3px 14px; } td.n { width: auto; padding-top: 0; }
+  tr { border-bottom: 1px solid var(--rule); padding: 10px 0; }
+  td[data-label]::before { content: attr(data-label) ": "; font-weight: 700; color: var(--quiet); }
+}
+
+/* figure classes (the visualization kit's grammar), on the role tokens above */
+svg .t { fill:var(--ink); } svg .tq { fill:var(--quiet); } svg .ta { fill:var(--accent); } svg .tg { fill:var(--good); }
+svg .tw { fill:var(--warn); } svg .ti { fill:var(--info); } svg .tc { fill:var(--crit); } svg .tm { fill:var(--mute); } svg .ton { fill:var(--on-accent); }
+svg .bx { fill:var(--paper); stroke:var(--line); stroke-width:1.25; } svg .bxp { fill:var(--panel); stroke:var(--rule); stroke-width:1.25; }
+svg .bxa { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.25; } svg .bxg { fill:var(--good-bg); stroke:var(--good); stroke-width:1.25; }
+svg .bxw { fill:var(--warn-bg); stroke:var(--warn); stroke-width:1.25; } svg .bxi { fill:var(--info-bg); stroke:var(--info); stroke-width:1.25; }
+svg .bxm { fill:var(--mute-bg); stroke:var(--mute); stroke-width:1.25; } svg .bxd { fill:var(--paper); stroke:var(--line); stroke-width:1.25; stroke-dasharray:5 4; }
+svg .ln { stroke:var(--line); stroke-width:1.25; fill:none; } svg .lna { stroke:var(--accent); stroke-width:2; fill:none; }
+svg .lnw { stroke:var(--warn); stroke-width:2; fill:none; } svg .lnd { stroke:var(--line); stroke-width:1.25; fill:none; stroke-dasharray:6 5; }
+svg .fa { fill:var(--accent); } svg .fl { fill:var(--line); } svg .fw { fill:var(--warn); } svg .fp { fill:var(--panel); }
+svg path, svg line, svg polyline { stroke-linejoin:round; }
+</style>
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Set up</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html" aria-current="page"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+
+<main id="top">
+<section class="intro">
+<div class="wrap">
+<p class="kicker">&gt;_ set up for real</p>
+<h1>What you configure that foremAIn cannot do for you</h1>
+<p class="dek">foremAIn is one binary with no accounts, no servers and no credential store of its own. The machines, sign-ins, tokens, password manager and private network it works with are yours to set up. This page covers each one: the smallest setup, the least access to grant, where the secret lives, and why handing it to an agent is an acceptable risk. The steps and commands are in <a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/README.md"><code>docs/setup/</code></a>.</p>
+<ul class="jump"><li><a href="#machines">Machines</a></li><li><a href="#accounts">Agent accounts and subscriptions</a></li><li><a href="#github">GitHub</a></li><li><a href="#secrets">The password manager</a></li><li><a href="#network">The private network and the bus</a></li><li><a href="#telemetry">Telemetry</a></li><li><a href="#services">The services you run</a></li><li><a href="#phone">The phone page</a></li><li><a href="#specialists">Specialist tools</a></li><li><a href="#team">Team mode</a></li></ul>
+</div>
+</section>
+
+<section class="block" id="first-day" aria-labelledby="first-day-h">
+<div class="wrap">
+<h2 id="first-day-h">Your first day: one machine, under an hour</h2>
+<p>Guards, tracks, worktrees and the session view on the computer you already use. No cloud, no second machine, no new account.</p>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Do</th><th>Check</th></tr></thead>
+<tbody><tr><td class="n">1</td><td>Install foremAIn (<a href="https://github.com/dfarrel1/foremain#install">README, Install</a>)</td><td data-label="Check"><code>foremain --version</code></td></tr><tr><td class="n">2</td><td>Use the agent tool you already have, signed in with its subscription; unset metered API keys in that shell</td><td data-label="Check">The tool reports your plan</td></tr><tr><td class="n">3</td><td>Run <code>foremain doctor</code> and fix each <code>FAIL</code> with the <code>fix:</code> it prints</td><td data-label="Check">No <code>FAIL</code> lines</td></tr><tr><td class="n">4</td><td>Wire your tool: <code>foremain adapter install &lt;harness&gt;</code>, read the diff, then <code>--apply</code>; the plugin for Claude Code</td><td data-label="Check"><code>foremain adapter status &lt;harness&gt;</code></td></tr><tr><td class="n">5</td><td>Guard plain git too: <code>foremain adapter install git --apply</code></td><td data-label="Check"><code>git reset --hard</code> is refused</td></tr><tr><td class="n">6</td><td>Make one fine-grained GitHub token for one repository, 30 days, and give it to <code>gh</code> from your password manager (<a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/github.md">github.md</a>)</td><td data-label="Check"><code>gh auth status</code></td></tr><tr><td class="n">7</td><td>Start work: <code>foremain track start &lt;name&gt;</code></td><td data-label="Check"><code>foremain top</code> shows the session</td></tr></tbody>
+</table></div>
+<p class="note">Everything foremAIn can do that spends money, starts sessions, opens network connections, deletes data or changes another tool's config is off until you turn it on. Day one turns none of it on. Add each area below when you have its reason, and not before.</p>
+</div>
+</section>
+
+<section class="block" id="map" aria-labelledby="map-h">
+<div class="wrap">
+<h2 id="map-h">The pieces and the boundaries between them</h2>
+<figure class="map"><div class="fig"><svg class="viz" viewBox="0 0 1000 588" role="img" aria-label="Your laptop, an always-on workstation, an optional cloud host and your phone sit inside a private network of your own devices; the laptop reaches the others by SSH and nothing reaches back into the laptop; machines share a bus that is signed and runs over mutual TLS; outside the network, GitHub takes branches and pull requests through a narrow expiring token per machine, agent subscriptions are signed in per machine, the password manager hands secrets to one command at a time, and CI runners have no route into the network.">
+<rect x="26.32" y="73.63" width="947.37" height="236.32" rx="15.79" class="bxa"/>
+<text x="26.32" y="47.32" class="t" font-size="23.68" font-weight="700" data-role="title">Access flows outward from you, and each secret stays inside one boundary</text>
+<rect x="47.37" y="126.26" width="171.05" height="160" rx="10.53" class="bxa"/>
+<text x="68.42" y="160.48" class="t" font-size="19.74" font-weight="700">Your laptop</text>
+<text x="68.42" y="189.43" class="tq" font-size="17.11">bus authority</text>
+<text x="68.42" y="213.11" class="tq" font-size="17.11">key; SSH</text>
+<text x="68.42" y="236.79" class="tq" font-size="17.11">out only</text>
+<rect x="292.11" y="126.26" width="171.05" height="160" rx="10.53" class="bx"/>
+<text x="313.16" y="160.48" class="t" font-size="19.74" font-weight="700">Always-on</text>
+<text x="313.16" y="186.8" class="t" font-size="19.74" font-weight="700">workstation</text>
+<text x="313.16" y="215.75" class="tq" font-size="17.11">sessions and</text>
+<text x="313.16" y="239.43" class="tq" font-size="17.11">the services</text>
+<rect x="536.84" y="126.26" width="171.05" height="160" rx="10.53" class="bxd"/>
+<text x="557.89" y="160.48" class="t" font-size="19.74" font-weight="700">Cloud host</text>
+<text x="557.89" y="186.8" class="t" font-size="19.74" font-weight="700">(optional)</text>
+<text x="557.89" y="215.75" class="tq" font-size="17.11">only you get in</text>
+<rect x="781.58" y="126.26" width="171.05" height="160" rx="10.53" class="bx"/>
+<text x="802.63" y="160.48" class="t" font-size="19.74" font-weight="700">Phone</text>
+<text x="802.63" y="186.8" class="t" font-size="19.74" font-weight="700">(optional)</text>
+<text x="802.63" y="215.75" class="tq" font-size="17.11">page over</text>
+<text x="802.63" y="239.43" class="tq" font-size="17.11">HTTPS;</text>
+<text x="802.63" y="263.11" class="tq" font-size="17.11">no shell</text>
+<path d="M218.42 206.26L278.96 206.26" class="lna"/><path d="M291.12 206.26L277.96 212.84L277.96 199.68z" class="fa"/>
+<text x="254.77" y="189.16" text-anchor="middle" class="tq" font-size="17.11" font-weight="700">SSH</text>
+<path d="M463.16 206.26L536.84 206.26" class="ln" data-lint="nohead"/>
+<text x="500" y="189.16" text-anchor="middle" class="tq" font-size="17.11" font-weight="700">bus</text>
+<text x="47.37" y="105.74" class="t" font-size="17.11" font-weight="700">Your private network: your own devices only (tailnet or WireGuard)</text>
+<rect x="47.37" y="383.63" width="151.58" height="136" rx="10.53" class="bxp"/>
+<text x="68.42" y="417.84" class="t" font-size="19.74" font-weight="700">Password</text>
+<text x="68.42" y="444.16" class="t" font-size="19.74" font-weight="700">manager</text>
+<text x="68.42" y="473.12" class="tq" font-size="17.11">one read</text>
+<text x="68.42" y="496.8" class="tq" font-size="17.11">per step</text>
+<rect x="235.79" y="383.63" width="151.58" height="136" rx="10.53" class="bxp"/>
+<text x="256.84" y="417.84" class="t" font-size="19.74" font-weight="700">Agent</text>
+<text x="256.84" y="444.16" class="t" font-size="19.74" font-weight="700">accounts</text>
+<text x="256.84" y="473.12" class="tq" font-size="17.11">a sign-in</text>
+<text x="256.84" y="496.8" class="tq" font-size="17.11">per machine</text>
+<rect x="424.21" y="383.63" width="151.58" height="136" rx="10.53" class="bxp"/>
+<text x="445.26" y="417.84" class="t" font-size="19.74" font-weight="700">GitHub</text>
+<text x="445.26" y="446.8" class="tq" font-size="17.11">listed repos,</text>
+<text x="445.26" y="470.48" class="tq" font-size="17.11">30-day token</text>
+<rect x="612.63" y="383.63" width="151.58" height="136" rx="10.53" class="bxp"/>
+<text x="633.68" y="417.84" class="t" font-size="19.74" font-weight="700">CI runners</text>
+<text x="633.68" y="446.8" class="tq" font-size="17.11">jobs from</text>
+<text x="633.68" y="470.48" class="tq" font-size="17.11">GitHub;</text>
+<text x="633.68" y="494.16" class="tq" font-size="17.11">no route in</text>
+<rect x="801.05" y="383.63" width="151.58" height="136" rx="10.53" class="bxd"/>
+<text x="822.11" y="417.84" class="t" font-size="19.74" font-weight="700">Build</text>
+<text x="822.11" y="444.16" class="t" font-size="19.74" font-weight="700">hosts</text>
+<text x="822.11" y="473.12" class="tq" font-size="17.11">rented; no</text>
+<text x="822.11" y="496.8" class="tq" font-size="17.11">credentials</text>
+<path d="M123.16 383.63L123.16 298.09" class="ln"/><path d="M123.16 287.25L129.08 299.09L117.24 299.09z" class="fl"/>
+<text x="136.32" y="341.36" class="tq" font-size="17.11" font-weight="700">secrets</text>
+<path d="M311.58 309.95L311.58 371.8" class="ln"/><path d="M311.58 382.64L305.66 370.8L317.5 370.8z" class="fl"/>
+<text x="324.74" y="352.71" class="tq" font-size="17.11" font-weight="700">sign-in</text>
+<path d="M500 309.95L500 371.8" class="ln"/><path d="M500 382.64L494.08 370.8L505.92 370.8z" class="fl"/>
+<text x="513.16" y="352.71" class="tq" font-size="17.11" font-weight="700">pull requests</text>
+<path d="M876.84 309.95L876.84 371.8" class="ln"/><path d="M876.84 382.64L870.92 370.8L882.76 370.8z" class="fl"/>
+<text x="863.68" y="352.71" text-anchor="end" class="tq" font-size="17.11" font-weight="700">jobs from the relay</text>
+<path d="M575.79 451.63L600.8 451.63" class="ln"/><path d="M611.64 451.63L599.8 457.55L599.8 445.71z" class="fl"/>
+<text x="26.32" y="557" class="tq" font-size="17.11" data-role="note">Never: SSH into your laptop, a secret in a file, a self-hosted runner on a public repository.</text>
+</svg>
+</div>
+<figcaption>Green is the private network of your own devices and the one direction of access, from your laptop outward. Everything below the network is a service you sign up for; each holds a credential that reaches only that service and expires or can be revoked on its own.</figcaption></figure>
+</div>
+</section>
+
+<section class="block" id="risk" aria-labelledby="risk-h">
+<div class="wrap">
+<h2 id="risk-h">How the risk is kept small</h2>
+<p>Giving an agent a token can feel like giving a stranger a key. Every area below keeps the same three properties.</p>
+<ul class="props">
+<li><b>Every credential is narrow</b>It reaches listed repositories, one vault, one machine or one phone, and it expires or is revoked on its own.</li>
+<li><b>The irreversible step stays with a person</b>Agents push branches, open pull requests and ask questions. Merging to main, deleting work, paying and connecting a machine take your action.</li>
+<li><b>Secrets stay in stores, not in files</b>Secrets come from your password manager for one command, and are never written to a file, a transcript or the bus. The only values at rest sit in tools' own credential stores, each holding one narrow credential.</li>
+</ul>
+<div class="scroll"><table>
+<thead><tr><th>Control</th><th>What it limits</th><th>Status</th></tr></thead>
+<tbody><tr><td>Guards in every tool's pre-tool hook, git hooks and a <code>git</code> shim</td><td data-label="Limits">Refuse destructive git and edits to the shared main checkout, and say the safe alternative</td><td data-label="Status">Built</td></tr><tr><td>One worktree and branch per track</td><td data-label="Limits">An agent's edits stay on its own branch</td><td data-label="Status">Built</td></tr><tr><td>Default-off for anything that spends, connects, deletes or rewrites config</td><td data-label="Limits">Each shows a dry run until you add <code>--apply</code></td><td data-label="Status">Built</td></tr><tr><td>Audit log</td><td data-label="Limits">Every refusal in <code>audit.jsonl</code>; every phone action in <code>actions.log</code> and on the bus</td><td data-label="Status">Built; phone written</td></tr><tr><td>Signed bus over mutual TLS</td><td data-label="Limits">Messages from machines you did not sign for are refused</td><td data-label="Status">Built</td></tr><tr><td>No credential store</td><td data-label="Limits">foremAIn holds references, never values</td><td data-label="Status">Built</td></tr><tr><td><code>secrets</code>, <code>policy</code>, <code>approval</code> and <code>redact</code> extension points</td><td data-label="Limits">Your secret store and an approval step on outward actions</td><td data-label="Status">Designed</td></tr></tbody>
+</table></div>
+<p class="note">Guards stop accidents and confused agents; they are not a sandbox against a hostile one. An agent that runs shell commands can do what your user account can do. That is why the credentials on each machine are narrow, and why the controls that matter most sit outside the machine: branch protection on GitHub, and what you put in the agent vault.</p>
+</div>
+</section>
+
+<section class="area" id="machines" aria-labelledby="machines-h">
+<div class="wrap">
+<h2 id="machines-h">Machines</h2>
+<div class="area-grid">
+<div>
+<p class="lead">The machines are the computers your agents run on. foremAIn runs the same way on each, and one machine is enough: the laptop you already use. A second machine matters once you want sessions to keep working while your laptop is closed or away. The rule that keeps more machines safe is that access flows outward from you and never back: your laptop can reach your other machines, and no machine can reach your laptop. Each machine gets its own keys, so losing one means revoking one, not starting over.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/machines.md">Steps, scopes and commands: <code>docs/setup/machines.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>Your laptop. Add an always-on workstation when sessions must run with the laptop shut; cloud hosts only when that is full</dd></div><div><dt>Least privilege</dt><dd>One SSH key per destination; each machine its own GitHub token, signing key and bus key</dd></div><div><dt>Where the secret lives</dt><dd>Keys in <code>~/.ssh/</code> on their own machine; sign-ins in each tool's config under your home</dd></div><div><dt>Rotate and revoke</dt><dd>Lost machine: remove its keys from <code>authorized_keys</code>, <code>trust.json</code> and GitHub, revoke its token, drop it from the tailnet</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Anything your user can do on that machine, with the credentials signed in there</p></div>
+<div><h3>It cannot</h3><p>Reach your laptop from another machine; use another machine's credentials; act in a cloud account</p></div>
+<div><h3>Left to you</h3><p>Physical security of the always-on machine; whether a cloud host may hold sign-ins</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="accounts" aria-labelledby="accounts-h">
+<div class="wrap">
+<h2 id="accounts-h">Agent accounts and subscriptions</h2>
+<div class="area-grid">
+<div>
+<p class="lead">An agent account is your sign-in to an agent tool: Claude Code, Codex CLI, Gemini CLI, Antigravity, pi or Hermes. foremAIn has no account of its own and makes no model calls by default; each tool brings its own sign-in. Start with one flat-rate subscription signed in on one machine. Use subscriptions, not metered API keys: a subscription has a ceiling you have already paid for, and an API key has none, so a loop or a leaked key spends real money. The worst an agent can do with a subscription sign-in is use up that plan's usage until it resets, and foremAIn never buys more.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/agent-accounts.md">Steps, scopes and commands: <code>docs/setup/agent-accounts.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>One flat-rate subscription for the tool you already use, signed in on one machine; no API key in the shell</dd></div><div><dt>Least privilege</dt><dd>A subscription sign-in made on each machine; no organization admin role; loops only with a budget</dd></div><div><dt>Where the secret lives</dt><dd>The tool's own store: macOS keychain or <code>~/.claude/.credentials.json</code>, <code>~/.codex/auth.json</code></dd></div><div><dt>Rotate and revoke</dt><dd>Sign out, delete the config directory, change the account password if a machine is lost</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Use the plan's usage until it resets</p></div>
+<div><h3>It cannot</h3><p>Spend beyond the plan; buy usage credits (the keeper refuses those keys); change billing</p></div>
+<div><h3>Left to you</h3><p>The permission mode each tool runs in</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="github" aria-labelledby="github-h">
+<div class="wrap">
+<h2 id="github-h">GitHub</h2>
+<div class="area-grid">
+<div>
+<p class="lead">GitHub is where an agent's work lands: a branch, a pull request, a CI run. To push a branch and open a pull request, an agent needs a token. Start with one fine-grained token for one owner, listing only the repositories you work in, with Contents and Pull requests write, expiring in 30 days, handed to the <code>gh</code> CLI from your password manager. The risk is small because of what the token cannot do: it reaches no other repository, changes no settings, and expires. Branch protection on main means nothing an agent pushes reaches main until the checks pass and you merge.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/github.md">Steps, scopes and commands: <code>docs/setup/github.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>One fine-grained token: one owner, listed repositories, Contents and Pull requests write, 30 days</dd></div><div><dt>Least privilege</dt><dd>No Workflows, Administration or Secrets permission; a token per owner and per machine; a GitHub App for runners</dd></div><div><dt>Where the secret lives</dt><dd>The password manager, and <code>gh</code>'s own store on the machine that uses it</dd></div><div><dt>Rotate and revoke</dt><dd>Delete the token in Settings, Fine-grained tokens; uninstall the App</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Push branches and open pull requests in the listed repositories</p></div>
+<div><h3>It cannot</h3><p>Push to main past the ruleset; merge without checks; change settings or workflows; reach other repositories</p></div>
+<div><h3>Left to you</h3><p>Reading pull requests before you merge; which repositories the token lists</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="secrets" aria-labelledby="secrets-h">
+<div class="wrap">
+<h2 id="secrets-h">The password manager</h2>
+<div class="area-grid">
+<div>
+<p class="lead">A password manager with a command-line tool is where every credential lives: GitHub tokens, cloud keys, the bus authority's key. foremAIn holds no credentials and has no store of its own; it expects yours. Start with the password manager you already use, its CLI on your laptop, and one vault that holds only what agents may use. A secret is read at the moment a command needs it, handed to that one command, and never printed or written to a file. That is what makes the risk small: the value never lands in a file, so it cannot leak into a transcript, a commit or the bus.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/secrets.md">Steps, scopes and commands: <code>docs/setup/secrets.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>Your password manager's CLI on your laptop and one vault for what agents may use</dd></div><div><dt>Least privilege</dt><dd>Agent commands reference only the agent vault; a service account reads one vault, read only, and expires</dd></div><div><dt>Where the secret lives</dt><dd>The password manager; a service-account token in the machine's OS keyring, never a file</dd></div><div><dt>Rotate and revoke</dt><dd>Rotate any value that was printed; delete a service account in the admin console</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Run a command that receives one secret in its environment</p></div>
+<div><h3>It cannot</h3><p>Read your personal vault; find a value in a file, because there is none</p></div>
+<div><h3>Left to you</h3><p>What goes in the agent vault; reading each fingerprint prompt</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="network" aria-labelledby="network-h">
+<div class="wrap">
+<h2 id="network-h">The private network and the bus</h2>
+<div class="area-grid">
+<div>
+<p class="lead">The private network joins your machines so they reach each other without anything listening on the internet. The bus carries short messages between agent sessions, on one machine or across several: claims on work, questions for you, status. You need both only once you have a second machine. The smallest safe setup is a tailnet (any WireGuard mesh) holding only your own devices, and the bus daemon <code>abusd</code> on each machine with mutual TLS under one certificate authority you keep. The risk is small because a bus message is accepted only from a machine whose key you added, travels only encrypted between certificates you signed, and is delivered to an agent as a report from another session, never as an instruction from you.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/network-and-bus.md">Steps, scopes and commands: <code>docs/setup/network-and-bus.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>Nothing on one machine. With two: a tailnet of your own devices and <code>abusd</code> with mutual TLS</dd></div><div><dt>Least privilege</dt><dd>Device approval on; the access policy limited to your devices; one certificate authority you keep</dd></div><div><dt>Where the secret lives</dt><dd><code>machine.key</code> and <code>tls/</code> under <code>~/.config/agent-bus/</code>; <code>ca.key</code> on your main machine, backed up in the password manager</dd></div><div><dt>Rotate and revoke</dt><dd>Remove the machine's entry from <code>trust.json</code> everywhere and the machine from the tailnet</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Post and read bus messages; raise questions for you; claim work</p></div>
+<div><h3>It cannot</h3><p>Reach a machine off your tailnet; get a message accepted without a trusted key; run a command on another machine</p></div>
+<div><h3>Left to you</h3><p>Who is on your tailnet; keeping <code>ca.key</code> on one machine</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="telemetry" aria-labelledby="telemetry-h">
+<div class="wrap">
+<h2 id="telemetry-h">Telemetry</h2>
+<div class="area-grid">
+<div>
+<p class="lead">Telemetry shows where your agents' tokens and hours go: how much of the work is overhead, how long sessions sit at usage limits, which long commands run twice. foremAIn exports nothing unless you give it an endpoint, so the smallest setup is none at all. When you want it, run the store recipe on your always-on machine: one OpenTelemetry Collector and one ClickHouse database, both on your own hardware. The risk is small because only counts, classes, identifiers and hashes are exported, never prompt text, command lines or file contents, and the store listens on your private network and on localhost only.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/telemetry.md">Steps, scopes and commands: <code>docs/setup/telemetry.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>None: nothing is exported without an endpoint. Then the collector and ClickHouse on your always-on machine</dd></div><div><dt>Least privilege</dt><dd>The collector on the private address and localhost; ClickHouse on localhost only</dd></div><div><dt>Where the secret lives</dt><dd>No secret: the store has none and is reachable only from your network</dd></div><div><dt>Rotate and revoke</dt><dd>Unset the endpoint; <code>docker compose down -v</code> deletes the data</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Read its own numbers, as it reads the records they come from</p></div>
+<div><h3>It cannot</h3><p>Read prompts or commands from the store: they are never sent</p></div>
+<div><h3>Left to you</h3><p>Who can reach port 4318; how long you keep the data</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="services" aria-labelledby="services-h">
+<div class="wrap">
+<h2 id="services-h">The services you run</h2>
+<p class="lead">A working foremAIn setup is more than the binary: up to ten long-running services sit beside it, most of them on one always-on machine. They carry the bus between computers, store telemetry, bring sessions back after a reboot, move a session to another account at a usage limit, watch for stalls, and send long jobs to rented build hosts. You need none of them on day one; the smallest safe setup is the bus daemon once you have a second machine, and the rest as each need appears. The risk stays small because every service runs as your own user, holds the one credential it needs or none, and listens on localhost or your private network only; the one service that sends work off your network sends it to hosts that hold no credential.</p>
+<p>Each row links to its section: what it does, who sets it up, least privilege, where its secret lives, and the risk.</p>
+<div class="scroll"><table>
+<thead><tr><th>Service</th><th>Runs on</th><th>Who sets it up</th><th>Credential it holds</th></tr></thead>
+<tbody><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#the-bus-daemon-abusd">The bus daemon, <code>abusd</code></a></td><td data-label="Runs on">Every machine</td><td data-label="Who sets it up">foremAIn</td><td data-label="Credential">Its machine key and TLS certificate</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#telemetry-collector-and-store">Telemetry collector and store</a></td><td data-label="Runs on">One always-on machine, plus a flush timer on every machine</td><td data-label="Who sets it up">Recipe</td><td data-label="Credential">None</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#sessions-that-survive-a-restart">Sessions that survive a restart</a></td><td data-label="Runs on">Every machine that runs sessions</td><td data-label="Who sets it up">You (tmux unit), foremAIn (ledger, keeper, restore)</td><td data-label="Credential">Optionally a read-only password-manager service-account token</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#account-rotation-at-usage-limits">Account rotation at usage limits</a></td><td data-label="Runs on">Every machine that runs sessions</td><td data-label="Who sets it up">foremAIn (keeper)</td><td data-label="Credential">The agent tools' own sign-ins</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#scheduled-reviews-and-watchers">Scheduled reviews and watchers</a></td><td data-label="Runs on">The always-on machine</td><td data-label="Who sets it up">foremAIn (daily inchworm review), you (the rest)</td><td data-label="Credential">None, except the review's agent sign-in</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#the-long-job-relay-and-rented-build-hosts">The long-job relay and rented build hosts</a></td><td data-label="Runs on">The always-on machine, and cloud hosts</td><td data-label="Who sets it up">Recipe</td><td data-label="Credential">The relay: one cloud key that can only start, stop and reach its hosts. Build hosts: none</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#the-ci-runner-pool">The CI runner pool</a></td><td data-label="Runs on">A cloud project</td><td data-label="Who sets it up">Recipe</td><td data-label="Credential">A GitHub App key, in the cloud's secret store</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#a-shared-inbox-folder">A shared inbox folder</a></td><td data-label="Runs on">Between two machines</td><td data-label="Who sets it up">You</td><td data-label="Credential">One SSH key limited to file transfer</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#the-specialist-browser">The specialist browser</a></td><td data-label="Runs on">One machine</td><td data-label="Who sets it up">You</td><td data-label="Credential">A signed-in browser profile</td></tr><tr><td><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/services.md#a-self-hosted-forge-optional">A self-hosted forge (optional)</a></td><td data-label="Runs on">The always-on machine</td><td data-label="Who sets it up">You</td><td data-label="Credential">An admin password in the password manager; a narrow token for agents</td></tr></tbody>
+</table></div>
+<p class="note">Who sets it up: foremAIn ships it and installs it with a command; a recipe means foremAIn or foremain-infra ships the files and you run them; you means it is not part of foremAIn.</p>
+<figure class="map"><div class="fig"><svg class="viz" viewBox="0 0 760 364" role="img" aria-label="The always-on machine runs the bus daemon, the telemetry collector and store, the tmux service with the keeper, account rotation, scheduled reviews and watchers, the long-job relay, a shared inbox folder, the specialist browser and an optional forge; the job relay alone sends work out, to rented build hosts that hold no credentials.">
+<rect x="234" y="56" width="506" height="288" rx="12" class="bxa"/>
+<text x="20" y="36" class="t" font-size="18" font-weight="700" data-role="title">Nine services share the always-on machine; only the relay reaches out</text>
+<rect x="250" y="96" width="147.33" height="76" rx="8" class="bxa"/>
+<text x="266" y="118" class="t" font-size="15" font-weight="700">abusd</text>
+<text x="266" y="140" class="tq" font-size="13">bus between</text>
+<text x="266" y="158" class="tq" font-size="13">machines</text>
+<rect x="413.33" y="96" width="147.33" height="76" rx="8" class="bx"/>
+<text x="429.33" y="118" class="t" font-size="15" font-weight="700">Telemetry</text>
+<text x="429.33" y="140" class="tq" font-size="13">collector,</text>
+<text x="429.33" y="158" class="tq" font-size="13">ClickHouse</text>
+<rect x="576.67" y="96" width="147.33" height="76" rx="8" class="bx"/>
+<text x="592.67" y="118" class="t" font-size="15" font-weight="700">tmux + keeper</text>
+<text x="592.67" y="140" class="tq" font-size="13">restore</text>
+<text x="592.67" y="158" class="tq" font-size="13">after reboot</text>
+<rect x="250" y="184" width="147.33" height="76" rx="8" class="bx"/>
+<text x="266" y="206" class="t" font-size="15" font-weight="700">Accounts</text>
+<text x="266" y="228" class="tq" font-size="13">rotate at limits</text>
+<rect x="413.33" y="184" width="147.33" height="76" rx="8" class="bx"/>
+<text x="429.33" y="206" class="t" font-size="15" font-weight="700">Reviews</text>
+<text x="429.33" y="228" class="tq" font-size="13">timers and</text>
+<text x="429.33" y="246" class="tq" font-size="13">watchers</text>
+<rect x="576.67" y="184" width="147.33" height="76" rx="8" class="bxa"/>
+<text x="592.67" y="206" class="t" font-size="15" font-weight="700">Job relay</text>
+<text x="592.67" y="228" class="tq" font-size="13">probe first</text>
+<rect x="250" y="272" width="147.33" height="58" rx="8" class="bx"/>
+<text x="266" y="294" class="t" font-size="15" font-weight="700">Shared inbox</text>
+<text x="266" y="316" class="tq" font-size="13">files, no shell</text>
+<rect x="413.33" y="272" width="147.33" height="58" rx="8" class="bx"/>
+<text x="429.33" y="294" class="t" font-size="15" font-weight="700">Specialist</text>
+<text x="429.33" y="316" class="tq" font-size="13">signed-in browser</text>
+<rect x="576.67" y="272" width="147.33" height="58" rx="8" class="bx"/>
+<text x="592.67" y="294" class="t" font-size="15" font-weight="700">Forgejo</text>
+<text x="592.67" y="316" class="tq" font-size="13">optional; localhost</text>
+<text x="250" y="82" class="t" font-size="15" font-weight="700">The always-on machine: your user, private addresses only</text>
+<rect x="20" y="158" width="150" height="84" rx="8" class="bxp"/>
+<text x="95" y="184" text-anchor="middle" class="t" font-size="15" font-weight="700">Build hosts</text>
+<text x="95" y="206" text-anchor="middle" class="tq" font-size="13">rented; no</text>
+<text x="95" y="224" text-anchor="middle" class="tq" font-size="13">credentials</text>
+<path d="M234 200L179.75 200" class="lna"/><path d="M170.75 200L180.75 195L180.75 205z" class="fa"/>
+<text x="202" y="187" text-anchor="middle" class="tq" font-size="13" font-weight="700">jobs</text>
+</svg>
+</div>
+<figcaption>The relay is the one service that sends work off your network, to rented build hosts that hold no credential. Everything else stays on the always-on machine or your private network.</figcaption></figure>
+</div>
+</section>
+<section class="area" id="phone" aria-labelledby="phone-h">
+<div class="wrap">
+<h2 id="phone-h">The phone page</h2>
+<div class="area-grid">
+<div>
+<p class="lead">The phone page lets you see every session on every machine and answer agents' questions from your phone, without opening anything to the internet. One machine runs <code>foremain serve</code>; your phone opens it over your tailnet with a certificate it trusts and installs it on its home screen. Pair the phone once with a code that works for five minutes; revoke it with one command. The risk is small because the page can do nothing destructive: it answers questions, posts to the bus and starts or stops loops you already wrote, and every action is logged with the device that made it.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/optional.md#the-phone-page">Steps, scopes and commands: <code>docs/setup/optional.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd><code>foremain serve</code> on one machine, published to your tailnet over HTTPS; one phone paired</dd></div><div><dt>Least privilege</dt><dd>A per-device key, stored hashed; a pairing code that works once, for 5 minutes</dd></div><div><dt>Where the secret lives</dt><dd>The device key in the phone app's storage; its hash in <code>serve/devices.json</code></dd></div><div><dt>Rotate and revoke</dt><dd><code>foremain serve revoke &lt;phone&gt;</code>; remove the phone from the tailnet</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Answer questions, post to the bus, start or stop a loop you already wrote</p></div>
+<div><h3>It cannot</h3><p>Run a shell; merge, push or delete; change config</p></div>
+<div><h3>Left to you</h3><p>The phone's screen lock</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="specialists" aria-labelledby="specialists-h">
+<div class="wrap">
+<h2 id="specialists-h">Specialist tools</h2>
+<div class="area-grid">
+<div>
+<p class="lead">Some work is not code: illustrations, video, narration. Coding agents do it badly, and AI tools built for it do it well. Often the best of those tools comes with a consumer subscription you already have, used through its website. The pattern: one machine keeps a browser signed in to that subscription, a small script drives the browser, and agents call the script and get files back. The risk to weigh is the provider's terms of service, not a credential: many consumer subscriptions forbid automated use of their website, and the provider can suspend the account.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/optional.md#specialist-tools">Steps, scopes and commands: <code>docs/setup/optional.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>One machine, one browser profile signed in to one subscription, driven by one script</dd></div><div><dt>Least privilege</dt><dd>An account you can afford to lose, kept apart from the accounts you depend on</dd></div><div><dt>Where the secret lives</dt><dd>The browser profile on that one machine</dd></div><div><dt>Rotate and revoke</dt><dd>Sign the browser out; cancel the subscription</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>Ask for an image, a video or narration and get a file back</p></div>
+<div><h3>It cannot</h3><p>Reach the browser session from another machine</p></div>
+<div><h3>Left to you</h3><p>Whether the provider's terms allow automated use; what material may be sent</p></div>
+</div>
+</div>
+</section>
+<section class="area" id="team" aria-labelledby="team-h">
+<div class="wrap">
+<h2 id="team-h">Team mode</h2>
+<div class="area-grid">
+<div>
+<p class="lead">Team mode lets several people, each with their own machines and agents, see each other's claims and route questions to each other on a shared bus space. Each person keeps their own certificate authority; a teammate's machines are trusted only for the team space, never for your own. A small team (up to 8 people, a designed limit not yet measured) needs no servers, only a tailnet the team shares.</p>
+<p class="more"><a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/optional.md#team-mode">Steps, scopes and commands: <code>docs/setup/optional.md</code></a></p>
+</div>
+<dl class="facts"><div><dt>Smallest safe setup</dt><dd>Later, once you work with other people; a small team needs only a shared tailnet</dd></div><div><dt>Least privilege</dt><dd>Each person keeps their own authority; a teammate's machines are trusted for the team space only</dd></div><div><dt>Where the secret lives</dt><dd>Each person's keys on their own machines; the team directory in a signed repository</dd></div><div><dt>Rotate and revoke</dt><dd>A signed directory change that every member applies without a restart</dd></div></dl>
+</div>
+<div class="risk">
+<div><h3>An agent can</h3><p>See teammates' claims and presence; route a question to a person</p></div>
+<div><h3>It cannot</h3><p>Read another person's own bus, transcripts or credentials</p></div>
+<div><h3>Left to you</h3><p>Who is admitted; the signers of the team repository</p></div>
+</div>
+</div>
+</section>
+
+<footer><div class="wrap">Status words: built is measured against the real tool, written is tested on recorded input, designed is decided with no code yet. Source: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">docs/design.md</a></div></footer>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The tool: <a href="../audit/index.html">Audit</a> <span>Where a week of agent time went, from your own records</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html">Observability</a></li><li><a href="../setup/index.html" aria-current="page">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>

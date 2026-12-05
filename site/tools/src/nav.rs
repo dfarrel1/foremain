@@ -29,6 +29,8 @@ pub struct Page {
     pub group: &'static str,
     pub parent: Option<&'static str>,
     pub hook: &'static str,
+    /// Whether the home page's showcase has a tile for it.
+    pub tile: bool,
 }
 
 const fn p(
@@ -43,6 +45,7 @@ const fn p(
         group,
         parent: None,
         hook,
+        tile: true,
     }
 }
 
@@ -58,6 +61,20 @@ const fn sub(
         group: "",
         parent: Some(parent),
         hook,
+        tile: false,
+    }
+}
+
+/// A page under another that still gets its own tile on the home page.
+const fn sub_tile(
+    parent: &'static str,
+    path: &'static str,
+    label: &'static str,
+    hook: &'static str,
+) -> Page {
+    Page {
+        tile: true,
+        ..sub(parent, path, label, hook)
     }
 }
 
@@ -77,16 +94,118 @@ pub const PAGES: &[Page] = &[
         "Where a week of agent time went, from your own records",
     ),
     p(
+        "tool",
+        "index.html#top",
+        "Top and sessions",
+        "Every session on every computer in one terminal view",
+    ),
+    p(
+        "tool",
+        "bus/index.html",
+        "Bus",
+        "Agents on every computer post, read and answer each other",
+    ),
+    p(
+        "tool",
+        "observability/index.html",
+        "Observability",
+        "Where the tokens and hours go, on a store you run",
+    ),
+    p(
+        "tool",
+        "setup/index.html",
+        "Set up",
+        "Machines, accounts, tokens and secrets, with the least access",
+    ),
+    p(
         "doctrine",
         "inchworm/index.html",
         "Inchworm",
         "Probe in seconds before a slow run",
     ),
-    sub(
+    sub_tile(
         "inchworm/index.html",
         "inchworm/why/index.html",
         "Why the middle is hard",
         "The research behind the doctrine",
+    ),
+    p(
+        "doctrine",
+        "unschmuckify/index.html",
+        "Unschmuckify",
+        "Six checks that stop shoddy agent work",
+    ),
+    p(
+        "modules",
+        "fun/index.html",
+        "Fun pack",
+        "A card now and then, to break up the scroll",
+    ),
+    p(
+        "modules",
+        "lite/index.html",
+        "foremAIn-lite",
+        "The writing and figure skills, on their own",
+    ),
+    p(
+        "modules",
+        "skills/index.html",
+        "Skills",
+        "Practices an agent loads when the work calls for them",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/visualization/index.html",
+        "visualization",
+        "Figures measured before they are drawn",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/design-work/index.html",
+        "design-work",
+        "Documents people can read cold",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/merge-train/index.html",
+        "merge-train",
+        "Many agents' pull requests, no conflict pile-up",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/closeout/index.html",
+        "closeout",
+        "A checked verdict at the end of a session",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/team-lead/index.html",
+        "team-lead",
+        "Proof before team",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/reviewer/index.html",
+        "reviewer",
+        "A read-only second look before the pull request",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/memory/index.html",
+        "memory",
+        "One fact per file, an index that loads whole",
+    ),
+    sub(
+        "skills/index.html",
+        "skills/handoff/index.html",
+        "handoff and coldstart",
+        "Resume work after a break by itself",
+    ),
+    p(
+        "story",
+        "history/index.html",
+        "History",
+        "What was built when, and where each idea came from",
     ),
     p(
         "story",
@@ -99,6 +218,46 @@ pub const PAGES: &[Page] = &[
 pub const GITHUB: &str = "https://github.com/dfarrel1/foremain";
 pub const HEAD: &str = "nav";
 pub const FOOT: &str = "foot";
+pub const SHOW: &str = "showcase";
+
+/// The picture of an entry's tile: `assets/tiles/<slug>.jpg`, a real
+/// screenshot, figure or frame from that page.
+pub fn tile_image(e: &Page) -> String {
+    let slug = e
+        .path
+        .trim_start_matches("index.html#")
+        .trim_end_matches("/index.html")
+        .replace('/', "-");
+    format!("assets/tiles/{slug}.jpg")
+}
+
+/// The home page's showcase: one tile per page, in the nav's groups.
+pub fn render_showcase() -> String {
+    let mut s = String::from("\n");
+    for (key, title) in GROUPS {
+        let tiles: Vec<&Page> = PAGES
+            .iter()
+            .filter(|e| e.tile && e.path != "index.html" && group_of(e) == *key)
+            .collect();
+        if tiles.is_empty() {
+            continue;
+        }
+        s.push_str(&format!(
+            "<h3 class=\"fm-tg\">{title}</h3>\n<ul class=\"fm-tiles\">\n"
+        ));
+        for e in tiles {
+            s.push_str(&format!(
+                "<li><a href=\"{}\"><img src=\"{}\" alt=\"\" width=\"600\" height=\"375\" loading=\"lazy\"><b>{}</b><span>{}</span></a></li>\n",
+                e.path,
+                tile_image(e),
+                e.label,
+                e.hook
+            ));
+        }
+        s.push_str("</ul>\n");
+    }
+    s
+}
 
 /// The file part of an entry's link.
 fn file(path: &str) -> &str {
@@ -384,6 +543,24 @@ pub fn problems(site: &Path) -> Vec<String> {
             }
         }
     }
+    let home = fs::read_to_string(site.join("index.html")).unwrap_or_default();
+    match crate::page::between(&home, SHOW) {
+        None => bad.push("site/index.html: no <!-- showcase:start --> block".into()),
+        Some(b) if b != render_showcase() => {
+            stale = true;
+            bad.push("site/index.html: the showcase block is out of date".into());
+        }
+        Some(_) => {}
+    }
+    for e in PAGES.iter().filter(|e| e.tile && e.path != "index.html") {
+        if !site.join(tile_image(e)).is_file() {
+            bad.push(format!(
+                "site/{}: the tile picture for {} is missing",
+                tile_image(e),
+                e.path
+            ));
+        }
+    }
     if stale {
         bad.push(
             "fix: cargo run --manifest-path site/tools/Cargo.toml -- nav --write \
@@ -409,6 +586,9 @@ pub fn write(site: &Path) -> Result<usize, String> {
                 new = crate::page::replace_between(&new, name, &body)?;
             }
         }
+        if e.path == "index.html" && crate::page::between(&new, SHOW).is_some() {
+            new = crate::page::replace_between(&new, SHOW, &render_showcase())?;
+        }
         if new != html {
             fs::write(&path, new).map_err(|err| format!("site/{}: {err}", e.path))?;
             n += 1;
@@ -433,8 +613,21 @@ mod tests {
             )
             .unwrap();
         }
-        fs::create_dir_all(d.join("assets")).unwrap();
+        fs::create_dir_all(d.join("assets/tiles")).unwrap();
         fs::write(d.join("assets/nav.css"), "").unwrap();
+        for e in PAGES.iter().filter(|e| e.tile) {
+            fs::write(d.join(tile_image(e)), "").unwrap();
+        }
+        let home = d.join("index.html");
+        let h = fs::read_to_string(&home).unwrap();
+        fs::write(
+            &home,
+            h.replace(
+                "<body>",
+                "<body><!-- showcase:start --><!-- showcase:end -->",
+            ),
+        )
+        .unwrap();
         write(&d).unwrap();
         d
     }
@@ -540,6 +733,18 @@ mod tests {
         assert!(
             bad.iter()
                 .any(|b| b.contains("audit/index.html does not resolve"))
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_missing_tile_picture_fails() {
+        let d = site("tile");
+        fs::remove_file(d.join("assets/tiles/audit.jpg")).unwrap();
+        assert!(
+            problems(&d)
+                .iter()
+                .any(|b| b.contains("the tile picture for audit/index.html is missing"))
         );
         fs::remove_dir_all(&d).unwrap();
     }

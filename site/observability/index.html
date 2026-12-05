@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn: observability you run yourself</title>
+<meta name="description" content="OpenTelemetry traces of agent sessions, model calls, tool calls, hooks and bus hops, sent only to a collector you run, with saved ClickHouse queries for work against overhead, long contexts and repeated long commands.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="stylesheet" href="../assets/page.css">
+</head>
+<body>
+<!-- nav:start -->
+<link rel="stylesheet" href="../assets/nav.css">
+<header class="fm-nav">
+<a class="fm-home" href="../index.html">fore<span>m<b>AI</b>n</span></a><span class="fm-here">Observability</span>
+<input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
+<nav class="fm-groups" aria-label="foremAIn pages">
+<div class="fm-g fm-in"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
+<li><a href="../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
+<li><a href="../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
+<li><a href="../bus/index.html"><b>Bus</b><span>Agents on every computer post, read and answer each other</span></a></li>
+<li><a href="../observability/index.html" aria-current="page"><b>Observability</b><span>Where the tokens and hours go, on a store you run</span></a></li>
+<li><a href="../setup/index.html"><b>Set up</b><span>Machines, accounts, tokens and secrets, with the least access</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The doctrine</button><ul class="fm-p">
+<li><a href="../inchworm/index.html"><b>Inchworm</b><span>Probe in seconds before a slow run</span></a><ul class="fm-kids"><li><a href="../inchworm/why/index.html" title="The research behind the doctrine">Why the middle is hard</a></li></ul></li>
+<li><a href="../unschmuckify/index.html"><b>Unschmuckify</b><span>Six checks that stop shoddy agent work</span></a></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">Take-out modules</button><ul class="fm-p">
+<li><a href="../fun/index.html"><b>Fun pack</b><span>A card now and then, to break up the scroll</span></a></li>
+<li><a href="../lite/index.html"><b>foremAIn-lite</b><span>The writing and figure skills, on their own</span></a></li>
+<li><a href="../skills/index.html"><b>Skills</b><span>Practices an agent loads when the work calls for them</span></a><ul class="fm-kids"><li><a href="../skills/visualization/index.html" title="Figures measured before they are drawn">visualization</a></li><li><a href="../skills/design-work/index.html" title="Documents people can read cold">design-work</a></li><li><a href="../skills/merge-train/index.html" title="Many agents' pull requests, no conflict pile-up">merge-train</a></li><li><a href="../skills/closeout/index.html" title="A checked verdict at the end of a session">closeout</a></li><li><a href="../skills/team-lead/index.html" title="Proof before team">team-lead</a></li><li><a href="../skills/reviewer/index.html" title="A read-only second look before the pull request">reviewer</a></li><li><a href="../skills/memory/index.html" title="One fact per file, an index that loads whole">memory</a></li><li><a href="../skills/handoff/index.html" title="Resume work after a break by itself">handoff and coldstart</a></li></ul></li>
+</ul></div>
+<div class="fm-g"><button type="button" class="fm-gb">The story</button><ul class="fm-p">
+<li><a href="../history/index.html"><b>History</b><span>What was built when, and where each idea came from</span></a></li>
+<li><a href="../wip/index.html"><b>Work in progress</b><span>What is proven so far, and at what scale</span></a></li>
+</ul></div>
+<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
+</nav>
+</header>
+<!-- nav:end -->
+<main class="pg">
+<header class="intro"><div class="wrap">
+<p class="kicker">Observability</p>
+<h1>See where agents spend tokens and hours, on a store you run</h1>
+<p class="dek">Every session, model call, tool call, hook and bus hop becomes an OpenTelemetry span sent only to your own collector. Saved queries show work against overhead, long contexts and repeated long runs over days and weeks.</p>
+<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st written">written</b> <i>export, live path, store recipe, saved queries</i></li></ul>
+</div></header>
+<section class="block" id="what"><div class="wrap">
+<h2>Where the tokens and the hours go</h2>
+
+<p>foremAIn exports what it already records about agent work as OpenTelemetry traces and metrics: one trace per session, holding its model calls, each holding the tool calls it asked for, beside hook decisions, waits at usage limits and the health of every bus link. It goes only to an endpoint you run. Only numbers, classes, identifiers and hashes leave the computer.</p>
+<div class="scroll"><table>
+<tr><th>Span or metric</th><th>One per</th><th>Carries, for example</th></tr>
+<tr><td><code>session</code></td><td>agent session</td><td>harness, repository, track</td></tr>
+<tr><td><code>chat &lt;model&gt;</code></td><td>model call</td><td>input, output and cache tokens; activity class (work or overhead); weighted tokens</td></tr>
+<tr><td><code>execute_tool &lt;tool&gt;</code></td><td>tool call</td><td>tool name, program, command hash, PR number, error type</td></tr>
+<tr><td><code>hook &lt;event&gt;</code></td><td>hook run</td><td>decision (allow, deny, send back), guard, its own run time</td></tr>
+<tr><td><code>usage_limit.wait</code></td><td>wait at a limit</td><td>which limit, whether the session has resumed</td></tr>
+<tr><td><code>bus &lt;hop&gt; &lt;topic&gt;</code></td><td>bus message hop</td><td>post, relay, deliver or ack, and its outcome; never the message text</td></tr>
+</table></div>
+
+</div></section>
+<section class="block" id="private"><div class="wrap">
+<h2>What never leaves the computer</h2>
+
+<div class="scroll"><table>
+<tr><th>Sent</th><th>Never sent</th></tr>
+<tr><td>token counts, durations, decisions, classes</td><td>prompt text and reply text</td></tr>
+<tr><td>ids derived with SHA-256 from the harness's own ids</td><td>command text: a command is sent as its program name and a hash</td></tr>
+<tr><td>repository, branch and track names</td><td>file paths and file contents</td></tr>
+<tr><td>computer names (<code>host.name</code>)</td><td>bus message bodies</td></tr>
+</table></div>
+<p>A golden test pins the encoded shape, and a privacy test runs marker strings through every source and fails if one reaches the output. With no endpoint set, nothing is exported and the hook does nothing extra.</p>
+
+</div></section>
+<section class="block" id="path"><div class="wrap">
+<h2>From a hook to a table</h2>
+
+<ol class="flow"><li><div><b>hook</b>appends one small line to a spool file; never waits on the network</div></li><li><div><b>foremain otel flush</b>a detached process every couple of minutes sends what is new, OTLP over HTTP</div></li><li><div><b>collector</b>an OpenTelemetry Collector you run, on your private address only</div></li><li><div><b>ClickHouse</b>the standard <code>otel_traces</code> and metrics tables</div></li><li><div><b>foremain otel report</b>the saved queries, printed as tables</div></li></ol>
+<p>The live path fails open: a missing endpoint, a collector that is down or a full disk never changes a hook's decision. <code>foremain otel export --backfill --since 30d</code> sends history from the local records, with the same ids, so a backfill and the live path never double count.</p>
+<p>The store recipe is one Collector and one ClickHouse on one always-on computer, from <a href="https://github.com/dfarrel1/foremain/tree/main/templates/observability"><code>templates/observability/</code></a> with Docker Compose. Both bind only the private address you give and loopback. Any other OTLP back end works too; the saved queries are ClickHouse SQL.</p>
+<pre class="code"><span class="p">$ </span>PRIVATE_ADDR=&lt;your private address&gt; docker compose up -d     # in templates/observability/
+<span class="p">$ </span>export OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;that address&gt;:4318
+<span class="p">$ </span>foremain otel export --backfill --since 30d
+<span class="p">$ </span>foremain otel report --days 7</pre>
+
+</div></section>
+<section class="block" id="queries"><div class="wrap">
+<h2>The questions the saved queries answer</h2>
+
+<div class="scroll"><table>
+<tr><th>Query</th><th>Answers</th></tr>
+<tr><td><code>work-overhead-split</code></td><td>What share of weighted tokens went to the work, and what share to overhead (coordination, waiting, re-reading), per day and computer, with the five largest sessions</td></tr>
+<tr><td><code>repeated-long-commands</code></td><td>Commands over 60 seconds that ran again with the same hash in the same session within 30 minutes: the habit the <a href="../inchworm/index.html">inchworm doctrine</a> stops</td></tr>
+<tr><td><code>context-over-200k</code></td><td>Sessions whose context passed 200,000 tokens, and how many calls ran past the line</td></tr>
+<tr><td><code>limit-idle-hours</code></td><td>Session-hours spent waiting at a usage limit</td></tr>
+<tr><td><code>ci-wait-per-pr</code></td><td>Time inside model turns spent polling or waiting on CI, per pull request</td></tr>
+<tr><td><code>peripheral-drift</code>, <code>resource-headroom</code></td><td>Configuration drift and machine headroom per computer, beside the work</td></tr>
+</table></div>
+<p>The SQL is in <a href="https://github.com/dfarrel1/foremain/tree/main/docs/observability/queries"><code>docs/observability/queries/</code></a>. Here is the shape of the first report, with made-up numbers:</p>
+<div class="scroll"><table aria-label="Illustrative report with made-up numbers">
+<tr><th>day</th><th>computer</th><th>session</th><th>calls</th><th>weighted (M)</th><th>work %</th><th>overhead %</th><th>other %</th></tr>
+<tr><td>day 1</td><td>host-a</td><td>(all)</td><td>412</td><td>38.20</td><td>61.4</td><td>33.0</td><td>5.6</td></tr>
+<tr><td>day 1</td><td>host-a</td><td>3f9c21aa</td><td>96</td><td>11.05</td><td>78.2</td><td>18.1</td><td>3.7</td></tr>
+<tr><td>day 1</td><td>host-b</td><td>(all)</td><td>230</td><td>19.73</td><td>44.9</td><td>49.5</td><td>5.6</td></tr>
+</table></div>
+<p class="note">Illustrative: these rows are invented to show the report's columns. The measured shares are on the <a href="../wip/index.html">work in progress</a> page.</p>
+
+</div></section>
+<section class="block" id="why"><div class="wrap">
+<h2>What it makes possible</h2>
+
+<p>Seeing the split over days and weeks is what lets the method improve itself. A change to a skill, a guard or how a team is led either moves the work share or it does not; a habit such as rerunning a long command shows up as rows in a table rather than a hunch; and the daily review reads these numbers to name the habits that cost the most. At the largest scale run so far, it is how the overhead of coordinating many sessions was found and measured.</p>
+
+</div></section>
+<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">design 26</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/telemetry.md">setup: telemetry</a></p></div>
+</main>
+<!-- foot:start -->
+<footer class="fm-foot">
+<p class="fm-next">Next in The tool: <a href="../setup/index.html">Set up</a> <span>Machines, accounts, tokens and secrets, with the least access</span></p>
+<nav class="fm-map" aria-label="Every page">
+<div><h2>foremAIn</h2><ul><li><a href="../index.html">Home</a></li><li><a href="https://github.com/dfarrel1/foremain">GitHub</a></li></ul></div>
+<div><h2>The tool</h2><ul><li><a href="../audit/index.html">Audit</a></li><li><a href="../index.html#top">Top and sessions</a></li><li><a href="../bus/index.html">Bus</a></li><li><a href="../observability/index.html" aria-current="page">Observability</a></li><li><a href="../setup/index.html">Set up</a></li></ul></div>
+<div><h2>The doctrine</h2><ul><li><a href="../inchworm/index.html">Inchworm</a><ul><li><a href="../inchworm/why/index.html">Why the middle is hard</a></li></ul></li><li><a href="../unschmuckify/index.html">Unschmuckify</a></li></ul></div>
+<div><h2>Take-out modules</h2><ul><li><a href="../fun/index.html">Fun pack</a></li><li><a href="../lite/index.html">foremAIn-lite</a></li><li><a href="../skills/index.html">Skills</a><ul><li><a href="../skills/visualization/index.html">visualization</a></li><li><a href="../skills/design-work/index.html">design-work</a></li><li><a href="../skills/merge-train/index.html">merge-train</a></li><li><a href="../skills/closeout/index.html">closeout</a></li><li><a href="../skills/team-lead/index.html">team-lead</a></li><li><a href="../skills/reviewer/index.html">reviewer</a></li><li><a href="../skills/memory/index.html">memory</a></li><li><a href="../skills/handoff/index.html">handoff and coldstart</a></li></ul></li></ul></div>
+<div><h2>The story</h2><ul><li><a href="../history/index.html">History</a></li><li><a href="../wip/index.html">Work in progress</a></li></ul></div>
+</nav>
+</footer>
+<!-- foot:end -->
+</body>
+</html>
