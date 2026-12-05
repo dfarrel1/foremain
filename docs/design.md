@@ -427,6 +427,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
+| `foremain prose scan <file>...` | Advisory scan of a draft: phrases from the `unschmuckify` word list, acronyms never spelled out, short codes; always exits 0 | New |
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal`, `ascii-art` (text diagrams in Markdown code blocks and card art: every character one column wide in every terminal, vertical strokes in one column, words clear of strokes, `+` corners with both edges, lines and arrows ending on box edges, columns of text aligned; prints `path:line:col: rule`; built) | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
@@ -488,6 +489,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `design-work` | Audience wording generalized; trigger narrowed to documents others will read |
 | `instruction-frugality` | Today's `claude-md-frugality`, for any instruction file |
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
+| `unschmuckify` | New: catalog of habits AI agents leave in work meant for people, per domain, with `foremain prose scan` |
 | `memory` | Generic index-budget skill |
 | `visualization` | `SKILL.md` and `references/` ship; the figure toolkit (patterns, scripts, evals) is designed, to ship as a release asset, since the language policy (6) does not admit its Python |
 | `ascii-art` | New: plan the grid, one-column ASCII only, a column for every vertical, labels in their own lanes, `foremain ci ascii-art`, then look; a picture that still fails is reported FAILED with the validator's output. Covers card art and text systems diagrams (built) |

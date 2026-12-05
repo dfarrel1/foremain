@@ -210,6 +210,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["overlap"],
     },
     Group {
+        name: "prose",
+        about: "Advisory scan of a draft for phrases and references a cold reader cannot use",
+        verbs: &["scan"],
+    },
+    Group {
         name: "ci",
         about: "CI gates",
         verbs: &[
