@@ -1,0 +1,140 @@
+{
+  "schema": "audit.v1",
+  "version": "0.0.0",
+  "window": {
+    "since": "2026-11-27T18:00:00Z",
+    "until": "2026-12-04T18:00:00Z",
+    "days": 7
+  },
+  "harnesses": [
+    {
+      "name": "claude-code",
+      "files": 5224,
+      "sessions": 123
+    },
+    {
+      "name": "codex",
+      "files": 5,
+      "sessions": 4
+    },
+    {
+      "name": "pi",
+      "files": 4,
+      "sessions": 3
+    }
+  ],
+  "skipped": [
+    {
+      "name": "gemini",
+      "reason": "no reader yet"
+    },
+    {
+      "name": "hermes",
+      "reason": "no reader yet"
+    }
+  ],
+  "sessions": 130,
+  "model_calls": 82325,
+  "priced_calls": 82312,
+  "spend_usd": 8805.601859499931,
+  "billing": "api-equivalent",
+  "prices_read_on": "2026-12-04",
+  "categories": [
+    {
+      "key": "rerun-failed",
+      "label": "Failing command re-run unchanged",
+      "count": 2,
+      "unit": "runs",
+      "seconds": 762,
+      "usd": 0.08882980000000001,
+      "fix": "repeat-failure guard",
+      "fix_status": "designed"
+    },
+    {
+      "key": "rerun-slow",
+      "label": "Slow command run again",
+      "count": 650,
+      "unit": "runs",
+      "seconds": 217299,
+      "usd": 426.2197402,
+      "fix": "inchworm skill",
+      "fix_status": "built"
+    },
+    {
+      "key": "ci-babysit",
+      "label": "Agents waiting on CI",
+      "count": 4101,
+      "unit": "polls",
+      "seconds": 406863,
+      "usd": 530.705006200001,
+      "fix": "foremain watch checks",
+      "fix_status": "designed"
+    },
+    {
+      "key": "limit-wait",
+      "label": "Stuck at a usage limit",
+      "count": 42,
+      "unit": "stops",
+      "seconds": 626153,
+      "usd": 0.0,
+      "fix": "limit recovery",
+      "fix_status": "written",
+      "open": 6
+    },
+    {
+      "key": "idle-on-you",
+      "label": "Agents idle waiting on you",
+      "count": 1795,
+      "unit": "waits",
+      "seconds": 2238395,
+      "usd": 0.0,
+      "fix": "needs-you queue on your phone",
+      "fix_status": "written"
+    },
+    {
+      "key": "cache-expired",
+      "label": "Context re-cached after a pause",
+      "count": 307,
+      "unit": "re-reads",
+      "seconds": 0,
+      "usd": 348.1018511999998,
+      "fix": "needs-you queue on your phone",
+      "fix_status": "written"
+    },
+    {
+      "key": "context-over-200k",
+      "label": "Context carried past 200k",
+      "count": 43187,
+      "unit": "calls",
+      "seconds": 0,
+      "usd": 2490.647436700574,
+      "fix": "handoff skill",
+      "fix_status": "built"
+    },
+    {
+      "key": "destructive",
+      "label": "Destructive commands attempted",
+      "count": 338,
+      "unit": "commands",
+      "seconds": 0,
+      "usd": 0.0,
+      "fix": "foremAIn guards",
+      "fix_status": "built",
+      "refused": 208
+    }
+  ],
+  "wasted": {
+    "seconds": 3489472,
+    "usd": 3795.762864100575
+  },
+  "previous": {
+    "seconds": 3783517,
+    "usd": 3787.691210691993,
+    "from": "logs"
+  },
+  "operator_type": {
+    "name": "THE DEMOLITION ENTHUSIAST",
+    "line": "Your agents reach for --force the way other people reach for coffee."
+  },
+  "closing": "Your agents spent Thursday waiting for you to look up."
+}
