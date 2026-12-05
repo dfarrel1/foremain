@@ -65,6 +65,43 @@
    "cpu": 0.0,
    "rss": 0,
    "account": "default"
+  },
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "soak",
+   "label": "Nightly soak",
+   "state": "idle",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets",
+   "active": 1799999520,
+   "spoke": 1799999520,
+   "last_prompt": "",
+   "last_said": "Soak at hour 3.",
+   "cpu": 0.0,
+   "rss": 0,
+   "waits": [
+    {
+     "on": "wake: check the soak",
+     "next": "12:20Z"
+    }
+   ]
+  },
+  {
+   "machine": "buildbox",
+   "harness": "claude-code",
+   "session_id": "docs",
+   "label": "Docs rewrite",
+   "state": "idle",
+   "named": false,
+   "cwd": "/srv/src/example.com/acme/widgets",
+   "active": 1799992200,
+   "spoke": 1799992200,
+   "last_prompt": "",
+   "last_said": "Swept the docs.",
+   "cpu": 0.0,
+   "rss": 0,
+   "holds": "branch track/docs"
   }
  ],
  "accounts": {

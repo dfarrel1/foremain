@@ -4,7 +4,7 @@
  "sessions": [
   {
    "machine": "runner",
-   "harness": "job",
+   "harness": "relay",
    "session_id": "runner-relay",
    "label": "queue relay",
    "state": "busy",
@@ -13,7 +13,7 @@
    "active": 1799999995,
    "spoke": 1799999995,
    "last_prompt": "",
-   "last_said": "relay up \u00b7 up running=1/6 queued=0",
+   "last_said": "relay up \u00b7 up running=1/6 queued=1",
    "cpu": 0.0,
    "rss": 0
   },
@@ -29,6 +29,51 @@
    "spoke": 1799999940,
    "last_prompt": "",
    "last_said": "running: 12:04 start widget image",
+   "cpu": 0.0,
+   "rss": 0
+  },
+  {
+   "machine": "runner",
+   "harness": "job",
+   "session_id": "runner-build-18",
+   "label": "job build-18",
+   "state": "idle",
+   "named": true,
+   "cwd": "/srv/inbox/cloud-queue",
+   "active": 1799999970,
+   "spoke": 1799999970,
+   "last_prompt": "",
+   "last_said": "queued",
+   "cpu": 0.0,
+   "rss": 0
+  },
+  {
+   "machine": "runner",
+   "harness": "job",
+   "session_id": "runner-build-15",
+   "label": "job build-15",
+   "state": "idle",
+   "named": true,
+   "cwd": "/srv/inbox/cloud-queue",
+   "active": 1799997600,
+   "spoke": 1799997600,
+   "last_prompt": "",
+   "last_said": "FAILED exit 143 \u00b7 error: test harness killed",
+   "cpu": 0.0,
+   "rss": 0
+  },
+  {
+   "machine": "runner",
+   "harness": "job",
+   "session_id": "runner-build-12",
+   "label": "job build-12",
+   "state": "idle",
+   "named": true,
+   "cwd": "/srv/inbox/cloud-queue",
+   "active": 1799996400,
+   "spoke": 1799996400,
+   "last_prompt": "",
+   "last_said": "finished \u00b7 ok",
    "cpu": 0.0,
    "rss": 0
   }

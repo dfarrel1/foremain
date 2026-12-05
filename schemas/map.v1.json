@@ -292,6 +292,13 @@
           "description": "Its harness.",
           "type": "string"
         },
+        "holds": {
+          "description": "The open work it holds (`branch track/x`, `worktree x`), when its\nledger entry is not closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "label": {
           "description": "Display name.",
           "type": "string"
@@ -369,6 +376,13 @@
             "string",
             "null"
           ]
+        },
+        "waits": {
+          "description": "What it waits on while it is not working (27.4).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Wait"
+          }
         }
       },
       "required": [
@@ -439,6 +453,40 @@
           "type": "string",
           "const": "unknown"
         }
+      ]
+    },
+    "Wait": {
+      "description": "One thing a session waits on (design 27.4).",
+      "type": "object",
+      "properties": {
+        "dead": {
+          "description": "Why the thing is dead or the wait outlived its bound; none while it\nis alive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "job": {
+          "description": "The job it follows, by name, settled against the job rows\n([`settle`]).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "When or on what it next moves: `13:20Z`, `when it ends`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "The thing: `background task: <what>`, `wake: <reason>`, `job <name>`,\n`your answer: <question>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "on"
       ]
     }
   }

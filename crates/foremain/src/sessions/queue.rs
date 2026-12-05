@@ -21,8 +21,10 @@ use foremain_core::session_view::{Row, SAME_FAILURE, View};
 
 /// The relay counts as up while `STATUS` is younger than this (seconds).
 pub const RELAY_FRESH_SECS: i64 = 60;
-/// A finished job shows for this long (seconds).
-pub const DONE_SHOWN_SECS: i64 = 30 * 60;
+/// A finished job is sent for this long (seconds): the computer showing the
+/// rows lists one that passed for 10 minutes, one that failed until a
+/// session names it, and settles waits on jobs against all of them.
+pub const DONE_SHOWN_SECS: i64 = 24 * 3600;
 
 fn mtime(p: &Path) -> Option<i64> {
     super::collect::file_mtime(p)
@@ -69,6 +71,8 @@ fn job_row(
         account: None,
         tab: None,
         note: None,
+        waits: Vec::new(),
+        holds: None,
     }
 }
 
@@ -148,9 +152,9 @@ fn jobs(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Every row of the queue at `dir`: the relay first, then running, queued
-/// and recently finished jobs.
-pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
+/// The relay's row (harness `relay`): up while `STATUS` is fresh, with
+/// the line it wrote.
+fn relay_row(dir: &Path, machine: &str, now: i64) -> Row {
     let status = dir.join("STATUS");
     let line = fs::read_to_string(&status)
         .map_or_else(|_| "no STATUS file".into(), |t| t.trim().to_owned());
@@ -163,23 +167,35 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
     } else {
         "relay down: no STATUS file".to_owned()
     };
-    let mut out = vec![job_row(
+    let state = if up && !line.contains("running=0") {
+        View::Busy
+    } else {
+        View::Idle
+    };
+    let mut r = job_row(
         machine,
         dir,
         "relay",
-        if up && !line.contains("running=0") {
-            View::Busy
-        } else {
-            View::Idle
-        },
+        state,
         format!("{relay} · {line}"),
         at,
         true,
-    )];
-    out[0].session_id = format!("{machine}-relay");
-    out[0].label = "queue relay".into();
-    for (kind, state) in [("running", View::Busy), ("queue", View::Idle)] {
-        let d = dir.join(kind);
+    );
+    r.session_id = format!("{machine}-relay");
+    r.label = "queue relay".into();
+    r.harness = "relay".into();
+    r
+}
+
+/// Every row of the queue at `dir`: the relay first (harness `relay`), then
+/// running, queued and finished jobs (harness `job`).
+pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
+    let mut out = vec![relay_row(dir, machine, now)];
+    for (folder, kind, state) in [
+        ("running", "running", View::Busy),
+        ("queue", "queued", View::Idle),
+    ] {
+        let d = dir.join(folder);
         for job in jobs(&d) {
             let jd = d.join(&job);
             let log = jd.join("run.log");
@@ -286,7 +302,7 @@ mod tests {
         touch(&q.join("queue/build-2/run.sh"), "#!/bin/sh\n", 60);
         touch(&q.join("done/build-0/run.log"), "total 3m\n", 120);
         touch(&q.join("done/build-0/exit"), "2\n", 120);
-        touch(&q.join("done/old/exit"), "0\n", 7200);
+        touch(&q.join("done/old/exit"), "0\n", 2 * 86_400);
         let now = super::super::ctx::unix_now();
         let rows = rows(q, "runner", now);
         let got: Vec<(&str, View, &str)> = rows
@@ -306,12 +322,14 @@ mod tests {
                     View::Busy,
                     "running: 12:00 compiling widgets"
                 ),
-                ("job build-2", View::Idle, "queue"),
+                ("job build-2", View::Idle, "queued"),
                 ("job build-0", View::Idle, "FAILED exit 2 · total 3m"),
             ]
         );
+        assert_eq!(rows[0].harness, "relay");
         assert!(
-            rows.iter()
+            rows[1..]
+                .iter()
                 .all(|r| r.machine == "runner" && r.harness == "job")
         );
         // A relay that stopped writing STATUS is down.

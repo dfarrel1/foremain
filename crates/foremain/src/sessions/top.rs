@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use foremain_core::session_view::{
-    self, Columns, DetailKind, Group, Line as VLine, Overview, Progress, QUIET_NOTE, Row, View,
-    ViewOpts,
+    self, Columns, DetailKind, Group, JobKind, Line as VLine, Overview, Progress, QUIET_NOTE, Row,
+    View, ViewOpts,
 };
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -39,8 +39,10 @@ fn group_color(g: Group) -> Color {
     match g {
         Group::NeedsYou => Color::Magenta,
         Group::Working => Color::Green,
+        Group::Stalled => Color::Yellow,
         Group::Stopped => Color::Red,
-        Group::Waiting => Color::Yellow,
+        Group::Waiting => Color::Gray,
+        Group::Done => Color::DarkGray,
     }
 }
 
@@ -78,6 +80,10 @@ pub struct TopState {
     pub resources: BTreeMap<String, Resources>,
     /// A one-line message for the footer (the result of the last key).
     pub flash: String,
+    /// When the texts a failed job is named in were read, and the texts:
+    /// bus messages and ledger entries, each with when it was written
+    /// (27.2).
+    pub named: (i64, Vec<(i64, String)>),
     /// Rows that matter per computer in the last peripheral fleet check.
     pub drift: BTreeMap<String, usize>,
 }
@@ -306,11 +312,16 @@ fn session_line(
     colors: &BTreeMap<String, Color>,
     selected: bool,
 ) -> Line<'static> {
-    let g = r.state.group();
+    let g = session_view::group_of(r);
+    let mark = if r.state == View::Idle {
+        g.mark()
+    } else {
+        r.state.mark()
+    };
     let mut spans = vec![
         Span::raw("  "),
         Span::styled(
-            format!("{} ", r.state.mark()),
+            format!("{mark} "),
             Style::new().fg(group_color(g)).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
@@ -345,8 +356,10 @@ fn session_line(
     };
     let what_style = match g {
         Group::NeedsYou => Style::new().fg(Color::Magenta),
+        Group::Stalled => Style::new().fg(Color::Yellow),
         Group::Stopped => Style::new().fg(Color::Red),
-        _ => Style::new(),
+        Group::Waiting | Group::Done => dim(),
+        Group::Working => Style::new(),
     };
     spans.push(Span::styled(pad(&what, c.what), what_style));
     spans.push(Span::raw("  "));
@@ -379,6 +392,59 @@ fn session_line(
             s.style = s.style.add_modifier(Modifier::REVERSED);
         }
     }
+    Line::from(spans)
+}
+
+/// One job's line: its mark, computer, name, what it is doing or why it
+/// failed, and its age.
+fn job_line(
+    st: &TopState,
+    r: &Row,
+    c: &Columns,
+    colors: &BTreeMap<String, Color>,
+) -> Line<'static> {
+    let (mark, color) = match session_view::job_kind(r) {
+        JobKind::Running => ("●", Color::Green),
+        JobKind::Queued => ("○", Color::Gray),
+        JobKind::Failed => ("✗", Color::Red),
+        JobKind::Finished => ("✓", Color::DarkGray),
+    };
+    let style = if mark == "✗" {
+        Style::new().fg(Color::Red)
+    } else {
+        dim()
+    };
+    // The same columns as a session line, the project left blank and the
+    // account's width given to what it is doing.
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled(
+            format!("{mark} "),
+            Style::new().fg(color).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            pad(&r.machine, c.machine),
+            Style::new().fg(colors.get(&r.machine).copied().unwrap_or(Color::Cyan)),
+        ),
+        Span::raw("  "),
+    ];
+    if c.project > 0 {
+        spans.push(Span::raw(pad("", c.project + 2)));
+    }
+    let what_w = c.what + if c.account > 0 { c.account + 2 } else { 0 };
+    spans.extend([
+        Span::styled(
+            pad(&r.label, c.name),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(pad(&session_view::one_line(&r.last_said), what_w), style),
+        Span::raw("  "),
+        Span::styled(
+            rpad(&session_view::ago(st.now, r.active), session_view::AGE_W),
+            dim(),
+        ),
+    ]);
     Line::from(spans)
 }
 
@@ -564,7 +630,11 @@ pub fn render(f: &mut Frame, st: &TopState) {
     // (30.8), wrapped onto more lines when they do not fit.
     let mut chips: Vec<Vec<Span>> = Vec::new();
     for (m, c) in &colors {
-        let n = st.rows.iter().filter(|r| &r.machine == m).count();
+        let n = st
+            .rows
+            .iter()
+            .filter(|r| &r.machine == m && !session_view::is_job(r) && !session_view::is_relay(r))
+            .count();
         let fresh = st.fresh.get(m).map_or("", String::as_str);
         let mut chip = vec![Span::styled(
             format!("▌{m}"),
@@ -587,6 +657,22 @@ pub fn render(f: &mut Frame, st: &TopState) {
                 dim()
             },
         ));
+        if let Some(relay) = st
+            .rows
+            .iter()
+            .find(|r| &r.machine == m && session_view::is_relay(r))
+        {
+            let (text, down) = session_view::relay_line(relay);
+            chip.push(Span::styled(" · ", dim()));
+            chip.push(Span::styled(
+                text,
+                if down {
+                    Style::new().fg(Color::Red).add_modifier(bold)
+                } else {
+                    dim()
+                },
+            ));
+        }
         for item in st.resources.get(m).map_or_default(Resources::headroom) {
             chip.push(Span::styled(" · ", dim()));
             chip.push(Span::styled(item.text, level_style(item.level)));
@@ -727,13 +813,30 @@ pub fn render(f: &mut Frame, st: &TopState) {
                     .join(" · ");
                 body.push(Line::styled(
                     session_view::clip(
-                        &format!("    + {count} quiet ({QUIET_NOTE}): {list}   a shows them"),
+                        &format!("    + {count} done ({QUIET_NOTE}): {list}   a shows them"),
                         w.saturating_sub(1),
                     )
                     .to_owned(),
                     dim(),
                 ));
             }
+            VLine::Jobs {
+                running,
+                queued,
+                failed,
+            } => body.push(Line::from(vec![
+                Span::styled(" JOBS", Style::new().add_modifier(bold)),
+                Span::styled(format!("  {running} running · {queued} queued · "), dim()),
+                Span::styled(
+                    format!("{failed} failed"),
+                    if *failed > 0 {
+                        Style::new().fg(Color::Red).add_modifier(bold)
+                    } else {
+                        dim()
+                    },
+                ),
+            ])),
+            VLine::Job { row } => body.push(job_line(st, &st.rows[*row], &cols, &colors)),
         }
     }
     if st.rows.is_empty() {
@@ -762,7 +865,7 @@ pub fn render(f: &mut Frame, st: &TopState) {
         out.push(Line::from(""));
     }
     let foot = if st.flash.is_empty() {
-        " ↑↓ select   enter details   o go to its tab   a quiet   m one computer   v summary   u accounts   q quit".to_owned()
+        " ↑↓ select   enter details   o go to its tab   a done   m one computer   v summary   u accounts   q quit".to_owned()
     } else {
         format!(" {}", st.flash)
     };
@@ -914,6 +1017,11 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
         }
     }
     session_view::reconcile_limits(&mut rows, &accounts::states(&st.accounts, ctx.now));
+    session_view::settle(&mut rows, ctx.now);
+    if ctx.now - st.named.0 >= NAMED_EVERY_SECS {
+        st.named = (ctx.now, named_texts(ctx));
+    }
+    session_view::drop_named_failures(&mut rows, &st.named.1);
     // Accounts of computers that answered with none (a job runner) are noise.
     st.accounts
         .retain(|c| !c.accounts.is_empty() || c.machine == ctx.machine);
@@ -924,6 +1032,44 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
     st.overview = super::maps::overview(ctx);
     st.drift = crate::peripheral::fleet::load(&ctx.state)
         .map_or_default(|s| crate::peripheral::fleet::badges(&s));
+}
+
+/// How often the bus and ledger are read for jobs a session named.
+const NAMED_EVERY_SECS: i64 = 30;
+/// The bus's last bytes read for jobs a session named.
+const NAMED_BUS_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Every text a session can name a job in, with when it was written:
+/// this computer's ledger entries and the recent messages on
+/// `sessions.bus` (which carry every computer's ledger copies too).
+fn named_texts(ctx: &Ctx) -> Vec<(i64, String)> {
+    use foremain_core::continuity;
+    let at = |ts: &str| foremain_core::session::parse_rfc3339(ts).unwrap_or(0);
+    let mut out: Vec<(i64, String)> = super::ledger::load_all(ctx)
+        .iter()
+        .map(|e| (at(&e.updated), session_view::ledger_text(e)))
+        .collect();
+    let Some(bus) = &ctx.config.bus else {
+        return out;
+    };
+    if let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)) {
+        let size = opened.bus.size(foremain_core::bus::INTERNAL).unwrap_or(0);
+        if let Ok((recs, _)) = opened.bus.read(
+            foremain_core::bus::INTERNAL,
+            size.saturating_sub(NAMED_BUS_BYTES),
+        ) {
+            for r in recs {
+                let text = if r.event.topic == continuity::TOPIC {
+                    serde_json::from_str::<continuity::Entry>(&r.event.msg)
+                        .map_or_else(|_| r.event.msg.clone(), |e| session_view::ledger_text(&e))
+                } else {
+                    r.event.msg
+                };
+                out.push((at(&r.event.ts), text));
+            }
+        }
+    }
+    out
 }
 
 /// The drift badge after a computer's name: ` ≠3` when the last fleet
@@ -1141,6 +1287,7 @@ mod tests {
             );
         }
         session_view::reconcile_limits(&mut st.rows, &accounts::states(&st.accounts, NOW));
+        session_view::settle(&mut st.rows, NOW);
         st.accounts.retain(|c| !c.accounts.is_empty());
         st.overview = serde_json::from_str(&format!(
             r#"{{"at":{},"digest":{{"needs":[{{"session":"release prep","what":"approve the push"}}],"moving":[{{"session":"Parser rewrite","what":"tests green"}}]}}}}"#,
@@ -1271,11 +1418,21 @@ mod tests {
             "{}",
             s[0]
         );
-        assert!(
-            s[0].contains("● 4 working") && s[0].contains("⏸ 3 stopped"),
-            "{}",
-            s[0]
-        );
+        // Sessions only, in the order need you · working · waiting ·
+        // stalled · done, then stopped.
+        let head = [
+            "◆ 1 need you",
+            "● 2 working",
+            "○ 1 waiting",
+            "! 2 stalled",
+            "✓ 3 done",
+            "⏸ 3 stopped",
+        ];
+        let at: Vec<usize> = head
+            .iter()
+            .map(|h| s[0].find(h).unwrap_or_else(|| panic!("{h} in {}", s[0])))
+            .collect();
+        assert!(at.windows(2).all(|p| p[0] < p[1]), "{}", s[0]);
         let computers = s[1..3].join("\n");
         assert!(
             ["▌laptop", "▌buildbox", "▌runner"]
@@ -1283,12 +1440,15 @@ mod tests {
                 .all(|m| computers.contains(m)),
             "{computers}"
         );
-        // Groups in order: needs you, working, stuck or stopped, waiting.
+        // Groups in order, then the jobs, the accounts and the buses.
         let order = [
             pos(&s, "◆ NEEDS YOU"),
             pos(&s, "● WORKING"),
-            pos(&s, "⏸ STUCK OR STOPPED"),
-            pos(&s, "○ WAITING FOR YOUR NEXT MESSAGE"),
+            pos(&s, "! STALLED"),
+            pos(&s, "⏸ STOPPED"),
+            pos(&s, "○ WAITING ON SOMETHING ALIVE"),
+            pos(&s, "✓ DONE"),
+            pos(&s, " JOBS"),
             pos(&s, " ACCOUNTS"),
             pos(&s, " BUSES"),
         ];
@@ -1301,8 +1461,42 @@ mod tests {
             !text.contains("widgets-3f"),
             "no automatic <repo>-<hex> names"
         );
-        // A job runner's rows come through its row source.
-        assert!(text.contains("queue relay") && text.contains("job build-17"));
+        // A stalled session says why, a waiting one on what and when.
+        let login = pos(&s, "Fix the login redirect");
+        assert!(login > pos(&s, "! STALLED") && login < pos(&s, "⏸ STOPPED"));
+        assert!(
+            s[login].contains("job build-15 failed · exit 143 · error: test harness"),
+            "{}",
+            s[login]
+        );
+        assert!(
+            s[pos(&s, "Docs rewrite")]
+                .contains("idle with nothing pending · holds branch track/docs")
+        );
+        assert!(s[pos(&s, "Nightly soak")].contains("waits on wake: check the soak · next 12:20Z"));
+        // Jobs have their own section: never under a session heading, the
+        // relay a service line in its computer's chip, a finished job gone
+        // after 10 minutes.
+        let jobs = pos(&s, " JOBS");
+        assert!(
+            s[jobs].contains("1 running · 1 queued · 1 failed"),
+            "{}",
+            s[jobs]
+        );
+        // A job's own line: its mark, then its computer.
+        let line = |j: &str| {
+            s.iter()
+                .position(|l| l.starts_with("  ") && l.contains("runner") && l.contains(j))
+                .unwrap_or_else(|| panic!("{j}\n{text}"))
+        };
+        for j in ["job build-17", "job build-18", "job build-15"] {
+            assert!(line(j) > jobs, "{j}\n{text}");
+        }
+        assert!(s[line("job build-15")].starts_with("  ✗ runner"));
+        assert!(!text.contains("job build-12"), "finished an hour ago");
+        assert!(!text.contains("queue relay"), "the relay is not a row");
+        let chips = s[1..4].join("\n");
+        assert!(chips.contains("relay up · slots 1/6 · queued 1"), "{chips}");
         // Stopped sessions on one used-up account: one line, with the reset.
         let batch = pos(
             &s,
@@ -1318,9 +1512,9 @@ mod tests {
             1
         );
         assert!(text.contains("⏸ week 100% · resets Dec 4 3:59am UTC"));
-        // Quiet sessions fold into one line per group.
+        // Done sessions fold into one line.
         assert!(
-            text.contains("+ 2 quiet (no question or reply for 30 min): widgets 2"),
+            text.contains("+ 3 done (nothing pending, no open work): "),
             "{text}"
         );
         assert!(s.last().unwrap().contains("o go to its tab"));
@@ -1329,7 +1523,9 @@ mod tests {
     #[test]
     fn columns_line_up() {
         let s = screen(&fixture(), 132, 44);
-        let rows: Vec<&String> = s
+        // Session lines; job lines below JOBS leave the project blank.
+        let jobs = pos(&s, " JOBS");
+        let rows: Vec<&String> = s[..jobs]
             .iter()
             .filter(|l| {
                 ["  ◆ ", "  ● ", "  ○ ", "  ? "]
@@ -1409,8 +1605,8 @@ mod tests {
         );
         key(&mut st, KeyCode::Char('a'), 132);
         assert!(
-            !screen(&st, 132, 50).join("\n").contains("+ 2 quiet"),
-            "a shows quiet sessions"
+            !screen(&st, 132, 50).join("\n").contains("+ 3 done"),
+            "a shows done sessions"
         );
         key(&mut st, KeyCode::Char('u'), 132);
         assert!(!screen(&st, 132, 50).join("\n").contains(" ACCOUNTS"));
@@ -1424,7 +1620,9 @@ mod tests {
                 pid: Some(4242)
             }
         );
-        // o on another computer's session says why not.
+        // o on another computer's session says why not (the second working
+        // session runs on buildbox).
+        key(&mut st, KeyCode::Down, 132);
         key(&mut st, KeyCode::Down, 132);
         assert_eq!(key(&mut st, KeyCode::Char('o'), 132), Action::None);
         assert!(

@@ -12,8 +12,12 @@
 //!   days) is not working;
 //! - a session whose last reply says it stopped at a usage limit is
 //!   **stopped**;
-//! - unnamed sessions quiet for 30 minutes and stopped sessions fold into one
-//!   line per project; sessions a person named always show;
+//! - a session that is not working waits on something alive, is stalled
+//!   (what it waits on is dead or gone, or it waits on nothing and holds
+//!   open work), or is done (design 27.4); done sessions and stopped
+//!   sessions on one account fold into one line each;
+//! - jobs and the queue relay are not sessions: jobs have their own section
+//!   and the relay is a line in its computer's chip;
 //! - working, asking and recently spoken sessions take two lines, older idle
 //!   ones one line, and space opens a session's detail.
 //!
@@ -32,8 +36,6 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const RECENT_WRITE_SECS: i64 = 90;
 /// ... but only if the session spoke this recently (seconds).
 pub const RECENT_SPOKE_SECS: i64 = 600;
-/// An unnamed idle session folds after this long without a real exchange.
-pub const QUIET_FOLD_SECS: i64 = 30 * 60;
 /// An idle session keeps its second line for this long.
 pub const SECOND_LINE_SECS: i64 = 3600;
 /// The summary digest is marked stale past this age (minutes).
@@ -90,38 +92,46 @@ impl View {
         View::Unknown,
         View::Idle,
     ];
-
-    /// The group it is shown in.
-    pub fn group(self) -> Group {
-        match self {
-            View::Ask => Group::NeedsYou,
-            View::Busy => Group::Working,
-            View::Limit | View::Unknown => Group::Stopped,
-            View::Idle => Group::Waiting,
-        }
-    }
 }
 
-/// The four groups of `top`, most important first.
+/// The session groups of `top`, most important first (design 27.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     /// Waiting on a question or a permission.
     NeedsYou,
     /// The model is working.
     Working,
+    /// Waiting on something dead or gone, past its bound, or on nothing
+    /// while it holds open work.
+    Stalled,
     /// Stopped at a usage limit, or in a state this version cannot read.
     Stopped,
-    /// Waiting for the person's next message.
+    /// Waiting on a named thing that is alive.
     Waiting,
+    /// Nothing pending and no open work.
+    Done,
 }
 
 impl Group {
     /// Every group in display order.
-    pub const ALL: [Group; 4] = [
+    pub const ALL: [Group; 6] = [
         Group::NeedsYou,
         Group::Working,
+        Group::Stalled,
         Group::Stopped,
         Group::Waiting,
+        Group::Done,
+    ];
+
+    /// The header's order: need you · working · waiting · stalled · done,
+    /// then stopped.
+    pub const HEADER: [Group; 6] = [
+        Group::NeedsYou,
+        Group::Working,
+        Group::Waiting,
+        Group::Stalled,
+        Group::Done,
+        Group::Stopped,
     ];
 
     /// The heading.
@@ -129,8 +139,10 @@ impl Group {
         match self {
             Group::NeedsYou => "NEEDS YOU",
             Group::Working => "WORKING",
-            Group::Stopped => "STUCK OR STOPPED",
-            Group::Waiting => "WAITING FOR YOUR NEXT MESSAGE",
+            Group::Stalled => "STALLED",
+            Group::Stopped => "STOPPED",
+            Group::Waiting => "WAITING ON SOMETHING ALIVE",
+            Group::Done => "DONE",
         }
     }
 
@@ -139,8 +151,10 @@ impl Group {
         match self {
             Group::NeedsYou => "◆",
             Group::Working => "●",
+            Group::Stalled => "!",
             Group::Stopped => "⏸",
             Group::Waiting => "○",
+            Group::Done => "✓",
         }
     }
 
@@ -149,9 +163,78 @@ impl Group {
         match self {
             Group::NeedsYou => "need you",
             Group::Working => "working",
+            Group::Stalled => "stalled",
             Group::Stopped => "stopped",
             Group::Waiting => "waiting",
+            Group::Done => "done",
         }
+    }
+}
+
+/// One thing a session waits on (design 27.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Wait {
+    /// The thing: `background task: <what>`, `wake: <reason>`, `job <name>`,
+    /// `your answer: <question>`.
+    pub on: String,
+    /// When or on what it next moves: `13:20Z`, `when it ends`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    /// Why the thing is dead or the wait outlived its bound; none while it
+    /// is alive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dead: Option<String>,
+    /// The job it follows, by name, settled against the job rows
+    /// ([`settle`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+}
+
+/// A wait is past its bound this long after its due time (seconds).
+pub const WAIT_GRACE_SECS: i64 = 120;
+/// A finished job shows in the jobs section this long (seconds).
+pub const JOB_DONE_SHOWN_SECS: i64 = 600;
+
+fn hhmm(t: i64) -> String {
+    let c = crate::session::rfc3339(t);
+    format!("{}Z", &c[11..16])
+}
+
+/// The wait for something a session started: `kind` is `task`, `monitor`
+/// or `wake`; `until` a wake's time or a monitor's expiry. Past `until` by
+/// more than [`WAIT_GRACE_SECS`], the wait is dead.
+pub fn started_wait(kind: &str, what: &str, until: Option<i64>, now: i64) -> Wait {
+    let (on, next) = match (kind, until) {
+        ("wake", Some(u)) => (format!("wake: {what}"), hhmm(u)),
+        ("monitor", Some(u)) => (
+            format!("monitor: {what}"),
+            format!("when it reports, expires {}", hhmm(u)),
+        ),
+        (k, _) => (
+            format!(
+                "{} {what}",
+                if k == "monitor" {
+                    "monitor:"
+                } else {
+                    "background task:"
+                }
+            ),
+            "when it ends".to_owned(),
+        ),
+    };
+    let dead = until.filter(|u| now - u > WAIT_GRACE_SECS).map(|u| {
+        let what = if kind == "wake" {
+            "wake was due"
+        } else {
+            "monitor expired"
+        };
+        format!("{what} {}, {} ago", hhmm(u), ago(now, u))
+    });
+    Wait {
+        on: clip(&one_line(&on), 60).to_owned(),
+        next: Some(next),
+        dead,
+        job: None,
     }
 }
 
@@ -207,6 +290,303 @@ pub struct Row {
     /// Why it is stopped, when known: the account limit and its reset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What it waits on while it is not working (27.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<Wait>,
+    /// The open work it holds (`branch track/x`, `worktree x`), when its
+    /// ledger entry is not closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<String>,
+}
+
+/// Where a session that is not working stands, with the reason its row
+/// shows (27.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rest {
+    /// Waits on a named thing that is alive: `waits on <thing> · next <when>`.
+    Waiting(String),
+    /// Waits on a thing that is dead, past its bound, or on nothing while
+    /// it holds open work.
+    Stalled(String),
+    /// Nothing pending and no open work.
+    Done,
+}
+
+/// Where an idle session stands: a dead wait first, then a live one, then
+/// the open work it holds.
+pub fn rest(r: &Row) -> Rest {
+    if let Some(w) = r.waits.iter().find(|w| w.dead.is_some()) {
+        let dead = w.dead.as_deref().unwrap_or("");
+        // A job's reason names the job already.
+        return Rest::Stalled(if w.job.is_some() {
+            dead.to_owned()
+        } else {
+            format!("{dead} · waited on {}", w.on)
+        });
+    }
+    if let Some(w) = r.waits.first() {
+        let more = if r.waits.len() > 1 {
+            format!(" (+{})", r.waits.len() - 1)
+        } else {
+            String::new()
+        };
+        return Rest::Waiting(match &w.next {
+            Some(n) => format!("waits on {}{more} · next {n}", w.on),
+            None => format!("waits on {}{more}", w.on),
+        });
+    }
+    match &r.holds {
+        Some(h) => Rest::Stalled(format!("idle with nothing pending · holds {h}")),
+        None => Rest::Done,
+    }
+}
+
+/// What a session declared it waits on, and the open work it holds: runs
+/// in its ledger entry that are still running (each a wait on that job),
+/// its interval loop, the asks it raised that are open (`open_asks`, their
+/// questions). Unless its entry is closed, it holds its branch (the
+/// entry's, else `branch`, the one checked out in `cwd`) when that is not
+/// `main` or `master`, else the worktree it runs in.
+pub fn declared(
+    entry: Option<&crate::continuity::Entry>,
+    open_asks: &[String],
+    cwd: &str,
+    branch: Option<&str>,
+) -> (Vec<Wait>, Option<String>) {
+    let mut waits = Vec::new();
+    let open = entry.filter(|e| e.state != crate::continuity::EntryState::Closed);
+    if let Some(e) = open {
+        for r in e.runs.iter().filter(|r| r.state == "running") {
+            let on = if r.what.trim().is_empty() {
+                format!("job {}", r.id)
+            } else {
+                format!("job {}: {}", r.id, one_line(&r.what))
+            };
+            waits.push(Wait {
+                on: clip(&on, 60).to_owned(),
+                next: Some("when it ends".into()),
+                dead: None,
+                job: Some(r.id.clone()),
+            });
+        }
+        let cadence = e
+            .loop_cadence
+            .as_deref()
+            .and_then(|c| c.split('\t').next())
+            .map_or("", str::trim);
+        if !cadence.is_empty() && cadence != "dynamic" {
+            waits.push(Wait {
+                on: format!("loop every {cadence}"),
+                next: None,
+                dead: None,
+                job: None,
+            });
+        }
+    }
+    for q in open_asks {
+        waits.push(Wait {
+            on: clip(&format!("your answer: {}", one_line(q)), 60).to_owned(),
+            next: Some("when you answer".into()),
+            dead: None,
+            job: None,
+        });
+    }
+    let closed = entry.is_some() && open.is_none();
+    let holds = if closed {
+        None
+    } else {
+        open.and_then(|e| e.branch.as_deref())
+            .or(branch)
+            .filter(|b| !b.is_empty() && !matches!(*b, "main" | "master"))
+            .map(|b| format!("branch {b}"))
+            .or_else(|| worktree_of(cwd).map(|w| format!("worktree {w}")))
+    };
+    (waits, holds)
+}
+
+/// A job row (harness `job`), shown in the jobs section, not as a session.
+pub fn is_job(r: &Row) -> bool {
+    r.harness == "job"
+}
+
+/// The queue relay's row (harness `relay`), shown in its computer's chip.
+pub fn is_relay(r: &Row) -> bool {
+    r.harness == "relay"
+}
+
+/// What a job row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum JobKind {
+    /// Running.
+    Running,
+    /// In the queue.
+    Queued,
+    /// Failed (one job, or jobs that failed the same way).
+    Failed,
+    /// Finished.
+    Finished,
+}
+
+/// What a job row is, from its state and text.
+pub fn job_kind(r: &Row) -> JobKind {
+    if r.state == View::Busy {
+        JobKind::Running
+    } else if r.last_said.starts_with("queued") {
+        JobKind::Queued
+    } else if r.last_said.starts_with("FAILED") || r.last_said.starts_with(SAME_FAILURE) {
+        JobKind::Failed
+    } else {
+        JobKind::Finished
+    }
+}
+
+/// The job names a job row stands for: its own, and every job of a row for
+/// jobs that failed the same way.
+pub fn job_names(r: &Row) -> Vec<String> {
+    let own = r
+        .label
+        .strip_prefix("job ")
+        .unwrap_or(&r.label)
+        .split(" +")
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    let mut v = vec![own];
+    if let Some((_, jobs)) = r.last_said.rsplit_once(" · jobs ") {
+        for j in jobs.split(", ").map(str::trim).filter(|j| !j.is_empty()) {
+            if !v.iter().any(|x| x == j) {
+                v.push(j.to_owned());
+            }
+        }
+    }
+    v
+}
+
+/// The group a session row is shown in. A job row's group reads the same
+/// way (running is working, failed is stalled, queued is waiting).
+pub fn group_of(r: &Row) -> Group {
+    if is_job(r) || is_relay(r) {
+        return match job_kind(r) {
+            JobKind::Running => Group::Working,
+            JobKind::Failed => Group::Stalled,
+            JobKind::Queued => Group::Waiting,
+            JobKind::Finished => Group::Done,
+        };
+    }
+    match r.state {
+        View::Ask => Group::NeedsYou,
+        View::Busy => Group::Working,
+        View::Limit | View::Unknown => Group::Stopped,
+        View::Idle => match rest(r) {
+            Rest::Waiting(_) => Group::Waiting,
+            Rest::Stalled(_) => Group::Stalled,
+            Rest::Done => Group::Done,
+        },
+    }
+}
+
+/// True when `name` appears in `text` as a whole word (not inside a longer
+/// name: `build-17` is not in `build-170`).
+pub fn names(text: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    text.match_indices(name).any(|(i, _)| {
+        text[..i].chars().next_back().is_none_or(|c| !word(c))
+            && text[i + name.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !word(c))
+    })
+}
+
+/// What a ledger entry says that can name a job a session picked up: the
+/// runs it no longer marks running, what it is doing, its next step and
+/// why it closed. A run it marks running is the job it started, not one it
+/// picked up after it failed.
+pub fn ledger_text(e: &crate::continuity::Entry) -> String {
+    let mut parts: Vec<&str> = e
+        .runs
+        .iter()
+        .filter(|r| r.state != "running")
+        .map(|r| r.id.as_str())
+        .collect();
+    for x in [&e.doing, &e.next_step, &e.closed_reason]
+        .into_iter()
+        .flatten()
+    {
+        parts.push(x);
+    }
+    parts.join(" · ")
+}
+
+/// Drop each failed job a session has named: a job one of `texts` (bus
+/// messages, [`ledger_text`] of ledger entries, each with when it was
+/// written) names, written at or after the job ended (27.2).
+pub fn drop_named_failures(rows: &mut Vec<Row>, texts: &[(i64, String)]) {
+    rows.retain(|r| {
+        !(is_job(r)
+            && job_kind(r) == JobKind::Failed
+            && job_names(r)
+                .iter()
+                .any(|j| texts.iter().any(|(at, t)| *at >= r.active && names(t, j))))
+    });
+}
+
+/// Settle each session's waits on jobs against the job rows: a failed job,
+/// or one that finished more than [`WAIT_GRACE_SECS`] ago, makes the wait
+/// dead; a running or queued job keeps it alive with its state.
+pub fn settle(rows: &mut [Row], now: i64) {
+    let jobs: Vec<(Vec<String>, JobKind, i64, String)> = rows
+        .iter()
+        .filter(|r| is_job(r))
+        .map(|r| (job_names(r), job_kind(r), r.active, r.last_said.clone()))
+        .collect();
+    for r in rows.iter_mut().filter(|r| !is_job(r) && !is_relay(r)) {
+        for w in &mut r.waits {
+            let Some(name) = w.job.clone() else { continue };
+            let Some((_, kind, at, said)) = jobs.iter().find(|j| j.0.contains(&name)) else {
+                continue;
+            };
+            match kind {
+                JobKind::Failed => {
+                    w.dead = Some(format!(
+                        "job {name} failed · {}",
+                        clip(said.trim_start_matches("FAILED "), 80)
+                    ));
+                }
+                JobKind::Finished if now - at > WAIT_GRACE_SECS => {
+                    w.dead = Some(format!("job {name} finished {} ago", ago(now, *at)));
+                }
+                JobKind::Running => w.next = Some("running".into()),
+                JobKind::Queued => w.next = Some("queued".into()),
+                JobKind::Finished => {}
+            }
+        }
+    }
+}
+
+/// The relay's service line for its computer's chip: `relay up · slots 1/6
+/// · queued 1`, or why it is down. The flag is true when it is down.
+pub fn relay_line(r: &Row) -> (String, bool) {
+    let said = &r.last_said;
+    let (head, status) = said.split_once(" · ").unwrap_or((said.as_str(), ""));
+    let down = !head.starts_with("relay up");
+    let field = |k: &str| {
+        status
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix(k))
+            .map(str::to_owned)
+    };
+    let mut out = head.to_owned();
+    if let Some(s) = field("running=") {
+        out.push_str(&format!(" · slots {s}"));
+    }
+    if let Some(q) = field("queued=") {
+        out.push_str(&format!(" · queued {q}"));
+    }
+    (out, down)
 }
 
 /// The `top --json` document.
@@ -570,12 +950,26 @@ pub enum Line {
         /// Text.
         text: String,
     },
-    /// The folded quiet sessions, counted per project.
+    /// The folded sessions, counted per project.
     Quiet {
         /// How many.
         count: usize,
         /// Project and count, largest first.
         projects: Vec<(String, usize)>,
+    },
+    /// The jobs heading with its counts.
+    Jobs {
+        /// Running.
+        running: usize,
+        /// Queued.
+        queued: usize,
+        /// Failed and not yet named by a session.
+        failed: usize,
+    },
+    /// One job, with its age.
+    Job {
+        /// Index into the rows.
+        row: usize,
     },
 }
 
@@ -592,8 +986,8 @@ pub enum DetailKind {
     Where,
 }
 
-/// What "quiet" means, shown beside the folded count.
-pub const QUIET_NOTE: &str = "no question or reply for 30 min";
+/// What the folded done count holds, shown beside it.
+pub const QUIET_NOTE: &str = "nothing pending, no open work";
 
 /// The overview digest (lens `overview.json`): one line per category.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -772,7 +1166,7 @@ fn spoke_of(r: &Row) -> i64 {
 /// first elsewhere. The phone page lists sessions in this order.
 pub fn list_order(rows: &mut [Row]) {
     rows.sort_by_key(|r| {
-        let g = r.state.group();
+        let g = group_of(r);
         let rank = Group::ALL
             .iter()
             .position(|x| *x == g)
@@ -786,11 +1180,10 @@ pub fn list_order(rows: &mut [Row]) {
     });
 }
 
-/// True when `r` folds into the quiet count unless the person shows
-/// everything: an unnamed session waiting for a message with no question or
-/// reply for [`QUIET_FOLD_SECS`].
-pub fn folds(r: &Row, now: i64) -> bool {
-    !r.named && r.state == View::Idle && now - spoke_of(r) > QUIET_FOLD_SECS
+/// True when `r` folds into the done count unless the person shows
+/// everything: a session with nothing pending and no open work.
+pub fn folds(r: &Row) -> bool {
+    group_of(r) == Group::Done
 }
 
 /// The first sentence of `s`, whitespace collapsed.
@@ -827,8 +1220,11 @@ pub fn what_of(r: &Row, progress: Option<&Progress>) -> String {
             .clone()
             .unwrap_or_else(|| "stopped at a usage limit".into()),
         View::Unknown => "state not readable by this version of foremain".into(),
-        View::Idle if said.is_empty() => "no reply yet".into(),
-        View::Idle => said,
+        View::Idle => match rest(r) {
+            Rest::Waiting(w) | Rest::Stalled(w) => w,
+            Rest::Done if said.is_empty() => "no reply yet".into(),
+            Rest::Done => said,
+        },
     }
 }
 
@@ -921,16 +1317,27 @@ pub fn columns(rows: &[Row], shown: &[usize], width: usize) -> Columns {
     }
 }
 
-/// Lay out every line of the session list: one heading per non-empty group
+/// Lay out every line of the list: one heading per non-empty session group
 /// in [`Group::ALL`] order, its sessions one line each, opened sessions with
-/// their detail. Unnamed quiet sessions fold into one count; stopped
-/// sessions sharing an account and reason fold into one line. `progress`
-/// maps `machine/session_id` to work-map progress.
-#[allow(clippy::too_many_lines)]
+/// their detail; then the jobs section ([`job_lines`]). Done sessions fold
+/// into one count; stopped sessions sharing an account and reason fold into
+/// one line. `progress` maps `machine/session_id` to work-map progress.
 pub fn layout(
     rows: &[Row],
     opts: &ViewOpts,
     now: i64,
+    progress: &BTreeMap<String, Progress>,
+    width: usize,
+) -> Vec<Line> {
+    let mut out = session_lines(rows, opts, progress, width);
+    out.extend(job_lines(rows, opts, now));
+    out
+}
+
+#[allow(clippy::too_many_lines)]
+fn session_lines(
+    rows: &[Row],
+    opts: &ViewOpts,
     progress: &BTreeMap<String, Progress>,
     width: usize,
 ) -> Vec<Line> {
@@ -944,7 +1351,7 @@ pub fn layout(
         let mut xs: Vec<usize> = pool
             .iter()
             .copied()
-            .filter(|i| rows[*i].state.group() == g)
+            .filter(|i| !is_job(&rows[*i]) && !is_relay(&rows[*i]) && group_of(&rows[*i]) == g)
             .collect();
         if xs.is_empty() {
             continue;
@@ -998,7 +1405,7 @@ pub fn layout(
             if batched.contains(&i) {
                 continue;
             }
-            if !opts.show_all && folds(r, now) {
+            if !opts.show_all && folds(r) {
                 *quiet.entry(project(&r.cwd, r.repo.as_deref())).or_default() += 1;
                 continue;
             }
@@ -1107,12 +1514,59 @@ pub fn reconcile_limits(rows: &mut [Row], accounts: &BTreeMap<(String, String), 
     }
 }
 
-/// Counts per group, every group present, in display order.
+/// Sessions per group, in the header's order ([`Group::HEADER`]); stopped
+/// only when there are any. Jobs and the relay are not counted.
 pub fn tally(rows: &[Row]) -> Vec<(Group, usize)> {
-    Group::ALL
+    Group::HEADER
         .iter()
-        .map(|g| (*g, rows.iter().filter(|r| r.state.group() == *g).count()))
+        .map(|g| {
+            let n = rows
+                .iter()
+                .filter(|r| !is_job(r) && !is_relay(r) && group_of(r) == *g)
+                .count();
+            (*g, n)
+        })
+        .filter(|(g, n)| *g != Group::Stopped || *n > 0)
         .collect()
+}
+
+/// The jobs section: running (latest first), queued (oldest first), failed
+/// (latest first), finished in the last [`JOB_DONE_SHOWN_SECS`].
+pub fn job_lines(rows: &[Row], opts: &ViewOpts, now: i64) -> Vec<Line> {
+    let mut xs: Vec<usize> = (0..rows.len())
+        .filter(|i| is_job(&rows[*i]))
+        .filter(|i| opts.only.as_ref().is_none_or(|m| &rows[*i].machine == m))
+        .filter(|i| {
+            job_kind(&rows[*i]) != JobKind::Finished || now - rows[*i].active <= JOB_DONE_SHOWN_SECS
+        })
+        .collect();
+    if xs.is_empty() {
+        return Vec::new();
+    }
+    xs.sort_by_key(|i| {
+        let r = &rows[*i];
+        let k = job_kind(r);
+        (
+            k,
+            if k == JobKind::Queued {
+                r.active
+            } else {
+                -r.active
+            },
+            key(r),
+        )
+    });
+    let count = |k| xs.iter().filter(|i| job_kind(&rows[**i]) == k).count();
+    let mut out = vec![
+        Line::Blank,
+        Line::Jobs {
+            running: count(JobKind::Running),
+            queued: count(JobKind::Queued),
+            failed: count(JobKind::Failed),
+        },
+    ];
+    out.extend(xs.into_iter().map(|row| Line::Job { row }));
+    out
 }
 
 /// Word-wrap `s` (whitespace collapsed) to `w` columns.
@@ -1260,6 +1714,8 @@ pub fn parse_remote(text: &str, now: i64) -> Result<Vec<Row>, String> {
             account: Some(s("account")).filter(|a| !a.is_empty() && a != "-"),
             tab: None,
             note: None,
+            waits: Vec::new(),
+            holds: None,
         });
     }
     Ok(out)
@@ -1292,6 +1748,8 @@ mod tests {
             account: None,
             tab: None,
             note: None,
+            waits: Vec::new(),
+            holds: None,
         }
     }
 
@@ -1451,7 +1909,7 @@ mod tests {
         let snap = r#"{"schema_version":1,"machine":"host-b","sessions":[{"machine":"host-b","harness":"claude-code","session_id":"s1","label":"a","state":"compacting","named":false,"cwd":"/x","active":1,"spoke":1}]}"#;
         let rows = parse_remote(snap, NOW).unwrap();
         assert_eq!(rows[0].state, View::Unknown);
-        assert_eq!(rows[0].state.group(), Group::Stopped);
+        assert_eq!(group_of(&rows[0]), Group::Stopped);
         let legacy = r#"[{"sessionId":"s2","session":"b","state":"thinking","machine":"host-b","account":"-"}]"#;
         let rows = parse_remote(legacy, NOW).unwrap();
         assert_eq!(rows[0].state, View::Unknown);
@@ -1503,6 +1961,8 @@ mod tests {
             row("busy", View::Busy, 5, false),
             row("recent", View::Idle, 600, false),
         ];
+        rows[3].holds = Some("branch track/x".into());
+        rows[5].waits = vec![started_wait("task", "cargo test", None, NOW)];
         let mut b = row("remote", View::Busy, 1, false);
         b.machine = "host-b".into();
         b.cwd = "/opt/gadgets".into();
@@ -1515,10 +1975,10 @@ mod tests {
                 "asking-new",
                 "remote",
                 "busy",
-                "recent",
-                "named-old"
+                "named-old",
+                "recent"
             ],
-            "needs you (longest waiting first), working, waiting; computers mixed"
+            "needs you (longest waiting first), working, stalled, waiting; computers mixed"
         );
         let groups: Vec<Group> = lines
             .iter()
@@ -1527,7 +1987,16 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(groups, [Group::NeedsYou, Group::Working, Group::Waiting]);
+        assert_eq!(
+            groups,
+            [
+                Group::NeedsYou,
+                Group::Working,
+                Group::Stalled,
+                Group::Waiting,
+                Group::Done
+            ]
+        );
         assert!(lines.contains(&Line::Quiet {
             count: 1,
             projects: vec![("widgets".into(), 1)]
@@ -1557,6 +2026,256 @@ mod tests {
         assert_eq!(
             sessions_of(&layout(&rows, &o, NOW, &BTreeMap::new(), 120), &rows),
             ["remote"]
+        );
+    }
+
+    #[test]
+    fn an_idle_session_is_waiting_stalled_or_done() {
+        let mut r = row("a", View::Idle, 900, false);
+        assert_eq!(rest(&r), Rest::Done, "nothing pending, no open work");
+        assert_eq!(group_of(&r), Group::Done);
+        r.holds = Some("branch track/docs".into());
+        assert_eq!(
+            rest(&r),
+            Rest::Stalled("idle with nothing pending · holds branch track/docs".into())
+        );
+        r.waits = vec![
+            started_wait("wake", "check the soak", Some(NOW + 600), NOW),
+            started_wait("task", "Wait for PR 212 checks", None, NOW),
+        ];
+        let want = format!(
+            "waits on wake: check the soak (+1) · next {}",
+            hhmm(NOW + 600)
+        );
+        assert_eq!(rest(&r), Rest::Waiting(want.clone()));
+        assert_eq!(group_of(&r), Group::Waiting);
+        assert_eq!(what_of(&r, None), want);
+        // A wake more than two minutes past its time is dead, and a dead
+        // wait wins over a live one.
+        r.waits
+            .push(started_wait("wake", "old", Some(NOW - 720), NOW));
+        assert_eq!(
+            rest(&r),
+            Rest::Stalled(format!(
+                "wake was due {}, 12m ago · waited on wake: old",
+                hhmm(NOW - 720)
+            ))
+        );
+        assert_eq!(group_of(&r), Group::Stalled);
+        assert!(
+            started_wait("wake", "x", Some(NOW - 60), NOW)
+                .dead
+                .is_none()
+        );
+        assert!(
+            started_wait("monitor", "x", Some(NOW - 600), NOW)
+                .dead
+                .is_some()
+        );
+        assert!(started_wait("task", "x", None, NOW).dead.is_none());
+        // Working and asking sessions keep their groups whatever they wait on.
+        r.state = View::Busy;
+        assert_eq!(group_of(&r), Group::Working);
+    }
+
+    fn job_row(name: &str, state: View, said: &str, ago_s: i64) -> Row {
+        Row {
+            machine: "runner".into(),
+            harness: "job".into(),
+            session_id: format!("runner-{name}"),
+            label: format!("job {name}"),
+            last_said: said.into(),
+            ..row(name, state, ago_s, true)
+        }
+    }
+
+    #[test]
+    fn declared_waits_come_from_the_ledger_and_open_asks() {
+        let e: crate::continuity::Entry = serde_json::from_str(
+            r#"{"session_id":"s","harness":"claude-code","machine":"host-a","cwd":"/w","branch":"track/docs",
+                "loop_cadence":"20m\tcheck the queue",
+                "runs":[{"id":"build-17","what":"widget image","state":"running"},{"id":"b0","state":"done"}]}"#,
+        )
+        .unwrap();
+        let (w, holds) = declared(Some(&e), &["Push release/1.4?".into()], "/w", None);
+        let on: Vec<&str> = w.iter().map(|w| w.on.as_str()).collect();
+        assert_eq!(
+            on,
+            [
+                "job build-17: widget image",
+                "loop every 20m",
+                "your answer: Push release/1.4?"
+            ]
+        );
+        assert_eq!(w[0].job.as_deref(), Some("build-17"));
+        assert_eq!(holds.as_deref(), Some("branch track/docs"));
+        let mut closed = e.clone();
+        closed.state = crate::continuity::EntryState::Closed;
+        let (w, holds) = declared(Some(&closed), &[], "/r/.claude/worktrees/docs", Some("x"));
+        assert!(w.is_empty() && holds.is_none(), "closed out: nothing held");
+        let (_, holds) = declared(None, &[], "/r/.claude/worktrees/docs", None);
+        assert_eq!(holds.as_deref(), Some("worktree docs"));
+        let (_, holds) = declared(None, &[], "/r", Some("track/x"));
+        assert_eq!(
+            holds.as_deref(),
+            Some("branch track/x"),
+            "no ledger entry: the branch checked out"
+        );
+        assert_eq!(declared(None, &[], "/r", Some("main")).1, None);
+        let mut on_main = e;
+        on_main.branch = Some("main".into());
+        assert_eq!(declared(Some(&on_main), &[], "/r", None).1, None);
+    }
+
+    #[test]
+    fn jobs_have_their_own_section_and_the_relay_is_not_a_row() {
+        let mut relay = job_row("relay", View::Idle, "relay up · up running=1/6 queued=1", 5);
+        relay.harness = "relay".into();
+        relay.label = "queue relay".into();
+        let rows = vec![
+            row("s", View::Idle, 60, false),
+            relay,
+            job_row("old-ok", View::Idle, "finished · done", 900),
+            job_row("new-ok", View::Idle, "finished · done", 60),
+            job_row("b17", View::Busy, "running: step 3", 60),
+            job_row("q2", View::Idle, "queued", 30),
+            job_row("q1", View::Idle, "queued", 90),
+            job_row("f15", View::Idle, "FAILED exit 143 · killed", 2400),
+        ];
+        let lines = layout(&rows, &ViewOpts::default(), NOW, &BTreeMap::new(), 120);
+        let jobs: Vec<&str> = lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Job { row } => Some(rows[*row].session_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            jobs,
+            [
+                "runner-b17",
+                "runner-q1",
+                "runner-q2",
+                "runner-f15",
+                "runner-new-ok"
+            ],
+            "running, queued oldest first, failed, finished in the last 10 minutes"
+        );
+        assert!(lines.contains(&Line::Jobs {
+            running: 1,
+            queued: 2,
+            failed: 1
+        }));
+        assert!(
+            sessions_of(&lines, &rows).is_empty(),
+            "no job or relay under a session heading, and the done session folds"
+        );
+        assert_eq!(
+            tally(&rows),
+            [
+                (Group::NeedsYou, 0),
+                (Group::Working, 0),
+                (Group::Waiting, 0),
+                (Group::Stalled, 0),
+                (Group::Done, 1)
+            ],
+            "the header counts sessions only; stopped shows only when there are any"
+        );
+        assert_eq!(
+            relay_line(&rows[1]),
+            ("relay up · slots 1/6 · queued 1".to_owned(), false)
+        );
+        let mut down = rows[1].clone();
+        down.last_said = "relay down: STATUS 10 min old · up running=1/6".into();
+        assert_eq!(
+            relay_line(&down),
+            ("relay down: STATUS 10 min old · slots 1/6".to_owned(), true)
+        );
+    }
+
+    #[test]
+    fn a_failed_job_shows_until_a_session_names_it() {
+        let mut rows = vec![
+            job_row("build-17", View::Idle, "FAILED exit 143 · killed", 600),
+            job_row(
+                "a +1",
+                View::Idle,
+                "same failure x2 · boom · jobs a, b",
+                600,
+            ),
+            job_row("build-18", View::Busy, "running", 60),
+        ];
+        assert_eq!(job_names(&rows[1]), ["a", "b"]);
+        assert!(names("rerun of build-17, fixed", "build-17"));
+        assert!(!names("build-170 failed", "build-17"));
+        assert!(!names("rebuild-17", "build-17"));
+        let ended = rows[0].active;
+        drop_named_failures(&mut rows, &[(NOW, "looking at build-170".into())]);
+        assert_eq!(rows.len(), 3, "a longer name is another job");
+        drop_named_failures(&mut rows, &[(ended - 60, "submitted build-17".into())]);
+        assert_eq!(
+            rows.len(),
+            3,
+            "a text from before it failed does not name it"
+        );
+        drop_named_failures(
+            &mut rows,
+            &[
+                (NOW, "job b: the harness kill, fixing".into()),
+                (NOW, "build-18".into()),
+            ],
+        );
+        assert_eq!(rows.len(), 2, "naming one job of a repeat names the repeat");
+        // The ledger names a job once it no longer marks it running.
+        let mut e: crate::continuity::Entry = serde_json::from_str(
+            r#"{"session_id":"s","harness":"claude-code","machine":"m","cwd":"/w",
+                "runs":[{"id":"build-17","state":"running"}],"doing":"soak"}"#,
+        )
+        .unwrap();
+        drop_named_failures(&mut rows, &[(NOW, ledger_text(&e))]);
+        assert_eq!(rows.len(), 2, "the run it started is not a pickup");
+        e.runs[0].state = "failed".into();
+        drop_named_failures(&mut rows, &[(NOW, ledger_text(&e))]);
+        assert_eq!(
+            rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(),
+            ["job build-18"],
+            "running jobs never drop"
+        );
+    }
+
+    #[test]
+    fn waits_on_jobs_settle_against_the_job_rows() {
+        let on = |job: &str| Wait {
+            on: format!("job {job}"),
+            next: Some("when it ends".into()),
+            dead: None,
+            job: Some(job.into()),
+        };
+        let mut s = row("s", View::Idle, 900, false);
+        s.waits = vec![on("f"), on("r"), on("gone")];
+        let mut rows = vec![
+            s,
+            job_row("f", View::Idle, "FAILED exit 1 · boom", 300),
+            job_row("r", View::Busy, "running: step", 30),
+        ];
+        settle(&mut rows, NOW);
+        let w = &rows[0].waits;
+        assert_eq!(w[0].dead.as_deref(), Some("job f failed · exit 1 · boom"));
+        assert_eq!(
+            (w[1].dead.as_deref(), w[1].next.as_deref()),
+            (None, Some("running"))
+        );
+        assert_eq!(w[2].dead, None, "a job no row shows stays as it was");
+        assert_eq!(group_of(&rows[0]), Group::Stalled);
+        let mut rows = vec![
+            rows[0].clone(),
+            job_row("f", View::Idle, "finished · ok", 300),
+        ];
+        rows[0].waits = vec![on("f")];
+        settle(&mut rows, NOW);
+        assert_eq!(
+            rows[0].waits[0].dead.as_deref(),
+            Some("job f finished 5m ago")
         );
     }
 

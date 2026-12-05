@@ -382,6 +382,8 @@ pub fn row_of(s: &Summary) -> super::session_view::Row {
         account: None,
         tab: None,
         note: None,
+        waits: Vec::new(),
+        holds: None,
     }
 }
 
