@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Build pipeline, week of 2026-11-23</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #1f2937; margin: 32px; max-width: 760px; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  p { margin: 0 0 16px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 8px; border-bottom: 1px solid #d1d5db; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .worse { color: #b91c1c; }
+  small { font-size: 14px; color: #4b5563; }
+</style>
+</head>
+<body>
+<h1>Builds were slower this week: 6 min 42 s on average, up from 6 min 0 s</h1>
+<p>The main branch ran 412 builds from 2026-11-23 to 2026-11-29. 23 failed; 9 of those failures came from one flaky test, <code>checkout_flow_spec</code>.</p>
+<table>
+  <tr><th>Measure</th><th>This week</th><th>Previous week</th><th>Change</th></tr>
+  <tr><td>Builds that passed</td><td>389 of 412 (94.4%)</td><td>371 of 405 (91.6%)</td><td>+2.8 points</td></tr>
+  <tr><td>Average build time</td><td>6 min 42 s</td><td>6 min 0 s</td><td class="worse">+42 s</td></tr>
+  <tr><td>Failed builds</td><td>23</td><td>34</td><td>&minus;11</td></tr>
+  <tr><td>Builds failed by a flaky test</td><td>9</td><td>4</td><td class="worse">+5</td></tr>
+  <tr><td>Cache hit rate</td><td>81%</td><td>74%</td><td>+7 points</td></tr>
+  <tr><td>Deployments to production</td><td>148</td><td>119</td><td>+29</td></tr>
+</table>
+<p><small>Source: CI run history for the main branch, exported 2026-11-30 09:00 UTC.</small></p>
+</body>
+</html>
