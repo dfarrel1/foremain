@@ -55,8 +55,8 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <p class="dek">foremAIn coordinates agents across several people's machines. This page lists each control for that use, its status, and the test that proves it. A control is shown as met only when its test passes in CI on <code>main</code>. The threat model and the full evidence plan are in <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#39-security-and-privacy-for-more-than-one-person">design section 39</a>.</p>
 <p class="note"><b>Measured on 5 December 2026</b> from the tests named below. Rerun them with the commands at the end of the page.</p>
 <div class="scale">
-<div><b>1,733</b><span>redaction samples in three sets</span></div>
-<div><b>98</b><span>samples missed: 0, 3 and 95 by set</span></div>
+<div><b>1,729</b><span>redaction samples in three sets</span></div>
+<div><b>49</b><span>samples missed: 0, 3 and 46 by set</span></div>
 <div><b>0 of 26</b><span>benign texts changed</span></div>
 <div><b>17 of 18</b><span>controls met, each with a passing test</span></div>
 </div>
@@ -67,7 +67,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <div class="scroll"><table>
 <thead><tr><th>Control</th><th>Status</th><th>Test</th><th>Passing means</th></tr></thead>
 <tbody>
-<tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code></td><td>Zero misses and zero benign texts changed over foremAIn's own corpus; on gitleaks' and Nosey Parker's sets, no more than 3 of 1,017 and 95 of 359 missed</td></tr>
+<tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code></td><td>Zero misses and zero benign texts changed over foremAIn's own corpus; on gitleaks' and Nosey Parker's sets, no more than 3 of 1,017 and 46 of 355 missed</td></tr>
 <tr><td>Redaction on the bus and the phone</td><td><span class="st ok">met</span></td><td><code>the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone</code></td><td>No corpus credential in the bus file; no corpus sample in anything a paired phone is shown, which push notifications are made from</td></tr>
 <tr><td>Telemetry, audit receipt and share image carry no text</td><td><span class="st ok">met</span></td><td><code>no_text_content_leaves</code>, <code>no_text_content_leaves_the_bus_hops</code>, <code>no_text_from_the_logs_reaches_any_output</code>, <code>share_images_carry_the_biggest_finding_and_numbers_only</code>, and with the redaction corpus <code>no_corpus_sample_leaves_in_the_export</code>, <code>no_corpus_sample_reaches_any_audit_output</code></td><td>No marker string from any text field in the export, receipt, SVG or PNG</td></tr>
 <tr><td>Mutual TLS required between machines</td><td><span class="st ok">met</span></td><td><code>run_and_check_refusals</code>, <code>mutual_tls_own_party</code></td><td><code>abusd</code> refuses to run without a TLS key or on a plain endpoint; a certificate from another authority is refused</td></tr>
@@ -120,8 +120,8 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <tbody>
 <tr><td>foremAIn's own corpus (above)</td><td class="n">357</td><td>yes</td><td class="n">256, by the activity stream's function that redaction replaced (#4)</td><td class="n">0, since #4</td></tr>
 <tr><td>gitleaks true positives, 214 rules (MIT)</td><td class="n">1,017</td><td>yes</td><td class="n">318, by the rules of #4</td><td class="n">3</td></tr>
-<tr><td>Nosey Parker examples, 168 rules (Apache 2.0)</td><td class="n">359</td><td>no</td><td class="n">122, by the rules of #4</td><td class="n">95</td></tr>
-<tr><td><b>All three</b></td><td class="n"><b>1,733</b></td><td></td><td class="n"><b>696</b></td><td class="n"><b>98</b></td></tr>
+<tr><td>Nosey Parker examples, 163 rules (Apache 2.0)</td><td class="n">355</td><td>no</td><td class="n">70, by the rules of #4</td><td class="n">46</td></tr>
+<tr><td><b>All three</b></td><td class="n"><b>1,729</b></td><td></td><td class="n"><b>644</b></td><td class="n"><b>49</b></td></tr>
 </tbody></table></div>
 <p>Benign texts changed: 0 of 36 in foremAIn's corpus. Lines of foremAIn's own design document, README, team guide and changelog changed: 1, of about 4,000 (<code>foremains_own_documents_are_left_alone</code>, which fails above 1). Tests: <code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code>.</p>
 </div></section>

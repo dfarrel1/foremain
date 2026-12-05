@@ -9,18 +9,22 @@
 //!   generator (`go run ./cmd/generate/config <out>`) with `utils.Validate`
 //!   writing each true positive and the secret its rule found. foremAIn's
 //!   rules were tuned against this set.
-//! - `fixtures/noseyparker/examples.json.gz`: the 359 examples of the 168
+//! - `fixtures/noseyparker/examples.json.gz`: 355 examples of the 163
 //!   rules in the `secret` category of Nosey Parker (Apache License 2.0,
 //!   `fixtures/noseyparker/LICENSE-APACHE` and `NOTICE.txt`), commit
-//!   2e6e7f36ce36619852532bbe698d8cb7a26d2da7, each with the part its
-//!   rule's first capture group finds. foremAIn's rules were not tuned
-//!   against this set: it measures what they miss on shapes nobody chose
-//!   for them.
+//!   2e6e7f36ce36619852532bbe698d8cb7a26d2da7, each with every part its
+//!   rule's capture groups find (a rule for a connection string captures
+//!   the user, the password and the host). Examples whose captured parts
+//!   are all references (`$VAR`, `%VAR%`, `#{...}`) are left out: they are
+//!   not credentials, and foremAIn keeps references by design. foremAIn's
+//!   rules were not tuned against this set.
 //!
 //! Samples whose secret is under 8 characters are left out of both. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
 //! sit in the tree as text. A miss is a sample whose secret is still in
-//! the output of `redact::text`. Each test holds its count at or below the
+//! the output of `redact::text`; for a sample with several captured parts,
+//! one whose every part is still there (the user name and host of a
+//! connection string are kept by design; the password is not). Each test holds its count at or below the
 //! measured baseline, so a change that misses more fails, and prints the
 //! rules with misses.
 
@@ -42,14 +46,15 @@ fn measure(file: &str, name: &str, samples: usize, baseline: usize) {
         std::collections::BTreeMap::new();
     let mut missed = 0;
     for s in &all {
-        let (rule, text, secret) = (
-            s["rule"].as_str().unwrap(),
-            s["text"].as_str().unwrap(),
-            s["secret"].as_str().unwrap(),
-        );
+        let (rule, text) = (s["rule"].as_str().unwrap(), s["text"].as_str().unwrap());
+        let parts: Vec<&str> = match s["secrets"].as_array() {
+            Some(a) => a.iter().map(|p| p.as_str().unwrap()).collect(),
+            None => vec![s["secret"].as_str().unwrap()],
+        };
         let e = by_rule.entry(rule).or_default();
         e.0 += 1;
-        if foremain_core::redact::text(text).contains(secret) {
+        let out = foremain_core::redact::text(text);
+        if parts.iter().all(|p| out.contains(p)) {
             e.1 += 1;
             missed += 1;
         }
@@ -94,7 +99,7 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
     measure(
         "noseyparker/examples.json.gz",
         "Nosey Parker examples (not tuned against)",
-        359,
-        95,
+        355,
+        46,
     );
 }
