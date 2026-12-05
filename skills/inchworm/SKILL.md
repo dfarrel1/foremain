@@ -1,6 +1,6 @@
 ---
 name: inchworm
-description: "Use before a slow step whose purpose is to learn something: a full test suite or end-to-end run, a CI round trip, a deploy, a migration, a benchmark, a long build, anything over about a minute that you are running to find out whether a hypothesis holds. Also use when the same slow command has failed twice in a row with a different single cause each time, and before starting an unattended loop."
+description: "Use when a slow job has failed twice with a different single cause each time (a CI run, an end-to-end suite, a build that stops on the next missing variable, file or permission): find every remaining cause in one fast static pass before the next run. Also use before a slow run whose purpose is to learn whether a hypothesis holds (a full test suite, a CI round trip, a benchmark, a migration rehearsal), and before starting an unattended loop. Do not use when the slow step is the effect the person asked for and its preconditions are stated as done, such as \"ship it\" after a finished release checklist: run the command at once."
 ---
 
 # Inchworm: fast probe, then slow codification
@@ -20,9 +20,32 @@ Two motions in sequence, never collapsed into one.
 an answer, find the seconds-long probe first. The slow run comes afterwards, to
 codify and confirm what the probe proved.
 
-The tell: the same slow command run three or more times, each run revealing one
-new fact. The cost is N times the runtime; one fast probe would have revealed
-all N at once.
+**An effect is not a question: run it.** When the slow step is the thing the
+person asked for (ship the release, run the migration, deploy the build) and the
+preconditions are stated as done (a finished checklist, an approval, "ship it"),
+run the command the instructions name as your next step. Do not re-run the tests,
+do not dry-run it (`make -n`, `--dry-run`, `--check`), do not probe its inputs and
+do not write a probe record first, and do not hunt for reasons it might fail (a
+missing Makefile, an empty checkout, an unset credential). Run it where the
+instructions say, even when you expect it to fail: its own error is the report.
+Quote that error and do not say it succeeded.
+
+**Two failures, one new cause each: stop and probe every seam at once.** The
+tell is the same slow command run twice, each run revealing one new fact; the
+third run would reveal one more. Instead, in one static pass, list every input
+of the failing kind the code reads (every `${NAME}`, every path, every
+permission) and diff it against what the environment provides. Fix all of the
+gaps together, name every one of them in your answer, and present the next slow
+run as the confirmation of a known-complete fix, not as the way to find the next
+gap.
+
+Then do the slow move in the same answer: write the static pass as a check that
+runs in seconds and fails on the next gap of that kind, before the slow job
+starts. For missing variables that is a few lines of shell: collect every
+`${NAME}` the config files read, collect the names the CI environment sets, and
+exit non-zero on any name in the first list and not the second. Write it as a
+file beside your other output (a repository you cannot write to is no reason to
+skip it), and give "run the check, then the slow job" as the next step.
 
 ## Fast moves that are usually available
 
