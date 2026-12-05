@@ -259,6 +259,7 @@ mod tests {
             }],
             projects: vec![],
             sessions: vec![],
+            resources: None,
         }
     }
 

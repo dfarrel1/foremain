@@ -63,3 +63,12 @@ inherits = "release"
 
 [profile.release.package.foremain-wasm]
 opt-level = "z"
+
+# The phase 7 parity test runs foremain.wasm in the wasmi interpreter; an
+# unoptimised interpreter makes that test take minutes.
+[profile.dev.package] # no-personal: allow (a Cargo profile, not a host name)
+wasmi = { opt-level = 3 }
+wasmi_core = { opt-level = 3 }
+wasmi_ir = { opt-level = 3 }
+wasmi_collections = { opt-level = 3 }
+wasmparser = { opt-level = 3 }

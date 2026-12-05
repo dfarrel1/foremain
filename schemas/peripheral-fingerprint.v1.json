@@ -26,6 +26,17 @@
         "$ref": "#/$defs/ProjectContext"
       }
     },
+    "resources": {
+      "description": "CPU, memory and disk when it was taken (30.8).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Resources"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema": {
       "description": "`peripheral-fingerprint`.",
       "type": "string"
@@ -59,6 +70,41 @@
     "sessions"
   ],
   "$defs": {
+    "Disk": {
+      "description": "One mounted filesystem.",
+      "type": "object",
+      "properties": {
+        "available": {
+          "description": "Free to an ordinary user, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "full_in_secs": {
+          "description": "Seconds until it is full at the last hour's rate, when it is filling.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "mount": {
+          "description": "Where it is mounted.",
+          "type": "string"
+        },
+        "total": {
+          "description": "Size in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "mount",
+        "total",
+        "available"
+      ]
+    },
     "FileSig": {
       "description": "One file, by name, hash and size.",
       "type": "object",
@@ -358,6 +404,81 @@
       "required": [
         "cwd",
         "harness"
+      ]
+    },
+    "Resources": {
+      "description": "One machine's resources at one moment.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was read, Unix seconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "cores": {
+          "description": "Logical CPUs.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "disks": {
+          "description": "Each real filesystem, by mount point.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Disk"
+          }
+        },
+        "load1": {
+          "description": "Load average over 1, 5 and 15 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "load15": {
+          "description": "Over 15 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "load5": {
+          "description": "Over 5 minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "mem_available": {
+          "description": "Memory a new process can have without swapping, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "mem_total": {
+          "description": "Memory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "swap_free": {
+          "description": "Swap free, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "swap_total": {
+          "description": "Swap in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "at",
+        "cores",
+        "load1",
+        "load5",
+        "load15",
+        "mem_total",
+        "mem_available"
       ]
     },
     "SessionCwd": {

@@ -10,10 +10,11 @@
 //!
 //! | Harness | Account | Limits |
 //! |---|---|---|
-//! | Claude Code | each config directory (`~/.claude`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs`); its name is `oauthAccount.emailAddress` in that directory's `.claude.json` | the notice Claude Code writes into a transcript when a limit is hit ("You've hit your 5-hour limit · resets 5:30pm (Europe/Berlin)"); maxed until a later model call in that account succeeds |
+//! | Claude Code | each config directory (`~/.claude`, `~/.claude-acct-<name>`, `CLAUDE_CONFIG_DIR`, `sessions.claude_config_dirs`); its name is `oauthAccount.emailAddress` in that directory's `.claude.json`; its sessions are the live ones whose process runs with that `CLAUDE_CONFIG_DIR` | `claude -p /usage` per account; else the notice Claude Code writes into a transcript when a limit is hit ("You've hit your 5-hour limit · resets 5:30pm (Europe/Berlin)"), only from a `projects/` no other account directory shares; maxed until a later model call in that account succeeds |
 //! | Codex CLI | `CODEX_HOME` (default `~/.codex`), named by the directory | the newest rollout's `rate_limits`: used percent, window and reset per limit |
 //! | others | unknown | unknown |
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -67,7 +68,9 @@ pub struct Account {
     pub account: String,
     /// The config directory it lives in.
     pub home: String,
-    /// Sessions whose records changed in the last 30 minutes.
+    /// Sessions using it: for Claude Code the live sessions whose process
+    /// runs with this config directory; otherwise records changed in the
+    /// last 30 minutes.
     pub sessions: Vec<String>,
     /// Limits, newest first; empty when the harness reports none.
     pub limits: Vec<Limit>,
@@ -211,12 +214,14 @@ fn claude_account_name(dir: &Path) -> Option<String> {
     None
 }
 
-fn claude_account(dir: &Path, name: &str, now: i64) -> Option<Account> {
+/// A Claude Code account from its config directory, with the limit notices
+/// in its recent transcripts when `notices` (no limits otherwise). Its
+/// sessions are left empty.
+fn claude_account(dir: &Path, name: &str, now: i64, notices: bool) -> Option<Account> {
     let projects = fs::read_dir(dir.join("projects")).ok()?;
     let mut limits: Vec<Limit> = Vec::new();
     let mut last_call = 0;
-    let mut sessions = Vec::new();
-    for p in projects.flatten() {
+    for p in projects.flatten().filter(|_| notices) {
         let Ok(files) = fs::read_dir(p.path()) else {
             continue;
         };
@@ -228,11 +233,6 @@ fn claude_account(dir: &Path, name: &str, now: i64) -> Option<Account> {
             let Some(t) = mtime(&path) else { continue };
             if now - t > RECENT_SECS {
                 continue;
-            }
-            if now - t <= LIVE_SECS
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            {
-                sessions.push(stem.to_owned());
             }
             let (ls, call) = claude_transcript(&tail(&path));
             last_call = last_call.max(call);
@@ -253,13 +253,12 @@ fn claude_account(dir: &Path, name: &str, now: i64) -> Option<Account> {
         }
     }
     limits.sort_by_key(|l| std::cmp::Reverse(l.seen_at));
-    sessions.sort();
     let home = dir.display().to_string();
     Some(Account {
         harness: "claude-code".into(),
         account: claude_account_name(dir).unwrap_or_else(|| home.clone()),
         home,
-        sessions,
+        sessions: Vec::new(),
         limits,
         name: name.to_owned(),
         usage_at: 0,
@@ -480,25 +479,60 @@ fn claude_usage(ctx: &Ctx, name: &str, dir: &Path) -> Result<Vec<Limit>, String>
     };
     let limits = parse_usage(&text, ctx.now);
     if limits.is_empty() {
-        let last = text
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("no usage lines");
-        return Err(short(last.trim(), 100));
+        return Err(usage_error(&text));
     }
     Ok(limits)
 }
 
+/// Why `claude -p /usage` output holds no usage: its token-cost summary
+/// alone (`Usage: 0 input, 0 output, ...`) means no subscription usage was
+/// returned; otherwise its last line.
+pub fn usage_error(text: &str) -> String {
+    if text.lines().any(|l| {
+        let t = l.trim();
+        t.starts_with("Usage:") && t.contains("input")
+    }) {
+        return "no subscription usage returned (sign-in may need /login)".to_owned();
+    }
+    let last = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("no usage lines");
+    short(last.trim(), 100)
+}
+
 /// Collect every account now; with `usage`, also read each Claude Code
-/// account's current usage (seconds per account).
+/// account's current usage (seconds per account). A Claude Code account's
+/// sessions are the live sessions running under it; transcript limit
+/// notices count only where its `projects/` is its own, not shared with
+/// another account's directory.
 pub fn collect(ctx: &Ctx) -> Cache {
     let usage = ctx.accounts_on();
+    let dirs = ctx.claude_dirs();
+    let mut live: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (sid, e) in super::collect::claude_live(ctx) {
+        if let Some(acct) = e.account {
+            live.entry(acct).or_default().push(sid);
+        }
+    }
+    let mut projects: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (_, dir) in &dirs {
+        let p = dir.join("projects");
+        *projects
+            .entry(fs::canonicalize(&p).unwrap_or(p))
+            .or_default() += 1;
+    }
     let mut accounts: Vec<Account> = Vec::new();
-    for (name, dir) in ctx.claude_dirs() {
-        let Some(mut a) = claude_account(&dir, &name, ctx.now) else {
+    for (name, dir) in dirs {
+        let p = dir.join("projects");
+        let own = projects
+            .get(&fs::canonicalize(&p).unwrap_or(p))
+            .is_none_or(|n| *n == 1);
+        let Some(mut a) = claude_account(&dir, &name, ctx.now, own) else {
             continue;
         };
+        a.sessions = live.remove(&name).unwrap_or_default();
         if usage {
             match claude_usage(ctx, &name, &dir) {
                 Ok(l) => {
@@ -699,11 +733,9 @@ pub fn lines(c: &Cache, now: i64) -> Vec<String> {
         .collect()
 }
 
-/// One line per bus from the health files the bus daemon writes
-/// (`${XDG_STATE_HOME}/agent-bus/health/<bus>.json`): the freshest peer and
-/// its age, prefixed `WARN ` past the file's `stale_after` (default 15
-/// minutes), on config drift, for a peer never heard, or when the daemon has
-/// stopped updating the file. Read directly; nothing is spawned.
+/// One line per bus and peer from the health files the bus daemon writes
+/// (`${XDG_STATE_HOME}/agent-bus/health/<bus>.json`), each direction with
+/// its age (`crate::bus_status::rows`). Read directly; nothing is spawned.
 pub fn bus_lines(ctx: &Ctx) -> Vec<String> {
     let Ok(dir) = foremain_sys::paths::Paths::from_lookup(|k| ctx.env.get(k).map(str::to_owned))
         .app(foremain_sys::paths::Base::State, "agent-bus")
@@ -724,62 +756,22 @@ pub fn bus_lines(ctx: &Ctx) -> Vec<String> {
         .iter()
         .filter_map(|p| fs::read(p).ok())
         .filter_map(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|v| bus_line(&v, ctx.now))
+        .flat_map(|v| bus_rows(&v, &ctx.machine, ctx.now))
         .collect()
 }
 
-/// The line for one health file.
-pub fn bus_line(v: &Value, now: i64) -> String {
-    let name = v.get("bus").and_then(Value::as_str).unwrap_or("?");
-    // A shared space's file (`<bus>@<space>.json`) names its namespace.
-    let bus = match v.get("ns").and_then(Value::as_str) {
-        Some(ns) if ns != "internal" && !ns.is_empty() => {
-            format!("{name}@{}", ns.strip_prefix("shared/").unwrap_or(ns))
-        }
-        _ => name.to_owned(),
-    };
-    let stale = v.get("stale_after").and_then(Value::as_i64).unwrap_or(900);
-    let updated = v.get("updated").and_then(Value::as_i64).unwrap_or(0);
-    let mut warn: Vec<String> = Vec::new();
-    if now - updated > stale {
-        warn.push("abusd stopped updating".into());
-    }
-    let mut best: Option<(&str, i64)> = None;
-    if let Some(peers) = v.get("peers").and_then(Value::as_object) {
-        for (name, p) in peers {
-            let last = ["last_event", "last_canary"]
-                .iter()
-                .filter_map(|k| p.get(*k).and_then(Value::as_i64))
-                .max();
-            match last {
-                None => warn.push(format!("{name} never heard")),
-                Some(t) if best.is_none_or(|(_, b)| t > b) => best = Some((name.as_str(), t)),
-                Some(_) => {}
-            }
-            if p.get("drift")
-                .is_some_and(|d| !d.is_null() && d != &Value::Bool(false))
-            {
-                warn.push(format!("config drift with {name}"));
-            }
-        }
-    }
-    let body = match best {
-        Some((peer, t)) => {
-            if now - t > stale {
-                warn.push("no peer within 15 minutes".into());
-            }
-            format!(
-                "bus {bus}: last from {peer} {}",
-                foremain_core::session_view::ago(now, t)
-            )
-        }
-        None => format!("bus {bus}: no peer heard"),
-    };
-    if warn.is_empty() {
-        body
+/// The lines for one health file: a `health.v2` file (foremain's abusd)
+/// gives both directions per peer; a version 1 file (the agent-bus daemon)
+/// only what arrived here.
+pub fn bus_rows(v: &Value, me: &str, now: i64) -> Vec<String> {
+    let rows = if v.get("schema").and_then(Value::as_u64).unwrap_or(1) >= 2
+        && let Ok(h) = serde_json::from_value::<foremain_core::bus::health::Health>(v.clone())
+    {
+        crate::bus_status::rows(&h, now)
     } else {
-        format!("WARN {body} ({})", warn.join("; "))
-    }
+        crate::bus_status::rows_v1(v, me, now)
+    };
+    rows.iter().map(crate::bus_status::row_line).collect()
 }
 
 /// Current usage older than this is no longer trusted (seconds).
@@ -830,8 +822,8 @@ pub fn maxed_reason(a: &Account) -> Option<String> {
 pub fn states(
     caches: &[Cache],
     now: i64,
-) -> std::collections::BTreeMap<(String, String), foremain_core::session_view::AccountState> {
-    let mut out = std::collections::BTreeMap::new();
+) -> BTreeMap<(String, String), foremain_core::session_view::AccountState> {
+    let mut out = BTreeMap::new();
     for c in caches {
         for a in &c.accounts {
             if a.name.is_empty() {
@@ -870,26 +862,57 @@ mod tests {
     }
 
     #[test]
-    fn bus_health_lines_warn_when_quiet_drifting_or_stale() {
+    fn a_v2_health_file_gives_both_directions_per_peer() {
+        let v = serde_json::json!({
+            "schema": 2, "bus": "team", "ns": "internal", "me": "host-a", "started": 0,
+            "updated": 2000, "stale_after": 900, "degraded_after": 300, "dials": true,
+            "peers": {
+                "host-b": {"last_canary": 2000, "last_event": null, "drift": null,
+                    "reports_heard": true, "report_at": 2000, "heard_me": 900},
+                "host-c": {"last_canary": 1980, "last_event": null, "drift": null,
+                    "reports_heard": true, "report_at": 1980, "heard_me": 1960,
+                    "appeared": [1000, 1500, 1900]},
+                "cloud": {"last_canary": null, "last_event": null, "drift": null}},
+            "repair": {"step": "redial", "peer": "host-b", "at": 1990, "detail": ""}
+        });
+        assert_eq!(
+            bus_rows(&v, "host-a", 2000),
+            [
+                "team · cloud · not joined yet",
+                "WARN team · host-b · host-b → host-a 0s ago · host-a → host-b NOT ARRIVING 18m · repair redial 10s ago",
+                "team · host-c · host-c → host-a 20s ago · host-a → host-c 40s ago · 2 reconnect(s) in 1h",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_v1_health_file_gives_one_row_per_peer() {
         let v = serde_json::json!({"bus": "team", "updated": 1000, "stale_after": 900,
-            "peers": {"host-a": {"last_canary": 990, "last_event": null, "drift": null}}});
-        assert_eq!(bus_line(&v, 1100), "bus team: last from host-a 1m");
+            "peers": {"host-a": {"last_canary": 990, "last_event": null, "drift": null},
+                      "cloud": {"last_canary": null, "last_event": null, "drift": null}}});
+        assert_eq!(
+            bus_rows(&v, "host-z", 1100),
+            [
+                "team · cloud · not joined yet",
+                "team · host-a · host-a → host-z 1m ago · host-z → host-a unknown"
+            ]
+        );
         let mut shared = v.clone();
         shared["ns"] = serde_json::json!("shared/ops");
-        assert_eq!(bus_line(&shared, 1100), "bus team@ops: last from host-a 1m");
-        assert!(
-            bus_line(&v, 2000).starts_with("WARN bus team"),
-            "{}",
-            bus_line(&v, 2000)
+        assert!(bus_rows(&shared, "host-z", 1100)[1].starts_with("team@ops · host-a"));
+        assert!(bus_rows(&v, "host-z", 2000)[0].starts_with("WARN team · abusd not running"));
+        let v = serde_json::json!({"bus": "b", "updated": 1500, "stale_after": 900,
+            "peers": {"y": {"last_canary": 995, "last_event": 1100, "drift": "abusd.json differs"}}});
+        assert_eq!(
+            bus_rows(&v, "host-z", 1600),
+            ["WARN b · y · y → host-z 8m ago (slow) · host-z → y unknown · config drift"]
         );
-        let v = serde_json::json!({"bus": "b", "updated": 1000, "stale_after": 900,
-            "peers": {"x": {"last_canary": null, "last_event": null, "drift": null},
-                      "y": {"last_canary": 995, "last_event": 999, "drift": "abusd.json differs"}}});
-        let l = bus_line(&v, 1000);
-        assert!(l.starts_with("WARN bus b: last from y"), "{l}");
-        assert!(
-            l.contains("x never heard") && l.contains("config drift with y"),
-            "{l}"
+        // After the daemon restarts, what arrived before says nothing yet.
+        let v = serde_json::json!({"bus": "b", "updated": 1600, "started": 1500, "stale_after": 900,
+            "peers": {"y": {"last_canary": 1400, "last_event": null, "drift": null}}});
+        assert_eq!(
+            bus_rows(&v, "host-z", 1600),
+            ["b · y · y → host-z nothing since abusd start 1m ago · host-z → y unknown"]
         );
     }
 
@@ -924,10 +947,12 @@ mod tests {
             + &line("2026-12-01T10:05:00.000Z", "<synthetic>", notice, false);
         fs::write(proj.join("s1.jsonl"), &text).unwrap();
         let now = mtime(&proj.join("s1.jsonl")).unwrap();
-        let a = claude_account(&dir, "default", now).unwrap();
+        let mut a = claude_account(&dir, "default", now, true).unwrap();
         assert_eq!(a.account, "alice@example.com");
-        assert_eq!(a.sessions, ["s1"]);
+        assert_eq!(a.sessions, Vec::<String>::new());
         assert!(a.maxed());
+        assert!(!claude_account(&dir, "default", now, false).unwrap().maxed());
+        a.sessions = vec!["s1".into()];
         assert_eq!(a.limits[0].resets, "5:30pm (Europe/Berlin)");
         let l = lines(
             &Cache {
@@ -950,8 +975,116 @@ mod tests {
             text + &line("2026-12-01T15:31:00.000Z", "m", "back", true),
         )
         .unwrap();
-        let a = claude_account(&dir, "default", now).unwrap();
+        let a = claude_account(&dir, "default", now, true).unwrap();
         assert!(!a.maxed());
+    }
+
+    struct EnvProbe(BTreeMap<i64, Option<String>>);
+
+    impl super::super::ctx::Probe for EnvProbe {
+        fn alive(&self, pid: i64) -> bool {
+            self.0.contains_key(&pid)
+        }
+        fn stats(&self) -> BTreeMap<i64, (f64, u64)> {
+            BTreeMap::new()
+        }
+        fn command_lines(&self) -> String {
+            String::new()
+        }
+        fn claude_agents(&self) -> Option<String> {
+            None
+        }
+        fn config_dir(&self, pid: i64) -> Option<String> {
+            self.0.get(&pid).cloned().flatten()
+        }
+    }
+
+    /// Account directories whose `sessions/` and `projects/` link to one
+    /// shared directory: each session belongs to the account its process's
+    /// `CLAUDE_CONFIG_DIR` names, and no account takes the shared
+    /// transcripts' limit notices.
+    #[cfg(unix)]
+    #[test]
+    fn sessions_count_under_their_process_config_dir() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let base = home.join(".claude");
+        fs::create_dir_all(base.join("sessions")).unwrap();
+        fs::create_dir_all(base.join("projects/p")).unwrap();
+        for acct in ["laptop", "desktop"] {
+            let d = home.join(format!(".claude-acct-{acct}"));
+            fs::create_dir_all(&d).unwrap();
+            symlink(base.join("sessions"), d.join("sessions")).unwrap();
+            symlink(base.join("projects"), d.join("projects")).unwrap();
+        }
+        for (sid, pid) in [
+            ("s1", 101),
+            ("s2", 102),
+            ("s3", 103),
+            ("s4", 104),
+            ("s5", 105),
+        ] {
+            fs::write(
+                base.join(format!("sessions/{pid}.json")),
+                format!("{{\"sessionId\":\"{sid}\",\"pid\":{pid},\"cwd\":\"/w\"}}"),
+            )
+            .unwrap();
+        }
+        let notice = "You've hit your 5-hour limit · resets 5:30pm (Europe/Berlin)";
+        let tr = base.join("projects/p/s1.jsonl");
+        fs::write(
+            &tr,
+            line("2026-12-01T10:05:00.000Z", "<synthetic>", notice, false),
+        )
+        .unwrap();
+        let laptop = home.join(".claude-acct-laptop").display().to_string();
+        let desktop = home.join(".claude-acct-desktop/").display().to_string();
+        let ctx = Ctx {
+            home: home.clone(),
+            state: home.join("state/foremain"),
+            env: foremain_bus::Env::from_pairs([
+                ("HOME", home.display().to_string()),
+                ("FOREMAIN_ACCOUNTS", "off".to_owned()),
+            ]),
+            now: mtime(&tr).unwrap(),
+            machine: "laptop".into(),
+            config: super::super::ctx::SessionsConfig::default(),
+            probe: Box::new(EnvProbe(BTreeMap::from([
+                (101, Some(laptop)),
+                (102, Some(desktop)),
+                (103, Some(String::new())),
+                (104, None),
+            ]))),
+        };
+        let live: Vec<(String, Option<String>)> = super::super::collect::claude_live(&ctx)
+            .into_iter()
+            .map(|(sid, e)| (sid, e.account))
+            .collect();
+        let acct = |a: &str| Some(a.to_owned());
+        assert_eq!(
+            live,
+            [
+                ("s1".into(), acct("laptop")),
+                ("s2".into(), acct("desktop")),
+                ("s3".into(), acct("default")),
+                ("s4".into(), acct("default")),
+            ]
+        );
+        let c = collect(&ctx);
+        let got: Vec<(String, Vec<String>, usize)> = c
+            .accounts
+            .iter()
+            .map(|a| (a.name.clone(), a.sessions.clone(), a.limits.len()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("default".into(), vec!["s3".into(), "s4".into()], 0),
+                ("desktop".into(), vec!["s2".into()], 0),
+                ("laptop".into(), vec!["s1".into()], 0),
+            ]
+        );
     }
 
     #[test]
@@ -1058,5 +1191,15 @@ mod tests {
             "week 100% · resets Dec 4 3:59am UTC"
         );
         assert_eq!(parse_usage("Error: not logged in", 7), Vec::<Limit>::new());
+        assert_eq!(
+            usage_error(
+                "Total cost: $0.00\nUsage:  0 input, 0 output, 0 cache read, 0 cache write\n"
+            ),
+            "no subscription usage returned (sign-in may need /login)"
+        );
+        assert_eq!(
+            usage_error("Error: not logged in\n"),
+            "Error: not logged in"
+        );
     }
 }

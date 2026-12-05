@@ -15,6 +15,7 @@ Each row is built unless it says written (code and tests on fixture input, not y
 | Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
 | Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch` |
 | Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
+| Audit | `foremain audit [--since 7d] [--json] [--explain]`: a receipt of the time and money agents spent on waste foremAIn removes, read from Claude Code, Codex and pi logs on this computer; read-only, no network (design 35) |
 | Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
 | Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
@@ -67,6 +68,16 @@ foremain doctor
 `foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
 
 **From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
+
+
+### Run the audit without installing
+
+From the first release on, either of these prints the `foremain audit` receipt and leaves nothing installed (design 35.10):
+
+```sh
+npx foremain audit
+curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh -s -- --audit
+```
 
 ## Contributing
 
