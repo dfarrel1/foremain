@@ -25,7 +25,6 @@ foremain-serve.workspace = true
 foremain-sys.workspace = true
 foremain-shell.workspace = true
 gethostname.workspace = true
-regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case", "unicode-bool"] }
 serde.workspace = true
 serde_json.workspace = true
 ratatui.workspace = true
