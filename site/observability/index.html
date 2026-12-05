@@ -7,6 +7,8 @@
 <meta name="description" content="OpenTelemetry traces of agent sessions, model calls, tool calls, hooks and bus hops, sent only to a collector you run, with saved ClickHouse queries for work against overhead, long contexts and repeated long commands.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="../assets/anatomy.css">
+<script src="../assets/site.js" defer></script>
 </head>
 <body>
 <!-- nav:start -->
@@ -45,78 +47,313 @@
 <header class="intro"><div class="wrap">
 <p class="kicker">Observability</p>
 <h1>See where agents spend tokens and hours, on a store you run</h1>
-<p class="dek">Every session, model call, tool call, hook and bus hop becomes an OpenTelemetry span sent only to your own collector. Saved queries show work against overhead, long contexts and repeated long runs over days and weeks.</p>
+<p class="dek">Every session, model call and tool call becomes an OpenTelemetry span, sent only to your own collector and kept in ClickHouse; saved queries turn the spans into the numbers that matter.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st written">written</b> <i>export, live path, store recipe, saved queries</i></li></ul>
 </div></header>
-<section class="block" id="what"><div class="wrap">
-<h2>Where the tokens and the hours go</h2>
-
-<p>foremAIn exports what it already records about agent work as OpenTelemetry traces and metrics: one trace per session, holding its model calls, each holding the tool calls it asked for, beside hook decisions, waits at usage limits and the health of every bus link. It goes only to an endpoint you run. Only numbers, classes, identifiers and hashes leave the computer.</p>
-<div class="scroll"><table>
-<tr><th>Span or metric</th><th>One per</th><th>Carries, for example</th></tr>
-<tr><td><code>session</code></td><td>agent session</td><td>harness, repository, track</td></tr>
-<tr><td><code>chat &lt;model&gt;</code></td><td>model call</td><td>input, output and cache tokens; activity class (work or overhead); weighted tokens</td></tr>
-<tr><td><code>execute_tool &lt;tool&gt;</code></td><td>tool call</td><td>tool name, program, command hash, PR number, error type</td></tr>
-<tr><td><code>hook &lt;event&gt;</code></td><td>hook run</td><td>decision (allow, deny, send back), guard, its own run time</td></tr>
-<tr><td><code>usage_limit.wait</code></td><td>wait at a limit</td><td>which limit, whether the session has resumed</td></tr>
-<tr><td><code>bus &lt;hop&gt; &lt;topic&gt;</code></td><td>bus message hop</td><td>post, relay, deliver or ack, and its outcome; never the message text</td></tr>
-</table></div>
-
+<section class="block" id="anatomy"><div class="wrap">
+<h2>A tool call becomes a number you can act on</h2>
+<figure class="fig">
+<svg class="wide" viewBox="0 0 1120 640" role="img" aria-label="On your computer, session 1f0c3a9e runs a tool call; Claude Code writes it to its transcript and the foremain hook appends one line to ~/.local/state/foremain/otel/spool.jsonl. At the end of the turn the hook starts foremain otel flush, detached, which reads what is new since otel/cursors.json and builds the spans: session, chat claude-opus-5-5, execute_tool Bash. It posts them as OTLP JSON over HTTP to the OpenTelemetry Collector on your always-on machine, port 4318 on your private address. The collector writes them to ClickHouse, table otel.otel_traces, which listens on 127.0.0.1 only. foremain otel report runs work-overhead-split.sql and prints that 79.1 percent of that session&#x27;s weighted tokens went to work.">
+<rect x="16" y="16" width="536" height="608" rx="12" class="mach"/>
+<rect x="648" y="16" width="456" height="608" rx="12" class="mach"/>
+<text x="36" y="50" font-size="20" class="t b">host-a · your computer</text>
+<text x="668" y="50" font-size="20" class="t b">your always-on machine</text>
+<rect x="40" y="72" width="488" height="70" rx="8" class="ses"/>
+<text x="58" y="102" font-size="19" class="t b">session 1f0c3a9e</text>
+<text x="58" y="128" font-size="15" class="tq">Claude Code · acme/widgets · track/parser</text>
+<rect x="40" y="184" width="488" height="96" rx="8" class="file"/>
+<text x="58" y="208" font-size="14" class="tq">the transcript the harness writes</text>
+<text x="58" y="226" font-size="14" class="t m">~/.claude/projects/&lt;repo&gt;/&lt;session&gt;.jsonl</text>
+<text x="58" y="248" font-size="14" class="tq">and one line per hook call, appended to</text>
+<text x="58" y="266" font-size="14" class="t m">~/.local/state/foremain/otel/spool.jsonl</text>
+<rect x="40" y="324" width="488" height="84" rx="8" class="dmn"/>
+<text x="58" y="354" font-size="18" class="t m b">otel flush</text>
+<text x="58" y="378" font-size="14" class="tq">started by the hook at turn end, at most once a</text>
+<text x="58" y="398" font-size="14" class="tq">minute, or by a 2-minute timer; otel/cursors.json</text>
+<rect x="40" y="450" width="488" height="166" rx="8" class="dmn"/>
+<text x="58" y="476" font-size="14" class="tq">the spans flush builds, on a time line</text>
+<text x="58" y="511" font-size="13" class="t m">session</text>
+<rect x="254.0" y="496" width="256.0" height="21" rx="3" class="row"/>
+<text x="70" y="533" font-size="13" class="t m">chat claude-opus-5-5</text>
+<rect x="259.1" y="518" width="20.5" height="21" rx="3" class="rowa"/>
+<text x="82" y="555" font-size="13" class="t m">execute_tool Bash</text>
+<rect x="274.5" y="540" width="138.2" height="21" rx="3" class="rowi"/>
+<text x="70" y="577" font-size="13" class="t m">chat claude-opus-5-5</text>
+<rect x="417.8" y="562" width="20.5" height="21" rx="3" class="rowa"/>
+<text x="82" y="599" font-size="13" class="t m">execute_tool Edit</text>
+<rect x="433.2" y="584" width="10.2" height="21" rx="3" class="rowi"/>
+<text x="343.6" y="555" font-size="13" class="ti m b" text-anchor="middle">cargo · 95 s</text>
+<rect x="672" y="72" width="408" height="96" rx="8" class="dmn"/>
+<text x="690" y="102" font-size="18" class="t b">OpenTelemetry Collector</text>
+<text x="690" y="128" font-size="14" class="tq">otlp receiver, port 4318:</text>
+<text x="690" y="150" font-size="14" class="tq">your private address and 127.0.0.1</text>
+<rect x="672" y="212" width="408" height="92" rx="8" class="file"/>
+<text x="690" y="242" font-size="18" class="t b">ClickHouse</text>
+<text x="690" y="268" font-size="16" class="t m b">otel.otel_traces</text>
+<text x="690" y="290" font-size="14" class="tq m">127.0.0.1:18123 only</text>
+<rect x="672" y="348" width="408" height="76" rx="8" class="dmn"/>
+<text x="690" y="378" font-size="18" class="t m b">otel report</text>
+<text x="690" y="404" font-size="14" class="tq m">runs work-overhead-split.sql</text>
+<rect x="672" y="470" width="408" height="116" rx="8" class="rowa"/>
+<text x="690" y="522" font-size="38" class="ta b">79.1 % work</text>
+<text x="690" y="550" font-size="14" class="t">of session 1f0c3a9e&#x27;s weighted tokens</text>
+<text x="690" y="570" font-size="14" class="t">on 2026-12-03; 20.9 % overhead</text>
+<path d="M80 142L80 146M80 180L80 173" class="go"/>
+<polygon points="80,184 73.125,173 86.875,173" class="fa"/>
+<circle cx="80" cy="163.0" r="15" class="badge"/>
+<text x="80" y="168.5" font-size="16" text-anchor="middle" class="ta m b">1</text>
+<text x="106" y="168.0" font-size="14" class="ta b">a tool call runs</text>
+<path d="M80 280L80 285M80 319L80 313" class="go"/>
+<polygon points="80,324 73.125,313 86.875,313" class="fa"/>
+<circle cx="80" cy="302.0" r="15" class="badge"/>
+<text x="80" y="307.5" font-size="16" text-anchor="middle" class="ta m b">2</text>
+<text x="106" y="307.0" font-size="14" class="ta b">at the end of the turn</text>
+<path d="M80 408L80 439" class="go"/>
+<polygon points="80,450 73.125,439 86.875,439" class="fa"/>
+<text x="94" y="434.0" font-size="14" class="ta b">builds the spans</text>
+<path d="M712 168L712 173M712 207L712 201" class="go"/>
+<polygon points="712,212 705.125,201 718.875,201" class="fa"/>
+<circle cx="712" cy="190.0" r="15" class="badge"/>
+<text x="712" y="195.5" font-size="16" text-anchor="middle" class="ta m b">4</text>
+<text x="738" y="195.0" font-size="14" class="ta b">clickhouse exporter</text>
+<path d="M712 304L712 309M712 343L712 337" class="go"/>
+<polygon points="712,348 705.125,337 718.875,337" class="fa"/>
+<circle cx="712" cy="326.0" r="15" class="badge"/>
+<text x="712" y="331.5" font-size="16" text-anchor="middle" class="ta m b">5</text>
+<text x="738" y="331.0" font-size="14" class="ta b">saved SQL</text>
+<path d="M712 424L712 430M712 464L712 459" class="go"/>
+<polygon points="712,470 705.125,459 718.875,459" class="fa"/>
+<circle cx="712" cy="447.0" r="15" class="badge"/>
+<text x="712" y="452.5" font-size="16" text-anchor="middle" class="ta m b">6</text>
+<text x="738" y="452.0" font-size="14" class="ta b">the number</text>
+<path d="M528 533L600 533M600 533L600 267M600 233L600 120M600 120L661 120" class="go"/>
+<polygon points="672,120 661,113.125 661,126.875" class="fa"/>
+<circle cx="600" cy="250" r="15" class="badge"/>
+<text x="600" y="255.5" font-size="16" text-anchor="middle" class="ta m b">3</text>
+<text x="590" y="300" font-size="14" class="ta m b" text-anchor="end">OTLP</text>
+<text x="590" y="318" font-size="14" class="ta m b" text-anchor="end">HTTP</text>
+<text x="590" y="336" font-size="14" class="ta m b" text-anchor="end">JSON</text>
+</svg>
+<svg class="tall" viewBox="0 0 600 1310" role="img" aria-label="On your computer, session 1f0c3a9e runs a tool call; Claude Code writes it to its transcript and the foremain hook appends one line to ~/.local/state/foremain/otel/spool.jsonl. At the end of the turn the hook starts foremain otel flush, detached, which reads what is new since otel/cursors.json and builds the spans: session, chat claude-opus-5-5, execute_tool Bash. It posts them as OTLP JSON over HTTP to the OpenTelemetry Collector on your always-on machine, port 4318 on your private address. The collector writes them to ClickHouse, table otel.otel_traces, which listens on 127.0.0.1 only. foremain otel report runs work-overhead-split.sql and prints that 79.1 percent of that session&#x27;s weighted tokens went to work.">
+<rect x="12" y="12" width="576" height="618" rx="12" class="mach"/>
+<rect x="12" y="704" width="576" height="592" rx="12" class="mach"/>
+<text x="88" y="46" font-size="20" class="t b">host-a · your computer</text>
+<text x="88" y="738" font-size="20" class="t b">your always-on machine</text>
+<rect x="32" y="68" width="536" height="70" rx="8" class="ses"/>
+<text x="50" y="98" font-size="19" class="t b">session 1f0c3a9e</text>
+<text x="50" y="124" font-size="15" class="tq">Claude Code · acme/widgets · track/parser</text>
+<rect x="32" y="180" width="536" height="96" rx="8" class="file"/>
+<text x="50" y="204" font-size="14" class="tq">the transcript the harness writes</text>
+<text x="50" y="222" font-size="14" class="t m">~/.claude/projects/&lt;repo&gt;/&lt;session&gt;.jsonl</text>
+<text x="50" y="244" font-size="14" class="tq">and one line per hook call, appended to</text>
+<text x="50" y="262" font-size="14" class="t m">~/.local/state/foremain/otel/spool.jsonl</text>
+<rect x="32" y="320" width="536" height="84" rx="8" class="dmn"/>
+<text x="50" y="350" font-size="18" class="t m b">otel flush</text>
+<text x="50" y="374" font-size="14" class="tq">started by the hook at turn end, at most once a</text>
+<text x="50" y="394" font-size="14" class="tq">minute, or by a 2-minute timer; otel/cursors.json</text>
+<rect x="32" y="452" width="536" height="166" rx="8" class="dmn"/>
+<text x="50" y="478" font-size="14" class="tq">the spans flush builds, on a time line</text>
+<text x="50" y="513" font-size="13" class="t m">session</text>
+<rect x="246.0" y="498" width="304.0" height="21" rx="3" class="row"/>
+<text x="62" y="535" font-size="13" class="t m">chat claude-opus-5-5</text>
+<rect x="252.1" y="520" width="24.3" height="21" rx="3" class="rowa"/>
+<text x="74" y="557" font-size="13" class="t m">execute_tool Bash</text>
+<rect x="270.3" y="542" width="164.2" height="21" rx="3" class="rowi"/>
+<text x="62" y="579" font-size="13" class="t m">chat claude-opus-5-5</text>
+<rect x="440.6" y="564" width="24.3" height="21" rx="3" class="rowa"/>
+<text x="74" y="601" font-size="13" class="t m">execute_tool Edit</text>
+<rect x="458.8" y="586" width="12.2" height="21" rx="3" class="rowi"/>
+<text x="352.4" y="557" font-size="13" class="ti m b" text-anchor="middle">cargo · 95 s</text>
+<rect x="32" y="760" width="536" height="96" rx="8" class="dmn"/>
+<text x="50" y="790" font-size="18" class="t b">OpenTelemetry Collector</text>
+<text x="50" y="816" font-size="14" class="tq">otlp receiver, port 4318:</text>
+<text x="50" y="838" font-size="14" class="tq">your private address and 127.0.0.1</text>
+<rect x="32" y="900" width="536" height="92" rx="8" class="file"/>
+<text x="50" y="930" font-size="18" class="t b">ClickHouse</text>
+<text x="50" y="956" font-size="16" class="t m b">otel.otel_traces</text>
+<text x="50" y="978" font-size="14" class="tq m">127.0.0.1:18123 only</text>
+<rect x="32" y="1036" width="536" height="76" rx="8" class="dmn"/>
+<text x="50" y="1066" font-size="18" class="t m b">otel report</text>
+<text x="50" y="1092" font-size="14" class="tq m">runs work-overhead-split.sql</text>
+<rect x="32" y="1158" width="536" height="116" rx="8" class="rowa"/>
+<text x="50" y="1210" font-size="38" class="ta b">79.1 % work</text>
+<text x="50" y="1238" font-size="14" class="t">of session 1f0c3a9e&#x27;s weighted tokens</text>
+<text x="50" y="1258" font-size="14" class="t">on 2026-12-03; 20.9 % overhead</text>
+<path d="M72 138L72 142M72 176L72 169" class="go"/>
+<polygon points="72,180 65.125,169 78.875,169" class="fa"/>
+<circle cx="72" cy="159.0" r="15" class="badge"/>
+<text x="72" y="164.5" font-size="16" text-anchor="middle" class="ta m b">1</text>
+<text x="98" y="164.0" font-size="14" class="ta b">a tool call runs</text>
+<path d="M72 276L72 281M72 315L72 309" class="go"/>
+<polygon points="72,320 65.125,309 78.875,309" class="fa"/>
+<circle cx="72" cy="298.0" r="15" class="badge"/>
+<text x="72" y="303.5" font-size="16" text-anchor="middle" class="ta m b">2</text>
+<text x="98" y="303.0" font-size="14" class="ta b">at the end of the turn</text>
+<path d="M72 404L72 441" class="go"/>
+<polygon points="72,452 65.125,441 78.875,441" class="fa"/>
+<text x="86" y="433.0" font-size="14" class="ta b">builds the spans</text>
+<path d="M72 856L72 861M72 895L72 889" class="go"/>
+<polygon points="72,900 65.125,889 78.875,889" class="fa"/>
+<circle cx="72" cy="878.0" r="15" class="badge"/>
+<text x="72" y="883.5" font-size="16" text-anchor="middle" class="ta m b">4</text>
+<text x="98" y="883.0" font-size="14" class="ta b">clickhouse exporter</text>
+<path d="M72 992L72 997M72 1031L72 1025" class="go"/>
+<polygon points="72,1036 65.125,1025 78.875,1025" class="fa"/>
+<circle cx="72" cy="1014.0" r="15" class="badge"/>
+<text x="72" y="1019.5" font-size="16" text-anchor="middle" class="ta m b">5</text>
+<text x="98" y="1019.0" font-size="14" class="ta b">saved SQL</text>
+<path d="M72 1112L72 1118M72 1152L72 1147" class="go"/>
+<polygon points="72,1158 65.125,1147 78.875,1147" class="fa"/>
+<circle cx="72" cy="1135.0" r="15" class="badge"/>
+<text x="72" y="1140.5" font-size="16" text-anchor="middle" class="ta m b">6</text>
+<text x="98" y="1140.0" font-size="14" class="ta b">the number</text>
+<path d="M72 618L72 672M72 706L72 749" class="go"/>
+<polygon points="72,760 65.125,749 78.875,749" class="fa"/>
+<circle cx="72" cy="689.0" r="15" class="badge"/>
+<text x="72" y="694.5" font-size="16" text-anchor="middle" class="ta m b">3</text>
+<text x="98" y="694.0" font-size="14" class="ta b">OTLP over HTTP, JSON, gzip</text>
+</svg>
+<figcaption>Follow the numbers from the tool call to the number. The names are the real files, commands, tables and query; the spans and the 79.1 % are from the capture below.</figcaption></figure>
+<ol class="steps">
+<li>The harness writes the tool call to its transcript; the <code>foremain hook</code> appends one line to <code>otel/spool.jsonl</code> and never waits on the network.</li>
+<li><code>foremain otel flush</code> reads what is new since <code>otel/cursors.json</code> and builds the spans: <code>session</code> holds <code>chat &lt;model&gt;</code>, which holds <code>execute_tool &lt;tool&gt;</code>.</li>
+<li>It posts them as OTLP JSON over HTTP, gzip, to <code>$OTEL_EXPORTER_OTLP_ENDPOINT/v1/traces</code>; the cursors move only when the collector accepts.</li>
+<li>The collector's <code>clickhouse</code> exporter writes the standard <code>otel_traces</code> table.</li>
+<li><code>foremain otel report</code> runs the saved SQL in <code>docs/observability/queries/</code> over HTTP.</li>
+<li>The query prints one row per day, computer and session: the share of weighted tokens that went to work.</li>
+</ol>
+<aside class="lives"><h3>Where it lives</h3><dl>
+<dt>live path</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/otel/live.rs#L120"><code>live.rs</code> spool</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/otel/live.rs#L413"><code>flush</code></a></dd>
+<dt>spans</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/otel/span.rs#L149"><code>span.rs</code> ids</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/otel/send.rs#L15"><code>send.rs</code> endpoint</a></dd>
+<dt>store</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/templates/observability/compose.yaml"><code>templates/observability/compose.yaml</code></a> · <a href="https://github.com/dfarrel1/foremain/blob/main/templates/observability/otelcol.yaml"><code>otelcol.yaml</code></a></dd>
+<dt>queries</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/otel/report.rs#L59"><code>report.rs</code></a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/observability/queries/work-overhead-split.sql"><code>docs/observability/queries/</code></a></dd>
+<dt>tests</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/otel_export.rs"><code>otel_export.rs</code> golden shape, no text leaves</a></dd>
+</dl></aside>
 </div></section>
-<section class="block" id="private"><div class="wrap">
-<h2>What never leaves the computer</h2>
-
-<div class="scroll"><table>
-<tr><th>Sent</th><th>Never sent</th></tr>
-<tr><td>token counts, durations, decisions, classes</td><td>prompt text and reply text</td></tr>
-<tr><td>ids derived with SHA-256 from the harness's own ids</td><td>command text: a command is sent as its program name and a hash</td></tr>
-<tr><td>repository, branch and track names</td><td>file paths and file contents</td></tr>
-<tr><td>computer names (<code>host.name</code>)</td><td>bus message bodies</td></tr>
-</table></div>
-<p>A golden test pins the encoded shape, and a privacy test runs marker strings through every source and fails if one reaches the output. With no endpoint set, nothing is exported and the hook does nothing extra.</p>
-
-</div></section>
-<section class="block" id="path"><div class="wrap">
-<h2>From a hook to a table</h2>
-
-<ol class="flow"><li><div><b>hook</b>appends one small line to a spool file; never waits on the network</div></li><li><div><b><code>foremain otel flush</code></b>a detached process every couple of minutes sends what is new, OTLP over HTTP</div></li><li><div><b>collector</b>an OpenTelemetry Collector you run, on your private address only</div></li><li><div><b>ClickHouse</b>the standard <code>otel_traces</code> and metrics tables</div></li><li><div><b><code>foremain otel report</code></b>the saved queries, printed as tables</div></li></ol>
-<p>The live path fails open: a missing endpoint, a collector that is down or a full disk never changes a hook's decision. <code>foremain otel export --backfill --since 30d</code> sends history from the local records, with the same ids, so a backfill and the live path never double count.</p>
-<p>The store recipe is one Collector and one ClickHouse on one always-on computer, from <a href="https://github.com/dfarrel1/foremain/tree/main/templates/observability"><code>templates/observability/</code></a> with Docker Compose. Both bind only the private address you give and loopback. Any other OTLP back end works too; the saved queries are ClickHouse SQL.</p>
-<pre class="code"><span class="p">$ </span>PRIVATE_ADDR=&lt;your private address&gt; docker compose up -d     # in templates/observability/
-<span class="p">$ </span>export OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;that address&gt;:4318
-<span class="p">$ </span>foremain otel export --backfill --since 30d
-<span class="p">$ </span>foremain otel report --days 7</pre>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>A span carries counts, classes and hashes, never text</h2>
+<div class="anat-pair">
+<div>
+<h3>One span, as exported</h3>
+<figure class="fig">
+<svg viewBox="0 0 520 602" role="img" aria-label="One exported span, execute_tool Bash, from the capture: trace 548a71db…, span 9a85a5f9…, its parent the span chat claude-opus-5-5, 140 seconds long, with attributes gen_ai.operation.name execute_tool, gen_ai.tool.name Bash, foremain.activity build-test in group work, foremain.command.program cargo and foremain.command.hash 41b46c923a09a351; the command itself is not in it. The resource carries service.name foremain, host.name host-a and foremain.party acme.">
+<rect x="14" y="14" width="492" height="574" rx="8" class="file"/>
+<text x="32" y="46" font-size="20" class="t m b">execute_tool Bash</text>
+<text x="488" y="46" font-size="18" class="ti m b" text-anchor="end">140 s</text>
+<text x="32" y="76" font-size="14" class="tq m">trace</text>
+<text x="110" y="76" font-size="14" class="t m">548a71db553b0918…</text>
+<text x="32" y="98" font-size="14" class="tq m">span</text>
+<text x="110" y="98" font-size="14" class="t m">9a85a5f9f9249794</text>
+<text x="32" y="120" font-size="14" class="tq m">parent</text>
+<text x="110" y="120" font-size="14" class="t m">chat claude-opus-5-5</text>
+<text x="32" y="146" font-size="13" class="tq">ids: SHA-256 of the harness&#x27;s own ids</text>
+<path d="M32 168L488 168" class="ln"/>
+<text x="32" y="194" font-size="14" class="tq m">gen_ai.operation.name</text>
+<text x="488" y="194" font-size="14" class="t m" text-anchor="end">execute_tool</text>
+<text x="32" y="220" font-size="14" class="tq m">gen_ai.tool.name</text>
+<text x="488" y="220" font-size="14" class="t m" text-anchor="end">Bash</text>
+<text x="32" y="246" font-size="14" class="tq m">gen_ai.tool.call.id</text>
+<text x="488" y="246" font-size="14" class="t m" text-anchor="end">toolu_3c5e_0</text>
+<text x="32" y="272" font-size="14" class="tq m">gen_ai.conversation.id</text>
+<text x="488" y="272" font-size="14" class="t m" text-anchor="end">3c5e22d8-…</text>
+<text x="32" y="298" font-size="14" class="tq m">foremain.harness</text>
+<text x="488" y="298" font-size="14" class="t m" text-anchor="end">claude-code</text>
+<text x="32" y="324" font-size="14" class="tq m">foremain.activity</text>
+<text x="488" y="324" font-size="14" class="t m" text-anchor="end">build-test</text>
+<text x="32" y="350" font-size="14" class="tq m">foremain.activity.group</text>
+<text x="488" y="350" font-size="14" class="ta m b" text-anchor="end">work</text>
+<text x="32" y="376" font-size="14" class="tq m">foremain.command.program</text>
+<text x="488" y="376" font-size="14" class="ta m b" text-anchor="end">cargo</text>
+<text x="32" y="402" font-size="14" class="tq m">foremain.command.hash</text>
+<text x="488" y="402" font-size="14" class="ta m b" text-anchor="end">41b46c923a09a351</text>
+<text x="32" y="428" font-size="14" class="tq m">vcs.repository.name</text>
+<text x="488" y="428" font-size="14" class="t m" text-anchor="end">gadgets</text>
+<text x="32" y="454" font-size="14" class="tq m">foremain.track</text>
+<text x="488" y="454" font-size="14" class="t m" text-anchor="end">release</text>
+<path d="M32 474L488 474" class="ln"/>
+<text x="32" y="498" font-size="13" class="tq">resource, on every span</text>
+<text x="32" y="520" font-size="14" class="t m">host.name host-a · foremain.party acme</text>
+<text x="32" y="542" font-size="14" class="t m">service.version 0.1.0</text>
+</svg>
+<figcaption>From the capture. The same records exported twice, by a backfill and by the live path, give the same ids, and every saved query counts a span id once.</figcaption></figure>
+</div>
+<div>
+<h3>The boundary</h3>
+<figure class="fig">
+<svg viewBox="0 0 520 460" role="img" aria-label="What crosses to your collector and what never does. The command cargo build --release stays on the computer; only its program, cargo, and its hash, 41b46c923a09a351, leave. Never exported: prompt and reply text, thinking text, command lines, tool input and output, file paths and contents, working directories, refusal text, bus message bodies. Exported: token counts and durations, the activity class, the program from a fixed list, a 16-hex command hash, repository, branch and track names, session and call ids, the PR number of a CI poll, the guard&#x27;s id.">
+<text x="14" y="30" font-size="15" class="t b">stays on your computer</text>
+<text x="506" y="30" font-size="15" class="ta b" text-anchor="end">leaves, to your collector</text>
+<path d="M260 44L260 382" class="wall"/>
+<rect x="14" y="58" width="226" height="40" rx="6" class="row"/>
+<text x="26" y="84" font-size="15" class="t m">cargo build --release</text>
+<rect x="282" y="58" width="224" height="40" rx="6" class="rowa"/>
+<text x="294" y="84" font-size="13" class="ta m b">cargo · 41b46c923a09a351</text>
+<path d="M240 78L270 78" class="go"/>
+<polygon points="281,78 270,71.125 270,84.875" class="fa"/>
+<text x="14" y="128" font-size="14" class="tq">never exported</text>
+<text x="282" y="128" font-size="14" class="tq">exported</text>
+<text x="14" y="160" font-size="15" class="t">prompt and reply text</text>
+<text x="282" y="160" font-size="15" class="t">token counts, durations</text>
+<text x="14" y="190" font-size="15" class="t">thinking text</text>
+<text x="282" y="190" font-size="15" class="t">activity class</text>
+<text x="14" y="220" font-size="15" class="t">command lines</text>
+<text x="282" y="220" font-size="15" class="t">program, from a fixed list</text>
+<text x="14" y="250" font-size="15" class="t">tool input and output</text>
+<text x="282" y="250" font-size="15" class="t">command hash, 16 hex</text>
+<text x="14" y="280" font-size="15" class="t">file paths and contents</text>
+<text x="282" y="280" font-size="15" class="t">repository, branch, track</text>
+<text x="14" y="310" font-size="15" class="t">working directories</text>
+<text x="282" y="310" font-size="15" class="t">session and call ids</text>
+<text x="14" y="340" font-size="15" class="t">a guard&#x27;s refusal text</text>
+<text x="282" y="340" font-size="15" class="t">PR number of a CI poll</text>
+<text x="14" y="370" font-size="15" class="t">bus message bodies</text>
+<text x="282" y="370" font-size="15" class="t">the guard&#x27;s id</text>
+<text x="14" y="412" font-size="14" class="tq">A test runs marker strings through every source</text>
+<text x="14" y="432" font-size="14" class="tq">and fails if one reaches the export.</text>
+</svg>
+<figcaption>The program is named only when it is in the fixed list (<code>cargo</code>, <code>git</code>, <code>gh</code>, <code>ssh</code>, …); any other is <code>other</code>. With no endpoint set, nothing is exported.</figcaption></figure>
+</div>
+</div>
 </div></section>
 <section class="block" id="queries"><div class="wrap">
-<h2>The questions the saved queries answer</h2>
-
-<div class="scroll"><table>
+<h2>Saved queries turn spans into where the tokens and hours went</h2>
+<table class="stack">
 <tr><th>Query</th><th>Answers</th></tr>
-<tr><td><code>work-overhead-split</code></td><td>What share of weighted tokens went to the work, and what share to overhead (coordination, waiting, re-reading), per day and computer, with the five largest sessions</td></tr>
-<tr><td><code>repeated-long-commands</code></td><td>Commands over 60 seconds that ran again with the same hash in the same session within 30 minutes: the habit the <a href="../inchworm/index.html">inchworm doctrine</a> stops</td></tr>
+<tr><td><code>work-overhead-split</code></td><td>Share of weighted tokens that went to work, to overhead (coordination, waiting, re-reading) and to other, per day and computer, with the largest sessions</td></tr>
+<tr><td><code>repeated-long-commands</code></td><td>Commands over 60 seconds run again with the same hash in the same session within 30 minutes: the habit the <a href="../inchworm/index.html">inchworm doctrine</a> stops</td></tr>
 <tr><td><code>context-over-200k</code></td><td>Sessions whose context passed 200,000 tokens, and how many calls ran past the line</td></tr>
-<tr><td><code>limit-idle-hours</code></td><td>Session-hours spent waiting at a usage limit</td></tr>
 <tr><td><code>ci-wait-per-pr</code></td><td>Time inside model turns spent polling or waiting on CI, per pull request</td></tr>
+<tr><td><code>limit-idle-hours</code></td><td>Session-hours spent waiting at a usage limit</td></tr>
 <tr><td><code>peripheral-drift</code>, <code>resource-headroom</code></td><td>Configuration drift and machine headroom per computer, beside the work</td></tr>
-</table></div>
-<p>The SQL is in <a href="https://github.com/dfarrel1/foremain/tree/main/docs/observability/queries"><code>docs/observability/queries/</code></a>. Here is the shape of the first report, with made-up numbers:</p>
-<div class="scroll"><table aria-label="Illustrative report with made-up numbers">
-<tr><th>day</th><th>computer</th><th>session</th><th>calls</th><th>weighted (M)</th><th>work %</th><th>overhead %</th><th>other %</th></tr>
-<tr><td>day 1</td><td>host-a</td><td>(all)</td><td>412</td><td>38.20</td><td>61.4</td><td>33.0</td><td>5.6</td></tr>
-<tr><td>day 1</td><td>host-a</td><td>3f9c21aa</td><td>96</td><td>11.05</td><td>78.2</td><td>18.1</td><td>3.7</td></tr>
-<tr><td>day 1</td><td>host-b</td><td>(all)</td><td>230</td><td>19.73</td><td>44.9</td><td>49.5</td><td>5.6</td></tr>
-</table></div>
-<p class="note">Illustrative: these rows are invented to show the report's columns. The measured shares are on the <a href="../wip/index.html">work in progress</a> page.</p>
-
+</table>
 </div></section>
-<section class="block" id="why"><div class="wrap">
-<h2>What it makes possible</h2>
-
-<p>Seeing the split over days and weeks is what lets the method improve itself. A change to a skill, a guard or how a team is led either moves the work share or it does not; a habit such as rerunning a long command shows up as rows in a table rather than a hunch; and the daily review reads these numbers to name the habits that cost the most. At the largest scale run so far, it is how the overhead of coordinating many sessions was found and measured.</p>
-
+<section class="block" id="try"><div class="wrap">
+<h2>Three made-up sessions, exported and asked</h2>
+<div class="fold-wide" data-box="output"><pre class="code"><span class="p">$ </span>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+<span class="p">$ </span>foremain otel export --backfill --since 30d
+exported 38 span(s) and 0 gauge(s) in 1/1 request(s): {"chat":19,"execute_tool":16,"session":3}
+<span class="p">$ </span>foremain otel report --days 7 --query work-overhead-split
+## work-overhead-split: Work, overhead and other as shares of weighted tokens, per day and machine, with the largest sessions (last 7 days)
+   ┌────────day─┬─machine─┬─sess─────┬─calls─┬─weighted_m─┬─work_pct─┬─overhead_pct─┬─other_pct─┐
+1. │ 2026-12-05 │ host-a  │ (all)    │     5 │       0.05 │     42.2 │         57.8 │         0 │
+2. │ 2026-12-05 │ host-a  │ 3c5e22d8 │     5 │       0.05 │     42.2 │         57.8 │         0 │
+3. │ 2026-12-04 │ host-a  │ (all)    │     7 │       0.06 │     28.5 │         71.5 │         0 │
+4. │ 2026-12-04 │ host-a  │ 2b7d91c4 │     7 │       0.06 │     28.5 │         71.5 │         0 │
+5. │ 2026-12-03 │ host-a  │ (all)    │     7 │       0.15 │     79.1 │         20.9 │         0 │
+6. │ 2026-12-03 │ host-a  │ 1f0c3a9e │     7 │       0.15 │     79.1 │         20.9 │         0 │
+   └────────────┴─────────┴──────────┴───────┴────────────┴──────────┴──────────────┴───────────┘</pre></div>
+<p class="note">foremAIn 0.1.0 from the release, on fixture transcripts of three made-up sessions, into the collector and ClickHouse of <code>templates/observability/</code> on one machine. Without <code>--query</code> the report prints every saved query; in this run <code>repeated-long-commands</code> found the two <code>cargo test</code> reruns of session 1f0c3a9e, and <code>ci-wait-per-pr</code> pull requests 412, 415 and 418.</p>
 </div></section>
-<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md">design 26</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/telemetry.md">setup: telemetry</a></p></div>
+<section class="block" id="store"><div class="wrap">
+<h2>The store is one collector and one ClickHouse you run</h2>
+<p>One OpenTelemetry Collector and one ClickHouse on one always-on computer, from <a href="https://github.com/dfarrel1/foremain/tree/main/templates/observability"><code>templates/observability/</code></a>. Run the first command in <code>templates/observability/</code>. The collector listens on the private address you give and on loopback; ClickHouse on loopback only. Any other OTLP back end works too; the saved queries are ClickHouse SQL.</p>
+<div class="cmd"><pre data-box="command"><span class="dollar">$ </span><code id="c-up">PRIVATE_ADDR=&lt;your private address&gt; docker compose up -d</code></pre><button class="copy" type="button" data-copy="c-up">Copy</button></div>
+<div class="cmd"><pre data-box="command"><span class="dollar">$ </span><code id="c-env">export OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;that address&gt;:4318</code></pre><button class="copy" type="button" data-copy="c-env">Copy</button></div>
+<div class="cmd"><pre data-box="command"><span class="dollar">$ </span><code id="c-back">foremain otel export --backfill --since 30d</code></pre><button class="copy" type="button" data-copy="c-back">Copy</button></div>
+<div class="cmd"><pre data-box="command"><span class="dollar">$ </span><code id="c-rep">foremain otel report --days 7</code></pre><button class="copy" type="button" data-copy="c-rep">Copy</button></div>
+<p class="note">The live path fails open: a missing endpoint, a collector that is down or a full disk never changes a hook's decision. The measured shares across real work are on the <a href="../wip/index.html">work in progress</a> page.</p>
+</div></section>
+<div class="wrap"><p class="src">Sources: <a href="https://github.com/dfarrel1/foremain/blob/main/docs/design.md#26-observability">design 26</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/docs/setup/telemetry.md">setup: telemetry</a> · <a href="https://github.com/dfarrel1/foremain/tree/main/docs/observability/queries">the queries</a></p></div>
 </main>
 <!-- foot:start -->
 <footer class="fm-foot">

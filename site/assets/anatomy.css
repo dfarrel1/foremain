@@ -1,0 +1,50 @@
+/* The bus and observability pages' own layout: their anatomy figures. Tokens from design/system.css only.
+   In a figure, blue (--link) is a session and the reply path, green (--accent) is foremAIn's own process and
+   the message's path, grey (--line) is a machine, a file or a store. */
+
+/* a lead figure has a wide drawing and a tall one for narrow screens */
+figure.fig > svg.tall { display: none; }
+@media (max-width: 1000px) {
+  figure.fig > svg.wide { display: none; }
+  figure.fig > svg.tall { display: block; max-width: 620px; margin: 0 auto; }
+}
+figure.fig > svg { font-family: var(--sans); padding: var(--s-2); }
+.anat-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-5); align-items: start; }
+.anat-pair h3 { margin-top: var(--s-4); }
+@media (max-width: 900px) { .anat-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* the numbered steps under a lead figure, keyed to the figure's numbered circles */
+ol.steps { list-style: none; counter-reset: st; padding: 0; margin: var(--s-3) 0 var(--s-2); display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--s-2) var(--s-5); }
+ol.steps li { counter-increment: st; position: relative; padding-left: 38px; font-size: var(--fs-2); line-height: 1.5; }
+ol.steps li::before { content: counter(st); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid var(--accent); color: var(--accent); font: 600 var(--fs-1)/22px var(--mono); text-align: center; }
+
+/* real output that wraps rather than scrolls: always (.fold), or on a wide screen only (.fold-wide) */
+.fold pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 761px) { .fold-wide pre.code { white-space: pre-wrap; overflow-wrap: anywhere; } }
+
+/* SVG roles */
+svg .mach { fill: var(--paper); stroke: var(--line); stroke-width: 1.5; }
+svg .band { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .ses { fill: var(--link-soft); stroke: var(--link); stroke-width: 1.5; }
+svg .dmn { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .file { fill: var(--term-bg); stroke: var(--line); stroke-width: 1.25; }
+svg .row { fill: var(--panel); stroke: var(--rule); stroke-width: 1; }
+svg .rowa { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+svg .rowi { fill: var(--link-soft); stroke: var(--link); stroke-width: 1; }
+svg .wall { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 10 6; }
+svg .ln { stroke: var(--line); stroke-width: 1.5; fill: none; }
+svg .lnd { stroke: var(--line); stroke-width: 1.5; fill: none; stroke-dasharray: 6 5; }
+svg .go { stroke: var(--accent); stroke-width: 3; fill: none; stroke-linecap: square; }
+svg .back { stroke: var(--link); stroke-width: 3; fill: none; stroke-dasharray: 9 6; }
+svg .fa { fill: var(--accent); }
+svg .fi { fill: var(--link); }
+svg .badge { fill: var(--paper); stroke: var(--accent); stroke-width: 2.5; }
+svg .badgei { fill: var(--paper); stroke: var(--link); stroke-width: 2.5; }
+svg .t { fill: var(--ink); }
+svg .tq { fill: var(--quiet); }
+svg .ta { fill: var(--accent); }
+svg .ti { fill: var(--link); }
+svg .b { font-weight: 600; }
+svg .m { font-family: var(--mono); }
