@@ -22,9 +22,10 @@
 //! `{"decision":"deny","reason":...}`.
 
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::Rendered;
+use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "gemini";
@@ -71,46 +72,24 @@ pub fn hook_name(kind: EventKind) -> &'static str {
     }
 }
 
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 /// Parse Gemini CLI's hook JSON for `kind`. Unknown fields are ignored; empty
 /// input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
+    };
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
     ev.transcript = str_field(&v, "transcript_path");
-    ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
-    ev.continuing = v
-        .get("stop_hook_active")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    ev.source = first_str(&v, &["source", "trigger"]);
+    ev.continuing = first_bool(&v, &["stop_hook_active"]);
     if kind == EventKind::ToolBefore {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let tool_input = v.get("tool_input").cloned().unwrap_or(Value::Null);
         if let Some((_, field)) = SHELL_TOOLS.iter().find(|(t, _)| *t == name) {
-            if let Some(dir) =
-                str_field(&tool_input, "directory").or_else(|| str_field(&tool_input, "dir_path"))
-            {
-                ev.cwd = Some(match &ev.cwd {
-                    Some(base) if !dir.starts_with('/') => {
-                        format!("{}/{dir}", base.trim_end_matches('/'))
-                    }
-                    _ => dir,
-                });
+            if let Some(dir) = first_str(&tool_input, &["directory", "dir_path"]) {
+                ev.cwd = Some(common::join_workdir(ev.cwd.as_deref(), dir));
             }
             ev.tool = Some(Tool::Shell {
                 command: str_field(&tool_input, field).unwrap_or_default(),
@@ -128,49 +107,26 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     Ok(ev)
 }
 
+/// Gemini CLI's rules for its output: `PreCompress` and `SessionEnd` read
+/// no added context, so what foremAIn has to say there is shown to the
+/// person; `systemMessage` on every event; `decision: deny` sends the agent
+/// back from `AfterAgent`.
+const STYLE: Style = Style {
+    hook_name,
+    context: |k| match k {
+        EventKind::ContextCompact | EventKind::SessionEnd => Context::Shown,
+        EventKind::SessionStart
+        | EventKind::PromptSubmit
+        | EventKind::ToolBefore
+        | EventKind::TurnEnd => Context::Added,
+    },
+    notices: |_| true,
+    send_back: "deny",
+};
+
 /// Render an outcome as Gemini CLI expects it for `kind`.
 pub fn render(kind: EventKind, outcome: &Outcome) -> Rendered {
-    if let Some(r) = &outcome.refusal {
-        return Rendered {
-            stdout: String::new(),
-            stderr: format!("{}\n", r.text),
-            exit: 2,
-        };
-    }
-    let mut obj = Map::new();
-    // `PreCompress` and `SessionEnd` read no `additionalContext`; what
-    // foremAIn has to say there is shown to the person instead.
-    let advisory = matches!(kind, EventKind::ContextCompact | EventKind::SessionEnd);
-    if !outcome.context.is_empty() && !advisory {
-        obj.insert(
-            "hookSpecificOutput".into(),
-            json!({
-                "hookEventName": hook_name(kind),
-                "additionalContext": outcome.context.join("\n\n"),
-            }),
-        );
-    }
-    if let Some(reason) = &outcome.send_back
-        && kind == EventKind::TurnEnd
-    {
-        obj.insert("decision".into(), json!("deny"));
-        obj.insert("reason".into(), json!(reason));
-    }
-    let mut shown: Vec<&str> = outcome.notices.iter().map(String::as_str).collect();
-    if advisory {
-        shown.extend(outcome.context.iter().map(String::as_str));
-    }
-    if !shown.is_empty() {
-        obj.insert("systemMessage".into(), json!(shown.join("\n")));
-    }
-    if obj.is_empty() {
-        return Rendered::default();
-    }
-    Rendered {
-        stdout: format!("{}\n", Value::Object(obj)),
-        stderr: String::new(),
-        exit: 0,
-    }
+    common::render_claude_style(&STYLE, kind, outcome)
 }
 
 /// The Gemini CLI hook each core event is wired to, its matcher, and its
@@ -191,121 +147,47 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind, u32)> {
     ]
 }
 
+/// foremAIn's hook groups in `.gemini/settings.json`; each hook is named
+/// `foremain-<event>`, and an emptied `hooks` key is removed.
+const HOOKS: HooksFile = HooksFile {
+    prefix: COMMAND_PREFIX,
+    wiring,
+    named: true,
+    drop_empty: true,
+};
+
 /// The command a wired event runs.
 pub fn command_for(kind: EventKind) -> String {
-    format!("{COMMAND_PREFIX}{}", kind.name())
+    HOOKS.command(kind)
 }
 
 /// The `hooks` object foremAIn adds to `.gemini/settings.json`.
 pub fn hooks_json() -> Value {
-    let mut hooks = Map::new();
-    for (hook, matcher, kind, timeout) in wiring() {
-        let mut group = Map::new();
-        if let Some(m) = matcher {
-            group.insert("matcher".into(), json!(m));
-        }
-        group.insert(
-            "hooks".into(),
-            json!([{
-                "name": format!("foremain-{}", kind.name()),
-                "type": "command",
-                "command": command_for(kind),
-                "timeout": timeout,
-            }]),
-        );
-        hooks.insert(hook.into(), Value::Array(vec![Value::Object(group)]));
-    }
-    json!({ "hooks": hooks })
-}
-
-fn is_ours(group: &Value) -> bool {
-    group
-        .get("hooks")
-        .and_then(Value::as_array)
-        .is_some_and(|hs| {
-            hs.iter().any(|h| {
-                h.get("command")
-                    .and_then(Value::as_str)
-                    .is_some_and(|c| c.starts_with(COMMAND_PREFIX))
-            })
-        })
+    HOOKS.ours()
 }
 
 /// Remove every foremAIn hook group from a parsed `.gemini/settings.json`,
 /// preserving every foreign hook and every non-hook setting.
 pub fn strip_ours(doc: &mut Value) {
-    let Some(hooks) = doc.get_mut("hooks").and_then(Value::as_object_mut) else {
-        return;
-    };
-    let mut emptied = Vec::new();
-    for (event, groups) in hooks.iter_mut() {
-        if let Some(arr) = groups.as_array_mut() {
-            let before = arr.len();
-            arr.retain(|g| !is_ours(g));
-            if arr.is_empty() && before > 0 {
-                emptied.push(event.clone());
-            }
-        }
-    }
-    for e in emptied {
-        hooks.remove(&e);
-    }
-    if hooks.is_empty()
-        && let Some(obj) = doc.as_object_mut()
-    {
-        obj.remove("hooks");
-    }
+    HOOKS.strip(doc);
 }
 
 /// Add foremAIn's hook groups to a parsed `.gemini/settings.json` (after
 /// removing any earlier copy).
 pub fn merge_ours(doc: &mut Value) -> Result<(), String> {
-    if !doc.is_object() {
-        return Err("the file is not a JSON object".into());
-    }
-    strip_ours(doc);
-    let obj = doc.as_object_mut().expect("checked object");
-    let hooks = obj
-        .entry("hooks")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Some(hooks) = hooks.as_object_mut() else {
-        return Err("its \"hooks\" key is not an object".into());
-    };
-    let ours = hooks_json();
-    for (event, groups) in ours["hooks"].as_object().expect("built object") {
-        let slot = hooks
-            .entry(event.clone())
-            .or_insert_with(|| Value::Array(Vec::new()));
-        let Some(arr) = slot.as_array_mut() else {
-            return Err(format!("its \"hooks.{event}\" key is not an array"));
-        };
-        arr.extend(groups.as_array().expect("built array").iter().cloned());
-    }
-    Ok(())
+    HOOKS.merge(doc)
 }
 
 /// Which wired events a parsed `.gemini/settings.json` carries foremAIn's
 /// current entry for, and which it lacks.
 pub fn wired_events(doc: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
-    let (mut have, mut lack) = (Vec::new(), Vec::new());
-    for (hook, matcher, kind, _) in wiring() {
-        let ok = doc["hooks"][hook].as_array().is_some_and(|arr| {
-            arr.iter().any(|g| {
-                g.get("matcher").and_then(Value::as_str) == matcher
-                    && g["hooks"].as_array().is_some_and(|hs| {
-                        hs.iter()
-                            .any(|h| h["command"].as_str() == Some(command_for(kind).as_str()))
-                    })
-            })
-        });
-        if ok { have.push(hook) } else { lack.push(hook) }
-    }
-    (have, lack)
+    HOOKS.wired(doc)
 }
 
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
+    use serde_json::json;
 
     use super::*;
 

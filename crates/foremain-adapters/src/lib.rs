@@ -9,6 +9,7 @@
 pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
+mod common;
 pub mod gemini;
 pub mod harness;
 pub mod hermes;

@@ -31,9 +31,10 @@
 //! continuation prompt.
 
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::Rendered;
+use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "codex";
@@ -67,13 +68,6 @@ pub fn hook_name(kind: EventKind) -> &'static str {
         EventKind::ContextCompact => "PreCompact",
         EventKind::SessionEnd => "SessionEnd",
     }
-}
-
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
 }
 
 /// Quote one word for a POSIX shell, only when it needs it.
@@ -141,33 +135,20 @@ pub fn patch_paths(patch: &str) -> Vec<String> {
 /// input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
+    };
     ev.session_id = str_field(&v, "session_id");
     ev.cwd = str_field(&v, "cwd");
     ev.transcript = str_field(&v, "transcript_path");
-    ev.source = str_field(&v, "source").or_else(|| str_field(&v, "trigger"));
-    ev.continuing = v
-        .get("stop_hook_active")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    ev.source = first_str(&v, &["source", "trigger"]);
+    ev.continuing = first_bool(&v, &["stop_hook_active"]);
     if kind == EventKind::ToolBefore {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
         // A shell call may name its own directory; the command runs there.
         if let Some(dir) = str_field(&input, "workdir") {
-            ev.cwd = Some(match &ev.cwd {
-                Some(base) if !dir.starts_with('/') => {
-                    format!("{}/{dir}", base.trim_end_matches('/'))
-                }
-                _ => dir,
-            });
+            ev.cwd = Some(common::join_workdir(ev.cwd.as_deref(), dir));
         }
         let command = input.get("command").map_or_else(String::new, shell_command);
         ev.tool = Some(match name.as_str() {
@@ -197,53 +178,24 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     Ok(ev)
 }
 
+/// Codex's rules for its output: added context only at session start and
+/// prompt submit; before compaction it is shown to the person instead, so it
+/// is not lost; `systemMessage` on every wired event but `PreToolUse` and
+/// `SessionEnd`; `decision: block` to send the agent back.
+const STYLE: Style = Style {
+    hook_name,
+    context: |k| match k {
+        EventKind::SessionStart | EventKind::PromptSubmit => Context::Added,
+        EventKind::ContextCompact => Context::Shown,
+        EventKind::ToolBefore | EventKind::TurnEnd | EventKind::SessionEnd => Context::Dropped,
+    },
+    notices: |k| !matches!(k, EventKind::ToolBefore | EventKind::SessionEnd),
+    send_back: "block",
+};
+
 /// Render an outcome as Codex expects it for `kind`.
 pub fn render(kind: EventKind, outcome: &Outcome) -> Rendered {
-    if let Some(r) = &outcome.refusal {
-        return Rendered {
-            stdout: String::new(),
-            stderr: format!("{}\n", r.text),
-            exit: 2,
-        };
-    }
-    let mut obj = Map::new();
-    let mut notices = outcome.notices.clone();
-    if !outcome.context.is_empty() {
-        match kind {
-            EventKind::SessionStart | EventKind::PromptSubmit => {
-                obj.insert(
-                    "hookSpecificOutput".into(),
-                    json!({
-                        "hookEventName": hook_name(kind),
-                        "additionalContext": outcome.context.join("\n\n"),
-                    }),
-                );
-            }
-            // Codex takes no added context before compaction; show it to
-            // the person instead, so it is not lost.
-            EventKind::ContextCompact => notices.extend(outcome.context.iter().cloned()),
-            _ => {}
-        }
-    }
-    if let Some(reason) = &outcome.send_back
-        && kind == EventKind::TurnEnd
-    {
-        obj.insert("decision".into(), json!("block"));
-        obj.insert("reason".into(), json!(reason));
-    }
-    // `systemMessage` is a common field of every wired event except
-    // `PreToolUse` and `SessionEnd`.
-    if !notices.is_empty() && !matches!(kind, EventKind::ToolBefore | EventKind::SessionEnd) {
-        obj.insert("systemMessage".into(), json!(notices.join("\n")));
-    }
-    if obj.is_empty() {
-        return Rendered::default();
-    }
-    Rendered {
-        stdout: format!("{}\n", Value::Object(obj)),
-        stderr: String::new(),
-        exit: 0,
-    }
+    common::render_claude_style(&STYLE, kind, outcome)
 }
 
 /// The Codex hook each core event is wired to, its matcher, and its time
@@ -264,114 +216,48 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind, u32)> {
     ]
 }
 
+/// foremAIn's groups in `.codex/hooks.json`.
+const HOOKS: HooksFile = HooksFile {
+    prefix: COMMAND_PREFIX,
+    wiring,
+    named: false,
+    drop_empty: false,
+};
+
 /// The command a wired event runs.
 pub fn command_for(kind: EventKind) -> String {
-    format!("{COMMAND_PREFIX}{}", kind.name())
+    HOOKS.command(kind)
 }
 
 /// The `hooks` object foremAIn adds to `.codex/hooks.json`: one matcher
 /// group per wired event.
 pub fn hooks_json() -> Value {
-    let mut hooks = Map::new();
-    for (hook, matcher, kind, timeout) in wiring() {
-        let mut group = Map::new();
-        if let Some(m) = matcher {
-            group.insert("matcher".into(), json!(m));
-        }
-        group.insert(
-            "hooks".into(),
-            json!([{"type": "command", "command": command_for(kind), "timeout": timeout}]),
-        );
-        hooks.insert(hook.into(), Value::Array(vec![Value::Object(group)]));
-    }
-    json!({ "hooks": hooks })
-}
-
-/// True when a matcher group carries a foremAIn command.
-fn is_ours(group: &Value) -> bool {
-    group
-        .get("hooks")
-        .and_then(Value::as_array)
-        .is_some_and(|hs| {
-            hs.iter().any(|h| {
-                h.get("command")
-                    .and_then(Value::as_str)
-                    .is_some_and(|c| c.starts_with(COMMAND_PREFIX))
-            })
-        })
+    HOOKS.ours()
 }
 
 /// Remove every foremAIn matcher group from a parsed hooks file, dropping
 /// event arrays that become empty. Entries foremAIn did not write are kept
 /// as they were.
 pub fn strip_ours(doc: &mut Value) {
-    let Some(hooks) = doc.get_mut("hooks").and_then(Value::as_object_mut) else {
-        return;
-    };
-    let mut emptied = Vec::new();
-    for (event, groups) in hooks.iter_mut() {
-        if let Some(arr) = groups.as_array_mut() {
-            let before = arr.len();
-            arr.retain(|g| !is_ours(g));
-            if arr.is_empty() && before > 0 {
-                emptied.push(event.clone());
-            }
-        }
-    }
-    for e in emptied {
-        hooks.remove(&e);
-    }
+    HOOKS.strip(doc);
 }
 
 /// Add foremAIn's matcher groups to a parsed hooks file (after removing any
 /// earlier copy). Errors when the file is not shaped like a hooks file.
 pub fn merge_ours(doc: &mut Value) -> Result<(), String> {
-    if !doc.is_object() {
-        return Err("the file is not a JSON object".into());
-    }
-    strip_ours(doc);
-    let obj = doc.as_object_mut().expect("checked object");
-    let hooks = obj
-        .entry("hooks")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Some(hooks) = hooks.as_object_mut() else {
-        return Err("its \"hooks\" key is not an object".into());
-    };
-    let ours = hooks_json();
-    for (event, groups) in ours["hooks"].as_object().expect("built object") {
-        let slot = hooks
-            .entry(event.clone())
-            .or_insert_with(|| Value::Array(Vec::new()));
-        let Some(arr) = slot.as_array_mut() else {
-            return Err(format!("its \"hooks.{event}\" key is not an array"));
-        };
-        arr.extend(groups.as_array().expect("built array").iter().cloned());
-    }
-    Ok(())
+    HOOKS.merge(doc)
 }
 
-/// Which wired events a parsed hooks file carries foremAIn's current entry
+/// Which wired events a parsed hooks file carries foremAIn's current group
 /// for, and which it lacks.
 pub fn wired_events(doc: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
-    let (mut have, mut lack) = (Vec::new(), Vec::new());
-    for (hook, matcher, kind, _) in wiring() {
-        let ok = doc["hooks"][hook].as_array().is_some_and(|arr| {
-            arr.iter().any(|g| {
-                g.get("matcher").and_then(Value::as_str) == matcher
-                    && g["hooks"].as_array().is_some_and(|hs| {
-                        hs.iter()
-                            .any(|h| h["command"].as_str() == Some(command_for(kind).as_str()))
-                    })
-            })
-        });
-        if ok { have.push(hook) } else { lack.push(hook) }
-    }
-    (have, lack)
+    HOOKS.wired(doc)
 }
 
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
+    use serde_json::json;
 
     use super::*;
 
