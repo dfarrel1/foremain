@@ -339,6 +339,14 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r#"(?i)(\b\w*(?:log_?in|sign_?in|authenticate)[ \t]*\([ \t]*[^,()"'\n]+,[ \t]*["'])([^"'\n]+)"#,
         // Basic credentials built in code: "Basic " + btoa("user:x").
         r#"(?i)(Basic[ \t]*["']?[ \t]*\+[ \t]*(?:btoa|base64\.b64encode|Base64\.encode\w*)\([ \t]*b?["'][^:"'\n]+:)([^"'\n]+)"#,
+        // `name - 'x'`: a dash as the separator after a credential name.
+        r#"(?i)(\b[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|access[_-]?key)\w*[ \t]+-[ \t]+["'])([^"'\n]+)"#,
+        // A credential element's whole text: `<secret>{AQAAABAAA x}</secret>`.
+        r#"(?i)(<(?:[\w.-]*:)?(?:secret|password|passwd|token|apikey|api_key|privatekey|private_key)>)([^<]+)"#,
+        // Prose: `your API key is x`, `the token is x` (unquoted, random).
+        r#"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})"#,
+        // Docker's `"auth": "<base64>"` in a registry config.
+        r#"(?i)("auth"[ \t]*:[ \t]*")([A-Za-z0-9+/]{8,}={0,2})"#,
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
         r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
         r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
@@ -398,6 +406,13 @@ fn uuid_is_credential(name: &str) -> bool {
         .any(|w| n.contains(w));
     credential || UUID_VENDORS.iter().any(|v| n.contains(v))
 }
+
+/// A quoted value after a single word, with no operator (`vendor 'x'`),
+/// or a further quoted alternative after a value (`= 'x' | 'y'`): withheld
+/// when the value reads as random ([`reads_random`]).
+static QUOTED_AFTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    re(r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{16,200})(?:["']|\b)"#)
+});
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -628,6 +643,36 @@ pub fn secrets(input: &str) -> String {
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
     let s = quoted_and_shaped(&s);
+    let before = s.clone();
+    let s = QUOTED_AFTER_WORD.replace_all(&s, |c: &Captures<'_>| {
+        let whole = c.get(0).expect("match");
+        // An alternative after a value already withheld is a credential too.
+        let alternative = c[1].starts_with(['"', '\''])
+            && before[..whole.start()].ends_with(WITHHELD);
+        let word = c[1].split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        let digest = ["commit", "sha", "hash", "digest", "checksum", "version", "id", "uuid"]
+            .iter()
+            .any(|d| word.trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric()).ends_with(d));
+        // Unquoted after a bare word, a value needs 20 or more characters
+        // and is not a ULID (26 upper-case letters and digits, an event id).
+        let quoted = c[1].ends_with(['"', '\'']);
+        let ulid = c[2].len() == 26
+            && c[2]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
+        // Nor a path, nor a SHA-1 or SHA-256 in hexadecimal (a commit, a
+        // checksum).
+        let path = c[2].contains('/');
+        let sha = matches!(c[2].len(), 40 | 64) && c[2].bytes().all(|b| b.is_ascii_hexdigit());
+        let random = (reads_random(&c[2]) && (quoted || (c[2].len() >= 20 && !ulid && !path && !sha)))
+            || (alternative && c[2].len() >= 16);
+        if random && !digest && (alternative || !uuid_identifier(&c[1], &c[2])) {
+            let tail = &c[0][c[1].len() + c[2].len()..];
+            format!("{}{WITHHELD}{tail}", &c[1])
+        } else {
+            c[0].to_owned()
+        }
+    });
     adopted::withhold(&s, WITHHELD, &|before, v| {
         is_reference(v) || uuid_identifier(before, v)
     })
