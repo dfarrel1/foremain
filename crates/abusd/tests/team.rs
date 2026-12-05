@@ -200,6 +200,43 @@ fn directory_drives_the_team_and_removal_needs_no_restart() {
     // What reached A and B before the removal stays.
     assert_eq!(count(&a.content(NS), &from_c), 1);
 
+    // Each daemon records its relays for the hop spans (design 26.1): the
+    // accepted event from party-c, and the refusal after its removal, each
+    // with the relaying party and never the message.
+    let hops = |n: &Node| {
+        std::fs::read_to_string(n.home.join("state/foremain/otel/bus-hops.jsonl"))
+            .unwrap_or_default()
+    };
+    let refused_somewhere = [&a, &b].iter().any(|n| {
+        hops(n).lines().any(|l| {
+            l.contains("\"event_id\":\"01JCD4ZQ8N3W5X7Y9A2B4C7003\"")
+                && l.contains("\"outcome\":\"refused\"")
+                && (l.contains("\"reason\":\"unknown-signer\"")
+                    || l.contains("\"reason\":\"not-a-member\""))
+        })
+    });
+    assert!(
+        refused_somewhere,
+        "no refused relay hop:\n{}\n---\n{}",
+        hops(&a),
+        hops(&b)
+    );
+    let ha = hops(&a);
+    assert!(
+        ha.lines().any(
+            |l| l.contains("\"event_id\":\"01JCD4ZQ8N3W5X7Y9A2B4C7002\"")
+                && l.contains("\"hop\":\"relay\"")
+                && l.contains("\"outcome\":\"accepted\"")
+                && l.contains("\"party\":\"party-a\"")
+                && l.contains("\"origin_party\":\"party-c\"")
+        ),
+        "{ha}"
+    );
+    assert!(
+        !ha.contains("c to the team"),
+        "message text in the hop spool"
+    );
+
     // A directory that does not verify is refused and the last one kept.
     let mut bad = without_c.clone();
     bad["machines"][1]["key_id"] = "k_0000000000000000".into();
