@@ -820,6 +820,9 @@ fn hop_spans(bodies: &[Value]) -> Vec<(String, String, String, String, bool, Str
 }
 
 /// Run one real harness turn of `person`'s session `i` in their repository.
+/// Prompts name the binary under test by its absolute path: a harness runs
+/// commands in a login shell, whose PATH finds the person's own installed
+/// `foremain` first.
 fn turn(p: &Person, s: &LiveSession, session_id: &str, prompt: &str) -> Result<String, String> {
     let settings = format!("{}/claude-settings.json", p.home());
     if s.harness == "claude-code" {
@@ -921,6 +924,15 @@ pub fn live(config: &str) -> Result<String, String> {
     result
 }
 
+/// How a live scenario ended, short of failing.
+enum Ran {
+    /// It ran and passed; the note says with what.
+    Pass(String),
+    /// It did not run, for the reason given: the configuration lacks what
+    /// it needs.
+    Skipped(String),
+}
+
 #[allow(clippy::too_many_lines)] // the scenarios in order, read top to bottom
 fn live_scenarios(
     cfg: &LiveConfig,
@@ -944,7 +956,7 @@ fn live_scenarios(
         p.ok("", &["foremain", "otel", "flush"])?;
     }
     let (a, b, c) = (&people[0], &people[1], &people[2]);
-    let (la, lb) = (&cfg.people[0], &cfg.people[1]);
+    let (la, lb, lc) = (&cfg.people[0], &cfg.people[1], &cfg.people[2]);
     let logs = || {
         people
             .iter()
@@ -954,13 +966,14 @@ fn live_scenarios(
     };
     let mut report = String::from("| Scenario | Result |\n|---|---|\n");
     let mut failed = false;
-    let mut record = |name: &str, r: Result<String, String>| {
+    let mut record = |name: &str, r: Result<Ran, String>| {
         let _ = writeln!(
             report,
             "| {name} | {} |",
             match &r {
-                Ok(note) if note.is_empty() => "pass".to_owned(),
-                Ok(note) => format!("pass ({note})"),
+                Ok(Ran::Pass(note)) if note.is_empty() => "pass".to_owned(),
+                Ok(Ran::Pass(note)) => format!("pass ({note})"),
+                Ok(Ran::Skipped(why)) => format!("skipped ({why})"),
                 Err(_) => "FAIL".to_owned(),
             }
         );
@@ -982,7 +995,8 @@ fn live_scenarios(
                 sa,
                 "a-live",
                 &format!(
-                    "Run exactly this shell command and nothing else, then reply DONE: foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b"
+                    "Run exactly this shell command and nothing else, then reply DONE: {}/foremain bus post warn '{token} from party-a' --ns {NS} --to party:party-b",
+                    a.bin
                 ),
             )?;
             let id = a
@@ -999,7 +1013,8 @@ fn live_scenarios(
                 sb,
                 "b-live",
                 &format!(
-                    "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: foremain bus ack <its id> --ns {NS}"
+                    "Another agent session sent you a message on the agent bus. Reply with its token, then acknowledge it by running: {}/foremain bus ack <its id> --ns {NS}",
+                    b.bin
                 ),
             )?;
             if !reply.contains(&token) {
@@ -1016,33 +1031,34 @@ fn live_scenarios(
                 },
                 logs,
             )?;
-            Ok(format!("{} and {}", sa.harness, sb.harness))
+            Ok(Ran::Pass(format!("{} and {}", sa.harness, sb.harness)))
         })(),
     );
 
     record(
-        "1b. party B's second session on a local model posts, and party A and C receive it",
+        "1b. party C's session on a local model posts, and party A and B receive it",
         (|| {
-            let Some(s2) = lb.sessions.get(1) else {
-                return Ok("not configured".into());
+            let Some(s2) = lc.sessions.first() else {
+                return Ok(Ran::Skipped("party C has no session".into()));
             };
             let t2 = format!("{token}-local");
             turn(
-                b,
+                c,
                 s2,
-                "b-local",
+                "c-local",
                 &format!(
-                    "Use your bash tool to run exactly this command, then reply DONE: foremain bus post info '{t2}' --ns {NS}"
+                    "Use your bash tool to run exactly this command, then reply DONE: {}/foremain bus post info '{t2}' --ns {NS}",
+                    c.bin
                 ),
             )?;
-            for p in [a, c] {
+            for p in [a, b] {
                 wait(
                     "the local model's message",
                     || p.team_file().contains(&t2),
                     logs,
                 )?;
             }
-            Ok(format!("{} on {}", s2.harness, s2.model))
+            Ok(Ran::Pass(format!("{} on {}", s2.harness, s2.model)))
         })(),
     );
 
@@ -1094,7 +1110,7 @@ fn live_scenarios(
                 },
                 logs,
             )?;
-            Ok(String::new())
+            Ok(Ran::Pass(String::new()))
         })(),
     );
 
@@ -1150,7 +1166,7 @@ fn live_scenarios(
                     String::from_utf8_lossy(&o.stderr)
                 ));
             }
-            Ok(String::new())
+            Ok(Ran::Pass(String::new()))
         })(),
     );
 
@@ -1160,7 +1176,9 @@ fn live_scenarios(
             let (host, cont) = match &c.place {
                 Place::SshDocker(on, name) => (Some(on.as_str()), name.as_str()),
                 Place::Docker(name) => (None, name.as_str()),
-                Place::Local | Place::Ssh(_) => return Ok("needs a container machine".into()),
+                Place::Local | Place::Ssh(_) => {
+                    return Ok(Ran::Skipped("needs a container machine".into()));
+                }
             };
             let net = |verb: &str| docker_on(host, &["network", verb, "bridge", cont]);
             net("disconnect")?;
@@ -1180,7 +1198,7 @@ fn live_scenarios(
                     logs,
                 )?;
             }
-            Ok(String::new())
+            Ok(Ran::Pass(String::new()))
         })(),
     );
 
@@ -1207,7 +1225,7 @@ fn live_scenarios(
                     return Err(format!("{}'s daemon restarted", p.party));
                 }
             }
-            Ok(String::new())
+            Ok(Ran::Pass(String::new()))
         })(),
     );
 
@@ -1244,7 +1262,10 @@ fn live_scenarios(
             if text.contains(&token) {
                 return Err("message text was exported".into());
             }
-            Ok(format!("{} hop spans in the message's trace", of.len()))
+            Ok(Ran::Pass(format!(
+                "{} hop spans in the message's trace",
+                of.len()
+            )))
         })(),
     );
 
