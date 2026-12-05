@@ -67,7 +67,7 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 <div class="scroll"><table>
 <thead><tr><th>Control</th><th>Status</th><th>Test</th><th>Passing means</th></tr></thead>
 <tbody>
-<tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code></td><td>Zero misses and zero benign texts changed over foremAIn's own corpus; on gitleaks' and Nosey Parker's sets, no more than 3 of 1,017, 20 of 356 and 43 of 128 missed</td></tr>
+<tr><td>Redaction of credentials and personal data</td><td><span class="st ok">met</span></td><td><code>crates/foremain-core/tests/redaction_corpus.rs</code>, <code>crates/foremain/tests/redaction_independent.rs</code></td><td>Zero misses and zero benign texts changed over foremAIn's own corpus; on the gitleaks, Nosey Parker and detect-secrets sets, no more than 3 of 1,017, 20 of 356 and 43 of 128 missed</td></tr>
 <tr><td>Redaction on the bus and the phone</td><td><span class="st ok">met</span></td><td><code>the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone</code></td><td>No corpus credential in the bus file; no corpus sample in anything a paired phone is shown, which push notifications are made from</td></tr>
 <tr><td>Telemetry, audit receipt and share image carry no text</td><td><span class="st ok">met</span></td><td><code>no_text_content_leaves</code>, <code>no_text_content_leaves_the_bus_hops</code>, <code>no_text_from_the_logs_reaches_any_output</code>, <code>share_images_carry_the_biggest_finding_and_numbers_only</code>, and with the redaction corpus <code>no_corpus_sample_leaves_in_the_export</code>, <code>no_corpus_sample_reaches_any_audit_output</code></td><td>No marker string from any text field in the export, receipt, SVG or PNG</td></tr>
 <tr><td>Mutual TLS required between machines</td><td><span class="st ok">met</span></td><td><code>run_and_check_refusals</code>, <code>mutual_tls_own_party</code></td><td><code>abusd</code> refuses to run without a TLS key or on a plain endpoint; a certificate from another authority is refused</td></tr>
@@ -114,13 +114,13 @@ pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:var(--r
 </tbody></table></div>
 <p>"Before" is the redaction foremAIn used for its activity stream until this change, over the same corpus; it also changed 3 of the 26 benign texts. Through the real surfaces (posted with <code>foremain bus post</code>, read back by a paired phone from a running <code>foremain serve</code>) the misses are 0 of 189 credentials in the bus file and 0 of 357 samples on the phone.</p>
 <h2>Three sets foremAIn did not write</h2>
-<p>Each sample is a line with a secret in it; a miss is a sample with any secret part still in the output. User names, hosts and key ids are kept by design and are not counted.</p>
+<p>Each sample is a line with a secret in it; a miss is a sample with any secret part still in the output. User names, hosts and key ids are kept by design and are not counted. In the detect-secrets set the keyword cases name their secret; for the other cases the secret is taken to be the longest quoted string, else the longest token.</p>
 <div class="scroll"><table>
 <thead><tr><th>Set</th><th class="n">Samples</th><th>Tuned against</th><th class="n">Missed at its first measurement</th><th class="n">Missed now</th></tr></thead>
 <tbody>
 <tr><td>foremAIn's own corpus (above)</td><td class="n">357</td><td>yes</td><td class="n">256, by the activity stream's function that redaction replaced (#4)</td><td class="n">0, since #4</td></tr>
 <tr><td>gitleaks true positives, 214 rules (MIT)</td><td class="n">1,017</td><td>yes</td><td class="n">318, by the rules of #4</td><td class="n">3</td></tr>
-<tr><td>Nosey Parker examples, 163 rules (Apache 2.0)</td><td class="n">356</td><td>yes, since 52 were missed by the rules of #75</td><td class="n">75, by the rules of #4</td><td class="n">20</td></tr>
+<tr><td>Nosey Parker examples, 163 rules (Apache 2.0)</td><td class="n">356</td><td>yes, from #80, when the rules of #75 still missed 52</td><td class="n">75, by the rules of #4</td><td class="n">20</td></tr>
 <tr><td>detect-secrets test cases (Apache 2.0)</td><td class="n">128</td><td>no</td><td class="n">58, by the rules of #75</td><td class="n">43</td></tr>
 <tr><td><b>All four</b></td><td class="n"><b>1,858</b></td><td></td><td class="n"><b>707</b></td><td class="n"><b>66</b></td></tr>
 </tbody></table></div>
