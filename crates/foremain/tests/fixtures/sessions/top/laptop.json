@@ -52,7 +52,14 @@
    "cpu": 0.0,
    "rss": 0,
    "pid": 4244,
-   "account": "default"
+   "account": "default",
+   "waits": [
+    {
+     "on": "job build-15",
+     "next": "when it ends",
+     "job": "build-15"
+    }
+   ]
   },
   {
    "machine": "laptop",

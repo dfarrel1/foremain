@@ -2041,8 +2041,8 @@ BUSES has one row per bus and peer from each lane's health file (12.1): both dir
 The screen reads top to bottom in order of importance, one line per item, in aligned columns.
 
 ```
- foremain top  12:58:31 UTC   ◆ 1 need you   ● 4 working   ⏸ 3 stopped   ○ 4 waiting
- ▌laptop 6 · live (this computer) · load 3/8 · mem 5.1G free · / 41%   ▌runner 2 · 4s ago · load 1/4 · mem 6.2G free · / 22%
+ foremain top  12:58:31 UTC   ◆ 1 need you   ● 3 working   ○ 2 waiting   ! 2 stalled   ✓ 9 done   ⏸ 3 stopped
+ ▌laptop 6 · live (this computer) · load 3/8 · mem 5.1G free · / 41%   ▌runner 0 · 4s ago · relay up · slots 1/6 · queued 1
  ▌buildbox 4 · 4s ago · load 9/16 · mem 41G free · /scratch full in 1h40m
  SUMMARY  2 min ago   v hides
    needs you  release prep: approve the push
@@ -2051,13 +2051,22 @@ The screen reads top to bottom in order of importance, one line per item, in ali
   ◆ laptop    widgets  release prep              asks: Shall I push release/1.4 to origin?     5m
  ● WORKING  4
   ● laptop    widgets  Parser rewrite for the …  Tokenizer done; the grammar tests pass.      20s  ▁▁████
-  ● runner    queue    job build-17              running: 12:04 start widget image             1m
- ⏸ STUCK OR STOPPED  3
+ ! STALLED  2
+  ! laptop    gadgets  Fix the login redirect    job build-15 failed · exit 143 · error: test harness killed  40m
+  ! buildbox  widgets  Docs sweep                idle with nothing pending · holds track/docs-sweep           2h10
+ ⏸ STOPPED  3
   ⏸ buildbox  2 sessions on account team: week 100% · resets Dec 4 3:59am UTC   Widget fuzzing, Docs sweep
   ? buildbox  widgets  Benchmarks                state not readable by this version of foremain
- ○ WAITING FOR YOUR NEXT MESSAGE  4
-  ○ laptop    gadgets  Fix the login redirect    Fixed the redirect loop in auth.rs.         15m
-    + 2 quiet (no question or reply for 30 min): widgets 2   a shows them
+ ○ WAITING ON SOMETHING ALIVE  2
+  ○ laptop    widgets  Release notes             waits on background task: gh pr checks 212 · next when it ends   3m
+  ○ buildbox  widgets  Nightly soak              waits on wake · next 13:20Z                                     8m
+ ✓ DONE  9
+    + 9 closed out: widgets 6, gadgets 3   a shows them
+
+ JOBS  1 running · 1 queued · 1 failed
+  ● runner    job build-17      running: 12:04 start widget image                    1m
+  ○ runner    job build-18      queued                                              30s
+  ✗ runner    job build-15      FAILED exit 143 · error: test harness killed        40m
 
  ACCOUNTS   read laptop 3m ago · buildbox 4m ago   u hides
     laptop    default  5h 2% · week 64%                  4 sessions
@@ -2067,12 +2076,13 @@ The screen reads top to bottom in order of importance, one line per item, in ali
 
 | Part | What it shows |
 |---|---|
-| Header | Clock, then the count in each group across every computer |
-| Computers line | Each computer in its own colour (the same colour as its column on every row), its row count, how fresh its rows are, and its headroom (30.8): load against cores, memory free, and the disk that most needs a person, yellow when close and red when out of room or filling within two hours. A computer's chip moves whole to the next line when it does not fit; an SSH failure shows here in red |
+| Header | Clock, then the sessions across every computer counted as need you · working · waiting · stalled · done, then stopped when any are; a glance says whether anything is off the rails |
+| Computers line | Each computer in its own colour (the same colour as its column on every row), its session count, how fresh its rows are, and its headroom (30.8): load against cores, memory free, and the disk that most needs a person, yellow when close and red when out of room or filling within two hours. A computer's chip moves whole to the next line when it does not fit; an SSH failure shows here in red. A computer that holds a job queue carries the relay as a service line in its chip: up or down, slots used of total, jobs queued |
 | Summary | The digest the lens writes (`overview.json`): one line per category, item names shortened the same way as session names (27.3) |
-| Groups | Needs you (longest waiting first), working (latest first), stuck or stopped, waiting for your next message (latest first). Every computer's rows share one list per group |
+| Groups | Sessions only: needs you (longest waiting first), working (latest first), stalled, stopped, waiting on something alive (latest first), done. Every computer's sessions share one list per group (27.4) |
+| Jobs | A section of its own, never under a session heading: running and queued jobs with their age, each failed job once with its failure line (jobs that failed the same way as one line, 23.18) until a session names the job on the bus or in the session ledger (36.1), finished jobs for 10 minutes |
 | Session line | Mark, computer, project, name, account (only when a computer has more than one), what it is doing, time since its last real exchange, the last ten minutes of activity (`█` working, `▁` idle). Narrow screens drop the activity strip, then the project, then shorten the name; rows never wrap |
-| Folding | An unnamed session waiting with no question or reply for 30 minutes folds into one count per group, by project. Stopped sessions on one account for one reason fold into one line naming the account, the limit and its reset |
+| Folding | Done sessions fold into one count by project. Stopped sessions on one account for one reason fold into one line naming the account, the limit and its reset |
 | Accounts | One table: each account on each computer, its limits, the sessions using it; a used-up limit in red with its reset time |
 | Buses | One line: each bus's freshest peer and how long ago, red on a warning |
 
@@ -2084,7 +2094,7 @@ Every row comes from a row source: a command that prints a `top --json` document
 
 - **This computer.** `foremain top --json`: each Claude Code config directory's session registry (`~/.claude` is account `default`, each `~/.claude-acct-<name>` is account `<name>`), the transcript tail of each live session, and foremAIn's session registry for the other harnesses (4). The document also carries the account cache (`accounts`) and the bus health lines (`buses`).
 - **Another computer.** `sessions.machines` lists them; each is read every 10 seconds over SSH with `sessions.remote_cmd` (one command, or a map from computer to command; default `foremain top --json`). `sessions.routes` gives each computer's SSH names in order (`{host-b: [host-b, host-b-vpn]}`); the last one that connected is tried first, and an SSH exit 255 or a timeout moves to the next.
-- **A job runner.** `foremain top --json --queue <dir> --machine <name>` turns a job queue folder into rows: the relay (up while `STATUS` is younger than 60 seconds), each job in `running/` and `queue/` with the last line of its `run.log`, and each job finished in the last 30 minutes with its exit code. A runner that holds no sessions of its own is shown by running this on the machine that holds its queue, set as that runner's `remote_cmd`.
+- **A job runner.** `foremain top --json --queue <dir> --machine <name>` turns a job queue folder into rows: the relay (up while `STATUS` is younger than 60 seconds), each job in `running/` and `queue/` with the last line of its `run.log`, each job finished with exit 0 in the last 10 minutes, and each failed job of the last day with its exit code and failure line. The relay is a row with harness `relay`, which `top` shows in the computer's chip; job rows have harness `job` and show in the jobs section. The computer reading the rows drops a failed job once a bus message or a ledger entry from any computer, written at or after the job ended, names it (`session_view::drop_named_failures`, a whole-word match on the job's name), so a failure shows until a session has picked it up. A ledger entry names a job through a run it no longer marks running, what it is doing, its next step or why it closed (`session_view::ledger_text`); the run it started is not a pickup. A runner that holds no sessions of its own is shown by running this on the machine that holds its queue, set as that runner's `remote_cmd`.
 - **The bus.** Summaries a computer publishes to `sessions.bus` fill in for a computer that SSH cannot reach.
 
 `sessions.remote_cmd` and `sessions.routes` fall back to `~/.claude/lens/config.json`, which `session-top` reads today, so one file serves both while the dotfiles tools are retired. A `session-top --json` list is still read, its prompt-derived names shortened (27.3).
@@ -2105,11 +2115,21 @@ Names are at most 36 characters. The project column carries the repository, so n
 
 ### 27.4 States and limits
 
-A row's state is one of working, needs you, waiting, stopped, or unknown. Working, needs you and waiting follow the harness's status and the transcript (`session_view::classify`, unchanged from `session-top`).
+A row's state is one of working, needs you, idle, stopped, or unknown. Working, needs you and idle follow the harness's status and the transcript (`session_view::classify`, unchanged from `session-top`).
 
 Stopped comes from the account, not from transcript text. Each Claude Code account's current usage is read with `claude -p /usage` (run in an empty folder with that account's `CLAUDE_CONFIG_DIR`, no API key), at most every 10 minutes, in the background (on a thread in the `top` screen; as a separate `foremain sessions accounts` process from `top --json`, which another computer runs over SSH and which exits as soon as it prints), under a lock (`${XDG_STATE_HOME}/foremain/accounts.lock`), into `accounts.json`; Codex limits come from its rollout files. When an account's usage is younger than 30 minutes, a session on it is stopped exactly when a limit is used up (unless it is working), and a stop read from an old transcript line is cleared. Only a session whose account usage is not known keeps the transcript's word (`session_view::reconcile_limits`). Off with `sessions.accounts: false` or `FOREMAIN_ACCOUNTS=off`. A live session counts under the account its own process's `CLAUDE_CONFIG_DIR` names (read from `/proc/<pid>/environ` on Linux; unset is `default`), not the first config folder whose registry holds it: account folders often link `sessions/` and `projects/` to one shared folder, and then transcript limit notices are credited to no account. Written.
 
-A state value this version does not know (a newer computer sent it) is read as unknown and shown with the stuck and stopped rows; it never fails the computer's rows or the view.
+A session that is not working and not asking is one of three, each with its reason on its row (`session_view::rest`). Written.
+
+| State | When | Row |
+|---|---|---|
+| Waiting | It waits on a named thing that is alive: a background task or monitor it started, a scheduled wake or loop, a run it recorded in the ledger whose job is running or queued, an ask it raised that a person has not answered | `waits on <thing> · next <time or event>`, in the quiet colour |
+| Stalled | It waits on a thing that is dead or gone (the job of its recorded run failed, or finished more than 2 minutes ago with the session still idle), or the wait outlived its stated bound (a wake time more than 2 minutes past, a monitor past its expiry); or it waits on nothing and still holds open work: unless its ledger entry is closed, a branch other than `main` or `master` (the entry's, else the one checked out in the linked worktree it runs in, read from that worktree's `HEAD`; a main checkout's branch is shared and counts for no session), or a worktree | the reason, in the warning colour; counted in the header |
+| Done | It waits on nothing and holds no open work: its ledger entry is closed, or it has none and runs outside a linked worktree | folds into the done count |
+
+The wait is read on the computer the session runs on and sent in its row (`wait`: `on`, `next`, `dead`; `holds`). From the transcript's tail (`foremain_adapters::transcripts::claude`): a `Bash` call with `run_in_background` or a `Monitor` call whose task has no `<task-notification>` and no `TaskStop` after it; the last `ScheduleWakeup` (its `scheduledFor`), until a line after that time or a `stop`. From the session ledger: runs in state `running` and the loop cadence. From foremAIn's asks: a pending ask the session raised. The computer showing the rows settles waits on jobs against the job rows it holds (`session_view::settle`). A reply asked of another session on the bus and an open pull request's checks are designed as waits, not built; today such a wait shows only when the session watches it with a background task or a wake. A computer whose `foremain` sends no `wait` field shows its idle sessions as done.
+
+A state value this version does not know (a newer computer sent it) is read as unknown and shown with the stopped rows; it never fails the computer's rows or the view.
 
 ### 27.5 Going to a session
 
@@ -2117,7 +2137,7 @@ A state value this version does not know (a newer computer sent it) is read as u
 
 ### 27.6 Tests
 
-`crates/foremain/tests/fixtures/sessions/top/` holds three computers' `top --json` documents (a laptop, a build machine with a used-up account and a state from a newer version, a job runner). The tests in `crates/foremain/src/sessions/top.rs` render them in a test terminal and check group order, column alignment, names, folding, the accounts table, the limit reconciliation, narrow screens and every key. `session_view` tests cover naming, layout, reconciliation and column widths; `queue.rs` tests a queue folder; `accounts.rs` tests the usage parser.
+`crates/foremain/tests/fixtures/sessions/top/` holds three computers' `top --json` documents (a laptop, a build machine with a used-up account and a state from a newer version, a job runner). The tests in `crates/foremain/src/sessions/top.rs` render them in a test terminal and check group order, column alignment, names, folding, the accounts table, the limit reconciliation, narrow screens and every key. The fixtures carry a session waiting on a wake, one stalled on a failed job, one idle on an open branch, a queued, a failed and an old finished job, and the relay; the screen test checks the header counts, each reason, the jobs section and the relay's line. `session_view` tests cover naming, layout, reconciliation, column widths, waits, settling waits on jobs and naming failed jobs; the transcript reader's tests cover background tasks, monitors and wakes; `queue.rs` tests a queue folder; `accounts.rs` tests the usage parser.
 
 ### 27.7 Cut-over
 

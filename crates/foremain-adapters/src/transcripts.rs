@@ -36,6 +36,152 @@ pub struct Transcript {
     pub last_ts: Option<String>,
     /// The permission mode last recorded.
     pub permission: Permission,
+    /// What the session started and has not heard back from: background
+    /// tasks, monitors and its scheduled wake (design 27.4).
+    pub pending: Vec<Pending>,
+}
+
+/// A kind of thing a session waits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingKind {
+    /// A background command (`Bash` with `run_in_background`).
+    Task,
+    /// A `Monitor` watch.
+    Monitor,
+    /// A `ScheduleWakeup`.
+    Wake,
+}
+
+/// One thing a session started and has not heard back from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    /// Which kind.
+    pub kind: PendingKind,
+    /// The harness's task id (empty for a wake).
+    pub id: String,
+    /// What it is: the command's description, or its first words.
+    pub what: String,
+    /// When it was started (Unix seconds).
+    pub since: i64,
+    /// When it is due or expires (Unix seconds): a wake's time, a monitor's
+    /// expiry.
+    pub until: Option<i64>,
+}
+
+/// The ids in `<task-id>` tags.
+fn task_ids(s: &str) -> Vec<String> {
+    s.split("<task-id>")
+        .skip(1)
+        .filter_map(|x| {
+            x.split_once("</task-id>")
+                .map(|(id, _)| id.trim().to_owned())
+        })
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+/// Follow one transcript line's starts and ends of background work:
+/// `calls` maps a tool call's id to its kind and description until its
+/// result names the task.
+fn follow(
+    d: &Value,
+    kind: &str,
+    calls: &mut Vec<(String, PendingKind, String)>,
+    out: &mut Vec<Pending>,
+) {
+    let at = ts(d);
+    // A wake is over once anything happens after its time.
+    out.retain(|p| p.kind != PendingKind::Wake || at == 0 || p.until.is_none_or(|u| at < u));
+    let content = d.get("message").and_then(|m| m.get("content"));
+    let notice = match kind {
+        "queue-operation" => d.get("content").and_then(Value::as_str).unwrap_or(""),
+        "user" => content.and_then(Value::as_str).unwrap_or(""),
+        _ => "",
+    };
+    if notice.contains("<task-notification>") {
+        let done = task_ids(notice);
+        out.retain(|p| !done.contains(&p.id));
+    }
+    for x in content.and_then(Value::as_array).into_iter().flatten() {
+        let ty = x.get("type").and_then(Value::as_str).unwrap_or("");
+        if kind == "assistant" && ty == "tool_use" {
+            let name = x.get("name").and_then(Value::as_str).unwrap_or("");
+            let input = x.get("input").cloned().unwrap_or(Value::Null);
+            let s = |k: &str| {
+                input
+                    .get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let id = x.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+            let first = |c: String| c.split_whitespace().take(8).collect::<Vec<_>>().join(" ");
+            match name {
+                "Bash" if input.get("run_in_background").and_then(Value::as_bool) == Some(true) => {
+                    let what = Some(s("description")).filter(|w| !w.is_empty());
+                    calls.push((
+                        id,
+                        PendingKind::Task,
+                        what.unwrap_or_else(|| first(s("command"))),
+                    ));
+                }
+                "Monitor" => {
+                    let what = Some(s("description")).filter(|w| !w.is_empty());
+                    calls.push((
+                        id,
+                        PendingKind::Monitor,
+                        what.unwrap_or_else(|| first(s("command"))),
+                    ));
+                }
+                "ScheduleWakeup" => {
+                    out.retain(|p| p.kind != PendingKind::Wake);
+                    if input.get("stop").and_then(Value::as_bool) != Some(true) {
+                        calls.push((id, PendingKind::Wake, s("reason")));
+                    }
+                }
+                "TaskStop" | "KillShell" => {
+                    let t = Some(s("task_id"))
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or_else(|| s("shell_id"));
+                    out.retain(|p| p.id != t);
+                }
+                _ => {}
+            }
+        }
+        if ty == "tool_result" {
+            let tid = x.get("tool_use_id").and_then(Value::as_str).unwrap_or("");
+            let Some(i) = calls.iter().position(|c| c.0 == tid) else {
+                continue;
+            };
+            let (_, pk, what) = calls.remove(i);
+            let r = d.get("toolUseResult").cloned().unwrap_or(Value::Null);
+            let num = |k: &str| r.get(k).and_then(Value::as_i64);
+            let id = r
+                .get("backgroundTaskId")
+                .or_else(|| r.get("taskId"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let until = match pk {
+                PendingKind::Wake => num("scheduledFor").map(|ms| ms.div_euclid(1000)),
+                PendingKind::Monitor
+                    if r.get("persistent").and_then(Value::as_bool) != Some(true) =>
+                {
+                    num("timeoutMs").map(|ms| at + ms.div_euclid(1000))
+                }
+                _ => None,
+            };
+            if (pk == PendingKind::Wake && until.is_some()) || !id.is_empty() {
+                out.push(Pending {
+                    kind: pk,
+                    id,
+                    what,
+                    since: at,
+                    until,
+                });
+            }
+        }
+    }
 }
 
 fn ts(v: &Value) -> i64 {
@@ -74,6 +220,7 @@ fn text_parts(c: &Value, kind: &str) -> String {
 pub fn claude(text: &str, partial: bool) -> Transcript {
     let mut t = Transcript::default();
     let mut custom = false;
+    let mut calls = Vec::new();
     for (n, line) in text.lines().enumerate() {
         if partial && n == 0 {
             continue;
@@ -82,6 +229,9 @@ pub fn claude(text: &str, partial: bool) -> Transcript {
             continue;
         };
         let kind = d.get("type").and_then(Value::as_str).unwrap_or("");
+        if d.get("isSidechain").and_then(Value::as_bool) != Some(true) {
+            follow(&d, kind, &mut calls, &mut t.pending);
+        }
         if matches!(kind, "summary" | "custom-title" | "ai-title") {
             let s = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_owned);
             // A title a person set (`/rename`) wins over any later automatic one.
@@ -370,6 +520,58 @@ not json
             claude(renamed, false).title.as_deref(),
             Some("release prep"),
             "a title a person set wins over a later automatic one"
+        );
+    }
+
+    #[test]
+    fn claude_follows_background_work_until_it_reports_back() {
+        // Shapes from Claude Code 2.x transcripts: a background command, a
+        // monitor and a wake, each started by a tool call and named in the
+        // call's result; a task notification ends a task.
+        let text = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr checks 212 --watch","description":"Wait for PR 212 checks","run_in_background":true}}]},"timestamp":"2027-01-15T07:00:00.000Z"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"Command running in background with ID: b1"}]},"toolUseResult":{"backgroundTaskId":"b1"},"timestamp":"2027-01-15T07:00:01.000Z"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cargo test --workspace","run_in_background":true}}]},"timestamp":"2027-01-15T07:00:02.000Z"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"x"}]},"toolUseResult":{"backgroundTaskId":"b2"},"timestamp":"2027-01-15T07:00:03.000Z"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Monitor","input":{"command":"tail -f x","description":"soak progress","timeout_ms":600000}}]},"timestamp":"2027-01-15T07:00:04.000Z"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"Monitor started"}]},"toolUseResult":{"taskId":"m1","timeoutMs":600000,"persistent":false},"timestamp":"2027-01-15T07:00:05.000Z"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"ScheduleWakeup","input":{"delaySeconds":1800,"reason":"check the soak","prompt":"p"}}]},"timestamp":"2027-01-15T07:00:06.000Z"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","content":"Next wakeup scheduled"}]},"toolUseResult":{"scheduledFor":1800000000000},"timestamp":"2027-01-15T07:00:07.000Z"}
+{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<task-id>b2</task-id>\n<status>completed</status>\n</task-notification>","timestamp":"2027-01-15T07:05:00.000Z"}
+{"type":"user","isSidechain":true,"message":{"content":[{"type":"tool_result","tool_use_id":"t9","content":"x"}]},"timestamp":"2027-01-15T07:06:00.000Z"}"#;
+        let t = claude(text, false);
+        let got: Vec<(PendingKind, &str, &str)> = t
+            .pending
+            .iter()
+            .map(|p| (p.kind, p.id.as_str(), p.what.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (PendingKind::Task, "b1", "Wait for PR 212 checks"),
+                (PendingKind::Monitor, "m1", "soak progress"),
+                (PendingKind::Wake, "", "check the soak"),
+            ],
+            "the finished task b2 is gone"
+        );
+        let at = Timestamp::parse("2027-01-15T07:00:05Z").unwrap().unix;
+        assert_eq!(t.pending[1].until, Some(at + 600));
+        assert_eq!(t.pending[2].until, Some(1_800_000_000));
+
+        // A stopped task, a cancelled wake, and a wake whose time has come.
+        let more = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t5","name":"TaskStop","input":{"task_id":"b1"}}]},"timestamp":"2027-01-15T07:10:00.000Z"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t6","name":"ScheduleWakeup","input":{"stop":true}}]},"timestamp":"2027-01-15T07:10:01.000Z"}"#;
+        let t = claude(&format!("{text}\n{more}"), false);
+        assert_eq!(t.pending.len(), 1, "{:?}", t.pending);
+        assert_eq!(t.pending[0].kind, PendingKind::Monitor);
+        let woke =
+            r#"{"type":"user","message":{"content":"p"},"timestamp":"2027-01-15T08:00:00.000Z"}"#;
+        let fired = format!("{text}\n{woke}");
+        assert!(
+            claude(&fired, false)
+                .pending
+                .iter()
+                .all(|p| p.kind != PendingKind::Wake),
+            "a line after the wake time ends the wake"
         );
     }
 

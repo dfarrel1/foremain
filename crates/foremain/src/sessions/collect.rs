@@ -271,9 +271,82 @@ pub fn registry_live(ctx: &Ctx) -> Vec<SessionRecord> {
     out
 }
 
+/// The branch checked out in `dir` when `dir` is in a linked worktree (its
+/// `.git` file names its git folder, whose `HEAD` names the branch). None in
+/// a main checkout: sessions share one, so its branch is no session's own.
+pub fn worktree_branch(dir: &Path) -> Option<String> {
+    let top = dir.ancestors().find(|d| d.join(".git").exists())?;
+    let t = fs::read_to_string(top.join(".git")).ok()?;
+    let g = PathBuf::from(t.trim().strip_prefix("gitdir:")?.trim());
+    let git = if g.is_absolute() { g } else { top.join(g) };
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    head.trim()
+        .strip_prefix("ref: refs/heads/")
+        .map(str::to_owned)
+}
+
+/// The ledger entries and open asks of this computer's sessions, by
+/// session id, for what each waits on (design 27.4).
+struct Declared {
+    entries: BTreeMap<String, foremain_core::continuity::Entry>,
+    asks: BTreeMap<String, Vec<String>>,
+}
+
+impl Declared {
+    fn read(ctx: &Ctx) -> Declared {
+        let entries = super::ledger::load_all(ctx)
+            .into_iter()
+            .map(|e| (e.session_id.clone(), e))
+            .collect();
+        let mut asks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut skipped = Vec::new();
+        for l in super::asks::load_all(&ctx.asks(), &super::lens_asks(ctx), &mut skipped) {
+            if l.ask.status == foremain_core::ask::AskStatus::Open {
+                asks.entry(l.ask.session_id.clone())
+                    .or_default()
+                    .push(l.ask.title);
+            }
+        }
+        Declared { entries, asks }
+    }
+
+    /// What `sid` waits on, from its transcript's open work and what it
+    /// declared, and the open work it holds.
+    fn waits(
+        &self,
+        sid: &str,
+        t: &Transcript,
+        cwd: &str,
+        now: i64,
+    ) -> (Vec<session_view::Wait>, Option<String>) {
+        use transcripts::PendingKind;
+        let mut w: Vec<session_view::Wait> = t
+            .pending
+            .iter()
+            .map(|p| {
+                let kind = match p.kind {
+                    PendingKind::Task => "task",
+                    PendingKind::Monitor => "monitor",
+                    PendingKind::Wake => "wake",
+                };
+                session_view::started_wait(kind, &p.what, p.until, now)
+            })
+            .collect();
+        let (more, holds) = session_view::declared(
+            self.entries.get(sid),
+            self.asks.get(sid).map_or(&[][..], Vec::as_slice),
+            cwd,
+            worktree_branch(Path::new(cwd)).as_deref(),
+        );
+        w.extend(more);
+        (w, holds)
+    }
+}
+
 /// Every session on this computer, as `top` shows them.
 #[allow(clippy::similar_names, clippy::too_many_lines)]
 pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
+    let declared = Declared::read(ctx);
     let names = ctx.tab_names();
     let stats = ctx.probe.stats();
     let claude_tx = claude_transcripts(ctx);
@@ -300,6 +373,7 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             .pid
             .and_then(|p| stats.get(&p).copied())
             .unwrap_or((0.0, 0));
+        let (waits, holds) = declared.waits(&sid, &t, &e.cwd, ctx.now);
         rows.push(Row {
             machine: ctx.machine.clone(),
             harness: "claude-code".into(),
@@ -320,6 +394,8 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             account: e.account,
             tab,
             note: None,
+            waits,
+            holds,
         });
     }
     let codex_tx = codex_transcripts(ctx);
@@ -353,6 +429,7 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             last_prompt: &t.last_prompt,
         });
         let spoke = if t.spoke > 0 { t.spoke } else { last };
+        let (waits, holds) = declared.waits(&rec.session_id, &t, &cwd, ctx.now);
         rows.push(Row {
             machine: ctx.machine.clone(),
             harness: rec.harness.clone(),
@@ -374,6 +451,8 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             account: (rec.harness == "codex").then(|| "codex".to_owned()),
             tab,
             note: None,
+            waits,
+            holds,
         });
     }
     rows
@@ -399,6 +478,36 @@ pub fn file_mtime(p: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branch_from_head_only_in_a_linked_worktree() {
+        let d = tempfile::tempdir().unwrap();
+        let main = d.path().join("repo");
+        fs::create_dir_all(main.join(".git/worktrees/wt")).unwrap();
+        fs::create_dir_all(main.join("sub")).unwrap();
+        fs::write(main.join(".git/HEAD"), "ref: refs/heads/track/y\n").unwrap();
+        assert_eq!(
+            worktree_branch(&main.join("sub")),
+            None,
+            "a main checkout's branch is no session's own"
+        );
+        let wt = d.path().join("wt");
+        fs::create_dir_all(wt.join("sub")).unwrap();
+        fs::write(
+            wt.join(".git"),
+            format!("gitdir: {}\n", main.join(".git/worktrees/wt").display()),
+        )
+        .unwrap();
+        fs::write(
+            main.join(".git/worktrees/wt/HEAD"),
+            "ref: refs/heads/track/x\n",
+        )
+        .unwrap();
+        assert_eq!(worktree_branch(&wt.join("sub")).as_deref(), Some("track/x"));
+        fs::write(main.join(".git/worktrees/wt/HEAD"), "0123abcd\n").unwrap();
+        assert_eq!(worktree_branch(&wt), None, "detached");
+        assert_eq!(worktree_branch(&d.path().join("elsewhere")), None);
+    }
 
     struct Booted(i64);
     impl crate::sessions::ctx::Probe for Booted {
