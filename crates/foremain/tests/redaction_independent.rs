@@ -358,3 +358,51 @@ fn the_trufflehog_held_out_half_is_measured() {
     );
     assert!(held.1 <= 17 && tuning.1 <= 24, "{held:?} {tuning:?}");
 }
+
+/// Same rule lineage: betterleaks' true-positive tests for the rules
+/// gitleaks' set also has (MIT, `fixtures/betterleaks/LICENSE-MIT`, commit
+/// 641211421c9808df44769a74a96f8f854f771a81), in
+/// `fixtures/betterleaks/same-lineage-tests.json.gz`. Identifier and
+/// `skipReport` rules are left out, and any input already in the gitleaks
+/// or betterleaks sets. foremAIn's rules adopt gitleaks' set, which shares
+/// these rules' lineage, so a low count here is weaker evidence than on an
+/// independent set. Each sample is in a half by the SHA-256 of its input
+/// (first byte odd, held out), assigned before any measurement. The
+/// tuning half was measured first (0 of 294 missed, nothing tuned), then
+/// the held-out half once: 2 of 293 (the rules of #81: 15 and 14).
+#[test]
+fn the_same_lineage_betterleaks_tests_are_measured() {
+    let gz = std::fs::read(format!(
+        "{}/tests/fixtures/betterleaks/same-lineage-tests.json.gz",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut json = String::new();
+    flate2::read::GzDecoder::new(&gz[..])
+        .read_to_string(&mut json)
+        .unwrap();
+    let all: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+    let (mut held, mut tuning) = ((0, 0), (0, 0));
+    for s in &all {
+        let text = s["text"].as_str().unwrap();
+        let out = foremain_core::redact::text(text);
+        let missed = s["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| out.contains(p.as_str().unwrap()));
+        let half = if s["half"] == "held-out" {
+            &mut held
+        } else {
+            &mut tuning
+        };
+        half.0 += 1;
+        half.1 += usize::from(missed);
+    }
+    println!(
+        "betterleaks same lineage: held out {} of {} missed; tuning {} of {} missed",
+        held.1, held.0, tuning.1, tuning.0
+    );
+    assert_eq!((held.0, tuning.0), (293, 294));
+    assert!(held.1 <= 2 && tuning.1 == 0, "{held:?} {tuning:?}");
+}
