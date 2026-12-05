@@ -56,14 +56,14 @@ Without `--apply`, `adapter install` shows the change and writes nothing. In eac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/track-dark.webp">
-  <img src="docs/readme/track-light.webp" alt="foremain track start parser: the track record is picked up and a worktree is ready on branch track/parser." width="640">
+  <img src="docs/readme/track-light.webp" alt="foremain track start parser: the track record is picked up and a worktree is ready on branch track/parser.">
 </picture>
 
 **Sessions talk over the bus.** Agents in any harness post requests, decisions and status; a request stays open until someone acknowledges it. `abusd` carries the bus between computers over TLS, signed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/bus-dark.webp">
-  <img src="docs/readme/bus-light.webp" alt="foremain bus watch: requests, an acknowledgement, an owner's decision and status lines from sessions on three computers." width="780">
+  <img src="docs/readme/bus-light.webp" alt="foremain bus watch: requests, an acknowledgement, an owner's decision and status lines from sessions on three computers.">
 </picture>
 
 Every picture here is the `foremain` 0.1.0 release binary, run in a terminal against an example repository and fixture sessions on three computers.
@@ -82,11 +82,11 @@ Every picture here is the `foremain` 0.1.0 release binary, run in a terminal aga
 | [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Experimental |
 | [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
-Built means code and tests in this repository; written means code and tests on fixture input, not yet run against the real tool. Every command, grouped by area: [docs/commands.md](docs/commands.md).
+Every command, grouped by area, is in [docs/commands.md](docs/commands.md).
 
 ## Skill evals
 
-Each skill is scored on cases in [evals/](evals/), run once with the skill installed and once without it. A case scores the weight of its passed graders over their total: commands the skill calls for, required content, and a rubric judged by Claude Haiku. Each skill has one over-application case, where the right behaviour is to leave the skill unused.
+Each skill is scored on cases in [evals/](evals/), run with the skill installed and without it. A case scores the weight of its passed graders over their total: commands the skill calls for, required content, and a rubric judged by Claude Haiku. Each skill has one over-application case, where the right behaviour is to leave the skill unused.
 
 The agent under test is **Codex CLI 0.172.0**, run by `cargo xtask eval-codex --tag published`. Claude Code scores are added when its run completes.
 
