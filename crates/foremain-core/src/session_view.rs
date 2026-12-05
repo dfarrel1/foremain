@@ -1884,8 +1884,8 @@ mod tests {
     fn titles_from_prompts_drop_boilerplate_and_stay_short() {
         let cases = [
             (
-                "The operator's words, verbatim: \"the release notes page needs a table of contents ... the anchors could be clearer\"", // no-personal: allow
-                "The release notes page needs a table…",
+                "The operator's words, verbatim: \"the release notes page needs an index ... the anchors could be clearer\"", // no-personal: allow
+                "The release notes page needs an…",
             ),
             (
                 "The operator's instruction, verbatim: fix the login redirect. Then run the tests.", // no-personal: allow

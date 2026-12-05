@@ -166,9 +166,7 @@ impl Kind {
             Kind::PrivateWord => {
                 "the word names the maintainer, an employer, a computer or another project"
             }
-            Kind::QuotedWords => {
-                "a quick chat message is not published as a person's words"
-            }
+            Kind::QuotedWords => "a quick chat message is not published as a person's words",
         }
     }
 
@@ -408,15 +406,18 @@ mod tests {
     fn quoted_words_are_found() {
         for text in [
             "The owner's words, which this design has to satisfy:", // no-personal: allow
-            "The operator’s words (5 Dec 2026): \"x\"", // no-personal: allow
-            "a rule (the operator, 28 Nov 2026)", // no-personal: allow
-            "(operator, 2026-11-19)", // no-personal: allow
-            "The hypothesis, verbatim: \"x\"", // no-personal: allow
+            "The operator’s words (5 Dec 2026): \"x\"",             // no-personal: allow
+            "a rule (the operator, 28 Nov 2026)",                   // no-personal: allow
+            "(operator, 2026-11-19)",                               // no-personal: allow
+            "The hypothesis, verbatim: \"x\"",                      // no-personal: allow
         ] {
             assert_eq!(kinds("docs/x.md", text), vec![Kind::QuotedWords], "{text}");
         }
         assert_clean("x.md", "Decided 28 Nov 2026: the gate reads the file.");
-        assert_clean("x.md", "the operator's direction; an owner, a party; verbatim copies");
+        assert_clean(
+            "x.md",
+            "the operator's direction; an owner, a party; verbatim copies",
+        );
         assert_clean("x.md", "One token: one owner, 30 days.");
     }
 
