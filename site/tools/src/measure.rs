@@ -5,6 +5,12 @@
 //! | `adapters` | the entries of `ADAPTERS` in `crates/foremain/src/adapter_cmd.rs`: the harnesses `foremain adapter install` accepts |
 //! | `guard-cases` | the sum of the case minimums in `t.finish(<suite>, <n>)` in `crates/foremain/tests/parity_guards.rs`: the guard corpus each harness's hook input replays (a suite fails when fewer cases run) |
 //! | `tests` | the `#[test]` functions under `crates/`, rounded down to a multiple of 50, written `<n>+` |
+//!
+//! A `<n>+` figure is a floor. The page may lag the tree by up to
+//! [`FLOOR_LAG`] steps, so a pull request that adds tests does not have to
+//! touch the page; it fails when it claims more than the tree holds or lags
+//! further. The pages workflow writes the current figure into the page it
+//! publishes, so the live page is never behind.
 //! | `skills` | the directories under `skills/` that hold a `SKILL.md` |
 
 use std::fs;
@@ -69,13 +75,35 @@ fn count_tests(dir: &Path, n: &mut usize) {
     }
 }
 
+/// The step a `<n>+` figure is rounded down to.
+const STEP: usize = 50;
+
+/// How many steps a `<n>+` figure on the page may lag the tree.
+pub const FLOOR_LAG: usize = 2;
+
+/// Whether the page's `said` agrees with the tree's `measured`; the reason
+/// when it does not. Exact figures must match. A `<n>+` floor must not exceed
+/// the tree, and may lag it by at most [`FLOOR_LAG`] steps.
+pub fn agrees(said: &str, measured: &str) -> Result<(), String> {
+    let floor = |v: &str| v.strip_suffix('+').and_then(|n| n.parse::<usize>().ok());
+    match (floor(said), floor(measured)) {
+        (Some(s), Some(m)) if s > m => Err(format!("says {said}, more than the tree's {measured}")),
+        (Some(s), Some(m)) if m - s > FLOOR_LAG * STEP => Err(format!(
+            "says {said}, more than {FLOOR_LAG} steps of {STEP} behind the tree's {measured}"
+        )),
+        (Some(_), Some(_)) => Ok(()),
+        _ if said == measured => Ok(()),
+        _ => Err(format!("says {said}, the tree gives {measured}")),
+    }
+}
+
 fn tests() -> Result<String, String> {
     let mut n = 0;
     count_tests(&root().join("crates"), &mut n);
     if n == 0 {
         return Err("crates/: no #[test] functions found".into());
     }
-    Ok(format!("{}+", n / 50 * 50))
+    Ok(format!("{}+", n / STEP * STEP))
 }
 
 fn skills() -> Result<String, String> {
@@ -95,4 +123,20 @@ pub fn all() -> Result<Vec<(&'static str, String)>, String> {
         ("tests", tests()?),
         ("skills", skills()?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agrees;
+
+    #[test]
+    fn a_floor_may_lag_two_steps_and_never_overclaim() {
+        assert!(agrees("1200+", "1200+").is_ok());
+        assert!(agrees("1200+", "1250+").is_ok());
+        assert!(agrees("1200+", "1300+").is_ok());
+        assert!(agrees("1200+", "1350+").is_err());
+        assert!(agrees("1250+", "1200+").is_err());
+        assert!(agrees("7", "7").is_ok());
+        assert!(agrees("7", "8").is_err());
+    }
 }

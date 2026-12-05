@@ -1,7 +1,8 @@
 # The landing page: site/, checked on every pull request that touches it or
 # anything it measures, and published to GitHub Pages from main.
 #
-# `site/tools check` fails when a number on the page differs from the tree,
+# `site/tools check` fails when a number on the page differs from the tree
+# (a "<n>+" floor may lag by two steps of 50, never overclaim),
 # a terminal capture is missing, a placeholder is left, a box is cut off or
 # the page scrolls sideways at 1440 or 390 px, or any text misses its
 # contrast ratio, in the light and the dark scheme.
@@ -85,6 +86,11 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "::notice::GitHub Pages is not set to deploy from GitHub Actions; the page was checked, not deployed."
           fi
+      # A "<n>+" floor on the page may lag the tree by two steps in a pull
+      # request; the published page carries the current figure.
+      - name: write the current numbers into the published page
+        if: ${{ steps.pages.outputs.deploy == 'true' }}
+        run: cargo run --quiet --locked --manifest-path site/tools/Cargo.toml -- measure --write
       - name: leave out what is not part of the page
         if: ${{ steps.pages.outputs.deploy == 'true' }}
         run: rm -rf site/tools site/README.md site/.gitignore
