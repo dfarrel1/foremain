@@ -416,6 +416,7 @@ pub fn run(
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
+    let mut last_retention: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -482,6 +483,22 @@ pub fn run(
                 // Status lines, posted to the bus only when one changes (25.5).
                 if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {
                     eprintln!("keeper: {l}");
+                }
+                // Retention, once a day, when retention.days is set (39.10).
+                if last_retention.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
+                    last_retention = Some(Instant::now());
+                    let config = ctx
+                        .env
+                        .get("XDG_CONFIG_HOME")
+                        .filter(|s| s.starts_with('/'))
+                        .map_or_else(|| ctx.home.join(".config"), std::path::PathBuf::from)
+                        .join("foremain/config.yaml");
+                    let state = ctx.state.parent().unwrap_or(&ctx.state);
+                    if let Some(l) =
+                        crate::retention_cmd::keeper_pass(state, &ctx.state, &config, ctx.now)
+                    {
+                        eprintln!("keeper: {l}");
+                    }
                 }
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {

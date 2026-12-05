@@ -1,7 +1,9 @@
 //! `foremain retention`: keep nothing older than a set period in any store
 //! foremAIn writes (design 39.10). A dry run unless `--apply`; off until a
 //! period is set with `--days` or `retention.days` in
-//! `${XDG_CONFIG_HOME}/foremain/config.yaml`.
+//! `${XDG_CONFIG_HOME}/foremain/config.yaml`. Each run that removes writes
+//! one `retention.run` line to `audit.jsonl` with the counts per store; the
+//! keeper runs it once a day when `retention.days` is set.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,9 +90,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, want: &dyn Fn(&str) -> bool) {
     }
 }
 
-fn period(m: &ArgMatches, config: &Path) -> Result<Option<u32>, String> {
-    if let Some(d) = m.get_one::<u32>("days") {
-        return Ok(Some(*d));
+fn period(days: Option<u32>, config: &Path) -> Result<Option<u32>, String> {
+    if let Some(d) = days {
+        return Ok(Some(d));
     }
     let text = match fs::read_to_string(config) {
         Ok(t) => t,
@@ -194,6 +196,61 @@ fn sweep(state: &Path, cutoff: i64, apply: bool) -> (Vec<Item>, bool) {
     (items, failed)
 }
 
+/// Append one `retention.run` line to `<own_state>/audit.jsonl`: the
+/// period, the cutoff, and each store file changed with its line count.
+fn audit(own_state: &Path, now: i64, days: u32, cutoff: &str, items: &[Item], via: &str) {
+    let changed: Vec<&Item> = items.iter().filter(|i| i.action != "keep").collect();
+    let line = serde_json::json!({
+        "schema_version": 1,
+        "at": foremain_core::time::Timestamp::from_unix(now).to_string(),
+        "kind": "retention.run",
+        "via": via,
+        "days": days,
+        "cutoff": cutoff,
+        "removed_lines": changed.iter().map(|i| i.removed_lines).sum::<usize>(),
+        "files": changed,
+    });
+    if let Err(e) = crate::hook::state::append_log(&own_state.join("audit.jsonl"), &line.to_string()) {
+        eprintln!("foremain retention: audit.jsonl: {e}");
+    }
+}
+
+/// One keeper pass (design 39.10): once a UTC day, when `retention.days`
+/// is set in `config_file`, remove what is older than the period from the
+/// stores under `state` (`${XDG_STATE_HOME}`) and write the audit line.
+/// `own_state` is `${XDG_STATE_HOME}/foremain`. Returns a line for the
+/// keeper's log when it ran or could not.
+pub fn keeper_pass(state: &Path, own_state: &Path, config_file: &Path, now: i64) -> Option<String> {
+    let days = match period(None, config_file) {
+        Ok(Some(d)) => d,
+        Ok(None) => return None,
+        Err(e) => return Some(format!("retention: {e}")),
+    };
+    let mark = own_state.join("sessions/keeper/retention.last");
+    let today = foremain_core::time::Timestamp::from_unix(now).to_string()[..10].to_owned();
+    if fs::read_to_string(&mark).is_ok_and(|t| t.trim() == today) {
+        return None;
+    }
+    // Marked first: a failing run is reported once a day, not every pass.
+    if let Err(e) = mark
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(&mark, &today))
+    {
+        return Some(format!("retention: {}: {e}", mark.display()));
+    }
+    let cutoff = now - i64::from(days) * 86_400;
+    let (items, failed) = sweep(state, cutoff, true);
+    let cutoff_ts = foremain_core::time::Timestamp::from_unix(cutoff).to_string();
+    audit(own_state, now, days, &cutoff_ts, &items, "keeper");
+    let removed: usize = items.iter().map(|i| i.removed_lines).sum();
+    let files = items.iter().filter(|i| i.action != "keep").count();
+    Some(format!(
+        "retention: {days} days; removed {removed} line(s) from {files} file(s){}",
+        if failed { "; some files could not be changed" } else { "" }
+    ))
+}
+
 pub fn run(m: &ArgMatches) -> ExitCode {
     let paths = foremain_sys::paths::Paths::from_process();
     // Paths::state and ::config name foremAIn's own directories; the bus
@@ -204,7 +261,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     let state = own_state.parent().unwrap_or(&own_state).to_path_buf();
     let config_file = own_config.join("config.yaml");
-    let days = match period(m, &config_file) {
+    let days = match period(m.get_one::<u32>("days").copied(), &config_file) {
         Ok(Some(d)) => d,
         Ok(None) => {
             println!(
@@ -229,6 +286,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let apply = m.get_flag("apply");
     let (items, failed) = sweep(&state, cutoff, apply);
     let cutoff_ts = foremain_core::time::Timestamp::from_unix(cutoff).to_string();
+    if apply {
+        audit(&own_state, now, days, &cutoff_ts, &items, "command");
+    }
     if m.get_flag("json") {
         println!(
             "{}",
@@ -258,5 +318,52 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: i64 = 86_400;
+
+    #[test]
+    fn the_keeper_applies_the_period_once_a_day_and_audits_each_run() {
+        let t = tempfile::tempdir().unwrap();
+        let state = t.path().join("state");
+        let own = state.join("foremain");
+        let config = t.path().join("config.yaml");
+        let now = foremain_core::time::Timestamp::parse("2026-12-05T12:00:00Z").unwrap().unix;
+        let old = foremain_core::time::Timestamp::from_unix(now - 40 * DAY).to_string();
+        let new = foremain_core::time::Timestamp::from_unix(now - DAY).to_string();
+        fs::create_dir_all(&own).unwrap();
+        let log = own.join("deliver.log");
+        fs::write(&log, format!("{old} OLD\n{new} NEW\n")).unwrap();
+
+        // No period: nothing happens and nothing is logged.
+        assert_eq!(keeper_pass(&state, &own, &config, now), None);
+        assert!(fs::read_to_string(&log).unwrap().contains("OLD"));
+
+        fs::write(&config, "retention:\n  days: 30\n").unwrap();
+        let line = keeper_pass(&state, &own, &config, now).unwrap();
+        assert!(line.contains("removed 1 line(s) from 1 file(s)"), "{line}");
+        let text = fs::read_to_string(&log).unwrap();
+        assert!(!text.contains("OLD") && text.contains("NEW"), "{text}");
+        let audit = fs::read_to_string(own.join("audit.jsonl")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(audit.lines().last().unwrap()).unwrap();
+        assert_eq!(v["kind"], "retention.run");
+        assert_eq!(v["via"], "keeper");
+        assert_eq!(v["days"], 30);
+        assert_eq!(v["removed_lines"], 1);
+        assert_eq!(v["files"][0]["path"], "foremain/deliver.log");
+
+        // The same day again: nothing runs.
+        fs::write(&log, format!("{old} OLD2\n")).unwrap();
+        assert_eq!(keeper_pass(&state, &own, &config, now + 60), None);
+        assert!(fs::read_to_string(&log).unwrap().contains("OLD2"));
+        // The next day: it runs again.
+        assert!(keeper_pass(&state, &own, &config, now + DAY).is_some());
+        assert!(!fs::read_to_string(&log).unwrap().contains("OLD2"));
+        assert_eq!(fs::read_to_string(own.join("audit.jsonl")).unwrap().lines().count(), 2);
     }
 }
