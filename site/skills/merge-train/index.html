@@ -7,6 +7,7 @@
 <meta name="description" content="merge-train: The four causes of serial merge conflicts when several agents push to one repository, the one-holder merge slot for shared core, and an overlap check that finds a conflict before it lands.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,42 +43,218 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · merge-train</p>
-<h1>Many agents' pull requests, no conflict pile-up</h1>
-<p class="dek">The four causes of serial merge conflicts when several agents push to one repository, the one-holder merge slot for shared core, and an overlap check that finds a conflict before it lands. Use it for: more than two sessions opening pull requests to one repository.</p>
+<h1>Many agents&#x27; pull requests, no conflict pile-up</h1>
+<p class="dek">When several agents push to one repository, one merge moves a shared line and every other open pull request conflicts. merge-train keeps them in an order that does not.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill and <code>foremain pr overlap</code></i></li></ul>
+</div>
+<div><p class="caplabel">Two open pull requests here already conflict with main</p><div class="stage skill-cap" data-box="output"><div class="stage-head"><span><b><code>foremain pr overlap</code></b> · run on this repository while this page was built</span></div>
+<div class="term"><pre class="term-lines">$ foremain pr overlap
+<span class="bad">CONFLICTS-WITH-TRUNK</span> #22 feat/unschmuckify-skill
+<span class="bad">CONFLICTS-WITH-TRUNK</span> #16 docs/design-33-34-rewrites-adapters
+<span class="y">SHARED</span> docs/design.md: #31 #22 #16</pre></div>
+<div class="stage-foot">Two open pull requests no longer merge with main, and three change docs/design.md. #22 and #16 rebase; #31&#x27;s owner talks to both before merging.</div></div></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 350" role="img" aria-label="Five pull requests roll onto main in merge order: #1, the core PR holding the merge slot, then #2 and #3, a stack, then #4 and #5, additive docs and data. The overlap check stops #3 because it conflicts with trunk; #3 is diverted to a siding, rebased onto the new main with its tests rerun, and couples in its place while #4 and #5 keep arriving behind it.">
+<line x1="34" y1="242" x2="34" y2="258" class="tie"/>
+<line x1="60" y1="242" x2="60" y2="258" class="tie"/>
+<line x1="86" y1="242" x2="86" y2="258" class="tie"/>
+<line x1="112" y1="242" x2="112" y2="258" class="tie"/>
+<line x1="138" y1="242" x2="138" y2="258" class="tie"/>
+<line x1="164" y1="242" x2="164" y2="258" class="tie"/>
+<line x1="190" y1="242" x2="190" y2="258" class="tie"/>
+<line x1="216" y1="242" x2="216" y2="258" class="tie"/>
+<line x1="242" y1="242" x2="242" y2="258" class="tie"/>
+<line x1="268" y1="242" x2="268" y2="258" class="tie"/>
+<line x1="294" y1="242" x2="294" y2="258" class="tie"/>
+<line x1="320" y1="242" x2="320" y2="258" class="tie"/>
+<line x1="346" y1="242" x2="346" y2="258" class="tie"/>
+<line x1="372" y1="242" x2="372" y2="258" class="tie"/>
+<line x1="398" y1="242" x2="398" y2="258" class="tie"/>
+<line x1="424" y1="242" x2="424" y2="258" class="tie"/>
+<line x1="450" y1="242" x2="450" y2="258" class="tie"/>
+<line x1="476" y1="242" x2="476" y2="258" class="tie"/>
+<line x1="502" y1="242" x2="502" y2="258" class="tie"/>
+<line x1="528" y1="242" x2="528" y2="258" class="tie"/>
+<line x1="554" y1="242" x2="554" y2="258" class="tie"/>
+<line x1="580" y1="242" x2="580" y2="258" class="tie"/>
+<line x1="606" y1="242" x2="606" y2="258" class="tie"/>
+<line x1="632" y1="242" x2="632" y2="258" class="tie"/>
+<line x1="658" y1="242" x2="658" y2="258" class="tie"/>
+<line x1="684" y1="242" x2="684" y2="258" class="tie"/>
+<line x1="710" y1="242" x2="710" y2="258" class="tie"/>
+<line x1="736" y1="242" x2="736" y2="258" class="tie"/>
+<line x1="762" y1="242" x2="762" y2="258" class="tie"/>
+<line x1="788" y1="242" x2="788" y2="258" class="tie"/>
+<line x1="814" y1="242" x2="814" y2="258" class="tie"/>
+<line x1="840" y1="242" x2="840" y2="258" class="tie"/>
+<line x1="866" y1="242" x2="866" y2="258" class="tie"/>
+<line x1="892" y1="242" x2="892" y2="258" class="tie"/>
+<line x1="10" y1="250" x2="905" y2="250" class="rail"/>
+<path d="M200 250 C 245 250, 245 112, 295 112 L 520 112 C 570 112, 570 250, 620 250" class="rail"/>
+<text x="20" y="190" class="sm q">open PRs</text>
+<text x="20" y="210" class="sm q">arrive →</text>
+<rect x="905" y="194" width="85" height="58" rx="4" class="oac"/>
+<text x="947" y="229" class="b mo lg ac" text-anchor="middle">main</text>
+<text x="20" y="24" class="sm mo b q">bus</text>
+<text x="20" y="46" class="sm mo wa">warn  MERGE SLOT: #1 core</text>
+<text x="20" y="66" class="sm mo ac mt-bus2 an">info  SLOT FREE: #1</text>
+<rect x="356" y="59" width="104" height="46" rx="7" class="nofill" style="stroke:var(--quiet);stroke-width:1.5;stroke-dasharray:5 4"/>
+<text x="408" y="87" class="sm q" text-anchor="middle">#3 rebased</text>
+<rect x="296" y="14" width="224" height="44" rx="6" class="pn"/>
+<rect x="296" y="14" width="224" height="44" rx="6" class="owa tr mt-hl an"/>
+<text x="408" y="41" class="sm" text-anchor="middle">rebase onto main, rerun tests</text>
+<line x1="130" y1="254" x2="130" y2="272" class="rail" style="stroke-width:2"/>
+<rect x="112" y="272" width="36" height="52" rx="8" class="pn"/>
+<circle cx="130" cy="286" r="9" class="fcr tr mt-lampr an"/>
+<circle cx="130" cy="310" r="9" class="fac mt-lampg an"/>
+<text x="160" y="292" class="sm mo">overlap check</text>
+<text x="160" y="314" class="sm mo b cr tr mt-tag an">CONFLICTS-WITH-TRUNK #3</text>
+<text x="990" y="300" class="q" text-anchor="end">Merge core-slot PRs first,</text>
+<text x="990" y="322" class="q" text-anchor="end">then stacks in order, then additive PRs</text>
+<g class="mt-c1 an" style="--ax:-937px;--ay:0px">
+<g class="mt-flag an">
+<line x1="809" y1="197" x2="809" y2="173" class="rail" style="stroke-width:2"/>
+<rect x="809" y="171" width="46" height="20" rx="2" class="owa"/>
+<text x="832" y="185.5" class="sm b wa mo" text-anchor="middle">SLOT</text>
+</g>
+<rect x="795" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="847" y="217" class="b mo" text-anchor="middle">#1</text>
+<text x="847" y="235" class="sm" text-anchor="middle">core slot</text>
+<circle cx="897" cy="199" r="10" class="oac mt-k1 an"/>
+<path d="M892.0 199 l4 4 l7 -8" class="lnk mt-k1 an" style="stroke-width:2"/>
+<circle cx="817" cy="244" r="6" class="fq"/>
+<circle cx="877" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c2 an" style="--ax:-827px;--ay:0px">
+<rect x="685" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="737" y="217" class="b mo" text-anchor="middle">#2</text>
+<text x="737" y="235" class="sm" text-anchor="middle">stack 1</text>
+<circle cx="787" cy="199" r="10" class="oac mt-k2 an"/>
+<path d="M782.0 199 l4 4 l7 -8" class="lnk mt-k2 an" style="stroke-width:2"/>
+<circle cx="707" cy="244" r="6" class="fq"/>
+<circle cx="767" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c3 an" style="--ax:-717px;--ay:0px;--bx:-547px;--by:0px;--cx:-427px;--cy:0px;--dx:-365px;--dy:-80px;--ex:-219px;--ey:-138px;--fx:-97px;--fy:-134px;--gx:-37px;--gy:-50px">
+<rect x="575" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="627" y="217" class="b mo" text-anchor="middle">#3</text>
+<text x="627" y="235" class="sm" text-anchor="middle">stack 2</text>
+<circle cx="677" cy="199" r="10" class="oac mt-k3 an"/>
+<path d="M672.0 199 l4 4 l7 -8" class="lnk mt-k3 an" style="stroke-width:2"/>
+<circle cx="597" cy="244" r="6" class="fq"/>
+<circle cx="657" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c4 an" style="--ax:-607px;--ay:0px">
+<rect x="465" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="517" y="217" class="b mo" text-anchor="middle">#4</text>
+<text x="517" y="235" class="sm" text-anchor="middle">docs</text>
+<circle cx="567" cy="199" r="10" class="oac mt-k4 an"/>
+<path d="M562.0 199 l4 4 l7 -8" class="lnk mt-k4 an" style="stroke-width:2"/>
+<circle cx="487" cy="244" r="6" class="fq"/>
+<circle cx="547" cy="244" r="6" class="fq"/>
+</g>
+<g class="mt-c5 an" style="--ax:-497px;--ay:0px">
+<rect x="355" y="197" width="104" height="46" rx="7" class="sf"/>
+<text x="407" y="217" class="b mo" text-anchor="middle">#5</text>
+<text x="407" y="235" class="sm" text-anchor="middle">data</text>
+<circle cx="457" cy="199" r="10" class="oac mt-k5 an"/>
+<path d="M452.0 199 l4 4 l7 -8" class="lnk mt-k5 an" style="stroke-width:2"/>
+<circle cx="377" cy="244" r="6" class="fq"/>
+<circle cx="437" cy="244" r="6" class="fq"/>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 752" role="img" aria-label="Five pull requests roll onto main in merge order: #1, the core PR holding the merge slot, then #2 and #3, a stack, then #4 and #5, additive docs and data. The overlap check stops #3 because it conflicts with trunk; #3 is diverted to a siding, rebased onto the new main with its tests rerun, and couples in its place while #4 and #5 keep arriving behind it.">
+<line x1="150" y1="0" x2="150" y2="566" class="rail"/>
+<path d="M150 150 C 150 200, 292 170, 292 225 L 292 365 C 292 420, 150 395, 150 445" class="rail"/>
+<text x="176" y="20" class="sm q">open PRs arrive ↓</text>
+<rect x="88" y="566" width="124" height="50" rx="4" class="oac"/>
+<text x="150" y="597" class="b mo lg ac" text-anchor="middle">main</text>
+<rect x="234" y="268" width="116" height="44" rx="7" class="nofill" style="stroke:var(--quiet);stroke-width:1.5;stroke-dasharray:5 4"/>
+<text x="292" y="295" class="sm q" text-anchor="middle">#3 rebased</text>
+<rect x="220" y="458" width="136" height="50" rx="6" class="pn"/>
+<rect x="220" y="458" width="136" height="50" rx="6" class="owa tr mt-hl an"/>
+<text x="288" y="479" class="sm" text-anchor="middle">rebase onto main,</text>
+<text x="288" y="498" class="sm" text-anchor="middle">rerun tests</text>
+<line x1="146" y1="118" x2="76" y2="118" class="rail" style="stroke-width:2"/>
+<rect x="40" y="92" width="36" height="52" rx="8" class="pn"/>
+<circle cx="58" cy="106" r="9" class="fcr tr mt-lampr an"/>
+<circle cx="58" cy="130" r="9" class="fac mt-lampg an"/>
+<text x="8" y="166" class="sm mo">overlap</text>
+<text x="8" y="184" class="sm mo">check</text>
+<text x="352" y="56" class="sm mo b cr tr mt-tag an" text-anchor="end">CONFLICTS-WITH-TRUNK #3</text>
+<text x="88" y="646" class="sm mo b q">bus</text>
+<text x="88" y="666" class="sm mo wa">MERGE SLOT: #1 core</text>
+<text x="88" y="686" class="sm mo ac mt-bus2 an">SLOT FREE: #1</text>
+<text x="180" y="722" class="q" text-anchor="middle">Core-slot PRs first, then stacks</text>
+<text x="180" y="742" class="q" text-anchor="middle">in order, then additive PRs</text>
+<g class="mt-c1 an" style="--ax:0px;--ay:-576px">
+<g class="mt-flag an">
+<line x1="106" y1="514" x2="106" y2="490" class="rail" style="stroke-width:2"/>
+<rect x="106" y="488" width="46" height="20" rx="2" class="owa"/>
+<text x="129" y="502.5" class="sm b wa mo" text-anchor="middle">SLOT</text>
+</g>
+<rect x="92" y="514" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="533" class="b mo" text-anchor="middle">#1</text>
+<text x="150" y="551" class="sm" text-anchor="middle">core slot</text>
+<circle cx="206" cy="516" r="10" class="oac mt-k1 an"/>
+<path d="M201.0 516.0 l4 4 l7 -8" class="lnk mt-k1 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c2 an" style="--ax:0px;--ay:-524px">
+<rect x="92" y="462" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="481" class="b mo" text-anchor="middle">#2</text>
+<text x="150" y="499" class="sm" text-anchor="middle">stack 1</text>
+<circle cx="206" cy="464" r="10" class="oac mt-k2 an"/>
+<path d="M201.0 464.0 l4 4 l7 -8" class="lnk mt-k2 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c3 an" style="--ax:0px;--ay:-472px;--bx:0px;--by:-320px;--cx:0px;--cy:-272px;--dx:72px;--dy:-246px;--ex:142px;--ey:-142px;--fx:142px;--fy:-72px;--gx:72px;--gy:-14px">
+<rect x="92" y="410" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="429" class="b mo" text-anchor="middle">#3</text>
+<text x="150" y="447" class="sm" text-anchor="middle">stack 2</text>
+<circle cx="206" cy="412" r="10" class="oac mt-k3 an"/>
+<path d="M201.0 412.0 l4 4 l7 -8" class="lnk mt-k3 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c4 an" style="--ax:0px;--ay:-420px">
+<rect x="92" y="358" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="377" class="b mo" text-anchor="middle">#4</text>
+<text x="150" y="395" class="sm" text-anchor="middle">docs</text>
+<circle cx="206" cy="360" r="10" class="oac mt-k4 an"/>
+<path d="M201.0 360.0 l4 4 l7 -8" class="lnk mt-k4 an" style="stroke-width:2"/>
+</g>
+<g class="mt-c5 an" style="--ax:0px;--ay:-368px">
+<rect x="92" y="306" width="116" height="44" rx="7" class="sf"/>
+<text x="150" y="325" class="b mo" text-anchor="middle">#5</text>
+<text x="150" y="343" class="sm" text-anchor="middle">data</text>
+<circle cx="206" cy="308" r="10" class="oac mt-k5 an"/>
+<path d="M201.0 308.0 l4 4 l7 -8" class="lnk mt-k5 an" style="stroke-width:2"/>
+</g>
+</svg>
+<figcaption>The overlap check flags #3, the second PR of a stack, before it merges; #3 rebases on a siding and keeps its place in the order. #1, the core PR, holds the merge slot until it merges, then posts SLOT FREE: #1.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="causes"><div class="wrap">
-<h2>One merge moves a shared line, and every other PR conflicts</h2>
-
-<p>When several agents push to one repository, the usual failure is not a bad change. One merge moves a line others also touch, every other open pull request then conflicts with trunk, and the rebases queue behind the slowest agent. merge-train names the four causes and a rule for each.</p>
-<div class="scroll"><table>
-<tr><th>Cause</th><th>Rule</th></tr>
-<tr><td>Shared derived text: counts, totals, a generated index</td><td>Feature PRs never edit derived text; one owner regenerates it after each merge wave</td></tr>
-<tr><td>Two changes to the shared core at once</td><td>One merge slot for the core: one PR holds it from ready to merged</td></tr>
-<tr><td>A stack left on a squashed base</td><td>Rebase the next PR as soon as its base merges, and say so on the bus</td></tr>
-<tr><td>Additive work that touches core it does not need</td><td>Keep additive PRs additive: data, docs and tests in their own directory</td></tr>
-</table></div>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>One merge slot, one overlap check, one order</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>More than two sessions or subagents open PRs to one repository <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>PRs report conflicts right after a merge <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>Before pushing a branch that changes a file other open PRs change <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>Claim the merge slot on the bus before a core change is ready <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L23">SKILL.md:23</a></li><li>Other core work builds on the slot holder&#x27;s branch, never a stale trunk <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L25">SKILL.md:25</a></li><li>Post SLOT FREE on merge; the next claimant rebases, tests, claims <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L27">SKILL.md:27</a></li><li>Run <code>foremain pr overlap</code> before every push <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L38">SKILL.md:38</a></li><li>A lead merges core first, then stacks in order, then additive PRs <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L54">SKILL.md:54</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>Merge order equal to the order of claims <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L29">SKILL.md:29</a></li><li>Each conflict named with the session to talk to <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L49">SKILL.md:49</a></li><li>A hot file put under one of the four rules <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L57">SKILL.md:57</a></li></ul></div>
+</div>
+<h3 class="rules-h">The four causes of serial conflicts</h3>
+<details class="drill"><summary>Shared derived text</summary><p>Feature PRs never edit counts, totals or a generated index; one owner regenerates them after each merge wave. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L16">SKILL.md:16</a></p></details><details class="drill"><summary>Two core changes at once</summary><p>One merge slot for the shared core: one PR holds it from ready to merged. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L17">SKILL.md:17</a></p></details><details class="drill"><summary>A stack left on a squashed base</summary><p>Rebase the next PR as soon as its base merges, and say so on the bus. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L18">SKILL.md:18</a></p></details><details class="drill"><summary>Additive work that touches core</summary><p>Data, docs and tests stay in their own directory; a core need waits for the slot. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md?plain=1#L19">SKILL.md:19</a></p></details>
 </div></section>
-<section class="block" id="slot"><div class="wrap">
-<h2>The merge slot and the overlap check</h2>
 
-<pre class="code"><span class="p">$ </span>foremain bus post warn "MERGE SLOT: acme/widgets#412 parser rewrite"   # claim before ready
-<span class="p">$ </span>foremain bus post info "SLOT FREE: acme/widgets#412"                    # after it merges
-<span class="p">$ </span>foremain pr overlap                    # before every push</pre>
-<p><code>foremain pr overlap</code> reports each open PR that no longer merges with trunk, each one that changes a file your branch also changes, and the files several open PRs change at once. An overlap is not a stop: it says which session to talk to before both of you merge.</p>
 
-</div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where merge-train lives</h3><dl><dt>the rules, the slot, the overlap check</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md">skills/merge-train/SKILL.md</a></dd><dt><code>foremain pr overlap</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/tools/pr_overlap.rs">crates/foremain/src/tools/pr_overlap.rs</a></dd><dt>overlap logic</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/overlap.rs">crates/foremain-core/src/overlap.rs</a></dd><dt><code>foremain wait pr &lt;n&gt;</code></dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/wait_cmd.rs">crates/foremain/src/wait_cmd.rs</a></dd><dt>the bus</dt><dd><a href="../../bus/index.html">the bus</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/merge-train"><code>skills/merge-train/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). The rules need nothing; the merge slot uses the <a href="../../bus/index.html">bus</a>, and the overlap check is <code>foremain pr overlap</code>.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/merge-train"><code>skills/merge-train/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/merge-train/SKILL.md">merge-train SKILL.md</a></p></div>
 </main>

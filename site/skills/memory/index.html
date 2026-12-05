@@ -7,6 +7,7 @@
 <meta name="description" content="memory: Write agent memories that stay findable, and keep the memory index under the harness&#x27;s load cap so nothing is silently cut.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,40 +43,145 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · memory</p>
 <h1>One fact per file, an index that loads whole</h1>
-<p class="dek">Write agent memories that stay findable, and keep the memory index under the harness's load cap so nothing is silently cut. Use it for: writing a memory; an index near or over its cap.</p>
+<p class="dek">An agent&#x27;s memory index is loaded at every session start, up to a cap. Past the cap the end is cut and nothing says so. memory keeps the index short and every fact findable.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill and <code>foremain memory</code></i></li></ul>
+</div>
+<div><p class="caplabel">Eight starter memories make a 1,469-byte index</p><div class="stage skill-cap" data-box="output"><div class="stage-head"><span><b><code>foremain memory seed; foremain memory budget</code></b> · run in an empty home directory (paths shortened)</span></div>
+<div class="term"><pre class="term-lines">$ foremain memory seed
+added   feedback_main_worktree_readonly.md
+added   feedback_worktree_from_first_write.md
+added   feedback_track_start_on_track_shaped_work.md
+added   feedback_bus_post_at_release.md
+added   feedback_claim_record_numbers.md
+added   feedback_handoff_at_pause_points.md
+added   feedback_no_destructive_git_without_check.md
+added   feedback_pr_title_scope_lowercase.md
+memory dir: ~/.claude/projects/&lt;repo&gt;/memory (8 added)
+
+$ foremain memory budget
+~/.claude/projects/&lt;repo&gt;/memory/MEMORY.md: 1469 bytes, 8 lines (cap 25000 bytes / 200 lines; target 20000 bytes): <span class="ok">ok</span></pre></div>
+<div class="stage-foot">seed copies the eight starter memories that are missing and never overwrites; budget measures the index against this harness&#x27;s cap. The figure below draws this store.</div></div></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 470" role="img" aria-label="A session is about to run git reset --hard. The memory index, MEMORY.md, loaded whole at session start and well under its 25,000-byte cap at 1,469 bytes, is read line by line until the line no-destructive-git-without-check lights up; a link draws to its file, which opens to the rule: do not run reset --hard or a force push, because each can destroy uncommitted work without warning.">
+<g class="me-ask an" style="--ux:0px;--uy:-10px">
+<rect x="20" y="10" width="420" height="42" rx="8" class="owa"/>
+<text x="34" y="36" class="sm">session is about to run</text>
+</g>
+<text x="200" y="36" class="mo b wa me-ask an" style="--ux:0px;--uy:-10px">git reset --hard</text>
+<rect x="20" y="70" width="500" height="384" rx="6" class="pn"/>
+<text x="34" y="96" class="mo b">MEMORY.md</text>
+<text x="506" y="96" class="sm q" text-anchor="end">loaded whole at session start</text>
+<line x1="20" y1="110" x2="520" y2="110" class="lnq" style="stroke-dasharray:none"/>
+<rect x="26" y="284" width="488" height="24" rx="3" class="oq me-scan an" style="--l0x:0px;--l0y:-162px;--l1x:0px;--l1y:-135px;--l2x:0px;--l2y:-108px;--l3x:0px;--l3y:-81px;--l4x:0px;--l4y:-54px;--l5x:0px;--l5y:-27px"/>
+<rect x="26" y="284" width="488" height="24" rx="3" class="sf me-hit an"/>
+<text x="34" y="139.5" class="sm"><tspan class="li">[main-worktree-readonly]</tspan> <tspan class="q">In a repo with master_readonly set…</tspan></text>
+<text x="34" y="166.5" class="sm"><tspan class="li">[worktree-from-first-write]</tspan> <tspan class="q">Write files inside the track&#x27;s worktree from…</tspan></text>
+<text x="34" y="193.5" class="sm"><tspan class="li">[track-start-on-track-shaped-work]</tspan> <tspan class="q">When a task is track-shaped, run…</tspan></text>
+<text x="34" y="220.5" class="sm"><tspan class="li">[bus-post-at-release]</tspan> <tspan class="q">Before releasing a track, post to the bus…</tspan></text>
+<text x="34" y="247.5" class="sm"><tspan class="li">[claim-record-numbers]</tspan> <tspan class="q">When you take a new record number (ADR…</tspan></text>
+<text x="34" y="274.5" class="sm"><tspan class="li">[handoff-at-pause-points]</tspan> <tspan class="q">Leave a handoff baton at natural pause points…</tspan></text>
+<text x="34" y="301.5" class="sm"><tspan class="li">[no-destructive-git-without-check]</tspan> <tspan class="q">Never run reset --hard, force-push…</tspan></text>
+<text x="34" y="328.5" class="sm"><tspan class="li">[pr-title-scope-lowercase]</tspan> <tspan class="q">PR titles are Conventional Commits with one…</tspan></text>
+<line x1="26" y1="352" x2="514" y2="352" class="lncr"/>
+<text x="34" y="372" class="sm cr b">load cap: 200 lines / 25,000 bytes</text>
+<text x="34" y="390" class="sm q">past the cap, lines are cut without a word</text>
+<rect x="34" y="408" width="472" height="10" rx="5" class="mu"/>
+<rect x="34" y="408" width="27.7347" height="10" rx="5" class="fac"/>
+<line x1="411.6" y1="404" x2="411.6" y2="422" class="rail" style="stroke-width:2"/>
+<text x="34" y="438" class="sm mo ac">1,469 bytes, 8 lines: ok</text>
+<text x="411.6" y="438" class="sm q" text-anchor="middle">target 80%</text>
+<text x="590" y="88" class="mo b">memory/  one fact per file</text>
+<text x="590" y="120" class="sm mo">feedback_bus_post_at_release.md</text>
+<text x="590" y="147" class="sm mo">feedback_claim_record_numbers.md</text>
+<text x="590" y="174" class="sm mo">feedback_handoff_at_pause_points.md</text>
+<text x="590" y="201" class="sm mo">feedback_main_worktree_readonly.md</text>
+<rect x="584" y="210" width="396" height="24" rx="3" class="sf me-file an"/>
+<text x="590" y="228" class="sm mo">feedback_no_destructive_git_without_check.md</text>
+<text x="590" y="255" class="sm mo">feedback_pr_title_scope_lowercase.md</text>
+<text x="590" y="282" class="sm mo">feedback_track_start_on_track_shaped_work.md</text>
+<text x="590" y="309" class="sm mo">feedback_worktree_from_first_write.md</text>
+<path d="M520 296 C 552 296, 556 222, 584 222" class="lnk dr me-link an" pathLength="1"/>
+<g class="me-body an" style="--ux:0px;--uy:12px">
+<rect x="590" y="330" width="396" height="134" rx="6" class="sf"/>
+<text x="604" y="356" class="sm">Do not run git reset --hard, git push --force</text>
+<text x="604" y="376" class="sm">(use --force-with-lease), git branch -D, …</text>
+<text x="604" y="396" class="sm b">Why: each can destroy uncommitted work</text>
+<text x="604" y="416" class="sm">without warning, and the stash is one ref</text>
+<text x="604" y="436" class="sm">shared by every worktree and session.</text>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 676" role="img" aria-label="A session is about to run git reset --hard. The memory index, MEMORY.md, loaded whole at session start and well under its 25,000-byte cap at 1,469 bytes, is read line by line until the line no-destructive-git-without-check lights up; a link draws to its file, which opens to the rule: do not run reset --hard or a force push, because each can destroy uncommitted work without warning.">
+<g class="me-ask an" style="--ux:0px;--uy:-10px">
+<rect x="4" y="4" width="352" height="42" rx="8" class="owa"/>
+<text x="18" y="30" class="sm">session is about to run</text>
+</g>
+<text x="196" y="30" class="mo b wa me-ask an" style="--ux:0px;--uy:-10px">git reset --hard</text>
+<rect x="4" y="62" width="352" height="376" rx="6" class="pn"/>
+<text x="18" y="88" class="mo b">MEMORY.md</text>
+<text x="342" y="88" class="sm q" text-anchor="end">loaded whole at session start</text>
+<line x1="4" y1="102" x2="356" y2="102" class="lnq" style="stroke-dasharray:none"/>
+<rect x="10" y="270" width="340" height="23" rx="3" class="oq me-scan an" style="--l0x:0px;--l0y:-156px;--l1x:0px;--l1y:-130px;--l2x:0px;--l2y:-104px;--l3x:0px;--l3y:-78px;--l4x:0px;--l4y:-52px;--l5x:0px;--l5y:-26px"/>
+<rect x="10" y="270" width="340" height="23" rx="3" class="sf me-hit an"/>
+<text x="18" y="131" class="sm mo"><tspan class="li">[main-worktree-readonly]</tspan></text>
+<text x="18" y="157" class="sm mo"><tspan class="li">[worktree-from-first-write]</tspan></text>
+<text x="18" y="183" class="sm mo"><tspan class="li">[track-start-on-track-shaped-work]</tspan></text>
+<text x="18" y="209" class="sm mo"><tspan class="li">[bus-post-at-release]</tspan></text>
+<text x="18" y="235" class="sm mo"><tspan class="li">[claim-record-numbers]</tspan></text>
+<text x="18" y="261" class="sm mo"><tspan class="li">[handoff-at-pause-points]</tspan></text>
+<text x="18" y="287" class="sm mo"><tspan class="li">[no-destructive-git-without-check]</tspan></text>
+<text x="18" y="313" class="sm mo"><tspan class="li">[pr-title-scope-lowercase]</tspan></text>
+<line x1="10" y1="336" x2="350" y2="336" class="lncr"/>
+<text x="18" y="356" class="sm cr b">load cap: 200 lines / 25,000 bytes</text>
+<text x="18" y="374" class="sm q">past the cap, lines are cut without a word</text>
+<rect x="18" y="392" width="324" height="10" rx="5" class="mu"/>
+<rect x="18" y="392" width="19.0382" height="10" rx="5" class="fac"/>
+<line x1="277.2" y1="388" x2="277.2" y2="406" class="rail" style="stroke-width:2"/>
+<text x="18" y="422" class="sm mo ac">1,469 bytes, 8 lines: ok</text>
+<text x="277.2" y="422" class="sm q" text-anchor="middle">target 80%</text>
+<path d="M180 442 L180 476" class="lnk dr me-link an" pathLength="1"/>
+<g class="me-file an">
+<rect x="4" y="476" width="352" height="52" rx="4" class="sf"/>
+<text x="16" y="497" class="sm mo">feedback_no_destructive_git_</text>
+<text x="16" y="517" class="sm mo">without_check.md</text>
+</g>
+<g class="me-body an" style="--ux:0px;--uy:12px">
+<rect x="4" y="536" width="352" height="134" rx="6" class="sf"/>
+<text x="18" y="562" class="sm">Do not run git reset --hard, git push --force</text>
+<text x="18" y="582" class="sm">(use --force-with-lease), git branch -D, …</text>
+<text x="18" y="602" class="sm b">Why: each can destroy uncommitted work</text>
+<text x="18" y="622" class="sm">without warning, and the stash is one ref</text>
+<text x="18" y="642" class="sm">shared by every worktree and session.</text>
+</g>
+</svg>
+<figcaption>The index is a list of hooks that loads whole; the fact lives in its own file. Past the cap the end of the index is cut without a word, so <code>foremain memory budget</code> measures it against the cap.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="budget"><div class="wrap">
-<h2>The risk is silent truncation</h2>
-
-<p>Some harnesses keep a memory directory: one file per remembered fact, and an index loaded at the start of every session. When the index passes the harness's load cap, its end is not loaded, and nothing says which entries were lost. The memory skill keeps it whole.</p>
-<pre class="code"><span class="p">$ </span>foremain memory budget   # index size against this harness's cap, the longest entries, broken links, orphan files
-<span class="p">$ </span>foremain memory seed     # copy the starter memories that are missing; never overwrites</pre>
-
+<section class="block" id="mechanics"><div class="wrap">
+<h2>The index stays a list of hooks; the facts live in files</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>Before writing or updating a memory file <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>The harness reports the index was cut off <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li><code>foremain memory budget</code> reports the index near its cap <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>Measure with <code>foremain memory budget</code>; never by eye <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L23">SKILL.md:23</a></li><li>Check no other session is rewriting the store <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L26">SKILL.md:26</a></li><li>Shorten the longest index lines to about 120 characters <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L36">SKILL.md:36</a></li><li>Merge same-topic lines, archive stable background <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L40">SKILL.md:40</a></li><li>Delete what is wrong, file and index line together <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L45">SKILL.md:45</a></li><li>Write one fact per file, with a description worth matching <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L67">SKILL.md:67</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>An index at about 80 percent of the cap <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L23">SKILL.md:23</a></li><li>No broken links and no orphan files <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L62">SKILL.md:62</a></li><li>Facts reachable by index line, description, link or search <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L51">SKILL.md:51</a></li></ul></div>
+</div>
+<h3 class="rules-h">Four ways back to a memory</h3>
+<details class="drill"><summary>An index line</summary><p>A hook and a link, about 120 characters; the fact is in the file. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L36">SKILL.md:36</a></p></details><details class="drill"><summary>A sharp description</summary><p>Where the harness matches descriptions, the description recalls the file by itself. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L53">SKILL.md:53</a></p></details><details class="drill"><summary>A link by name</summary><p>Memories link to each other by their name value, so one recalled memory leads to its neighbors. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L55">SKILL.md:55</a></p></details><details class="drill"><summary>A file name</summary><p>A file named for what it is about is found by search. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md?plain=1#L56">SKILL.md:56</a></p></details>
 </div></section>
-<section class="block" id="pare"><div class="wrap">
-<h2>Pare down in yield order, and stop when under target</h2>
 
-<ol>
-<li>Shorten the longest index entries to about 120 characters: an entry is a hook and a link, not a summary.</li>
-<li>Merge a run of same-topic entries into one labelled line.</li>
-<li>Move stable background to an archive index reached by one pointer line.</li>
-<li>Delete what is wrong: a superseded memory is worse than none.</li>
-</ol>
-<p>Work to about 80 percent of the cap. Before a bulk rewrite, check whether another session changed the index in the last few minutes, since every session on the computer may share the store.</p>
 
-</div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where memory lives</h3><dl><dt>writing, budget, pare-down, recall</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md">skills/memory/SKILL.md</a></dd><dt>the eight starter memories</dt><dd><a href="https://github.com/dfarrel1/foremain/tree/main/memory-seeds">memory-seeds</a></dd><dt><code>foremain memory seed</code> / budget</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/src/tools/memory.rs">crates/foremain/src/tools/memory.rs</a></dd><dt>the size rules</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain-core/src/memory.rs">crates/foremain-core/src/memory.rs</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/memory"><code>skills/memory/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). The rules work for any harness; <code>foremain memory budget</code> measures the index where a harness has a memory directory.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/memory"><code>skills/memory/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/memory/SKILL.md">memory SKILL.md</a></p></div>
 </main>
