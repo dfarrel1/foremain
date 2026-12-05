@@ -25,7 +25,7 @@ pub const SYSTEM: &str = "design/system.css";
 #[rustfmt::skip] // one entry per line, so branches that each remove one merge cleanly
 pub const PENDING: &[&str] = &[
     "history/",
-    "inchworm/",
+    "inchworm/why/",
     "security/",
     "wip/",
     "audit/",
