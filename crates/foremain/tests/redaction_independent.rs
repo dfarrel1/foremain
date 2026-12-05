@@ -266,8 +266,9 @@ fn the_security_utilities_corpus_is_measured_and_does_not_regress() {
 /// clones trufflehog at a pinned commit and records what its detectors
 /// report while their own tests run; it is used under trufflehog's own
 /// licence (AGPL-3.0) and never committed or redistributed with foremAIn.
-/// Without `FOREMAIN_TRUFFLEHOG_DUMP` naming that record, the test only
-/// says so.
+/// Without `FOREMAIN_TRUFFLEHOG_DUMP` naming that record, the test prints
+/// that it was skipped and why; with it, a record that is missing, empty or
+/// short of samples fails the test.
 ///
 /// Each input with a result is a sample; its secrets are each result's
 /// `Raw` of 8 or more characters found in the input. Not counted: `RawV2`
@@ -342,6 +343,13 @@ fn the_trufflehog_held_out_half_is_measured() {
         half.0 += 1;
         half.1 += usize::from(missed);
     }
+    // A record that is empty or failed to fetch fails here, never passes
+    // with nothing measured.
+    assert!(
+        held.0 >= 700 && tuning.0 >= 700,
+        "the record at {path} holds {held:?} held-out and {tuning:?} tuning samples; \
+         rerun tests/trufflehog-dump.sh"
+    );
     println!(
         "trufflehog: held out {} of {} missed; tuning {} of {} missed",
         held.1, held.0, tuning.1, tuning.0
