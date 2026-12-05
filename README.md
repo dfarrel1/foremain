@@ -28,7 +28,7 @@ Every other command prints "designed, not built" and exits 2. No release has bee
 
 ## Install
 
-Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. No release has been published yet, so until the first one, install from source (below). You need `curl` (or `wget`) and `git` 2.25 or newer.
+Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. No release has been published yet, so until the first one, install from source: start at **From source** below, then continue at step 2. You need `curl` (or `wget`) and `git` 2.25 or newer.
 
 **1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
 
@@ -43,7 +43,18 @@ The script checks each archive against the release's `SHA256SUMS` and stops on a
 | `FOREMAIN_VERSION=v0.1.0` | Install that release instead of the latest |
 | `FOREMAIN_BASE_URL=<url>` | Download from a mirror or a local directory (`https://`, `http://` or `file://`) holding the archives and `SHA256SUMS` |
 
-**2. Put `~/.local/bin` on your PATH** if the script says it is not, by adding this line to your shell's startup file and opening a new shell:
+**From source.** You need a C compiler and linker (on Debian and Ubuntu: `sudo apt-get install build-essential`) and Rust from [rustup](https://rustup.rs); the clone's `rust-toolchain.toml` makes rustup fetch the pinned Rust 1.100.0 on the first build. While the repository is private, the clone needs a GitHub account with access to it (`gh auth login`, or an SSH key). This puts `foremain` and `abusd` in `~/.cargo/bin`, which rustup adds to your PATH, and takes a few minutes:
+
+```sh
+git clone https://github.com/dfarrel1/foremain.git
+cd foremain
+cargo install --path crates/foremain --locked
+cargo install --path crates/abusd --locked
+```
+
+The binary answers as `work` for the track verbs when it is called by that name: `ln -s foremain ~/.cargo/bin/work` (or `~/.local/bin/work`).
+
+**2. Put the install directory on your PATH** if it is not already: `~/.local/bin` for the script (it says when it is missing), `~/.cargo/bin` from source. Add the line to your shell's startup file and open a new shell:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -56,19 +67,16 @@ foremain --version
 foremain doctor
 ```
 
-**4. Wire foremAIn into your harness.** The script prints the line for each harness it found on your PATH. Run `adapter install` inside the repository you work in (or pass `--user` for user-level config, where the harness has one). It shows the change and writes nothing until you add `--apply`:
+**4. Wire foremAIn into your harness.** The install script prints the line for each harness it found on your PATH. Run `adapter install` inside the repository you work in (or pass `--user` for user-level config, where the harness has one). It shows the change and writes nothing until you add `--apply`. Install and sign in to the harness itself first; foremAIn does not install it.
 
 | Harness | Command |
 |---|---|
-| Claude Code | In Claude Code: `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain` |
-| Codex CLI | `foremain adapter install codex`, then the same with `--apply` |
+| Claude Code | From a release: in Claude Code, `/plugin marketplace add dfarrel1/foremain`, then `/plugin install foremain@foremain`. From source, before the first release (the marketplace entry names a release tag): start Claude Code with `claude --plugin-dir <path to your clone>` |
+| Codex CLI | `foremain adapter install codex`, then the same with `--apply`. Then start `codex` and approve the hooks with `/hooks`; Codex runs a project's hooks only once you trust the project and its hooks |
 | Gemini CLI, Antigravity, pi, Hermes | `foremain adapter install gemini` (or `antigravity`, `pi`, `hermes`), then with `--apply` |
 | Any other agent, plain git | `foremain adapter install git`, then with `--apply` |
 
-`foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
-
-**From source** (Rust 1.100 or later): `cargo install --path crates/foremain --locked` in a clone of this repository, and `cargo install --path crates/abusd --locked` for the bus daemon.
-
+In the repository, `adapter install codex --apply` writes `.codex/hooks.json` and a managed block in `AGENTS.md`, and it installs the skills in `~/.agents/skills`. Commit the two repository files or ignore them as your project prefers. `foremain adapter status <harness>` (for example `foremain adapter status codex`) shows what is wired.
 
 ### Run the audit without installing
 
