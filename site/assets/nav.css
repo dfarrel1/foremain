@@ -94,3 +94,9 @@
 .fm-mark { display: block; width: auto; height: 40px; flex: none; }
 .fm-lockup { display: inline-block; margin: 0 0 12px; line-height: 0; }
 .fm-foot-mark { display: block; width: auto; height: 56px; }
+
+/* one lockup per scheme: the reader's, or the page's own on a dark-only page */
+.fm-d { display: none !important; }
+@media (prefers-color-scheme: dark) { .fm-l { display: none !important; } .fm-d { display: block !important; } }
+:root.dark-only .fm-l { display: none !important; }
+:root.dark-only .fm-d { display: block !important; }

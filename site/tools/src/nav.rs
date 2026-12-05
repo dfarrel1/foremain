@@ -334,13 +334,15 @@ fn home_current(from: &str) -> &'static str {
 }
 
 /// The compact lockup (the name with the inchworm on it) from the brand
-/// folder, light or dark with the reader's colour scheme. Every header and
+/// folder, light or dark with the page's colour scheme: both are written and
+/// `assets/nav.css` shows one, so a dark-only page (`html.dark-only`) gets the
+/// dark one whatever the reader's setting. Every header and
 /// footer draws the name and logo through this one function.
 fn lockup(from: &str, class: &str) -> String {
     format!(
-        "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"{}\"><img class=\"{class}\" src=\"{}\" alt=\"foremAIn\" width=\"471\" height=\"179\"></picture>",
-        href(from, "assets/brand/lockup-dark.svg"),
-        href(from, "assets/brand/lockup-light.svg")
+        "<img class=\"{class} fm-l\" src=\"{}\" alt=\"foremAIn\" width=\"471\" height=\"179\"><img class=\"{class} fm-d\" src=\"{}\" alt=\"foremAIn\" width=\"471\" height=\"179\">",
+        href(from, "assets/brand/lockup-light.svg"),
+        href(from, "assets/brand/lockup-dark.svg")
     )
 }
 
