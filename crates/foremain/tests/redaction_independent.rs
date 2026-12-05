@@ -1,4 +1,4 @@
-//! Design 39.6 and 39.5 C1: redaction measured on three corpora foremAIn
+//! Design 39.6 and 39.5 C1: redaction measured on four corpora foremAIn
 //! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
@@ -29,9 +29,18 @@
 //!   commit 5e141933554a0b74e7341841f318be21e895339c: the keyword plugin's
 //!   `*_TEST_CASES` lists, each with the secret its test expects, and the
 //!   `parametrize` cases of the other plugins marked as secrets, each with
-//!   its longest quoted string (else its longest token) as the secret.
-//!   foremAIn's rules were not tuned against this set: it was measured
-//!   once, after the rules for the Nosey Parker set were written.
+//!   the value detect-secrets itself reports for the line, trimmed of the
+//!   separators its patterns include (for Artifactory, the token after the
+//!   header name; for basic auth, the password in the URL). Measured
+//!   untuned at 42 missed (the rules of #80), then tuned against.
+//! - `fixtures/secretlint/snapshots.json.gz`: 220 secrets from the positive
+//!   snapshot tests of 37 secretlint rules (MIT License, copyright azu;
+//!   `fixtures/secretlint/LICENSE-MIT`), commit
+//!   1ef7689b9fbe1c2e4a13081ef7345332b9eae21a: each snapshot's input with
+//!   each secret its expected output reports (the rule's PASSWORD or KEY,
+//!   else the reported range). The comment-filter tests and the binary
+//!   PKCS#12 inputs are left out. foremAIn's rules were not tuned against
+//!   this set: it was measured once, after the detect-secrets round.
 //!
 //! Samples whose secret is under 8 characters are left out of both. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -107,12 +116,22 @@ fn the_gitleaks_corpus_is_measured_and_does_not_regress() {
 }
 
 #[test]
+fn the_secretlint_corpus_is_measured_and_does_not_regress() {
+    measure(
+        "secretlint/snapshots.json.gz",
+        "secretlint snapshots (not tuned against)",
+        220,
+        84,
+    );
+}
+
+#[test]
 fn the_detect_secrets_corpus_is_measured_and_does_not_regress() {
     measure(
         "detect-secrets/test-cases.json.gz",
-        "detect-secrets test cases (not tuned against)",
+        "detect-secrets test cases (tuned against)",
         128,
-        43,
+        2,
     );
 }
 
@@ -122,6 +141,6 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
         "noseyparker/examples.json.gz",
         "Nosey Parker examples (tuned against)",
         356,
-        20,
+        17,
     );
 }

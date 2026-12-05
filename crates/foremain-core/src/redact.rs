@@ -104,11 +104,14 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bkey-[0-9a-f]{32}\b",
         r"|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{22,}",
         r"|\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}",
+        r"|\b[MNO][A-Za-z\d]{23,27}\.[\w-]{6}\.[\w-]{27,40}",
+        r"|\b(?:AC|SK)[0-9a-fA-Fx]{32}\b",
+        r"|\b(?:AKC[A-Za-z0-9]{10,}|AP[0-9A-F][A-Za-z0-9]{8,})\b",
     ))
 });
 
 /// Parts of a key or option name that say its value is a credential.
-const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|[_.-]pass\b|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
+const SECRET_NAME: &str = r"(?:token|secret|passwd|password|passphrase|pwd|[_.-]pass(?:\b|_)|api[_-]?key|apikey|private[_-]?key|access[_-]?key|accountkey|session[_-]?key|signing[_-]?key|auth[_-]?key)";
 
 /// Parts of a name that often, not always, hold a credential (`key`,
 /// `client`, `credential`): their value is withheld only when it looks
@@ -124,14 +127,14 @@ const ASSIGN_OP: &str = r"(?:=>|[:?.+|]{0,3}=)";
 /// `name := value`, `$name .= value`, `var name string = "value"`.
 static ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)([$@]?[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*{ASSIGN_OP}\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&)]*)"#
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*{ASSIGN_OP}\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&]*)"#
     ))
 });
 
 /// The same forms with a name that may hold a credential.
 static MAYBE_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r#"(?i)([$@]?[A-Za-z0-9_.-]*{MAYBE_SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*(?:{ASSIGN_OP}|:)\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&)]*)"#
+        r#"(?i)([$@]?[A-Za-z0-9_.-]*{MAYBE_SECRET_NAME}[A-Za-z0-9_.-]*["']?(?:[ \t]+[A-Za-z][A-Za-z0-9_.\[\]]*)?\s*(?:{ASSIGN_OP}|:)\s*["'`]?)([^\s"'`,;&)=<>][^\s"'`,;&]*)"#
     ))
 });
 
@@ -211,6 +214,23 @@ static HEADER: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r#"(?i)((?:Jenkins-Crumb|X-Api-Key|X-Auth-Token|Api-Key|X-Access-Token)["']?\s*[:,]\s*["']?)([^\s"']{8,})"#,
     )
+});
+
+/// A quoted string next to a credential-named identifier, whatever joins
+/// them: `secret("x")`, `char secret[25] = "x"`, `secret.assign("x")`,
+/// `secret "x";`, and the literal first: `"x" == password`. The whole
+/// quoted string is the value, braces and symbols included.
+static QUOTED_NEAR_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"(?i)([A-Za-z0-9_$.-]*{SECRET_NAME}[A-Za-z0-9_.-]*(?:\[\d*\])?[ \t]*(?:=>|[:?.+|!=]{{0,3}}=|:|\(|\.assign\(|[ \t])[ \t]*)("[^"\n]{{3,}}"|'[^'\n]{{3,}}')"#
+    ))
+});
+
+/// The literal first in a comparison: `"x" == password`.
+static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"(?i)("[^"\n]{{3,}}"|'[^'\n]{{3,}}')(\s*[!=]==?\s*[A-Za-z0-9_.-]*{SECRET_NAME})"#
+    ))
 });
 
 /// Candidates for the high-entropy rule.
@@ -365,6 +385,24 @@ pub fn secrets(input: &str) -> String {
     });
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
+    let s = QUOTED_NEAR_NAME.replace_all(&s, |c: &Captures<'_>| {
+        let v = &c[2][1..c[2].len() - 1];
+        if is_reference(v) || is_scalar(v) {
+            c[0].to_owned()
+        } else {
+            let q = &c[2][..1];
+            format!("{}{q}{WITHHELD}{q}", &c[1])
+        }
+    });
+    let s = QUOTED_BEFORE_NAME.replace_all(&s, |c: &Captures<'_>| {
+        let v = &c[1][1..c[1].len() - 1];
+        if is_reference(v) || is_scalar(v) {
+            c[0].to_owned()
+        } else {
+            let q = &c[1][..1];
+            format!("{q}{WITHHELD}{q}{}", &c[2])
+        }
+    });
     let s = PROSE_PASSWORD.replace_all(&s, keep_or_withhold);
     let s = COMPARISON.replace_all(&s, keep_or_withhold);
     let s = BARE_PAIR.replace_all(&s, keep_or_withhold);
