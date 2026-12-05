@@ -11,7 +11,7 @@
 //!
 //! - the command, or a `.sh` script it runs (`bash x.sh`, `sh x.sh`,
 //!   `./x.sh`, `/path/x.sh`, `~/x.sh`), has a loop (`until`, `while`, `for`)
-//!   and a `sleep N`, or runs `watch -...`;
+//!   and a `sleep N`, or runs `watch -...` or `foremain wait`;
 //! - the call may run past [`MAX_FOREGROUND_MS`]: its own time limit, or the
 //!   harness's default when it gave none, is above it.
 //!
@@ -51,6 +51,9 @@ static SLEEP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"{BEFORE}sleep\s+[0-9]")).expect("static regex"));
 static WATCH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"{BEFORE}watch\s+-")).expect("static regex"));
+static FOREMAIN_WAIT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"{BEFORE}(?:\S*/)?foremain\s+wait\s")).expect("static regex")
+});
 /// A script the command runs: an optional `bash` or `sh`, then a path that
 /// starts with `~`, `.` or `/` and ends in `.sh`.
 static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
@@ -63,9 +66,12 @@ static OVERRIDE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("static regex")
 });
 
-/// True when `text` has a loop with a `sleep N` in it, or runs `watch -...`.
+/// True when `text` has a loop with a `sleep N` in it, or runs `watch -...`
+/// or `foremain wait`.
 pub fn is_wait(text: &str) -> bool {
-    (LOOP.is_match(text) && SLEEP.is_match(text)) || WATCH.is_match(text)
+    (LOOP.is_match(text) && SLEEP.is_match(text))
+        || WATCH.is_match(text)
+        || FOREMAIN_WAIT.is_match(text)
 }
 
 /// The scripts a command runs, as written.
@@ -77,6 +83,8 @@ fn scripts(command: &str) -> impl Iterator<Item = &str> {
 
 /// Where a wait was found.
 enum Wait {
+    /// `foremain wait` in the command.
+    Foremain,
     /// In the command itself.
     Command,
     /// In a script the command runs (absolute path).
@@ -86,6 +94,9 @@ enum Wait {
 /// Where the wait is: the command itself, or the first script it runs that
 /// waits.
 fn wait_in(command: &str, ctx: &GuardContext, facts: &dyn Facts) -> Option<Wait> {
+    if FOREMAIN_WAIT.is_match(command) {
+        return Some(Wait::Foremain);
+    }
     if is_wait(command) {
         return Some(Wait::Command);
     }
@@ -146,15 +157,21 @@ pub fn check(
     let what = match &wait {
         Wait::Script(p) => format!("a foreground sleep loop (in {p}) with a {secs} s time limit"),
         Wait::Command => format!("a foreground sleep loop with a {secs} s time limit"),
+        Wait::Foremain => format!("a foreground `foremain wait` with a {secs} s time limit"),
     };
     let text = format!(
         "Refused: {what}.\nCommand: {}\n\n\
 Why: waiting inside the turn holds the session for the whole wait, and every\n\
 return re-reads its whole context.\n\n\
-Instead: run the same command in the background (run_in_background: true).\n\
-You get a new turn when it exits, so make the loop exit on the condition you\n\
-are waiting for (the .done file, the job result, the bus line). For a stream\n\
-of events, use a monitor tool.\n\n\
+Instead: run it in the background (run_in_background: true); you get a new\n\
+turn, with its output, when it exits. To wait for one change, use\n\
+`foremain wait`, which exits with one line when the state changes:\n\
+  foremain wait pr <n> checks|merged\n\
+  foremain wait job <name>\n\
+  foremain wait bus --from <session|agent>\n\
+  foremain wait file <path> --match '<regex>'\n\
+For another condition, make the loop exit on it. For a stream of events, use\n\
+a monitor tool.\n\n\
 If this wait must hold the turn (a headless run that ends when its turn\n\
 ends), set FOREMAIN_WAIT_GUARD=off for the run.\n{}",
         shown(command),
@@ -235,6 +252,12 @@ mod tests {
         assert!(!is_wait("make deploy && sleep 5 && curl -fsS localhost"));
         assert!(!is_wait("watch the log"));
         assert!(!is_wait("echo forever; sleeper 5"));
+        assert!(is_wait("foremain wait pr 12 checks"));
+        assert!(is_wait(
+            "cd x && ~/.local/bin/foremain wait file out.log --match done"
+        ));
+        assert!(!is_wait("foremain waiting"));
+        assert!(!is_wait("echo foremain-wait"));
     }
 
     #[test]
@@ -330,5 +353,36 @@ mod tests {
         );
         assert!(r.text.starts_with("Refused: "), "{}", r.text);
         assert!(r.text.contains("FOREMAIN_WAIT_GUARD=off"), "{}", r.text);
+        assert!(
+            r.text.contains("foremain wait pr <n> checks|merged"),
+            "{}",
+            r.text
+        );
+    }
+
+    #[test]
+    fn a_foreground_foremain_wait_past_the_limit_is_refused_like_a_loop() {
+        let files = Table::default();
+        let run = |cmd: &str, call: ShellCall| {
+            check(
+                cmd,
+                &parsed(Vec::new()),
+                call,
+                DEFAULT_TIMEOUT_MS,
+                &ctx(),
+                &files,
+            )
+        };
+        let r = run("foremain wait pr 12 checks", fg(Some(600_000))).unwrap();
+        assert_eq!(
+            r.what,
+            "a foreground `foremain wait` with a 600 s time limit"
+        );
+        let bg = ShellCall {
+            timeout_ms: Some(600_000),
+            background: true,
+        };
+        assert!(run("foremain wait pr 12 checks", bg).is_none());
+        assert!(run("foremain wait file out.log --timeout 60s", fg(Some(90_000))).is_none());
     }
 }

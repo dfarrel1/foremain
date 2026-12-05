@@ -64,6 +64,9 @@ independent.
   every agent's state. The lead posts to the person only requests
   (`--kind request`, which the person acknowledges) and decisions
   (`--kind decision`); never the same status on a timer.
+- The lead does not spend turns watching: PR checks, merges, jobs and replies
+  are awaited with `foremain wait` run in the background, which wakes the lead
+  once, on the change.
 
 ## Briefing an agent
 

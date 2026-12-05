@@ -29,6 +29,10 @@ trunk, and the rebases queue behind the slowest agent.
 4. The order is the order of claims. Where versions are numbered, claim the
    number and the slot together, so number order equals merge order.
 
+Wait for a PR in the shell, never by polling in turns: run
+`foremain wait pr <n> checks` or `foremain wait pr <n> merged` as a background
+command. It exits once, with `PASS`, the failing check, or the merge commit.
+
 ## The overlap check
 
 Run before every push and in any sweep that merges PRs:
