@@ -403,6 +403,27 @@ pub fn is_built(path: &[&str]) -> bool {
     }
 }
 
+/// The groups that build their own command tree.
+fn own_command(name: &str) -> Option<Command> {
+    Some(match name {
+        "bus" => bus::command(),
+        "forge" => forge_cmd::command(),
+        "team" => team_cmd::command(),
+        "serve" => serve_cmd::command(),
+        "audit" => audit::command(),
+        "usage" => usage::command(),
+        "peripheral" => peripheral::command(),
+        "otel" => otel::command(),
+        "review" => review::command(),
+        "inchworm" => inchworm_cmd::command(),
+        "lab" => lab::command(),
+        "scan" => scan_cmd::command(),
+        "loop" => loop_cmd::command(),
+        "fun" => fun_cmd::command(),
+        _ => return None,
+    })
+}
+
 /// Build the full command tree.
 pub fn command() -> Command {
     let mut root = Command::new("foremain")
@@ -411,60 +432,8 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true);
     for g in SURFACE {
-        if g.name == "bus" {
-            root = root.subcommand(bus::command());
-            continue;
-        }
-        if g.name == "forge" {
-            root = root.subcommand(forge_cmd::command());
-            continue;
-        }
-        if g.name == "team" {
-            root = root.subcommand(team_cmd::command());
-            continue;
-        }
-        if g.name == "serve" {
-            root = root.subcommand(serve_cmd::command());
-            continue;
-        }
-        if g.name == "audit" {
-            root = root.subcommand(audit::command());
-            continue;
-        }
-        if g.name == "usage" {
-            root = root.subcommand(usage::command());
-            continue;
-        }
-        if g.name == "peripheral" {
-            root = root.subcommand(peripheral::command());
-            continue;
-        }
-        if g.name == "otel" {
-            root = root.subcommand(otel::command());
-            continue;
-        }
-        if g.name == "review" {
-            root = root.subcommand(review::command());
-            continue;
-        }
-        if g.name == "inchworm" {
-            root = root.subcommand(inchworm_cmd::command());
-            continue;
-        }
-        if g.name == "lab" {
-            root = root.subcommand(lab::command());
-            continue;
-        }
-        if g.name == "scan" {
-            root = root.subcommand(scan_cmd::command());
-            continue;
-        }
-        if g.name == "loop" {
-            root = root.subcommand(loop_cmd::command());
-            continue;
-        }
-        if g.name == "fun" {
-            root = root.subcommand(fun_cmd::command());
+        if let Some(own) = own_command(g.name) {
+            root = root.subcommand(own);
             continue;
         }
         if let Some(built) = sessions::command(g.name) {
