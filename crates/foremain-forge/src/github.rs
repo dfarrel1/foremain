@@ -561,6 +561,17 @@ impl Forge for GitHub {
         }
     }
 
+    fn signing_keys(&self, login: &str) -> Result<Vec<String>> {
+        // GitHub keeps signing keys apart from authentication keys; only
+        // the signing ones are read.
+        let v = self.api(&format!("users/{login}/ssh_signing_keys"))?;
+        Ok(v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|k| k["key"].as_str().and_then(crate::ssh_key_without_comment))
+                .collect()
+        }))
+    }
+
     fn identity_login(&self) -> Result<String> {
         let v = self.api("user")?;
         v["login"].as_str().map(str::to_owned).ok_or_else(|| {

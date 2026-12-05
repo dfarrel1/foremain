@@ -516,6 +516,7 @@ impl Forge for PlainGit {
             Op::EventsPoll => Support::Unavailable("designed, not built (polling of refs)"),
             Op::IdentityLogin => Support::Unavailable("no forge login; the signer is user.email"),
             Op::OrgMember => Support::Unavailable("no organization without a forge"),
+            Op::SigningKeys => Support::Unavailable("no published keys without a forge"),
         }
     }
 
@@ -716,6 +717,14 @@ impl Forge for PlainGit {
             Kind::Git,
             Op::OrgMember,
             "no organization without a forge",
+        ))
+    }
+
+    fn signing_keys(&self, _login: &str) -> Result<Vec<String>> {
+        Err(ForgeError::unsupported(
+            Kind::Git,
+            Op::SigningKeys,
+            "no published keys without a forge",
         ))
     }
 }

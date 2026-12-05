@@ -105,6 +105,8 @@ pub enum Op {
     IdentityLogin,
     /// `org.member`: whether a login is a member of an organization.
     OrgMember,
+    /// `user.signing_keys`: the SSH keys a login publishes for signing.
+    SigningKeys,
 }
 
 impl Op {
@@ -126,6 +128,7 @@ impl Op {
         Op::EventsPoll,
         Op::IdentityLogin,
         Op::OrgMember,
+        Op::SigningKeys,
     ];
 
     /// The design's name for it.
@@ -147,6 +150,7 @@ impl Op {
             Op::EventsPoll => "events.poll",
             Op::IdentityLogin => "identity.login",
             Op::OrgMember => "org.member",
+            Op::SigningKeys => "user.signing_keys",
         }
     }
 }
@@ -634,6 +638,22 @@ pub trait Forge: fmt::Debug {
     /// member; an error when the forge cannot say (for example a token not
     /// authorized for the organization's single sign-on).
     fn org_member(&self, org: &str, login: &str) -> Result<bool>;
+    /// `user.signing_keys`: the SSH public keys (`<type> <base64>`, no
+    /// comment) `login` publishes on this forge for commit signing (design
+    /// 39.9). Empty when they publish none.
+    fn signing_keys(&self, login: &str) -> Result<Vec<String>>;
+}
+
+/// `<type> <base64>` of an OpenSSH public key line, without its comment;
+/// `None` for anything else.
+pub fn ssh_key_without_comment(line: &str) -> Option<String> {
+    let mut f = line.split_whitespace();
+    let (kind, body) = (f.next()?, f.next()?);
+    let known = kind.starts_with("ssh-")
+        || kind.starts_with("ecdsa-sha2-")
+        || kind.starts_with("sk-ssh-")
+        || kind.starts_with("sk-ecdsa-");
+    (known && body.len() >= 16).then(|| format!("{kind} {body}"))
 }
 
 /// Mark required checks and add the required ones never reported.
