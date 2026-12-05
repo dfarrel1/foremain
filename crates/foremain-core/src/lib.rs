@@ -15,6 +15,7 @@ pub mod claim;
 pub mod closeout;
 pub mod coldstart;
 pub mod command;
+pub mod config_scan;
 pub mod continuity;
 pub mod converge;
 pub mod converge_peripheral;

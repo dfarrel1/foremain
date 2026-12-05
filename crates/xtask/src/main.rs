@@ -113,6 +113,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<foremain_core::lens::LensEvent>(),
         entry::<foremain_core::loops::LoopView>(),
         entry::<CloseoutReport>(),
+        entry::<foremain_core::config_scan::Finding>(),
         entry::<foremain_core::continuity::Entry>(),
         entry::<ConvergeConfig>(),
         entry::<ConvergeState>(),

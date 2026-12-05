@@ -33,6 +33,7 @@ pub mod peripheral;
 pub mod repo;
 pub mod review;
 pub mod run_cmd;
+pub mod scan_cmd;
 pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
@@ -376,7 +377,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit",
+            | "review" | "fun" | "audit" | "scan",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun", _]
         | ["usage", "scan"]
@@ -441,6 +442,10 @@ pub fn command() -> Command {
         }
         if g.name == "lab" {
             root = root.subcommand(lab::command());
+            continue;
+        }
+        if g.name == "scan" {
+            root = root.subcommand(scan_cmd::command());
             continue;
         }
         if g.name == "loop" {
@@ -678,6 +683,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
         ("lab", _) => lab::run(gm),
+        ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),
