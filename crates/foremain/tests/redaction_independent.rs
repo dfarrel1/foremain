@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 //! Design 39.6 and 39.5 C1: redaction measured on eight corpora foremAIn
+=======
+//! Design 39.6 and 39.5 C1: redaction measured on six corpora foremAIn
+>>>>>>> origin/main
 //! did not write, beside its own (`crates/foremain-core/tests/redaction_corpus.rs`).
 //!
 //! - `fixtures/gitleaks/true-positives.json.gz`: 1017 true positives from
@@ -54,8 +58,13 @@
 //!   design and not counted). Of the 1,165 such inputs, 471 hold a secret
 //!   glued to letters or digits on either side (`aaaa...npm_x...`, the
 //!   detectors' buffer-boundary tests) and are left out; that rule was set
+<<<<<<< HEAD
 //!   after the first measurement, which missed 240 of all 1,165. Measured
 //!   untuned at 39 missed (the rules of #89), then tuned against.
+=======
+//!   after the first measurement, which missed 240 of all 1,165. Not tuned
+//!   against.
+>>>>>>> origin/main
 //! - `fixtures/titus/examples.json.gz`: 222 examples of 77 rules of Titus
 //!   (Apache License 2.0, `fixtures/titus/LICENSE-APACHE` and
 //!   `NOTICE.txt`), commit 98fe664eddd401832190f1333ffee193b4bea176, whose
@@ -63,6 +72,7 @@
 //!   Parker's). The secret is the rule's capture group; multi-group rules
 //!   use the roles assigned for the Nosey Parker set and are left out where
 //!   none were assigned; a capture with spaces, quotes or brackets inside
+<<<<<<< HEAD
 //!   is a whole command or call, not a secret, and is left out. Measured
 //!   untuned at 28 missed (the rules of #89), then tuned against.
 //! - `fixtures/whispers/fixtures.json.gz`: 196 secrets whispers (BSD
@@ -83,6 +93,10 @@
 //!   identify (ids, user names, domains, URLs) and rules marked
 //!   `skipReport` are left out, and so is any input in the gitleaks set.
 //!   Not tuned against: measured once, after the whispers round.
+=======
+//!   is a whole command or call, not a secret, and is left out. Not tuned
+//!   against.
+>>>>>>> origin/main
 //!
 //! Samples whose secret is under 8 characters are left out of each. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -191,9 +205,15 @@ fn the_nosey_parker_corpus_is_measured_and_does_not_regress() {
 fn the_veles_corpus_is_measured_and_does_not_regress() {
     measure(
         "veles/detector-tests.json.gz",
+<<<<<<< HEAD
         "Veles detector tests (tuned against)",
         694,
         14,
+=======
+        "Veles detector tests (not tuned against)",
+        694,
+        39,
+>>>>>>> origin/main
     );
 }
 
@@ -201,6 +221,7 @@ fn the_veles_corpus_is_measured_and_does_not_regress() {
 fn the_titus_corpus_is_measured_and_does_not_regress() {
     measure(
         "titus/examples.json.gz",
+<<<<<<< HEAD
         "Titus examples (tuned against)",
         222,
         6,
@@ -224,5 +245,10 @@ fn the_betterleaks_corpus_is_measured_and_does_not_regress() {
         "betterleaks rule tests new to gitleaks (not tuned against)",
         513,
         11,
+=======
+        "Titus examples (not tuned against)",
+        222,
+        28,
+>>>>>>> origin/main
     );
 }
