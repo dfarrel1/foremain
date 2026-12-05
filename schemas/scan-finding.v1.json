@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Finding",
+  "description": "One finding.",
+  "type": "object",
+  "properties": {
+    "fix": {
+      "description": "What to do.",
+      "type": "string"
+    },
+    "line": {
+      "description": "1-based line; 0 when the finding is about the file as a whole.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "path": {
+      "description": "The file, as given to the scan.",
+      "type": "string"
+    },
+    "rule": {
+      "$ref": "#/$defs/Rule"
+    },
+    "what": {
+      "description": "What was found.",
+      "type": "string"
+    },
+    "why": {
+      "description": "Why it matters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line",
+    "rule",
+    "what",
+    "why",
+    "fix"
+  ],
+  "$defs": {
+    "Rule": {
+      "description": "A rule.",
+      "oneOf": [
+        {
+          "description": "A credential or private key.",
+          "type": "string",
+          "const": "secret"
+        },
+        {
+          "description": "A setting or flag that turns off the harness's permission checks.",
+          "type": "string",
+          "const": "permission-skip"
+        },
+        {
+          "description": "An allow rule that admits every shell command.",
+          "type": "string",
+          "const": "broad-allow"
+        },
+        {
+          "description": "A directory grant that reaches a key store.",
+          "type": "string",
+          "const": "key-store"
+        },
+        {
+          "description": "An MCP server started from a package with no pinned version.",
+          "type": "string",
+          "const": "mcp-unpinned"
+        },
+        {
+          "description": "A setting that trusts servers or folders without asking.",
+          "type": "string",
+          "const": "trust-bypass"
+        },
+        {
+          "description": "A hook command that expands text into the shell unquoted.",
+          "type": "string",
+          "const": "hook-interpolation"
+        },
+        {
+          "description": "An absolute path into one person's home directory.",
+          "type": "string",
+          "const": "home-path"
+        }
+      ]
+    }
+  }
+}
