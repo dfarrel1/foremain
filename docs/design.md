@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -1060,13 +1060,20 @@ Each phase ports one group, proves parity against the tool it replaces, and swit
 | 9 | **pi and Hermes adapters**, one PR each | The harness check against the real pi and the real Hermes, each with a local model: every row of the pi/Hermes table in 5.1 passes or shows its stated fallback; the harness version tested is recorded in `docs/harnesses.md` | `foremain adapter install pi --apply`, then `hermes`, on host-a. Back: `uninstall` |
 | 10 | **Phone**: `foremain-serve`, `web/`, pairing, push | The phone-page CI tests pass; from a real Android phone and a real iPhone on iOS 16.4 or later, through the tailnet HTTPS route: install to the home screen, pair, receive a Web Push for a new ask, see the offline shell with last-known state, see sessions from host-a and host-b, answer an ask raised by a Claude Code, a Codex and a pi session and see each delivered on the next turn, post to the bus, start and stop a loop; a revoked device is refused | `foremain serve service install` on host-a. Back: `uninstall`, revoke the device |
 | 11 | Launch: README, site, marketplace entry, release | Section 18 checklist passes; a cold reader installs on a clean machine from the README alone with Claude Code, and again with Codex CLI | Repo made public |
-| 12 | Adapters for OpenCode, Cursor, Aider, in that order, one PR each, after launch (Gemini CLI and Antigravity are built ahead of this phase) | The harness check against each real harness | Per adapter, `install --apply` on host-a |
+| 12 | Adapters after launch, in the adoption order of section 34 (phases A0 to A8 below); Aider's adapter dropped, the git fallback covers it (Gemini CLI and Antigravity are built ahead of this phase) | The harness check against each real harness | Per adapter, `install --apply` on host-a |
 | T0 | **Team data model**, before launch, landing with the phase that ports each format: `party`, `owner`, `team` in the session registry (phase 2); `party` and `paths` in track records v2; `party`, `owner`, `route` in asks (phase 6); the team directory schema in `schemas/` (no code reads it yet) | Schemas exported and versioned; a record written today is read unchanged by the team phases; bus events already carry `party` and `owner` | Nothing to switch |
 | T1 | **Team mode over peer links**, after launch: `foremain team`, the directory in the team state repo (through P0's convergence), hot reload of trust in `abusd`, claims and conflict warnings, routed asks, `top --team` | Three people on three networks joined by one tailnet, two machines each, Claude Code, Codex and pi sessions: claims and conflicts appear on every machine; an ask routed to a teammate reaches their phone and the answer returns; removing a person stops their events on every daemon without a restart | `foremain team join` per person |
 | P0 | **Pull-based operations**, before launch, landing with phase 2: `desired-state.v1`, `foremain converge` (init, plan, apply, status, keeper) for adapters, skills, instruction blocks, policies and scan rules; signature verification | A fixture state repo with signed, unsigned and wrong-signer commits: only verified commits apply; drift on a managed entry is reported, not overwritten; revert of a commit converges back; offline keeps the last applied state | `foremain converge init` on host-a and host-b against one state repo. Back: remove the converge config |
 | F0 | **Forge interface**, GitHub (porting today's `gh` uses) and Forgejo/Gitea, before launch | CI runs a real Forgejo from its container image: create repo, push a branch, open a PR, set branch protection and a required check, read checks and reviews, prove a merge for `track release`; the GitHub implementation passes the same suite against a test repo on manual dispatch; the plain-git floor passes the degraded rows of 5.2 against a bare repo over SSH | `forge` detected per repo |
 | F1 | GitLab implementation, after launch | The same suite against a GitLab container | Per repo |
 | T2 | **Team fabric backend**, after launch, optional | The same scenario through Zenoh routers; no peer links; a removed identity is refused at the router | `bus.backend: fabric` per machine. Back: `peer` |
+| R0 | **Tool declarations** (33.6), after launch: `tools:`, `foremain tool install\|check`, `doctor` rows, MCP exposure per adapter | Wrong version refused; MCP entries written and removed exactly for each adapter; five planted drifts reported by `doctor` (33.8) | `tools:` per repo |
+| R1 | **`foremain rewrite`** on ast-grep (33.3) | Byte-identical trees from two runs of one rule; a planted hand hunk reported; measured on a real cross-file naming consolidation against hand editing (33.8) | The `rewrite` skill delivered; `rewrite.suggest` per repo |
+| R2 | **`foremain fix`**, deterministic tier (33.5) | Format and lint fixtures for Rust, Python, Go and TypeScript green with no agent; replay of 30 days of red CI runs | `fixers:` per repo |
+| R3 | **`foremain gate`**, per-property review (33.4); needs 15.2 and C5 | Stand-in reviewers that write, time out or answer malformed fail the gate; on 50 planted-defect and 50 clean diffs, catch rate 90% or more per property and false-fail rate 10% or less before it is turned on for foremAIn itself | `gate: required` per repo. Back: unset it |
+| R4 | **`foremain fix`**, scoped agent tier (33.5) | Out-of-scope writes reverted and recorded; kept fixes re-run green and pass the gate | `fixers:` per repo |
+| R5 | gopls MCP and Serena through R0 (33.2) | Entries written and removed per adapter; renames through each caught by `rewrite verify` as non-rule edits | `tools:` per repo |
+| A0 to A8 | **Adapters by adoption** (34.3): hosted check (OpenClaw, Zed, JetBrains Air, Cowork), GitHub Copilot, Cursor/Grok Build, OpenCode with Kilo, the Claude Code contract family (Qwen Code, Goose, Droid), the OpenClaw plugin, Hermes `pre_verify` with Mistral Vibe and Amp, Cline, then the refuse-only tools | Golden tests in CI and the harness check against each real harness, as for the built adapters; the extra gate per phase in 34.3 | Per adapter, `install --apply` on host-a. Back: `uninstall` |
 
 After launch the source repos keep a README pointing to foremAIn, and their copies of ported tools are removed.
 
@@ -1117,7 +1124,7 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Name | foremAIn; package, crate and command `foremain` |
 | License | `MIT OR Apache-2.0` (18.3) |
 | `fun` cards in the public release | Shipped inside lens and as `foremain fun`, `max_tier: unusual`, no shell-start card by default |
-| Adapters built before launch | Claude Code, Codex CLI, pi, Hermes, Gemini CLI, Antigravity and the git fallback (5.1); OpenCode, Cursor and Aider follow after launch (phase 12) |
+| Adapters built before launch | Claude Code, Codex CLI, pi, Hermes, Gemini CLI, Antigravity and the git fallback (5.1); after launch, the order of section 34, by people reached per unit of work (phase 12) |
 | Phone before launch | `foremain serve` with pairing, asks, bus and loop start/stop, built before launch (phase 10); chat bridges and the Hermes chat path after launch |
 | Phone surface | A PWA (11.2); Web Push primary, ntfy as the fallback where Web Push is unavailable |
 | Phone access route | Primary: a tailnet's built-in HTTPS (for example `tailscale serve`) in front of `foremain serve` on loopback. Documented alternatives: a reverse proxy with a DNS-01 certificate for a private name, and a private CA installed on the phone. Plain HTTP is never offered |
@@ -1128,6 +1135,7 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Team data model before launch | Yes: phase T0 lands the `party`, `owner`, `team`, `paths` and `route` fields and the directory schema before launch, so team mode is not a breaking change |
 | Pull-based operations | First-class from the start (phase P0, before launch): machines pull and verify desired state; no central push is ever required |
 | Forges | Forge interface with GitHub and Forgejo/Gitea as first-class implementations before launch (phase F0), GitLab next, plain git over SSH as the floor |
+| Mechanical changes and review | A pinned engine makes mechanical rewrites and the commit must equal its output; a per-property review gate runs before a diff reaches a person; CI failures go to deterministic fixers first, then to agent fixers held to a scope (33); after launch, phases R0 to R5 |
 
 ## 20. Teams
 
@@ -2906,6 +2914,238 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 | H4 | `fm issue` (after PR #135), asks across people (after the routed-asks PR) | designed |
 | H5 | `foremain notify` | designed |
 | H6 | `install.sh` link, README "Working by hand alongside agents", team end-to-end party, clean-machine proof | designed |
+
+## 33. Deterministic rewrites and review gates
+
+**Status:** designed. Nothing in this section is written or built. The tools named here were surveyed on 2026-12-04; the evidence for every verdict, with sources, is in [`docs/tools-survey.md`](tools-survey.md). The build order is phases R0 to R5 (33.8), which section 17 also lists. The verdict table below names the phase that takes each tool.
+
+The owner's words:
+
+> "also do a search for modern, well made, usage validated tools like this that are gaining heavy populatirity today and make sure that where it is possible and where it would be warranted, that foremAIn can integrate and support them as firstclass tooling inside of the foremAIn ecosystm" (pointing at Uber's AutoClean write-up, https://www.uber.com/us/en/blog/ai-code-cleanup/) <!-- no-personal: allow -->
+
+> "add that to the roadmap for foremain, not needed immediately, but do the research and planning now"
+
+### 33.1 The pattern
+
+Uber's AutoClean has removed more than 16,000 stale feature flags and more than 1,000,000 lines (Uber, 20 October 2026). Its shape, which this section adopts:
+
+| Step | AutoClean | foremAIn |
+|---|---|---|
+| Plan | An agent decides what to change and where the change propagates | The agent, in any harness |
+| Mechanical rewrite | PolyglotPiranha, reached through MCP; the agent never hand-writes a boolean simplification | `foremain rewrite` (33.3): the agent writes a rule, a pinned engine applies it, and the commit must equal the engine's output |
+| Static checks | Build, lint, tests | `check:` (15.1), the rewrite replay, `foremain scan`, the claim check (29.5), `foremain prose scan` on PR text |
+| CI failures | Deterministic fixers first, then agentic fixers limited to one kind of file (a test fixer edits only tests) | `foremain fix` (33.5): deterministic tier, then a scoped headless turn whose scope the tool enforces |
+| Review | CodeCourt: one reviewer agent per property, in parallel (no additions, preserves semantics, no intent drift, no agent artifacts) | `foremain gate` (33.4), built on the reviewer of 15.2 |
+| Outcome of a failure | The diff is abandoned before a person sees it | The PR is not opened; the result goes to the track record and the bus |
+
+### 33.2 What the survey decided
+
+Measured on 2026-12-04 (GitHub API, npm, PyPI, crates.io and Homebrew counts; star growth from archived GitHub pages a year earlier). Full rows, sources and the skipped tools are in `docs/tools-survey.md`.
+
+| Tool | What it is | Evidence | License | Verdict |
+|---|---|---|---|---|
+| ast-grep | tree-sitter structural search and rewrite; YAML rules with `fix:`; diff by default, writes only with `-U` | 16,878 stars (+48% in a year); `@ast-grep/cli` 13.0M npm downloads a month (15x in a year); 23 releases in 12 months; 109 contributors; `ast-grep-core` crate 891k downloads in 90 days | MIT | **First-class (R1).** The rewrite engine for every language it parses |
+| Language-native fixers: `cargo clippy --fix`, `rustfmt`, `ruff check --fix`, `go fix` (Go 1.26 modernizers, `//go:fix inline`), `eslint --fix`, Biome, Prettier | Compiler- or linter-exact fixes, each with a safe tier | ruff 452.6M PyPI downloads a month; Biome 123.8M and Prettier 820.3M npm a month; `go fix` rebuilt in Go 1.26 (go.dev/blog/gofix) | MIT, Apache-2.0, BSD-3-Clause | **First-class (R2).** The deterministic tier of `foremain fix` | <!-- no-personal: allow -->
+| gopls MCP | Built into gopls since 0.20: `go_rename_symbol`, `go_references`, `go_diagnostics` and 9 more | Official; gopls 0.24.0 | BSD-3-Clause | **First-class (R5)**, exposed as an MCP server |
+| Serena | MCP server with language-server symbol tools: find, rename, replace a symbol body | 31,957 stars (+102% in a year); `serena-agent` 137k PyPI a month; v2.1.0 on 2026-10-19 | GPL-3.0-or-later (app), MIT (SolidLSP) | **First-class (R5)** as an external MCP process only; never linked into foremAIn |
+| Claude Code `/code-review` plugin | 4 parallel review agents, findings scored 0 to 100, only 80 and above kept | `anthropics/claude-plugins-official`, 49,144 stars | Apache-2.0 | **Pattern for R3**: parallel agents and a score threshold. It comments; it does not gate |
+| Spotify Honk | Deterministic verifiers exposed to the agent as one MCP tool; a stop hook runs them before a PR opens; an LLM judge vetoes about 25% of sessions for scope creep | Spotify engineering, December 2025 | Internal | **Pattern for R3**: the open-harness form of AutoClean's static gate |
+| Nx Self-Healing CI | Fixes failed tasks, re-runs the failed task, applies only after the re-run passes; per-task allow and deny globs | nx.dev, 14 October 2025 | Nx MIT, Cloud proprietary | **Pattern for R4**: verify by re-running the failed job | <!-- no-personal: allow -->
+| PolyglotPiranha | Rule-graph rewrite engine with cascading cleanup after a flag is deleted | 2,534 stars (+5%); 2 releases in 12 months; 2,391 PyPI a month; Uber's MCP wrapper is not public | Apache-2.0 | Later: a second engine for flag cleanup |
+| OpenRewrite / Moderne `mod mcp` | Type-aware recipes over a lossless semantic tree, for JVM migrations | 4,025 stars (+29%); 100+ releases in 12 months; Moderne calls its MCP experimental | Apache-2.0 core; Moderne proprietary | Later, for JVM repositories |
+| Opengrep (preferred) or Semgrep | Pattern rules as a check that a rewrite left no matches | Opengrep 3,438 stars (+84%); Semgrep 18,190, 24.3M PyPI a month; Semgrep's standalone MCP repo archived | LGPL-2.1 | Later, as a static check |
+| Codemod (codemod.com) | Registry of migrations on ast-grep; MCP helps write codemods, has no apply tool | `codemod` 175k npm a month (10x); 2.0 on 2026-12-01 | Apache-2.0 | Later; ast-grep is reached directly | <!-- no-personal: allow -->
+| Qodo PR-Agent | Open-source single-pass PR reviewer | 16,869 stars; 83k PyPI a month | MIT (GitHub API) | Later |
+| Comby, jscodeshift, GritQL, srgn, fastmod, Coccinelle, `gofmt -r`, `eg`, `rf`, `mcp-language-server`, Gitar, Graphite Agent, Greptile | | No release in 12 months or more, product shut down, single-language, or no public evidence of results | | Skip |
+
+No public system other than CodeCourt runs one reviewer per property as a blocking gate before a person sees the diff; public reviewers split by concern and post comments. No public engine MCP server that ships today (ast-grep, Codemod) has an apply tool. foremAIn adds both.
+
+### 33.3 The rewrite step
+
+The agent plans; the engine rewrites. A mechanical change (a rename, a signature change, one expression replaced by another across many files, removing a dead flag) is made by a rule run through a pinned engine, never by the agent editing each site.
+
+| Piece | Form |
+|---|---|
+| Rule | `.foremain/rewrites/<name>/rule.yml`: the engine (`ast-grep`, a language fixer, later `piranha`), the rule body in that engine's own format, the paths it may touch, and `tests/`: before and after files the engine must turn one into the other |
+| `foremain rewrite test <name>` | Runs the rule on its `tests/` only; fails on any difference from the expected after |
+| `foremain rewrite plan <name>` | Runs the engine in its dry-run mode over the paths; prints match count per file and the diff; changes nothing |
+| `foremain rewrite apply <name>` | Applies, then commits with the trailer `Rewrite: <name> <rule sha256> <engine>@<version>`. The commit holds the engine's output and nothing else |
+| `foremain rewrite verify [<rev>]` | For each commit with a `Rewrite:` trailer: checks out its parent in a temporary worktree, runs the named rule with the pinned engine, and compares the result with the commit byte for byte. A hunk the engine did not produce is printed as a hand edit with its file and line. Runs in `check:` and in the gate (33.4) |
+| Judgment edits | What the rule cannot do (a comment that now reads wrong, a test name) goes in a separate commit without the trailer, so a reviewer reads only that commit closely |
+| `rewrite` skill | When a change is mechanical, write a rule and its tests, `plan`, read the diff, `apply`; never hand-edit the sites. Delivered to every harness with the other skills (4.2) |
+| `rewrite.suggest` (`turn.end`) | When a turn's diff touches 5 or more files and 80% or more of its hunks reduce to one shape after identifiers are masked, the agent is sent back once with the `rewrite` skill's first line. Once per turn chain; off with `rewrite.suggest: off` |
+| `guard.rewrite` (`tool.before`) | While a rewrite plan is open in the session (planned, not yet applied), an edit-tool write to a file the plan matched is refused with the `apply` command. Where the harness has no pre-tool hook, `rewrite verify` catches the same edit after the fact |
+
+The engine is deterministic: the same files, rule and engine version give the same output, which is what makes `verify` possible. A version different from the pin is refused by `apply` and `verify` with the install command (33.6). Engines that depend on a language server's state (gopls rename, Serena) are not rewrite engines in this sense: they are exposed as MCP tools (33.6) and their output goes through the gate like any hand edit.
+
+Engine order: ast-grep for every language it parses; the language-native fixer where the change is one the fixer knows (`go fix` modernizers and `//go:fix inline` migrations, `cargo clippy --fix`, `ruff check --fix`); Piranha, OpenRewrite and Opengrep when phases after R5 add them.
+
+### 33.4 The review gate
+
+`foremain gate` runs before a diff reaches a person. It does not approve anything: a pass only lets the PR open. The person's review, and the review asks of 29.4, are unchanged. An agent never approves its own work.
+
+| Stage | What runs | Fails when |
+|---|---|---|
+| 1. Static, deterministic | `check:` (15.1); `foremain rewrite verify` on the branch; `foremain scan` on changed agent config; the claim check (29.5) on PR title and body; `foremain prose scan` (the unschmuckify checker) on PR text; the test-weakening check (removed assertions, added skips and `#[ignore]`, lowered thresholds), read from the diff | Any one fails. Stage 2 does not start |
+| 2. Properties, in parallel | One reviewer per property, each a fresh read-only headless turn through `foremain review` (15.2: `claude -p --tools Read,Grep,Glob` or `codex exec --sandbox read-only`, tree hashed before and after). Each gets the diff, the track record's done-when items, and the property's brief, and answers in one JSON shape: `property`, `verdict` (`pass` or `fail`), `findings` (file, line, why, the evidence quoted from the diff) | Any reviewer returns `fail`, returns malformed output, times out, or changes the tree. A missing answer is a failure: the gate passes only on positive evidence |
+| 3. Outcome | Pass: a record `gate.v1` keyed by the branch head's tree hash, in `${XDG_STATE_HOME}/foremain/gate/`, and a line on the bus. Fail: the findings go to the track record and the bus | |
+
+Properties shipped (a repository adds its own as brief files under `.foremain/gate/`):
+
+| Property | The reviewer checks | Deterministic part run first in stage 1 |
+|---|---|---|
+| `scope` | Every hunk serves a done-when item of the track or a rewrite rule; nothing added that nobody asked for | Files outside the track's declared `paths` |
+| `semantics` | For a rewrite or refactor track: behavior is unchanged | `rewrite verify` |
+| `intent` | The diff does what the track's quoted request asks, not a neighboring thing | |
+| `artifacts` | No agent leftovers: debug prints, narration comments, commented-out code, stray files, session references | The unschmuckify code checks and `guard.agent-refs` patterns over the diff |
+| `tests` | Tests were not weakened to pass | The test-weakening check |
+
+**When it runs.** `closeout` and `merge-train` call it before a PR opens, as they call the reviewer today (15.2). With `gate: required` in `.foremain.yaml`, `guard.gate` (`tool.before`) refuses `gh pr create`, `glab mr create`, `tea pr create` and `foremain track release` when the branch head's tree has no passing `gate.v1` record, and the `pre-push` hook refuses a push of a track branch on the same rule. The refusal prints the `foremain gate` command (15.9). Default off: the gate spends model calls, and section 13 keeps everything that spends money off until a person turns it on.
+
+**Abandon or send back.** In an unattended run (the keep/discard loop of 15.3, a remote worker of 23, `foremain fix` of 33.5) a failed gate abandons the diff: the branch is kept, no PR opens, and the failure is the result. In an interactive session the agent is sent back with the findings, at most `gate.max_rounds` times (default 2); then the session stops with the gate red and the findings in its track record.
+
+**Cost.** Five properties are five headless turns on the diff alone. `gate.max_budget_usd` caps a run (default 2 USD); a run over the cap stops and counts as failed. Below frontier (29), the reviewers run on the session's reviewer model, which the person sets and which is never the author's own session.
+
+### 33.5 Scoped fixers for CI
+
+`foremain fix <job>` takes a failed `check:` or CI job and tries the cheap fix first.
+
+| Tier | What it does | Scope |
+|---|---|---|
+| 1. Deterministic | The fixer mapped to the failed job in `.foremain.yaml` `fixers:` (for example `fmt` to `cargo fmt --all`, `lint` to `cargo clippy --fix --allow-dirty` with machine-applicable suggestions only, `ruff check --fix` without `--unsafe-fixes`, `biome check --write` without `--unsafe`, `go fix ./...`); then the failed job is run again | The files the fixer changes. Defaults are detected from the repository's files (`Cargo.toml`, `pyproject.toml`, `go.mod`, `biome.json`, `.eslintrc*`) and printed by `foremain fix --plan` |
+| 2. Scoped agent | One headless turn per fixer kind, each with `editable` paths enforced by the machinery of the keep/discard loop (15.3): `guard.loop-scope` before each write where the harness has a pre-tool hook, and after the turn for every harness, where any change outside `editable` is reverted and recorded as a violation | Shipped kinds: `test` (`**/tests/**`, `**/*_test.*`, `**/test_*.*`), `build` (manifests and lock files), `types` (source files the failing job names). A repository adds kinds |
+| 3. Verify | The failed job is run again; the change is kept only if it passes. Then the gate (33.4) runs on the whole branch | |
+
+At most `fix.max_agent_rounds` (default 2) tier-2 turns per failure, with a budget cap, then the failure is reported unfixed. `foremain fix` never edits the check itself, the CI workflow or the fixer configuration: those paths are outside every shipped scope, and the program-file rule of 15.3 applies to them.
+
+### 33.6 Installing, pinning and exposing a tool
+
+A tool is declared once and delivered to every harness. `foremain` never downloads a tool on its own: `foremain tool install` does it when a person runs it.
+
+```yaml
+# .foremain.yaml
+tools:
+  ast-grep:
+    version: 0.51.3
+    install:                       # first that works on this computer
+      - cargo: { crate: ast-grep, version: 0.51.3, locked: true }
+      - brew: ast-grep
+      - npm: { package: "@ast-grep/cli", version: 0.51.3 }
+    check: ["ast-grep", "--version"]   # output must contain the version
+    expose: [cli, skill]
+  gopls:
+    version: 0.24.0
+    install: [{ go: "golang.org/x/tools/gopls@v0.24.0" }]   # no-personal: allow
+    check: ["gopls", "version"]
+    expose: [mcp]
+    mcp: { command: ["gopls", "mcp"] }
+```
+
+| Piece | What it does |
+|---|---|
+| `foremain tool install <name>` | Dry run by default (13.5): prints the command it would run; `--apply` runs it. Package-manager installs carry the exact version; a downloaded archive is checked against a SHA-256 in the declaration |
+| `foremain tool check` | Each declared tool: found on `PATH`, version equal to the pin. Exit 1 on a miss, for CI |
+| `foremain doctor` | One row per declared tool: present, version, pin, the harnesses it is exposed to; a mismatch prints the install command |
+| Skill | `expose: skill` adds the tool to the skills index with a one-line use; the `rewrite`, `gate` and `fix` skills name the tools they call |
+| MCP | `expose: mcp` writes an MCP server entry through the adapter, the way `foremain bus mcp` is written today (4.2): Claude Code (project `.mcp.json`, or the plugin), Codex CLI (`[mcp_servers.<name>]` in `config.toml`), Gemini CLI (`mcpServers` in `settings.json`), Antigravity (`mcp_config.json`), pi (its extension's MCP client) and Hermes (`mcp_servers` in the profile's `config.yaml`). The entry is tagged and removed exactly by `uninstall`. The command is the pinned binary, never `npx`, `uvx` or `go run` of an unpinned package; `foremain scan` already reports those |
+| Hook | None of these tools runs from a hook. Hooks call `foremain` only (`guard.rewrite`, `guard.gate`, `rewrite.suggest`), which calls the tool |
+
+foremAIn adds an apply step around engines, never an MCP server that wraps an engine for the agent to call: the agent calls `foremain rewrite` as a shell command, which every harness has. Moderne reports that agents call overlapping MCP tools inconsistently; one shell command with a dry-run default avoids that.
+
+### 33.7 Failure modes
+
+| Failure | What happens |
+|---|---|
+| Engine missing or at another version | `rewrite apply` and `verify` refuse with the install command; `doctor` shows the row red |
+| A rule matches far more than planned | `plan` prints the count per file first; `apply` refuses when the count differs from the last `plan` of the same rule and tree |
+| The agent hand-edits sites instead of writing a rule | `rewrite.suggest` sends it back once; nothing refuses a hand edit outside an open plan, and the gate's `scope` and `semantics` reviewers read it as an ordinary change |
+| A reviewer is wrong (false fail) | The interactive session is sent back with the finding and can answer it in the next round; after `max_rounds` the person reads the findings. A person can open the PR by hand: the gate guards agents, not people |
+| A reviewer misses a defect (false pass) | The person's review is still the gate that approves. Missed defects found later are added to the property's test corpus (R3) |
+| Prompt text inside the diff steers a reviewer | Reviewers are read-only and their tree is hashed; a pass only opens a PR, it never merges or approves |
+| A scoped fixer writes outside its scope | Reverted before the job is re-run, recorded as a violation |
+| Turning it off | `gate` unset, `rewrite.suggest: off`, `fixers:` removed; nothing else depends on these pieces |
+
+### 33.8 Build order
+
+Each phase is one or a few PRs, after launch (phase 11), in this order; section 17 carries the same rows. Size: S is one PR, M two or three, L four or more.
+
+| Phase | What | Size | Gate | Measured by | Status |
+|---|---|---|---|---|---|
+| R0 | `tools:` declarations, `foremain tool install\|check`, `doctor` rows, MCP exposure per adapter (Claude Code, Codex CLI, Gemini CLI, Antigravity, pi, Hermes) | M | A fixture repository declaring three tools: a wrong version is refused; an MCP entry is written and removed exactly for each adapter; `foremain scan` passes on the written config; install on clean macOS and Linux containers | Five planted drifts (missing tool, wrong version, unpinned MCP command, entry removed by hand, entry edited by hand) each reported by `doctor` | designed |
+| R1 | `foremain rewrite test\|plan\|apply\|verify` on ast-grep; the `rewrite` skill; `guard.rewrite`; `rewrite.suggest` | L | The same rule run twice gives byte-identical trees; `verify` reports a planted hand hunk with file and line; `guard.rewrite` refuses an edit to a matched file in Claude Code and Codex recordings | A real naming consolidation in a private repository of the maintainer's, at a fixed commit: one database node name computed in 8 places plus 3 variants, and environment-variable, network-group and inventory-group prefixes computed in 20 to 40 places each, all replaced by calls to one function. One agent with `foremain rewrite` against the same model and prompt editing by hand. Recorded: sites changed against an answer key built from the ADR's site list, sites missed, wrong edits, model tokens, wall time, gate findings | designed |
+| R2 | `foremain fix` tier 1: the fixer table, detection, re-run | M | For each of Rust, Python, Go and TypeScript a fixture with a format and a lint failure: the job is green after `fix` with no agent | Over the last 30 days of red CI runs on foremAIn and on the R1 private repository, replayed: the share tier 1 turns green with no agent | designed |
+| R3 | `foremain gate`: stage 1, the five property reviewers in parallel, `gate.v1`, `guard.gate`, abandon and send-back | L | Needs 15.2 (`foremain review`) and C5 (29.5). A stand-in reviewer that writes, times out or answers malformed JSON fails the gate; a pass opens the PR, a fail refuses it in Claude Code and Codex | A corpus of 50 diffs with one planted defect each (10 per property) and 50 clean merged foremain PRs: catch rate per property, false-fail rate, cost and time per gate. The gate is turned on for foremain itself only at a catch rate of 90% or more per property and a false-fail rate of 10% or less | designed |
+| R4 | `foremain fix` tier 2: scoped agent fixers on the loop-scope machinery | M | A stand-in fixer that writes outside its scope is reverted and recorded; a kept fix re-runs the failed job green and passes the gate | On the R2 replay set's runs tier 1 left red: the share tier 2 turns green inside its scope and through the gate, and its cost per fix | designed |
+| R5 | gopls MCP and Serena exposed through R0 for Go and for symbol-level renames | S | Each server's entry written and removed per adapter; a rename through each in a fixture repository is caught by `rewrite verify` as a non-rule edit and passes the gate | On the R1 corpus, renames done through Serena against ast-grep rules: sites missed and wrong | designed |
+
+## 34. Reach: adapters ranked by adoption
+
+**Status:** designed. The adapters already built are listed in 4.3 and 5; nothing new in this section is written. The survey behind it, with every figure's source, is in [`docs/tools-survey.md`](tools-survey.md) (part 2), measured on 2026-12-04.
+
+The owner's words:
+
+> "for foremain I didn't fully explain before, I'm trying to make sure that it is compatible with the most popular ai tools like clawbot and things liek that so that we have the largest userbase and adoption response"
+
+### 34.1 What people use, and how foremAIn reaches each
+
+Reach is read from the counts that come closest to people or machines: VS Code Marketplace installs, Homebrew installs over 30 days, and published user counts. npm counts are shown but inflated by CI and self-updating CLIs. "Refuse" means a pre-tool hook can stop a shell command; "send back" means a turn-end hook can make the agent continue, which `verify.check` (15.1) needs.
+
+| Tool | Adoption (2026-12-04 unless dated) | Seams | foremAIn today | Gap | Effort |
+|---|---|---|---|---|---|
+| GitHub Copilot (agent mode, CLI, cloud agent) | `copilot-chat` 79.6M VS Code installs; CLI 7.83M npm a month (279k a year earlier); 21,756 Homebrew installs in 30 days; 140,000 organizations (Octoverse, 28 Oct 2026) | 14 hook events in `.github/hooks/*.json` and `~/.copilot/hooks/`; `preToolUse` refuses, `agentStop` with `block` sends back; MCP; `.agents/skills/`; `copilot -p` | git fallback only | Adapter; the cloud agent reads repository files only, so it needs the repository-level install and `foremain` in its setup steps | M |
+| Claude Code | 31.7M VS Code installs; 186,669 Homebrew installs in 30 days; 158,093 stars | Full | built | Cowork reads the same plugin format; not checked | none |
+| OpenAI Codex | 594,251 Homebrew installs in 30 days (the most of any tool surveyed); 17.5M VS Code installs; 2M+ weekly users (March 2026) | Full | built (CLI) | Codex in the IDE and the ChatGPT desktop app: not checked | none |
+| Cursor, renamed Grok Build on 2026-11-30 | 3B USD annual revenue rate (May 2026); `grok-build` cask 4,583 in 30 days (new cask) | 18 events in `.cursor/hooks.json`; refuses; `stop` sends back with `followup_message`; MCP; `.agents/skills/`; `agent -p` | designed (4.3) | Adapter; the terminal UI reads `.grok/hooks/` | M |
+| OpenClaw (was Clawdbot, then Moltbot) | 395,640 stars (247,000 on 2026-03-02); `openclaw` 13.75M npm a month (6.10M in May 2026) | Plugin hooks: `before_tool_call` refuses and fails closed, `before_agent_finalize` sends back; MCP client and server; SKILL.md through ClawHub; ACP client that runs Claude Code, Codex, Copilot, Cursor, Droid, OpenCode and Gemini CLI | Coding sessions it launches through ACP run those agents' own hooks, so foremAIn's adapters apply there; not checked | A plugin for OpenClaw's own agent; the hosted check (34.3) | L |
+| pi | 125,603 stars; 30.4M npm a month; 11,224 Homebrew in 30 days | Extensions refuse and send back | adapter built; real-harness check not run | The real-harness check (phase 9) | none new |
+| OpenCode, and Kilo CLI (a fork) | 231,024 stars; 15.55M npm a month (308k a year earlier); 45,322 Homebrew in 30 days. Kilo: 1.79M VS Code installs | Plugins in `.opencode/plugins/`; `permission.evaluate` refuses; `ctx.session.prompt()` re-prompts; `.agents/skills/` | designed (4.3) | Adapter; whether `tool.execute.before` blocks by throwing is not documented and is the first probe | M |
+| Antigravity | 42,002 (CLI) and 22,754 (desktop) Homebrew in 30 days; replaced Gemini CLI for consumers on 2026-06-18 | Full | adapter built | The real-harness check | none new |
+| Hermes Agent | 268,289 stars; 292,778 PyPI a month | `pre_tool_call` refuses; `pre_verify` sends back | adapter built; real-harness check not run | `pre_verify` is newer than the adapter's `pre_llm_call` wiring: use it for `verify.check` | S |
+| Gemini CLI | 2.19M npm a month, falling since the consumer cutoff; enterprise and API-key users only | Full | adapter built; real-harness check not run | none | none |
+| Cline | 6.13M VS Code installs; 72,058 stars | Plugin `beforeTool` refuses (`skip`); no send-back | git fallback only | Adapter, refuse only; `verify.check` at `pre-push` | M |
+| Qwen Code (a Gemini CLI fork) | 766,176 npm a month; 31,117 stars | 23 events; refuses; `Stop` sends back | git fallback only | A variant of the Gemini CLI adapter | S |
+| Goose | 57,306 stars; 4,335 Homebrew in 30 days | Claude Code hook contract (Open Plugins spec); refuses; `Stop` sends back | git fallback only | A variant of the Claude Code adapter | S |
+| Mistral Vibe | 1.29M PyPI a month | `pre_tool` refuses; `post_agent` sends back | git fallback only | Adapter | S |
+| Factory Droid | 140,166 npm a month | Claude Code's 9 events, same contract, `.factory/hooks.json` | git fallback only | A variant of the Claude Code adapter | S |
+| Amp | 114,242 npm a month | Plugin API: `tool.call` rejects, `agent.end` continues | git fallback only | Adapter in its plugin API | S |
+| Devin Desktop (was Windsurf), Kiro, Augment, Crush, Junie | Devin Desktop: Cognition above 1B USD run rate (September 2026); Codeium 3.98M VS Code installs. The others below 1M installs | Refuse in each; send-back not found or not stated | git fallback only | Adapters, refuse only | S to M each |
+| Zed, JetBrains Air | Zed 96,380 stars, 28,751 Homebrew in 30 days | ACP hosts: they run the agents above, whose own hooks fire | covered through the hosted agent | The hosted check | S |
+| Warp | 66,213 stars; 12,149 Homebrew in 30 days | No hooks found; a real terminal | git fallback | none | none |
+| Aider | Last release 2025-08-09 | No hooks | git fallback; adapter designed (4.3) | Adapter dropped: the fallback covers it | none |
+| Roo Code (archived 2026-05-15), Continue (last release 2026-06-19) | | | | Not planned | none |
+| ChatGPT agent, Manus, DeepSeek Harness | ChatGPT 900M weekly users (February 2026); DeepSeek Harness 290,922 stars since August 2026, preview with breaking changes | Cloud only, or no hook surface found | none | No local seam. DeepSeek Harness is checked again when it leaves preview | not planned |
+
+Two shared surfaces reach most of this list at once. The skills in `.agents/skills/`, which `adapter install` already writes for Codex, Gemini CLI and pi (4.2), are read by Codex, Copilot, Cursor, OpenCode, Kilo, Cline, pi, Warp, Zed, Droid and Amp. The Claude Code hook contract (event names, `permissionDecision: deny`, `decision: block` on stop) is copied closely by Copilot, Goose, Droid and Qwen Code, so their adapters share the Claude Code adapter's parsing and differ in config path, event names and output field names.
+
+### 34.2 OpenClaw
+
+OpenClaw is a self-hosted gateway that connects chat apps (WhatsApp, Telegram, Slack, Signal and others) to an agent, and launches coding agents as sessions bound to a chat thread through the Agent Client Protocol (ACP). foremAIn reaches it at three points:
+
+| Seam | What foremAIn does there | Status |
+|---|---|---|
+| Coding agents OpenClaw launches (Claude Code, Codex, pi, Gemini CLI, Copilot, Cursor, OpenCode, Droid) | Each agent runs its own hooks, so the adapter installed for that agent guards it and delivers the bus, as in any other session | Holds by construction for built adapters; checked by A0 |
+| OpenClaw's own agent (shell and file tools run by the gateway) | A foremAIn plugin registering `before_tool_call` (calls `foremain hook --harness openclaw tool.before`; refuses through the hook's block result) and `before_agent_finalize` (`turn.end`, for `verify.check`); sessions read from `~/.openclaw/agents/<id>/agent/openclaw-agent.sqlite` | designed (A5) |
+| Any git it runs | The git hooks and `git` shim (4.4) | built |
+
+OpenClaw's skill marketplace has carried malware: 341 of 2,857 ClawHub skills in February 2026 (the ClawHavoc campaign, Koi Security), 824 by 16 February, and prompt injection in 36% of ClawHub skills scanned by Snyk. CVE-2026-25253 (fixed 2026-01-30) let one click send the gateway's token to an attacker. So: foremAIn's OpenClaw plugin and skills are installed by `foremain adapter install openclaw` from the signed release, pinned to its tag, never fetched from ClawHub; `foremain scan` reads `~/.openclaw` and reports skills without a ClawHub lock entry or with `metadata.openclaw.install` steps that download unpinned code; and the adapter never turns on OpenClaw's own approval bypasses.
+
+### 34.3 Order and gates
+
+Ordered by people reached per unit of work. Each adapter passes the same gate as the built ones: golden tests on recorded hook input (the guard corpus through the harness's tool-call input; install, uninstall and status on fixture files) in CI, then `cargo xtask harness-check <harness>` against the real harness (section 17), with every row of section 5 passing or showing its stated fallback, and the harness version recorded in `docs/harnesses.md`. Effort: S is one PR, a variant of a built adapter; M is two or three PRs, a new plugin language or config shape; L is four or more.
+
+| Phase | Adapter | Effort | Why here | Gate beyond the common one |
+|---|---|---|---|---|
+| A0 | Hosted check: the built adapters fire when OpenClaw (ACP and CLI backends), Zed and JetBrains Air launch Claude Code, Codex and pi; the Claude Code plugin loads in Cowork | S | Confirms reach already paid for: every OpenClaw, Zed and Air user running those agents | The harness check run with the agent started by each host; a refused `git reset --hard` and a bus token round trip from each |
+| A1 | GitHub Copilot (CLI, IDE agent mode, cloud agent) | M | The largest installed base of any coding agent; hook contract close to Claude Code's | The cloud agent run on a test repository with the repository-level install: a refused destructive command appears in its session log |
+| A2 | Cursor / Grok Build | M | Second-largest paid IDE agent; replaces the phase 12 Cursor row | Both `.cursor/hooks.json` and `.grok/hooks/` |
+| A3 | OpenCode, covering Kilo CLI | M | 231k stars, fastest npm growth among CLIs (50x in a year); one adapter reaches two tools | The harness check on Kilo CLI as well |
+| A4 | Claude Code contract family: Qwen Code, Goose, Factory Droid | S each | Each a variant of a built adapter | |
+| A5 | OpenClaw plugin for its own agent; `foremain scan` rules for `~/.openclaw` | L | Largest personal-agent user base; its coding sessions are covered from A0 | The scan reports a planted unpinned skill install step; the plugin is refused install from anything but the release tag |
+| A6 | Hermes `pre_verify` for `verify.check`; Mistral Vibe; Amp | S each | Send-back where the adapter lacks it; two smaller tools with both seams | |
+| A7 | Cline | M | 6.1M installs, refuse only | `verify.check` measured at `pre-push`, since there is no send-back |
+| A8 | Devin Desktop, Kiro, Augment, Crush, Junie, as each shows growth | S to M each | Refuse-only seams, smaller measured reach | |
+
+Aider's designed adapter (4.3, phase 12) is dropped: its last release was 2025-08-09 and the git fallback already covers it. The adoption figures in 34.1 are measured again before each A phase starts; a tool whose reach has fallen moves down.
 
 ## 35. `foremain audit`
 
