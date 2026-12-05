@@ -171,6 +171,29 @@ fn commit_takes_repeated_or_comma_separated_paths() {
 }
 
 #[test]
+fn commit_takes_a_new_file_named_in_paths() {
+    let f = Fixture::new();
+    f.write(&active("demo"), RECORD);
+    f.write("new.txt", "fresh\n");
+    f.write("other.txt", "not mine\n");
+    let r = f.run(&[
+        "track",
+        "commit",
+        "demo",
+        "-m",
+        "feat: new",
+        "--paths",
+        "new.txt",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(
+        f.git(&["show", "--name-only", "--format=", "HEAD"]),
+        "new.txt\n"
+    );
+    assert!(f.git(&["status", "--porcelain"]).contains("?? other.txt"));
+}
+
+#[test]
 fn lint_reports_every_problem_with_a_fix() {
     let f = Fixture::new();
     f.write(&active("ok"), "name: ok\nowner: a\nstatus: active\n");

@@ -498,7 +498,8 @@ fn stage(repo: &Repo, path: &Path, verb: &str, name: &str, io: &mut Io<'_>) {
             say!(io.err, "staged (git add): {rel}");
             say!(
                 io.err,
-                "  next: git commit -m \"chore(track): {verb} {name}\""
+                "  next: git -C {} commit -m \"chore(track): {verb} {name}\"",
+                repo.root.display()
             );
         }
         other => {
@@ -1233,6 +1234,14 @@ fn commit(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8,
             io.err,
             "warning: {name:?} is not an active track; committing anyway"
         );
+    }
+    // A new file is not known to git, and `git commit -- <path>` refuses it:
+    // add exactly the named paths first (this touches no other path in the index).
+    let mut add = vec!["add".to_owned(), "--".to_owned()];
+    add.extend(paths.iter().cloned());
+    match foremain_git::git(&add, Some(&ctx.cwd), GIT_QUERY) {
+        Outcome::Success(_) => {}
+        other => return Err(format!("git add -- <paths>: {}", describe(&other))),
     }
     let full = rules::commit_message(&msg, &name);
     let mut args = vec!["commit".to_owned(), "-m".to_owned(), full, "--".to_owned()];
