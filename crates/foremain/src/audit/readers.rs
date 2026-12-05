@@ -9,7 +9,10 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
-use super::model::{ModelCall, Session, ToolCall, ToolKind, collapse};
+use super::habits;
+use super::model::{
+    ModelCall, Session, ToolCall, ToolKind, added_lines, collapse, patch_added_lines, text_flags,
+};
 use crate::usage::Activity;
 
 /// A person's prompt that is not one: harness-injected context, an
@@ -63,10 +66,78 @@ fn tool_of(name: &str, input: &Value) -> (ToolKind, &'static str) {
         "Bash" => ToolKind::Shell {
             cmd: collapse(input.get("command").and_then(Value::as_str).unwrap_or("")),
         },
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => ToolKind::Edit,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+            let (tests, weakened) = claude_test_edits(name, input);
+            ToolKind::Edit {
+                lines: claude_edit_lines(name, input),
+                tests,
+                weakened,
+            }
+        }
         _ => ToolKind::Other,
     };
     (kind, activity)
+}
+
+/// Lines a Claude Code edit tool added (counted, never kept).
+fn claude_edit_lines(name: &str, input: &Value) -> u64 {
+    let pair = |v: &Value| {
+        added_lines(
+            v.get("old_string").and_then(Value::as_str).unwrap_or(""),
+            v.get("new_string").and_then(Value::as_str).unwrap_or(""),
+        )
+    };
+    match name {
+        "Write" => str_of(input, "content").lines().count() as u64,
+        "MultiEdit" => input
+            .get("edits")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(pair)
+            .sum(),
+        "NotebookEdit" => str_of(input, "new_source").lines().count() as u64,
+        _ => pair(input),
+    }
+}
+
+/// Test files a Claude Code edit tool changed, and how many of those
+/// changes weaken a test (counted, never kept).
+fn claude_test_edits(name: &str, input: &Value) -> (u32, u32) {
+    let path = input
+        .get("file_path")
+        .or_else(|| input.get("notebook_path"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !habits::is_test_path(path) {
+        return (0, 0);
+    }
+    let weak = |v: &Value| {
+        habits::weakens_test(
+            v.get("old_string").and_then(Value::as_str).unwrap_or(""),
+            v.get("new_string")
+                .or_else(|| v.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+        )
+    };
+    let weakened = match name {
+        "MultiEdit" => input
+            .get("edits")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(weak)),
+        _ => weak(input),
+    };
+    (1, u32::from(weakened))
+}
+
+fn patch_edit(patch: &str) -> ToolKind {
+    let (tests, weakened) = habits::patch_test_edits(patch);
+    ToolKind::Edit {
+        lines: patch_added_lines(patch),
+        tests: u32::try_from(tests).unwrap_or(u32::MAX),
+        weakened: u32::try_from(weakened).unwrap_or(u32::MAX),
+    }
 }
 
 fn shell_tool(cmd: &str, start: i64, call: Option<usize>) -> ToolCall {
@@ -141,6 +212,12 @@ pub fn claude(text: &str, file_id: &str, subagent: bool) -> Session {
                     c.activity = Some(a);
                 }
                 for b in content.and_then(Value::as_array).into_iter().flatten() {
+                    if str_of(b, "type") == "text" {
+                        let f = text_flags(str_of(b, "text"));
+                        if f != 0 {
+                            s.texts.push((ts, f));
+                        }
+                    }
                     if str_of(b, "type") != "tool_use" {
                         continue;
                     }
@@ -328,6 +405,12 @@ pub fn codex(text: &str, file_id: &str) -> Session {
                 }
             }
             ("event_msg", "task_complete") => last_end = Some(ts),
+            ("event_msg", "agent_message") => {
+                let f = text_flags(str_of(p, "message"));
+                if f != 0 {
+                    s.texts.push((ts, f));
+                }
+            }
             ("response_item", "function_call") => {
                 let name = str_of(p, "name");
                 let args: Value =
@@ -355,7 +438,12 @@ pub fn codex(text: &str, file_id: &str) -> Session {
                     ("apply_patch", _) => ToolCall {
                         start: ts,
                         end: None,
-                        kind: ToolKind::Edit,
+                        kind: patch_edit(
+                            args.get("input")
+                                .or_else(|| args.get("patch"))
+                                .and_then(Value::as_str)
+                                .unwrap_or_else(|| str_of(p, "arguments")),
+                        ),
                         activity: "edit",
                         failed: false,
                         refused: false,
@@ -380,11 +468,11 @@ pub fn codex(text: &str, file_id: &str) -> Session {
             ("response_item", "custom_tool_call") => {
                 let input = str_of(p, "input");
                 let mut idxs = Vec::new();
-                if input.contains("apply_patch") {
+                if input.contains("apply_patch") || input.contains("*** Begin Patch") {
                     s.tools.push(ToolCall {
                         start: ts,
                         end: None,
-                        kind: ToolKind::Edit,
+                        kind: patch_edit(input),
                         activity: "edit",
                         failed: false,
                         refused: false,
@@ -499,6 +587,12 @@ pub fn pi(text: &str, file_id: &str) -> Session {
                     .into_iter()
                     .flatten()
                 {
+                    if str_of(b, "type") == "text" {
+                        let f = text_flags(str_of(b, "text"));
+                        if f != 0 {
+                            s.texts.push((ts, f));
+                        }
+                    }
                     if str_of(b, "type") != "toolCall" {
                         continue;
                     }
@@ -508,7 +602,20 @@ pub fn pi(text: &str, file_id: &str) -> Session {
                         "edit" | "write" => ToolCall {
                             start: ts,
                             end: None,
-                            kind: ToolKind::Edit,
+                            kind: {
+                                let new = if args.get("content").is_some() {
+                                    str_of(args, "content")
+                                } else {
+                                    str_of(args, "newText")
+                                };
+                                let old = str_of(args, "oldText");
+                                let is_test = habits::is_test_path(str_of(args, "path"));
+                                ToolKind::Edit {
+                                    lines: added_lines(old, new),
+                                    tests: u32::from(is_test),
+                                    weakened: u32::from(is_test && habits::weakens_test(old, new)),
+                                }
+                            },
                             activity: "edit",
                             failed: false,
                             refused: false,

@@ -1,0 +1,6 @@
+repo/
+  Cargo.toml       workspace; the toolchain pin
+  crates/
+    core/          no I/O; compiles to native and wasm32
+    shell/         command parser for the guards
+  skills/          one source, Agent Skills format

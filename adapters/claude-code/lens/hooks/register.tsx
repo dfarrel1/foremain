@@ -97,17 +97,25 @@ async function maxTier($: any): Promise<number> {
   return TIERS.indexOf(m?.[1] ?? 'unusual')
 }
 
+// What names a card in withheld.json, as `foremain fun check` writes it.
+const cardName = (kind: string, c: any): string =>
+  kind === 'mind' ? `${c?.who ?? ''}: ${c?.quote ?? ''}` : String((kind === 'custom' ? c?.name : c?.title) ?? '')
+
 async function packs($: any): Promise<Record<string, any[]>> {
   const max = await maxTier($)
   const within = (m: any) => { const t = TIERS.indexOf(m?.tier ?? 'classic'); return t >= 0 && t <= max }
   const dirs = [...(((await $.env.get('FUN_PACKS')) as string | undefined) ?? '').split(':').filter(Boolean), `${funDir()}/packs`, `${$.plugin.root}/packs`]
   const out: Record<string, any[]> = { mind: [], custom: [], card: [] }
+  // Cards whose art `foremain fun check` found broken are withheld until fixed.
+  const w = await readJson($, `${home}/.local/state/fun/withheld.json`)
+  const broken = new Set<string>((w?.art ?? []).map((a: any) => `${a.deck}\n${a.card}\n${a.art}`))
+  const shown = (kind: string) => (c: any) => !broken.has(`${kind}\n${cardName(kind, c)}\n${Array.isArray(c?.art) ? c.art.join('\n') : String(c?.art ?? '')}`)
   for (const dir of dirs) {
     const entries: any[] = await $.fs.list(dir).catch(() => [])
     for (const f of entries.map(e => String(e.name)).filter(n => n.endsWith('.json')).sort()) {
       const p = await readJson($, `${dir}/${f}`)
       if (!p || !Array.isArray(p.items) || !(DECKS as readonly string[]).includes(p.kind)) continue
-      out[p.kind]!.push(...(p.kind === 'mind' ? p.items.filter(within) : p.items))
+      out[p.kind]!.push(...(p.kind === 'mind' ? p.items.filter(within) : p.items).filter(shown(p.kind)))
     }
   }
   return out

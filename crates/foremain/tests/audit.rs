@@ -280,7 +280,7 @@ fn fixture_logs_give_the_expected_receipt() {
     let d = tempfile::tempdir().unwrap();
     fixture(d.path());
     let v = json_of(&audit(d.path(), &["--json", "--no-save"], None));
-    assert_eq!(v["schema"], "audit.v1");
+    assert_eq!(v["schema"], "audit.v2");
     assert_eq!(v["sessions"], 3);
     let names: Vec<&str> = v["harnesses"]
         .as_array()
@@ -313,7 +313,52 @@ fn fixture_logs_give_the_expected_receipt() {
     assert_eq!(cat(&v, "destructive")["refused"], 1);
     assert!((cat(&v, "cache-expired")["usd"].as_f64().unwrap() - 0.288).abs() < 1e-6);
     assert!((cat(&v, "context-over-200k")["usd"].as_f64().unwrap() - 0.02).abs() < 1e-4);
-    assert_eq!(v["operator_type"]["name"], "THE ONE LONG CONVERSATION");
+    // Findings: largest share first, each with its number, how it was
+    // measured and its fix; every weighted token in one finding at most.
+    let found = v["findings"].as_array().unwrap();
+    let keys: Vec<&str> = found.iter().map(|x| x["key"].as_str().unwrap()).collect();
+    assert_eq!(keys[0], "recache", "{keys:?}");
+    for k in [
+        "long-sessions",
+        "status",
+        "polling",
+        "pr-upkeep",
+        "rerun-failed",
+    ] {
+        assert!(keys.contains(&k), "{k} missing from {keys:?}");
+    }
+    for x in found {
+        assert!(x["share"].as_f64().unwrap() > 0.0);
+        assert_ne!(x["fix"].as_str().unwrap(), "");
+        assert_ne!(x["measured"].as_str().unwrap(), "");
+    }
+    let shares: Vec<f64> = found.iter().map(|x| x["share"].as_f64().unwrap()).collect();
+    assert!(shares.windows(2).all(|w| w[0] >= w[1]), "{shares:?}");
+    let token_total: f64 = found
+        .iter()
+        .filter(|x| x["measure"] == "tokens")
+        .map(|x| x["share"].as_f64().unwrap())
+        .sum();
+    assert!(token_total <= 1.0 + 1e-9);
+    let t = &v["tokens"];
+    let parts = t["work"].as_f64().unwrap()
+        + t["overhead"].as_f64().unwrap()
+        + t["other"].as_f64().unwrap();
+    assert!((parts - 1.0).abs() < 1e-9, "{t}");
+    // One Edit replaced one line with one new line.
+    assert_eq!(v["code"]["lines"], 1);
+    assert_eq!(v["code"]["largest"][0][0], "2026-12-02");
+    // The fixture's force push is a destructive habit a hook refused.
+    let habits = v["habits"].as_array().unwrap();
+    assert_eq!(habits[0]["key"], "destructive");
+    assert_eq!(habits[0]["count"], 1);
+    assert!(
+        habits[0]["measured"]
+            .as_str()
+            .unwrap()
+            .contains("1 refused")
+    );
+    assert!(v.get("operator_type").is_none() && v.get("closing").is_none());
     assert!(v["model_calls"].as_u64().unwrap() > v["priced_calls"].as_u64().unwrap());
 }
 
@@ -391,7 +436,8 @@ fn an_empty_home_is_a_clean_receipt() {
     let d = tempfile::tempdir().unwrap();
     let v = json_of(&audit(d.path(), &["--json", "--no-save"], None));
     assert_eq!(v["sessions"], 0);
-    assert_eq!(v["operator_type"]["name"], "THE QUIET FOREMAN");
+    assert_eq!(v["findings"].as_array().unwrap().len(), 0);
+    assert!(v["code"].is_null());
     let skipped: Vec<&str> = v["skipped"]
         .as_array()
         .unwrap()
@@ -400,11 +446,11 @@ fn an_empty_home_is_a_clean_receipt() {
         .collect();
     assert_eq!(skipped, vec!["claude-code", "codex", "pi"]);
     let text = String::from_utf8_lossy(&audit(d.path(), &["--no-save"], None).stdout).to_string();
-    assert!(text.contains("Nothing on the receipt"), "{text}");
+    assert!(text.contains("No waste found by any rule"), "{text}");
 }
 
 #[test]
-fn terminal_receipt_lines_up_and_names_each_fix() {
+fn terminal_leads_with_the_biggest_findings_and_their_fixes() {
     let d = tempfile::tempdir().unwrap();
     fixture(d.path());
     let o = audit(d.path(), &["--no-save"], None);
@@ -413,16 +459,30 @@ fn terminal_receipt_lines_up_and_names_each_fix() {
     for l in text.lines() {
         assert!(l.chars().count() <= 72, "too wide: {l}");
     }
-    for fix in [
-        "repeat-failure guard",
-        "foremain watch checks",
-        "handoff skill",
-        "foremAIn guards",
-    ] {
-        assert!(text.contains(fix), "{fix} missing:\n{text}");
-    }
+    let at = |s: &str| {
+        text.find(s)
+            .unwrap_or_else(|| panic!("{s} missing:\n{text}"))
+    };
+    // The findings come first, numbered, each with its size, its measure and its fix.
+    assert!(at("BIGGEST WASTE") < at("1. Context cached again after a pause"));
+    assert!(at("1. Context cached again") < at("2. "));
+    assert!(at("3. ") < at("CODE THE AGENTS WROTE"));
+    assert!(at("CODE THE AGENTS WROTE") < at("THE REST"));
+    assert!(at("THE REST") < at("Read-only"));
+    assert!(at("CODE THE AGENTS WROTE") < at("HABITS, COUNTED"));
+    assert!(at("HABITS, COUNTED") < at("THE REST"));
+    assert_eq!(
+        text.matches("Fix: ").count(),
+        6,
+        "three findings, the code block and two habits:\n{text}"
+    );
+    assert!(text.contains("of tokens"), "{text}");
+    assert!(text.contains("Measured: "), "{text}");
     assert!(text.contains("27 Nov – 4 Dec 2026"), "{text}");
-    assert!(text.contains("(all refused by a hook)"), "{text}");
+    assert!(text.contains("Destructive commands: 1"), "{text}");
+    for gone in ["OPERATOR TYPE", "WASTED", "\u{201c}"] {
+        assert!(!text.contains(gone), "{gone} is gone:\n{text}");
+    }
 }
 
 #[test]
@@ -441,6 +501,7 @@ fn second_run_compares_with_the_history() {
         v["previous"]["seconds"].as_i64().unwrap(),
         210 + 200 + 1800 + 600
     );
+    assert!(v["previous"]["work_share"].as_f64().is_some());
 }
 
 fn png_size(bytes: &[u8]) -> (u32, u32) {
@@ -450,7 +511,7 @@ fn png_size(bytes: &[u8]) -> (u32, u32) {
 }
 
 #[test]
-fn share_images_carry_numbers_only_in_both_sizes() {
+fn share_images_carry_the_biggest_finding_and_numbers_only() {
     let d = tempfile::tempdir().unwrap();
     fixture(d.path());
     for (size, dims) in [("landscape", (1200, 630)), ("portrait", (1080, 1350))] {
@@ -468,9 +529,11 @@ fn share_images_carry_numbers_only_in_both_sizes() {
         assert_eq!(png_size(&png), dims);
         let svg = std::fs::read_to_string(&svg).unwrap();
         assert!(
-            svg.contains("npx foremain audit"),
+            svg.contains("foremain audit") && !svg.contains("npx"),
             "the image ends with the command"
         );
+        assert!(svg.contains("context cached again"), "the biggest finding");
+        assert!(svg.contains("Fix:"), "its fix");
         for m in MARKERS {
             assert!(!svg.contains(m), "{m} leaked into the {size} image");
             assert!(

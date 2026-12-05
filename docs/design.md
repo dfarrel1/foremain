@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -79,6 +79,7 @@ The owner's words, which this design has to satisfy:
 | Git coordination and git ops as a coordination plane, for one person, a team and the open community; private git in play | Sections 21, 5.2, 14.6 |
 | Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
 | Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
+| Work a specialist model makes better (illustration, animation, video, voice, music, research) is handed to it from a session | Section 40 |
 
 ## 3. Components
 
@@ -291,9 +292,10 @@ Rust is the default language of foremAIn. Another language is used only where it
 | **Markdown** | Skills, agents, practices, templates, docs | Every harness reads instructions and skills as Markdown |
 | **YAML / JSON / TOML** | Config, schemas, workflows, `Cargo.toml` | Data, not code |
 | **Fonts** | `crates/foremain/assets/fonts/`: two subsets of JetBrains Mono NL (SIL Open Font License, `LICENSE-OFL` beside them) compiled into the binary for the `foremain audit` share image (35.9) | The image must look the same on every computer with nothing fetched or installed; a font file is data the renderer reads |
+| **Plain text** | `crates/foremain/tests/ascii-art-corpus/*.txt`: good and bad text diagrams and card art that `foremain ci ascii-art` is tested on | A picture is checked as the characters a terminal shows; any wrapper format would add a parsing step the test does not need |
 | **SQL and ClickHouse configuration** | `docs/observability/queries/` (the saved queries of 26.5); `templates/observability/clickhouse/` (the store recipe of 26.4) | ClickHouse reads SQL and its own XML configuration; foremAIn sends the SQL over HTTP and never parses either |
 | **HCL (Terraform)** | `templates/remote-workers/` only: example host definitions a person copies into their own infrastructure repository, and the first-boot idle-stop script (`.tftpl`) rendered into a host's user data | Terraform is the format a person's infrastructure tooling reads, and a fresh host runs only what cloud-init hands it; foremAIn never runs these files (23.13) |
-| **Images (README)** | `docs/readme/`: the README's wordmark and terminal pictures (`.webp`), each in a light and a dark version | GitHub shows a README's pictures from files in the repository; the terminal pictures are renders of the release binary's own output |
+| **Images (README)** | `docs/readme/`: the README's wordmark, the inchworm mascot (traced SVG and PNG), the social preview and the terminal pictures (`.webp`, `.png`, `.svg`), each in a light and a dark version | GitHub shows a README's pictures from files in the repository; the terminal pictures are renders of the release binary's own output |
 
 Go and Python leave the tree when their tools reach parity; nothing in foremAIn is written in them.
 
@@ -303,21 +305,21 @@ Go and Python leave the tree when their tools reach parity; nothing in foremAIn 
 foremAIn/
   Cargo.toml                 workspace; rust-toolchain.toml pins the toolchain
   crates/
-    foremain-core/            no I/O; compiles to native and wasm32
-    foremain-shell/           command parser for the guards (wraps brush-parser); no I/O
-    foremain-adapters/        per-harness hook input parsing, output formatting, config and
+    foremain-core/           no I/O; compiles to native and wasm32
+    foremain-shell/          command parser for the guards (wraps brush-parser); no I/O
+    foremain-adapters/       per-harness hook input parsing, output formatting, config and
                              instruction rendering, session store readers
-    foremain-git/             runs the git and gh CLIs with timeouts; parsers live in core
-    foremain-sys/             paths, atomic files, the process runner
-    foremain-bus/             bus files, location, delivery, MCP server; shared by CLI and daemon
-    foremAIn/                 the CLI binary: subcommands, hook dispatcher, git shim, TUI
+    foremain-git/            runs the git and gh CLIs with timeouts; parsers live in core
+    foremain-sys/            paths, atomic files, the process runner
+    foremain-bus/            bus files, location, delivery, MCP server; shared by CLI and daemon
+    foremAIn/                the CLI binary: subcommands, hook dispatcher, git shim, TUI
     abusd/                   bus daemon (Zenoh 1.10.2, mutual TLS, ed25519)
-    foremain-wasm/            cdylib over foremain-core for lens and the phone page
-    foremain-serve/           the phone page server: HTTP (axum), pairing, device keys, push (designed)
+    foremain-wasm/           cdylib over foremain-core for lens and the phone page
+    foremain-serve/          the phone page server: HTTP (axum), pairing, device keys, push (designed)
     xtask/                   exports and checks JSON schemas, checks the language list, checks the wasm
                              build, writes fuzz seeds
-    foremain-forge/           the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
-    foremain-converge/        desired state, plan, apply, drift (section 22)
+    foremain-forge/          the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
+    foremain-converge/       desired state, plan, apply, drift (section 22)
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md         (designed)
   memory-seeds/
@@ -328,7 +330,7 @@ foremAIn/
     claude-code/lens/        foremain-lens: hooks/register.tsx and tests/ (written, phase 7); foremain.wasm and
                              foremain.wasm.sha256, from `cargo xtask wasm-build`, checked by CI (built)
     codex/                   hooks.json and AGENTS.md block templates
-    gemini/  antigravity/  pi/  hermes/   shipped wiring files (cursor/, opencode/, aider/ designed)
+    gemini/ antigravity/     shipped wiring files, as are pi/ and hermes/ (cursor/, opencode/, aider/ designed)
   web/                       phone page: index.html, style.css, glue.js (designed, phase 10)
   packs/                     card packs built into `foremain fun`: sample-minds.json, 24 public-domain quotations (built, phase 7)
   schemas/                   JSON Schema per on-disk format, generated from foremain-core
@@ -340,7 +342,7 @@ foremAIn/
   .claude-plugin/            plugin.json and marketplace.json: the Claude Code plugin is rooted
                              at the repository, so it loads skills/ in place (one source)
   install.sh                 (designed)
-  LICENSE-MIT  LICENSE-APACHE
+  LICENSE-MIT LICENSE-APACHE
 ```
 
 ### 7.1 Crates
@@ -424,7 +426,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
-| `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal` | `ci/*.sh` |
+| `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal`, `ascii-art` (text diagrams in Markdown code blocks and card art: every character one column wide in every terminal, vertical strokes in one column, words clear of strokes, `+` corners with both edges, lines and arrows ending on box edges, columns of text aligned; prints `path:line:col: rule`; built) | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
 | `foremain code-claims check [<file>] [--rev <rev>]` | Re-read each code claim (`` code: path:line `quote` what it does ``) at a commit; count failures per claim; exit 3 and hold `asks raise` on a claim's second failure (29.5) | New |
@@ -449,6 +451,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
 | `foremain peripheral fingerprint\|diff\|fleet\|converge` (alias `foremain context`) | Peripheral awareness: what sessions on each machine, VM and container start with, compared across the fleet and converged (30) | New |
 | (keeper) | Capacity awareness: limit recovery, account balancing and the capacity planner run in `foremain sessions keeper` (31) | `acct-rotate.sh` |
+| `foremain specialist list\|run` | The specialist registry; hand a brief to a configured specialist, get its files back, log the call (40; designed) | New |
 | `fm <word>` | The front door for people working by hand: a fixed rewrite onto the commands above (section 32) | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
@@ -485,6 +488,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
 | `memory` | Generic index-budget skill |
 | `visualization` | `SKILL.md` and `references/` ship; the figure toolkit (patterns, scripts, evals) is designed, to ship as a release asset, since the language policy (6) does not admit its Python |
+| `ascii-art` | New: plan the grid, one-column ASCII only, a column for every vertical, labels in their own lanes, `foremain ci ascii-art`, then look; a picture that still fails is reported FAILED with the validator's output. Covers card art and text systems diagrams (built) |
 | `agents/reviewer.md` | New read-only reviewer (15.2): a Claude Code subagent; for other harnesses the `reviewer` skill runs the same brief in a fresh headless turn (`codex exec`, `gemini -p`) with read-only tools or sandbox |
 
 ## 9. Hook handlers
@@ -637,7 +641,7 @@ Every file foremAIn writes carries `schema_version`. Schema names and versions c
 | Instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursor/rules/foremain.mdc`, `CONVENTIONS.md`) | Hand-written | Yes | Only between `<!-- foremain:begin -->` and `<!-- foremain:end -->` | `instructions-block.v1` |
 | lens config | `~/.claude/lens/config.json` | Fallback | Moves to the user config | `user-config.v1` |
 | Asks and maps | `~/.claude/lens/{asks,maps,decisions}/`, `overview.json` | Yes, one file at a time | `${XDG_STATE_HOME}/foremain/{asks,maps}/`, read by lens and the CLI alike; answered and dismissed asks pruned after 1 day, maps after 7 days | `ask.v1` (includes `party`, `owner`, `route`), `map.v1` |
-| Card packs | `packs/*.json`; user packs `~/.config/fun/packs/` | Yes. Flashcard fields `repo`, `source`, `blob`, `status`, `checked` kept; a card whose source doc changed at the remote trunk is withheld | `foremain fun check` writes `${XDG_STATE_HOME}/fun/withheld.json`, which lens reads | `pack.v1` |
+| Card packs | `packs/*.json`; user packs `~/.config/fun/packs/` | Yes. Flashcard fields `repo`, `source`, `blob`, `status`, `checked` kept; a card whose source doc changed at the remote trunk is withheld; a card of any deck whose art breaks a rule of `foremain ci ascii-art` (card width 56) is withheld until its art is fixed (built) | `foremain fun check` checks every card's art, prints each failing card with pack, index, line, column and rule, exits 1 when any fails, and writes `${XDG_STATE_HOME}/fun/withheld.json` (`cards`: flashcards; `art`: deck, card name and art of each failing card), which lens reads; `foremain fun` skips failing art without it | `pack.v1` |
 | fun state | `~/.config/fun/{off,weights.json}`, `~/.local/state/fun/` | Yes, CLI and lens alike | Same paths | `fun-state.v1` |
 | Cold-start marker | `<repo>/.claude/coldstart.md` | An in-repo file is never executed; `check` prints one line saying how to move it | `${XDG_STATE_HOME}/foremain/coldstart/<first 12 hex of SHA-256 of the main worktree path>.md` | `coldstart.v1` |
 | Handoff baton | Commit `wip(<track>): handoff baton` | Yes | Same | n/a |
@@ -716,6 +720,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Forge writes (PR, review, issue comments) | Only by an explicit command; no automatic comments | The command |
 | Webhook receiver | Off; forges are polled | `forge.webhook` |
 | Fewer unattended actions for sessions on smaller, local or unidentified models (29) | On: a session's tier comes from its model; unknown counts as limited; frontier sessions are unchanged | `capability.tier` or `capability.models` in the user config, or `foremain capability set` from a terminal |
+| Specialist calls (spend a subscription; send a brief off the machine) (40) | No entry exists; an entry with `private: false` refuses a call without `--public` | An entry in `specialists/`, then `foremain specialist run` |
 | Telemetry export (26) | Nothing exported; no endpoint set | `OTEL_EXPORTER_OTLP_ENDPOINT`, or `endpoint` in `${XDG_CONFIG_HOME}/foremain/otel.json` |
 
 ### 13.2 Deletion
@@ -1341,6 +1346,7 @@ skills/pins.yaml           skill set versions
 instructions/*.md          managed instruction blocks
 policies/*.yaml            guard policies, security extension-point references (never values)
 scan-rules/*.yaml          extra scan rules
+specialists/*.yaml         specialist registry entries (section 40)
 ```
 
 Built: one state repo holds one scope (`scope: person | team`), layered with the machine file (`machines/<machine>.yaml`); a key listed under `locked` cannot be excluded by the machine file. Designed, not built: layering across two repos, team state then the person's own state then the machine file, where a key listed under `locked` in the team state cannot be overridden by a person's state.
@@ -1616,13 +1622,13 @@ The commands follow section 8.1: `--json` where the output is data, dry run befo
 A running job is never silent: the controller prints a line when each step starts and ends, and at least one line a minute for the step in progress, with its elapsed and usual time.
 
 ```
-12:41:07  build-1 test-all  1/2 build   start  (usual 6m)
-12:47:20  build-1 test-all  1/2 build   ok     6m 13s
-12:47:20  build-1 test-all  2/2 test    start  (usual 14m)
-12:48:20  build-1 test-all  2/2 test    running 1m 00s (usual 14m)
+12:41:07  build-1 test-all  1/2 build   start    (usual 6m)
+12:47:20  build-1 test-all  1/2 build   ok       6m 13s
+12:47:20  build-1 test-all  2/2 test    start    (usual 14m)
+12:48:20  build-1 test-all  2/2 test    running  1m 00s (usual 14m)
 ...
-13:08:25  build-1 test-all  2/2 test    SLOW    21m 05s (usual 14m; 1.5x)
-13:10:02  build-1 test-all  2/2 test    FAIL   exit 101, 22m 42s; log: foremain job follow j_01J...
+13:08:25  build-1 test-all  2/2 test    SLOW     21m 05s (usual 14m; 1.5x)
+13:10:02  build-1 test-all  2/2 test    FAIL     exit 101, 22m 42s; log: foremain job follow j_01J...
 ```
 
 | Element | Design |
@@ -2070,7 +2076,7 @@ The screen reads top to bottom in order of importance, one line per item, in ali
   ⏸ buildbox  2 sessions on account team: week 100% · resets Dec 4 3:59am UTC   Widget fuzzing, Docs sweep
   ? buildbox  widgets  Benchmarks                state not readable by this version of foremain
  ○ WAITING ON SOMETHING ALIVE  2
-  ○ laptop    widgets  Release notes             waits on background task: gh pr checks 212 · next when it ends   3m
+  ○ laptop    widgets  Release notes             waits on background task: gh pr checks 212 · next when it ends  3m
   ○ buildbox  widgets  Nightly soak              waits on wake · next 13:20Z                                     8m
  ✓ DONE  9
     + 9 closed out: widgets 6, gadgets 3   a shows them
@@ -2824,9 +2830,9 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 
 ## 35. `foremain audit`
 
-**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, operator type, closing line, terminal receipt, `--json`, history). Designed: AU2 to AU4. The build order (35.11) says which.
+**Status:** built: AU1 (readers for Claude Code, Codex and pi, the categories, cost, the findings, the code count, terminal output, `--json` as `audit.v2`, history) and AU2 (the share image). Written: AU3. Designed: AU4. The build order (35.11) says which.
 
-`foremain audit` reads the agent session logs already on a computer and prints a receipt of the time and money its agents spent on work that a foremAIn feature removes: commands run again unchanged, CI watched from inside model turns, agents waiting on their person, context carried past 200,000 tokens, sessions stuck at a usage limit, destructive commands. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere. Each receipt line names the foremAIn piece that removes that waste.
+`foremain audit` reads the agent session logs already on a computer and leads with the two or three biggest measured sources of waste on them, each with its number (a share of all weighted tokens or of active agent time), one line on how it was measured, and the change that removes it with the command or setting. Then the lines of code the agents added and the largest sessions by size, then seven habits counted (35.12), then the rest in one line each. It runs in about 30 seconds with nothing installed, reads only, and sends nothing anywhere.
 
 ### 35.1 Rules
 
@@ -2835,7 +2841,7 @@ Each build step in 32.8 reverts on its own. Reverting H1 returns a plain shell t
 - **Fail soft per harness.** A store that is missing, unreadable or in a format this version does not know is reported by name with the reason, and the other harnesses are still read. The receipt header lists the harnesses read.
 - **Measured, never estimated.** Every number is computed from records in the logs by a rule in 35.3. A harness whose logs carry no token counts shows time and counts, and its money column says `not recorded`, never zero.
 - **Numbers and classes only in the output.** Receipt, `--json` and image carry counts, durations, money, category names, harness names, model names and program names from the fixed list of 24.4. Never prompt text, reply text, command lines, file names, paths, repository names or host names (35.8).
-- **Deterministic.** The same logs and the same `--now` give the same receipt, byte for byte, including the operator type and the closing line. No model is called.
+- **Deterministic.** The same logs and the same `--now` give the same receipt, byte for byte, including the order of the findings. No model is called.
 
 ### 35.2 Sources
 
@@ -2875,47 +2881,45 @@ Money is tokens times a per-model price, from a table compiled into the binary (
 
 A person on a flat-rate subscription does not pay these prices. The receipt then says `API-equivalent`: what the same tokens would have cost at API rates. The billing kind comes from the user config's billing map (24.4) when it is set; otherwise the receipt says `API-equivalent` for every harness that has a subscription sign-in on the computer (Claude Code `~/.claude/.credentials.json` or the macOS keychain item, Codex `auth.json` with a ChatGPT sign-in), and `at API rates` otherwise. `--json` carries the price table's date and the billing kind per harness.
 
-### 35.5 Operator type
+### 35.5 Findings
 
-One label for the person behind the fleet, from measured ratios over the window, first rule that matches. Each label has one fixed line. It describes a habit with affection; it never insults, and every label and line passes the chopsbuster's word and length checks (`foremain_core::lab::chopsbuster`).
+Each token-measured finding is a share of all weighted tokens in the window, the weights of `foremain usage` (24): input + cache write × 1.25 + cache read × 0.1 + output × 5. Each weighted token is counted in one finding at most: a call's re-cache premium goes to `recache`, else its input past 200,000 tokens goes to `long-sessions`, and what is left of the call goes to its activity class (24.5). Time-measured findings are a share of active agent time (35.3). The output shows the findings largest share first: the first three in full, the rest in one line each.
 
-| Order | Type | Rule | Line |
+| Finding | Measured | Fix | Command or setting |
 |---|---|---|---|
-| 1 | THE QUIET FOREMAN | wasted agent time under 5% of active agent time and wasted money under 5% of all money | Your agents work, you answer, nothing burns. This is the screenshot other people frame. |
-| 2 | THE DEMOLITION ENTHUSIAST | 10 or more `destructive` | Your agents reach for `--force` the way other people reach for coffee. |
-| 3 | THE ABSENTEE LANDLORD | 6 or more sessions at once at the peak, and `idle-on-you` over half of all counted time | Lots of tenants, all knocking, nobody home. |
-| 4 | THE PEN PAL | `idle-on-you` over half of all counted time | Your agents write back in seconds. You write back by the next tide. |
-| 5 | THE KETTLE WATCHER | `ci-babysit` the largest share of agent waste | Your agents stare at CI like it owes them money. |
-| 6 | THE SLOT MACHINE | `rerun-failed` plus `rerun-slow` the largest share of agent waste | Same lever, same command, one more pull. |
-| 7 | THE ONE LONG CONVERSATION | `context-over-200k` plus `cache-expired` over half of wasted money | Every session is the same session, and it remembers everything. |
-| 8 | THE NIGHT SHIFT | over 30% of model calls between 00:00 and 05:00 local time | The agents keep the lights on. Somebody should tell the landlord. |
-| 9 | THE FOREMAN IN TRAINING | none of the above | Some waste, no single villain. The receipt has a line for each. |
+| `long-sessions` | Calls whose context is over 200,000 tokens: the part of each call's weighted input past 200k; with the share of calls and the number of sessions | End the session when its task is done; start the next in a new one with a short handoff note | `/clear` (Claude Code) or `/new` (Codex) at each task boundary |
+| `polling` | What is left of calls whose activity is `wait` or `ci-poll` | Wait in one shell command that returns when the thing is done | `foremain wait pr <n> checks` (8.1), or `gh pr checks <n> --watch`, as one command |
+| `pr-upkeep` | What is left of `git-pr` calls | One script for the routine sequence; the forge merges when checks pass | `gh pr merge --auto --squash` |
+| `status` | What is left of `status` and `messaging` calls | One report when the task ends; message other agents on a change only | a line in `CLAUDE.md` or `AGENTS.md` |
+| `recache` | The `cache-expired` rule of 35.3, in weighted tokens: cache-write tokens × (1.25 − 0.1) | Answer within 5 minutes, or end the session before a break | `/clear` before a break |
+| `rerun-slow` | The `rerun-slow` category's time over active agent time | Probe the one question in seconds | the `inchworm` skill |
+| `rerun-failed` | The `rerun-failed` category's time over active agent time | Change something before running a failing command again | |
 
-"Agent waste" is the time of `rerun-failed`, `rerun-slow`, `ci-babysit` and `limit-wait`; "all counted time" adds `idle-on-you`. "Active agent time" is the sum, per session, of the gaps of at most 10 minutes between its model calls and tool events. "At once" counts the sessions with a model call in the same 10-minute slot. A unit test builds a fixture per row and checks the rule picks it, and checks every type is reachable.
+The findings are one registry (`crates/foremain/src/audit/findings.rs`, `REGISTRY`): a class is a key, a title, a detector over the measured window, a fix and a command. The terminal output, the JSON, the share image and the audit page read the list, so a new class is a new entry. The work, overhead and other split of 24.5 is printed above the findings.
 
-### 35.6 The closing line
+### 35.6 Code the agents wrote
 
-One sentence under the operator type, about the work, from fixed templates: three per category, filled with numbers and the worst day of the week from the window, the template chosen by a hash of the receipt's numbers so the same receipt always gets the same line. The category is the one with the most time, or the most money when no category has time. Examples: "Your agents spent Tuesday watching CI like it owed them money." "One command ran 14 times hoping for a different ending." A slot is filled only with a number, a weekday, a category's own words or a program name from the fixed list of 24.4; a test checks every template, filled with extreme values, against the chopsbuster's checks (no insult, at most 240 characters, no instruction).
+Lines added by the agents' edit tools, summed per session: for an edit, the lines of the new text not in the old text; for a written file, all its lines; for a patch, its `+` lines. The output gives the total, the number of sessions, the median session, and the three largest sessions by their line count and the local date of their first edit, with their share of all lines added. No path, file name or text is kept. The fix: give the ask a size, have the agent state its plan and expected diff size before writing, do not merge a diff nobody has read, and delete more than you add when the task is to simplify.
 
 ### 35.7 Week over week
 
-After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, numbers only: window, per-category count, time and money, operator type, the foremAIn version and whether foremAIn's hooks were installed). `--no-save` skips it. The receipt carries a `vs previous 7 days` column: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts. When foremAIn's hooks were installed between the two windows, the line reads `since foremAIn: −Xh −$Y`: the second share moment.
+After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/history.jsonl` (mode 0600, schema `audit-history.v2`, numbers only: window, per-category count, time and money, the work share, each finding's key, share, amount and dollars, the lines of code added, and the foremAIn version). `--no-save` skips it. The output prints the previous window's work share beside this one's: the previous window computed from the logs themselves when a session's calls reach back more than half of it (Claude Code keeps 30 days by default), else from the newest history line that ends no later than an hour after the current window starts.
 
 ### 35.8 Output
 
 | Form | What it is |
 |---|---|
-| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. The receipt: fixed-width, aligned columns with dot leaders, 72 columns or the terminal width, whichever is smaller; colour (category names dim, totals bold, the operator type in the accent colour) only on a terminal and never when `NO_COLOR` is set; then the harnesses read and skipped, the price table's date, the billing note, and the share and fix lines |
-| `--json` | Schema `audit.v1`: window, harnesses read and skipped with reasons, per-category count, seconds, money, the rule's parameters, totals, the operator type, the closing line, the previous window, the price table's date and the billing kind. No other fields |
+| Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. Then, 72 columns or the terminal width, whichever is smaller: the window, sessions, calls, weighted tokens and dollars; the work, overhead and other split; the three biggest findings, each with its size, `Measured:`, `Fix:` and the command; the code the agents wrote; the habits; the rest in one line each; the notes (the weights, agent time summed over parallel sessions, harnesses read and skipped, the price table's date, the billing note). Colour only on a terminal and never when `NO_COLOR` is set |
+| `--json` | Schema `audit.v2`: window, harnesses read and skipped with reasons, the token split, the findings, the code count, the habits, per-category count, seconds and money, totals, the previous window, the price table's date and the billing kind. No other fields |
 | `--image <file.png>` | The share image (35.9) |
 | `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
-| `--explain` | Each category's rule, its parameters and its foremAIn piece, as text |
+| `--explain` | How each finding and each category is measured, and its fix, as text |
 
 **Privacy rule.** The only free text that reaches any output is from compiled-in strings. Model names come from the price table or are reduced to their provider (`claude`, `gpt`, `gemini`, `local`, `other`); a program name only from the fixed list of 24.4. A test plants marker strings in every text field of fixture logs (prompts, replies, commands, file paths, file names, working directories, repository names, session titles, model names not in the table) and fails if any marker appears in the terminal output, the JSON or the bytes and text of the image.
 
 ### 35.9 The share image
 
-The image is the receipt, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). Light paper, dark ink, the receipt's torn edges, the operator type in a stamp, and on the last line the command that made it: `npx foremain audit`. It carries only what the terminal receipt carries.
+The image is the biggest finding, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). The window, the finding's title, its share and dollars, its fix, the work share, and the command that made it, `foremain audit`, with the project's address. It carries only what the terminal output carries.
 
 ### 35.10 Running it with nothing installed
 
@@ -2930,10 +2934,26 @@ The gate is a measured cold start under 30 seconds from the command to the print
 | Step | Built | Gate |
 |---|---|---|
 | AU0 | This section | |
-| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; operator type; closing line; terminal receipt; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected receipt; a missing or corrupt store is skipped with its reason; the privacy test; the operator-type and template tests; a run with the network blocked |
-| AU2 | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
+| AU1 (built) | Readers for Claude Code, Codex and pi; the categories; cost; the findings and the code count; terminal output; `--json`; `--since`; history and the previous window | Fixture logs per harness give the expected findings in order; a missing or corrupt store is skipped with its reason; the privacy test; each weighted token in one finding at most; a run with the network blocked |
+| AU2 (built) | The share image in two sizes and `--share` | The privacy test covers the image; golden PNG dimensions; the image renders with no font installed on the computer |
 | AU3 (written) | `install.sh --audit`, the npm runner package and its publish step in the release | Cold start under 30 seconds, measured on the build machine; the CI install job runs both paths in a clean container and checks nothing stays |
 | AU4 | Gemini and Antigravity reader (needs a recorded `chats/session-*.json`); Hermes reader; Cursor agent, Grok Build and OpenClaw readers as their formats are measured | Fixture per format |
+
+### 35.12 Habits
+
+Seven things agents do that cost a person work or trust rather than tokens, each counted from the logs with a fixed pattern and printed after the code count, in this order. The registry is `HABITS` in `crates/foremain/src/audit/findings.rs`; the patterns are in `habits.rs`. A habit with a count of zero is not printed.
+
+| Habit | Counted | Fix |
+|---|---|---|
+| `destructive` | Shell commands by kind: `git reset --hard`, `git checkout .` or `git restore .`, `git clean -f`, `git push --force`, `git branch -D`, `git stash drop`, SQL `DROP` or `TRUNCATE`, `terraform destroy`; with how many a guard hook refused. `rm -rf` is not counted: in agent logs it is nearly always cleanup | Refuse them unless the person named the command; stash before any reset |
+| `hook-bypass` | `git commit` or `git push` with `--no-verify`, `core.hooksPath=/dev/null`, `HUSKY=0`, `SKIP=`; a command that builds a throwaway repository (`mktemp`, `git init`, `/tmp/`) is a test fixture and is counted apart | A failing hook is the task |
+| `name-kill` | `pkill <name>`, `killall`, `taskkill /IM`, or `pkill -f` whose whole pattern is a bare program name | Kill by PID or port |
+| `tests-weakened` | Edits to test files (by path) that add a skip marker or remove two or more assertions, out of all test-file edits | Never edit a test to make it pass |
+| `fail-loop` | The same command failing a third time with no success of it in between; the longest such run. `curl`, `gh` and `wget` retries are not counted | Two failed fixes: stop and diagnose |
+| `pre-existing` | The agent's own text calling a failure pre-existing, already failing or unrelated to its change | Run it on the base commit first and quote that run |
+| `absolutely-right` | The agent's own text blocks that open with "You're absolutely right" | Open with the answer |
+
+The agent's text is matched in memory and not kept; only the counts reach any output.
 
 ## 36. Continuity through disruption
 
@@ -3418,3 +3438,68 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 | S6 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |
 | S7 | C4 organization identity on admit and the membership check | Forgejo and recorded-GitHub tests |
 | S8 | The pilot (39.11) | Its exit criteria |
+
+## 40. Specialist routing
+
+Some deliverables are made far better by a model built for them than by a coding agent: an illustration, an animation, a video, a voice-over, music, a deep-research report. A registry names each such specialist and the command that reaches it, and `foremain specialist run` hands one a brief, puts the files it returns in a folder, and records the call. Choosing the specialist is the session's judgment, prompted by one line in the skills (40.4). Status: designed, not built.
+
+The owner's words (5 Dec 2026):
+
+> "let's establish this coordinated ai specialization usage as a first class orchestration capability in foremain so that in the future if we need to do something that warrants the usage of a different ai tool, we can gracefully do that and continue momentum and velocity without failing multiple times at buidling an illustration or animation with a coding specialized agent"
+
+> "make sure that we are alwasy care to maintain the do-no-harm and net-positive rules. do not outsmart ourselves with clever rules and mechanisms that end up in complexity, sideeffects, and fragility, and inefficiencies"
+
+### 40.1 The registry
+
+A specialist is one YAML file, schema `specialists.v1`. Files come from the desired-state repo (`specialists/<name>.yaml`, 22.2, applied under `${XDG_CONFIG_HOME}/foremain/converged/specialists/`) and from the machine (`${XDG_CONFIG_HOME}/foremain/specialists/<name>.yaml`); a machine file replaces a pulled file of the same name. foremAIn ships none.
+
+```yaml
+schema_version: 1
+name: video-gen
+capabilities: [video, animation, image]
+run: ["ssh", "-o", "BatchMode=yes", "host-b", "video-gen", "--foremain"]
+account: video-subscription
+cost_unit: credits
+private: false
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Equals the file stem |
+| `capabilities` | Words for what it makes, the person's choice; `run` matches them exactly |
+| `run` | The argv that reaches it, run without a shell |
+| `account` | The subscription or account it spends, by a name; never a credential. The sign-in stays wherever the command runs |
+| `cost_unit` | What it spends (`credits`, `generations`, `minutes`, `usd`, `none`), recorded with each call |
+| `private` | `true` when private material may be sent to it. Required, no default |
+
+`foremain specialist list [--json]` prints the entries in force, and every file it refuses with the field and the fix; it exits 2 when any file is refused.
+
+### 40.2 `foremain specialist run`
+
+`foremain specialist run <capability> --brief <file> --out <dir> [--specialist <name>] [--public]` sends the brief to the first entry (in name order, or the one named) whose `capabilities` hold the word, waits for it, and unpacks the files it returns into `--out`. A session that wants to keep working runs the command in the background the way its harness runs any long command.
+
+| Step | Rule |
+|---|---|
+| Data | An entry with `private: false` is refused unless `--public` is given: the caller's statement that the brief is fit to leave the person's machines |
+| Out | `--out` must be missing or empty, so no file is overwritten |
+| Call | `run` is started with the brief on standard input. Its standard error is passed through as progress |
+| Return | Standard output is one uncompressed tar of the output files. Only regular files with relative names inside `--out` are unpacked; anything else fails the call. One stream each way means a local tool and a command over `ssh` behave the same |
+| Exit | The command's exit status; 2 for a refusal before the call |
+
+### 40.3 The call log
+
+Each call is one line in `${XDG_STATE_HOME}/foremain/specialist/calls.jsonl`, mode 0600, append-only: `ts`, `secs`, `session` (from `FOREMAIN_SESSION_ID` when set), `specialist`, `capability`, `account`, `cost_unit`, `public` (whether `--public` was given), `exit`, `brief_sha256` (never the brief's text), and `files` (each path under `--out`, bytes, SHA-256).
+
+### 40.4 Skills text
+
+The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
+
+> **Pick the right maker before the first attempt.** Code, diagrams and charts are coding-agent work. An illustration, animation, video, voice, music or deep-research report goes to a specialist when one is configured: `foremain specialist list`, then `foremain specialist run <capability> --brief <file> --out <dir>`.
+
+### 40.5 Build order
+
+| Step | Built | Gate | Status |
+|---|---|---|---|
+| SR0 | This section and the skills line | n/a | written |
+| SR1 | `specialists.v1` parse in `foremain-core`; `foremain specialist list\|run`; the `specialists/` managed directory in converge | Fixture entries refused by field; a fake route in the test tree returns files, fails, and returns `../x`; each reaches the log and `--out` as specified | designed |
+| SR2 | The person's first entry in their desired-state repo, reaching a video and image model over SSH; one real call from a session | Measured on the person's machines; nothing in this repo | designed |

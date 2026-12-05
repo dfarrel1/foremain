@@ -215,10 +215,8 @@ fn check_withholds_a_flashcard_whose_doc_changed() {
     assert!(s.contains("changed   Stale  (org-a/r e.md)"), "{s}");
     assert!(s.contains("gone      Gone  (org-a/r f.md)"), "{s}");
     assert!(s.contains("not here  Elsewhere  (org-b/q d.md)"), "{s}");
-    assert!(
-        s.trim_end().ends_with("changed=1 gone=1 not here=1 ok=1"),
-        "{s}"
-    );
+    assert!(s.contains("changed=1 gone=1 not here=1 ok=1\n"), "{s}");
+    assert!(s.trim_end().ends_with("art: 0 pictures, all pass"), "{s}");
     let w: serde_json::Value =
         serde_json::from_slice(&std::fs::read(t.path().join("state/fun/withheld.json")).unwrap())
             .unwrap();
@@ -235,6 +233,64 @@ fn check_withholds_a_flashcard_whose_doc_changed() {
         let s = out(&run(t.path(), &["fun", "deal", "card"]));
         assert!(!s.contains("Stale") && !s.contains("◇ Gone"), "{s}");
     }
+}
+
+#[test]
+fn check_fails_on_broken_art_names_the_card_and_withholds_it() {
+    let t = tempfile::tempdir().unwrap();
+    pack(
+        t.path(),
+        "units.json",
+        &serde_json::json!({"kind": "custom", "items": [
+            {"name": "Plates", "art": ["  ~ ║ ~ ║", "  ~ ║ ~ ║", "  ~  ║~ ║"]},
+            {"name": "Square", "art": ["+--+", "|  |", "+--+"]},
+        ]}),
+    );
+    let o = run(t.path(), &["fun", "check"]);
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    assert!(s.contains("units.json#0  custom \"Plates\""), "{s}");
+    assert!(s.contains("line 1 col 5: width: U+2551"), "{s}");
+    assert!(s.contains("line 3 col 6: drift:"), "{s}");
+    assert!(!s.contains("Square"), "{s}");
+    assert!(
+        s.trim_end()
+            .ends_with("art: FAILED, 1 of 2 pictures break a rule; they are withheld until fixed"),
+        "{s}"
+    );
+    let w: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(t.path().join("state/fun/withheld.json")).unwrap())
+            .unwrap();
+    assert_eq!(w["art"][0]["deck"], "custom");
+    assert_eq!(w["art"][0]["card"], "Plates");
+    assert_eq!(w["art"][0]["art"], "  ~ ║ ~ ║\n  ~ ║ ~ ║\n  ~  ║~ ║");
+    for _ in 0..6 {
+        let s = out(&run(t.path(), &["fun", "deal", "custom"]));
+        assert!(s.contains("Square") && !s.contains("Plates"), "{s}");
+    }
+}
+
+#[test]
+fn ci_ascii_art_reports_file_line_and_column() {
+    let t = tempfile::tempdir().unwrap();
+    let md = "# doc\n\n```\n+---+     +---+\n| a |---->| b |\n+---+     +----+\n```\n";
+    std::fs::write(t.path().join("d.md"), md).unwrap();
+    let o = run(t.path(), &["ci", "ascii-art", "d.md"]);
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    assert!(s.contains("d.md:6:16: corner:"), "{s}");
+    assert!(
+        s.trim_end()
+            .ends_with("ascii-art: FAILED, 1 finding(s) in 1 picture(s)"),
+        "{s}"
+    );
+    std::fs::write(
+        t.path().join("d.md"),
+        "```\n+---+     +---+\n| a |---->| b |\n+---+     +---+\n```\n",
+    )
+    .unwrap();
+    let s = out(&run(t.path(), &["ci", "ascii-art", "d.md"]));
+    assert!(s.contains("1 picture(s) in 1 file(s), no findings"), "{s}");
 }
 
 #[test]
