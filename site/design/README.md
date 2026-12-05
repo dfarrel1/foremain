@@ -54,7 +54,7 @@ figures and the header up to `--page-wide` (1400 px), running text at most `--me
 | Table | `<table>`, `class="stack"` to stack rows on a phone, each `<td data-l="<column head>">` so a stacked cell keeps its column name | for comparisons; a list of three things is a sentence |
 | Callout | `.callout`, `.callout.warn`, `.callout.fail` | at most one per section |
 | Numbers | `.numbers` | measured numbers only, each with where it is measured |
-| Steps | `ol.flow` | a run of three to six steps |
+| Steps | `ol.flow` | three to six steps, all in one row of equal columns with the arrows between them; below 1024 px one column with down arrows. It never wraps partway. **Checked:** a flow whose steps sit on more than one row, or that has more than six steps, fails |
 | Before and after | `.two > .before + .after`, each with `.lab` | |
 | Next in group | written by `nav --write` into the footer | |
 | Where it lives | `<aside class="lives">` with an `h3` and a `dl`: files, commands, tests | one per component; every entry links to the file, at the line where it matters, on GitHub main |

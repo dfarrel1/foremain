@@ -235,17 +235,16 @@ td code { font-size: 13.5px; }
 }
 @media (max-width: 600px) { .numbers .n { font-size: 24px; } .numbers > div { padding: var(--s-3) var(--s-4); } }
 
-/* a run of steps, left to right; top to bottom on a phone */
-ol.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px 0; list-style: none; padding: 0; margin: var(--s-4) 0 var(--s-5); }
-ol.flow li { display: flex; align-items: stretch; }
-ol.flow li > div { border: 1px solid var(--rule); border-top: 3px solid var(--accent); background: var(--panel); padding: 10px var(--s-3); width: 13.5em; font-size: var(--fs-2); line-height: 1.45; }
+/* a run of three to six steps: all in one row of equal columns, the arrows in the gaps between them;
+   below 1024 px one column with down arrows. It never wraps partway. */
+ol.flow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 28px; list-style: none; padding: 0; margin: var(--s-4) 0 var(--s-5); max-width: none; }
+ol.flow li { position: relative; display: flex; min-width: 0; max-width: none; margin: 0; }
+ol.flow li > div { flex: 1; min-width: 0; border: 1px solid var(--rule); border-top: 3px solid var(--accent); background: var(--panel); padding: 10px var(--s-3); font-size: var(--fs-2); line-height: 1.45; overflow-wrap: anywhere; }
 ol.flow li > div b { display: block; font: 600 var(--fs-1) var(--mono); margin-bottom: var(--s-1); }
-ol.flow li + li::before { content: "→"; align-self: center; padding: 0 var(--s-2); color: var(--accent); font: 600 20px var(--mono); }
-@media (max-width: 760px) {
-  ol.flow { flex-direction: column; }
-  ol.flow li { flex-direction: column; }
-  ol.flow li > div { width: auto; }
-  ol.flow li + li::before { content: "↓"; padding: 2px 0 6px 14px; }
+ol.flow li + li::before { content: "→"; position: absolute; left: -28px; width: 28px; top: 50%; transform: translateY(-50%); text-align: center; color: var(--accent); font: 600 18px/1 var(--mono); }
+@media (max-width: 1024px) {
+  ol.flow { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); column-gap: 0; row-gap: 28px; }
+  ol.flow li + li::before { content: "↓"; left: 0; width: 100%; top: -28px; height: 28px; line-height: 28px; transform: none; }
 }
 
 /* before and after, side by side */
