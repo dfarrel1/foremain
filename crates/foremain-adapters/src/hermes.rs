@@ -38,6 +38,7 @@ use serde_json::{Value, json};
 
 use crate::Rendered;
 use crate::codex::{patch_paths, shell_quote};
+use crate::common::{self, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "hermes";
@@ -62,26 +63,14 @@ pub fn parsed_tools() -> Vec<&'static str> {
     vec!["terminal", "write_file", "patch"]
 }
 
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 /// Parse Hermes's hook JSON for `kind`. The first `pre_llm_call` of a
 /// session (`extra.is_first_turn`) is `session.start`. Unknown fields are
 /// ignored; empty input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
+    };
     let first = v["extra"]["is_first_turn"].as_bool().unwrap_or(false)
         || v["hook_event_name"].as_str() == Some("on_session_start");
     if kind == EventKind::PromptSubmit && first {
@@ -93,12 +82,7 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
         let name = str_field(&v, "tool_name").unwrap_or_default();
         let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
         if let Some(dir) = str_field(&input, "workdir") {
-            ev.cwd = Some(match &ev.cwd {
-                Some(base) if !dir.starts_with('/') => {
-                    format!("{}/{dir}", base.trim_end_matches('/'))
-                }
-                _ => dir,
-            });
+            ev.cwd = Some(common::join_workdir(ev.cwd.as_deref(), dir));
         }
         ev.tool = Some(match name.as_str() {
             "terminal" => Tool::Shell {

@@ -38,6 +38,7 @@ use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
+use crate::common::{self, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = "antigravity";
@@ -84,26 +85,14 @@ pub fn hook_name(kind: EventKind) -> &'static str {
     }
 }
 
-fn str_field(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 /// Parse Antigravity's camelCase hook JSON for `kind`. Unknown fields are
 /// ignored; empty input is an event with nothing known.
 pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
     let mut ev = Event::new(kind);
-    if input.trim().is_empty() {
+    let Some(v) = common::object(input)? else {
         return Ok(ev);
-    }
-    let v: Value =
-        serde_json::from_str(input).map_err(|e| format!("hook input is not JSON: {e}"))?;
-    if !v.is_object() {
-        return Err("hook input is not a JSON object".into());
-    }
-    ev.session_id = str_field(&v, "conversationId").or_else(|| str_field(&v, "session_id"));
+    };
+    ev.session_id = first_str(&v, &["conversationId", "session_id"]);
     ev.cwd = str_field(&v, "cwd").or_else(|| {
         v.get("workspacePaths")
             .and_then(Value::as_array)
@@ -112,20 +101,14 @@ pub fn parse_input(kind: EventKind, input: &str) -> Result<Event, String> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
     });
-    ev.transcript = str_field(&v, "transcriptPath").or_else(|| str_field(&v, "transcript_path"));
-    ev.continuing = v
-        .get("continuationActive")
-        .or_else(|| v.get("continuation_active"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    ev.transcript = first_str(&v, &["transcriptPath", "transcript_path"]);
+    ev.continuing = first_bool(&v, &["continuationActive", "continuation_active"]);
     if kind == EventKind::ToolBefore {
         let tc = v.get("toolCall").unwrap_or(&Value::Null);
         let name = str_field(tc, "name").unwrap_or_default();
         let args = tc.get("args").unwrap_or(&Value::Null);
         if name == "run_command" {
-            let cmd = str_field(args, "CommandLine")
-                .or_else(|| str_field(args, "command"))
-                .unwrap_or_default();
+            let cmd = first_str(args, &["CommandLine", "command"]).unwrap_or_default();
             if let Some(cwd) = str_field(args, "Cwd") {
                 ev.cwd = Some(cwd);
             }
@@ -198,33 +181,21 @@ pub fn wiring() -> Vec<(&'static str, EventKind, u32)> {
     ]
 }
 
-/// The `"foremain"` hook entry written into `hooks.json`.
+/// The `"foremain"` hook entry written into `hooks.json`, built from
+/// [`wiring`]: flat hook lists, except `PreToolUse`, whose hooks sit in a
+/// group with the matcher.
 pub fn hook_entry() -> Value {
-    json!({
-        "SessionStart": [{
-            "type": "command",
-            "command": command_for(EventKind::SessionStart),
-            "timeout": 30,
-        }],
-        "PreInvocation": [{
-            "type": "command",
-            "command": command_for(EventKind::PromptSubmit),
-            "timeout": 30,
-        }],
-        "PreToolUse": [{
-            "matcher": PRE_TOOL_MATCHER,
-            "hooks": [{
-                "type": "command",
-                "command": command_for(EventKind::ToolBefore),
-                "timeout": 30,
-            }]
-        }],
-        "Stop": [{
-            "type": "command",
-            "command": command_for(EventKind::TurnEnd),
-            "timeout": 30,
-        }],
-    })
+    let mut entry = Map::new();
+    for (hook, kind, timeout) in wiring() {
+        let h = json!({ "type": "command", "command": command_for(kind), "timeout": timeout });
+        let list = if kind == EventKind::ToolBefore {
+            json!([{ "matcher": PRE_TOOL_MATCHER, "hooks": [h] }])
+        } else {
+            json!([h])
+        };
+        entry.insert(hook.into(), list);
+    }
+    Value::Object(entry)
 }
 
 /// A full standalone `hooks.json` document containing only foremAIn's entry.
