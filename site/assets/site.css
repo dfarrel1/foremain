@@ -158,5 +158,5 @@ pre.block { background: var(--code-bg); border: 1px solid var(--rule); padding: 
 .cmd pre .ln, pre.block .ln { display: block; padding-left: 2ch; text-indent: -2ch; }
 /* a word with a hyphen or slash moves to the next line whole, and breaks only if it alone is wider than the box */
 pre .ln .w { display: inline-block; max-width: 100%; text-indent: 0; }
-footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
-footer a { margin-right: 18px; white-space: nowrap; display: inline-block; }
+footer:not(.fm-foot) { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--quiet); font-size: 15px; }
+footer:not(.fm-foot) a { margin-right: 18px; white-space: nowrap; display: inline-block; }

@@ -79,8 +79,8 @@ a.ext .dom { font: 12px var(--mono); color: #6d8aa8; margin-left: 2px; padding: 
 #refs li { margin: 0 0 3px; padding-left: 4px; }
 #refs li:target { background: #13301f; outline: 1px solid var(--mint); }
 #refs code { font: 12.5px var(--mono); }
-footer { border-top: 1px solid var(--rule); padding: 20px 24px 36px; text-align: center; font: 12px var(--mono); color: var(--quiet); }
-footer a { margin: 0 9px; color: var(--quiet); }
+footer:not(.fm-foot) { border-top: 1px solid var(--rule); padding: 20px 24px 36px; text-align: center; font: 12px var(--mono); color: var(--quiet); }
+footer:not(.fm-foot) a { margin: 0 9px; color: var(--quiet); }
 
 @media (max-width: 700px) {
   #stage { height: auto; min-height: 0; overflow: visible; }

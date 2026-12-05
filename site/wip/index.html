@@ -36,7 +36,6 @@ th{color:var(--mute);font-weight:600;font-size:14px}
 td.c{font-weight:600}td small{display:block;color:var(--mute);font-weight:400}
 .scroll{overflow-x:auto}
 ul{max-width:70ch;padding-left:22px}li{margin:5px 0}
-footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 @media(max-width:700px){table{font-size:13px}th,td{padding:7px 5px}}
 </style></head><body>
 <!-- nav:start -->
@@ -72,7 +71,7 @@ footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 <header><div class="wrap">
 <h1>What's proven so far, and at what scale</h1>
 <div class="note">
-<p><b>Snapshot, 5 December 2026.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
+<p><b>Snapshot, 5 December 2026, evening.</b> Written by hand, not updated automatically, and its format may change. The code is the record.</p>
 </div>
 <div class="scale">
 <div><b>1</b><span>person has used it so far</span></div>
@@ -99,12 +98,11 @@ footer{padding:22px 0 40px;color:var(--mute);font-size:14px}
 </ul>
 <h2 style="margin-top:20px">How to help</h2>
 <ul>
-<li>Open an issue with what you ran, what you expected and what happened.</li>
+<li>Open an issue on the <a href="https://github.com/dfarrel1/foremain/issues">issue tracker</a> with what you ran, what you expected and what happened.</li>
 <li>If telemetry is on, attach the output of <code>foremain otel report</code>. It carries counts and timings, never prompts, commands or file contents.</li>
 <li>Most wanted: a second person installing it and joining a team.</li>
 </ul>
 </div></section>
-<div class="wrap"><footer>foremAIn · work in progress · the code is the record</footer></div>
 
 <script>
 {
@@ -115,15 +113,16 @@ const R=[
 ['The session bus between agents and machines',3,'Carries every message between dozens of sessions on several machines.','Links between machines can stall or drop silently; a watchdog that redials is written, not yet in use. A message to a session that changed its id can be lost.'],
 ['Tracks and worktrees: one branch per piece of work',3,'Daily practice for over a year.','With 40 or more agents on one repository, branch conflicts and pull-request upkeep become a large share of the effort.'],
 ['Telemetry (OpenTelemetry) and saved queries',3,'Running across machines; it is how the figures on this page were found.','Machine names can split one machine into several in the reports.'],
-['foremain top: one view of every session and job',3,'Used all day.','Its session states were wrong at the largest scale; fixed, still new.'],
+['foremain top: one view of every session and job',3,'In use all day; fixed for the largest scale.','The fix for the largest scale is days old.'],
 ['Many agent sessions working one program together',2,'Has delivered large amounts of merged work.','The least proven part. At 40–50 sessions only about a quarter of model use goes to the work itself; the rest is coordination, waiting and very long contexts.'],
 ['Recovering sessions after a restart',2,'Built with tests.','The full restart drill has not been run.'],
-['The inchworm check before runs over 30 minutes',2,'Built; in early use.','Days of use, not months.'],
-['Routing work to specialist AI tools (images, video)',2,'Designed and in early use.','Days of use.'],
+['The inchworm check before runs over 30 minutes',2,'Built; in use since 5 December, enforced on the job relay.','Days of use, not months.'],
+['Routing work to specialist AI tools (images, video)',2,'Built and in use.','Days of use.'],
 ['Other agent tools (Codex, Gemini CLI, Antigravity, pi, Hermes)',2,'Adapters built and tested against recorded sessions.','No daily use yet.'],
 ['The phone page',2,'Built with CI tests.','Not yet used on real phones.'],
 ['Teams: more than one person',1,'Test identities only.','No second person has used it. This release is how that evidence starts.'],
-['Installing from the README alone',1,'Being checked on a clean machine before release.','Not yet done by a stranger.']
+['Installing from the README alone',2,'Built and checked on a clean Ubuntu 24.04 machine before release.','Not yet done by a stranger.'],
+['Public release',2,'v0.1.0 released 5 December, with archives and SHA256SUMS for Linux and macOS.','No outside users yet.']
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const N={4:'proven in daily use',3:'proven, still breaking at scale',2:'built, little real use',1:'not yet exercised'};
