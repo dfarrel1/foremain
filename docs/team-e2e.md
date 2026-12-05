@@ -34,7 +34,7 @@ cargo build -p foremain -p abusd
 cargo xtask team-e2e containers --bin-dir target/debug --image <image with git and the build's glibc>
 ```
 
-CI uses `buildpack-deps:noble-scm`, pinned by digest in `.github/workflows/ci.yml`.
+The image must carry the glibc of the machine that built the binaries. CI picks `buildpack-deps:noble-scm` or `buildpack-deps:resolute-scm` by the runner's Ubuntu release, each pinned by digest in `.github/workflows/ci.yml`.
 
 ## Status
 

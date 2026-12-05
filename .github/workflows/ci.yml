@@ -256,8 +256,10 @@ jobs:
     runs-on: [self-hosted, devsupport-a]
     timeout-minutes: 30
     env:
-      # Ubuntu 24.04 with git, the glibc the binaries are built against.
-      E2E_IMAGE: buildpack-deps:noble-scm@sha256:5b71bf69b492407ad75b076a70b036e6ae8f02db947afc4879ae13943c68dd20
+      # Ubuntu with git, one per runner release: the containers run the
+      # binaries built on the runner, so they need the runner's glibc.
+      E2E_IMAGE_NOBLE: buildpack-deps:noble-scm@sha256:5b71bf69b492407ad75b076a70b036e6ae8f02db947afc4879ae13943c68dd20
+      E2E_IMAGE_RESOLUTE: buildpack-deps:resolute-scm@sha256:dc2adf03be474756b89a5099503f6390db6ca0f4cfbb867846bd108fac420639
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,7 +269,14 @@ jobs:
       - name: build foremain and abusd
         run: cargo build --locked -p foremain -p abusd
       - name: three parties in three containers on one docker network
-        run: cargo xtask team-e2e containers --bin-dir target/debug --image "$E2E_IMAGE"
+        run: |
+          . /etc/os-release
+          case "$VERSION_CODENAME" in
+            noble) image=$E2E_IMAGE_NOBLE ;;
+            resolute) image=$E2E_IMAGE_RESOLUTE ;;
+            *) echo "no pinned image for Ubuntu $VERSION_CODENAME: add one to E2E_IMAGE_*" >&2; exit 1 ;;
+          esac
+          cargo xtask team-e2e containers --bin-dir target/debug --image "$image"
       - name: remove every container and network the job made
         if: always()
         run: |
