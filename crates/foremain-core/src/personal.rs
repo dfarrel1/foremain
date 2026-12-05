@@ -46,6 +46,8 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "opensource.org",
     "spdx.org",
     "json-schema.org",
+    // The SIL Open Font License that ships with the share image's font.
+    "sil.org",
     // The Web Push services `foremain serve` accepts subscriptions for
     // (design 11.4).
     "fcm.googleapis.com",

@@ -21,6 +21,44 @@ pub trait Probe {
     fn command_lines(&self) -> String;
     /// `claude agents --json`, when asked for and available.
     fn claude_agents(&self) -> Option<String>;
+    /// The process's `CLAUDE_CONFIG_DIR`: `Some("")` when its environment
+    /// was read and the variable is unset or empty, `None` when the
+    /// environment cannot be read.
+    fn config_dir(&self, pid: i64) -> Option<String>;
+    /// When this computer last started, Unix milliseconds, when known.
+    fn booted_ms(&self) -> Option<i64> {
+        None
+    }
+}
+
+/// When this computer last started, Unix milliseconds: `/proc/uptime` on
+/// Linux, `sysctl kern.boottime` on macOS.
+pub fn booted_ms() -> Option<i64> {
+    if let Ok(t) = std::fs::read_to_string("/proc/uptime") {
+        let up: f64 = t.split_whitespace().next()?.parse().ok()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis();
+        #[allow(clippy::cast_possible_truncation)]
+        return Some(i64::try_from(now).ok()? - (up * 1000.0) as i64);
+    }
+    if let foremain_git::Outcome::Success(o) =
+        foremain_git::run("sysctl", ["-n", "kern.boottime"], None, PROBE_TIMEOUT)
+    {
+        // `{ sec = 1764849600, usec = 0 } Thu Dec  4 ...`
+        let sec: i64 = o
+            .stdout
+            .split("sec = ")
+            .nth(1)?
+            .split(',')
+            .next()?
+            .trim()
+            .parse()
+            .ok()?;
+        return Some(sec * 1000);
+    }
+    None
 }
 
 /// The real process table.
@@ -32,6 +70,10 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 impl Probe for System {
     fn alive(&self, pid: i64) -> bool {
         crate::tools::procs_pid_alive(pid)
+    }
+
+    fn booted_ms(&self) -> Option<i64> {
+        booted_ms()
     }
 
     fn stats(&self) -> BTreeMap<i64, (f64, u64)> {
@@ -65,11 +107,47 @@ impl Probe for System {
             _ => None,
         }
     }
+
+    #[cfg(target_os = "linux")]
+    fn config_dir(&self, pid: i64) -> Option<String> {
+        let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        Some(config_dir_in(&environ))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn config_dir(&self, _pid: i64) -> Option<String> {
+        None
+    }
+}
+
+/// `CLAUDE_CONFIG_DIR` in a NUL-separated environment block
+/// (`/proc/<pid>/environ`); empty when unset.
+pub fn config_dir_in(environ: &[u8]) -> String {
+    environ
+        .split(|b| *b == 0)
+        .find_map(|kv| kv.strip_prefix(b"CLAUDE_CONFIG_DIR="))
+        .map_or_default(|v| String::from_utf8_lossy(v).into_owned())
+}
+
+/// The account name of a Claude Code config directory: `default` for
+/// `~/.claude`, `<name>` for `.claude-acct-<name>`, otherwise the
+/// directory's own name.
+pub fn account_name(dir: &Path, home: &Path) -> String {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if canon(dir) == canon(&home.join(".claude")) {
+        return "default".to_owned();
+    }
+    let n = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    n.strip_prefix(".claude-acct-")
+        .filter(|a| !a.is_empty())
+        .unwrap_or(n)
+        .to_owned()
 }
 
 /// The `sessions:` section of `${XDG_CONFIG_HOME}/foremain/config.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct SessionsConfig {
     /// Other computers whose sessions `top` reads over SSH.
     pub machines: Vec<String>,
@@ -101,6 +179,11 @@ pub struct SessionsConfig {
     pub overwatch_harness: Option<String>,
     /// Overwatch's working directory.
     pub overwatch_dir: Option<String>,
+    /// The keeper runs `sessions restore` once after each boot (design 36.3).
+    pub restore_at_boot: bool,
+    /// The keeper checkpoints and pushes each ledger session's work every
+    /// 15 minutes (design 36.4).
+    pub checkpoint: bool,
 }
 
 /// `sessions.remote_cmd`: one command, or one per computer.
@@ -260,43 +343,37 @@ impl Ctx {
     /// `CLAUDE_CONFIG_DIR` and `sessions.claude_config_dirs` (named by their
     /// folder). One entry per real directory.
     pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
-        let mut v = vec![("default".to_owned(), self.claude())];
+        let mut dirs = vec![self.claude()];
         if let Ok(rd) = std::fs::read_dir(&self.home) {
-            let mut acct: Vec<(String, PathBuf)> = rd
+            let mut acct: Vec<PathBuf> = rd
                 .flatten()
-                .filter_map(|e| {
-                    let n = e
-                        .file_name()
-                        .to_str()?
-                        .strip_prefix(".claude-acct-")?
-                        .to_owned();
-                    (!n.is_empty() && e.path().is_dir()).then(|| (n, e.path()))
+                .filter(|e| {
+                    e.file_name()
+                        .to_str()
+                        .and_then(|n| n.strip_prefix(".claude-acct-"))
+                        .is_some_and(|n| !n.is_empty())
+                        && e.path().is_dir()
                 })
+                .map(|e| e.path())
                 .collect();
             acct.sort();
-            v.extend(acct);
+            dirs.extend(acct);
         }
-        let extra = self
-            .env
-            .get("CLAUDE_CONFIG_DIR")
-            .map(str::to_owned)
-            .into_iter()
-            .chain(self.config.claude_config_dirs.iter().cloned());
-        for d in extra {
-            let p = PathBuf::from(&d);
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map_or_else(String::new, |n| {
-                    n.strip_prefix(".claude-acct-").unwrap_or(n).to_owned()
-                });
-            v.push((name, p));
-        }
+        dirs.extend(
+            self.env
+                .get("CLAUDE_CONFIG_DIR")
+                .map(str::to_owned)
+                .into_iter()
+                .chain(self.config.claude_config_dirs.iter().cloned())
+                .map(PathBuf::from),
+        );
         let mut seen = BTreeSet::new();
-        v.retain(|(_, p)| {
-            p.is_dir() && seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
-        });
-        v
+        dirs.into_iter()
+            .filter(|p| {
+                p.is_dir() && seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            })
+            .map(|p| (account_name(&p, &self.home), p))
+            .collect()
     }
 
     /// Account usage is read: `sessions.accounts` is not `false` and

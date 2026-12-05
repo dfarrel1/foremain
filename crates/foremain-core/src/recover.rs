@@ -172,7 +172,14 @@ pub fn valid_session_id(s: &str) -> bool {
 /// The launcher script a tab runs: clear inherited identity, change to the
 /// session's directory, run the resume command (with the restart prompt when
 /// kicked), then leave a login shell open.
-pub fn launcher_script(cwd: &str, argv: &[String], kick_prompt_file: Option<&str>) -> String {
+/// `config_dir`, when given, is exported as `CLAUDE_CONFIG_DIR` after the
+/// clearing, so the session resumes under the account it ran under.
+pub fn launcher_script(
+    cwd: &str,
+    argv: &[String],
+    kick_prompt_file: Option<&str>,
+    config_dir: Option<&str>,
+) -> String {
     let mut cmd = argv
         .iter()
         .map(|a| sh_quote(a))
@@ -182,10 +189,28 @@ pub fn launcher_script(cwd: &str, argv: &[String], kick_prompt_file: Option<&str
         cmd.push_str(&format!(" \"$(cat {})\"", sh_quote(f)));
     }
     let pattern = CLEARED_ENV_PREFIXES.join("|");
+    let account = config_dir.map_or_else(String::new, |d| {
+        format!("export CLAUDE_CONFIG_DIR={}\n", sh_quote(d))
+    });
     format!(
-        "#!/bin/bash -l\n# Written by foremain sessions open.\nfor v in $(env | grep -E '^({pattern})' | cut -d= -f1); do unset \"$v\"; done\ncd {} || exit 1\n{cmd}\nexec bash -l\n",
+        "#!/bin/bash -l\n# Written by foremain sessions open.\nfor v in $(env | grep -E '^({pattern})' | cut -d= -f1); do unset \"$v\"; done\n{account}cd {} || exit 1\n{cmd}\nexec bash -l\n",
         sh_quote(cwd)
     )
+}
+
+/// `script` with the 1Password service-account token read from
+/// `token_file` into `OP_SERVICE_ACCOUNT_TOKEN` before the session starts
+/// (design 36.5). The token is read when the launcher runs, so it is never
+/// written into the script.
+pub fn with_op_token(script: &str, token_file: &str) -> String {
+    let line = format!(
+        "[ -r {f} ] && OP_SERVICE_ACCOUNT_TOKEN=\"$(cat {f})\" && export OP_SERVICE_ACCOUNT_TOKEN\n",
+        f = sh_quote(token_file)
+    );
+    match script.find("\ncd ") {
+        Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
+        None => format!("{script}{line}"),
+    }
 }
 
 /// One line of `sessions open` input: `<session-id>|<tab name>|<kick|->`,
@@ -442,10 +467,38 @@ mod tests {
             "/w/it's here",
             &["claude".into(), "--resume".into(), "abc".into()],
             Some("/s/kick.txt"),
+            None,
         );
         assert!(s.contains("cd '/w/it'\\''s here' || exit 1"));
+        assert!(!s.contains("export CLAUDE_CONFIG_DIR"));
+        let a = launcher_script("/w", &["claude".into()], None, Some("/h/.claude-acct-b"));
+        let (unset, export) = (
+            a.find("unset").unwrap(),
+            a.find("export CLAUDE_CONFIG_DIR=/h/.claude-acct-b")
+                .unwrap(),
+        );
+        assert!(
+            unset < export,
+            "the account is set after the clearing:\n{a}"
+        );
         assert!(s.contains("claude --resume abc \"$(cat /s/kick.txt)\""));
         assert!(s.contains("FOREMAIN_SESSION_ID") && s.contains("CLAUDE|"));
+        assert!(s.ends_with("exec bash -l\n"));
+    }
+
+    #[test]
+    fn the_token_is_read_at_launch_and_never_written_into_the_script() {
+        let base = launcher_script("/w", &["claude".into()], None, None);
+        let s = with_op_token(&base, "/c/foremain/op-service-account.token");
+        let (export, cd) = (
+            s.find("OP_SERVICE_ACCOUNT_TOKEN=\"$(cat ").unwrap(),
+            s.find("\ncd ").unwrap(),
+        );
+        assert!(export < cd, "{s}");
+        assert!(
+            s.contains("[ -r /c/foremain/op-service-account.token ]"),
+            "{s}"
+        );
         assert!(s.ends_with("exec bash -l\n"));
     }
 

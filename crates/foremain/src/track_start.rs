@@ -202,6 +202,23 @@ fn ensure_worktree(
         None => false,
     };
     if !resumed {
+        // Refused only when the worktree would be lost and its repository
+        // would not: a repository under /tmp already loses everything.
+        let tmpdir = std::env::var("TMPDIR").ok();
+        let os = foremain_core::continuity::Os::this();
+        let cleared = |p: &Path| {
+            foremain_core::continuity::reboot_cleared(
+                &p.display().to_string(),
+                os,
+                tmpdir.as_deref(),
+            )
+        };
+        if let (Some(why), None) = (cleared(wt), cleared(main)) {
+            return Err(foremain_core::continuity::worktree_refusal(
+                &wt.display().to_string(),
+                &why,
+            ));
+        }
         let trunk = repo.config.trunk.clone();
         let has_branch = git_out(
             main,
