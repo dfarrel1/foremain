@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Entry",
+  "description": "One ledger entry: a session that should be running.",
+  "type": "object",
+  "properties": {
+    "account": {
+      "description": "The account's short name, when known.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "branch": {
+      "description": "The branch checked out in `cwd`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "brief": {
+      "description": "The brief file it was started from.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "closed_reason": {
+      "description": "Why it closed, when it did.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config_dir": {
+      "description": "The harness config directory it runs under (`CLAUDE_CONFIG_DIR`),\nwhich is its account on a computer with one sign-in per directory.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cwd": {
+      "description": "The folder it runs in.",
+      "type": "string"
+    },
+    "doing": {
+      "description": "What it was doing, one line.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "description": "`claude-code`, `codex`.",
+      "type": "string"
+    },
+    "loop_cadence": {
+      "description": "Its self-paced loop: the interval (`20m`) or `dynamic`, and the\nprompt it loops on after a tab.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "machine": {
+      "description": "The computer it runs on.",
+      "type": "string"
+    },
+    "name": {
+      "description": "Its name or tab title.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "next_step": {
+      "description": "Its next step, one line.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "owner": {
+      "description": "Who it reports to (a session id) or who owns it (a person).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "remote": {
+      "description": "The repository's `origin` URL.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repo": {
+      "description": "The main checkout of the repository `cwd` is in.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "description": "Its role; restore order follows it.",
+      "$ref": "#/$defs/Role",
+      "default": "worker"
+    },
+    "runs": {
+      "description": "Long runs it started.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Run"
+      }
+    },
+    "schema": {
+      "description": "`continuity-entry`.",
+      "type": "string",
+      "default": "continuity-entry"
+    },
+    "schema_version": {
+      "description": "[`SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "minimum": 0
+    },
+    "session_id": {
+      "description": "The harness's session id.",
+      "type": "string"
+    },
+    "since": {
+      "description": "When it was first recorded (RFC 3339).",
+      "type": "string",
+      "default": ""
+    },
+    "state": {
+      "description": "Active or closed.",
+      "$ref": "#/$defs/EntryState",
+      "default": "active"
+    },
+    "terminal": {
+      "description": "Where it runs: `tmux:<session>:<window>` or `iterm:<tab name>`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated": {
+      "description": "When it last changed (RFC 3339). The latest wins when copies meet.",
+      "type": "string",
+      "default": ""
+    },
+    "watchers": {
+      "description": "Background watchers it had armed, one command or description each.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "worktree": {
+      "description": "`cwd` is a linked worktree (not the main checkout).",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "session_id",
+    "harness",
+    "machine",
+    "cwd"
+  ],
+  "$defs": {
+    "EntryState": {
+      "description": "Whether an entry still wants its session running.",
+      "oneOf": [
+        {
+          "description": "Should be running; restore brings it back.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "Closed out or ended by a person; restore leaves it.",
+          "type": "string",
+          "const": "closed"
+        }
+      ]
+    },
+    "Role": {
+      "description": "A session's role. Restore starts coordinators first, then leads, then\neveryone else, so the sessions that direct others are back to direct\nthem.",
+      "oneOf": [
+        {
+          "description": "Directs other sessions across a program.",
+          "type": "string",
+          "const": "coordinator"
+        },
+        {
+          "description": "Leads a group of workers.",
+          "type": "string",
+          "const": "lead"
+        },
+        {
+          "description": "Reviews other sessions' work.",
+          "type": "string",
+          "const": "reviewer"
+        },
+        {
+          "description": "Does one lane of work.",
+          "type": "string",
+          "const": "worker"
+        }
+      ]
+    },
+    "Run": {
+      "description": "A long run a session started (a timed bench run, a cloud job): enough\nto resume or restart it after a disruption.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The run's id (a job name, a bench run id).",
+          "type": "string"
+        },
+        "phase": {
+          "description": "The last phase it reached.",
+          "type": "string",
+          "default": ""
+        },
+        "record": {
+          "description": "Where its output and records go (a log, a job folder).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restart": {
+          "description": "The command that starts it again from the beginning.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resume": {
+          "description": "The command that picks it up where it stopped, when it can.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started": {
+          "description": "When it started (RFC 3339).",
+          "type": "string",
+          "default": ""
+        },
+        "state": {
+          "description": "`running`, `done` or `failed`.",
+          "type": "string",
+          "default": "running"
+        },
+        "updated": {
+          "description": "When it last changed (RFC 3339).",
+          "type": "string",
+          "default": ""
+        },
+        "what": {
+          "description": "What it is, one line.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  }
+}

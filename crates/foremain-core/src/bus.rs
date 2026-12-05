@@ -11,6 +11,7 @@
 
 pub mod envelope;
 pub mod event;
+pub mod health;
 pub mod time;
 pub mod ulid;
 

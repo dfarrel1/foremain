@@ -4,8 +4,10 @@
 //! `foremain sessions keeper run`: every 5 seconds it puts recorded tab names
 //! back, reopens Overwatch only while it is enabled (at most once every 2
 //! minutes), and every 5 minutes publishes session summaries when a bus is
-//! configured. It is not installed until a person installs it, and is never
-//! started as a side effect of another command (review finding L3).
+//! configured. Once a day, at `review.inchworm.at`, it starts
+//! `foremain review inchworm` (design 15.10). It is not installed until a
+//! person installs it, and is never started as a side effect of another
+//! command (review finding L3).
 //!
 //! Overwatch is one supervising session of the person's chosen harness,
 //! working from `${XDG_STATE_HOME}/foremain/overwatch`. It is off until
@@ -315,7 +317,7 @@ pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
         .clone()
         .unwrap_or_else(|| ctx.state.join("overwatch").display().to_string());
     let pid = pid_path(ctx).display().to_string();
-    let base = recover::launcher_script(&dir, argv, None);
+    let base = recover::launcher_script(&dir, argv, None, None);
     // Turn cold start off for Overwatch and record the shell's pid while the
     // harness runs.
     base.replacen(
@@ -363,6 +365,41 @@ pub fn overwatch_open(ctx: &Ctx, term: &dyn Terminal) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The daily peripheral fleet check (design 30.6): when a day has passed
+/// since the last, run it, and post one bus line only when a row that
+/// matters is new.
+fn fleet_once(ctx: &Ctx) {
+    use crate::peripheral::fleet;
+    if !fleet::due(fleet::load(&ctx.state).as_ref(), ctx.now) {
+        return;
+    }
+    let run = match crate::peripheral::run_fleet(None, &[], None, true) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("keeper: peripheral fleet: {e}");
+            return;
+        }
+    };
+    let news: Vec<_> = run.new_matters.iter().collect();
+    let Some(line) = fleet::bus_line(&run.state.reference, &news) else {
+        return;
+    };
+    eprintln!("keeper: {line}");
+    if let Some(bus) = ctx.config.bus.as_deref()
+        && let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus))
+    {
+        let o = foremain_bus::ops::PostOpts {
+            level: "info".into(),
+            topic: "peripheral".into(),
+            msg: line,
+            ..Default::default()
+        };
+        if let Err(e) = foremain_bus::ops::post(&opened.bus, &opened.identity, &o) {
+            eprintln!("keeper: bus: {e}");
+        }
+    }
+}
+
 /// The keeper loop. Never returns unless `once`.
 pub fn run(
     ctx_fn: &dyn Fn() -> Result<Ctx, String>,
@@ -373,11 +410,27 @@ pub fn run(
     let mut last_overwatch: Option<Instant> = None;
     let mut last_publish: Option<Instant> = None;
     let mut last_limits: Option<Instant> = None;
+    let mut last_fleet: Option<Instant> = None;
+    let mut last_resources: Option<Instant> = None;
+    let mut last_review: Option<Instant> = None;
+    let mut last_checkpoint: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
                 let names = ctx.tab_names();
                 term.keep_names(&names);
+                // Every 15 minutes, with sessions.checkpoint (36.4).
+                if let Some(lines) = super::checkpoint::keeper_pass(&ctx, &mut last_checkpoint) {
+                    for l in &lines {
+                        eprintln!("keeper: {l}");
+                    }
+                }
+                // Once after each boot, with sessions.restore_at_boot (36.3).
+                if let Some(lines) = super::restore::keeper_pass(&ctx, term) {
+                    for l in &lines {
+                        eprintln!("keeper: {l}");
+                    }
+                }
                 if overwatch_state(&ctx).enabled
                     && last_overwatch.is_none_or(|t| t.elapsed() >= Duration::from_secs(120))
                     && !overwatch_running(&ctx)
@@ -410,6 +463,25 @@ pub fn run(
                     match super::limits::recover_once(&ctx, &words) {
                         Ok(lines) => lines.iter().for_each(|l| eprintln!("keeper: {l}")),
                         Err(e) => eprintln!("keeper: limit recovery: {e}"),
+                    }
+                }
+                if last_fleet.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
+                    last_fleet = Some(Instant::now());
+                    fleet_once(&ctx);
+                }
+                // This computer's headroom: gauges, and a warning when a
+                // reading turns yellow or red (30.8).
+                if last_resources.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
+                    last_resources = Some(Instant::now());
+                    if let Some(l) = crate::peripheral::resources::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
+                    }
+                }
+                // The daily review (design 15.10), when review.inchworm.at is set.
+                if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    last_review = Some(Instant::now());
+                    if let Some(l) = crate::review::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
                     }
                 }
             }

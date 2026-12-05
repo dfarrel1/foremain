@@ -10,6 +10,8 @@ mod container_vm;
 mod destructive_git;
 pub mod inchworm;
 mod main_checkout;
+pub mod wait_in_turn;
+mod worktree_path;
 
 use crate::command::{ParsedCommand, SimpleCommand};
 use crate::path;
@@ -31,6 +33,12 @@ pub enum GuardId {
     /// Refuse starting a long run in an area of the person's stable without
     /// a fresh probe record (on when a stable is configured).
     Inchworm,
+    /// Refuse creating a git worktree in a folder a restart empties (design
+    /// 36.4); on by default.
+    WorktreePath,
+    /// Refuse a foreground shell call that waits in a sleep loop and may run
+    /// past three minutes (off by default).
+    WaitInTurn,
     /// Refuse a tool call whose hook input could not be read or parsed. Not
     /// in [`GuardId::ALL`]: it is not a policy and has no override.
     HookInput,
@@ -38,12 +46,14 @@ pub enum GuardId {
 
 impl GuardId {
     /// Every guard, in the order they run.
-    pub const ALL: [GuardId; 6] = [
+    pub const ALL: [GuardId; 8] = [
         GuardId::DestructiveGit,
+        GuardId::WorktreePath,
         GuardId::MainCheckout,
         GuardId::ContainerVm,
         GuardId::AgentRefs,
         GuardId::Inchworm,
+        GuardId::WaitInTurn,
         GuardId::IssueClaim,
     ];
 
@@ -56,6 +66,8 @@ impl GuardId {
             GuardId::AgentRefs => "agent-refs",
             GuardId::IssueClaim => "issue-claim",
             GuardId::Inchworm => "inchworm",
+            GuardId::WorktreePath => "worktree-path",
+            GuardId::WaitInTurn => "wait-in-turn",
             GuardId::HookInput => "hook-input",
         }
     }
@@ -69,7 +81,8 @@ impl GuardId {
             GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP"],
             GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
             GuardId::Inchworm => &["INCHWORM_OK"],
-            GuardId::IssueClaim | GuardId::HookInput => &[],
+            GuardId::WaitInTurn => &["AGENT_ALLOW_WAIT"],
+            GuardId::IssueClaim | GuardId::HookInput | GuardId::WorktreePath => &[],
         }
     }
 
@@ -180,6 +193,10 @@ pub struct GuardContext {
     pub container_vm: bool,
     /// The agent-reference guard's mode.
     pub agent_refs: AgentRefsMode,
+    /// `$TMPDIR`, a folder a restart empties (`guard.worktree-path`).
+    pub tmpdir: Option<String>,
+    /// The operating system, for the folders a restart empties.
+    pub os: crate::continuity::Os,
     /// Overrides from the process environment. Shell commands ignore these
     /// (their override goes in the command itself); file writes, which carry
     /// no command, read them.
@@ -195,6 +212,8 @@ impl GuardContext {
             repo: None,
             container_vm: false,
             agent_refs: AgentRefsMode::Off,
+            tmpdir: None,
+            os: crate::continuity::Os::this(),
             env_allow: Vec::new(),
         }
     }
@@ -268,6 +287,7 @@ pub fn check_shell(
     facts: &dyn Facts,
 ) -> Option<Refusal> {
     destructive_git::check(parsed, ctx)
+        .or_else(|| worktree_path::check(parsed, ctx))
         .or_else(|| main_checkout::check_shell(parsed, ctx, facts))
         .or_else(|| container_vm::check(parsed, ctx))
         .or_else(|| agent_refs::check(parsed, ctx, facts))
@@ -312,6 +332,14 @@ mod tests {
         assert_eq!(
             overrides_in([("INCHWORM_OK", "1")]),
             vec![GuardId::Inchworm]
+        );
+        assert_eq!(
+            overrides_in([("AGENT_ALLOW_WAIT", "1")]),
+            vec![GuardId::WaitInTurn]
+        );
+        assert_eq!(
+            overrides_in([("FOREMAIN_ALLOW", "wait-in-turn")]),
+            vec![GuardId::WaitInTurn]
         );
         assert_eq!(AgentRefsMode::parse("Refuse"), AgentRefsMode::On);
         assert_eq!(AgentRefsMode::parse("off"), AgentRefsMode::Off);

@@ -55,20 +55,42 @@ pub struct Node {
     pub legacy: bool,
     child: Option<Child>,
     log: PathBuf,
+    /// Extra environment for the daemon, such as `FOREMAIN_SSH`.
+    pub env: Vec<(String, String)>,
+    /// The abusd binary this node runs.
+    bin: PathBuf,
 }
 
 impl Node {
     /// A node with the default layout (version 1 layout off).
     pub fn new(tag: &str, party: &str, machine: &str) -> Node {
-        Node::make(tag, party, machine, false)
+        Node::make(
+            tag,
+            party,
+            machine,
+            false,
+            env!("CARGO_BIN_EXE_abusd").into(),
+        )
     }
 
     /// A node with `legacy: true` in config.yaml.
     pub fn new_legacy(tag: &str, party: &str, machine: &str) -> Node {
-        Node::make(tag, party, machine, true)
+        Node::make(
+            tag,
+            party,
+            machine,
+            true,
+            env!("CARGO_BIN_EXE_abusd").into(),
+        )
     }
 
-    fn make(tag: &str, party: &str, machine: &str, legacy: bool) -> Node {
+    /// A node running another abusd binary (the agent-bus daemon), in the
+    /// version 1 file layout that binary uses.
+    pub fn with_binary(tag: &str, party: &str, machine: &str, bin: PathBuf) -> Node {
+        Node::make(tag, party, machine, true, bin)
+    }
+
+    fn make(tag: &str, party: &str, machine: &str, legacy: bool, bin: PathBuf) -> Node {
         let home = tmpdir(tag);
         let cfg = home.join("config").join("agent-bus");
         fs::create_dir_all(&cfg).unwrap();
@@ -82,6 +104,8 @@ impl Node {
             home,
             legacy,
             child: None,
+            env: vec![],
+            bin,
         };
         let out = n.cmd().arg("keygen").output().unwrap();
         assert!(
@@ -93,13 +117,37 @@ impl Node {
     }
 
     pub fn cmd(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_abusd"));
+        let mut c = Command::new(&self.bin);
         c.env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", &self.home)
             .env("XDG_STATE_HOME", self.home.join("state"))
-            .env("XDG_CONFIG_HOME", self.home.join("config"));
+            .env("XDG_CONFIG_HOME", self.home.join("config"))
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
         c
+    }
+
+    /// The daemon's signed envelopes of a namespace, one JSON object per line.
+    pub fn envelopes(&self, ns: &str) -> Vec<serde_json::Value> {
+        let p = self
+            .home
+            .join("state/agent-bus/sync")
+            .join(BUS)
+            .join(format!("{ns}.env.jsonl"));
+        fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    /// The health file of an internal bus, parsed.
+    pub fn health(&self, bus: &str) -> Option<serde_json::Value> {
+        let p = self
+            .home
+            .join("state/agent-bus/health")
+            .join(format!("{bus}.json"));
+        serde_json::from_slice(&fs::read(p).ok()?).ok()
     }
 
     pub fn trust_entry(&self) -> serde_json::Value {
@@ -137,6 +185,9 @@ impl Node {
     pub fn start(&mut self) {
         let start = Instant::now();
         let mut attempts = 0;
+        // A restarted daemon appends to the same log: wait for one more
+        // ready line than it holds now.
+        let readies = occurrences(&self.log_text(), "abusd: ready");
         loop {
             attempts += 1;
             let log = OpenOptions::new()
@@ -156,7 +207,7 @@ impl Node {
             // a busy host) still holds is retried for a while; any other exit
             // fails at once instead of waiting out the deadline.
             loop {
-                if self.log_text().contains("abusd: ready") {
+                if occurrences(&self.log_text(), "abusd: ready") > readies {
                     return;
                 }
                 if let Some(status) = self.exited() {
