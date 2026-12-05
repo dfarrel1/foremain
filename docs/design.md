@@ -3203,6 +3203,7 @@ After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/
 | Terminal | While reading, one progress line on standard error (files read of total, and their size) when it is a terminal. Then, 72 columns or the terminal width, whichever is smaller: the window, sessions, calls, weighted tokens and dollars; the work, overhead and other split; the three biggest findings, each with its size, `Measured:`, `Fix:` and the command; the code the agents wrote; the habits; the rest in one line each; the notes (the weights, agent time summed over parallel sessions, harnesses read and skipped, the price table's date, the billing note). Colour only on a terminal and never when `NO_COLOR` is set |
 | `--json` | Schema `audit.v2`: window, harnesses read and skipped with reasons, the token split, the findings, the code count, the habits, per-category count, seconds and money, totals, the previous window, the price table's date and the billing kind. No other fields |
 | `--image <file.png>` | The share image (35.9) |
+| `--character <name>` | Who is drawn in the share image's scene (35.9) |
 | `--share` | Writes the image to a temporary file, copies it to the clipboard (macOS `osascript`, Linux `wl-copy` or `xclip`), and opens the system browser on a post-composition page (X and LinkedIn intent URLs) with a prefilled text of numbers and the command. Nothing is uploaded by foremAIn: the person attaches the image and posts |
 | `--explain` | How each finding and each category is measured, and its fix, as text |
 
@@ -3210,7 +3211,7 @@ After printing, the audit appends one line to `${XDG_STATE_HOME}/foremain/audit/
 
 ### 35.9 The share image
 
-The image is the biggest finding, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font compiled into the binary, so nothing is fetched. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). The window, the finding's title, its share and dollars, its fix, the work share, and the command that made it, `foremain audit`, with the project's address. It carries only what the terminal output carries.
+The image is the biggest finding, drawn: an SVG built from the receipt's numbers and rendered to PNG in-process with `resvg`, with one monospace font and the findings' scenes compiled into the binary, so nothing is fetched. The scene is the biggest finding's drawing (the same drawings as `site/audit/`, as 480-px JPEGs) for the character picked with `--character` (`sunny`, `fresh`, `patience`, `steady` or `zenthrax`; `sunny` when not given; the names before the rename, `foreman`, `cyborg`, `forewoman`, `cyborgwoman` and `alien`, are accepted as aliases for one release). `scene_of` in `image.rs` names the scene of every class the audit reports; a test fails when a class has no scene, or a character has no drawing of it, in the binary or on the page. Two sizes: 1200 × 630 (X, LinkedIn, link previews) and 1080 × 1350 (portrait, for phones). The window, the finding's title, its share and dollars, its fix, the work share, and the command that made it, `foremain audit`, with the project's address. It carries only what the terminal output carries.
 
 ### 35.10 Running it with nothing installed
 

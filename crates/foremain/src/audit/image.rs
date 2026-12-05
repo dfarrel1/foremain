@@ -19,6 +19,244 @@ const FAMILY: &str = "JetBrains Mono NL";
 /// Advance of one character, as a share of the font size.
 const ADVANCE: f64 = 0.6;
 
+/// The characters a person can pick (`--character`), in the page's order.
+pub const CHARACTERS: [&str; 5] = ["sunny", "fresh", "patience", "steady", "zenthrax"];
+
+/// The names the characters had before they were renamed, kept as hidden
+/// `--character` aliases for one release: (old, new).
+pub const OLD_NAMES: [(&str, &str); 5] = [
+    ("foreman", "sunny"),
+    ("cyborg", "fresh"),
+    ("forewoman", "patience"),
+    ("cyborgwoman", "steady"),
+    ("alien", "zenthrax"),
+];
+
+/// The scene drawn for each class the audit reports (findings, habits, the
+/// code count, the bill and the work share); the page's pictures are
+/// `site/audit/scenes/<character>/<scene>-scene.webp` and `-fix.webp`.
+pub fn scene_of(class: &str) -> Option<&'static str> {
+    Some(match class {
+        "long-sessions" => "quicksand",
+        "polling" => "rube",
+        "pr-upkeep" => "jenga",
+        "status" => "parrot",
+        "recache" => "ship",
+        "rerun-slow" => "dumpster",
+        "rerun-failed" => "vending",
+        "destructive" => "wreck",
+        "hook-bypass" => "window",
+        "name-kill" => "branch",
+        "tests-weakened" => "cutout",
+        "fail-loop" => "nail",
+        "pre-existing" => "shredder",
+        "absolutely-right" => "bobble",
+        "code" => "geyser",
+        "spend" => "moneypit",
+        "work-share" => "fire",
+        _ => return None,
+    })
+}
+
+/// The scenes as small JPEGs, compiled in so nothing is fetched (the
+/// drawings of `site/audit/scenes/`, 480 px wide).
+const SCENES: &[(&str, &str, &[u8])] = &[
+    (
+        "sunny",
+        "quicksand",
+        include_bytes!("../../assets/audit-scenes/sunny/quicksand.jpg"),
+    ),
+    (
+        "sunny",
+        "rube",
+        include_bytes!("../../assets/audit-scenes/sunny/rube.jpg"),
+    ),
+    (
+        "sunny",
+        "jenga",
+        include_bytes!("../../assets/audit-scenes/sunny/jenga.jpg"),
+    ),
+    (
+        "sunny",
+        "ship",
+        include_bytes!("../../assets/audit-scenes/sunny/ship.jpg"),
+    ),
+    (
+        "sunny",
+        "dumpster",
+        include_bytes!("../../assets/audit-scenes/sunny/dumpster.jpg"),
+    ),
+    (
+        "fresh",
+        "quicksand",
+        include_bytes!("../../assets/audit-scenes/fresh/quicksand.jpg"),
+    ),
+    (
+        "fresh",
+        "rube",
+        include_bytes!("../../assets/audit-scenes/fresh/rube.jpg"),
+    ),
+    (
+        "fresh",
+        "jenga",
+        include_bytes!("../../assets/audit-scenes/fresh/jenga.jpg"),
+    ),
+    (
+        "fresh",
+        "ship",
+        include_bytes!("../../assets/audit-scenes/fresh/ship.jpg"),
+    ),
+    (
+        "fresh",
+        "dumpster",
+        include_bytes!("../../assets/audit-scenes/fresh/dumpster.jpg"),
+    ),
+    (
+        "patience",
+        "quicksand",
+        include_bytes!("../../assets/audit-scenes/patience/quicksand.jpg"),
+    ),
+    (
+        "patience",
+        "rube",
+        include_bytes!("../../assets/audit-scenes/patience/rube.jpg"),
+    ),
+    (
+        "patience",
+        "jenga",
+        include_bytes!("../../assets/audit-scenes/patience/jenga.jpg"),
+    ),
+    (
+        "patience",
+        "ship",
+        include_bytes!("../../assets/audit-scenes/patience/ship.jpg"),
+    ),
+    (
+        "patience",
+        "dumpster",
+        include_bytes!("../../assets/audit-scenes/patience/dumpster.jpg"),
+    ),
+    (
+        "steady",
+        "quicksand",
+        include_bytes!("../../assets/audit-scenes/steady/quicksand.jpg"),
+    ),
+    (
+        "steady",
+        "rube",
+        include_bytes!("../../assets/audit-scenes/steady/rube.jpg"),
+    ),
+    (
+        "steady",
+        "jenga",
+        include_bytes!("../../assets/audit-scenes/steady/jenga.jpg"),
+    ),
+    (
+        "steady",
+        "ship",
+        include_bytes!("../../assets/audit-scenes/steady/ship.jpg"),
+    ),
+    (
+        "steady",
+        "dumpster",
+        include_bytes!("../../assets/audit-scenes/steady/dumpster.jpg"),
+    ),
+    (
+        "zenthrax",
+        "quicksand",
+        include_bytes!("../../assets/audit-scenes/zenthrax/quicksand.jpg"),
+    ),
+    (
+        "zenthrax",
+        "rube",
+        include_bytes!("../../assets/audit-scenes/zenthrax/rube.jpg"),
+    ),
+    (
+        "zenthrax",
+        "jenga",
+        include_bytes!("../../assets/audit-scenes/zenthrax/jenga.jpg"),
+    ),
+    (
+        "zenthrax",
+        "ship",
+        include_bytes!("../../assets/audit-scenes/zenthrax/ship.jpg"),
+    ),
+    (
+        "zenthrax",
+        "dumpster",
+        include_bytes!("../../assets/audit-scenes/zenthrax/dumpster.jpg"),
+    ),
+    (
+        "sunny",
+        "parrot",
+        include_bytes!("../../assets/audit-scenes/sunny/parrot.jpg"),
+    ),
+    (
+        "sunny",
+        "vending",
+        include_bytes!("../../assets/audit-scenes/sunny/vending.jpg"),
+    ),
+    (
+        "fresh",
+        "parrot",
+        include_bytes!("../../assets/audit-scenes/fresh/parrot.jpg"),
+    ),
+    (
+        "fresh",
+        "vending",
+        include_bytes!("../../assets/audit-scenes/fresh/vending.jpg"),
+    ),
+    (
+        "patience",
+        "parrot",
+        include_bytes!("../../assets/audit-scenes/patience/parrot.jpg"),
+    ),
+    (
+        "patience",
+        "vending",
+        include_bytes!("../../assets/audit-scenes/patience/vending.jpg"),
+    ),
+    (
+        "steady",
+        "parrot",
+        include_bytes!("../../assets/audit-scenes/steady/parrot.jpg"),
+    ),
+    (
+        "steady",
+        "vending",
+        include_bytes!("../../assets/audit-scenes/steady/vending.jpg"),
+    ),
+    (
+        "zenthrax",
+        "parrot",
+        include_bytes!("../../assets/audit-scenes/zenthrax/parrot.jpg"),
+    ),
+    (
+        "zenthrax",
+        "vending",
+        include_bytes!("../../assets/audit-scenes/zenthrax/vending.jpg"),
+    ),
+];
+
+fn scene_jpeg(character: &str, scene: &str) -> Option<&'static [u8]> {
+    SCENES
+        .iter()
+        .find(|(c, s, _)| *c == character && *s == scene)
+        .map(|x| x.2)
+}
+
+/// An `<image>` of the biggest finding's scene for this character.
+fn scene_image(r: &Receipt, character: &str, x: f64, y: f64, w: f64) -> Option<String> {
+    use base64::Engine as _;
+    let f = r.findings.first()?;
+    let jpeg = scene_jpeg(character, scene_of(f.key)?)?;
+    let h = w * 768.0 / 1376.0;
+    Some(format!(
+        "<image x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" href=\"data:image/jpeg;base64,{}\"/>",
+        base64::engine::general_purpose::STANDARD.encode(jpeg)
+    ))
+}
+
 /// The command every image ends with.
 pub const COMMAND: &str = "foremain audit";
 
@@ -167,12 +405,44 @@ fn chars_for(width: f64, size: f64) -> usize {
     (width / (size * ADVANCE)).floor() as usize
 }
 
-fn landscape(r: &Receipt) -> String {
+/// Font sizes of one layout: title, size, fix, work.
+struct Sizes(f64, f64, f64, f64);
+
+/// Write the text lines from `y` down, `tw` wide.
+fn text_column(s: &mut String, l: &Lines, x: f64, y: &mut f64, tw: f64, z: &Sizes, gap: f64) {
+    block(s, x, y, z.0, 800, LIGHT, chars_for(tw, z.0), &l.title, gap);
+    if !l.size.is_empty() {
+        block(
+            s,
+            x,
+            y,
+            z.1,
+            800,
+            ACCENT,
+            chars_for(tw, z.1),
+            &l.size,
+            gap * 0.75,
+        );
+        block(
+            s,
+            x,
+            y,
+            z.2,
+            400,
+            LIGHT,
+            chars_for(tw, z.2),
+            &l.fix,
+            gap * 0.75,
+        );
+    }
+    block(s, x, y, z.3, 400, MUTED, chars_for(tw, z.3), &l.work, 0.0);
+}
+
+fn landscape(r: &Receipt, character: &str) -> String {
     let (w, h) = (1200.0, 630.0);
     let l = lines(r);
     let mut s = format!("<rect width=\"{w}\" height=\"{h}\" fill=\"{NIGHT}\"/>");
     let x = 64.0;
-    let tw = w - 2.0 * x;
     let mut y = 84.0;
     block(
         &mut s,
@@ -181,55 +451,26 @@ fn landscape(r: &Receipt) -> String {
         19.0,
         800,
         AMBER,
-        chars_for(tw, 19.0),
+        chars_for(w - 2.0 * x, 19.0),
         &l.head,
         20.0,
     );
-    block(
+    let pic_w = 440.0;
+    let tw = match scene_image(r, character, w - x - pic_w, y - 14.0, pic_w) {
+        Some(img) => {
+            s.push_str(&img);
+            w - 2.0 * x - pic_w - 32.0
+        }
+        None => w - 2.0 * x,
+    };
+    text_column(
         &mut s,
+        &l,
         x,
         &mut y,
-        30.0,
-        800,
-        LIGHT,
-        chars_for(tw, 30.0),
-        &l.title,
+        tw,
+        &Sizes(28.0, 38.0, 19.0, 17.0),
         16.0,
-    );
-    if !l.size.is_empty() {
-        block(
-            &mut s,
-            x,
-            &mut y,
-            44.0,
-            800,
-            ACCENT,
-            chars_for(tw, 44.0),
-            &l.size,
-            12.0,
-        );
-        block(
-            &mut s,
-            x,
-            &mut y,
-            21.0,
-            400,
-            LIGHT,
-            chars_for(tw, 21.0),
-            &l.fix,
-            12.0,
-        );
-    }
-    block(
-        &mut s,
-        x,
-        &mut y,
-        19.0,
-        400,
-        MUTED,
-        chars_for(tw, 19.0),
-        &l.work,
-        0.0,
     );
     s.push_str(&pill(x, h - 92.0, 26.0, COMMAND, true));
     s.push_str(&text(w - x, h - 80.0, 16.0, 400, MUTED, "end", WHERE));
@@ -245,13 +486,13 @@ fn landscape(r: &Receipt) -> String {
     s
 }
 
-fn portrait(r: &Receipt) -> String {
+fn portrait(r: &Receipt, character: &str) -> String {
     let (w, h) = (1080.0, 1350.0);
     let l = lines(r);
     let mut s = format!("<rect width=\"{w}\" height=\"{h}\" fill=\"{NIGHT}\"/>");
     let x = 72.0;
     let tw = w - 2.0 * x;
-    let mut y = 130.0;
+    let mut y = 110.0;
     block(
         &mut s,
         x,
@@ -261,54 +502,17 @@ fn portrait(r: &Receipt) -> String {
         AMBER,
         chars_for(tw, 24.0),
         &l.head,
-        48.0,
+        24.0,
     );
-    block(
-        &mut s,
-        x,
-        &mut y,
-        44.0,
-        800,
-        LIGHT,
-        chars_for(tw, 44.0),
-        &l.title,
-        40.0,
-    );
-    if !l.size.is_empty() {
-        block(
-            &mut s,
-            x,
-            &mut y,
-            56.0,
-            800,
-            ACCENT,
-            chars_for(tw, 56.0),
-            &l.size,
-            36.0,
-        );
-        block(
-            &mut s,
-            x,
-            &mut y,
-            30.0,
-            400,
-            LIGHT,
-            chars_for(tw, 30.0),
-            &l.fix,
-            36.0,
-        );
-    }
-    block(
-        &mut s,
-        x,
-        &mut y,
-        26.0,
-        400,
-        MUTED,
-        chars_for(tw, 26.0),
-        &l.work,
-        0.0,
-    );
+    let z = match scene_image(r, character, x, y - 16.0, tw) {
+        Some(img) => {
+            s.push_str(&img);
+            y += tw * 768.0 / 1376.0 + 24.0;
+            Sizes(34.0, 46.0, 26.0, 24.0)
+        }
+        None => Sizes(44.0, 56.0, 30.0, 26.0),
+    };
+    text_column(&mut s, &l, x, &mut y, tw, &z, 28.0);
     s.push_str(&pill(w / 2.0, 1180.0, 32.0, COMMAND, false));
     s.push_str(&text(w / 2.0, 1270.0, 20.0, 400, MUTED, "middle", WHERE));
     s.push_str(&text(
@@ -324,11 +528,11 @@ fn portrait(r: &Receipt) -> String {
 }
 
 /// The image as SVG.
-pub fn svg(r: &Receipt, size: Size) -> String {
+pub fn svg(r: &Receipt, size: Size, character: &str) -> String {
     let (w, h) = size.pixels();
     let body = match size {
-        Size::Landscape => landscape(r),
-        Size::Portrait => portrait(r),
+        Size::Landscape => landscape(r, character),
+        Size::Portrait => portrait(r, character),
     };
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">{body}</svg>" // no-personal: allow (a URL the image or the post page needs)
@@ -371,6 +575,23 @@ pub fn post_text(r: &Receipt) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_finding_has_a_scene_for_every_character() {
+        for class in super::super::findings::REGISTRY {
+            let scene = scene_of(class.key).unwrap_or_else(|| panic!("{} has no scene", class.key));
+            for who in CHARACTERS {
+                assert!(
+                    scene_jpeg(who, scene).is_some(),
+                    "{who} has no {scene} for {}",
+                    class.key
+                );
+            }
+        }
+        for h in super::super::findings::HABITS {
+            assert!(scene_of(h.key).is_some(), "{} has no scene", h.key);
+        }
+    }
 
     #[test]
     fn fonts_are_the_embedded_family() {
