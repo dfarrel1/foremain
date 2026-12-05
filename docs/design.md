@@ -3646,16 +3646,17 @@ foremAIn withholds credentials and personal data from text it moves off the pers
 
 The previous function missed, per category: JWTs 16 of 16, AWS secret access keys 16 of 18, Stripe keys 7 of 7, npm tokens 7 of 8, GitLab tokens 7 of 8, GitHub tokens 10 of 27, Slack tokens 8 of 14, opaque bearer tokens 6 of 8, password assignments in JSON, YAML and quoted form 6 of 16, and every token wrapped in Markdown backticks.
 
-The corpus above holds the shapes chosen for it. Two corpora foremAIn did not write measure what the rules miss (`crates/foremain/tests/redaction_independent.rs`, both gzipped under `crates/foremain/tests/fixtures/` with their licenses):
+The corpus above holds the shapes chosen for it. Three corpora foremAIn did not write measure what the rules miss (`crates/foremain/tests/redaction_independent.rs`, all gzipped under `crates/foremain/tests/fixtures/` with their licenses):
 
 | Corpus | Samples | Tuned against | Missed at its first measurement | Missed now |
 |---|---|---|---|---|
 | foremAIn's own (`foremain_core::redact::corpus`) | 357 | yes | 256, by the activity stream's function that `redact` replaced (#4) | 0, since #4 |
 | gitleaks true positives: 214 rules, at most five each, from commit `5f6ec56` (MIT) | 1017 | yes | 318, by the rules of #4 | 3 |
-| Nosey Parker examples: 163 rules in its `secret` category, from commit `2e6e7f3` (Apache 2.0) | 356 | no | 75, by the rules of #4 | 52 |
-| All three | 1730 | | 649 | 55 |
+| Nosey Parker examples: 163 rules in its `secret` category, from commit `2e6e7f3` (Apache 2.0) | 356 | yes, after 52 were missed by the rules of #75 | 75, by the rules of #4 | 20 |
+| detect-secrets test cases: the keyword plugin's lists with their expected secrets, and the other plugins' positive cases, from commit `5e14193` (Apache 2.0) | 128 | no | 58, by the rules of #75 | 43 |
+| All four | 1858 | | 707 | 66 |
 
-The gitleaks set was used to add the assignment forms and token shapes above; the Nosey Parker set was not. Each Nosey Parker sample lists what its rule captures by role: secret parts (passwords, keys, tokens, client secrets) and identifiers (user names, hosts, account names, key and client ids), which redaction keeps by design; the roles of the 23 rules with more than one group were set by hand and are in the fixture beside what each rule captured. A miss is a sample with any secret part still in the output. The 24 examples whose secret parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out, because references are kept by design. Each test holds its count at or below the number now, so a change that misses more fails.
+The gitleaks set was used to add the assignment forms and token shapes above. The Nosey Parker set was measured untuned and then used to add prose statements of a password, comparisons with a literal, `password 'x'`, `.netrc`, credential constructors, `-u user -p password` and PowerShell `-Password`, named credential headers and more token shapes; the detect-secrets set was measured once, after that, and none of its misses were looked at. Each Nosey Parker sample lists what its rule captures by role: secret parts (passwords, keys, tokens, client secrets) and identifiers (user names, hosts, account names, key and client ids), which redaction keeps by design; the roles of the 23 rules with more than one group were set by hand and are in the fixture beside what each rule captured. A miss is a sample with any secret part still in the output. The 24 examples whose secret parts are all references (`$VAR`, `%VAR%`, `#{...}`) are left out, because references are kept by design. Each test holds its count at or below the number now, so a change that misses more fails.
 
 ### 39.7 Secure defaults on a fresh install (written)
 
