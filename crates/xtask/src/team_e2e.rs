@@ -1275,3 +1275,686 @@ fn live_scenarios(
     }
     Ok(format!("team-e2e live\n{report}"))
 }
+
+// ---------- the pilot's drills ----------
+
+/// Seconds since the epoch.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+}
+
+/// Seconds, to a tenth.
+fn secs(d: Duration) -> String {
+    format!("{:.1} s", d.as_secs_f64())
+}
+
+/// A curl run inside a person's container; returns standard output.
+fn curl(p: &Person, args: &[&str]) -> Result<String, String> {
+    let mut v = vec!["curl", "-s"];
+    v.extend(args);
+    p.ok_in("/", "", &v, None)
+}
+
+/// The phone page's port inside a person's container.
+const SERVE_PORT: u16 = 8737;
+
+/// Drill 7a (design 39.11, C13): a paired phone reads the page, its device
+/// is revoked with `foremain serve revoke`, and its next request on every
+/// route is refused with 401, with the server still running.
+#[allow(clippy::too_many_lines)] // one drill's steps in order, read top to bottom
+fn drill_phone(a: &Person) -> Result<String, String> {
+    let h = a.home();
+    let origin = format!("http://127.0.0.1:{SERVE_PORT}");
+    let out = a.ok_in(
+        &h,
+        "",
+        &[
+            "foremain", "serve", "pair", "--name", "phone-a", "--origin", &origin,
+        ],
+        None,
+    )?;
+    let code = out
+        .lines()
+        .find_map(|l| l.split_once("#pair=").map(|(_, c)| c.trim().to_owned()))
+        .ok_or_else(|| format!("no pairing link in {out:?}"))?;
+    let line = format!(
+        "echo $$ > {h}/serve.pid; exec foremain serve --listen 127.0.0.1:{SERVE_PORT} --origin {origin} >>{h}/serve.log 2>&1"
+    );
+    if !a
+        .command("", &h, &["sh", "-c", &line], true)
+        .status()
+        .map_err(|e| e.to_string())?
+        .success()
+    {
+        return Err("foremain serve did not start".into());
+    }
+    let state = format!("{origin}/api/state");
+    let status = |device: &str| -> String {
+        let mut v = vec!["-o", "/dev/null", "-w", "%{http_code}"];
+        let hdr = format!("X-Foremain-Device: {device}");
+        if !device.is_empty() {
+            v.extend(["-H", hdr.as_str()]);
+        }
+        v.push(state.as_str());
+        curl(a, &v).unwrap_or_default()
+    };
+    wait(
+        "the phone page",
+        || status("") == "401",
+        || a.read(&format!("{h}/serve.log")),
+    )?;
+    let n = std::cell::Cell::new(0);
+    let post = |path: &str, device: &str, body: &str| -> String {
+        n.set(n.get() + 1);
+        curl(
+            a,
+            &[
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                "-X",
+                "POST",
+                "-H",
+                &format!("Origin: {origin}"),
+                "-H",
+                "Content-Type: application/json",
+                "-H",
+                &format!("X-Foremain-Device: {device}"),
+                "-H",
+                &format!("X-Foremain-Nonce: nonce-0123456789ab-{}", n.get()),
+                "-H",
+                &format!("X-Foremain-Time: {}", unix_now()),
+                "-d",
+                body,
+                &format!("{origin}{path}"),
+            ],
+        )
+        .unwrap_or_default()
+    };
+    let paired = curl(
+        a,
+        &[
+            "-X",
+            "POST",
+            "-H",
+            &format!("Origin: {origin}"),
+            "-H",
+            "Content-Type: application/json",
+            "-H",
+            "X-Foremain-Nonce: nonce-0123456789ab-0",
+            "-H",
+            &format!("X-Foremain-Time: {}", unix_now()),
+            "-d",
+            &json!({"code": code}).to_string(),
+            &format!("{origin}/api/pair"),
+        ],
+    )?;
+    let key = serde_json::from_str::<Value>(&paired)
+        .ok()
+        .and_then(|v| v["key"].as_str().map(str::to_owned))
+        .ok_or_else(|| format!("pairing gave no device key: {paired:?}"))?;
+    if status(&key) != "200" {
+        return Err(format!(
+            "the paired phone could not read the page: {}",
+            status(&key)
+        ));
+    }
+    a.ok_in(&h, "", &["foremain", "serve", "revoke", "phone-a"], None)?;
+    let t = Instant::now();
+    let read = status(&key);
+    let write = post(
+        "/api/bus",
+        &key,
+        &json!({"level": "info", "msg": "m"}).to_string(),
+    );
+    let took = t.elapsed();
+    let alive = status("") == "401";
+    let _ = a.ok_in(
+        "/",
+        "",
+        &[
+            "sh",
+            "-c",
+            &format!("kill $(cat {h}/serve.pid) 2>/dev/null; true"),
+        ],
+        None,
+    );
+    if read != "401" || write != "401" {
+        return Err(format!("after the revoke: read {read}, write {write}"));
+    }
+    if !alive {
+        return Err("the server stopped".into());
+    }
+    Ok(format!(
+        "read and write refused with 401 within {} of the revoke, no restart",
+        secs(took)
+    ))
+}
+
+/// How many times `a`'s daemon has applied a team directory.
+fn applied(p: &Person) -> usize {
+    p.log().matches("applied directory").count()
+}
+
+/// Write `d` as `p`'s applied directory and wait until its daemon applied
+/// it; returns how long that took.
+fn apply(p: &Person, d: &Value, logs: &dyn Fn() -> String) -> Result<Duration, String> {
+    let before = applied(p);
+    let t = Instant::now();
+    p.write(
+        &p.directory_path(),
+        &serde_json::to_string_pretty(d).map_err(|e| e.to_string())?,
+    )?;
+    wait("the directory to be applied", || applied(p) > before, logs)?;
+    Ok(t.elapsed())
+}
+
+/// Drill 7b (C14): `b`'s machine leaves the directory `a` applies while
+/// `b` stays a member; `b`'s next event is refused on `a`. The machine is
+/// then put back, and `b`'s events reach `a` again.
+fn drill_machine(
+    a: &Person,
+    b: &Person,
+    members: &[(Value, Value)],
+    logs: &dyn Fn() -> String,
+) -> Result<String, String> {
+    let mut without = directory(&[&members[0], &members[1]]);
+    without["machines"] = json!([members[0].1.clone()]);
+    let took = apply(a, &without, logs)?;
+    let late = b.post("b-claude", "b from a revoked machine", "")?;
+    std::thread::sleep(Duration::from_secs(4));
+    if a.team_file().contains(&late) {
+        return Err("A accepted an event from the revoked machine".into());
+    }
+    apply(a, &directory(&[&members[0], &members[1]]), logs)?;
+    let back = b.post("b-claude", "b once the machine is back", "")?;
+    wait(
+        "B's event on A once restored",
+        || a.team_file().contains(&back),
+        logs,
+    )?;
+    Ok(format!(
+        "applied in {}; the revoked machine's event refused; restored machine heard again",
+        secs(took)
+    ))
+}
+
+/// Drill 7c (C15): a forge token works, is deleted on the server, and the
+/// next two forge commands fail closed, naming the token's variable.
+#[allow(clippy::too_many_lines)] // one drill's steps in order, read top to bottom
+fn drill_forge(b: &Person, forge: &str, forge_image: &str) -> Result<String, String> {
+    let base = format!("http://{forge}:3000");
+    wait(
+        "Forgejo",
+        || curl(b, &["-f", &format!("{base}/api/v1/version")]).is_ok(),
+        || docker(&["logs", "--tail", "50", forge]).unwrap_or_default(),
+    )?;
+    let password = format!("pw-{}-{}", std::process::id(), unix_now());
+    docker(&[
+        "exec",
+        "-u",
+        "git",
+        forge,
+        "forgejo",
+        "admin",
+        "user",
+        "create",
+        "--username",
+        "pilot",
+        "--password",
+        &password,
+        "--email",
+        "pilot@example.org",
+        "--must-change-password=false",
+    ])?;
+    let token = docker(&[
+        "exec",
+        "-u",
+        "git",
+        forge,
+        "forgejo",
+        "admin",
+        "user",
+        "generate-access-token",
+        "--username",
+        "pilot",
+        "--token-name",
+        "drill",
+        "--scopes",
+        "all",
+        "--raw",
+    ])?;
+    let auth = format!("Authorization: token {token}");
+    curl(
+        b,
+        &[
+            "-f",
+            "-X",
+            "POST",
+            "-H",
+            &auth,
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            &json!({"name": "pilot", "auto_init": true, "default_branch": "main"}).to_string(),
+            &format!("{base}/api/v1/user/repos"),
+        ],
+    )?;
+    let repo = format!("{}/forge-repo", b.home());
+    b.ok_in("/", "", &["mkdir", "-p", &repo], None)?;
+    b.ok_in(&repo, "", &["git", "init", "-q", "-b", "main"], None)?;
+    b.ok_in(
+        &repo,
+        "",
+        &[
+            "git",
+            "remote",
+            "add",
+            "origin",
+            &format!("{base}/pilot/pilot.git"),
+        ],
+        None,
+    )?;
+    b.write(
+        &format!("{repo}/.foremain.yaml"),
+        &format!(
+            "schema_version: 2\nforge:\n  kind: forgejo\n  url: {base}\n  repo: pilot/pilot\n  token_env: FOREMAIN_FORGE_TOKEN\n"
+        ),
+    )?;
+    b.ok_in(
+        &repo,
+        "",
+        &[
+            "git",
+            "-c",
+            "user.name=pilot",
+            "-c",
+            "user.email=pilot@example.org",
+            "add",
+            ".foremain.yaml",
+        ],
+        None,
+    )?;
+    b.ok_in(
+        &repo,
+        "",
+        &[
+            "git",
+            "-c",
+            "user.name=pilot",
+            "-c",
+            "user.email=pilot@example.org",
+            "commit",
+            "-q",
+            "-m",
+            "chore: declare the forge",
+        ],
+        None,
+    )?;
+    // The token reaches the command on standard input, never in an argument.
+    let list = |b: &Person| {
+        b.exec(
+            "",
+            &repo,
+            &[
+                "sh",
+                "-c",
+                "read -r T; FOREMAIN_FORGE_TOKEN=$T exec foremain forge pr list --json",
+            ],
+            Some(&format!("{token}\n")),
+        )
+    };
+    let o = list(b)?;
+    if !o.status.success() {
+        return Err(format!(
+            "the token did not work before the revoke: {}",
+            String::from_utf8_lossy(&o.stderr)
+        ));
+    }
+    curl(
+        b,
+        &[
+            "-f",
+            "-X",
+            "DELETE",
+            "-u",
+            &format!("pilot:{password}"),
+            &format!("{base}/api/v1/users/pilot/tokens/drill"),
+        ],
+    )?;
+    let t = Instant::now();
+    for i in 1..=2 {
+        let o = list(b)?;
+        let err = String::from_utf8_lossy(&o.stderr);
+        if o.status.success() || !err.contains("FOREMAIN_FORGE_TOKEN") {
+            return Err(format!(
+                "call {i} after the revoke: exit {:?}, {err}",
+                o.status.code()
+            ));
+        }
+    }
+    Ok(format!(
+        "Forgejo {}; both calls after the delete refused within {}, the fix naming FOREMAIN_FORGE_TOKEN",
+        forge_image
+            .split('@')
+            .next()
+            .unwrap_or(forge_image)
+            .rsplit(':')
+            .next()
+            .unwrap_or(""),
+        secs(t.elapsed())
+    ))
+}
+
+/// Drill 8 (C16): every store of design 39.10 on each machine gets a line
+/// older than the team's period and one inside it; the team directory sets
+/// `retention.days`; `foremain retention --apply` on each machine leaves no
+/// older line and every newer one.
+fn drill_retention(
+    people: &[&Person],
+    members: &[(Value, Value)],
+    logs: &dyn Fn() -> String,
+) -> Result<String, String> {
+    let now = unix_now();
+    let ts = |days: i64| foremain_core::time::Timestamp::from_unix(now - days * 86_400).to_string();
+    let (old, new) = (ts(60), ts(1));
+    let (old_unix, new_unix) = (now - 60 * 86_400, now - 86_400);
+    let old_month = &old[..7];
+    let mut d = directory(&[&members[0], &members[1]]);
+    d["retention"] = json!({"days": 30});
+    let mut removed = 0;
+    for p in people {
+        apply(p, &d, logs)?;
+        let s = format!("{}/state", p.home());
+        let stores = [
+            (
+                format!("{s}/foremain/audit.jsonl"),
+                format!(
+                    "{{\"at\":\"{old}\",\"kind\":\"OLDAUDIT\"}}\n{{\"at\":\"{new}\",\"kind\":\"NEWAUDIT\"}}\n"
+                ),
+            ),
+            (
+                format!("{s}/foremain/deliver.log"),
+                format!("{old} OLDDELIVER\n{new} NEWDELIVER\n"),
+            ),
+            (
+                format!("{s}/foremain/serve/actions.log"),
+                format!(
+                    "{{\"at\":{old_unix},\"action\":\"OLDPHONE\"}}\n{{\"at\":{new_unix},\"action\":\"NEWPHONE\"}}\n"
+                ),
+            ),
+            (
+                format!("{s}/foremain/otel/bus-hops.jsonl"),
+                format!(
+                    "{{\"ts_ns\":{old_unix}000000000,\"event_id\":\"OLDHOP\"}}\n{{\"ts_ns\":{new_unix}000000000,\"event_id\":\"NEWHOP\"}}\n"
+                ),
+            ),
+            (
+                format!("{s}/agent-bus/buses/{BUS}/internal.jsonl-{old_month}"),
+                format!(
+                    "{{\"v\":2,\"id\":\"01JOLDARCHIVE\",\"ts\":\"{old}\",\"msg\":\"OLDARCHIVE\"}}\n"
+                ),
+            ),
+        ];
+        for (path, text) in &stores {
+            let existing = p.read(path);
+            p.write(path, &format!("{existing}{text}"))?;
+        }
+        let out = p.ok_in(
+            &p.home(),
+            "",
+            &["foremain", "retention", "--apply", "--json"],
+            None,
+        )?;
+        let v: Value = serde_json::from_str(&out).map_err(|e| format!("{e}: {out}"))?;
+        if v["days"] != 30 || v["source"] != "team directory" {
+            return Err(format!(
+                "{}: the period in force was not the team's: {out}",
+                p.party
+            ));
+        }
+        removed += v["files"]
+            .as_array()
+            .map_or(0, |a| a.iter().filter(|f| f["action"] != "keep").count());
+        let all = p.ok_in(
+            "/",
+            "",
+            &["sh", "-c", &format!("find {s} -type f -exec cat {{}} +")],
+            None,
+        )?;
+        for m in ["OLDAUDIT", "OLDDELIVER", "OLDPHONE", "OLDHOP", "OLDARCHIVE"] {
+            if all.contains(m) {
+                return Err(format!(
+                    "{}: {m} is older than the period and remains",
+                    p.party
+                ));
+            }
+        }
+        for m in ["NEWAUDIT", "NEWDELIVER", "NEWPHONE", "NEWHOP"] {
+            if !all.contains(m) {
+                return Err(format!(
+                    "{}: {m} is inside the period and was removed",
+                    p.party
+                ));
+            }
+        }
+        if !all.contains("\"kind\":\"retention.run\"") {
+            return Err(format!("{}: no retention.run audit line", p.party));
+        }
+    }
+    Ok(format!(
+        "30 days from the team directory on both machines; {removed} store files changed; no older line left, every newer one kept; one audit line each"
+    ))
+}
+
+/// Drill 6 (C12): `a` removes `b` from the directory; within the reload
+/// `b`'s events are refused on `a`, `b` receives nothing `a` posts after,
+/// and `team status --removed` lists what `b` held. `a`'s daemon never
+/// restarts.
+fn drill_removal(
+    a: &Person,
+    b: &Person,
+    members: &[(Value, Value)],
+    logs: &dyn Fn() -> String,
+) -> Result<String, String> {
+    let before = a.post("a-codex", "a before the removal", "")?;
+    wait("A's event on B", || b.team_file().contains(&before), logs)?;
+    let t = Instant::now();
+    a.write(
+        &a.directory_path(),
+        &serde_json::to_string_pretty(&directory(&[&members[0]])).map_err(|e| e.to_string())?,
+    )?;
+    wait(
+        "the removal on A",
+        || a.log().contains("removed party-b"),
+        logs,
+    )?;
+    let took = t.elapsed();
+    let late = b.post("b-claude", "b after the removal", "")?;
+    let after = a.post("a-codex", "a after the removal", "")?;
+    std::thread::sleep(Duration::from_secs(4));
+    if a.team_file().contains(&late) {
+        return Err("A accepted the removed party's event".into());
+    }
+    if b.team_file().contains(&after) {
+        return Err("the removed party received an event posted after the removal".into());
+    }
+    if a.log().matches("abusd: ready").count() != 1 {
+        return Err("A's daemon restarted".into());
+    }
+    let held: Value = serde_json::from_str(&a.ok(
+        "",
+        &[
+            "foremain",
+            "team",
+            "status",
+            "--removed",
+            "party-b",
+            "--json",
+        ],
+    )?)
+    .map_err(|e| e.to_string())?;
+    let sent = held["sent"]["events"].as_u64().unwrap_or(0);
+    let received = held["received"]["events"].as_u64().unwrap_or(0);
+    if sent == 0 || received == 0 {
+        return Err(format!("team status --removed listed too little: {held}"));
+    }
+    Ok(format!(
+        "applied in {}; B's next event refused, A's next event not received by B; held: {sent} sent, {received} it could have received",
+        secs(took)
+    ))
+}
+
+/// `cargo xtask team-e2e drills --bin-dir <dir> --image <image> --forge-image
+/// <image>`: the pilot's drills (design 39.11, steps 6 to 8) between two
+/// people, each in their own container with their own party, over the
+/// team link, and a Forgejo in a third container on the same network.
+#[allow(clippy::too_many_lines)] // the drills in order, read top to bottom
+pub fn drills(bin_dir: &str, image: &str, forge_image: &str) -> Result<String, String> {
+    let bin = std::fs::canonicalize(bin_dir).map_err(|e| format!("{bin_dir}: {e}"))?;
+    for b in ["foremain", "abusd"] {
+        if !bin.join(b).exists() {
+            return Err(format!(
+                "{} has no {b}\n  fix: cargo build -p foremain -p abusd, then pass its directory with --bin-dir",
+                bin.display()
+            ));
+        }
+    }
+    let run = std::process::id();
+    let network = format!("fm-drill-{run}");
+    let forge = format!("fm-drill-{run}-forge");
+    let mk = |p: &'static str, h: &'static str, harness: &'static str, model: &'static str| {
+        let container = format!("fm-drill-{run}-{p}");
+        Person {
+            place: Place::Docker(container.clone()),
+            endpoint: format!("tls/{container}:{TEAM_PORT}"),
+            machine: container,
+            root: format!("/home/{h}"),
+            bin: "/opt/fm".into(),
+            path: "/usr/local/bin:/usr/bin:/bin".into(),
+            listen: format!("tls/0.0.0.0:{TEAM_PORT}"),
+            party: p,
+            handle: h,
+            harness,
+            model,
+            extra: vec![],
+        }
+    };
+    let people = [
+        mk("party-a", "admin-a", "codex", "openai-gpt"),
+        mk("party-b", "teammate-b", "claude-code", "anthropic-claude"),
+    ];
+    let mut containers: Vec<String> = people.iter().map(|p| p.machine.clone()).collect();
+    containers.push(forge.clone());
+    let _cleanup = Cleanup {
+        containers,
+        network: network.clone(),
+    };
+    docker(&["network", "create", &network])?;
+    docker(&[
+        "run",
+        "-d",
+        "--name",
+        &forge,
+        "--hostname",
+        &forge,
+        "--network",
+        &network,
+        "-e",
+        "FORGEJO__security__INSTALL_LOCK=true",
+        "-e",
+        "FORGEJO__database__DB_TYPE=sqlite3",
+        "-e",
+        &format!("FORGEJO__server__ROOT_URL=http://{forge}:3000/"),
+        "-e",
+        "FORGEJO__server__DISABLE_SSH=true",
+        "-e",
+        "FORGEJO__service__DISABLE_REGISTRATION=true",
+        "-e",
+        "FORGEJO__repository__DEFAULT_BRANCH=main",
+        forge_image,
+    ])?;
+    for p in &people {
+        docker(&[
+            "run",
+            "-d",
+            "--name",
+            &p.machine,
+            "--hostname",
+            &p.machine,
+            "--network",
+            &network,
+            "-v",
+            &format!("{}:/opt/fm:ro", bin.display()),
+            image,
+            "sleep",
+            "infinity",
+        ])?;
+        p.setup()?;
+    }
+    let members: Vec<(Value, Value)> = people
+        .iter()
+        .map(Person::member)
+        .collect::<Result<_, _>>()?;
+    let both = directory(&[&members[0], &members[1]]);
+    for p in &people {
+        p.write(
+            &p.directory_path(),
+            &serde_json::to_string_pretty(&both).map_err(|e| e.to_string())?,
+        )?;
+        p.start()?;
+    }
+    let [a, b] = &people;
+    let logs = || {
+        people
+            .iter()
+            .map(|p| format!("--- {}\n{}", p.party, p.log()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    // Both people hear each other before any drill.
+    let hello = a.post("a-codex", "a before the drills", "")?;
+    wait("A's event on B", || b.team_file().contains(&hello), logs)?;
+    let reply = b.post("b-claude", "b before the drills", "")?;
+    wait("B's event on A", || a.team_file().contains(&reply), logs)?;
+
+    let mut report = String::from("| Drill | Result | Measured |\n|---|---|---|\n");
+    let mut failed = false;
+    let mut record = |name: &str, r: Result<String, String>| {
+        let (word, what) = match &r {
+            Ok(m) => ("pass", m.clone()),
+            Err(e) => ("FAIL", e.lines().next().unwrap_or("").to_owned()),
+        };
+        let _ = writeln!(report, "| {name} | {word} | {what} |");
+        if let Err(e) = r {
+            failed = true;
+            eprintln!("{name}: {e}");
+        }
+    };
+    record("7a. phone device revoked (C13)", drill_phone(a));
+    record(
+        "7b. machine revoked (C14)",
+        drill_machine(a, b, &members, &logs),
+    );
+    record(
+        "7c. forge token revoked (C15)",
+        drill_forge(b, &forge, forge_image),
+    );
+    record(
+        "8. retention (C16)",
+        drill_retention(&[a, b], &members, &logs),
+    );
+    record(
+        "6. member removal (C12)",
+        drill_removal(a, b, &members, &logs),
+    );
+
+    if failed {
+        eprintln!("{}", logs());
+        return Err(format!("team-e2e drills: a drill failed\n{report}"));
+    }
+    Ok(format!("team-e2e drills ({image})\n{report}"))
+}
