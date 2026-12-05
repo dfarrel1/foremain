@@ -7,6 +7,7 @@
 <meta name="description" content="foremAIn-lite: Claude skills for clear, checked documents, one-page briefs, slide decks, timelines, charts and illustrations, usable in the Claude app without a terminal.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="lite.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -41,40 +42,71 @@
 </nav>
 </header>
 <!-- nav:end -->
-<main class="pg">
-<header class="intro"><div class="wrap">
-<p class="kicker">foremAIn-lite</p>
-<h1>The writing and figure skills, on their own</h1>
-<p class="dek">Claude skills for reports, one-page briefs, slide decks, timelines, charts and illustrations in one house style, with every page checked before you see it. No terminal needed.</p>
-<ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>nine skills, public</i></li></ul>
-</div></header>
-<section class="block" id="what"><div class="wrap">
-<h2>Clear documents, slides, timelines and figures, checked before you see them</h2>
+<main class="lite">
+<header class="intro"><div class="wrap wide"><div class="intro-grid">
+<div>
+<p class="kicker">Take-out module · foremAIn-lite</p>
+<h1>Claude skills that lay out reports, briefs, decks and figures, and refuse a page that fails a check</h1>
+<p class="dek">Claude writes the content; each skill's kit places it at measured positions in one house style, and will not write a file where text lands on text, crosses a box edge or runs over its page. It works in the Claude app with no terminal.</p>
+<div class="cmd"><pre id="c1" data-box="command"><span class="dollar">$ </span>/plugin marketplace add dfarrel1/foremain-lite
+<span class="dollar">$ </span>/plugin install foremain-lite@foremain-lite</pre><button class="copy" data-copy="c1" type="button">Copy</button></div>
+<p class="note">In the Claude app, upload the zips from the <a href="https://github.com/dfarrel1/foremain-lite/releases/latest">release</a> under Settings, Capabilities, Skills. Every example on this page is from the <a href="https://dfarrel1.github.io/foremain-lite/">foremAIn-lite gallery</a>, made by a fresh Claude session given one skill and a one-line brief.</p>
+</div>
+<figure class="fig"><img data-theme="neutral" src="img/page-proposal-1.webp" alt="Page one of a three-page proposal: the headline states that a second shop on Market Square pays back its $84,000 in about 14 months, an ask box, three numbers and a bar chart of Saturday sales." width="1100" height="1424"><figcaption><b>document-style</b>, page one of a three-page proposal for a bakery's second shop: the answer, the ask and the proof come first.</figcaption></figure>
+</div></div></header>
 
-<p>foremAIn-lite is a separate, smaller project: Claude skills that make reports, one-page briefs, slide decks, timelines, charts and illustrations in one designed house style. Claude writes the content; each skill's kit lays it out at exact positions with bundled open fonts, and refuses to write a page that fails a check: text under the minimum size, text on text, a label across a box edge, low contrast, a document over its page limit. Then Claude looks at the rendered pages and fixes what it sees.</p>
-<div class="scroll"><table>
-<tr><th>Skill</th><th>Makes</th></tr>
-<tr><td><code>document-style</code></td><td>Reports, proposals, memos and letters as a typeset, checked PDF from Markdown</td></tr><tr><td><code>one-pager</code></td><td>A one-page brief: the message, the ask, three numbers, one figure; exactly one page</td></tr><tr><td><code>decks</code></td><td>A native .pptx with editable charts and tables, and a matching PDF, from one outline</td></tr><tr><td><code>illustrations</code></td><td>Process, structure, before-and-after and isometric figures at exact positions</td></tr><tr><td><code>planning-timelines</code></td><td>Gantt, swimlane, milestones, a single day or a roadmap from a table</td></tr><tr><td><code>visualization</code></td><td>The right chart for the question: the finding as the title, one highlight, direct labels</td></tr><tr><td><code>write-for-the-reader</code></td><td>Plans any document so it does what was asked and a newcomer can follow it</td></tr><tr><td><code>ascii-art</code></td><td>Card art and box-and-arrow diagrams as text that line up in every terminal</td></tr><tr><td><code>unschmuckify</code></td><td>Six checks that stop shoddy writing, documents, pages, code, designs and PR text</td></tr>
-</table></div>
-<p>It has a gallery of real outputs, each made by a fresh Claude session given only one skill and a short brief: <a href="https://dfarrel1.github.io/foremain-lite/">dfarrel1.github.io/foremain-lite</a>.</p>
-
+<section class="block" id="check"><div class="wrap wide">
+<h2>A figure that fails a check is never written</h2>
+<p class="lead">The kit measures every label before it places it. On the first draft of this hall figure, <code>save()</code> refused to write the file and named seven problems; the model moved the labels and saved again.</p>
+<div class="pair2">
+<figure class="fig"><img data-theme="neutral" src="img/check-before.webp" alt="First draft of the hall figure: the labels Grade 7 tables and Grade 8 tables sit on the tables, and a leader line crosses a drawn object." width="1100" height="743"><figcaption><b class="bad">Refused.</b> The first draft, with the kit's message:</figcaption>
+<pre class="code out" data-box="output">check-before: 7 problem(s)
+  - the leader line for 'Power strips (planned)' crosses
+    another drawn object
+  - label 'Grade 8 tables' sits on top of a drawn object;
+    move it off with a leader line
+  - label 'Grade 7 tables' sits on top of a drawn object
+  - ... (4 more)</pre></figure>
+<figure class="fig"><img data-theme="neutral" src="img/check-after.webp" alt="The final hall figure: every label sits on a leader line clear of the drawing, and the busiest tables are marked in the accent colour." width="1100" height="743"><figcaption><b class="good">Written.</b> The same figure after the model moved the labels:</figcaption>
+<pre class="code out" data-box="output">$ python3 make.py
+(no output: every check passed, files written)</pre></figure>
+</div>
+<details class="drill"><summary>What the kits check before writing a file</summary><p>Text on text, text across a box edge, a line through a label; text below 7 pt in print or 10 pt on a slide; contrast under 4.5:1; a headline over two lines; a document over its page limit; bitmap fonts in a PDF. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/kit">The kit</a>.</p></details>
 </div></section>
-<section class="block" id="relation"><div class="wrap">
-<h2>How it relates to foremAIn</h2>
 
-<p>foremAIn coordinates coding agents: guards, tracks, the bus, sessions across computers. foremAIn-lite needs none of that. It is the writing and figure-making practice, packaged so anyone can use it in the Claude app without a terminal. The two share a method: the <a href="../unschmuckify/index.html">unschmuckify</a> checks and the visualization rules are used in both, and lite publishes them so they stand alone.</p>
-
+<section class="block" id="decks"><div class="wrap wide">
+<h2>Same brief, same model: the deck made without the skill has text on text</h2>
+<p class="lead">A community garden's members' meeting, from the same facts. The left deck is what a fresh session made with no skill; the right is what a fresh session made with <code>decks</code>. Both are the delivered .pptx files, rendered the same way, slide for slide.</p>
+<div class="pair2">
+<figure class="fig"><img data-theme="neutral" src="img/ba-plain-title.webp" alt="Title slide without the skill: Annual Members' Meeting, Elm Street Community Garden, 10 November, on dark green." width="1200" height="676"><figcaption><b class="bad">Without the skill.</b> The title is the meeting's name.</figcaption></figure>
+<figure class="fig"><img data-theme="neutral" src="img/ba-skill-title.webp" alt="Title slide with decks: A bigger garden, a fuller shed, a lower water bill, beside an isometric drawing of the garden's beds." width="1200" height="675"><figcaption><b class="good">With decks.</b> The title says what the year was, beside a drawing of the garden.</figcaption></figure>
+<figure class="fig defect"><div class="shot"><img data-theme="neutral" src="img/ba-plain-numbers.webp" alt="The year in numbers without the skill: four stat cards; in the third, the label vegetables harvested wraps onto the line 310 kg to the food bank and the two lines print on top of each other." width="1200" height="676"><span class="mark" aria-hidden="true"></span><span class="tag">defect: text on text</span></div><figcaption><b class="bad">Without the skill.</b> In the delivered .pptx, “vegetables harvested” wraps onto “310 kg to the food bank”: the two lines print on top of each other. Nothing checked the slide before it was written.</figcaption></figure>
+<figure class="fig"><img data-theme="neutral" src="img/ba-skill-numbers.webp" alt="The same numbers with decks: the headline Membership grew by 24 and all 24 planned beds are built, over two large figures, 34 to 58 and 24 of 24." width="1200" height="675"><figcaption><b class="good">With decks.</b> The headline is the finding, two numbers carry it, and the builder measured every line before writing the slide.</figcaption></figure>
+</div>
 </div></section>
+
+<section class="block" id="gallery"><div class="wrap wide">
+<h2>Each skill's output, from a one-line brief</h2>
+<p class="lead">One picture per skill from the gallery; <a href="https://dfarrel1.github.io/foremain-lite/">all of them</a>, with their briefs and sources, are on the foremAIn-lite site.</p>
+<div class="cards gallery">
+<figure class="card"><img class="page" data-theme="neutral" src="img/page-judges-brief.webp" alt="A one-page brief: the Lincoln Middle School science fair needs 13 more parent judges by 1 March, with four numbers, a shift table and how to sign up." width="1100" height="1424" loading="lazy"><figcaption><b>one-pager</b>: exactly one page, or the build fails. Brief: “Call for science fair judges.”</figcaption></figure>
+<figure class="card"><img data-theme="neutral" src="img/fig-tidewater-gantt.webp" alt="A Gantt chart: Tidewater launch is on for 1 September, but lid supply is two weeks behind, with a today line and the late bar marked." width="1300" height="658" loading="lazy"><figcaption><b>planning-timelines</b>: the plan as of today, with what is late. Brief: “Launch status timeline as of a date.”</figcaption></figure>
+<figure class="card"><img data-theme="neutral" src="img/fig-bakery-line.webp" alt="A line chart: bread sales rose from 300 to 560 a week, overtaking pastry when the new oven arrived in April, with end labels and the event marked." width="1300" height="702" loading="lazy"><figcaption><b>visualization</b>: the finding as the title, end labels, the event marked. Brief: “Weekly sales by product.”</figcaption></figure>
+<figure class="card"><img data-theme="neutral" src="img/fig-seed-corner.webp" alt="An isometric drawing of a library's seed corner: one wooden seed cabinet in the accent colour, a returns box, a sorting table, and a planned display shelf drawn dashed." width="1300" height="852" loading="lazy"><figcaption><b>illustrations</b>: isometric, the subject in the accent, planned things dashed. Brief: “How a seed library works, and what its corner looks like.”</figcaption></figure>
+<figure class="card"><img data-theme="neutral" src="img/fig-signup.webp" alt="A before and after: signing up for the science fair took four steps and about two weeks on paper, and two steps the same day online." width="1300" height="622" loading="lazy"><figcaption><b>illustrations</b>: before and after, with the count on each side. Brief: “Sign-up before and after.”</figcaption></figure>
+<figure class="card"><img data-theme="neutral" src="img/slide-tidewater-title.webp" alt="A dark title slide: Tidewater launches 1 September, beside an isometric drawing of the launch site." width="1600" height="900" loading="lazy"><figcaption><b>decks</b>: a native .pptx and a matching PDF from one outline; charts and tables stay editable. Brief: “8-10 slide team deck for a water bottle launch.”</figcaption></figure>
+</div>
+</div></section>
+
 <section class="block" id="install"><div class="wrap">
-<h2>Install</h2>
-
-<pre class="code"><span class="c"># Claude Code</span>
-<span class="p">$ </span>/plugin marketplace add dfarrel1/foremain-lite
-<span class="p">$ </span>/plugin install foremain-lite@foremain-lite</pre>
-<p>In the Claude app, download <a href="https://github.com/dfarrel1/foremain-lite/releases/latest/download/foremain-lite-all-skills.zip"><code>foremain-lite-all-skills.zip</code></a>, turn on <b>Code execution and file creation</b> under Settings, Capabilities, and upload each skill's zip under Skills. Source and licence (MIT or Apache-2.0): <a href="https://github.com/dfarrel1/foremain-lite">github.com/dfarrel1/foremain-lite</a>.</p>
-
+<h2>Nine skills, in Claude Code or the Claude app</h2>
+<p><code>document-style</code>, <code>one-pager</code>, <code>decks</code>, <code>illustrations</code>, <code>planning-timelines</code>, <code>visualization</code>, <code>write-for-the-reader</code>, <code>ascii-art</code> and <a href="../unschmuckify/index.html"><code>unschmuckify</code></a>. In Claude Code, the two lines at the top of this page; in the Claude app, download <a href="https://github.com/dfarrel1/foremain-lite/releases/latest/download/foremain-lite-all-skills.zip"><code>foremain-lite-all-skills.zip</code></a>, turn on code execution, and upload each skill's zip under Skills. foremAIn coordinates coding agents; foremAIn-lite needs none of that, and the unschmuckify checks and the visualization rules are used in both.</p>
+<aside class="lives"><h3>Where it lives</h3><dl>
+<dt>Skills</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/tree/main/skills"><code>foremain-lite/skills/</code></a></dd>
+<dt>Layout kit</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/tree/main/kit"><code>foremain-lite/kit/</code></a>, the checks that refuse a file</dd>
+<dt>Gallery</dt><dd><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery"><code>examples/gallery/</code></a>, each example's brief and output, rebuilt by CI</dd>
+</dl></aside>
 </div></section>
-<div class="wrap"><p class="src">Sources: <a href="../index.html">home</a> · <a href="https://github.com/dfarrel1/foremain-lite">foremAIn-lite on GitHub</a></p></div>
 </main>
 <!-- foot:start -->
 <footer class="fm-foot">
@@ -88,5 +120,6 @@
 </nav>
 </footer>
 <!-- foot:end -->
+<script src="../assets/site.js"></script>
 </body>
 </html>
