@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use foremain_core::session_view::{Row, SAME_FAILURE, View};
+use foremain_core::session_view::{HELD, HELD_BOUND_SECS, HELD_STALLED, Row, SAME_FAILURE, View};
 
 /// The relay counts as up while `STATUS` is younger than this (seconds).
 pub const RELAY_FRESH_SECS: i64 = 60;
@@ -138,6 +138,43 @@ fn failures(dir: &Path) -> Vec<Failure> {
     out
 }
 
+/// A held job's row text: `held at step 3: 2 needs (probe-a, no fix named)
+/// · since 12:00Z`, starting `held past 15 min` once it has been held longer
+/// than [`HELD_BOUND_SECS`].
+pub fn held_said(h: &foremain_core::inchworm_gate::Held, since: i64, now: i64) -> String {
+    let mut needs: Vec<&str> = h.needs.iter().map(String::as_str).collect();
+    needs.dedup();
+    let n = h.needs.len();
+    let at = foremain_core::session::rfc3339(since);
+    let body = format!(
+        "at step {}: {n} need{} ({}) · since {}Z",
+        h.step,
+        if n == 1 { "" } else { "s" },
+        needs.join(", "),
+        at.get(11..16).unwrap_or("")
+    );
+    if now - since > HELD_BOUND_SECS {
+        format!("{HELD_STALLED} {body}")
+    } else {
+        format!("{HELD} {body}")
+    }
+}
+
+/// The files directly in `dir`, sorted.
+fn files(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(dir).map_or_else(
+        |_| Vec::new(),
+        |rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_file())
+                .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+                .collect()
+        },
+    );
+    v.sort();
+    v
+}
+
 fn jobs(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(dir).map_or_else(
         |_| Vec::new(),
@@ -208,6 +245,29 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
             };
             out.push(job_row(machine, dir, &job, state, what, at, true));
         }
+    }
+    // A job the inchworm check holds (`held/<name>`, design 38) shows as
+    // held, in place of its queued row.
+    let held = dir.join("held");
+    for name in files(&held) {
+        let file = held.join(&name);
+        let h = foremain_core::inchworm_gate::parse_held(
+            &fs::read_to_string(&file).unwrap_or_default(),
+        );
+        let since = foremain_core::time::parse_utc_seconds(&h.since)
+            .or_else(|| mtime(&file))
+            .unwrap_or(0);
+        let label = format!("job {name}");
+        out.retain(|r| !(r.label == label && r.last_said.starts_with("queued")));
+        out.push(job_row(
+            machine,
+            dir,
+            &name,
+            View::Idle,
+            held_said(&h, since, now),
+            since,
+            true,
+        ));
     }
     let done = dir.join("done");
     let groups = failures(dir);
@@ -287,6 +347,59 @@ mod tests {
             .unwrap()
             .set_modified(t)
             .unwrap();
+    }
+
+    #[test]
+    fn a_held_job_replaces_its_queued_row_and_is_stalled_past_15_minutes() {
+        use foremain_core::session_view::{Group, JobKind, group_of, job_kind};
+        let d = tempfile::tempdir().unwrap();
+        let q = d.path();
+        touch(&q.join("STATUS"), "up running=0/6 queued=2\n", 5);
+        touch(&q.join("queue/measure-1/script"), "x", 60);
+        touch(&q.join("queue/measure-2/script"), "x", 60);
+        let now = crate::sessions::ctx::unix_now();
+        let at = |ago: i64| foremain_core::session::rfc3339(now - ago);
+        touch(
+            &q.join("held/measure-1"),
+            &format!(
+                "class: measure\ncommit: abc\nstep: 3\nsince: {}\nneed: fp1 test probe-net\nneed: fp2 test \"no fix named\"\n",
+                at(60)
+            ),
+            60,
+        );
+        touch(
+            &q.join("held/measure-2"),
+            &format!(
+                "class: measure\ncommit: abc\nstep: 4\nsince: {}\nneed: fp1 test probe-net\n",
+                at(1200)
+            ),
+            1200,
+        );
+        let rows = rows(q, "runner", now);
+        let jobs: Vec<&Row> = rows.iter().filter(|r| r.harness == "job").collect();
+        assert_eq!(jobs.len(), 2, "{jobs:?}");
+        let one = jobs.iter().find(|r| r.label == "job measure-1").unwrap();
+        assert!(
+            one.last_said
+                .starts_with("held at step 3: 2 needs (probe-net, no fix named) · since "),
+            "{}",
+            one.last_said
+        );
+        assert_eq!(
+            (job_kind(one), group_of(one)),
+            (JobKind::Held, Group::Waiting)
+        );
+        let two = jobs.iter().find(|r| r.label == "job measure-2").unwrap();
+        assert!(
+            two.last_said
+                .starts_with("held past 15 min at step 4: 1 need (probe-net)"),
+            "{}",
+            two.last_said
+        );
+        assert_eq!(
+            (job_kind(two), group_of(two)),
+            (JobKind::Held, Group::Stalled)
+        );
     }
 
     #[test]

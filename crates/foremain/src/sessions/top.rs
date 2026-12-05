@@ -406,6 +406,7 @@ fn job_line(
     let (mark, color) = match session_view::job_kind(r) {
         JobKind::Running => ("●", Color::Green),
         JobKind::Queued => ("○", Color::Gray),
+        JobKind::Held => ("◇", Color::Yellow),
         JobKind::Failed => ("✗", Color::Red),
         JobKind::Finished => ("✓", Color::DarkGray),
     };

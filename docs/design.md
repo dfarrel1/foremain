@@ -401,6 +401,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain bus repair [--peer <machine>] [--host <ssh host>]` | The repair ladder by hand: restart `abusd` here, then on the other computer over ssh, then copy missing events both ways over ssh; prints what each step did and whether the link healed (12.1) | New |
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, the job-runner rows script |
+| `foremain status [--json]` | One line each: job runners' slots and queue, jobs the inchworm check holds, stalled sessions, open pull requests' checks (25.5); the keeper posts it to `sessions.bus` (topic `status`) every 3 minutes when a line changed | A coordinator's periodic status turn |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
@@ -426,6 +427,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
+| `foremain prose scan <file>...` | Advisory scan of a draft: phrases from the `unschmuckify` word list, acronyms never spelled out, short codes; always exits 0 | New |
 | `foremain ci <check>` | CI gates: `track-lint`, `instructions-size`, `agent-refs` (opt-in), `scan`, `no-personal`, `ascii-art` (text diagrams in Markdown code blocks and card art: every character one column wide in every terminal, vertical strokes in one column, words clear of strokes, `+` corners with both edges, lines and arrows ending on box edges, columns of text aligned; prints `path:line:col: rule`; built) | `ci/*.sh` |
 | `foremain fun [deal\|check\|weights\|off\|on\|stats]` | Draw a card; check flashcards against their source docs | `fun` |
 | `foremain loop new\|run\|status\|stop\|finish` | The keep/discard loop (15.3) | New |
@@ -487,6 +489,7 @@ Skills are written once in the Agent Skills `SKILL.md` format and name `foremain
 | `design-work` | Audience wording generalized; trigger narrowed to documents others will read |
 | `instruction-frugality` | Today's `claude-md-frugality`, for any instruction file |
 | `sessions` | Today's `session-recover`; keeper unit and Overwatch opt-in |
+| `unschmuckify` | New: catalog of habits AI agents leave in work meant for people, per domain, with `foremain prose scan` |
 | `memory` | Generic index-budget skill |
 | `visualization` | `SKILL.md` and `references/` ship; the figure toolkit (patterns, scripts, evals) is designed, to ship as a release asset, since the language policy (6) does not admit its Python |
 | `ascii-art` | New: plan the grid, one-column ASCII only, a column for every vertical, labels in their own lanes, `foremain ci ascii-art`, then look; a picture that still fails is reported FAILED with the validator's output. Covers card art and text systems diagrams (built) |
@@ -696,7 +699,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Harness trust bypasses (for example Codex `--dangerously-bypass-hook-trust`) | Never used | n/a; the person approves hooks in the harness |
 | Changing a terminal's global preferences | Never | n/a |
 | Bus daemon and cross-machine sync | Not running | `foremain bus service install` |
-| Bus daemon without TLS | Refuses to start | `"tls": false` in `abusd.json` |
+| Bus daemon without TLS | Refuses to start | `"tls": false` in `abusd.json`, refused when `abusd.json` has a `team` section (39.5 C8) |
 | MCP `bus_post` to a shared (cross-party) namespace | Refused | `FOREMAIN_BUS_MCP_SHARED=1` |
 | `cwd`, `host` on shared-namespace events | Omitted | n/a |
 | Session summaries with prompt text on the bus | Off | `sessions.publish_text: true` |
@@ -1968,20 +1971,21 @@ The work share is work-class tokens over all tokens, weighted as in 24.5; `forem
 
 A session should never spend a model turn to look at something a program can compute. Three programs do the looking: one turns a passed review into a queued merge, one posts status only when it changes, and one finds waits that nobody will resolve and tells the one who can. None of them refuses anything or changes work; the only action any of them takes is the one a lane or reviewer asked for (queueing a merge), and the merge queue still requires green checks and the branch's protection.
 
-**Merge on review.** `foremain forge automerge <pr>` turns on the forge's auto-merge for one pull request (GitHub: `gh pr merge <pr> --auto`, through a new forge operation `pr_automerge`), so the merge queue merges it when its required checks pass. A lane whose PR needs no review calls it when it opens the PR. With `--on-review` it first waits, as `foremain wait` does (8.1, the same poll loop and exit codes), for the PR's one review round: a GitHub review `APPROVED` on the head commit, or a bus message that names `#<pr>` and whose last verdict line is `verdict: ready` (the reviewer skill's verdict line). A `CHANGES_REQUESTED` review on the head commit, or a `verdict: not ready` for `#<pr>` posted after the wait began, ends it with exit 1 and nothing turned on; an older `not ready` is a round the lane has since answered. A lane runs `--on-review` as a background command at PR open; no session watches the PR after that. Written: `crates/foremain/src/automerge.rs`, tested against a fake `gh` (`tests/automerge_cli.rs`).
+**Merge on review.** `foremain forge pr automerge <pr>` turns on the forge's auto-merge for one pull request (GitHub: `gh pr merge <pr> --auto`, through a new forge operation `pr_automerge`), so the merge queue merges it when its required checks pass. A lane whose PR needs no review calls it when it opens the PR. With `--on-review` it first waits, as `foremain wait` does (8.1, the same poll loop and exit codes), for the PR's one review round: a GitHub review `APPROVED` on the head commit, or a bus message that names `#<pr>` and ends `verdict: ready` (the reviewer skill's verdict line). `CHANGES_REQUESTED`, or a later `verdict: not ready` for `#<pr>`, ends it with exit 1 and nothing turned on. A lane runs `--on-review` as a background command at PR open; no session watches the PR after that. Written.
 
-**Status on change.** `foremain status` prints one line per item: inchworm gate holds (`held/` under each job queue the session view reads, 27.2), runner slots in use and queued (the relay's `STATUS`), and each open PR of the repository with its state (checks pending, passing or failing; review round; auto-merge on). `--json` gives the same as data. The keeper (13.1) computes it every 3 minutes and posts it to the bus (topic `status`) only when it differs from the last post, kept in `${XDG_STATE_HOME}/foremain/status.last`. A coordinator reads the bus, or runs `foremain status` once; it does not run periodic status turns. Designed.
+**Status on change.** `foremain status` prints one line each for every job runner's relay (slots in use, queued, from its `STATUS`), the jobs the inchworm check holds (`held/`, 38), the sessions `top` shows as stalled, and each open pull request of the repositories that sessions which are not done work in, with its checks (`pass`, `fail`, `pending`, from the required checks when the base has any); a repository whose forge cannot be asked gives one line saying why. `--json` gives the same as data. The lines carry no clocks, so an unchanged state compares equal: the keeper (13.1) computes them every 3 minutes and posts to `sessions.bus` (topic `status`) only when a line differs from the last post, marking the new lines (`foremain_core::status_board`, last post in `${XDG_STATE_HOME}/foremain/sessions/keeper/status.last`). A coordinator reads the post, or runs `foremain status` once; it does not run periodic status turns. Written; review state and auto-merge per PR are designed.
 
-**Stalled waits.** Every wait foremAIn can see is a record with three parts: what is waited on, who resolves it (a live session, or a role such as `review` or `operator`), and a bound. The session view (27.4) already holds waits on background tasks, wakes, ledger runs and asks; four sources are added:
+**Stalled waits.** A wait is stalled when the thing waited on is dead, when its resolver is not a live session, or when it outlived its bound. Each stalled wait has a resolver, the one who can clear it, and gets one notice on the bus (topic `stalled`) saying what clears it; if it is still stalled 30 minutes later, one more, and then none (`foremain_core::stalled`, sent by the keeper's 3-minute pass, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). Nothing is refused and nothing is done for anyone.
 
-| Wait | Resolver | Bound | Stalled when |
-|---|---|---|---|
-| A background `foremain wait` in a transcript | the `--from` sender (bus); CI (`pr checks`); `review` (`pr merged`); the job (`job`) | its `--timeout` | the resolver session is not live, the job failed, the PR closed, or the bound passed |
-| A relay job held by the inchworm gate (`held/<job>`) | the session that queued it, else `operator` | 15 minutes from `since:` | its resolver has not cleared a `need:` within the bound |
-| A bus message to one session (`--to session:<id>`) not read by it | that session | 30 minutes | the addressed id is not a live session (a moved or ended session), or it has not read the message within the bound |
-| An open PR whose checks pass, with no review verdict and auto-merge off | `review` | 30 minutes from the checks passing | the bound passed |
+| Wait | Stalled when | Notice goes to | Clears it | Status |
+|---|---|---|---|---|
+| A job the inchworm check holds (`held/<job>`, 38) | held more than 15 minutes; `top` shows it in the stalled group | everyone (the held file names no session) | run each need's probe class, or record the fix with `foremain inchworm fix` | written |
+| A session `top` shows as stalled (27.4), active in the last 24 hours | its wait is dead or past its bound, or it is idle holding a branch or worktree | the session | act on what it waited for, or hand off or close out the work it holds | written |
+| An open request on the bus to one session (`bus_view::Msg::open_request`) | the session has ended (a row for it, idle, no process, inactive 40 minutes) and nobody named a successor; or it is live and has not answered in 30 minutes | the sender; or the session | send it to the session that now does the work; or answer or `foremain bus ack <id>` | written |
+| A background `foremain wait` whose `--from` sender has ended | as for requests | the waiting session | wait on the session that now does the work | designed |
+| An open PR whose checks pass, with no review verdict and auto-merge off | 30 minutes after its checks passed | role `review` | review it, or `foremain forge pr automerge <n>` | designed |
 
-`top` shows each stalled wait in its stalled group with the reason, as for the waits it shows today. The keeper sends the resolver one bus notice per stalled wait, naming the wait and what clears it (`answer 01M93…`, `run the fix named in held/test-all-3`, `review #230`); if the wait is still stalled one bound later, it sends it once more, and never again. A resolver that is not a live session (a moved id) gets no notice; the notice goes to the waiting session instead, naming the dead resolver. Sent notices are kept in `${XDG_STATE_HOME}/foremain/waits-notified.jsonl` by wait. Bounds are fixed in code (`session_view::WAIT_BOUNDS`), not configured. Designed.
+A session that no row names (one on a computer this view does not read, and that publishes no summary to the bus) is unknown, never taken for gone. `foremain status` lists stalled requests below its lines.
 
 ## 26. Observability
 
@@ -2824,7 +2828,7 @@ The verbs and flags this section adds. Everything else in 32.1 runs unchanged.
 | `lock release <name>` | Name; `--note` (claim `reason`) | `released lock <name>` | `claim::claim_event` |
 | `lock list` | `--all` adds expired | Name, holder, note, until; `lock-hold.v1` | `claim::fold_at` |
 | `forge pr list --checks` | Flag | Adds a CI column: passed, failed (with the first failing check), running, none | `forge pr checks` per listed PR |
-| `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in the foremain `config.yaml` | Keys and senders of `foremain serve` (11.4) |
+| `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in foremAIn's `config.yaml` | Keys and senders of `foremain serve` (11.4) |
 | `notify test\|status` | none | One test notice; or channel, state, last error; `notify-status.v1` | `foremain_serve::push::send`; `osascript` on macOS, `notify-send` on Linux |
 
 A reference (`<ref>`) is a full event id, its last 4 or more characters (case ignored), or an event's `ts`. `Bus::find` gains the suffix form and searches every namespace when none is named.
@@ -3261,7 +3265,7 @@ All records live in one root directory (`--root`; the relay's is its queue folde
 | `foremain inchworm fix --fingerprint <fp> --class <c> --step <s> --fix <commit> --probe <probe-class> [--path <glob>]...` | Appends a `fixes.tsv` line | written |
 | `foremain inchworm status [--root <dir>] [--json]` | Lists held jobs with the step each waits on and what it needs | written |
 | A job runner's relay (a private job queue for long test runs) | Before taking a job off the queue: exit 3 leaves it queued and held | designed; the relay's interim script is built by its owner on the same records |
-| `foremain top` | Held long runs, from `held/`, with the step each waits on | designed |
+| `foremain top` | Held long runs, from `held/`, with the step each waits on and what answers each need: a job row `held at step 3: 2 needs (<probe class>, no fix named) · since 12:00Z` in place of its queued row, waiting; past 15 minutes `held past 15 min ...`, stalled (`sessions::queue::held_said`) | written |
 | `~/.claude/hooks/inchworm-gate.py` and `guard.inchworm` (13.3) | Before a foreground command whose expected length is over 30 minutes | designed |
 
 Steps 1 and 2 read only local files and run a few `git` commands against local clones: the `--repo` clones and every clone under `<root>/inchworm/mirrors/` (the relay keeps bare, `--filter=blob:none` mirrors there, so diffs need no network). Measured on a copy of the relay's records of 5 Dec 2026 (178 failures, 702 finished jobs) with a clone of the jobs' repository: holding `a-j15-founder-full` (eight failures, no fix named) took under 0.01 s; approving a never-failed class at step 2, with its git calls, took 0.16 s. A test runs 300 checks over ten times that record set in under 5 seconds.
@@ -3349,7 +3353,7 @@ Each control below is mapped to the item of a published baseline it answers. Onl
 | 1. Redaction across shared messages and phone/session output | C1 redaction of bus messages, phone state and push; C2 handoff packets and lens; C3 telemetry, audit and share image carry no text | C1 written (this section's first slice); C2 written; C3 written |
 | 2. Org-managed identities, not personal logins or credential files | C4 team membership tied to the organization's identity (39.9) | designed |
 | 3. Work environments separate from personal CLI histories (dedicated OS users or VMs) | C5 documented separate-user and VM setups; C6 a check that warns or refuses on a personal home (39.8) | designed |
-| 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 not built; C9 written |
+| 4a. Require mutual TLS | C7 `abusd` refuses to run without TLS; C8 team links refuse `"tls": false`; C9 revocation of one machine's certificate | C7 written; C8 written; C9 written |
 | 4b. Preserve agent sandboxes | C10 adapters never widen a harness's permissions or bypass its trust check; dry run and exact removal | written |
 | 4c. Phone interface and unattended automation off initially | C11 default-off, proven by a fresh-install test (39.7) | written |
 | 5a. Pilot with non-sensitive repositories | Pilot plan (39.11) | designed |
@@ -3395,7 +3399,7 @@ Every control has a test that runs without a person, and the same result every r
 | C5 separate environments | `cargo xtask isolation-e2e`: a Debian container with two OS users, foremAIn installed for one; the other reads none of its state, keys or transcripts | `permission denied` on every path under the first user's state and config | every PR | designed |
 | C6 personal-home check | `foremain doctor` in a fixture home with `.bash_history`, `.zsh_history`, `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, an `~/.ssh/id_*` private key | A `warn` line per file class with its fix; with `security.isolation: required`, `serve`, `bus service install --apply` and `keeper install --apply` refuse | every PR | designed |
 | C7 mutual TLS required | `run_and_check_refusals` and `mutual_tls_own_party` in `crates/abusd/tests/tls.rs` | `abusd run` exits non-zero without a TLS key and on a non-TLS endpoint; a certificate from another authority is refused; access control refuses an untrusted name | every PR | written |
-| C8 no plaintext team link | `abusd run` with a `team` section and `"tls": false` | Refused with the fix | every PR | not built |
+| C8 no plaintext team link | `a_team_link_refuses_to_run_without_tls` in `crates/abusd/tests/team.rs`: `abusd run` and `abusd check` with a `team` section and `"tls": false`; `directory_drives_the_team_and_removal_needs_no_restart` runs its three parties over mutual TLS | `run` refuses with why and the fix; `check` reports the problem and exits 2 | every PR | written; passing |
 | C9 machine revocation, read side | `a_machine_removed_from_trust_can_neither_send_nor_read` in `crates/abusd/tests/tls.rs`: two daemons of one party over mutual TLS; the second machine's key leaves the first's `trust.json` while both run. Before this control, the removed machine went on receiving new events over its open session (measured 5 December 2026) | The first daemon names the machine, exits non-zero, and once restarted its access control refuses the removed machine's certificate name: the removed machine receives none of its new events | every PR | written; passing |
 | C10 sandboxes preserved | `adapter_codex_dry_run_apply_status_uninstall`, `adapter_git_dry_run_apply_refuse_uninstall`, `gemini_project_install_status_uninstall_round_trip`, `pi_adapter_install_status_uninstall`, `hermes_adapter_install_status_uninstall`; `scan_cmd.rs` | Dry run writes nothing; uninstall restores the file byte for byte; no permission-skipping or trust-bypass setting is written; `scan` reports one that a person added | every PR | written |
 | C11 secure defaults | `crates/foremain/tests/secure_defaults.rs` (`a_fresh_install_turns_nothing_on`): a new home runs the everyday commands and every install without `--apply` | Only files under `${XDG_STATE_HOME}/foremain/` written; no unit file, no phone device or VAPID key, no global git change, no change to the repository | every PR | written; passing |
@@ -3506,7 +3510,7 @@ Exit criteria: steps 6, 7 and 8 pass on real machines and are recorded in `docs/
 |---|---|---|
 | S0 | This section | |
 | S1 (written) | Redaction corpus and harness; redaction of bus posts, phone state and push; fresh-install test; evidence page | The tests of C1 and C11 pass in CI |
-| S2 | C9 and C14 (written); C12 list of what a removed party held; C8 refusal of a plaintext team link | `team status --removed` fixture test; `abusd` refusal test |
+| S2 | C8, C9 and C14 (written); C12 list of what a removed party held | `team status --removed` fixture test |
 | S3 | C16 retention | `retention.rs` |
 | S4 | C6 `home.isolation` check and C5 two-user container test | `doctor` fixture test; `cargo xtask isolation-e2e` |
 | S5 | C11 on the release archive in the install-paths job; C3 with the corpus; an independent second corpus | CI job; corpus tests |

@@ -474,6 +474,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
     let plans = tls::plan(&cfg, &machine, &trust)?;
     match cfg.tls {
         tls::TlsSetting::Unset => bail!("{}", tls::TLS_REQUIRED),
+        tls::TlsSetting::Off if cfg.team.is_some() => bail!("{}", tls::TEAM_TLS_REQUIRED),
         tls::TlsSetting::Off => {
             eprintln!(
                 "abusd: tls is false in abusd.json; links are not encrypted and access control is off"

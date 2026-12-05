@@ -190,6 +190,14 @@ pub struct Wait {
     pub job: Option<String>,
 }
 
+/// A held job's row text starts with this.
+pub const HELD: &str = "held";
+/// ... and with this once it has been held longer than [`HELD_BOUND_SECS`]:
+/// no one has answered its needs, so it is stalled.
+pub const HELD_STALLED: &str = "held past 15 min";
+/// How long a job may be held before it counts as stalled (seconds).
+pub const HELD_BOUND_SECS: i64 = 900;
+
 /// A wait is past its bound this long after its due time (seconds).
 pub const WAIT_GRACE_SECS: i64 = 120;
 /// A finished job shows in the jobs section this long (seconds).
@@ -421,6 +429,8 @@ pub enum JobKind {
     Running,
     /// In the queue.
     Queued,
+    /// Held by the inchworm check until each need is answered (38).
+    Held,
     /// Failed (one job, or jobs that failed the same way).
     Failed,
     /// Finished.
@@ -433,6 +443,8 @@ pub fn job_kind(r: &Row) -> JobKind {
         JobKind::Running
     } else if r.last_said.starts_with("queued") {
         JobKind::Queued
+    } else if r.last_said.starts_with(HELD) {
+        JobKind::Held
     } else if r.last_said.starts_with("FAILED") || r.last_said.starts_with(SAME_FAILURE) {
         JobKind::Failed
     } else {
@@ -469,7 +481,8 @@ pub fn group_of(r: &Row) -> Group {
         return match job_kind(r) {
             JobKind::Running => Group::Working,
             JobKind::Failed => Group::Stalled,
-            JobKind::Queued => Group::Waiting,
+            JobKind::Held if r.last_said.starts_with(HELD_STALLED) => Group::Stalled,
+            JobKind::Queued | JobKind::Held => Group::Waiting,
             JobKind::Finished => Group::Done,
         };
     }
@@ -561,6 +574,10 @@ pub fn settle(rows: &mut [Row], now: i64) {
                 }
                 JobKind::Running => w.next = Some("running".into()),
                 JobKind::Queued => w.next = Some("queued".into()),
+                JobKind::Held if said.starts_with(HELD_STALLED) => {
+                    w.dead = Some(format!("job {name} {}", clip(said, 80)));
+                }
+                JobKind::Held => w.next = Some("held by the inchworm check".into()),
                 JobKind::Finished => {}
             }
         }

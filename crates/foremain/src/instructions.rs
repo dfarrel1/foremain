@@ -38,6 +38,7 @@ pub const SKILLS: &[(&str, &str)] = &[
     skill!("sessions"),
     skill!("team-lead"),
     skill!("track"),
+    skill!("unschmuckify"),
     skill!("visualization"),
 ];
 
