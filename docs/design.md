@@ -931,7 +931,7 @@ Run from the repository root: `claude plugin eval . --allow-tools Bash Write Edi
 
 ### 15.6 Corrections become mechanisms
 
-**Designed.**
+**Built** for every harness that loads skills: part 2 of `skills/closeout/SKILL.md` and the "Corrections and mechanisms" section of its `report-template.html`, kept by `crates/foremain/tests/closeout_corrections.rs`.
 
 The `closeout` skill lists each correction the person made during the session and the mechanism it produced (hook, lint, instruction-file line, memory, loose end), or "none" with the reason. Attribution: Mitchell Hashimoto's "harness engineering", OpenAI's harness-engineering write-up, Every's compound engineering loop.
 
@@ -949,7 +949,7 @@ The `closeout` skill lists each correction the person made during the session an
 
 ### 15.9 Gate messages as fix instructions
 
-**Designed.**
+**Built** for guard refusals and CI gates. Every refusal in the guard parity suites (`crates/foremain/tests/parity_guards.rs`, `parity_inchworm.rs`), on every adapted harness, must carry `Why:` and `Instead:` or `fix:` (`assert_fix_instructions` in the shared hook fixture). The CI gates print `why:` and `fix:` on failure: `cargo xtask languages`, `cargo xtask schemas --check`, `cargo xtask wasm-check`, `foremain ci no-personal`, `foremain ci track-lint` (asserted in `crates/foremain/tests/track.rs`). A test that holds every other command's errors to the same what, why and fix form is designed.
 
 Every foremAIn refusal and CI gate prints what failed, why it matters, and the command that fixes it, so any agent can act on it without a person. Attribution: OpenAI, "Harness engineering".
 
@@ -1203,6 +1203,7 @@ T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e
 | Claim events | `foremain_core::claim`: a take, release or nudge of `track:<name>`, `issue:<number or name>` or a resource lock `lock:<name>` is an event on topic `claim` whose message is `claim.v1` (subject, action, paths, title, eta, reason, `expires` after which the take lapses; on a nudge the holder and idle time); who claimed rides on the event's `owner`, `party` and `session_id`. It goes on the team space when there is one, else on `internal`. `fold` gives who holds each subject, a person's later take replacing their earlier one and a release ending it, and flags a subject two people hold; `overlaps` names other people's held paths that overlap a set of paths, with the warning `track context` and `pickup` print. `track pickup` refuses a track name another person holds on the bus, warns on overlapping paths and posts the take (on the team space with the person's approval, else on `internal`, saying so); `track release` posts the release; session start adds the overlap warnings for the branch's track to the track context; an expired lock holds nothing. `foremain issue take` posts its take and release on `policies.issue_bus_ns` (21.5) | written |
 | `foremain team` | `create`, `invite`, `join`, `admit`, `remove`, `status`. The directory changes in a checkout of the team's desired-state repo as a signed commit (`git commit -S`; an unsigned one is refused with the fix). Key material comes from `abusd keygen` and `abusd tls`, so foremAIn handles no private key. Joining is two steps: the teammate runs `foremain team join <invite> --endpoint <tls/address:port>` (makes their machine key, authority and certificate when absent, follows the state repo with `foremain converge init`, writes a request of public material only), and an admin runs `foremain team admit <request> --state <checkout>` and pushes. `invite` takes the allowed signers from the repo. `team machine`, `team role`, `team leave`, the `team` bus event that prompts convergence, and branch-protected admits through a PR are designed | written |
 | Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart | written |
+| End-to-end team tests | `crates/foremain/tests/team_e2e.rs` (three parties in process: a message across parties acked, a routed ask on its person's queue only, claims and conflicts, removal without restart, a partition and catch-up, every hop as a span) and `cargo xtask team-e2e containers` (three containers on a docker network, a partition by disconnect), both on every PR; `docs/team-e2e.md` | written |
 
 Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
 

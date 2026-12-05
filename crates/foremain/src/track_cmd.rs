@@ -1314,6 +1314,12 @@ pub fn lint(json: bool, repo: &Repo, io: &mut Io<'_>) -> Result<u8, String> {
             say!(io.out, "{}: {}", f.path, f.problem);
             say!(io.out, "  fix: {}", f.fix);
         }
+        if !findings.is_empty() {
+            say!(
+                io.out,
+                "why: track commands write records only after reading every one, so a record that does not parse or is misnamed stops pickup, update and release"
+            );
+        }
         say!(
             io.out,
             "{checked} record(s) under {}, {} problem(s)",
