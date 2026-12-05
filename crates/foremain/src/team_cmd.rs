@@ -30,6 +30,7 @@ pub const BUILT: &[&str] = &[
     "remove",
     "status",
     "check-members",
+    "signers",
 ];
 
 /// Where a state repo keeps the directory.
@@ -160,6 +161,12 @@ pub fn command() -> Command {
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
         )
         .subcommand(
+            Command::new("signers")
+                .about("Build the state repo's allowed signers from the SSH signing keys the directory's people publish on the organization's forge (design 39.9); a dry run until --apply")
+                .arg(state_arg())
+                .arg(Arg::new("apply").long("apply").action(ArgAction::SetTrue).help("Write the file and commit it signed")),
+        )
+        .subcommand(
             Command::new("status")
                 .about("The team this machine has applied: members, machines, and whether this party is one")
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
@@ -192,6 +199,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "join" => join(vm),
         "admit" => admit(vm),
         "remove" => remove(vm),
+        "signers" => signers(vm),
         "status" => status(vm),
         "check-members" => {
             return match check_members(vm) {
@@ -359,7 +367,20 @@ fn git(state: &Path, args: &[&str]) -> Result<String, String> {
 
 /// Write the directory and commit it signed. The commit is what every
 /// member's convergence verifies, so an unsigned commit is refused here.
+/// A built allowed-signers file follows the change: the removed person's
+/// keys leave it and an admitted person's published keys join it.
 fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> {
+    commit_with(state, d, msg, None)
+}
+
+/// [`commit`], with `signers` (the allowed-signers file's path in the repo
+/// and its new text) in the same commit.
+fn commit_with(
+    state: &Path,
+    d: &TeamDirectory,
+    msg: &str,
+    signers: Option<(String, String)>,
+) -> Result<String, String> {
     let problems = d.problems();
     if !problems.is_empty() {
         return Err(format!(
@@ -375,6 +396,11 @@ fn commit(state: &Path, d: &TeamDirectory, msg: &str) -> Result<String, String> 
     text.push('\n');
     std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
     git(state, &["add", DIRECTORY])?;
+    if let Some((rel, text)) = signers {
+        let sp = state.join(&rel);
+        std::fs::write(&sp, text).map_err(|e| format!("{}: {e}", sp.display()))?;
+        git(state, &["add", &rel])?;
+    }
     git(state, &["commit", "-q", "-S", "-m", msg]).map_err(|e| {
         format!(
             "{e}\n  why: members apply the directory only from a signed commit (design 22.4)\n  fix: configure commit signing (git config gpg.format ssh; git config user.signingkey <key>) with a key in the repo's allowed signers, then re-run"
@@ -550,13 +576,15 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
         ));
     }
     d.admit(&req)?;
-    let c = commit(
+    let signers = follow_signers(&state, &d, &req.person.handle, true)?;
+    let c = commit_with(
         &state,
         &d,
         &format!(
             "team {}: admit {} (party {}, machine {})",
             d.team, req.person.handle, req.person.party, req.machine.certificate_name
         ),
+        signers,
     )?;
     Ok(format!(
         "admitted {} (party {}) to team {} (commit {c})\n  next: push the state repo; every member converges to it\n",
@@ -568,13 +596,15 @@ fn remove(m: &ArgMatches) -> Result<String, String> {
     let state = state_dir(m);
     let mut d = read_directory(&state)?;
     let gone = d.remove(s(m, "handle"))?;
-    let c = commit(
+    let signers = follow_signers(&state, &d, &gone.handle, false)?;
+    let c = commit_with(
         &state,
         &d,
         &format!(
             "team {}: remove {} (party {})",
             d.team, gone.handle, gone.party
         ),
+        signers,
     )?;
     Ok(format!(
         "removed {} (party {}) from team {} (commit {c})\n  next: push the state repo; each daemon refuses {}'s events once it converges, without a restart\n",
@@ -917,4 +947,206 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
         ));
     }
     lines
+}
+
+// ---------- allowed signers from the forge (design 39.9) ----------
+
+/// The state repo's allowed-signers file: its path in the repo and text.
+fn signers_file(state: &Path) -> Result<(String, String), String> {
+    let state_yaml = std::fs::read_to_string(state.join(foremain_core::converge::STATE_FILE)).ok();
+    let rel = foremain_core::converge::signers_path(state_yaml.as_deref())?;
+    let text = std::fs::read_to_string(state.join(&rel)).unwrap_or_default();
+    Ok((rel, text))
+}
+
+/// The forge of the directory's organization, and the organization.
+fn org_forge(
+    d: &TeamDirectory,
+    dir: &Path,
+) -> Result<
+    (
+        Box<dyn foremain_forge::Forge>,
+        foremain_core::team::Organization,
+    ),
+    String,
+> {
+    let o = d.organization.clone().ok_or_else(|| {
+        format!(
+            "team {} names no organization, so there is no forge to read signing keys from\n  fix: create the team with --organization FORGE:NAME",
+            d.team
+        )
+    })?;
+    let f = foremain_forge::for_organization(&o.forge, o.url.as_deref(), &o.name, dir, &|k| {
+        std::env::var(k).ok()
+    })
+    .map_err(|e| e.to_string())?;
+    Ok((f, o))
+}
+
+/// The SSH signing keys `person` publishes on the organization's forge;
+/// none without a login there.
+fn published_keys(
+    forge: &dyn foremain_forge::Forge,
+    o: &foremain_core::team::Organization,
+    person: &Person,
+) -> Result<Vec<String>, String> {
+    let Some(login) = person.forge_logins.get(&o.forge) else {
+        return Ok(Vec::new());
+    };
+    forge.signing_keys(login).map_err(|e| {
+        format!(
+            "the signing keys of {} ({login}) on {}: {e}",
+            person.handle, o.forge
+        )
+    })
+}
+
+/// The public key this checkout signs commits with (`user.signingkey`).
+fn own_signing_key(state: &Path) -> Result<String, String> {
+    let v = git(state, &["config", "user.signingkey"]).map_err(|_| {
+        "no user.signingkey in this checkout's git config, so nothing here can sign the change\n  fix: git config gpg.format ssh; git config user.signingkey <key>".to_owned()
+    })?;
+    let v = v.strip_prefix("key::").unwrap_or(&v).trim().to_owned();
+    if let Some(k) = foremain_forge::ssh_key_without_comment(&v) {
+        return Ok(k);
+    }
+    let path = match v.strip_prefix("~/") {
+        Some(rest) => {
+            std::env::var("HOME").map_or_else(|_| PathBuf::from(&v), |h| Path::new(&h).join(rest))
+        }
+        None => PathBuf::from(&v),
+    };
+    let read = |p: &Path| std::fs::read_to_string(p).ok();
+    let text = match read(&path) {
+        Some(t) if t.contains("PRIVATE KEY") => {
+            read(&PathBuf::from(format!("{}.pub", path.display())))
+        }
+        other => other,
+    };
+    text.as_deref()
+        .and_then(|t| t.lines().find_map(foremain_forge::ssh_key_without_comment))
+        .ok_or_else(|| {
+            format!(
+                "user.signingkey {v} names no SSH public key this command can read\n  fix: point user.signingkey at the key's .pub file"
+            )
+        })
+}
+
+/// Refuse a signers file that would not hold this checkout's own signing
+/// key: the next change to the state repo could not be verified.
+fn keeps_own_key(state: &Path, text: &str) -> Result<(), String> {
+    let mine = own_signing_key(state)?;
+    if foremain_core::team::signer_keys(text)
+        .values()
+        .any(|ks| ks.contains(&mine))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "the new allowed signers would not hold the key this checkout signs with ({}), so no later change to the state repo signed with it would be accepted\n  fix: publish that key on the organization's forge as a signing key of your login (GitHub: Settings, SSH and GPG keys, New SSH key, type Signing Key), then run this again",
+        mine.split_whitespace().next().unwrap_or("ssh")
+    ))
+}
+
+/// The allowed-signers file after a membership change, when the state repo
+/// keeps a built one: `handle`'s keys read from the forge when admitted,
+/// dropped when removed. `None` when the file was not built by `team
+/// signers`, which leaves it as it is.
+fn follow_signers(
+    state: &Path,
+    d: &TeamDirectory,
+    handle: &str,
+    admitted: bool,
+) -> Result<Option<(String, String)>, String> {
+    let (rel, text) = signers_file(state)?;
+    if !foremain_core::team::signers_generated(&text) {
+        return Ok(None);
+    }
+    let keys = if admitted {
+        let (forge, o) = org_forge(d, state)?;
+        let person = d
+            .person(handle)
+            .ok_or_else(|| format!("{handle} is not in the directory"))?;
+        published_keys(forge.as_ref(), &o, person)?
+    } else {
+        Vec::new()
+    };
+    let new = foremain_core::team::signers_with(&text, handle, &keys);
+    keeps_own_key(state, &new)?;
+    Ok(Some((rel, new)))
+}
+
+/// `team signers`: the allowed signers built from every person's published
+/// keys; written and committed with `--apply`.
+fn signers(m: &ArgMatches) -> Result<String, String> {
+    let state = state_dir(m);
+    let d = read_directory(&state)?;
+    let (forge, o) = org_forge(&d, &state)?;
+    let mut people = Vec::new();
+    for p in &d.people {
+        people.push((p.handle.clone(), published_keys(forge.as_ref(), &o, p)?));
+    }
+    let (rel, old) = signers_file(&state)?;
+    let new = foremain_core::team::signers_text(&people);
+    let before = foremain_core::team::signer_keys(&old);
+    let after = foremain_core::team::signer_keys(&new);
+    let mut out = format!(
+        "allowed signers of team {} from {}:{} ({rel})\n",
+        d.team, o.forge, o.name
+    );
+    for p in &d.people {
+        let none = std::collections::BTreeSet::new();
+        let (was, now) = (
+            before.get(&p.handle).unwrap_or(&none),
+            after.get(&p.handle).unwrap_or(&none),
+        );
+        let login = p.forge_logins.get(&o.forge).map_or("-", String::as_str);
+        out.push_str(&format!(
+            "  {} ({login}): {} key(s){}\n",
+            p.handle,
+            now.len(),
+            match (now.difference(was).count(), was.difference(now).count()) {
+                (0, 0) => String::new(),
+                (add, gone) => format!(", +{add} -{gone}"),
+            }
+        ));
+    }
+    for (principal, ks) in &before {
+        if !d.people.iter().any(|p| &p.handle == principal) {
+            out.push_str(&format!(
+                "  {principal}: not in the directory; {} key(s) leave\n",
+                ks.len()
+            ));
+        }
+    }
+    keeps_own_key(&state, &new)?;
+    if old == new {
+        out.push_str("  unchanged\n");
+        return Ok(out);
+    }
+    if !m.get_flag("apply") {
+        out.push_str("  dry run: add --apply to write and commit it\n");
+        return Ok(out);
+    }
+    let sp = state.join(&rel);
+    std::fs::write(&sp, &new).map_err(|e| format!("{}: {e}", sp.display()))?;
+    git(&state, &["add", &rel])?;
+    git(
+        &state,
+        &[
+            "commit",
+            "-q",
+            "-S",
+            "-m",
+            &format!(
+                "team {}: allowed signers from {}:{}",
+                d.team, o.forge, o.name
+            ),
+        ],
+    )?;
+    let c = git(&state, &["rev-parse", "--short", "HEAD"])?;
+    out.push_str(&format!(
+        "  wrote {rel} (commit {c}); next: push the state repo\n"
+    ));
+    Ok(out)
 }

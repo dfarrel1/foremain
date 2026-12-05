@@ -690,8 +690,96 @@ impl TeamDirectory {
     }
 }
 
+// ---------- allowed signers from the forge ----------
+
+/// The first line of an allowed-signers file `foremain team signers`
+/// built (design 39.9). While a state repo's file starts with it, `team
+/// admit` and `team remove` keep it in step with the directory.
+pub const SIGNERS_HEADER: &str = "# Built by foremain team signers from the SSH signing keys the team directory's people publish on their forge (design 39.9). team admit and team remove keep it current; change the directory, not this file.";
+
+/// Whether an allowed-signers file is one `foremain team signers` built.
+pub fn signers_generated(text: &str) -> bool {
+    text.starts_with(SIGNERS_HEADER)
+}
+
+/// One person's line in a built allowed-signers file: the handle as the
+/// principal, valid for git signatures only.
+fn signer_line(handle: &str, key: &str) -> String {
+    format!("{handle} namespaces=\"git\" {key}\n")
+}
+
+/// An allowed-signers file listing each person's published keys, in the
+/// order given.
+pub fn signers_text(people: &[(String, Vec<String>)]) -> String {
+    let mut t = format!("{SIGNERS_HEADER}\n");
+    for (handle, keys) in people {
+        for k in keys {
+            t.push_str(&signer_line(handle, k));
+        }
+    }
+    t
+}
+
+/// `text` without `handle`'s lines, then with `keys` for them (none to
+/// remove the person).
+pub fn signers_with(text: &str, handle: &str, keys: &[String]) -> String {
+    let mut t = String::new();
+    for l in text
+        .lines()
+        .filter(|l| l.split_whitespace().next() != Some(handle))
+    {
+        t.push_str(l);
+        t.push('\n');
+    }
+    for k in keys {
+        t.push_str(&signer_line(handle, k));
+    }
+    t
+}
+
+/// Each principal's keys (`<type> <base64>`) in an allowed-signers file.
+pub fn signer_keys(text: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for l in text.lines().map(str::trim) {
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let Some(i) = f.iter().position(|w| {
+            w.starts_with("ssh-") || w.starts_with("ecdsa-sha2-") || w.starts_with("sk-")
+        }) else {
+            continue;
+        };
+        if let (Some(p), Some(body)) = (f.first(), f.get(i + 1)) {
+            out.entry((*p).to_owned())
+                .or_default()
+                .insert(format!("{} {body}", f[i]));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn built_signers_follow_membership() {
+        let k = |n: &str| format!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA{n}");
+        let t = signers_text(&[
+            ("alice".into(), vec![k("A1"), k("A2")]),
+            ("bob".into(), vec![k("B1")]),
+        ]);
+        assert!(signers_generated(&t));
+        assert!(t.contains(&format!("alice namespaces=\"git\" {}\n", k("A1"))));
+        crate::converge::parse_allowed_signers(&t).unwrap();
+        let without_bob = signers_with(&t, "bob", &[]);
+        assert!(!without_bob.contains(&k("B1")));
+        assert!(signers_generated(&without_bob));
+        let with_carol = signers_with(&without_bob, "carol", &[k("C1")]);
+        let keys = signer_keys(&with_carol);
+        assert_eq!(keys["alice"].len(), 2);
+        assert!(keys["carol"].contains(&k("C1")));
+        assert!(!keys.contains_key("bob"));
+    }
     use super::*;
 
     #[test]
