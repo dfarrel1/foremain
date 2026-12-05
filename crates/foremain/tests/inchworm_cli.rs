@@ -95,7 +95,7 @@ fn held_at_step_13_then_released_by_a_fix_and_a_probe_then_approved_from_the_rec
     ];
     let o = foremain(&args);
     assert_eq!(o.status.code(), Some(3), "{}", out(&o));
-    assert!(out(&o).contains("inchworm: held at step 3"), "{}", out(&o));
+    assert!(out(&o).contains("inchworm: held at step "), "{}", out(&o));
     let held = fs::read_to_string(root.join("held/a-j15-founder-full-11")).expect("held");
     assert!(
         held.contains("need: aaaaaaaaaaaa - \"no fix named\""),

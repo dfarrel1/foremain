@@ -496,3 +496,91 @@ fn steps_1_and_2_are_fast_on_a_large_record_set() {
     }
     assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
 }
+
+#[test]
+fn a_failed_probe_holds_at_step_4() {
+    let mut r = step13();
+    r.fixes.push(fix13());
+    r.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "1",
+        600,
+    ));
+    let job = Job {
+        name: "a-j15-founder-full-11",
+        script: &script(C[3], None),
+    };
+    let d = g::check(&job, &r, &history(), &opts());
+    let Decision::Hold { needs } = &d else {
+        panic!("{d:?}")
+    };
+    assert!(needs[0].probe_failed, "{:?}", needs[0]);
+    assert!(
+        needs[0].why.contains("probe failed: pre-run fix"),
+        "{:?}",
+        needs[0]
+    );
+    let held = g::held_text(&job, needs, "2026-12-05T12:00:00Z");
+    assert!(held.contains("step: 4\n"), "{held}");
+}
+
+#[test]
+fn a_fix_for_another_class_does_not_count_unless_it_names_every_class() {
+    let mut r = step13();
+    let mut f = fix13();
+    f.class = "a-i5-two-site-full".into();
+    r.fixes.push(f.clone());
+    r.runs.push(run(
+        "2026-12-05T03:00:00Z",
+        "a-j15-step13-probe-1",
+        C[3],
+        "0",
+        600,
+    ));
+    let d = check("a-j15-founder-full-11", &script(C[3], None), &r, &history());
+    assert!(matches!(d, Decision::Hold { .. }), "{d:?}");
+    r.fixes[0].class = "*".into();
+    let d = check("a-j15-founder-full-11", &script(C[3], None), &r, &history());
+    assert!(matches!(d, Decision::Approve { .. }), "{d:?}");
+}
+
+#[test]
+fn a_first_run_is_approved_once_the_probes_it_names_passed_on_its_commit() {
+    let s = format!(
+        "{}# inchworm-probes: c-first-boot-probe c-first-join-probe\n",
+        script(C[3], None)
+    );
+    let mut r = Records {
+        runs: vec![run(
+            "2026-12-05T03:00:00Z",
+            "c-first-boot-probe-1",
+            C[3],
+            "0",
+            300,
+        )],
+        ..Records::default()
+    };
+    let d = check("c-first-full-1", &s, &r, &history());
+    let Decision::Hold { needs } = &d else {
+        panic!("{d:?}")
+    };
+    assert!(
+        needs[0].why.contains("c-first-join-probe"),
+        "{:?}",
+        needs[0]
+    );
+    r.runs.push(run(
+        "2026-12-05T03:10:00Z",
+        "c-first-join-probe-2",
+        C[3],
+        "0",
+        300,
+    ));
+    let d = check("c-first-full-1", &s, &r, &history());
+    let Decision::Approve { approval, .. } = &d else {
+        panic!("{d:?}")
+    };
+    assert_eq!(approval.probes.len(), 2);
+}

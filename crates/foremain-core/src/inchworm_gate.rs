@@ -184,6 +184,8 @@ pub struct Need {
     pub seen_in: String,
     /// Why it is unsolved, in words.
     pub why: String,
+    /// The latest run of its probe class failed: a pre-run fix (step 4).
+    pub probe_failed: bool,
 }
 
 /// The gate's answer.
@@ -250,7 +252,12 @@ impl Decision {
                     .iter()
                     .map(|n| format!("{}: {}", n.fingerprint, n.why))
                     .collect();
-                format!("inchworm: held at step 3 ({})", parts.join("; "))
+                let step = if needs.iter().any(|n| n.probe_failed) {
+                    4
+                } else {
+                    3
+                };
+                format!("inchworm: held at step {step} ({})", parts.join("; "))
             }
         }
     }
@@ -467,6 +474,7 @@ fn hold_one(job: &Job<'_>, why: String) -> Decision {
             probe_class: None,
             seen_in: job.name.into(),
             why,
+            probe_failed: false,
         }],
     }
 }
@@ -512,7 +520,7 @@ pub fn check(job: &Job<'_>, records: &Records, git: &dyn Git, opts: &Opts) -> De
         .filter(|r| r.class == class && r.passed())
         .collect();
     if failures.is_empty() {
-        return never_failed(job, class, commits, &passes, git, opts);
+        return never_failed(job, class, commits, (&passes, &records.runs), git, opts);
     }
     let last_pass = passes.iter().map(|r| r.end.as_str()).max().unwrap_or("");
     let mut seen: Vec<&str> = Vec::new();
@@ -565,7 +573,7 @@ fn never_failed(
     job: &Job<'_>,
     class: String,
     commits: Vec<String>,
-    passes: &[&Run],
+    (passes, runs): (&[&Run], &[Run]),
     git: &dyn Git,
     opts: &Opts,
 ) -> Decision {
@@ -582,16 +590,68 @@ fn never_failed(
             why: "never failed; passed on a recent ancestor".into(),
         };
     }
+    if passes.is_empty() {
+        return first_run(job, class, commits, runs, opts);
+    }
+    hold_one(job, {
+        format!(
+            "never failed, but no pass within {} commits of this one",
+            opts.max_behind
+        )
+    })
+}
+
+/// The probe classes a script names: `# inchworm-probes: <class> ...`.
+pub fn named_probes(script: &str) -> Vec<String> {
+    header_value(script, &["inchworm-probes"]).map_or_else(Vec::new, |v| {
+        v.split_whitespace().map(str::to_owned).collect()
+    })
+}
+
+/// Step 2 for a class that has never run: approve once every probe class
+/// the script names has passed on one of the job's commits.
+fn first_run(
+    job: &Job<'_>,
+    class: String,
+    commits: Vec<String>,
+    runs: &[Run],
+    opts: &Opts,
+) -> Decision {
+    let named = named_probes(job.script);
+    if named.is_empty() {
+        return hold_one(
+            job,
+            "never run: run its steps as probes and name them in the job (# inchworm-probes: <probe class> ...)"
+                .to_owned(),
+        );
+    }
+    let mut a = approval(class, commits, opts, "step2");
+    let mut missing = Vec::new();
+    for pc in &named {
+        let hit = runs.iter().rev().find(|r| {
+            r.class == class_of(pc)
+                && r.passed()
+                && r.commits
+                    .iter()
+                    .any(|c| a.commits.iter().any(|j| same_commit(c, j)))
+        });
+        match hit {
+            Some(r) => a.probes.push(format!("{} {}", r.name, r.commits.join(","))),
+            None => missing.push(pc.as_str()),
+        }
+    }
+    if missing.is_empty() {
+        return Decision::Approve {
+            approval: a,
+            why: format!("first run; its probes passed: {}", named.join(" ")),
+        };
+    }
     hold_one(
         job,
-        if passes.is_empty() {
-            "never run: a first run of this class goes to step 3; probe its steps first".to_owned()
-        } else {
-            format!(
-                "never failed, but no pass within {} commits of this one",
-                opts.max_behind
-            )
-        },
+        format!(
+            "never run: no pass on its commit yet for {}",
+            missing.join(" ")
+        ),
     )
 }
 
@@ -602,19 +662,22 @@ fn solve(f: &FailedJob, records: &Records, git: &dyn Git, a: &mut Approval) -> O
     let named: Vec<&Fix> = records
         .fixes
         .iter()
+        .filter(|x| x.class == a.class || x.class == "*")
         .filter(|x| x.fingerprint == f.failure_fp || f.line_fps.contains(&x.fingerprint))
         .collect();
-    let need = |step: &str, probe: Option<&str>, why: String| Need {
+    let need = |step: &str, probe: Option<&str>, why: String, probe_failed: bool| Need {
         fingerprint: f.failure_fp.clone(),
         step: step.into(),
         probe_class: probe.map(str::to_owned),
         seen_in: f.name.clone(),
         why,
+        probe_failed,
     };
     let Some(first) = named.first() else {
-        return Some(need("-", None, "no fix named".to_owned()));
+        return Some(need("-", None, "no fix named".to_owned(), false));
     };
     let mut why = String::new();
+    let mut probe_failed = false;
     for x in &named {
         if !is_ancestor_of_any(git, &x.fix, &a.commits) {
             why = format!(
@@ -637,6 +700,16 @@ fn solve(f: &FailedJob, records: &Records, git: &dyn Git, a: &mut Approval) -> O
             }
             return None;
         }
+        let latest = records
+            .runs
+            .iter()
+            .filter(|r| r.class == class_of(&x.probe_class))
+            .max_by(|p, q| p.end.cmp(&q.end));
+        if latest.is_some_and(|r| !r.passed()) {
+            probe_failed = true;
+            why = format!("{} {} probe failed: pre-run fix", x.step, x.probe_class);
+            continue;
+        }
         why = format!(
             "probe {} has not passed on this commit (or one with no change in {})",
             x.probe_class,
@@ -647,7 +720,12 @@ fn solve(f: &FailedJob, records: &Records, git: &dyn Git, a: &mut Approval) -> O
             }
         );
     }
-    Some(need(&first.step, Some(&first.probe_class), why))
+    Some(need(
+        &first.step,
+        Some(&first.probe_class),
+        why,
+        probe_failed,
+    ))
 }
 
 fn short(c: &str) -> &str {
@@ -802,9 +880,14 @@ pub fn parse_approval(text: &str) -> Option<Approval> {
 /// The text of `held/<name>`.
 pub fn held_text(job: &Job<'_>, needs: &[Need], now: &str) -> String {
     let mut s = format!(
-        "class: {}\ncommit: {}\nstep: 3\nsince: {}\n",
+        "class: {}\ncommit: {}\nstep: {}\nsince: {}\n",
         class_of(job.name),
         script_commits(job.script).join(","),
+        if needs.iter().any(|n| n.probe_failed) {
+            4
+        } else {
+            3
+        },
         clean(now)
     );
     for n in needs {

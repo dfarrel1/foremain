@@ -394,7 +394,11 @@ fn status(m: &ArgMatches) -> u8 {
             .lines()
             .find_map(|l| l.strip_prefix("since: "))
             .unwrap_or("?");
-        println!("{name}  held at step 3 since {since}");
+        let step = text
+            .lines()
+            .find_map(|l| l.strip_prefix("step: "))
+            .unwrap_or("3");
+        println!("{name}  held at step {step} since {since}");
         for n in text.lines().filter_map(|l| l.strip_prefix("need: ")) {
             println!("  need: {n}");
         }
