@@ -10,7 +10,7 @@ Every host has no inbound port (sessions only through AWS Systems Manager), IMDS
 | `gpu-worker.tf` | Single-GPU model server: Ollama on `127.0.0.1:11434` | `g6e.2xlarge` (1x L40S, 48 GB) | An open-weights model reached over an SSM port forward | 120 min |
 | `frontier-gpu-worker.tf` | Multi-GPU model server: vLLM on `127.0.0.1:8000` | `p5e.48xlarge` (8x H200, 1128 GB) | Short measurements of a large mixture-of-experts model | 60 min, plus a power-off timer 175 minutes after each boot |
 
-The two GPU hosts are model servers, not design-23 workers: they listen on a loopback port, which `foremain worker check` reports as a difference. Run jobs on `cloud-worker`; reach the model servers only through a port forward.
+The two GPU hosts are model servers, not design-23 workers: they listen on a loopback port, which the designed, not built, `foremain worker check` would report as a difference. Run jobs on `cloud-worker`; reach the model servers only through a port forward.
 
 A stopped instance still bills its root volume. Destroy a host (set `*_enabled = false` and apply) when the work is done.
 

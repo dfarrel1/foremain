@@ -49,9 +49,8 @@ skip it), and give "run the check, then the slow job" as the next step.
 
 **Pick the right maker before the first attempt.** Code, diagrams and charts are
 coding-agent work. An illustration, animation, video, voice, music or
-deep-research report goes to a specialist when one is configured:
-`foremain specialist list`, then
-`foremain specialist run <capability> --brief <file> --out <dir>`.
+deep-research report goes to a specialist tool when one is configured.
+A `foremain specialist` command that lists and runs them is designed, not built.
 
 ## While a long run is going, the inchworm keeps diving
 

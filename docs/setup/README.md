@@ -2,7 +2,7 @@
 
 foremAIn is a single binary with no accounts, no servers and no credential store of its own. Everything it works with comes from you: the computers your agents run on, your sign-ins to the agent tools, your GitHub access, your password manager, and the private network between your machines. This folder covers each of those: what it is, the smallest setup that works, the exact steps, the least access to grant, where each secret lives, how to rotate and revoke it, and why the risk of handing it to an agent is acceptable.
 
-The project page summarizes the same material: [site/setup/](../../site/setup/index.html).
+The project page summarizes the same material: [foremAIn setup](https://dfarrel1.github.io/foremain/setup/).
 
 ## Your first day: one machine, under an hour
 

@@ -155,6 +155,8 @@ jobs:
         run: cargo run --quiet --locked -p foremain -- scan skills adapters templates
       - name: every skill has three eval cases, one of them over-application (design 15.5)
         run: cargo xtask eval-coverage
+      - name: docs/commands.md matches the command tree; command names and links in the docs resolve
+        run: cargo xtask docs-check
       - name: schemas match the models, and no published version breaks
         shell: bash
         run: |
