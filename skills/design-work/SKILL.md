@@ -60,6 +60,8 @@ phrasing is prettier.
 
 Test each sentence: **does it add information, or only tone?** Cut the tone.
 
+The full catalog of these habits for every kind of deliverable (documents, messages, PR text, figures, UI copy, terminal output), with a phrase scan, is the `unschmuckify` skill.
+
 ## 3. Readable cold first, then the hard detail
 
 A document has two readers: someone who was not there and needs to follow it,

@@ -43,6 +43,7 @@ pub mod serve_cmd;
 pub mod sessions;
 pub mod shim;
 pub mod skills_install;
+pub mod status_cmd;
 pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
@@ -125,6 +126,11 @@ pub const SURFACE: &[Group] = &[
         ],
     },
     Group {
+        name: "status",
+        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
+        verbs: &[],
+    },
+    Group {
         name: "top",
         about: "Live view of every session of every harness",
         verbs: &[],
@@ -203,6 +209,11 @@ pub const SURFACE: &[Group] = &[
         name: "pr",
         about: "Predict which open PRs conflict",
         verbs: &["overlap"],
+    },
+    Group {
+        name: "prose",
+        about: "Advisory scan of a draft for phrases and references a cold reader cannot use",
+        verbs: &["scan"],
     },
     Group {
         name: "ci",
@@ -422,7 +433,7 @@ pub fn is_built(path: &[&str]) -> bool {
     match path {
         [
             "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit" | "scan" | "retention",
+            | "review" | "fun" | "audit" | "scan" | "status" | "retention",
         ]
         | ["adapter" | "bus" | "forge" | "serve" | "fun" | "wait", _]
         | ["usage", "scan"]
@@ -453,6 +464,7 @@ fn own_command(name: &str) -> Option<Command> {
         "audit" => audit::command(),
         "usage" => usage::command(),
         "retention" => retention_cmd::command(),
+        "status" => status_cmd::command(),
         "peripheral" => peripheral::command(),
         "otel" => otel::command(),
         "review" => review::command(),
@@ -705,6 +717,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("retention", _) => retention_cmd::run(gm),
+        ("status", _) => status_cmd::run(gm),
         ("otel", _) => otel::run(gm),
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),

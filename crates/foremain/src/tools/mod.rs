@@ -22,6 +22,7 @@ pub const BUILT: &[&[&str]] = &[
     &["scratch", "watch"],
     &["scratch", "report"],
     &["pr", "overlap"],
+    &["prose", "scan"],
     &["memory", "seed"],
     &["memory", "budget"],
     &["ci", "instructions-size"],
@@ -37,6 +38,7 @@ mod memory;
 mod next_id;
 mod pr_overlap;
 mod procs;
+mod prose;
 pub use procs::pid_alive as procs_pid_alive;
 mod reap;
 pub(crate) mod scratch;
@@ -50,6 +52,7 @@ pub fn verb_command(group: &str, verb: &str) -> Option<Command> {
         ("coldstart", v) => coldstart::command(v),
         ("scratch", v) => scratch::command(v),
         ("pr", "overlap") => pr_overlap::command(),
+        ("prose", "scan") => prose::command(),
         ("memory", v) => memory::command(v),
         ("ci", v @ ("instructions-size" | "agent-refs")) => ci_gates::command(v),
         _ => return None,
@@ -74,6 +77,7 @@ pub fn dispatch(
         ("coldstart", Some((v, m))) => coldstart::run(v, m),
         ("scratch", Some((v, m))) => scratch::run(v, m),
         ("pr", Some(("overlap", m))) => pr_overlap::run(m),
+        ("prose", Some(("scan", m))) => prose::run(m),
         ("memory", Some((v, m))) => memory::run(v, m),
         ("ci", Some((v @ ("instructions-size" | "agent-refs"), m))) => ci_gates::run(v, m),
         _ => return None,
