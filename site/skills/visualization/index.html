@@ -7,6 +7,7 @@
 <meta name="description" content="visualization: Illustrations, diagrams, charts and animated or interactive explainers in the style of 3Blue1Brown, measured before they are drawn and checked in a real browser in every way a reader sees them.">
 <link rel="icon" href="../../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../design/system.css">
+<link rel="stylesheet" href="../skills.css">
 </head>
 <body>
 <!-- nav:start -->
@@ -42,43 +43,228 @@
 </header>
 <!-- nav:end -->
 <main class="pg">
-<header class="intro"><div class="wrap">
+<header class="intro"><div class="wrap wide">
+<div class="intro-grid">
+<div>
 <p class="kicker">Skill · visualization</p>
 <h1>Figures measured before they are drawn</h1>
-<p class="dek">Illustrations, diagrams, charts and animated or interactive explainers in the style of 3Blue1Brown, measured before they are drawn and checked in a real browser in every way a reader sees them. Use it for: any figure, diagram, chart or explainer, and any figure that looks wrong: overlaps, clipped text, tiny labels, bad dark mode.</p>
+<p class="dek">Figures that are measured before they are drawn, checked in a real browser in every way a reader sees them, and looked at before delivery.</p>
 <ul class="chips" aria-label="Status, in the design document's words"><li><b class="st built">built</b> <i>the skill and its references</i></li><li><b class="st designed">designed</b> <i>the toolkit as a release asset</i></li></ul>
+</div>
+<div><p class="caplabel">A figure that fails a check is never written</p><div class="two realpair"><div class="before"><p class="lab">First draft: 7 problems</p><img src="img/check-before.webp" width="1100" height="743" alt="First draft of the fair hall figure, with labels sitting on the tables." loading="lazy" data-theme="neutral"><pre class="code" data-box="output">check-before: 7 problem(s)
+  - the leader line for &#x27;Power strips (planned)&#x27; crosses
+    another drawn object
+  - label &#x27;Grade 8 tables&#x27; sits on top of a drawn object;
+    move it off with a leader line
+  - ... (5 more)</pre></div><div class="after"><p class="lab">Saved: every check passed</p><img src="img/check-after.webp" width="1100" height="743" alt="Final fair hall figure, every label on a leader line clear of the drawing." loading="lazy" data-theme="neutral"><pre class="code" data-box="output">$ python3 make.py
+(no output: every check passed, files written)</pre></div></div><p class="note">The hall figure from foremAIn-lite&#x27;s gallery, made by a fresh session with the illustrations skill: the save step refused the first draft and said what to move. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/illustrations-B">examples/gallery/illustrations-B</a></p></div>
+</div>
+<figure class="fig skillhero">
+<svg class="hx v-wide" viewBox="0 0 1000 330" role="img" aria-label="A rough figure, three boxes joined by two arrows under the title Probe flow, has five defects: the title overlaps a box, an arrow misses its target, a label is clipped, a caption has a contrast of 1.4 to 1, and the title names a topic instead of a finding. Four gates in turn, construction, browser lint, tokens and a look in rounds, flag them; the figure settles into aligned boxes under the title A probe decides before the slow run, every gate reads zero errors, and the figure is stamped checked in light, dark and print.">
+<rect x="20" y="20" width="630" height="300" rx="6" class="pn"/>
+<text x="34" y="44" class="sm mo q">the figure</text>
+<g class="vz-t an" style="--ax:28px;--ay:34px">
+<text x="50" y="90" class="lg b tr vz-rough an">Probe flow</text>
+<text x="50" y="90" class="lg b vz-clean an">A probe decides before the slow run</text>
+</g>
+<g class="vz-b0 an" style="--ax:-18px;--ay:22px">
+<rect x="50" y="130" width="140" height="90" rx="8" class="sf"/>
+<text x="120" y="182" class="b" text-anchor="middle">probe</text>
+</g>
+<text x="120" y="246" class="sm q vz-clean an" text-anchor="middle">seconds</text>
+<g class="vz-b1 an" style="--ax:14px;--ay:-26px">
+<rect x="270" y="130" width="140" height="90" rx="8" class="sf"/>
+<text x="340" y="182" class="b" text-anchor="middle">decide</text>
+</g>
+<text x="340" y="246" class="sm q vz-clean an" text-anchor="middle">one answer</text>
+<g class="vz-b2 an" style="--ax:34px;--ay:16px">
+<rect x="490" y="130" width="140" height="90" rx="8" class="oac"/>
+</g>
+<text x="560" y="182" class="b vz-l2 an" style="--ax:56px;--ay:4px" text-anchor="middle">slow run</text>
+<text x="560" y="246" class="sm q vz-clean an" text-anchor="middle">minutes</text>
+<g class="vz-a0 an" style="--ax:-14px;--ay:30px">
+<line x1="194" y1="175" x2="258" y2="175" class="lnk"/>
+<path d="M256 168 l9 7 l-9 7" class="lnk"/>
+</g>
+<g class="vz-a1 an" style="--ax:10px;--ay:-22px">
+<line x1="414" y1="175" x2="478" y2="175" class="lnk"/>
+<path d="M476 168 l9 7 l-9 7" class="lnk"/>
+</g>
+<text x="270" y="266" class="sm tr lowc vz-rough an">measured in seconds</text>
+<g class="tr vz-m0 an">
+<circle cx="44" cy="120" r="12" class="ocr"/>
+<text x="44" y="125" class="sm b cr" text-anchor="middle">1</text>
+</g>
+<g class="tr vz-m1 an">
+<circle cx="282" cy="228" r="12" class="ocr"/>
+<text x="282" y="233" class="sm b cr" text-anchor="middle">2</text>
+</g>
+<g class="tr vz-m2 an">
+<circle cx="638" cy="114" r="12" class="ocr"/>
+<text x="638" y="119" class="sm b cr" text-anchor="middle">3</text>
+</g>
+<g class="tr vz-m3 an">
+<circle cx="252" cy="262" r="12" class="ocr"/>
+<text x="252" y="267" class="sm b cr" text-anchor="middle">4</text>
+</g>
+<g class="tr vz-m4 an">
+<circle cx="200" cy="92" r="12" class="ocr"/>
+<text x="200" y="97" class="sm b cr" text-anchor="middle">5</text>
+</g>
+<g class="tr vz-scan an" style="--ax:-590px;--ay:0px">
+<line x1="630" y1="30" x2="630" y2="310" class="lnli"/>
+</g>
+<rect x="680" y="20" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="20" width="300" height="60" rx="6" class="oli tr vz-g0 an"/>
+<text x="694" y="44" class="sm mo b">Construction</text>
+<text x="694" y="64" class="sm q">overlaps, arrows off target</text>
+<text x="968" y="44" class="sm b cr tr vz-e0 an" text-anchor="end">errors 1, 2</text>
+<text x="968" y="44" class="sm b ac vz-z0 an" text-anchor="end">0 errors</text>
+<rect x="680" y="88" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="88" width="300" height="60" rx="6" class="oli tr vz-g1 an"/>
+<text x="694" y="112" class="sm mo b">Browser lint</text>
+<text x="694" y="132" class="sm q">clipped text, overflow</text>
+<text x="968" y="112" class="sm b cr tr vz-e1 an" text-anchor="end">error 3</text>
+<text x="968" y="112" class="sm b ac vz-z1 an" text-anchor="end">0 errors</text>
+<rect x="680" y="156" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="156" width="300" height="60" rx="6" class="oli tr vz-g2 an"/>
+<text x="694" y="180" class="sm mo b">Tokens</text>
+<text x="694" y="200" class="sm q">contrast, light and dark</text>
+<text x="968" y="180" class="sm b cr tr vz-e2 an" text-anchor="end">error 4</text>
+<text x="968" y="180" class="sm b ac vz-z2 an" text-anchor="end">0 errors</text>
+<rect x="680" y="224" width="300" height="60" rx="6" class="pn"/>
+<rect x="680" y="224" width="300" height="60" rx="6" class="oli tr vz-g3 an"/>
+<text x="694" y="248" class="sm mo b">Look, in rounds</text>
+<text x="694" y="268" class="sm q">what the gates miss</text>
+<text x="968" y="248" class="sm b cr tr vz-e3 an" text-anchor="end">error 5</text>
+<text x="968" y="248" class="sm b ac vz-z3 an" text-anchor="end">0 errors</text>
+<g class="vz-stamp an">
+<rect x="155" y="266" width="360" height="60" rx="5" class="oac" style="stroke-width:3"/>
+<text x="335" y="290" class="sm b ac keep" text-anchor="middle">checked: zero errors</text>
+<text x="335" y="310" class="sm ac" text-anchor="middle">light, dark and print; 900 and 680 px</text>
+</g>
+</svg>
+<svg class="hx v-narrow" viewBox="0 0 360 530" role="img" aria-label="A rough figure, three boxes joined by two arrows under the title Probe flow, has five defects: the title overlaps a box, an arrow misses its target, a label is clipped, a caption has a contrast of 1.4 to 1, and the title names a topic instead of a finding. Four gates in turn, construction, browser lint, tokens and a look in rounds, flag them; the figure settles into aligned boxes under the title A probe decides before the slow run, every gate reads zero errors, and the figure is stamped checked in light, dark and print.">
+<rect x="4" y="4" width="352" height="156" rx="6" class="pn"/>
+<text x="14" y="24" class="sm mo q">the figure</text>
+<g class="vz-t an" style="--ax:15.4px;--ay:18.7px">
+<text x="16" y="47" class="b b tr vz-rough an">Probe flow</text>
+<text x="16" y="47" class="b b vz-clean an">A probe decides before the slow run</text>
+</g>
+<g class="vz-b0 an" style="--ax:-9.9px;--ay:12.1px">
+<rect x="16" y="69" width="77" height="49.5" rx="8" class="sf"/>
+<text x="54.5" y="97.6" class="b" text-anchor="middle">probe</text>
+</g>
+<text x="54.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">seconds</text>
+<g class="vz-b1 an" style="--ax:7.7px;--ay:-14.3px">
+<rect x="137" y="69" width="77" height="49.5" rx="8" class="sf"/>
+<text x="175.5" y="97.6" class="b" text-anchor="middle">decide</text>
+</g>
+<text x="175.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">one answer</text>
+<g class="vz-b2 an" style="--ax:18.7px;--ay:8.8px">
+<rect x="258" y="69" width="77" height="49.5" rx="8" class="oac"/>
+</g>
+<text x="296.5" y="97.6" class="b vz-l2 an" style="--ax:30.8px;--ay:2.2px" text-anchor="middle">slow run</text>
+<text x="296.5" y="132.8" class="sm q vz-clean an" text-anchor="middle">minutes</text>
+<g class="vz-a0 an" style="--ax:-7.7px;--ay:16.5px">
+<line x1="95.2" y1="93.75" x2="130.4" y2="93.75" class="lnk"/>
+<path d="M129.3 86.75 l9 7 l-9 7" class="lnk"/>
+</g>
+<g class="vz-a1 an" style="--ax:5.5px;--ay:-12.1px">
+<line x1="216.2" y1="93.75" x2="251.4" y2="93.75" class="lnk"/>
+<path d="M250.3 86.75 l9 7 l-9 7" class="lnk"/>
+</g>
+<text x="137" y="143.8" class="sm tr lowc vz-rough an">measured in seconds</text>
+<g class="tr vz-m0 an">
+<circle cx="12.7" cy="63.5" r="12" class="ocr"/>
+<text x="12.7" y="68.5" class="sm b cr" text-anchor="middle">1</text>
+</g>
+<g class="tr vz-m1 an">
+<circle cx="143.6" cy="122.9" r="12" class="ocr"/>
+<text x="143.6" y="127.9" class="sm b cr" text-anchor="middle">2</text>
+</g>
+<g class="tr vz-m2 an">
+<circle cx="339.4" cy="60.2" r="12" class="ocr"/>
+<text x="339.4" y="65.2" class="sm b cr" text-anchor="middle">3</text>
+</g>
+<g class="tr vz-m3 an">
+<circle cx="127.1" cy="141.6" r="12" class="ocr"/>
+<text x="127.1" y="146.6" class="sm b cr" text-anchor="middle">4</text>
+</g>
+<g class="tr vz-m4 an">
+<circle cx="98.5" cy="48.1" r="12" class="ocr"/>
+<text x="98.5" y="53.1" class="sm b cr" text-anchor="middle">5</text>
+</g>
+<g class="tr vz-scan an" style="--ax:-330px;--ay:0px">
+<line x1="346" y1="12" x2="346" y2="152" class="lnli"/>
+</g>
+<rect x="4" y="172" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="172" width="352" height="56" rx="6" class="oli tr vz-g0 an"/>
+<text x="18" y="196" class="sm mo b">Construction</text>
+<text x="18" y="216" class="sm q">overlaps, arrows off target</text>
+<text x="344" y="196" class="sm b cr tr vz-e0 an" text-anchor="end">errors 1, 2</text>
+<text x="344" y="196" class="sm b ac vz-z0 an" text-anchor="end">0 errors</text>
+<rect x="4" y="236" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="236" width="352" height="56" rx="6" class="oli tr vz-g1 an"/>
+<text x="18" y="260" class="sm mo b">Browser lint</text>
+<text x="18" y="280" class="sm q">clipped text, overflow</text>
+<text x="344" y="260" class="sm b cr tr vz-e1 an" text-anchor="end">error 3</text>
+<text x="344" y="260" class="sm b ac vz-z1 an" text-anchor="end">0 errors</text>
+<rect x="4" y="300" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="300" width="352" height="56" rx="6" class="oli tr vz-g2 an"/>
+<text x="18" y="324" class="sm mo b">Tokens</text>
+<text x="18" y="344" class="sm q">contrast, light and dark</text>
+<text x="344" y="324" class="sm b cr tr vz-e2 an" text-anchor="end">error 4</text>
+<text x="344" y="324" class="sm b ac vz-z2 an" text-anchor="end">0 errors</text>
+<rect x="4" y="364" width="352" height="56" rx="6" class="pn"/>
+<rect x="4" y="364" width="352" height="56" rx="6" class="oli tr vz-g3 an"/>
+<text x="18" y="388" class="sm mo b">Look, in rounds</text>
+<text x="18" y="408" class="sm q">what the gates miss</text>
+<text x="344" y="388" class="sm b cr tr vz-e3 an" text-anchor="end">error 5</text>
+<text x="344" y="388" class="sm b ac vz-z3 an" text-anchor="end">0 errors</text>
+<g class="vz-stamp an">
+<rect x="15" y="452" width="330" height="60" rx="5" class="oac" style="stroke-width:3"/>
+<text x="180" y="476" class="sm b ac keep" text-anchor="middle">checked: zero errors</text>
+<text x="180" y="496" class="sm ac" text-anchor="middle">light, dark, print; 900, 680 px</text>
+</g>
+</svg>
+<figcaption>Each gate catches its own class of defect; the last one is looking. The figure ships when every gate reads zero errors in light, dark and print.</figcaption>
+</figure>
 </div></header>
-<section class="block" id="finding"><div class="wrap">
-<h2>State the finding before drawing anything</h2>
-
-<p>Every figure starts with two sentences: the finding, written as its title (“A restart always gets a new key”, never “Key lifecycle”), and the alt text, the whole message in one sentence. If the title needs “and”, it is two figures. Then the form follows from the question the reader is asking:</p>
-<div class="scroll"><table>
-<tr><th>The reader asks</th><th>Form</th></tr>
-<tr><td>In what order? Who does what next?</td><td>Process line</td></tr>
-<tr><td>What is inside what?</td><td>Layers, or an enclosure with its boundary</td></tr>
-<tr><td>What changed?</td><td>Before and after</td></tr>
-<tr><td>When?</td><td>Timeline</td></tr>
-<tr><td>Which option is better, on what?</td><td>Matrix up to seven rows; beyond that, a table</td></tr>
-<tr><td>How much, how fast, what trend?</td><td>Annotated chart: honest scale, numbers from data, source and date</td></tr>
-<tr><td>How does it change, step by step? What if I change this?</td><td>Animated explainer; interactive explorer</td></tr>
-</table></div>
+<section class="block" id="mechanics"><div class="wrap">
+<h2>Four gates, the last of them looking</h2>
+<p>Each line is a summary; its link opens the line of <a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md"><code>SKILL.md</code></a> it summarizes.</p>
+<div class="mech">
+<div><h3>Fires when</h3><ul><li>Any diagram, chart, illustration, explainer or animation <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>A figure that looks wrong: overlaps, clipped text, bad dark mode <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L3">SKILL.md:3</a></li><li>Before the first line of SVG or figure code <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L3">SKILL.md:3</a></li></ul></div>
+<div><h3>What it does</h3><ol><li>State the finding as the title, and the alt text <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L21">SKILL.md:21</a></li><li>Pick the form from the reader&#x27;s question <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L29">SKILL.md:29</a></li><li>Start from the nearest pattern, never a blank canvas <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L51">SKILL.md:51</a></li><li>Adopt the page&#x27;s design system; colors are roles <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L69">SKILL.md:69</a></li><li>Run every gate to zero errors <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L105">SKILL.md:105</a></li><li>Look at every render, in rounds, and log it <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L119">SKILL.md:119</a></li></ol></div>
+<div><h3>What it leaves</h3><ul><li>One self-contained HTML file, built from source <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L133">SKILL.md:133</a></li><li>Gate results and the number of critique rounds <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L137">SKILL.md:137</a></li><li>critique-log.md beside the work <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L130">SKILL.md:130</a></li></ul></div>
+</div>
+<h3 class="rules-h">The gates</h3>
+<details class="drill"><summary>Construction</summary><p>Overlaps, clearance under 8, text off canvas, arrows off target. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L113">SKILL.md:113</a></p></details><details class="drill"><summary>Browser lint</summary><p>The same in a real browser, light and dark, two widths and print, every animation frame. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L114">SKILL.md:114</a></p></details><details class="drill"><summary>Tokens</summary><p>Every color role pair in light, dark and print. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L115">SKILL.md:115</a></p></details><details class="drill"><summary>PDF</summary><p>Type 3 fonts, page count and size, blank pages. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L116">SKILL.md:116</a></p></details><details class="drill"><summary>Look</summary><p>Most defects are found by looking; the rounds go on until one finds nothing. <a class="ln" href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md?plain=1#L121">SKILL.md:121</a></p></details>
+</div></section>
+<section class="block" id="made"><div class="wrap">
+<h2>Every picture here was made by a fresh session with one skill</h2>
+<p>From the foremAIn-lite gallery: each session got one skill's folder and a two-line brief about a made-up subject. Nothing was redrawn. <a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/">examples/gallery/</a></p>
+<div class="cards gal"><div class="card"><img src="img/fig-bakery-line.webp" width="1300" height="702" alt="Line chart: bread rises past pastry in April when a new oven arrived; lines labelled at their ends." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/visualization-A">visualization</a></h3><p>end labels, no legend, the event marked</p></div><div class="card"><img src="img/fig-hall.webp" width="1300" height="877" alt="Isometric hall: three rows of tables, grade 8 in the accent, a planned power strip dashed along the back wall." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/illustrations-B">illustrations</a></h3><p>isometric, accent on the subject, planned things dashed</p></div><div class="card"><img src="img/fig-seed-process.webp" width="1300" height="416" alt="Six numbered steps in two rows: take packets, grow plants, save seeds, return seeds, volunteer." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/illustrations-A">illustrations</a></h3><p>a process that wraps onto two rows by itself</p></div><div class="card"><img src="img/fig-signup.webp" width="1300" height="622" alt="Before and after: four paper steps over two weeks against two online steps the same day." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/illustrations-B">illustrations</a></h3><p>before and after, with the count on each side</p></div><div class="card"><img src="img/fig-garden-roadmap.webp" width="1300" height="375" alt="Roadmap with Now, Next and Later columns of garden ideas." loading="lazy" data-theme="neutral"><h3><a href="https://github.com/dfarrel1/foremain-lite/tree/main/examples/gallery/planning-timelines-B">planning-timelines</a></h3><p>a roadmap when no date is promised</p></div></div>
 
 </div></section>
-<section class="block" id="check"><div class="wrap">
-<h2>Measured, then checked where readers see it</h2>
+<section class="block" id="see"><div class="wrap"><h2>The critique log of the figures on these pages</h2><div class="stage skill-cap" data-box="output"><div class="stage-head"><span><b><code>site/skills/critique-log.md</code></b> · the second round of looking at these pages</span></div>
+<div class="term"><pre class="term-lines">$ sed -n '/## Round 2/,/^| handoff/p' site/skills/critique-log.md
+## Round 2: whole pages
 
-<p>Text is measured before it is placed, so labels never collide with lines or each other. Every colour is one of 19 roles (ink, quiet, accent, the status colours and their backgrounds), so light, dark and print all follow from one set of tokens; a figure never carries a literal colour. Each figure is rendered in a real browser at desktop and phone widths, in light and dark, and printed, and a person or agent looks at the renders before it ships. No Mermaid or Graphviz for anything shared: they fail silently and cannot follow the page's tokens.</p>
-
-
-</div></section>
+| Item | Defect | Fix |
+|---|---|---|
+| Index | Miniatures with their text hidden read as empty wireframes | Two columns, each miniature with its labels and its animation |
+| All heroes, reduced motion | Elements that end hidden showed at rest: the deleted key file, all seven count digits, the draft lines under their rewrites | Each animation&#x27;s state at 90 percent of its cycle is written out as the reduced-motion state |
+| handoff | Session 1 and the marker rested at 40 percent opacity, under the contrast floor | Both rest at full opacity; the dimming happens during the break only |</pre></div>
+<div class="stage-foot">Every defect here passed the automatic gates and was found by looking at a render. The whole log is in the repository.</div></div></div></section>
 <section class="block" id="get"><div class="wrap">
-<h2>Get it</h2>
-
-<pre class="code"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
+<h2>One folder to copy, or one plugin for all eight</h2>
+<aside class="lives"><h3>Where visualization lives</h3><dl><dt>form, patterns, tokens, gates, rounds</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md">skills/visualization/SKILL.md</a></dd><dt>how a hand-laid figure is built</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/references/figure-grammar.md">skills/visualization/references/figure-grammar.md</a></dd><dt>the defect checklist for each round</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/references/critique-loop.md">skills/visualization/references/critique-loop.md</a></dd><dt>rules for animated explainers</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/references/animation.md">skills/visualization/references/animation.md</a></dd><dt>the reason behind every rule</dt><dd><a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/references/lessons.md">skills/visualization/references/lessons.md</a></dd></dl></aside>
+<pre class="code" data-box="command"><span class="c"># with all of foremAIn's skills, in Claude Code</span>
 <span class="p">$ </span>/plugin marketplace add dfarrel1/foremain
 <span class="p">$ </span>/plugin install foremain@foremain</pre>
-<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/visualization"><code>skills/visualization/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>). The skill's rules work on their own; its figure toolkit (patterns, measuring and checking scripts) is designed to ship as a release asset beside the skill.</p>
-
+<p>Or copy <a href="https://github.com/dfarrel1/foremain/tree/main/skills/visualization"><code>skills/visualization/</code></a> into your harness's skills directory (for Claude Code, <code>~/.claude/skills/</code>).</p>
 </div></section>
 <div class="wrap"><p class="src">Sources: <a href="../index.html">all skills</a> · <a href="https://github.com/dfarrel1/foremain/blob/main/skills/visualization/SKILL.md">visualization SKILL.md</a></p></div>
 </main>
