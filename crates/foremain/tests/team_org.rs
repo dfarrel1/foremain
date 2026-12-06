@@ -176,11 +176,22 @@ fn membership_follows_the_organization() {
     );
 }
 
-/// The open asks on this machine's queue, from `asks list --json`.
+/// The membership check's open asks on this machine's queue, from `asks
+/// list --json`. The keeper's other passes raise their own asks (a machine
+/// whose load is red gets one from the resource pass), so only the asks of
+/// the membership check's sessions are counted.
 fn open_asks(home: &Path, bin: &Path) -> Vec<serde_json::Value> {
     let o = run(home, bin, &["asks", "list", "--json"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    serde_json::from_slice::<Vec<serde_json::Value>>(&o.stdout).unwrap()
+    serde_json::from_slice::<Vec<serde_json::Value>>(&o.stdout)
+        .unwrap()
+        .into_iter()
+        .filter(|a| {
+            a["session_id"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("keeper-membership-"))
+        })
+        .collect()
 }
 
 /// Design 39.9: with `team.membership_check: on`, the keeper runs

@@ -547,3 +547,18 @@ fn map_and_publish_refusal() {
     assert_eq!(p.code, 1);
     assert!(p.err.contains("no bus") && p.err.contains("fix:"));
 }
+
+/// The live view needs a terminal: with piped stdio it refuses, names the
+/// plain-text alternatives, and writes nothing to stdout.
+#[test]
+fn top_without_a_terminal_names_once_and_json() {
+    let w = W::new(false);
+    let o = w.run(&["top", "--width", "50"]);
+    assert_eq!(o.code, 2, "stderr: {}", o.err);
+    assert!(o.out.is_empty(), "stdout: {:?}", o.out);
+    assert!(
+        o.err.contains("needs a terminal; use --once or --json"),
+        "stderr: {}",
+        o.err
+    );
+}

@@ -154,6 +154,8 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<MachineFile>(),
         entry::<StateFile>(),
         entry::<DoctorReport>(),
+        entry::<foremain_core::drive::GrantFile>(),
+        entry::<foremain_core::drive::Request>(),
         entry::<foremain_core::fun::Pack>(),
         entry::<foremain_core::map::WorkMap>(),
         entry::<MarkerV2>(),

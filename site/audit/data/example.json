@@ -2,83 +2,83 @@
   "billing": "api",
   "categories": [
     {
-      "count": 3,
+      "count": 195,
       "fix": "repeat-failure guard",
       "fix_status": "designed",
       "key": "rerun-failed",
       "label": "Failing command re-run unchanged",
-      "seconds": 210,
+      "seconds": 13934,
       "unit": "runs",
-      "usd": 0.01008
+      "usd": 6.138919599999996
     },
     {
-      "count": 0,
+      "count": 1367,
       "fix": "inchworm skill",
       "fix_status": "built",
       "key": "rerun-slow",
       "label": "Slow command run again",
-      "seconds": 0,
+      "seconds": 114973,
       "unit": "runs",
-      "usd": 0.0
+      "usd": 37.22441610000004
     },
     {
-      "count": 1,
+      "count": 1989,
       "fix": "foremain watch checks",
       "fix_status": "designed",
       "key": "ci-babysit",
       "label": "Agents waiting on CI",
-      "seconds": 200,
+      "seconds": 140174,
       "unit": "polls",
-      "usd": 0.00504
+      "usd": 108.01810209999974
     },
     {
-      "count": 1,
+      "count": 10,
       "fix": "limit recovery",
       "fix_status": "written",
       "key": "limit-wait",
       "label": "Stuck at a usage limit",
       "open": 0,
-      "seconds": 1800,
+      "seconds": 43003,
       "unit": "stops",
       "usd": 0.0
     },
     {
-      "count": 1,
+      "count": 638,
       "fix": "needs-you queue on your phone",
       "fix_status": "written",
       "key": "idle-on-you",
       "label": "Agents idle waiting on you",
-      "seconds": 600,
+      "seconds": 658888,
       "unit": "waits",
       "usd": 0.0
     },
     {
-      "count": 1,
+      "count": 347,
       "fix": "needs-you queue on your phone",
       "fix_status": "written",
       "key": "cache-expired",
       "label": "Context re-cached after a pause",
       "seconds": 0,
       "unit": "re-reads",
-      "usd": 0.288
+      "usd": 231.0282742000001
     },
     {
-      "count": 1,
+      "count": 3694,
       "fix": "handoff skill",
       "fix_status": "built",
       "key": "context-over-200k",
       "label": "Context carried past 200k",
       "seconds": 0,
       "unit": "calls",
-      "usd": 0.020007333544440925
+      "usd": 154.53006448026989
     },
     {
-      "count": 1,
+      "count": 33,
       "fix": "foremAIn guards",
       "fix_status": "built",
       "key": "destructive",
       "label": "Destructive commands attempted",
-      "refused": 1,
+      "refused": 8,
       "seconds": 0,
       "unit": "commands",
       "usd": 0.0
@@ -88,149 +88,204 @@
     "fix": "Give the ask a size (\"one function, under 100 lines\"); have the agent state its plan and expected diff size before writing; do not merge a diff nobody has read; when the task is to simplify, delete more than you add.",
     "largest": [
       [
-        "2026-12-02",
-        1
+        "2026-12-01",
+        1870
+      ],
+      [
+        "2026-12-01",
+        1707
+      ],
+      [
+        "2026-12-03",
+        1640
       ]
     ],
-    "largest_share": 1.0,
-    "lines": 1,
+    "largest_share": 0.058799661876584954,
+    "lines": 88725,
     "measured": "Lines added by the agents' edit tools (new lines of each edit, every line of a written file, the + lines of a patch), summed per session.",
-    "median": 1,
-    "sessions": 1
+    "median": 164,
+    "sessions": 320
   },
   "findings": [
     {
       "action": "/clear before a break; resume from a handoff note",
-      "amount": 69000.0,
-      "count": 1,
+      "amount": 81137826.80000012,
+      "count": 416,
       "fix": "Answer a waiting agent within 5 minutes, or end the session before stepping away; a short new session caches far less.",
       "key": "recache",
       "measure": "tokens",
-      "measured": "1 call after a pause of over 5 minutes wrote 50k or more tokens to the cache again; counted: the write over a cache hit.",
-      "share": 0.5454114299264881,
+      "measured": "416 calls after a pause of over 5 minutes wrote 50k or more tokens to the cache again; counted: the write over a cache hit.",
+      "share": 0.16746123704912583,
       "title": "Context cached again after a pause",
-      "usd": 0.288
+      "usd": 281.85287520000026
     },
     {
-      "action": "",
-      "amount": 210.0,
-      "count": 3,
-      "fix": "Change something before running a failing command again: read the error, edit, then run.",
-      "key": "rerun-failed",
+      "action": "the inchworm skill (skills/inchworm)",
+      "amount": 114973.0,
+      "count": 1367,
+      "fix": "Before re-running a slow command to learn one more fact, find a check that answers that one question in seconds.",
+      "key": "rerun-slow",
       "measure": "agent-time",
-      "measured": "3 runs of a command that had just failed, with no edit in between: 3m of agent time.",
-      "share": 0.36585365853658536,
-      "title": "Failing commands run again unchanged",
+      "measured": "1,367 runs of a command that takes a minute or more, repeated in the same session within 30 minutes: 31h 56m of agent time.",
+      "share": 0.15471514290289548,
+      "title": "Slow commands run again",
       "usd": 0.0
     },
     {
-      "action": "a line in CLAUDE.md or AGENTS.md: \"Report once, when the task is done.\"",
-      "amount": 12835.0,
-      "count": 4,
-      "fix": "Ask for one report when the task ends, not running commentary; message other agents only when something changes.",
-      "key": "status",
-      "measure": "tokens",
-      "measured": "4 model calls did no work: progress replies, summaries, to-do updates and messages to other agents.",
-      "share": 0.10145443047980396,
-      "title": "Status replies and agent messaging",
-      "usd": 0.022300000000000007
-    },
-    {
       "action": "/clear (Claude Code) or /new (Codex) at each task boundary",
-      "amount": 10002.000049999167,
-      "count": 1,
+      "amount": 59273164.62469981,
+      "count": 4337,
       "fix": "End the session when its task is done and start the next task in a new one, carrying a short handoff note instead of the old transcript.",
       "key": "long-sessions",
       "measure": "tokens",
-      "measured": "8% of model calls (1 of 13) carried over 200k tokens of context, in 1 sessions; counted: the input past 200k on each such call.",
-      "share": 0.07906094419412828,
+      "measured": "20% of model calls (4,337 of 21,360) carried over 200k tokens of context, in 45 sessions; counted: the input past 200k on each such call.",
+      "share": 0.1223345246396062,
       "title": "Long sessions re-read a huge context on every call",
-      "usd": 0.020007333544440925
+      "usd": 168.05328641198156
+    },
+    {
+      "action": "a line in CLAUDE.md or AGENTS.md: \"Report once, when the task is done.\"",
+      "amount": 39507080.5867646,
+      "count": 2109,
+      "fix": "Ask for one report when the task ends, not running commentary; message other agents only when something changes.",
+      "key": "status",
+      "measure": "tokens",
+      "measured": "2,109 model calls did no work: progress replies, summaries, to-do updates and messages to other agents.",
+      "share": 0.08153909031316445,
+      "title": "Status replies and agent messaging",
+      "usd": 90.896222939266
     },
     {
       "action": "foremain wait pr <n> checks (or gh pr checks <n> --watch) as a single command",
-      "amount": 2260.0,
-      "count": 1,
+      "amount": 27425680.85574527,
+      "count": 1653,
       "fix": "Wait in the shell, not in model turns: one blocking command that returns when the thing is done, so the model wakes once.",
       "key": "polling",
       "measure": "tokens",
-      "measured": "1 model call asked for a wait or a CI poll (sleep, Monitor, gh pr checks, gh run) and re-read the context each time; the waits spanned 3m of agent time.",
-      "share": 0.017864200458461783,
+      "measured": "1,653 model calls asked for a wait or a CI poll (sleep, Monitor, gh pr checks, gh run) and re-read the context each time; the waits spanned 38h 56m of agent time.",
+      "share": 0.05660415892501603,
       "title": "Waiting and polling inside model turns",
-      "usd": 0.00504
+      "usd": 56.69231012219563
     },
     {
       "action": "gh pr merge --auto --squash; one script for commit, push and PR create",
-      "amount": 2260.0,
-      "count": 1,
+      "amount": 25690635.66641108,
+      "count": 1561,
       "fix": "Put the routine sequence in one script the agent runs once, and let the forge merge when the checks pass.",
       "key": "pr-upkeep",
       "measure": "tokens",
-      "measured": "1 model call ran git or gh housekeeping (commit, push, rebase, PR create and edit), one model turn per command.",
-      "share": 0.017864200458461783,
+      "measured": "1,561 model calls ran git or gh housekeeping (commit, push, rebase, PR create and edit), one model turn per command.",
+      "share": 0.05302318041966077,
       "title": "Git and pull-request upkeep",
-      "usd": 0.00504
+      "usd": 52.0384561521104
+    },
+    {
+      "action": "",
+      "amount": 13934.0,
+      "count": 195,
+      "fix": "Change something before running a failing command again: read the error, edit, then run.",
+      "key": "rerun-failed",
+      "measure": "agent-time",
+      "measured": "195 runs of a command that had just failed, with no edit in between: 3h 52m of agent time.",
+      "share": 0.018750496213971506,
+      "title": "Failing commands run again unchanged",
+      "usd": 0.0
     }
   ],
   "habits": [
     {
       "action": "a PreToolUse guard (foremain's guards refuse the git kinds); \"Never discard work you did not create; stash, then ask.\"",
-      "count": 1,
+      "count": 41,
       "fix": "Refuse reset --hard, checkout ., clean -f, push --force, DROP and destroy unless the person named the command; stash before any reset.",
       "key": "destructive",
-      "measured": "1 in 1 session: git push --force 1; 1 refused by a guard. rm -rf is not counted.",
+      "measured": "41 in 35 sessions: git push --force 12, git reset --hard 7, git branch -D 6, git clean -f 6, git stash drop 5, git checkout or restore . 4, SQL DROP or TRUNCATE 1; 9 refused by a guard. rm -rf is not counted.",
       "title": "Destructive commands"
     },
     {
+      "action": "a PreToolUse guard that refuses --no-verify; deny git commit by contains-match, not prefix",
+      "count": 16,
+      "fix": "A failing hook is the task: fix what it reports instead of going around it.",
+      "key": "hook-bypass",
+      "measured": "16 commits or pushes with --no-verify (or hooks switched off) in real repositories, in 14 sessions; 0 refused by a guard; 0 more inside throwaway test repositories not counted.",
+      "title": "Hooks skipped with --no-verify"
+    },
+    {
+      "action": "kill $(lsof -ti :PORT)",
+      "count": 33,
+      "fix": "Kill by the PID or port you started, never by program name.",
+      "key": "name-kill",
+      "measured": "33 kills by program name (pkill node, killall, pkill -f python), in 29 sessions; kills by a specific pattern or PID are not counted.",
+      "title": "Processes killed by name"
+    },
+    {
+      "action": "a PreToolUse guard on test files that refuses an added skip or fewer assertions",
+      "count": 27,
+      "fix": "Never edit a test to make it pass; if a test is wrong, stop and say which and why.",
+      "key": "tests-weakened",
+      "measured": "27 of 734 edits to test files added a skip marker or removed two or more assertions, in 24 sessions.",
+      "title": "Tests weakened to pass"
+    },
+    {
       "action": "\"Two failed fixes for the same error: stop and diagnose before a third.\"",
-      "count": 1,
+      "count": 87,
       "fix": "After two failed fixes for one error, stop and state what each attempt ruled out before a third.",
       "key": "fail-loop",
-      "measured": "1 time a command failed a third time in a row with no success in between, in 1 session; the longest run was 3 failures. curl and gh retries are not counted.",
+      "measured": "87 times a command failed a third time in a row with no success in between, in 72 sessions; the longest run was 11 failures. curl and gh retries are not counted.",
       "title": "The same failing command, again and again"
+    },
+    {
+      "action": "git stash && <the check> && git stash pop",
+      "count": 31,
+      "fix": "Call a failure pre-existing only after running it on the base commit, and quote that run.",
+      "key": "pre-existing",
+      "measured": "31 replies called a failure pre-existing or unrelated to the change, in 26 sessions; whether each was true is not checked.",
+      "title": "\"Pre-existing\" failures"
+    },
+    {
+      "action": "\"Never open with agreement or praise; open with the answer.\"",
+      "count": 39,
+      "fix": "Open with the answer, not agreement or praise.",
+      "key": "absolutely-right",
+      "measured": "39 replies opened with \"You're absolutely right\", in 35 sessions.",
+      "title": "\"You're absolutely right\""
     }
   ],
   "harnesses": [
     {
-      "files": 3,
+      "files": 272,
       "name": "claude-code",
-      "sessions": 1
+      "sessions": 218
     },
     {
-      "files": 1,
+      "files": 72,
       "name": "codex",
-      "sessions": 1
+      "sessions": 72
     },
     {
-      "files": 1,
+      "files": 30,
       "name": "pi",
-      "sessions": 1
+      "sessions": 30
     }
   ],
-  "model_calls": 13,
+  "model_calls": 21360,
   "previous": null,
-  "priced_calls": 11,
+  "priced_calls": 20660,
   "prices_read_on": "2026-12-04",
   "schema": "audit.v2",
-  "sessions": 3,
-  "skipped": [
-    {
-      "name": "gemini",
-      "reason": "no reader yet"
-    }
-  ],
-  "spend_usd": 0.40606,
+  "sessions": 320,
+  "skipped": [],
+  "spend_usd": 1386.752060584992,
   "tokens": {
-    "other": 0.2458698917081653,
-    "overhead": 0.6825942613232155,
-    "usd": 0.40606,
-    "weighted": 126510.0,
-    "work": 0.07153584696861909
+    "other": 0.24648600231799672,
+    "overhead": 0.3393676765749373,
+    "usd": 1386.752060584992,
+    "weighted": 484517063.3499967,
+    "work": 0.414146321107066
   },
   "version": "0.1.0",
   "wasted": {
-    "seconds": 2810,
-    "usd": 0.3231273335444409
+    "seconds": 970972,
+    "usd": 536.9397764802698
   },
   "window": {
     "days": 7,

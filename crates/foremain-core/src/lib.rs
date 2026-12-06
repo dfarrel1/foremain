@@ -21,6 +21,7 @@ pub mod continuity;
 pub mod converge;
 pub mod converge_peripheral;
 pub mod doctor;
+pub mod drive;
 pub mod edit_diff;
 pub mod event;
 pub mod fun;

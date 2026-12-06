@@ -82,6 +82,7 @@ pub fn adopt_command() -> Command {
             Arg::new("ci")
                 .long("ci")
                 .action(ArgAction::SetTrue)
+                .hide(true)
                 .help("Copy the CI gate templates (designed, not built)"),
         )
         .arg(dry_run())

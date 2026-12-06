@@ -84,6 +84,7 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("service")
                 .about("The periodic keeper unit (designed, not built)")
+                .hide(true)
                 .arg(
                     Arg::new("args")
                         .num_args(0..)
