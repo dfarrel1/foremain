@@ -701,8 +701,10 @@ pub fn secrets(input: &str) -> String {
             c[0].to_owned()
         }
     });
+    // A span an earlier rule already withheld part of is left as it is:
+    // `https://bot:[withheld]@` keeps its user name.
     adopted::withhold(&s, WITHHELD, &|before, v| {
-        is_reference(v) || uuid_identifier(before, v)
+        v.contains(WITHHELD) || is_reference(v) || uuid_identifier(before, v)
     })
 }
 

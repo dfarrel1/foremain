@@ -2,7 +2,7 @@
 //!
 //! The whole command tree of design section 8.1 is declared here so the
 //! surface is visible and testable. Commands that are built run; every other
-//! command prints "designed, not built" and exits 2.
+//! command prints "designed, not built", exits 2 and is left out of `--help`.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -314,7 +314,7 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "peripheral",
-        about: "Peripheral awareness: the context sessions start with, per machine (design 30)",
+        about: "Peripheral awareness: the context sessions start with, per machine; `foremain converge` places it (design 30)",
         verbs: &["fingerprint", "diff", "fleet", "converge"],
     },
     Group {
@@ -510,7 +510,7 @@ pub fn command() -> Command {
             _ if g.verbs.is_empty() => {
                 sub = match tools::single_command(g.name) {
                     Some(built) => built.about(g.about),
-                    None => sub.arg(rest()),
+                    None => sub.arg(rest()).hide(true),
                 };
             }
             _ => {
@@ -527,8 +527,11 @@ pub fn command() -> Command {
                     } else if let Some(built) = tools::verb_command(g.name, v) {
                         built
                     } else {
-                        Command::new(*v).arg(rest())
+                        Command::new(*v).arg(rest()).hide(true)
                     });
+                }
+                if sub.get_subcommands().all(Command::is_hide_set) {
+                    sub = sub.hide(true);
                 }
             }
         }
@@ -555,6 +558,10 @@ pub const WORK_ALIAS_VERBS: &[&str] = &[
     "check-stale",
     "whoami",
     "commit",
+    "lint",
+    "start",
+    "status",
+    "stop",
 ];
 
 /// Rewrite the arguments of an invocation as `work` into `foremain track`

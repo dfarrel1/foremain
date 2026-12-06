@@ -26,7 +26,7 @@ pub mod restore;
 pub mod terminal;
 pub mod top;
 
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -360,6 +360,10 @@ fn top_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             }
             Err(e) => fail("top", &e),
         };
+    }
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        eprintln!("foremain top: needs a terminal; use --once or --json");
+        return ExitCode::from(2);
     }
     match top::run(ctx, &hosts) {
         Ok(()) => ExitCode::SUCCESS,

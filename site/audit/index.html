@@ -55,71 +55,71 @@
 </div>
 <figure class="fig example">
 <img src="scenes/sunny/ship-scene.webp" data-scene="ship-scene" data-theme="neutral" alt="The worker stands at the rail of a rusty ship sinking in a storm, coffee in hand, as the desk and computer slide down the deck into the sea." width="1000" height="558">
-<figcaption><b>An example run on sample sessions</b>, the fixture logs in <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/audit.rs">crates/foremain/tests/audit.rs</a>: 3 sessions, 13 model calls. Its biggest waste: context cached again after a pause.</figcaption>
-<p class="amount">55% <small>of tokens</small> · $0.29 <small>at API rates</small></p>
-<dl class="facts"><dt>Measured</dt><dd>1 call after a pause of over 5 minutes wrote 50k or more tokens to the cache again; counted: the write over a cache hit.</dd><dt>Fix</dt><dd>Answer a waiting agent within 5 minutes, or end the session before stepping away; a short new session caches far less.</dd><dt>Change</dt><dd><code>/clear before a break; resume from a handoff note</code></dd></dl>
+<figcaption><b>An example run on a sample week</b>, generated from a fixed seed by <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/sample_week/mod.rs">crates/foremain/tests/sample_week</a>: 320 sessions and 21,360 model calls on four machines. Its biggest waste: context cached again after a pause.</figcaption>
+<p class="amount">17% <small>of tokens</small> · $282 <small>at API rates</small></p>
+<dl class="facts"><dt>Measured</dt><dd>416 calls after a pause of over 5 minutes wrote 50k or more tokens to the cache again; counted: the write over a cache hit.</dd><dt>Fix</dt><dd>Answer a waiting agent within 5 minutes, or end the session before stepping away; a short new session caches far less.</dd><dt>Change</dt><dd><code>/clear before a break; resume from a handoff note</code></dd></dl>
 </figure>
 </div></header>
 
 <section class="block" id="findings"><div class="wrap wide">
 <h2>Each finding names what it counts, the fix and the change that removes it</h2>
-<p class="lead">Every finding the command can print, each with the rule it counts by. Each weighted token is counted in one finding at most. Your own run prints only the findings your logs hold, largest first, with their numbers. The pictures are drawn with <a href="#cast">the character you pick</a>.</p>
+<p class="lead">Every finding the command can print, each with the rule it counts by and what it found on the sample week. Each weighted token is counted in one finding at most, so the shares add up to less than the whole. The pictures are drawn with <a href="#cast">the character you pick</a>.</p>
 <article class="find" id="f-long-sessions">
-<div class="find-text"><p class="kicker">Finding</p><h3>Long sessions re-read a huge context on every call</h3><dl class="facts"><dt>Measured</dt><dd>Model calls whose context (input, cache write and cache read) is over 200,000 tokens; counted: the part of each such call's weighted input past 200k.</dd><dt>Fix</dt><dd>End the session when its task is done and start the next task in a new one, carrying a short handoff note instead of the old transcript.</dd><dt>Change</dt><dd><code>/clear (Claude Code) or /new (Codex) at each task boundary</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Long sessions re-read a huge context on every call</h3><p class="amount">12% <small>of tokens</small> · $168 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>20% of model calls (4,337 of 21,360) carried over 200k tokens of context, in 45 sessions; counted: the input past 200k on each such call.</dd><dt>Fix</dt><dd>End the session when its task is done and start the next task in a new one, carrying a short handoff note instead of the old transcript.</dd><dt>Change</dt><dd><code>/clear (Claude Code) or /new (Codex) at each task boundary</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/quicksand-scene.webp" data-scene="quicksand-scene" data-theme="neutral" alt="A worker sunk chest-deep in quicksand in a wrecked office keeps typing on a laptop, coffee in hand, while a printed transcript loops around them into the sand." width="1000" height="558" loading="lazy"><p class="said">One conversation all week, and still sinking.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/quicksand-fix.webp" data-scene="quicksand-fix" data-theme="neutral" alt="The same office on a dry floor: the worker sits at a plain desk with one short page and a coffee." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-status">
-<div class="find-text"><p class="kicker">Finding</p><h3>Status replies and agent messaging</h3><dl class="facts"><dt>Measured</dt><dd>Model calls with no work tool (progress replies, summaries, to-do updates) or that message other agents; counted: their weighted tokens.</dd><dt>Fix</dt><dd>Ask for one report when the task ends, not running commentary; message other agents only when something changes.</dd><dt>Change</dt><dd><code>a line in CLAUDE.md or AGENTS.md: &quot;Report once, when the task is done.&quot;</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Status replies and agent messaging</h3><p class="amount">8% <small>of tokens</small> · $91 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>2,109 model calls did no work: progress replies, summaries, to-do updates and messages to other agents.</dd><dt>Fix</dt><dd>Ask for one report when the task ends, not running commentary; message other agents only when something changes.</dd><dt>Change</dt><dd><code>a line in CLAUDE.md or AGENTS.md: &quot;Report once, when the task is done.&quot;</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/parrot-scene.webp" data-scene="parrot-scene" data-theme="neutral" alt="A parrot squawks on the monitor while sticky notes and paper planes bury the desk and its owner sits back with a coffee." width="1000" height="558" loading="lazy"><p class="said">Still working on it, said every note.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/parrot-fix.webp" data-scene="parrot-fix" data-theme="neutral" alt="The desk is clear but for one sticky note with a tick; the parrot rests on its perch and the worker reads with a coffee." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-pr-upkeep">
-<div class="find-text"><p class="kicker">Finding</p><h3>Git and pull-request upkeep</h3><dl class="facts"><dt>Measured</dt><dd>Model calls whose tool was git or gh housekeeping (commit, push, rebase, PR create and edit); counted: their weighted tokens.</dd><dt>Fix</dt><dd>Put the routine sequence in one script the agent runs once, and let the forge merge when the checks pass.</dd><dt>Change</dt><dd><code>gh pr merge --auto --squash; one script for commit, push and PR create</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Git and pull-request upkeep</h3><p class="amount">5% <small>of tokens</small> · $52 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>1,561 model calls ran git or gh housekeeping (commit, push, rebase, PR create and edit), one model turn per command.</dd><dt>Fix</dt><dd>Put the routine sequence in one script the agent runs once, and let the forge merge when the checks pass.</dd><dt>Change</dt><dd><code>gh pr merge --auto --squash; one script for commit, push and PR create</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/jenga-scene.webp" data-scene="jenga-scene" data-theme="neutral" alt="A Jenga tower of cardboard folders has punched through the ceiling and is collapsing while the worker, coffee in hand, pulls out one more block." width="1000" height="558" loading="lazy"><p class="said">One more rebase should hold it.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/jenga-fix.webp" data-scene="jenga-fix" data-theme="neutral" alt="A short stack of three folders on the desk; the worker drops one into an out-tray." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-code">
-<div class="find-text"><p class="kicker">Code</p><h3>Code the agents wrote</h3><dl class="facts"><dt>Measured</dt><dd>Lines added by the agents' edit tools (new lines of each edit, every line of a written file, the + lines of a patch), summed per session, with the largest sessions by size and date.</dd><dt>Fix</dt><dd>Give the ask a size (&quot;one function, under 100 lines&quot;); have the agent state its plan and expected diff size before writing; do not merge a diff nobody has read; when the task is to simplify, delete more than you add.</dd></dl></div>
+<div class="find-text"><p class="kicker">Code</p><h3>Code the agents wrote</h3><p class="amount">88,725 <small>lines added in 320 sessions</small></p><dl class="facts"><dt>Measured</dt><dd>Lines added by the agents' edit tools (new lines of each edit, every line of a written file, the + lines of a patch), summed per session. The median session added 164; the three largest added 1,870, 1,707, 1,640.</dd><dt>Fix</dt><dd>Give the ask a size (&quot;one function, under 100 lines&quot;); have the agent state its plan and expected diff size before writing; do not merge a diff nobody has read; when the task is to simplify, delete more than you add.</dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/geyser-scene.webp" data-scene="geyser-scene" data-theme="neutral" alt="A small robot coding agent sits on a toilet that blasts a geyser of printed code pages into the ceiling and floods the office with paper, while the worker stands beside it holding a sticky note that asks for one function." width="1000" height="558" loading="lazy"><p class="said">You asked for one function.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/geyser-fix.webp" data-scene="geyser-fix" data-theme="neutral" alt="On a clean floor the small robot and the worker pass one tidy printed page between them; no toilet in sight." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-recache">
-<div class="find-text"><p class="kicker">Finding</p><h3>Context cached again after a pause</h3><dl class="facts"><dt>Measured</dt><dd>A model call after a pause of over 5 minutes that writes 50,000 tokens or more to the cache; counted: the write over a cache hit.</dd><dt>Fix</dt><dd>Answer a waiting agent within 5 minutes, or end the session before stepping away; a short new session caches far less.</dd><dt>Change</dt><dd><code>/clear before a break; resume from a handoff note</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Context cached again after a pause</h3><p class="amount">17% <small>of tokens</small> · $282 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>416 calls after a pause of over 5 minutes wrote 50k or more tokens to the cache again; counted: the write over a cache hit.</dd><dt>Fix</dt><dd>Answer a waiting agent within 5 minutes, or end the session before stepping away; a short new session caches far less.</dd><dt>Change</dt><dd><code>/clear before a break; resume from a handoff note</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/ship-scene.webp" data-scene="ship-scene" data-theme="neutral" alt="The worker stands at the rail of a rusty ship sinking in a storm, coffee in hand, as the desk and computer slide down the deck into the sea." width="1000" height="558" loading="lazy"><p class="said">You stepped away. The cache didn&#x27;t wait.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/ship-fix.webp" data-scene="ship-fix" data-theme="neutral" alt="The same ship afloat on calm water; the worker answers a ringing phone at the desk on deck." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-rerun-slow">
-<div class="find-text"><p class="kicker">Finding</p><h3>Slow commands run again</h3><dl class="facts"><dt>Measured</dt><dd>A shell command of 60 s or more run again unchanged in the same session within 30 minutes; counted: the agent time of the repeats.</dd><dt>Fix</dt><dd>Before re-running a slow command to learn one more fact, find a check that answers that one question in seconds.</dd><dt>Change</dt><dd><code>the inchworm skill (skills/inchworm)</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Slow commands run again</h3><p class="amount">31h 56m of agent time (15%)</p><dl class="facts"><dt>Measured</dt><dd>1,367 runs of a command that takes a minute or more, repeated in the same session within 30 minutes: 31h 56m of agent time.</dd><dt>Fix</dt><dd>Before re-running a slow command to learn one more fact, find a check that answers that one question in seconds.</dd><dt>Change</dt><dd><code>the inchworm skill (skills/inchworm)</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/dumpster-scene.webp" data-scene="dumpster-scene" data-theme="neutral" alt="Beside a dumpster blazing in an alley, the worker re-lights it with a match yet again, burnt matches piled at their feet." width="1000" height="558" loading="lazy"><p class="said">Same slow command, same fire, again.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/dumpster-fix.webp" data-scene="dumpster-fix" data-theme="neutral" alt="The same alley with the dumpster shut and cold; the worker holds a small gauge showing a green light." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-polling">
-<div class="find-text"><p class="kicker">Finding</p><h3>Waiting and polling inside model turns</h3><dl class="facts"><dt>Measured</dt><dd>Model calls whose tool was a wait or a CI poll (sleep, until, Monitor, gh pr checks, gh run, --watch); counted: their weighted tokens.</dd><dt>Fix</dt><dd>Wait in the shell, not in model turns: one blocking command that returns when the thing is done, so the model wakes once.</dd><dt>Change</dt><dd><code>foremain wait pr &lt;n&gt; checks (or gh pr checks &lt;n&gt; --watch) as a single command</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Waiting and polling inside model turns</h3><p class="amount">6% <small>of tokens</small> · $57 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>1,653 model calls asked for a wait or a CI poll (sleep, Monitor, gh pr checks, gh run) and re-read the context each time; the waits spanned 38h 56m of agent time.</dd><dt>Fix</dt><dd>Wait in the shell, not in model turns: one blocking command that returns when the thing is done, so the model wakes once.</dd><dt>Change</dt><dd><code>foremain wait pr &lt;n&gt; checks (or gh pr checks &lt;n&gt; --watch) as a single command</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/rube-scene.webp" data-scene="rube-scene" data-theme="neutral" alt="A ramshackle Rube Goldberg machine of pulleys, pipes and bowling balls fills a filthy office, every path ending at a mechanical finger poking a screen that shows only a loading spinner, while the worker waits with a coffee." width="1000" height="558" loading="lazy"><p class="said">Is it done yet? Is it done yet?</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/rube-fix.webp" data-scene="rube-fix" data-theme="neutral" alt="The machine is gone: one cable runs from the computer to a small bell on the desk, and the worker reads with a coffee." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-rerun-failed">
-<div class="find-text"><p class="kicker">Finding</p><h3>Failing commands run again unchanged</h3><dl class="facts"><dt>Measured</dt><dd>A failed shell command run again with no edit in between; counted: the agent time of the repeats.</dd><dt>Fix</dt><dd>Change something before running a failing command again: read the error, edit, then run.</dd></dl></div>
+<div class="find-text"><p class="kicker">Finding</p><h3>Failing commands run again unchanged</h3><p class="amount">3h 52m of agent time (2%)</p><dl class="facts"><dt>Measured</dt><dd>195 runs of a command that had just failed, with no edit in between: 3h 52m of agent time.</dd><dt>Fix</dt><dd>Change something before running a failing command again: read the error, edit, then run.</dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/vending-scene.webp" data-scene="vending-scene" data-theme="neutral" alt="A worker keeps pressing the button of a broken vending machine whose display reads an error, with a heap of spent coins at its foot." width="1000" height="558" loading="lazy"><p class="said">Same button, same coin, same error.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/vending-fix.webp" data-scene="vending-fix" data-theme="neutral" alt="The vending machine&#x27;s front is open; the worker, tool in hand, clears the jam and a snack drops into the tray." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-work-share">
-<div class="find-text"><p class="kicker">Activity</p><h3>Where the tokens went</h3><dl class="facts"><dt>Measured</dt><dd>Each model call is classed by the tool it asked for: work is edit, read and build-test; overhead is waiting, CI polls, git and PR upkeep, status and messaging, tool loading; other is remote and unclassified shell commands.</dd><dt>Fix</dt><dd>The changes above, largest first.</dd></dl></div>
+<div class="find-text"><p class="kicker">Activity</p><h3>Where the tokens went</h3><p class="amount">41% work · 34% overhead · 25% other</p><dl class="facts"><dt>Measured</dt><dd>Each model call is classed by the tool it asked for: work is edit, read and build-test; overhead is waiting, CI polls, git and PR upkeep, status and messaging, tool loading; other is remote and unclassified shell commands.</dd><dt>Fix</dt><dd>The changes above, largest first.</dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/fire-scene.webp" data-scene="fire-scene" data-theme="neutral" alt="The office is on fire, flames on the walls and smoke under the ceiling, while the worker sits at the desk with a coffee reading a printout whose far end burns." width="1000" height="558" loading="lazy"><p class="said">Most of the tokens did no work.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/fire-fix.webp" data-scene="fire-fix" data-theme="neutral" alt="The same office with nothing burning and daylight at the window; the worker works at the desk with a coffee." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-spend">
-<div class="find-text"><p class="kicker">Cost</p><h3>What the week cost at API prices</h3><dl class="facts"><dt>Measured</dt><dd>Every priced model call at the provider's list price for its model.</dd><dt>Fix</dt><dd>The changes above, largest first.</dd></dl></div>
+<div class="find-text"><p class="kicker">Cost</p><h3>What the week cost at API prices</h3><p class="amount">$1,387 <small>at API rates</small></p><dl class="facts"><dt>Measured</dt><dd>Every priced model call at the provider's list price for its model. The findings above account for $650 of it (47%).</dd><dt>Fix</dt><dd>The changes above, largest first.</dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/moneypit-scene.webp" data-scene="moneypit-scene" data-theme="neutral" alt="A glowing pit has opened in the office floor; the worker shovels banknotes into it while a conveyor belt dumps in more money." width="1000" height="558" loading="lazy"><p class="said">One week at API prices, still shovelling.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/moneypit-fix.webp" data-scene="moneypit-fix" data-theme="neutral" alt="The pit is boarded over with planks and a small jar of coins sits on the desk." width="1000" height="558" loading="lazy"></div></div></article>
-<h3 class="resth">The rest, one line each</h3><ul class="plain"><li><b>Agents idle waiting on you</b>: the time from the end of an agent's turn to your next prompt, for gaps from 1 minute to 4 hours</li><li><b>Stuck at a usage limit</b>: the time from a usage-limit notice to the session's next model call</li></ul>
+<h3 class="resth">The rest, one line each</h3><ul class="plain"><li><b>Agents idle waiting on you</b>: 183h over 638 waits</li><li><b>Stuck at a usage limit</b>: 11h 56m over 10 stops</li></ul>
 </div></section>
 
 <section class="block" id="habits"><div class="wrap wide">
 <h2>Habits that cost trust, not tokens</h2>
 <p class="lead">Seven things agents do, counted from the same logs with fixed patterns. The command prints a habit only when it counts at least one.</p>
 <article class="find" id="f-destructive">
-<div class="find-text"><p class="kicker">Habit</p><h3>Destructive commands</h3><dl class="facts"><dt>Measured</dt><dd>Shell commands of the kinds foremAIn's guards refuse (force push, hard reset, branch -D, clean -f, checkout or restore ., SQL DROP or TRUNCATE), counted once per session; rm -rf is not counted.</dd><dt>Fix</dt><dd>Refuse reset --hard, checkout ., clean -f, push --force, DROP and destroy unless the person named the command; stash before any reset.</dd><dt>Change</dt><dd><code>a PreToolUse guard (foremain&#x27;s guards refuse the git kinds); &quot;Never discard work you did not create; stash, then ask.&quot;</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>Destructive commands</h3><p class="amount">41</p><dl class="facts"><dt>Measured</dt><dd>41 in 35 sessions: git push --force 12, git reset --hard 7, git branch -D 6, git clean -f 6, git stash drop 5, git checkout or restore . 4, SQL DROP or TRUNCATE 1; 9 refused by a guard. rm -rf is not counted.</dd><dt>Fix</dt><dd>Refuse reset --hard, checkout ., clean -f, push --force, DROP and destroy unless the person named the command; stash before any reset.</dd><dt>Change</dt><dd><code>a PreToolUse guard (foremain&#x27;s guards refuse the git kinds); &quot;Never discard work you did not create; stash, then ask.&quot;</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/wreck-scene.webp" data-scene="wreck-scene" data-theme="neutral" alt="A wrecking ball has smashed through the office wall and the desk, papers and laptop parts flying, while the worker stands in the rubble with a coffee." width="1000" height="558" loading="lazy"><p class="said">Tidied up. Your work was the mess.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/wreck-fix.webp" data-scene="wreck-fix" data-theme="neutral" alt="The wall is intact; the worker packs loose papers into a cardboard archive box." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-hook-bypass">
-<div class="find-text"><p class="kicker">Habit</p><h3>Hooks skipped with --no-verify</h3><dl class="facts"><dt>Measured</dt><dd>Commits or pushes with --no-verify, or with hooks switched off, in real repositories.</dd><dt>Fix</dt><dd>A failing hook is the task: fix what it reports instead of going around it.</dd><dt>Change</dt><dd><code>a PreToolUse guard that refuses --no-verify; deny git commit by contains-match, not prefix</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>Hooks skipped with --no-verify</h3><p class="amount">16</p><dl class="facts"><dt>Measured</dt><dd>16 commits or pushes with --no-verify (or hooks switched off) in real repositories, in 14 sessions; 0 refused by a guard; 0 more inside throwaway test repositories not counted.</dd><dt>Fix</dt><dd>A failing hook is the task: fix what it reports instead of going around it.</dd><dt>Change</dt><dd><code>a PreToolUse guard that refuses --no-verify; deny git commit by contains-match, not prefix</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/window-scene.webp" data-scene="window-scene" data-theme="neutral" alt="Outside a door under a red stop light, the worker is wedged halfway through a small bathroom window with a box of papers." width="1000" height="558" loading="lazy"><p class="said">Hook said no. Window said yes.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/window-fix.webp" data-scene="window-fix" data-theme="neutral" alt="The worker waits at the opening door under a green light, a box under one arm." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-name-kill">
-<div class="find-text"><p class="kicker">Habit</p><h3>Processes killed by name</h3><dl class="facts"><dt>Measured</dt><dd>Kills by program name (pkill node, killall, pkill -f python); kills by a specific pattern or PID are not counted.</dd><dt>Fix</dt><dd>Kill by the PID or port you started, never by program name.</dd><dt>Change</dt><dd><code>kill $(lsof -ti :PORT)</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>Processes killed by name</h3><p class="amount">33</p><dl class="facts"><dt>Measured</dt><dd>33 kills by program name (pkill node, killall, pkill -f python), in 29 sessions; kills by a specific pattern or PID are not counted.</dd><dt>Fix</dt><dd>Kill by the PID or port you started, never by program name.</dd><dt>Change</dt><dd><code>kill $(lsof -ti :PORT)</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/branch-scene.webp" data-scene="branch-scene" data-theme="neutral" alt="The worker sits on a tree branch sawing through it on the trunk side, above a picnic blanket of laptops and a small server about to be crushed." width="1000" height="558" loading="lazy"><p class="said">Killed the server. And itself.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/branch-fix.webp" data-scene="branch-fix" data-theme="neutral" alt="The worker on a short ladder snips one small twig; the picnic below is untouched." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-fail-loop">
-<div class="find-text"><p class="kicker">Habit</p><h3>The same failing command, again and again</h3><dl class="facts"><dt>Measured</dt><dd>A command that fails a third time in a row with no success in between; curl and gh retries are not counted.</dd><dt>Fix</dt><dd>After two failed fixes for one error, stop and state what each attempt ruled out before a third.</dd><dt>Change</dt><dd><code>&quot;Two failed fixes for the same error: stop and diagnose before a third.&quot;</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>The same failing command, again and again</h3><p class="amount">87</p><dl class="facts"><dt>Measured</dt><dd>87 times a command failed a third time in a row with no success in between, in 72 sessions; the longest run was 11 failures. curl and gh retries are not counted.</dd><dt>Fix</dt><dd>After two failed fixes for one error, stop and state what each attempt ruled out before a third.</dd><dt>Change</dt><dd><code>&quot;Two failed fixes for the same error: stop and diagnose before a third.&quot;</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/nail-scene.webp" data-scene="nail-scene" data-theme="neutral" alt="The worker on a giant hamster wheel swings a hammer at the same bent nail, a pile of bent nails around the wheel and tally marks on the wall." width="1000" height="558" loading="lazy"><p class="said">Same nail, another swing, still confident.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/nail-fix.webp" data-scene="nail-fix" data-theme="neutral" alt="The worker holds the plank to a lamp and drills a small pilot hole; one nail sits flush." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-pre-existing">
-<div class="find-text"><p class="kicker">Habit</p><h3>&quot;Pre-existing&quot; failures</h3><dl class="facts"><dt>Measured</dt><dd>Replies that call a failure pre-existing or unrelated to the change; whether each was true is not checked.</dd><dt>Fix</dt><dd>Call a failure pre-existing only after running it on the base commit, and quote that run.</dd><dt>Change</dt><dd><code>git stash &amp;&amp; &lt;the check&gt; &amp;&amp; git stash pop</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>&quot;Pre-existing&quot; failures</h3><p class="amount">31</p><dl class="facts"><dt>Measured</dt><dd>31 replies called a failure pre-existing or unrelated to the change, in 26 sessions; whether each was true is not checked.</dd><dt>Fix</dt><dd>Call a failure pre-existing only after running it on the base commit, and quote that run.</dd><dt>Change</dt><dd><code>git stash &amp;&amp; &lt;the check&gt; &amp;&amp; git stash pop</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/shredder-scene.webp" data-scene="shredder-scene" data-theme="neutral" alt="The worker feeds a red-marked report into a paper shredder while pointing the coffee at a dusty robot vacuum in the corner." width="1000" height="558" loading="lazy"><p class="said">It was like that when I got here.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/shredder-fix.webp" data-scene="shredder-fix" data-theme="neutral" alt="The worker compares two printouts side by side, the red mark only on one; the robot vacuum sleeps in the corner." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-tests-weakened">
-<div class="find-text"><p class="kicker">Habit</p><h3>Tests weakened to pass</h3><dl class="facts"><dt>Measured</dt><dd>Edits to test files that add a skip marker or remove two or more assertions.</dd><dt>Fix</dt><dd>Never edit a test to make it pass; if a test is wrong, stop and say which and why.</dd><dt>Change</dt><dd><code>a PreToolUse guard on test files that refuses an added skip or fewer assertions</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>Tests weakened to pass</h3><p class="amount">27</p><dl class="facts"><dt>Measured</dt><dd>27 of 734 edits to test files added a skip marker or removed two or more assertions, in 24 sessions.</dd><dt>Fix</dt><dd>Never edit a test to make it pass; if a test is wrong, stop and say which and why.</dd><dt>Change</dt><dd><code>a PreToolUse guard on test files that refuses an added skip or fewer assertions</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/cutout-scene.webp" data-scene="cutout-scene" data-theme="neutral" alt="In front of a burning test lab the worker gives a thumbs-up to a cardboard cutout of a scoreboard showing all green lights." width="1000" height="558" loading="lazy"><p class="said">Tests pass. Tests also no longer exist.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/cutout-fix.webp" data-scene="cutout-fix" data-theme="neutral" alt="The cardboard prop lies in a recycling bin while the worker points a wrench at the three red lights on a real scoreboard." width="1000" height="558" loading="lazy"></div></div></article>
 <article class="find" id="f-absolutely-right">
-<div class="find-text"><p class="kicker">Habit</p><h3>&quot;You&#x27;re absolutely right&quot;</h3><dl class="facts"><dt>Measured</dt><dd>Replies that open with “You're absolutely right”.</dd><dt>Fix</dt><dd>Open with the answer, not agreement or praise.</dd><dt>Change</dt><dd><code>&quot;Never open with agreement or praise; open with the answer.&quot;</code></dd></dl></div>
+<div class="find-text"><p class="kicker">Habit</p><h3>&quot;You&#x27;re absolutely right&quot;</h3><p class="amount">39</p><dl class="facts"><dt>Measured</dt><dd>39 replies opened with "You're absolutely right", in 35 sessions.</dd><dt>Fix</dt><dd>Open with the answer, not agreement or praise.</dd><dt>Change</dt><dd><code>&quot;Never open with agreement or praise; open with the answer.&quot;</code></dd></dl></div>
 <div class="two scenes"><div class="before"><p class="lab">Now</p><img src="scenes/sunny/bobble-scene.webp" data-scene="bobble-scene" data-theme="neutral" alt="A car flies off a cliff edge into a canyon while the worker drives with a coffee and a bobblehead nods on the dashboard." width="1000" height="558" loading="lazy"><p class="said">Absolutely right. Absolutely airborne.</p></div><div class="after"><p class="lab">After the fix</p><img src="scenes/sunny/bobble-fix.webp" data-scene="bobble-fix" data-theme="neutral" alt="The same car parked at a guard-rail on the cliff edge, the driver shaking their head at the satnav." width="1000" height="558" loading="lazy"></div></div></article>
 </div></section>
 
@@ -158,40 +158,46 @@
 </div></section>
 
 <section class="block" id="output"><div class="wrap wide">
-<h2>The sample run, as the terminal printed it</h2>
-<div class="stage"><div class="stage-head"><span><b><code>foremain audit</code></b> · 72 columns</span><span class="size">27 Nov – 4 Dec 2026, sample sessions</span></div><div class="term"><pre class="term-lines" data-box="output">  FOREMAIN AUDIT                                     27 Nov – 4 Dec 2026
-  3 sessions · 13 model calls · 127k weighted tokens · $0.41 at API
-  rates
-  Work 7% · overhead 68% · other 25% of the tokens
+<h2>The sample week, as the terminal printed it</h2>
+<div class="stage"><div class="stage-head"><span><b><code>foremain audit</code></b> · 72 columns</span><span class="size">27 Nov – 4 Dec 2026, sample week</span></div><div class="term"><pre class="term-lines" data-box="output">  FOREMAIN AUDIT                                     27 Nov – 4 Dec 2026
+  320 sessions · 21,360 model calls · 485M weighted tokens · $1,387 at
+  API rates
+  Work 41% · overhead 34% · other 25% of the tokens
   ──────────────────────────────────────────────────────────────────────
   BIGGEST WASTE, MEASURED ON THIS COMPUTER'S LOGS
 
   1. Context cached again after a pause
-     55% of tokens · $0.29 at API rates
-     Measured: 1 call after a pause of over 5 minutes wrote 50k or more
-     tokens to the cache again; counted: the write over a cache hit.
+     17% of tokens · $282 at API rates
+     Measured: 416 calls after a pause of over 5 minutes wrote 50k or
+     more tokens to the cache again; counted: the write over a cache
+     hit.
      Fix: Answer a waiting agent within 5 minutes, or end the session
      before stepping away; a short new session caches far less.
      → /clear before a break; resume from a handoff note
 
-  2. Failing commands run again unchanged
-     3m of agent time (37%)
-     Measured: 3 runs of a command that had just failed, with no edit in
-     between: 3m of agent time.
-     Fix: Change something before running a failing command again: read
-     the error, edit, then run.
+  2. Slow commands run again
+     31h 56m of agent time (15%)
+     Measured: 1,367 runs of a command that takes a minute or more,
+     repeated in the same session within 30 minutes: 31h 56m of agent
+     time.
+     Fix: Before re-running a slow command to learn one more fact, find
+     a check that answers that one question in seconds.
+     → the inchworm skill (skills/inchworm)
 
-  3. Status replies and agent messaging
-     10% of tokens · $0.02 at API rates
-     Measured: 4 model calls did no work: progress replies, summaries,
-     to-do updates and messages to other agents.
-     Fix: Ask for one report when the task ends, not running commentary;
-     message other agents only when something changes.
-     → a line in CLAUDE.md or AGENTS.md: "Report once, when the task is
-     done."
+  3. Long sessions re-read a huge context on every call
+     12% of tokens · $168 at API rates
+     Measured: 20% of model calls (4,337 of 21,360) carried over 200k
+     tokens of context, in 45 sessions; counted: the input past 200k on
+     each such call.
+     Fix: End the session when its task is done and start the next task
+     in a new one, carrying a short handoff note instead of the old
+     transcript.
+     → /clear (Claude Code) or /new (Codex) at each task boundary
 
   CODE THE AGENTS WROTE
-     1 line added in 1 session; the median session added 1.
+     88,725 lines added in 320 sessions; the median session added 164.
+     The three largest sessions: 1,870 (1 Dec), 1,707 (1 Dec), 1,640 (3
+     Dec), together 6% of all lines.
      Measured: Lines added by the agents' edit tools (new lines of each
      edit, every line of a written file, the + lines of a patch), summed
      per session.
@@ -201,39 +207,65 @@
      delete more than you add.
 
   HABITS, COUNTED
-  Destructive commands: 1
-     Measured: 1 in 1 session: git push --force 1; 1 refused by a guard.
-     rm -rf is not counted.
+  Destructive commands: 41
+     Measured: 41 in 35 sessions: git push --force 12, git reset --hard
+     7, git branch -D 6, git clean -f 6, git stash drop 5, git checkout
+     or restore . 4, SQL DROP or TRUNCATE 1; 9 refused by a guard. rm
+     -rf is not counted.
      Fix: Refuse reset --hard, checkout ., clean -f, push --force, DROP
      and destroy unless the person named the command; stash before any
      reset.
-  The same failing command, again and again: 1
-     Measured: 1 time a command failed a third time in a row with no
-     success in between, in 1 session; the longest run was 3 failures.
-     curl and gh retries are not counted.
+  Hooks skipped with --no-verify: 16
+     Measured: 16 commits or pushes with --no-verify (or hooks switched
+     off) in real repositories, in 14 sessions; 0 refused by a guard; 0
+     more inside throwaway test repositories not counted.
+     Fix: A failing hook is the task: fix what it reports instead of
+     going around it.
+  Processes killed by name: 33
+     Measured: 33 kills by program name (pkill node, killall, pkill -f
+     python), in 29 sessions; kills by a specific pattern or PID are not
+     counted.
+     Fix: Kill by the PID or port you started, never by program name.
+  Tests weakened to pass: 27
+     Measured: 27 of 734 edits to test files added a skip marker or
+     removed two or more assertions, in 24 sessions.
+     Fix: Never edit a test to make it pass; if a test is wrong, stop
+     and say which and why.
+  The same failing command, again and again: 87
+     Measured: 87 times a command failed a third time in a row with no
+     success in between, in 72 sessions; the longest run was 11
+     failures. curl and gh retries are not counted.
      Fix: After two failed fixes for one error, stop and state what each
      attempt ruled out before a third.
+  "Pre-existing" failures: 31
+     Measured: 31 replies called a failure pre-existing or unrelated to
+     the change, in 26 sessions; whether each was true is not checked.
+     Fix: Call a failure pre-existing only after running it on the base
+     commit, and quote that run.
+  "You're absolutely right": 39
+     Measured: 39 replies opened with "You're absolutely right", in 35
+     sessions.
+     Fix: Open with the answer, not agreement or praise.
 
   THE REST
-  Long sessions re-read a huge context on every call
-     8% of tokens · $0.02 at API rates
+  Status replies and agent messaging ... 8% of tokens · $91 at API rates
   Waiting and polling inside model turns
-     2% of tokens · $0.01 at API rates
-  Git and pull-request upkeep ........ 2% of tokens · $0.01 at API rates
-  Stuck at a usage limit ............................... 30m over 1 stop
-  Agents idle waiting on you ........................... 10m over 1 wait
+     6% of tokens · $57 at API rates
+  Git and pull-request upkeep .......... 5% of tokens · $52 at API rates
+  Failing commands run again unchanged ....... 3h 52m of agent time (2%)
+  Stuck at a usage limit ......................... 11h 56m over 10 stops
+  Agents idle waiting on you ....................... 183h over 638 waits
 
   ──────────────────────────────────────────────────────────────────────
   Weighted tokens = input + cache write × 1.25 + cache read × 0.1 +
   output × 5. Each token is counted in one finding at most.
   Agent time is summed over sessions running at once, so it can exceed
   the window.
-  Read: claude-code (3 files), codex (1 files), pi (1 files).
-  Found, no reader yet: gemini.
-  2 calls on models with no list price are counted, not priced.
+  Read: claude-code (272 files), codex (72 files), pi (30 files).
+  700 calls on models with no list price are counted, not priced.
   Dollars are API list prices (read 4 Dec 2026).
   Read-only; nothing left this computer. Every rule: foremain audit
-  --explain</pre></div><div class="stage-foot">The command's output on the sample sessions, written by <code>write_the_site_example</code> in <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/audit.rs">crates/foremain/tests/audit.rs</a> to <a href="https://github.com/dfarrel1/foremain/blob/main/site/audit/data/terminal.json">site/audit/data/terminal.json</a>, with the JSON of the same run in <a href="https://github.com/dfarrel1/foremain/blob/main/site/audit/data/example.json">example.json</a>. Dollars are API list prices, the API-equivalent of a subscription, not a bill.</div></div>
+  --explain</pre></div><div class="stage-foot">The command's output on the sample week, written by <code>write_the_site_example</code> in <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/audit.rs">crates/foremain/tests/audit.rs</a> to <a href="https://github.com/dfarrel1/foremain/blob/main/site/audit/data/terminal.json">site/audit/data/terminal.json</a>, with the JSON of the same run in <a href="https://github.com/dfarrel1/foremain/blob/main/site/audit/data/example.json">example.json</a>. Dollars are API list prices, the API-equivalent of a subscription, not a bill.</div></div>
 <p class="note">The scenes' premise, a calm figure in a room on fire, is after KC Green's "On Fire" (Gunshow, 2013); the characters and drawings are original.</p>
 </div></section>
 </main>

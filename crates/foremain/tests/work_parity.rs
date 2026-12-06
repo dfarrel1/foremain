@@ -359,3 +359,68 @@ fn refusals_name_the_files_and_the_fix() {
         );
     }
 }
+
+/// `work --help` lists the `track` tree, so `work` answers every verb in it.
+#[test]
+fn work_answers_every_verb_track_help_lists() {
+    let root = foremain::command();
+    let track = root.find_subcommand("track").expect("track");
+    let verbs: Vec<&str> = track
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set())
+        .map(clap::Command::get_name)
+        .collect();
+    for v in ["start", "status", "stop", "lint"] {
+        assert!(verbs.contains(&v), "track lists {verbs:?}");
+    }
+    for v in verbs {
+        let args = ["work", v, "x"].map(OsString::from).to_vec();
+        assert_eq!(
+            foremain::work_alias(args),
+            Ok(["foremain", "track", v, "x"].map(OsString::from).to_vec()),
+            "{v}"
+        );
+    }
+}
+
+/// The binary called as `work` runs `start`, `status`, `stop` and `lint` as
+/// `foremain track` does, with `work`'s record layout.
+#[cfg(unix)]
+#[test]
+fn work_start_status_stop_lint_run_as_track() {
+    let t = tempfile::tempdir().unwrap();
+    let work = t.path().join("work");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_foremain"), &work).unwrap();
+    let repo = t.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    let run = |bin: &Path, args: &[&str]| {
+        let o = Command::new(bin)
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("FOREMAIN_OWNER", "alice")
+            .output()
+            .unwrap();
+        (o.status.code(), o.stdout, o.stderr)
+    };
+    let foremain = Path::new(env!("CARGO_BIN_EXE_foremain"));
+    for v in ["start", "status", "stop", "lint"] {
+        let w = run(&work, &[v, "--help"]);
+        assert_eq!(
+            w.0,
+            Some(0),
+            "work {v} --help: {}",
+            String::from_utf8_lossy(&w.2)
+        );
+        assert_eq!(w, run(foremain, &["track", v, "--help"]), "{v}");
+    }
+    // As `work`, an unadopted repo keeps its records where `work` does.
+    let (code, out, err) = run(&work, &["lint"]);
+    assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&err));
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "0 record(s) under docs/project/active-work, 0 problem(s)\n"
+    );
+}

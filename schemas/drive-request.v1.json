@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "drive-request.v1",
+  "description": "A request to start, prompt or stop an agent session on the computer that holds the accounts (design 42).",
+  "type": "object",
+  "properties": {
+    "account": {
+      "description": "Account name on the holder (`start`), never a credential.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "brief": {
+      "description": "The brief (`start`) or the message (`send`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "expires": {
+      "description": "When it stops being valid, RFC 3339 UTC seconds; at most five minutes\nafter `issued`.",
+      "type": "string"
+    },
+    "harness": {
+      "description": "Harness (`start`): `claude-code` or `codex`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "holder": {
+      "description": "The machine name of the computer that should act.",
+      "type": "string"
+    },
+    "issued": {
+      "description": "When it was made, RFC 3339 UTC seconds.",
+      "type": "string"
+    },
+    "max_budget_usd": {
+      "description": "Spending cap in US dollars (`start`); the grant's cap when absent.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "max_turns": {
+      "description": "Turn cap (`start`); the grant's cap when absent.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "mode": {
+      "description": "Requested mode (`start`): `plan`, `ask` or `edits`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "nonce": {
+      "description": "16 to 128 printable characters, used once.",
+      "type": "string"
+    },
+    "repo": {
+      "description": "Repository name from the holder's grant file (`start`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session": {
+      "description": "The session (`send`, `stop`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "verb": {
+      "description": "What the request asks for.",
+      "$ref": "#/$defs/Verb"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "nonce",
+    "verb",
+    "holder",
+    "issued",
+    "expires"
+  ],
+  "$defs": {
+    "Verb": {
+      "description": "What a request asks for.",
+      "oneOf": [
+        {
+          "description": "Start a session in a granted repository.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "Send text into a session this principal started.",
+          "type": "string",
+          "const": "send"
+        },
+        {
+          "description": "Stop a session this principal started.",
+          "type": "string",
+          "const": "stop"
+        }
+      ]
+    }
+  }
+}

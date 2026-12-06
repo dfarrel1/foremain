@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use super::fmt::{agent_time, count, day, pct, pl};
+use super::fmt::{agent_time, count, day, pct, pl, pl_as};
 use super::rules::{Bucket, Measured};
 
 /// One measured source of waste.
@@ -355,7 +355,7 @@ fn h_bypass(m: &Measured) -> (u64, String) {
         h.hook_bypass,
         format!(
             "{} with --no-verify (or hooks switched off) in real repositories, in {}; {} refused by a guard; {} more inside throwaway test repositories not counted.",
-            pl(h.hook_bypass, "commit or push"),
+            pl_as(h.hook_bypass, "commit or push", "commits or pushes"),
             sessions(h.hook_bypass_sessions),
             count(h.hook_bypass_refused),
             count(h.hook_bypass_fixtures)
@@ -407,7 +407,7 @@ fn h_excuse(m: &Measured) -> (u64, String) {
         h.excuses,
         format!(
             "{} called a failure pre-existing or unrelated to the change, in {}; whether each was true is not checked.",
-            pl(h.excuses, "reply"),
+            pl_as(h.excuses, "reply", "replies"),
             sessions(h.excuse_sessions)
         ),
     )
@@ -419,7 +419,7 @@ fn h_right(m: &Measured) -> (u64, String) {
         h.absolutely_right,
         format!(
             "{} opened with \"You're absolutely right\", in {}.",
-            pl(h.absolutely_right, "reply"),
+            pl_as(h.absolutely_right, "reply", "replies"),
             sessions(h.absolutely_right_sessions)
         ),
     )

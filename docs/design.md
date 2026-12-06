@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The account-holding drive (42) is designed, with its decision written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -1645,7 +1645,7 @@ Everything that comes back from a worker is recorded as evidence with its origin
 | Quarantine | `job collect` unpacks into `${XDG_STATE_HOME}/foremain/jobs/<id>/results/`, never into a worktree. The extractor accepts regular files and directories only, refuses absolute paths, `..`, links and special files, enforces a total-size and file-count cap from the job definition, and drops execute bits. A path the job did not declare under `collect` is refused |
 | Origin | `job.json` records `origin: worker:<name>`, the commit, the manifest hash and `trust: evidence`. Any report built from it (close-out, a PR body) carries the origin |
 | Not executed | `guard.worker-results` (a `tool.before` guard, on by default) refuses a shell command that executes, sources or loads a path under any `jobs/<id>/results/` directory. Copying a result into a worktree is an explicit `foremain job collect --copy-to <path>` that prints each file |
-| What a verdict may do | A passing job may satisfy `verify.check` at `turn.end` (15.1) when the repo sets `check_on: worker:<name>`; the recorded check result carries the origin. It never satisfies a forge required check, a `track release` merge proof, or a release gate |
+| What a verdict can do | A passing job satisfies `verify.check` at `turn.end` (15.1) when the repo sets `check_on: worker:<name>`; the recorded check result carries the origin. It never satisfies a forge required check, a `track release` merge proof, or a release gate |
 | Released artifacts | A file built on a worker is never published. It becomes a release input only by reproduction: a trusted builder (the release CI of 18.2, or the controller) builds the same commit and the SHA-256 values match; the trusted build is what ships |
 
 ### 23.11 Idle stop and retirement
@@ -2429,7 +2429,7 @@ A missing block, or a line that does not hold, sends the agent back naming the l
 
 ### 29.6 Step size
 
-A limited session may change at most `capability.step_lines` lines (default 200; a marker may set it lower, never higher) in one step. Lines changed are `git diff --numstat` against the step's starting commit plus the lines of new untracked files, minus the same count taken at `prompt.submit`, so changes already present when the step began do not count against it.
+A limited session changes at most `capability.step_lines` lines in one step (default 200; a marker can lower it, never raise it). Lines changed are `git diff --numstat` against the step's starting commit plus the lines of new untracked files, minus the same count taken at `prompt.submit`, so changes already present when the step began do not count against it.
 
 Before each edit-tool write and each shell command with a parsed write target, `guard.capability` refuses once the step is at or over the cap, and says: end the step, run the check, cite the evidence, raise a review ask. A single write can still carry a step over the cap; `capability.step` at `turn.end` then records a **hold**: the session's next writes are refused until a review ask raised after the hold is approved.
 
@@ -3867,3 +3867,79 @@ Decided 5 Dec 2026, effective at once, from the inchworm research: constraint fi
 3. No lane is over two open pull requests; no ordered series has two in flight.
 4. Any failure fingerprint seen twice has a named swarm owner.
 5. Any ruling since the last check has been swept against every open row.
+
+## 42. Account-holding drive
+
+One computer holds the harness logins: Claude Code's config directories, the Codex login. Another computer, or a phone paired with `foremain serve`, starts an agent session there, sends it messages, follows it and stops it. Credentials never leave the holding computer, a grant can do nothing but start, prompt and stop sessions, and every action is attributed. Status: the decision (42.2) is **written** (`foremain_core::drive`, tests in `crates/foremain-core/tests/drive_check.rs`); the command, the keeper's execution and the phone route (42.3 to 42.5) are **designed**.
+
+Remote workers (23) are the other direction: the computer with the credentials sends work to a computer with none. Here the computer with the credentials receives requests and decides each one itself.
+
+### 42.1 Terms
+
+| Term | Meaning |
+|---|---|
+| Holder | The computer that holds the harness logins and runs driven sessions |
+| Principal | Who sends requests: a bus machine key (its key ID from `trust.json`, `k_` and 16 hex characters) or a paired phone (`phone:<device id>`) |
+| Grant | One entry in the holder's `${XDG_CONFIG_HOME}/foremain/drive.yaml` (`drive-grants.v1`): what one principal may do |
+| Request | One signed `drive-request.v1`: `start`, `send` or `stop` |
+
+### 42.2 The decision
+
+`foremain_core::drive::check` takes the request as it arrived, the grant file and what the holder knows (its clock, its machine name and party, the nonces already used, the sessions each principal runs, who started each driven session), and returns an `Allowed` or a `Refusal` with its reason. It reads no file and no clock.
+
+| Claim | Mechanism | Test in `drive_check.rs` |
+|---|---|---|
+| Off until a person writes a grant | An absent or empty `drive.yaml` holds no grant; a principal with no grant is refused | `drive_is_off_until_a_person_writes_a_grant` |
+| Only a trusted machine key can send a request | The request's JSON text is signed with the sender's bus machine key over `foremain-drive-v1\n<body>` and verified with `verify_strict` against `trust.json`; no signature, another key, or an unknown key is refused | `an_unsigned_request_is_refused`, `a_signature_from_another_key_is_refused`, `a_signer_not_in_trust_is_refused` |
+| A bus line cannot stand in for a request | The drive signature has its own domain, so a bus signature over the same text does not verify | `a_bus_signature_over_the_same_text_does_not_verify_as_a_drive_request` |
+| What was signed is what is decided | The signature covers the exact body; any changed byte fails | `any_change_to_a_signed_body_breaks_the_signature` (2,000 seeded mutations) |
+| Each request is used once and soon | A nonce of 16 to 128 printable characters, refused once seen; `issued` within 60 seconds of the holder's clock; `expires` after now and at most five minutes after `issued`; the request names its holder | `a_used_nonce_is_refused`, `a_malformed_nonce_is_refused`, `a_stale_or_future_request_is_refused`, `an_expired_request_is_refused`, `a_request_valid_for_more_than_five_minutes_is_refused`, `a_request_for_another_computer_is_refused` |
+| A request carries no credential, environment, path or command | The format has no field for any of them and refuses any field it does not define; repository, harness, account and session are names (`A-Z a-z 0-9 . _ -`, no `..`, no leading `.` or `-`), so no path or option fits; text that `redact::secrets` would change is refused | `a_request_carrying_env_command_path_or_args_is_refused`, `a_path_or_option_in_a_name_field_is_refused`, `credential_shaped_text_is_refused` |
+| The holder resolves names | The repository path comes from the grant file's `repos` map; the account is a name the holder maps to its own config directory | `a_request_within_its_grant_is_allowed_and_bounded_by_it` |
+| No permission-skipping mode, ever | `Mode` has three levels, `plan`, `ask`, `edits`; any harness's spelling of a skipping mode (`bypassPermissions`, `--dangerously-skip-permissions`, `danger-full-access`, `--yolo`, full access) is refused in a request and in the grant file | `every_permission_skipping_mode_is_refused`, `a_grant_file_cannot_grant_a_permission_skipping_mode` |
+| Within the grant's caps | Repository, harness and account must be in the grant; mode, turns and budget at or under its caps; running sessions under `max_sessions`; the grant not ended | `a_repository_harness_or_account_outside_the_grant_is_refused`, `a_mode_above_the_cap_or_unknown_is_refused`, `turns_or_budget_above_the_cap_are_refused`, `more_sessions_than_the_grant_allows_are_refused`, `an_ended_grant_is_refused` |
+| Never wider than the grant | Over 5,000 seeded random requests and grants, every allowed decision is inside the signer's grant on every axis | `no_decision_is_wider_than_its_grant` |
+| Send and stop reach only the principal's own sessions | The session must have been started by the same principal; `send` and `stop` carry no repository, harness, account, mode or cap | `send_and_stop_reach_only_sessions_this_principal_started` |
+| Another person asks first | A principal of another party always gets `ask_first`, whatever the grant says | `another_partys_request_always_asks_first` |
+| A phone is bound to its own grant | A phone request is decided under `phone:<device id>` after `foremain serve` checked its device key, nonce and time (11.3) | `a_phone_request_is_bound_to_its_device_grant` |
+
+When `mode` is absent the session runs at `ask` or the grant's cap, whichever is lower; absent turns and budget take the grant's caps.
+
+The modes map onto each harness: `plan` is Claude Code `plan` and Codex `read-only`; `ask` is Claude Code `default`, under which a headless session is refused any action that needs approval; `edits` is Claude Code `acceptEdits` and Codex `workspace-write`.
+
+```yaml
+# drive.yaml
+schema_version: 1
+repos:
+  widgets: /srv/src/widgets
+grants:
+  - principal: k_aaaabbbbccccdddd   # a key ID from trust.json
+    repos: [widgets]
+    harnesses: [claude-code]
+    accounts: [work]
+    max_mode: edits
+    max_turns: 40
+    max_budget_usd: 5
+    max_sessions: 2
+    expires: "2027-01-31T00:00:00Z"
+    ask_first: false
+```
+
+### 42.3 On the holder (designed)
+
+The session keeper reads `drive.request` events from the bus, decides each with 42.2, and records the nonce. A `start` runs `foremain track start` in the repository (worktree, baseline check, the track's owner is the requester's person), then starts the harness headless under the named account's config directory (`claude -p` with `CLAUDE_CONFIG_DIR`, `codex exec` with `CODEX_HOME`) with foremAIn's adapter hooks installed, so the guards run on every tool call. The brief enters the session framed as a request from the named principal, not as the person's instruction (14.2). A refusal goes back on the bus with its reason. The registry entry carries `driven_by: <principal>`, which `top` shows; `audit.jsonl` gets one line per request with its SHA-256, the grant entry and the outcome. Results leave as a branch and a pull request, behind the holder's `policy` and `approval` hooks.
+
+### 42.4 Commands (designed)
+
+| Command | Does |
+|---|---|
+| `foremain drive grant <principal> --repo <name> --harness <h> --account <name> --max-mode <m> --max-turns <n> --max-budget-usd <x> --max-sessions <n> --expires <time>` | Writes a grant on the holder; an audit line |
+| `foremain drive revoke <principal> [--stop]` | Removes the grant; `--stop` also stops that principal's running sessions |
+| `foremain drive list` | The grants and the driven sessions |
+| `foremain drive start --on <holder> --repo <name> --harness <h> --account <name> --brief <file\|->` | Sends a signed `start` |
+| `foremain drive send <session> <text>`, `foremain drive stop <session>` | Sends a signed `send` or `stop` |
+| `foremain drive follow <session>` | State changes, asks and step summaries from the bus, through `redact` |
+
+### 42.5 From a phone (designed)
+
+The phone page offers "start from a brief": a brief a person saved on a computer, started within the device's grant and its budget. `foremain serve` authenticates the device as for every write (11.3) and hands the request to 42.2 as `phone:<device id>`.
