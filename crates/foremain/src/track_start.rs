@@ -95,12 +95,12 @@ fn git_ok(dir: &Path, args: &[&str], timeout: Duration) -> Result<String, String
 
 /// A linked worktree and its branch, from `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Wt {
-    path: PathBuf,
-    branch: Option<String>,
+pub(crate) struct Wt {
+    pub(crate) path: PathBuf,
+    pub(crate) branch: Option<String>,
 }
 
-fn worktrees(dir: &Path) -> Vec<Wt> {
+pub(crate) fn worktrees(dir: &Path) -> Vec<Wt> {
     let Some(out) = git_out(dir, &["worktree", "list", "--porcelain"]) else {
         return Vec::new();
     };
@@ -234,13 +234,20 @@ fn ensure_worktree(
         if has_branch {
             git_ok(main, &["worktree", "add", &wt_s, branch], GIT_QUERY)?;
         } else {
-            let fetched = git_ok(main, &["fetch", "-q", "origin", &trunk], GIT_QUERY).is_ok();
+            let has_origin = git_out(main, &["remote", "get-url", "origin"]).is_some();
+            let fetched =
+                has_origin && git_ok(main, &["fetch", "-q", "origin", &trunk], GIT_QUERY).is_ok();
             let base = if fetched {
                 format!("origin/{trunk}")
             } else {
                 trunk.clone()
             };
-            if !fetched {
+            if !has_origin {
+                say!(
+                    io.err,
+                    "note: no remote \"origin\"; starting from the local {trunk}"
+                );
+            } else if !fetched {
                 say!(
                     io.err,
                     "note: could not fetch origin/{trunk}; starting from the local {trunk}"
@@ -276,6 +283,12 @@ fn start_inner(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String>
         .cloned()
         .unwrap_or_else(|| "claude-code".into());
     let repo = Repo::discover(ctx).map_err(|e| e.to_string())?;
+    if repo.config.source == foremain_core::marker::Source::None {
+        say!(
+            io.err,
+            "note: this repository is not adopted (no .foremain.yaml): the track uses the default settings and .foremain/ is not in .gitignore\n  fix: run foremain adopt in the main checkout, then commit .foremain.yaml and .gitignore"
+        );
+    }
     let main = main_root(&repo);
     let wt = main
         .join(repo.config.worktrees_dir.trim_end_matches('/'))
