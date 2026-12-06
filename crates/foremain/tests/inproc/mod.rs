@@ -1,7 +1,5 @@
 //! Fixture repos and an in-process runner for the track, config and adopt tests.
 
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;

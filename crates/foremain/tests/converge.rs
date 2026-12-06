@@ -5,7 +5,7 @@
 //! reported, not overwritten; a revert converges back; offline keeps the
 //! last applied state; `--to` holds an older commit.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

@@ -1,7 +1,7 @@
 //! The non-guard handlers of `foremain hook --harness claude-code` (design
 //! 9): session registry, track context, nudges, and the error paths.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::process::{Command, Stdio};
 

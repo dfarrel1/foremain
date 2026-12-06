@@ -9,7 +9,7 @@
 
 #![allow(clippy::too_many_lines)]
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

@@ -24,7 +24,7 @@
 // The suites are case tables: long by nature, one row per case.
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use hook_fixture::{Env, Fixture, Tally, V1_MARKER, git, init_repo};
 use serde_json::json;

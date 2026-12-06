@@ -3,7 +3,7 @@
 //! aw-seed-memories cases of today's agent-tools suite
 //! (`agent-tools/tests/run.sh`), replayed on fixture repositories.
 
-mod common;
+use crate::common;
 
 use std::fs;
 
