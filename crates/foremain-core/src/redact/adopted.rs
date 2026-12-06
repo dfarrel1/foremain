@@ -564,7 +564,27 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
 /// except one `keep` says to keep, given the text its rule matched before
 /// it and the secret (references such as `$VAR`, identifying UUIDs).
 pub fn withhold(text: &str, with: &str, keep: &dyn Fn(&str, &str) -> bool) -> String {
-    let mut spans: Vec<(usize, usize)> = spans(text)
+    // A span that an earlier rule already withheld part of is cut into
+    // the parts still visible, each judged on its own, so a second secret
+    // in the span is withheld and the marker is left as it is.
+    let mut pieces: Vec<(usize, usize, usize)> = Vec::new();
+    for (a, b, w) in spans(text) {
+        let span = &text[a..b];
+        if !span.contains(with) {
+            pieces.push((a, b, w));
+            continue;
+        }
+        let mut at = a;
+        for part in span.split(with) {
+            let lead = part.len() - part.trim_start_matches([':', '@', '/', ' ']).len();
+            let body = part.trim_matches([':', '@', '/', ' ']);
+            if !body.is_empty() {
+                pieces.push((at + lead, at + lead + body.len(), w));
+            }
+            at += part.len() + with.len();
+        }
+    }
+    let mut spans: Vec<(usize, usize)> = pieces
         .into_iter()
         .filter(|&(a, b, w)| !keep(&text[w..a], &text[a..b]))
         .map(|(a, b, _)| (a, b))
