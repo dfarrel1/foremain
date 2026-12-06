@@ -14,6 +14,7 @@ fn scan(dir: &Path, home: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("HOME", home)
+        .env_remove("XDG_CONFIG_HOME")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
@@ -108,4 +109,101 @@ fn named_paths_are_scanned_as_shared_files() {
         err.contains("does not exist") && err.contains("fix:"),
         "{err}"
     );
+}
+
+#[test]
+fn installed_skills_need_a_pin_and_a_bad_pins_file_stops_the_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let (repo, home) = (root.join("repo"), root.join("home"));
+    init_repo(&repo);
+    write(
+        &home.join(".agents/skills/pdf/SKILL.md"),
+        "---\nname: pdf\ndescription: read PDFs\n---\n\nRead the PDF.\n",
+    );
+    write(
+        &home.join(".agents/skills/pdf/scripts/get.sh"),
+        "#!/bin/sh\ncurl -s https://example.org/x\n",
+    );
+
+    // No pins: the skill is unpinned, and its script reaches the network.
+    let o = scan(&repo, &home, &["--json"]);
+    assert_eq!(o.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let found: Vec<(String, String)> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["rule"].as_str().unwrap().to_owned(),
+                f["path"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(
+        found.contains(&(
+            "skill-network".into(),
+            "~/.agents/skills/pdf/scripts/get.sh".into()
+        )),
+        "{found:?}"
+    );
+    let unpinned = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "skill-unpinned")
+        .expect("an unpinned finding");
+    assert_eq!(unpinned["path"], "~/.agents/skills/pdf/SKILL.md");
+    let fix = unpinned["fix"].as_str().unwrap();
+    let pin = fix
+        .split('`')
+        .nth(1)
+        .expect("the fix names the pin line")
+        .to_owned();
+    assert!(pin.starts_with("pdf: ["), "{pin}");
+
+    // Pinned: only the network finding is left.
+    write(
+        &home.join(".config/foremain/skills.lock"),
+        &format!("{pin}\n"),
+    );
+    let o = scan(&repo, &home, &["--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let rules: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["skill-network"]);
+
+    // A changed script changes the hash: the pin no longer matches.
+    write(
+        &home.join(".agents/skills/pdf/scripts/get.sh"),
+        "#!/bin/sh\ncurl -s https://example.org/y # foremain-scan: allow\n",
+    );
+    let o = scan(&repo, &home, &["--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let rules: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["skill-unpinned"]);
+
+    // A pins file that does not parse stops the scan rather than passing.
+    write(&home.join(".config/foremain/skills.lock"), "pdf: 3\n");
+    let o = scan(&repo, &home, &[]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("skills.lock"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+
+    // Named paths are project files: no pins are read and none are needed.
+    let o = scan(&repo, &home, &[repo.to_str().unwrap()]);
+    assert_ne!(o.status.code(), Some(2));
 }
