@@ -81,6 +81,16 @@
           "description": "An absolute path into one person's home directory.",
           "type": "string",
           "const": "home-path"
+        },
+        {
+          "description": "A script bundled in a skill that reaches the network.",
+          "type": "string",
+          "const": "skill-network"
+        },
+        {
+          "description": "An installed skill whose files match no pin the person recorded.",
+          "type": "string",
+          "const": "skill-unpinned"
         }
       ]
     }
