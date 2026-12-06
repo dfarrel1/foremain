@@ -252,6 +252,14 @@ Status words as above. "Floor" is plain git over SSH (a bare repo, or any forge 
 | Signed commits and DCO checked | designed | designed | designed | designed |
 | Pull-based convergence (section 22) | designed | designed | designed | designed |
 
+### 5.3 Harness hosts
+
+A harness host runs harness sessions for a person and drives them from its own interface. foremAIn adapts the harness inside it, not the host. Status words as in section 5.
+
+| Host | Harnesses it starts | How foremAIn loads | Status |
+|---|---|---|---|
+| T3 Code 0.1.14 | Claude Code (Claude Agent SDK), Codex CLI (app-server) | Claude: `foremain adapter install t3code` writes a plugin directory (hooks, bus MCP server, skills) and adds `--plugin-dir` to every Claude instance's launch arguments in T3 Code's settings; Codex: the instance's `$CODEX_HOME` through `adapter install codex --user` | Built: guard refusal in Full access threads under both harnesses, bus MCP tools in both, cold start and registry entry for Claude, measured against T3 Code 0.1.14 with Claude Code 2.1.337 and codex-cli 0.172.0; payloads recorded in `crates/foremain-adapters/tests/fixtures/*/*-t3code-0.1.14/` |
+
 ## 6. Language policy
 
 Rust is the default language of foremAIn. Another language is used only where it is clearly appropriate to a degree that warrants departing from the default: it is the host's native extension language, it is a markedly better fit for the job, or it gives a far simpler result. Never because of happenstance, convenience, or what the code happened to be written in before. Each exception is listed below with its reason, and `docs/languages.md` mirrors this table; CI refuses source files whose extension is not listed there.

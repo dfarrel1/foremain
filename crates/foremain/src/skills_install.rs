@@ -8,6 +8,7 @@
 //! |---|---|
 //! | Antigravity | `~/.gemini/config/skills/` (agy's global customization root) |
 //! | Codex CLI, Gemini CLI, pi | `~/.agents/skills/` (the Agent Skills location all three read) |
+//! | T3 Code (its Claude instances) | `skills/` in the plugin directory `adapter install t3code` writes |
 //!
 //! Claude Code loads `skills/` in place through its plugin and needs no copy.
 //! Each skill foremAIn writes carries a [`STAMP`] file; a skill directory
@@ -30,8 +31,19 @@ pub fn target(harness: &str, home: &Path) -> Option<PathBuf> {
     match harness {
         "antigravity" => Some(home.join(".gemini/config/skills")),
         "codex" | "gemini" | "pi" => Some(home.join(".agents/skills")),
+        "t3code" => t3code_plugin_dir(home).map(|d| d.join("skills")),
         _ => None,
     }
+}
+
+/// The plugin directory `adapter install t3code` writes for T3 Code's
+/// Claude instances: `${XDG_DATA_HOME:-<home>/.local/share}/foremain/t3code-plugin`.
+pub fn t3code_plugin_dir(home: &Path) -> Option<PathBuf> {
+    crate::shim::data_dir(
+        std::env::var("XDG_DATA_HOME").ok().as_deref(),
+        home.to_str(),
+    )
+    .map(|d| d.join("t3code-plugin"))
 }
 
 /// Skill name → (relative path within the skill → contents).
