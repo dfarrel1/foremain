@@ -211,3 +211,94 @@ fn a_plugin_directory_foremain_did_not_write_is_refused() {
     assert!(err.contains("why:") && err.contains("fix:"), "{err}");
     assert!(!h.settings().exists());
 }
+
+fn registry(f: &Fixture, name: &str) -> Value {
+    let p = f.state.join("foremain/sessions").join(name);
+    serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap()
+}
+
+fn top_json(f: &Fixture) -> Value {
+    let o = Command::new(BIN)
+        .args(["top", "--json"])
+        .current_dir(&f.plain)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &f.home)
+        .env("XDG_STATE_HOME", &f.state)
+        .env("XDG_CONFIG_HOME", f.root.join("config"))
+        .env("XDG_DATA_HOME", f.root.join("data"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("FOREMAIN_SCRATCH", "off")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice(&o.stdout).unwrap()
+}
+
+/// Sessions T3 Code starts carry `native.host = t3code` in their registry
+/// entry, from the variables T3 Code sets (`T3CODE_THREAD_ID` for Claude
+/// Code, Codex's originator for its app-server), and `top` labels them.
+#[test]
+fn t3_code_sessions_carry_their_host_into_the_registry_and_top() {
+    let f = Fixture::new();
+    let mut input = recorded("claude-code", "2.1.337-t3code-0.1.14", "session_start.json");
+    input["cwd"] = json!(f.plain);
+    let sid = input["session_id"].as_str().unwrap().to_owned();
+    let env = Env {
+        from_plugin: true,
+        ..Env::default()
+    }
+    .var(
+        "T3CODE_THREAD_ID",
+        "mcp:00000000-0000-4000-8000-000000000009",
+    );
+    assert_eq!(
+        f.hook("session.start", &f.plain, &input, &env)
+            .status
+            .code(),
+        Some(0)
+    );
+    let rec = registry(&f, &format!("claude-code-{sid}.json"));
+    assert_eq!(rec["native"]["host"], "t3code");
+    assert_eq!(
+        rec["native"]["t3code_thread"],
+        "mcp:00000000-0000-4000-8000-000000000009"
+    );
+
+    let f = Fixture::for_harness("codex");
+    let mut t3 = recorded("codex", "0.172.0-t3code-0.1.14", "session_start.json");
+    t3["cwd"] = json!(f.plain);
+    let t3_sid = t3["session_id"].as_str().unwrap().to_owned();
+    let env = Env::default().var("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "T3 Code");
+    assert_eq!(
+        f.hook("session.start", &f.plain, &t3, &env).status.code(),
+        Some(0)
+    );
+    let mut own = t3.clone();
+    own["session_id"] = json!("00000000-0000-4000-8000-00000000000a");
+    assert_eq!(
+        f.hook("session.start", &f.plain, &own, &Env::default())
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(
+        registry(&f, &format!("codex-{t3_sid}.json"))["native"]["host"],
+        "t3code"
+    );
+    assert!(registry(&f, "codex-00000000-0000-4000-8000-00000000000a.json")["native"].is_null());
+
+    let v = top_json(&f);
+    let rows = v["sessions"].as_array().unwrap();
+    let label = |sid: &str| {
+        rows.iter()
+            .find(|r| r["session_id"] == sid)
+            .unwrap_or_else(|| panic!("{sid} not in {v}"))["label"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(label(&t3_sid).ends_with(" · t3code"), "{}", label(&t3_sid));
+    assert!(!label("00000000-0000-4000-8000-00000000000a").contains("t3code"));
+}

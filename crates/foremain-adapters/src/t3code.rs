@@ -42,6 +42,29 @@ pub const MCP_FILE: &str = ".mcp.json";
 /// like the hooks.
 pub const MCP_JSON: &str = "{\n  \"mcpServers\": {\n    \"foremain-bus\": {\n      \"command\": \"foremain\",\n      \"args\": [\"bus\", \"mcp\"]\n    }\n  }\n}\n";
 
+/// The environment variable T3 Code sets in the Claude Code sessions it
+/// starts: the T3 Code thread's id.
+pub const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+/// The environment variable T3 Code sets for the Codex app-server it starts.
+pub const CODEX_ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
+/// The value T3 Code gives [`CODEX_ORIGINATOR_ENV`].
+pub const CODEX_ORIGINATOR: &str = "T3 Code";
+
+/// The host a hook runs under, from its environment: `t3code` when T3 Code
+/// started the session, with the T3 Code thread id where the harness passes
+/// it on (Claude Code does; Codex's app-server carries only the originator).
+pub fn host_from_env(
+    get: impl Fn(&str) -> Option<String>,
+) -> Option<(&'static str, Option<String>)> {
+    if let Some(t) = get(THREAD_ENV).filter(|t| !t.is_empty()) {
+        return Some((HARNESS, Some(t)));
+    }
+    if get(CODEX_ORIGINATOR_ENV).as_deref() == Some(CODEX_ORIGINATOR) {
+        return Some((HARNESS, None));
+    }
+    None
+}
+
 /// The plugin manifest for this build.
 pub fn manifest(version: &str) -> String {
     let v = json!({
@@ -344,6 +367,32 @@ mod tests {
         assert!(install(&json!([]), D).is_err());
         let bad = json!({"providerInstances": {"c": {"driver": "claudeAgent", "config": {"launchArgs": 3}}}});
         assert!(install(&bad, D).is_err());
+    }
+
+    #[test]
+    fn host_from_env_reads_what_t3_code_sets() {
+        fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        }
+        assert_eq!(
+            host_from_env(env(&[("T3CODE_THREAD_ID", "mcp:ab12")])),
+            Some(("t3code", Some("mcp:ab12".to_owned())))
+        );
+        assert_eq!(
+            host_from_env(env(&[("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "T3 Code")])),
+            Some(("t3code", None))
+        );
+        assert_eq!(
+            host_from_env(env(&[("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "other")])),
+            None
+        );
+        // T3CODE_HOME is the person's own setting, not a sign of a T3 Code session.
+        assert_eq!(host_from_env(env(&[("T3CODE_HOME", "/x")])), None);
     }
 
     #[test]
