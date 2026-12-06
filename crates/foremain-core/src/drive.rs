@@ -176,8 +176,7 @@ pub struct Signed {
     pub signer: String,
     /// The request's JSON text, byte for byte as signed.
     pub body: String,
-    /// Hex ed25519 signature over `foremain-drive-v1\n<body>`: hex, so the
-    /// bus's redaction, which keeps hexadecimal, leaves it whole.
+    /// Hex ed25519 signature over `foremain-drive-v1\n<body>`.
     pub sig: String,
 }
 
@@ -206,6 +205,11 @@ pub fn sign(key: &SigningKey, req: &Request) -> Signed {
         body,
         sig: crate::lab::rng::hex_lower(&sig.to_bytes()),
     }
+}
+
+/// Sign a request with the 32-byte seed of a bus `machine.key`.
+pub fn sign_with_seed(seed: &[u8; 32], req: &Request) -> Signed {
+    sign(&SigningKey::from_bytes(seed), req)
 }
 
 /// One grant: what one principal may do on this computer.
@@ -570,7 +574,7 @@ pub fn check(
             );
         }
     }
-    plain_fields(&req)?;
+    check_text(&req)?;
     let ask_first = grant.ask_first || party != ctx.own_party;
     let base = Allowed {
         principal: principal.clone(),
@@ -645,7 +649,11 @@ fn authenticate<'a>(
 }
 
 /// Every name is a name, no text looks like a credential, the brief fits.
-fn plain_fields(req: &Request) -> Result<(), Refusal> {
+/// The sender runs this before it signs, and the holder runs it again in
+/// [`check`]: a request travels the bus byte for byte, because the bus's
+/// redaction would change a signed body, so nothing in it may need
+/// redacting.
+pub fn check_text(req: &Request) -> Result<(), Refusal> {
     for text in [
         &req.repo,
         &req.harness,

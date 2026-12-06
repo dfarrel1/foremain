@@ -213,23 +213,28 @@ fn any_change_to_a_signed_body_breaks_the_signature() {
 }
 
 #[test]
-fn a_signed_request_crosses_the_bus_redaction_unchanged() {
-    let mut rng = Rng::new(0xd71e_0003);
-    for i in 0..200 {
+fn the_sender_check_refuses_what_the_holder_refuses() {
+    assert!(foremain_core::drive::check_text(&start_req()).is_ok());
+    for b in [
+        "use this key ghp_0123456789abcdefghijABCDEFGHIJ012345 to push",
+        "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ] {
         let r = Request {
-            nonce: format!("{:016x}{:016x}", rng.next_u64(), i),
+            brief: Some(b.into()),
             ..start_req()
         };
-        let s = sign(&key(1), &r);
-        let msg = serde_json::to_string(&s).expect("json");
-        for shared in [false, true] {
-            assert_eq!(
-                foremain_core::redact::message(&msg, shared),
-                msg,
-                "case {i}"
-            );
-        }
+        let sender = foremain_core::drive::check_text(&r).expect_err(b).code;
+        assert_eq!(sender, Code::CredentialInText, "{b}");
+        assert_eq!(code(decide(&r)), sender, "{b}");
     }
+    let r = Request {
+        repo: Some("../etc".into()),
+        ..start_req()
+    };
+    assert_eq!(
+        foremain_core::drive::check_text(&r).expect_err("path").code,
+        Code::BadName
+    );
 }
 
 #[test]
