@@ -341,6 +341,7 @@ fn tui_loop(
     let mut last_refresh: Option<Instant> = None;
     let mut cache = EventCache::default();
     let mut accounts: Vec<String> = Vec::new();
+    let mut graphs: Vec<String> = Vec::new();
     let mut snap = LensSnapshot {
         now: 0,
         sessions: Vec::new(),
@@ -358,6 +359,7 @@ fn tui_loop(
                 accounts = super::accounts::read(&ctx)
                     .map_or_else(Vec::new, |c| super::accounts::lines(&c, ctx.now));
                 accounts.extend(super::accounts::bus_lines(&ctx));
+                graphs = crate::dag::lens_lines(&ctx);
                 if guide {
                     let latest = snap.events.last().map_or(0, |e| e.ts);
                     if latest != last_guide_ts || cached_narration.is_none() {
@@ -376,7 +378,7 @@ fn tui_loop(
             last_refresh = Some(Instant::now());
         }
 
-        term.draw(|f| draw(f, &snap, &accounts, guide, scroll))
+        term.draw(|f| draw(f, &snap, &accounts, &graphs, guide, scroll))
             .map_err(|e| format!("draw: {e}"))?;
 
         if event::poll(Duration::from_millis(200)).map_err(|e| format!("poll: {e}"))?
@@ -399,6 +401,22 @@ fn tui_loop(
         }
     }
     Ok(())
+}
+
+fn graph_widget(graphs: &[String]) -> Paragraph<'_> {
+    let lines: Vec<Line> = graphs
+        .iter()
+        .take(6)
+        .map(|g| {
+            let color = if g.starts_with("  silent") {
+                Color::Yellow
+            } else {
+                Color::Gray
+            };
+            Line::from(Span::styled(g.as_str(), Style::default().fg(color)))
+        })
+        .collect();
+    Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(" Work graph "))
 }
 
 fn sessions_widget<'a>(snap: &'a LensSnapshot, accounts: &'a [String]) -> Paragraph<'a> {
@@ -441,6 +459,7 @@ fn draw(
     f: &mut ratatui::Frame,
     snap: &LensSnapshot,
     accounts: &[String],
+    graphs: &[String],
     guide: bool,
     scroll: usize,
 ) {
@@ -448,6 +467,13 @@ fn draw(
     let mut constraints = vec![Constraint::Length(5 + extra), Constraint::Min(6)];
     if !snap.open_asks.is_empty() {
         constraints.insert(1, Constraint::Length(4));
+    }
+    if !graphs.is_empty() {
+        let at = constraints.len() - 1;
+        constraints.insert(
+            at,
+            Constraint::Length(u16::try_from(graphs.len().min(6)).unwrap_or(6) + 2),
+        );
     }
     if guide {
         constraints.push(Constraint::Length(5));
@@ -482,6 +508,12 @@ fn draw(
                 .title(format!(" Needs you ({}) ", snap.open_asks.len())),
         );
         f.render_widget(asks_box, chunks[idx]);
+        idx += 1;
+    }
+
+    // Work graphs (design 43): silent nodes and the critical path.
+    if !graphs.is_empty() {
+        f.render_widget(graph_widget(graphs), chunks[idx]);
         idx += 1;
     }
 

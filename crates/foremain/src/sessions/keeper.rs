@@ -428,6 +428,7 @@ pub fn run(
     let mut last_resources: Option<Instant> = None;
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
+    let mut last_dag: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
@@ -514,6 +515,8 @@ pub fn run(
                         eprintln!("keeper: {l}");
                     }
                 }
+                // Work graphs in dag.graphs, every dag.every (design 43).
+                crate::dag::keeper_tick(&ctx, &mut last_dag);
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
                     last_review = Some(Instant::now());

@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Status",
+  "description": "`work-graph-status.v1`: one pass's status of a program.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "When (Unix seconds).",
+      "type": "integer",
+      "format": "int64"
+    },
+    "critical": {
+      "description": "Critical path, dependencies first.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "discovered": {
+      "description": "Discovered nodes.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Discovered"
+      }
+    },
+    "finish": {
+      "description": "The program's earliest finish.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "nodes": {
+      "description": "Every node in topological order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NodeStatus"
+      }
+    },
+    "program": {
+      "description": "Program.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always [`STATE_SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "suggestions": {
+      "description": "Suggestions, most critical first.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "description": "Title.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "program",
+    "title",
+    "at",
+    "finish",
+    "critical",
+    "nodes"
+  ],
+  "$defs": {
+    "Discovered": {
+      "description": "A node added because an artifact named a pull request no node names.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was found.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "from": {
+          "description": "The node whose artifact named it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "`<from>~<owner/repo#n>`.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Its owner, as the source node's.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The pull request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "pr",
+        "from",
+        "owner",
+        "at"
+      ]
+    },
+    "NodeStatus": {
+      "description": "One node in the status.",
+      "type": "object",
+      "properties": {
+        "age": {
+          "description": "Seconds since the outcome's reference time: done time, ready time or\nlast artifact.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "critical": {
+          "description": "On the critical path.",
+          "type": "boolean"
+        },
+        "evidence": {
+          "description": "What showed it done, or what was read.",
+          "type": "string"
+        },
+        "finish": {
+          "description": "Earliest finish.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "id": {
+          "description": "Node id.",
+          "type": "string"
+        },
+        "last": {
+          "description": "The newest artifact, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next_artifact_by": {
+          "description": "When the next artifact is due (ready nodes).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "outcome": {
+          "description": "Outcome.",
+          "$ref": "#/$defs/Outcome"
+        },
+        "owner": {
+          "description": "Owner now.",
+          "type": "string"
+        },
+        "owner_state": {
+          "description": "The owner session's state, when the owner is a session that is live.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rung": {
+          "description": "Ladder rung.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "slack": {
+          "description": "Slack, seconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "description": "Title.",
+          "type": "string"
+        },
+        "unchecked": {
+          "description": "Predicate not read this pass.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "outcome",
+        "owner",
+        "age",
+        "finish",
+        "slack",
+        "critical",
+        "rung"
+      ]
+    },
+    "Outcome": {
+      "description": "How a node stands.",
+      "oneOf": [
+        {
+          "description": "A dependency is not done.",
+          "type": "string",
+          "const": "waiting"
+        },
+        {
+          "description": "Ready, and producing what was expected.",
+          "type": "string",
+          "const": "on_track"
+        },
+        {
+          "description": "Ready, and producing something the graph did not expect.",
+          "type": "string",
+          "const": "diverged"
+        },
+        {
+          "description": "Ready, and nothing produced past `next_artifact_by`.",
+          "type": "string",
+          "const": "silent"
+        },
+        {
+          "description": "The predicate holds.",
+          "type": "string",
+          "const": "done"
+        }
+      ]
+    }
+  }
+}

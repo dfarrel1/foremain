@@ -20,6 +20,7 @@ pub mod claims;
 pub mod code_claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
+pub mod dag;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod drive_cmd;
@@ -428,6 +429,12 @@ pub const SURFACE: &[Group] = &[
         verbs: &["check", "fix", "status"],
     },
     Group {
+        name: "dag",
+        area: Area::Tracks,
+        about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
+        verbs: &["validate", "status", "reconcile", "approve"],
+    },
+    Group {
         name: "lab",
         area: Area::Tools,
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
@@ -564,6 +571,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
+        ["dag", verb] => dag::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
         ["drive", verb] => drive_cmd::BUILT.contains(verb),
@@ -588,6 +596,7 @@ fn own_command(name: &str) -> Option<Command> {
         "otel" => otel::command(),
         "review" => review::command(),
         "inchworm" => inchworm_cmd::command(),
+        "dag" => dag::command(),
         "lab" => lab::command(),
         "scan" => scan_cmd::command(),
         "loop" => loop_cmd::command(),
@@ -936,6 +945,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
         ("inchworm", _) => inchworm_cmd::run(gm),
+        ("dag", _) => dag::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("wait", _) => wait_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),

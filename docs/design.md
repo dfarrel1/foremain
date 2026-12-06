@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The account-holding drive (42) is designed, with its decision written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 and 9 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps, the pi and Hermes adapters), the Gemini CLI and Antigravity adapters, T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -436,6 +436,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain retention [--days N] [--apply] [--json]` | Remove what is older than the retention period from every store foremAIn writes; a dry run until `--apply`; nothing without a period (39.10) | New |
 | `foremain inchworm check <script> [--root <dir>] [--repo <clone>]... [--dry-run]`, `inchworm fix`, `inchworm status` | The gate for runs over 30 minutes: exit 0 run, 3 held, 2 unreadable input; record a fix; list held jobs (38) | `inchworm-check` beside a job runner's relay |
 | `foremain review inchworm [--config <file>] [--hours <n>] [--out-dir <dir>] [--dry-run]` | The daily inchworm doctrine review: collect the day's records into a bundle, run a model with the `inchworm-review` skill over it, write the page, post its path on the bus; the keeper starts it daily (15.10) | `inchworm-review-run`, `inchworm-review-collect` |
+| `foremain dag validate\|status\|reconcile\|approve <file>` | The work graph: a program's expected work as a file, reconciled against pull requests, CI, relay jobs, commits and the bus; silent work is woken, reassigned, then raised as an ask; the keeper runs a pass for each graph in `dag.graphs` (43) | Hand-run status checks, a lead asking each lane |
 | `foremain watch checks <pr>` / `watch deploy <id>` | Wait without a model: exit with one result line (green, red with the failing check, timed out) (section 25; designed) | New |
 | `foremain forge queue` | The merge driver: take queued pull requests in order, rebase, wait for checks, merge or drop, post the result (section 25; designed, run today as a script) | New |
 | `foremain prompt-line` | One short line for a shell prompt: track, unread bus count, pending cold start | New |
@@ -452,7 +453,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`. Today's `AGENT_*`, `AGENT_PROVIDER` and `AGENT_SESSION_ID` are read until 1.0 |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -3971,3 +3972,145 @@ The two-computer test runs two `abusd` daemons of one party over mutual TLS on 1
 ### 42.5 From a phone (designed)
 
 The phone page offers "start from a brief": a brief a person saved on a computer, started within the device's grant and its budget. `foremain serve` authenticates the device as for every write (11.3) and hands the request to 42.2 as `phone:<device id>`.
+
+## 43. The work graph and its reconciler
+
+**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/foremain-core/src/dag/`, `crates/foremain/src/dag/`) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built.
+
+Work handed between agents stalls without anyone noticing. An agent acts only when something prompts it; a bus message waits for the receiving session's next prompt, so it never wakes an idle one; and a watcher fires on an event, never on the absence of one. So an assignment sits unclaimed, a run passes and nobody records it, a merge queue sits empty, and the hours a plan expected go by with nothing produced, until a person asks. A rule or a broadcast to the agents does not fix this, because it depends on an agent remembering it at the right moment.
+
+The work graph moves that memory out of the agents. A program's expected work is a file: each piece of work is a node with an owner, the nodes it waits for, and a test that says, without a model, whether it is done. A deterministic loop, run by the keeper, reconciles the file against what can be observed (pull requests, CI runs, relay jobs, commits, bus messages, sessions) and acts on one thing only: expected work with nothing produced for longer than the graph allows. No model runs in the loop.
+
+Section 41 keeps the practice of working one program with many sessions by agreement; the work graph checks one of its hourly questions by itself, that every open piece of work has an owner and something moving, and raises the rest to a person. It enforces none of 41's other rules.
+
+### 43.1 The graph file
+
+One file per program, YAML (or JSON), schema `work-graph.v1` (`schemas/work-graph.v1.json`, generated from the Rust types by `cargo xtask schemas` as the other schemas are). It is data a person or a lead edits; the reconciler never writes it.
+
+| Field | Holds |
+|---|---|
+| `schema_version`, `program`, `title` | `1`; a short name (`[a-z0-9-]`), used for the state folder and the bus topic `dag`; a title |
+| `goal` | Optional. The node the program ends at; every other node must lead to it |
+| `escalate_to` | Where a raise goes: an ask route, `person:<handle>`, `role:<name>` or `team` (20.2) |
+| `lanes` | Named groups of sessions (`<name>: [session:<name>, ...]`) a node may be handed to on reassignment |
+| `grants` | The actions the reconciler takes, from `wake`, `reassign`, `raise`. Default `[wake, raise]`. Anything else is a suggestion only |
+| `defaults` | `expect` (how long a node takes, default `2h`), `quiet` (the longest gap between artifacts before a node is silent, default `45m`), `reassign_after` (`30m`), `raise_after` (`30m`), `discover` (`false`) |
+| `nodes` | The work, below |
+
+| Node field | Holds |
+|---|---|
+| `id`, `title` | `[A-Za-z0-9._-]`, unique; one line |
+| `owner` | `person:<handle>`, `session:<name>` (a session's name, tab name or id prefix), `lane:<name>`, or `unassigned`. Required: an unowned node says so |
+| `depends_on` | Node ids |
+| `done` | The done-predicate (43.2). Required |
+| `expect`, `quiet` | Override the defaults for this node |
+| `next` | The artifact expected next: `pr`, `commit`, `ci_run`, `relay_job`, `bus`, `any`. Default from the predicate: `pr` for the pull-request kinds, `ci_run`, `relay_job`, `commit` for a file or a tag, `any` for a command or manual node |
+| `step` | The exact next step, one line, sent in a wake. Default: the predicate in words |
+| `watch` | Extra places activity for this node shows: `prs` (`owner/repo#n`), `branches` (`owner/repo:branch`), `relay` (a job glob), `bus` (words a bus message must contain) |
+| `reassign` | `true` lets the ladder hand the node to a live worker of its lane. Default `false` |
+| `lane` | The lane a reassignment draws from, when the owner is not itself a lane |
+
+`next_artifact_by`, the time by which the next artifact is due, is derived and never written in the file: the latest of when the node became ready (never earlier than the graph's first pass, so adopting a graph mid-flight does not escalate everything at once), its last artifact, and its last escalation, plus `quiet`.
+
+**Validation** (`foremain dag validate <file>`, and before every pass) refuses the whole file, naming each problem: an id twice; a dependency on an unknown node; a cycle, printed as its path; a node with no `done` or no `owner`; a predicate that does not parse (a pull request not `owner/repo#n`, a regex that does not compile, an empty glob or argument list, a `manual` node with no approver); an orphan, which is a node with no edge in a graph of more than one node, or, when `goal` is set, a node from which the goal cannot be reached; an owner naming an unknown lane; and a value that looks like a credential (a GitHub, AWS or Slack token shape, a private key block, a `token=` or `password=` pair). A refused file leaves the last state untouched and the pass does nothing.
+
+### 43.2 Done-predicates
+
+Each kind is checked by code, never by a model. A node is done when its predicate holds; once done it stays done (the state records when and the evidence), and only `--recheck` evaluates it again.
+
+| Kind | Fields | Holds when | Read with |
+|---|---|---|---|
+| `pr_merged` | `pr: owner/repo#n` | The pull request is merged | `gh pr view` |
+| `pr_green_approved` | `pr` | Open or merged, review decision approved, and every check on its head passed or was skipped | `gh pr view` |
+| `ci_run_success` | `repo`, `workflow`, optional `branch`, `sha` | The newest completed run of the workflow on that branch (or for that commit) succeeded | `gh run list` |
+| `relay_job_exit0` | `job: <glob>`, optional `after` (RFC 3339) | A relay `runs.tsv` line whose job name matches the glob ended with exit 0 (after `after`) | The relay's queue folder (38.3), `dag.relay_root` |
+| `file_contains` | `repo` (`owner/repo`, or a local path), `path`, `regex`, optional `ref` (default the default branch) | The file at that ref matches the regex | `gh api repos/<repo>/contents/<path>`, or `git show <ref>:<path>` for a local repository |
+| `tag_exists` | `repo`, `tag` | The tag exists | `gh api repos/<repo>/git/ref/tags/<tag>`, or `git rev-parse` locally |
+| `command_exit0` | `argv`, optional `network: true`, `timeout` (default `30s`) | The command exits 0 | Run in a sandbox: on Linux `bwrap` with the whole filesystem read-only, a private `/tmp` and no network unless `network: true`; on macOS `sandbox-exec` denying file writes and, unless granted, the network. No sandbox available is an error, never an unsandboxed run. The environment is cleared to `PATH`, `HOME`, `LANG` |
+| `manual` | `approver: person:<handle>` | `foremain dag approve <file> <node>` was run by that person (their `owner` handle in config), recorded in the state with who and when | The state file |
+
+GitHub reads use the read token in the environment variable `dag.token_env` names (default `FOREMAIN_DAG_GH_TOKEN`), passed to `gh` as `GH_TOKEN`; without it, `gh`'s own login. Every GitHub answer is cached in the state folder: a merged pull request or an existing tag for good, anything else for `dag.cache_ttl` (default 5 minutes). A pass makes at most `dag.github_budget` calls (default 60); a node whose call is over the budget is shown as not checked this pass and checked first on the next.
+
+### 43.3 Each pass
+
+`foremain dag reconcile <file> --once`, or the keeper every `dag.every` (default 5 minutes) for each file in `dag.graphs`. A pass, with nothing but the clock and the readers as input:
+
+| Step | What happens |
+|---|---|
+| 1. Validate | As 43.1. A refused file ends the pass |
+| 2. Evaluate | Each node not already done: its predicate. Newly done nodes are recorded with the time and evidence |
+| 3. Plan | Critical path, earliest finish per node and the program's finish time (43.4) |
+| 4. Observe | For each ready node (every dependency done, itself not done): its artifacts since it became ready, from the readers (43.5) |
+| 5. Decide | One outcome per ready node (43.6) |
+| 6. Act | Granted actions; suggestions (43.7); every action and outcome change is a line in the audit log |
+| 7. Write | The state, `status.json` for `dag status` and lens, and one bus line on topic `dag` when an outcome changed |
+
+### 43.4 Critical path and times
+
+Each not-done node has a remaining time: its `expect` when it is not ready; when it is ready, `expect` less the time since it became ready, and never less than its `quiet` (a node past its expected time is assumed to need one more quiet interval). Its earliest finish is the latest earliest finish of its not-done dependencies (or now) plus its remaining time; a done node finishes when it was done. The program's finish is the goal's earliest finish, or the latest of the sinks' when there is no goal. A backward pass from that finish gives each node's slack; the critical path is the chain of zero-slack nodes from a ready node to the end. Times are Unix seconds, deterministic for a given state and clock.
+
+### 43.5 What counts as an artifact
+
+An artifact is something the work produced that a reader can see. Sessions being busy is not an artifact: the stall this section exists for is a busy session producing nothing for this node.
+
+| Reader | Artifacts | For which nodes |
+|---|---|---|
+| GitHub | A pull request's commits, comments, reviews and check runs, with their times; runs of a workflow on a branch; commits on a watched branch; commits that touch a `file_contains` predicate's file | The pull request of a `pr_*` predicate and `watch.prs`; `ci_run_success`'s workflow; `watch.branches`; `file_contains` |
+| Relay | `runs.tsv` lines, and entries in `queue/` and `running/`, whose job name matches the node's glob | `relay_job_exit0` and `watch.relay` |
+| Local repository | Commits that touch the file of a `file_contains` predicate on a local path, or on `HEAD` for a local `tag_exists` | Those predicates |
+| Bus | A message from the node's owner (or a member of its lane) whose text names the node id, or any message containing the node's `watch.bus` words; the reconciler's own `dag` messages are left out | Every node |
+| Sessions | Not an artifact. The owner's session state (working, waiting, stopped) is shown beside the node and decides how a wake is delivered | Nodes owned by a session |
+
+Each artifact carries its time, its kind (`pr`, `commit`, `ci_run`, `relay_job`, `bus`), who made it when known, and a one-line description.
+
+### 43.6 The three outcomes and the ladder
+
+| Outcome | When | What the reconciler does |
+|---|---|---|
+| Met | An artifact of the expected kind, by the owner or unattributed, since the last check, and before `next_artifact_by` | Nothing but recording it. The node is **on track** |
+| Diverged, progressing | Artifacts exist that the graph did not expect: another kind, or made by someone other than the owner | Records them, sets the node's expected kind to what was observed and moves `next_artifact_by` on from the newest one; with `discover: true`, a pull request named in an artifact that no node names becomes a node marked `discovered`, owned as its source node, out of the critical path until a person adds it to the file. Never escalated: the node is **diverged** |
+| Silent | `next_artifact_by` has passed with no artifact | The ladder below: the node is **silent** |
+
+The ladder climbs one rung per interval while the node stays silent, and drops back to the bottom on any artifact:
+
+| Rung | When | Action |
+|---|---|---|
+| 1. Wake | At once | A bus message to the owner (`to` the session, topic `dag`) with the node, how long it has been silent, and the exact next step; when the owner's session is idle and its ledger entry names a tmux pane, the same text is typed into that pane, so the session takes a turn. A `lane:` owner: every live member of the lane is woken. A `person:` owner gets an ask instead. Without the `wake` grant, a suggestion |
+| 2. Reassign | `reassign_after` after the wake | With the `reassign` grant and `reassign: true` on the node: the node goes to a worker of its lane by the claim rule below, who is woken with the same step, and the previous owner is told. Otherwise this rung is skipped |
+| 3. Raise | `raise_after` after rung 2 (or after the wake when 2 was skipped) | An ask (the needs-you queue: lens, `foremain asks`, the phone) routed to `escalate_to`, naming the node, the silence, who was woken and when, and the offered answers. Raised once; a new ask only after the node moves again |
+
+An unassigned node, once silent, goes straight to rung 2, and to rung 3 at once when no worker is eligible: there is nobody to wake.
+
+**The claim rule** picks one worker, deterministically: a member of the lane; live (a session row in `foremain top` that is not stopped or stalled); not the current owner; not owning another ready node of the same graph. Among those, nothing pending (the `done` group) before waiting, then the one handed a node least recently, then by name. No eligible worker means the rung is skipped. The new owner is recorded in the state, never in the graph file.
+
+### 43.7 Suggestions and grants
+
+The critical path orders what the reconciler suggests, never what it does unasked. Each pass lists, most critical first: green, approved pull requests of ready `pr_merged` nodes, to be queued for merge; queued relay jobs of ready `relay_job_exit0` nodes, to take the next slot; silent nodes whose rung needs a grant the graph does not give. Suggestions appear in `dag status`, in lens and in the bus line; nothing merges, cancels or starts a run. The grants that exist are `wake`, `reassign` and `raise`; a grant to merge or to start a relay job is designed, not built.
+
+### 43.8 State, audit and attribution
+
+| File (under `${XDG_STATE_HOME}/foremain/dag/<program>/`) | Holds |
+|---|---|
+| `state.json` | Per node: done time and evidence, when it became ready, its newest artifact, expected kind, current owner after a reassignment, ladder rung and when; discovered nodes; when each worker was last handed a node |
+| `approvals.json` | Manual approvals: node, approver, time |
+| `bus.offset` | Where the next pass starts reading the bus |
+| `cache.json` | GitHub answers with when they were read |
+| `status.json` | The last pass's status (`work-graph-status.v1`): every node with its outcome, age, owner, earliest finish and slack, the critical path, the program's finish, suggestions |
+| `audit.jsonl` | One line per action or outcome change: time, node, from and to outcome or the action, the evidence, and `by`: `foremain dag@<machine>` with the graph file and its content hash, so each action is traceable to the rule and the file that caused it |
+
+Bus messages are posted as agent `dag-<program>` under the person's own `owner` and `party`; an ask is raised from session `dag-<program>-<node>` with the same attribution, so each node has at most one open ask.
+
+### 43.9 Commands
+
+| Command | Does |
+|---|---|
+| `foremain dag validate <file>` | Validation only; exit 1 with each problem |
+| `foremain dag status <file> [--json] [--offline]` | Evaluates and plans without acting or writing the state: done, on track, diverged, silent and waiting, with ages, the critical path and the finish time. `--offline` reads only the cache and the state |
+| `foremain dag reconcile <file> [--once] [--dry-run] [--recheck]` | One pass (43.3) with `--once`, else a pass every `dag.every`. `--dry-run` prints the actions it would take and writes nothing |
+| `foremain dag approve <file> <node>` | Records a `manual` node's approval by the person running it; refused unless they are its approver |
+| (keeper) | `dag.graphs` in the user config lists the files; every `dag.every` the keeper runs a pass for each |
+| `foremain lens` | A work graph panel per program from `status.json`: silent nodes first, then the critical path |
+
+### 43.10 Security
+
+The graph holds no secret: validation refuses credential shapes, and a predicate names a token only by the environment variable it is read from. `command_exit0` runs read-only and offline unless the node grants the network. GitHub predicates use the configured read token and only read. The reconciler never merges, pushes, cancels or deletes; its writes are its own state folder, bus messages, asks, and text typed into a session's pane under the `wake` grant.

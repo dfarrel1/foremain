@@ -20,6 +20,7 @@ pub mod config_scan;
 pub mod continuity;
 pub mod converge;
 pub mod converge_peripheral;
+pub mod dag;
 pub mod doctor;
 pub mod drive;
 pub mod edit_diff;
