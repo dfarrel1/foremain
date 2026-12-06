@@ -16,7 +16,7 @@
 
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

@@ -2,8 +2,6 @@
 //! directories, the caller's git config kept out, and two repos, one carrying
 //! a version 1 marker and one without.
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -49,7 +47,7 @@ pub const V1_MARKER: &str = "version: 1\nworktrees_dir: .claude/worktrees\n";
 
 #[derive(Debug)]
 pub struct Fixture {
-    pub tmp: tempfile::TempDir,
+    _tmp: tempfile::TempDir,
     pub root: PathBuf,
     /// A repo carrying `.claude/agent-workflow.yaml`.
     pub repo: PathBuf,
@@ -100,7 +98,7 @@ impl Fixture {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         Fixture {
-            tmp,
+            _tmp: tmp,
             root,
             repo,
             plain,

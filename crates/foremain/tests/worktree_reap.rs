@@ -5,7 +5,7 @@
 //! no confirmation). Where the design deliberately changed behavior, the
 //! test says so.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

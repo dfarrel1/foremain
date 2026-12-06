@@ -2,7 +2,7 @@
 //! adapter install/status/uninstall (project and `--user`), foreign entry
 //! preservation, bus delivery, and session registry presence.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::io::Write;
 use std::path::Path;

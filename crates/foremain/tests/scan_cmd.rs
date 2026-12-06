@@ -1,7 +1,7 @@
 //! `foremain scan` (design 15.8): reads harness configuration, prints each
 //! finding with why and fix, and exits 1 on any finding.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::Path;
 use std::process::{Command, Output};

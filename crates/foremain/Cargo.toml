@@ -7,10 +7,25 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+# The tests are one binary (tests/it.rs) plus the live forge tests, not one
+# binary per file: each binary links the whole library.
+autotests = false
 
 [[bin]]
 name = "foremain"
 path = "src/main.rs"
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[[test]]
+name = "forge_live"
+path = "tests/forge_live.rs"
+
+[[test]]
+name = "forge_github_live"
+path = "tests/forge_github_live.rs"
 
 [dependencies]
 clap.workspace = true

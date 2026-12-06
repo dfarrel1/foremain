@@ -5,7 +5,7 @@
 //! teammate A holds, by `issue take`, `issue check`, `track start --issue`
 //! and the agent hooks, and every refusal names A.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

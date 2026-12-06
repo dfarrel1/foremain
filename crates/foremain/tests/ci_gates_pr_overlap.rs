@@ -2,7 +2,7 @@
 //! `ci/check-claude-md-size.sh` and `ci/check-no-agent-references.sh`) and
 //! `foremain pr overlap` (today's `pr-overlap`), on fixture repositories.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

@@ -5,7 +5,7 @@
 //! (`stop_hook_active: true`), with the fixture's directory and session put
 //! in.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::Path;
 
