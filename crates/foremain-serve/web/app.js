@@ -90,7 +90,7 @@ function renderAsks(asks, skipped) {
 }
 
 function renderSessions(rows, now) {
-  const s = $("sessions");
+  const s = $("session-list");
   s.replaceChildren();
   if (!rows.length) { s.append(el("p", "No sessions.", "meta")); return; }
   for (const r of rows) {
@@ -101,6 +101,16 @@ function renderSessions(rows, now) {
     if (r.last_said) c.append(el("p", r.last_said, "why"));
     s.append(c);
   }
+}
+
+// Start a session from a brief saved on the computer (design 42.5): names only, from this device's grant.
+function fill(id, names) { const sel = $(id), keep = sel.value; sel.replaceChildren(...names.map((n) => el("option", n))); if (names.includes(keep)) sel.value = keep; }
+function renderDrive(d, device) {
+  const g = d && device && (d.phones || {})["phone:" + device.id], briefs = (d && d.briefs) || [], f = $("drive");
+  f.hidden = !g || !briefs.length;
+  if (f.hidden) return;
+  fill("drive-brief", briefs); fill("drive-repo", g.repos || []); fill("drive-harness", g.harnesses || []); fill("drive-account", g.accounts || []);
+  f.querySelector("button").disabled = !online;
 }
 
 function renderBus(bus) {
@@ -127,6 +137,7 @@ function render(v, fetchedAt) {
   const now = v.now || Math.floor(Date.now() / 1000);
   renderAsks(v.asks || [], v.asks_skipped || []);
   renderSessions(v.sessions || [], now);
+  renderDrive(v.drive, v.device);
   renderBus(v.bus);
   renderStatus(v.status, v.loops);
   if (online) banner((v.device ? v.device.name + " · " : "") + "updated " + new Date(fetchedAt).toLocaleTimeString(), false);
@@ -178,6 +189,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       await refresh();
     } catch (err) { banner(err.message, true); }
   });
+  $("drive").addEventListener("submit", (e) => { e.preventDefault(); const v = (id) => $("drive-" + id).value;
+    call("/api/drive/start", { brief: v("brief"), repo: v("repo"), harness: v("harness"), account: v("account") }).then((r) => { banner(r.ok, false); return refresh(); }).catch((err) => banner(err.message, true)); });
   $("notify").addEventListener("click", () => notifications().catch((e) => banner(e.message, true)));
   window.addEventListener("hashchange", refresh);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

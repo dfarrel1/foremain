@@ -58,6 +58,39 @@ pub trait Backend: Send + Sync + 'static {
     /// POST one encrypted Web Push message (design 11.4); returns the push
     /// service's HTTP status.
     fn send_push(&self, req: &crate::webpush::PushRequest) -> Result<u16, String>;
+    /// Start a session from a brief saved on this computer, under the
+    /// device's drive grant (design 42.5); returns a one-line result.
+    fn drive_start(&self, device: &str, start: &DriveStart) -> Result<String, String> {
+        let _ = (device, start);
+        Err("starting sessions is not available on this server".into())
+    }
+}
+
+/// What a phone sends to start a session: names only. The brief is one a
+/// person saved on the computer; the repository, harness and account must
+/// be in the device's grant there.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveStart {
+    /// The saved brief's name.
+    pub brief: String,
+    /// Repository name.
+    pub repo: String,
+    /// Harness.
+    pub harness: String,
+    /// Account name.
+    pub account: String,
+}
+
+/// A name a phone may send: 1 to 64 of `A-Z a-z 0-9 . _ -`, starting with
+/// a letter or digit, never `..`.
+fn plain_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// How the server runs.
@@ -336,6 +369,39 @@ async fn dismiss(
     }
 }
 
+async fn drive_start(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    body: axum::Json<DriveStart>,
+) -> Response {
+    let d = match app.writer(&h) {
+        Ok(d) => d,
+        Err(f) => return f.into_response(),
+    };
+    let start = body.0;
+    if ![&start.brief, &start.repo, &start.harness, &start.account]
+        .iter()
+        .all(|n| plain_name(n))
+    {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "brief, repo, harness and account are names",
+        );
+    }
+    let (a, id, s2) = (app.clone(), d.id.clone(), start.clone());
+    match blocking(move || a.backend.drive_start(&id, &s2)).await {
+        Ok(Ok(msg)) => {
+            app.record(&d, "drive start", &start.brief, &msg);
+            axum::Json(json!({ "ok": msg })).into_response()
+        }
+        Ok(Err(e)) => {
+            app.log_action(&d, "drive start refused", &start.brief, &e);
+            fail(StatusCode::FORBIDDEN, &e)
+        }
+        Err(f) => f.into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 struct PostBody {
     level: String,
@@ -509,6 +575,7 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         .route("/api/asks/{id}/answer", post(answer))
         .route("/api/asks/{id}/dismiss", post(dismiss))
         .route("/api/bus", post(bus_post))
+        .route("/api/drive/start", post(drive_start))
         .route("/api/push", get(push_info))
         .route("/api/push/subscribe", post(push_subscribe))
         .route("/api/push/unsubscribe", post(push_unsubscribe))

@@ -556,7 +556,7 @@ The page reads the session registry and the bus. Because every computer publishe
 
 | Screen | Shows | Actions |
 |---|---|---|
-| Sessions | Every session of every harness on every computer, waiting-for-you first, then working, then idle; repo, track, last activity | Open the session's asks and recent bus lines |
+| Sessions | Every session of every harness on every computer, waiting-for-you first, then working, then idle; repo, track, last activity | Open the session's asks and recent bus lines; start a session from a brief saved on the computer, within the device's drive grant (42.5) |
 | Asks | The needs-you queue | One tap on an offered answer, or a short typed answer; dismiss. The answer is delivered into the asking session's next turn by its `prompt.submit` hook, the same path as `foremain asks answer` |
 | Bus | Recent messages per bus | Post `info` or `warn`, to all or `--to session:<id>` |
 | Status | Pending cold starts, Overwatch, keeper, bus daemon, last close-out verdict per repo | None |
@@ -798,7 +798,7 @@ foremAIn holds no secrets and is not a credential manager. It states how credent
 |---|---|---|---|
 | Hooks and guards | A hook prints a secret into the agent's context; a guard is bypassed by an unusual command shape | Hook output passes through `redact`; guards parse bash with `brush-parser` and refuse on destructive tokens when parsing fails; the `git` shim and git hooks cover agents without pre-tool hooks | Harness permission rules and sandbox as the first line |
 | Bus across machines | A stolen machine key posts as that machine; traffic is read in transit; too much context leaves a machine | ed25519 signatures checked against `trust.json`; mutual TLS required (daemon refuses to start without it); shared namespaces drop `cwd` and `host`; MCP posts to shared namespaces refused by default; removing a machine from `trust.json` refuses its signatures at once, and the daemon exits so its unit restarts it with access control that no longer admits that machine's certificate name (39.5 C9) | Where machine keys are stored; network placement of `abusd` |
-| Phone app | A stolen phone or leaked device key; cross-site requests; replayed writes; exposure to the internet | Per-device keys, stored hashed, revocable one by one; same-origin and key header; nonce and 60-second freshness on every write; private-network listener with trusted HTTPS only (11.3); answers, bus posts and loop start/stop are the only writes; every action posted to the bus with the device id | Phone screen lock; the tailnet or VPN's own device approval |
+| Phone app | A stolen phone or leaked device key; cross-site requests; replayed writes; exposure to the internet | Per-device keys, stored hashed, revocable one by one; same-origin and key header; nonce and 60-second freshness on every write; private-network listener with trusted HTTPS only (11.3); answers, bus posts, loop start/stop and starting a session from a saved brief within the device's drive grant (42.5) are the only writes; every action posted to the bus with the device id | Phone screen lock; the tailnet or VPN's own device approval |
 | Session transcripts | Secrets pasted into prompts or printed in tool output; foremAIn republishing them | foremAIn reads transcripts only for summaries; every read passes through `redact`; `sessions.publish_text` is off, so summaries carry no prompt or reply text; lens and the phone show only redacted text | `redact` rules for the person's own credential formats |
 | Adapters writing other tools' config | Clobbered settings; a widened permission; a trust check bypassed | Tagged merge, dry run by default, exact removal (13.5); never a trust-bypass flag; `foremain scan` reports permission-skipping settings | Review of the shown diff |
 | Keep/discard loop runner | An unattended agent runs up cost, reaches the network, or edits outside its surface | Own worktree; required `max_budget_usd` and `max_turns`; scope enforced before and after each iteration; network not granted unless the program file says so and the harness sandbox supports it; never merges | The harness's sandbox (for example Codex workspace-write) and the `policy` hook |
@@ -3873,7 +3873,7 @@ Decided 5 Dec 2026, effective at once, from the inchworm research: constraint fi
 
 ## 42. Account-holding drive
 
-One computer holds the harness logins: Claude Code's config directories, the Codex login. Another computer, or a phone paired with `foremain serve`, starts an agent session there, sends it messages, follows it and stops it. Credentials never leave the holding computer, a grant can do nothing but start, prompt and stop sessions, and every action is attributed. Status: the decision (42.2) is **written** (`foremain_core::drive`, tests in `crates/foremain-core/tests/drive_check.rs`); the command, the keeper's execution and the phone route (42.3 to 42.5) are **designed**.
+One computer holds the harness logins: Claude Code's config directories, the Codex login. Another computer, or a phone paired with `foremain serve`, starts an agent session there, sends it messages, follows it and stops it. Credentials never leave the holding computer, a grant can do nothing but start, prompt and stop sessions, and every action is attributed. Status: the decision (42.2), the command and the holder's execution for computers of one party (42.3, 42.4) are **written** (`foremain_core::drive`, `crates/foremain/src/drive_cmd.rs`; tests in `crates/foremain-core/tests/drive_check.rs` and the two-computer test `crates/foremain/tests/drive_e2e.rs`, with a stand-in harness); the phone route (42.5) is **written** (tested through the running server with a stand-in harness: `a_phone_starts_a_session_from_a_saved_brief_within_its_grant` in `crates/foremain/tests/serve_cli.rs`, and the route's checks in `crates/foremain-serve/tests/server.rs`); requests across parties are **designed**.
 
 Remote workers (23) are the other direction: the computer with the credentials sends work to a computer with none. Here the computer with the credentials receives requests and decides each one itself.
 
@@ -3904,6 +3904,7 @@ Remote workers (23) are the other direction: the computer with the credentials s
 | Never wider than the grant | Over 5,000 seeded random requests and grants, every allowed decision is inside the signer's grant on every axis | `no_decision_is_wider_than_its_grant` |
 | Send and stop reach only the principal's own sessions | The session must have been started by the same principal; `send` and `stop` carry no repository, harness, account, mode or cap | `send_and_stop_reach_only_sessions_this_principal_started` |
 | Another person asks first | A principal of another party always gets `ask_first`, whatever the grant says | `another_partys_request_always_asks_first` |
+| The sender refuses what the holder would | The sender runs `check_text` before signing and posts the request byte for byte, since the bus's redaction would change a signed body; the holder runs the same check again | `the_sender_check_refuses_what_the_holder_refuses` |
 | A phone is bound to its own grant | A phone request is decided under `phone:<device id>` after `foremain serve` checked its device key, nonce and time (11.3) | `a_phone_request_is_bound_to_its_device_grant` |
 
 When `mode` is absent the session runs at `ask` or the grant's cap, whichever is lower; absent turns and budget take the grant's caps.
@@ -3928,11 +3929,11 @@ grants:
     ask_first: false
 ```
 
-### 42.3 On the holder (designed)
+### 42.3 On the holder
 
-The session keeper reads `drive.request` events from the bus, decides each with 42.2, and records the nonce. A `start` runs `foremain track start` in the repository (worktree, baseline check, the track's owner is the requester's person), then starts the harness headless under the named account's config directory (`claude -p` with `CLAUDE_CONFIG_DIR`, `codex exec` with `CODEX_HOME`) with foremAIn's adapter hooks installed, so the guards run on every tool call. The brief enters the session framed as a request from the named principal, not as the person's instruction (14.2). A refusal goes back on the bus with its reason. The registry entry carries `driven_by: <principal>`, which `top` shows; `audit.jsonl` gets one line per request with its SHA-256, the grant entry and the outcome. Results leave as a branch and a pull request, behind the holder's `policy` and `approval` hooks.
+The session keeper, each pass, and `foremain drive tick` read requests (topic `drive`, namespace `internal`) addressed to this computer from the bus, decides each with 42.2, and records the nonce. A `start` runs `foremain track start` in the repository (worktree, baseline check, the track's owner is the requester's person), then starts the harness headless under the named account's config directory (`claude -p` with `CLAUDE_CONFIG_DIR`, `codex exec` with `CODEX_HOME`) with foremAIn's adapter hooks installed, so the guards run on every tool call. The brief enters the session framed as a request from the named principal, not as the person's instruction (14.2). A refusal goes back on the bus with its reason. The harness gets `FOREMAIN_DRIVEN_BY=<principal>` in its environment and the outcome goes back on the bus (topic `drive-result`), keyed `request_id`; showing `driven_by` in the registry and `top` is designed; `audit.jsonl` gets one line per request with its SHA-256, the grant entry and the outcome. Results leave as a branch and a pull request, behind the holder's `policy` and `approval` hooks.
 
-### 42.4 Commands (designed)
+### 42.4 Commands
 
 | Command | Does |
 |---|---|
@@ -3941,8 +3942,24 @@ The session keeper reads `drive.request` events from the bus, decides each with 
 | `foremain drive list` | The grants and the driven sessions |
 | `foremain drive start --on <holder> --repo <name> --harness <h> --account <name> --brief <file\|->` | Sends a signed `start` |
 | `foremain drive send <session> <text>`, `foremain drive stop <session>` | Sends a signed `send` or `stop` |
-| `foremain drive follow <session>` | State changes, asks and step summaries from the bus, through `redact` |
+| `foremain drive follow <session>` | Outcomes and state changes from the bus, through `redact` |
+| `foremain drive tick`, `foremain drive approve <request id>` | On the holder: one pass over new requests (the keeper runs it); start a held request |
 
-### 42.5 From a phone (designed)
+What the written holder does, and the choices it makes where 42.2 leaves room:
 
-The phone page offers "start from a brief": a brief a person saved on a computer, started within the device's grant and its budget. `foremain serve` authenticates the device as for every write (11.3) and hands the request to 42.2 as `phone:<device id>`.
+| Point | Behaviour |
+|---|---|
+| Off | With no grant and nothing held, requests are passed over and not answered; a request that arrived before the holder first looked is never acted on later |
+| Replay | The nonce is recorded before the holder acts, and a refused request's nonce too, for 15 minutes, longer than any request lives |
+| On the bus | A request is posted byte for byte (it carries nothing redaction would change: `check_text`); outcomes and state changes are posted through the bus's redaction |
+| Start | `foremain track start d-<nonce> --no-launch` in the granted repository, then `claude -p --session-id <id> --permission-mode plan\|default\|acceptEdits --max-turns N --max-budget-usd X` with `CLAUDE_CONFIG_DIR` set to the account's directory (`~/.claude` for `default`, `~/.claude-acct-<name>`), or `codex exec --sandbox read-only\|workspace-write -C <worktree>` with `CODEX_HOME`; the process runs in its own process group with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` removed from its environment |
+| Send | Claude Code only: the text waits until the current run ends, then `claude -p --resume <id>` runs it with the same caps |
+| Stop and revoke | `TERM` to the session's process group; `revoke --stop` does so for every running session of the principal |
+| Ask first | A start from a grant with `ask_first`, or from another party, is held until `foremain drive approve <request id>` on the holder, which decides it again against the grant as it is then |
+| Audit | One `audit.jsonl` line per request (`kind: drive`, the principal, the request's SHA-256, the outcome), per grant and per revoke |
+
+The two-computer test runs two `abusd` daemons of one party over mutual TLS on 127.0.0.1 and a stand-in `claude`: no grant, nothing starts; with a grant the session starts under the account's directory in a track worktree with the requested caps; the account file's content and the account directory's name are on neither bus; the outcome reaches the sender; a resent envelope is refused as a replay; `revoke --stop` ends the session and later requests start nothing.
+
+### 42.5 From a phone
+
+The Sessions screen offers "Start a session" when the device has a grant (`phone:<device id>`) and the computer has saved briefs (`${XDG_CONFIG_HOME}/foremain/briefs/<name>.md`). The phone sends four names, `POST /api/drive/start` with `brief`, `repo`, `harness` and `account`, and never brief text: the route refuses any other field and any value that is not a name. `foremain serve` checks the device key, origin, nonce and time as for every write (11.3); the computer reads the saved brief, builds the request and decides it with 42.2 as `phone:<device id>`, with the grant's caps. A grant with `ask_first` refuses a phone start; the person starts it on the computer. The action goes to `actions.log` and the bus, and one `audit.jsonl` line names the device and the brief.

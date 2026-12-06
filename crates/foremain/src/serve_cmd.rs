@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_serve::devices::Store;
-use foremain_serve::server::{self, Backend, Settings};
+use foremain_serve::server::{self, Backend, DriveStart, Settings};
 use foremain_serve::{listen, unix_now};
 use serde_json::{Value, json};
 
@@ -671,6 +671,10 @@ impl Backend for Local {
                 "push": self.push.clone(),
             },
             "loops": { "built": false },
+            "drive": {
+                "briefs": crate::drive_cmd::briefs(&foremain_bus::env::Env::from_process()),
+                "phones": crate::drive_cmd::phone_grants(&foremain_bus::env::Env::from_process()),
+            },
         });
         // Everything the phone is shown, and every push made from it, is
         // free of credentials and personal data (design 14.3, 39.4).
@@ -745,6 +749,17 @@ impl Backend for Local {
         } else {
             Err(format!("push: ntfy answered {}", r.status))
         }
+    }
+
+    fn drive_start(&self, device: &str, start: &DriveStart) -> Result<String, String> {
+        let p = crate::drive_cmd::PhoneStart {
+            brief: start.brief.clone(),
+            repo: start.repo.clone(),
+            harness: start.harness.clone(),
+            account: start.account.clone(),
+        };
+        let env = foremain_bus::env::Env::from_process();
+        crate::drive_cmd::phone_start(&env, &self.cwd, self.bus.as_deref(), device, &p)
     }
 
     fn send_push(&self, req: &foremain_serve::webpush::PushRequest) -> Result<u16, String> {
