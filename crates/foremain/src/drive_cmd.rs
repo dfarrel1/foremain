@@ -618,6 +618,20 @@ fn decide(
     signed: &Signed,
     now: i64,
 ) -> Result<Result<Allowed, drive::Refusal>, String> {
+    decide_from(env, cfg, grants, Some(signed), None, &signed.body, now)
+}
+
+/// Decide a request from the bus (`signed`) or from a phone `foremain
+/// serve` authenticated (`device`), with the holder's current facts.
+fn decide_from(
+    env: &Env,
+    cfg: &foremain_bus::location::Config,
+    grants: &GrantFile,
+    signed: Option<&Signed>,
+    device: Option<&str>,
+    body: &str,
+    now: i64,
+) -> Result<Result<Allowed, drive::Refusal>, String> {
     let sd = state_dir(env)?;
     let mut nonces: BTreeMap<String, i64> = read_json(&sd.join("nonces.json"));
     nonces.retain(|_, t| now - *t <= NONCE_KEEP_SECS);
@@ -641,19 +655,20 @@ fn decide(
         running: &running,
         session_owner: &owner,
     };
-    let d = drive::check(
-        Origin::Signed {
+    let origin = match (signed, device) {
+        (Some(signed), _) => Origin::Signed {
             signed,
             trust: &trust,
         },
-        grants,
-        &ctx,
-    );
+        (None, Some(device)) => Origin::Phone { device, body },
+        (None, None) => return Err("drive: a request with no origin".into()),
+    };
+    let d = drive::check(origin, grants, &ctx);
     if let Ok(a) = &d {
         // The nonce is recorded before anything is done, so a crash between
         // the two cannot let the same request act twice.
         nonces.insert(a.nonce.clone(), now);
-    } else if let Ok(v) = serde_json::from_str::<serde_json::Value>(&signed.body)
+    } else if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
         && let Some(n) = v.get("nonce").and_then(|n| n.as_str())
         && n.len() <= 128
     {
@@ -1070,5 +1085,134 @@ pub fn keeper_pass(dir: &Path, bus: &str) -> Vec<String> {
     match tick(&env, dir, Some(bus), now()) {
         Ok(l) => l,
         Err(e) => vec![e],
+    }
+}
+
+// ---------- from a phone (design 42.5) ----------
+
+/// What a phone sends to start a session: names only, never text. The
+/// brief is one a person saved on this computer, in
+/// `${XDG_CONFIG_HOME}/foremain/briefs/<name>.md`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneStart {
+    /// The saved brief's name.
+    pub brief: String,
+    /// Repository name from the device's grant.
+    pub repo: String,
+    /// Harness.
+    pub harness: String,
+    /// Account name.
+    pub account: String,
+}
+
+/// The briefs saved on this computer, by name.
+pub fn briefs(env: &Env) -> Vec<String> {
+    let Ok(dir) = paths(env).config().map(|d| d.join("briefs")) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()?
+                .strip_suffix(".md")
+                .map(str::to_owned)
+        })
+        .filter(|n| drive::valid_name(n))
+        .collect();
+    v.sort();
+    v
+}
+
+/// What each paired phone's grant allows, for the phone page.
+pub fn phone_grants(env: &Env) -> serde_json::Value {
+    let Ok(g) = load_grants(env) else {
+        return json!({});
+    };
+    let m: serde_json::Map<String, serde_json::Value> = g
+        .grants
+        .iter()
+        .filter(|x| x.principal.starts_with("phone:"))
+        .map(|x| {
+            (
+                x.principal.clone(),
+                json!({"repos": x.repos, "harnesses": x.harnesses, "accounts": x.accounts}),
+            )
+        })
+        .collect();
+    serde_json::Value::Object(m)
+}
+
+/// Start a session for a phone `foremain serve` authenticated: the request
+/// is built here from the saved brief and decided as `phone:<device>`.
+pub fn phone_start(
+    env: &Env,
+    dir: &Path,
+    bus: Option<&str>,
+    device: &str,
+    p: &PhoneStart,
+) -> Result<String, String> {
+    if !drive::valid_name(&p.brief) {
+        return Err(format!("drive: brief {:?} is not a name", p.brief));
+    }
+    let file = paths(env)
+        .config()
+        .map_err(|e| e.to_string())?
+        .join("briefs")
+        .join(format!("{}.md", p.brief));
+    let text =
+        fs::read_to_string(&file).map_err(|_| format!("drive: no saved brief {}", p.brief))?;
+    let now = now();
+    let cfg = foremain_bus::location::load_config(env).map_err(|e| format!("drive: {e}"))?;
+    let req = Request {
+        schema_version: drive::SCHEMA_VERSION,
+        nonce: nonce()?,
+        verb: Verb::Start,
+        holder: cfg.machine.clone(),
+        issued: utc_seconds(now),
+        expires: utc_seconds(now + 60),
+        repo: Some(p.repo.clone()),
+        harness: Some(p.harness.clone()),
+        account: Some(p.account.clone()),
+        mode: None,
+        max_turns: None,
+        max_budget_usd: None,
+        session: None,
+        brief: Some(text),
+    };
+    let body = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    let grants = load_grants(env)?;
+    let principal = format!("phone:{device}");
+    let outcome = match decide_from(env, &cfg, &grants, None, Some(device), &body, now)? {
+        Err(r) => json!({"ok": false, "code": format!("{:?}", r.code), "why": r.why}),
+        Ok(a) if a.ask_first => {
+            json!({"ok": false, "code": "AskFirst", "why": "this phone's grant asks the person first; start it on the computer"})
+        }
+        Ok(a) => act(env, &a)?,
+    };
+    let mut msg = outcome.clone();
+    msg["request_id"] = json!(req.nonce);
+    msg["signer_id"] = json!(principal);
+    // The outcome goes on the bus when this computer has one; the audit line
+    // is written either way.
+    let _ = post(env, dir, bus, RESULT_TOPIC, &msg.to_string());
+    audit(
+        env,
+        &json!({"ts": utc_seconds(now), "kind": "drive", "principal": principal, "nonce": req.nonce, "brief": p.brief, "outcome": outcome}),
+    );
+    if outcome["ok"] == json!(true) {
+        Ok(format!(
+            "started {}",
+            outcome["session"].as_str().unwrap_or("")
+        ))
+    } else {
+        Err(format!(
+            "drive: refused ({}): {}",
+            outcome["code"].as_str().unwrap_or(""),
+            outcome["why"].as_str().unwrap_or("")
+        ))
     }
 }

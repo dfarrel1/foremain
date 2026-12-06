@@ -30,7 +30,17 @@
     <p>On the computer, run <code>foremain serve pair --name &lt;device&gt;</code> and open the link it shows, or scan its code.</p>
   </section>
   <section id="asks"></section>
-  <section id="sessions" hidden></section>
+  <section id="sessions" hidden>
+    <form id="drive" hidden>
+      <h2>Start a session</h2>
+      <select id="drive-brief" aria-label="Saved brief"></select>
+      <select id="drive-repo" aria-label="Repository"></select>
+      <select id="drive-harness" aria-label="Harness"></select>
+      <select id="drive-account" aria-label="Account"></select>
+      <button type="submit">Start</button>
+    </form>
+    <div id="session-list"></div>
+  </section>
   <section id="bus" hidden>
     <ol id="bus-lines"></ol>
     <form id="post">

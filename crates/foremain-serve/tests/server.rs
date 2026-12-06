@@ -63,6 +63,21 @@ impl Backend for Fake {
             .push(format!("notify {url} {body}"));
         Ok(())
     }
+    fn drive_start(
+        &self,
+        device: &str,
+        start: &foremain_serve::server::DriveStart,
+    ) -> Result<String, String> {
+        self.calls.lock().unwrap().push(format!(
+            "drive {device} {} {} {} {}",
+            start.brief, start.repo, start.harness, start.account
+        ));
+        if start.repo == "not-granted" {
+            Err("drive: refused (RepoNotGranted)".into())
+        } else {
+            Ok("started d-1".into())
+        }
+    }
     fn send_push(&self, req: &PushRequest) -> Result<u16, String> {
         self.pushes.lock().unwrap().push(req.clone());
         Ok(if req.endpoint.contains("/gone") {
@@ -552,4 +567,52 @@ async fn a_subscription_the_push_service_calls_gone_is_dropped() {
     let r = t.fake.pushes.lock().unwrap()[0].clone();
     let payload: Value = serde_json::from_slice(&phone.decrypt(&r.body)).unwrap();
     assert_eq!(payload["body"], "new ask from api: Ship it?");
+}
+
+/// Design 42.5: a phone starts a session by naming a saved brief and what
+/// its grant allows; the route takes names only, behind the same device
+/// key, origin, nonce and time checks as every write.
+#[tokio::test]
+async fn a_phone_starts_a_session_with_names_only_behind_the_write_checks() {
+    let t = T::new();
+    let ok = json!({"brief": "fix-tests", "repo": "widgets", "harness": "claude-code", "account": "work"});
+    let (s, _, _) = t.send(t.post("/api/drive/start", "not-a-key", &ok)).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "an unpaired phone");
+    let key = t.paired().await;
+    let mut r = t.post("/api/drive/start", &key, &ok);
+    r.headers_mut()
+        .insert("origin", "https://evil.example.com".parse().unwrap());
+    assert_eq!(t.send(r).await.0, StatusCode::FORBIDDEN, "another origin");
+    for bad in [
+        json!({"brief": "../../.ssh/id", "repo": "widgets", "harness": "claude-code", "account": "work"}),
+        json!({"brief": "fix-tests", "repo": "/srv/widgets", "harness": "claude-code", "account": "work"}),
+        json!({"brief": "fix-tests", "repo": "widgets", "harness": "claude-code", "account": "-rf"}),
+    ] {
+        let (s, v, _) = t.send(t.post("/api/drive/start", &key, &bad)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad} {v}");
+    }
+    let text = json!({"brief": "fix-tests", "repo": "widgets", "harness": "claude-code", "account": "work", "text": "do something else"});
+    let (s, _, _) = t.send(t.post("/api/drive/start", &key, &text)).await;
+    assert!(s.is_client_error(), "a phone cannot send brief text: {s}");
+    let (s, v, _) = t.send(t.post("/api/drive/start", &key, &ok)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut refused = ok.clone();
+    refused["repo"] = json!("not-granted");
+    let (s, _, _) = t.send(t.post("/api/drive/start", &key, &refused)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let calls: Vec<String> = t
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("drive"))
+        .collect();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(
+        calls[0].starts_with("drive ") && calls[0].ends_with(" fix-tests widgets claude-code work"),
+        "{calls:?}"
+    );
+    let log = std::fs::read_to_string(t.dir.join("actions.log")).unwrap();
+    assert!(
+        log.contains("\"action\":\"drive start\"") && log.contains("drive start refused"),
+        "{log}"
+    );
 }
