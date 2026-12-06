@@ -252,3 +252,38 @@ fn recorded_stop_inputs_carry_the_turn_chain() {
         assert_eq!(e.continuing, continuing, "codex {file}");
     }
 }
+
+/// Payloads T3 Code's threads sent the hooks (T3 Code 0.1.14 driving Claude
+/// Code 2.1.337 through the Claude Agent SDK and Codex 0.172.0 through its
+/// app-server) parse with their session, directory and transcript.
+#[test]
+fn recorded_t3_code_events_parse() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let files = [
+        ("session_start.json", EventKind::SessionStart),
+        ("user_prompt_submit.json", EventKind::PromptSubmit),
+        ("pre_tool_use_bash.json", EventKind::ToolBefore),
+        ("stop.json", EventKind::TurnEnd),
+    ];
+    for (harness, version) in [
+        ("claude-code", "2.1.337-t3code-0.1.14"),
+        ("codex", "0.172.0-t3code-0.1.14"),
+    ] {
+        for (file, kind) in files {
+            let text =
+                std::fs::read_to_string(base.join(harness).join(version).join(file)).unwrap();
+            let e = match harness {
+                "claude-code" => claude_code::parse_input(kind, &text),
+                _ => codex::parse_input(kind, &text),
+            }
+            .unwrap();
+            assert!(e.session_id.is_some(), "{harness} {file}");
+            assert_eq!(
+                e.cwd.as_deref(),
+                Some("/srv/src/example.com/acme/widgets"),
+                "{harness} {file}"
+            );
+            assert!(e.transcript.is_some(), "{harness} {file}: transcript_path");
+        }
+    }
+}
