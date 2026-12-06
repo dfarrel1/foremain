@@ -27,8 +27,23 @@ env:
   DIST_VERSION: "0.34.0"
 
 jobs:
+  # A release never ships a skill measured to make the agent worse: every
+  # published delta in the README's skill eval table is at or above zero.
+  skill-evals:
+    name: published skill eval deltas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: no published skill eval delta below zero (design 15.5)
+        run: cargo xtask eval-published
+
   build:
     name: build ${{ matrix.name }}
+    needs: skill-evals
     strategy:
       fail-fast: true
       matrix:

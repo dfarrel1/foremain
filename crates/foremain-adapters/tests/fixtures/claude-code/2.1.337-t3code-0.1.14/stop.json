@@ -1,0 +1,16 @@
+{
+  "session_id": "61ed0710-7e83-435d-8034-e91bc2e78ef7",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7.jsonl",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7/scratchpad",
+  "prompt_id": "5694d343-d3b7-46f1-8607-ed0e2477763d",
+  "permission_mode": "bypassPermissions",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The hook refused the command, so I stopped without retrying or overriding it.",
+  "background_tasks": [],
+  "session_crons": []
+}

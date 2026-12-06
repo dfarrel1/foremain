@@ -1,0 +1,8 @@
+{
+  "session_id": "61ed0710-7e83-435d-8034-e91bc2e78ef7",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7.jsonl",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7/scratchpad",
+  "hook_event_name": "SessionStart",
+  "source": "startup"
+}
