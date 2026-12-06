@@ -1,0 +1,77 @@
+Run coding agents on serious engineering work, with a person in charge
+
+Usage: foremain <COMMAND>
+
+Repo and CI:
+  doctor       Dependencies, PATH order and config directories
+  config       The effective config; migrate a version 1 marker
+  adopt        Write .foremain.yaml and the ignore lines for foremAIn's runtime state
+  ci           CI gates
+  code-claims  Check code claims ("X does Y", cited as path:line) at a commit
+  scan         Scan agent configuration of every installed harness
+
+Guards and hooks:
+  adapter      Write, remove or show one harness's wiring; dry run by default
+  run          Start any agent with session registration, cold start and a post-exit check
+  hook         Every hook, for every harness
+  git-hook     Git hook dispatcher: foremAIn's checks, then the repo's own hook
+
+Tracks:
+  track        Track records and worktree per track
+  issue        Take, release, list and check issues, so teammates and their agents never work on the same one
+
+Sessions:
+  status       Job runners' slots, jobs the inchworm check holds, stalled sessions and open pull requests' checks, one line each; the keeper posts it to the bus when a line changes
+  top          Live view of every session of every harness
+  lens         Live side-pane view of any harness's actions, asks and optional local guide
+  asks         The needs-you queue in a terminal
+  map          Text work map: tracks, sessions, open asks, recent bus traffic
+  sessions     Find, reopen, name and publish sessions
+
+Bus:
+  bus          Post and read messages between sessions
+  wait         Wait in the shell for a change, then print one line (no model turn polls)
+
+Forge and convergence:
+  converge     Pull this machine's desired state from a signed git repo and converge
+  forge        The repository's forge: status, pull requests, checks, reviews, signed notes
+
+Tools:
+  worktree     Remove worktrees whose branch is proven merged
+  coldstart    Leave, run, view or remove this repo's cold-start marker
+  closeout     The cleanliness checks, each result, and the verdict
+  next-id      Next free record number across every remote branch
+  memory       Copy missing memory seeds; report the memory index size
+  scratch      Report and clean session temp space
+  pr           Predict which open PRs conflict
+  prose        Advisory scan of a draft for phrases and references a cold reader cannot use
+  fun          Draw a card; check flashcards against their source docs
+  loop         The keep/discard loop
+  review       Read-only review of this change in a fresh headless turn; `review inchworm`: the daily doctrine review
+  inchworm     The inchworm gate for runs over 30 minutes
+  lab          Controlled experiments on teams of agents
+
+Audit:
+  audit        The biggest measured sources of agent waste on this computer's logs, each with its fix
+  usage        Token use by every session, from the harnesses' own records
+  retention    Remove what is older than the retention period from every store foremAIn writes; a dry run until --apply
+  otel         OpenTelemetry export of sessions, model calls, tool calls and hooks
+
+Peripheral awareness:
+  peripheral   Peripheral awareness: the instructions, memory, skills, plugins, hooks and settings sessions start with, per machine; `foremain converge` places them [alias: context]
+
+Team mode:
+  team         A team of people, each with their own party, machines and agents
+
+Phone page:
+  serve        Serve the phone page on a private listener
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Start here:
+  foremain doctor                     Check dependencies, PATH order and config directories
+  foremain adapter install <harness>  Wire a harness to foremAIn (shows the change; --apply writes it)
+  foremain adopt                      Write .foremain.yaml and the ignore lines in this repository
+  foremain track start <name>         Start a track: its record, branch and worktree
