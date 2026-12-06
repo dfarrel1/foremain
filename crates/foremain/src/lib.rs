@@ -22,6 +22,7 @@ pub mod config_cmd;
 pub mod converge_cmd;
 pub mod doctor;
 pub mod doctor_codex;
+pub mod drive_cmd;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
@@ -263,6 +264,11 @@ pub const SURFACE: &[Group] = &[
         verbs: &["status", "pr", "note"],
     },
     Group {
+        name: "drive",
+        about: "Start, prompt and stop sessions on the computer that holds the accounts",
+        verbs: drive_cmd::BUILT,
+    },
+    Group {
         name: "serve",
         about: "Serve the phone page on a private listener",
         verbs: &["run", "pair", "revoke", "status"],
@@ -449,6 +455,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
+        ["drive", verb] => drive_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
@@ -461,6 +468,7 @@ fn own_command(name: &str) -> Option<Command> {
         "forge" => forge_cmd::command(),
         "team" => team_cmd::command(),
         "serve" => serve_cmd::command(),
+        "drive" => drive_cmd::command(),
         "audit" => audit::command(),
         "usage" => usage::command(),
         "retention" => retention_cmd::command(),
@@ -721,6 +729,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("forge", _) => forge_cmd::run(gm),
         ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("drive", _) => drive_cmd::run(gm),
         ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("retention", _) => retention_cmd::run(gm),

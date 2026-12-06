@@ -3873,7 +3873,7 @@ Decided 5 Dec 2026, effective at once, from the inchworm research: constraint fi
 
 ## 42. Account-holding drive
 
-One computer holds the harness logins: Claude Code's config directories, the Codex login. Another computer, or a phone paired with `foremain serve`, starts an agent session there, sends it messages, follows it and stops it. Credentials never leave the holding computer, a grant can do nothing but start, prompt and stop sessions, and every action is attributed. Status: the decision (42.2) is **written** (`foremain_core::drive`, tests in `crates/foremain-core/tests/drive_check.rs`); the command, the keeper's execution and the phone route (42.3 to 42.5) are **designed**.
+One computer holds the harness logins: Claude Code's config directories, the Codex login. Another computer, or a phone paired with `foremain serve`, starts an agent session there, sends it messages, follows it and stops it. Credentials never leave the holding computer, a grant can do nothing but start, prompt and stop sessions, and every action is attributed. Status: the decision (42.2), the command and the holder's execution for computers of one party (42.3, 42.4) are **written** (`foremain_core::drive`, `crates/foremain/src/drive_cmd.rs`; tests in `crates/foremain-core/tests/drive_check.rs` and the two-computer test `crates/foremain/tests/drive_e2e.rs`, with a stand-in harness); requests across parties and the phone route (42.5) are **designed**.
 
 Remote workers (23) are the other direction: the computer with the credentials sends work to a computer with none. Here the computer with the credentials receives requests and decides each one itself.
 
@@ -3929,11 +3929,11 @@ grants:
     ask_first: false
 ```
 
-### 42.3 On the holder (designed)
+### 42.3 On the holder
 
-The session keeper reads `drive.request` events from the bus, decides each with 42.2, and records the nonce. A `start` runs `foremain track start` in the repository (worktree, baseline check, the track's owner is the requester's person), then starts the harness headless under the named account's config directory (`claude -p` with `CLAUDE_CONFIG_DIR`, `codex exec` with `CODEX_HOME`) with foremAIn's adapter hooks installed, so the guards run on every tool call. The brief enters the session framed as a request from the named principal, not as the person's instruction (14.2). A refusal goes back on the bus with its reason. The registry entry carries `driven_by: <principal>`, which `top` shows; `audit.jsonl` gets one line per request with its SHA-256, the grant entry and the outcome. Results leave as a branch and a pull request, behind the holder's `policy` and `approval` hooks.
+The session keeper, each pass, and `foremain drive tick` read requests (topic `drive`, namespace `internal`) addressed to this computer from the bus, decides each with 42.2, and records the nonce. A `start` runs `foremain track start` in the repository (worktree, baseline check, the track's owner is the requester's person), then starts the harness headless under the named account's config directory (`claude -p` with `CLAUDE_CONFIG_DIR`, `codex exec` with `CODEX_HOME`) with foremAIn's adapter hooks installed, so the guards run on every tool call. The brief enters the session framed as a request from the named principal, not as the person's instruction (14.2). A refusal goes back on the bus with its reason. The harness gets `FOREMAIN_DRIVEN_BY=<principal>` in its environment and the outcome goes back on the bus (topic `drive-result`), keyed `request_id`; showing `driven_by` in the registry and `top` is designed; `audit.jsonl` gets one line per request with its SHA-256, the grant entry and the outcome. Results leave as a branch and a pull request, behind the holder's `policy` and `approval` hooks.
 
-### 42.4 Commands (designed)
+### 42.4 Commands
 
 | Command | Does |
 |---|---|
@@ -3942,7 +3942,23 @@ The session keeper reads `drive.request` events from the bus, decides each with 
 | `foremain drive list` | The grants and the driven sessions |
 | `foremain drive start --on <holder> --repo <name> --harness <h> --account <name> --brief <file\|->` | Sends a signed `start` |
 | `foremain drive send <session> <text>`, `foremain drive stop <session>` | Sends a signed `send` or `stop` |
-| `foremain drive follow <session>` | State changes, asks and step summaries from the bus, through `redact` |
+| `foremain drive follow <session>` | Outcomes and state changes from the bus, through `redact` |
+| `foremain drive tick`, `foremain drive approve <request id>` | On the holder: one pass over new requests (the keeper runs it); start a held request |
+
+What the written holder does, and the choices it makes where 42.2 leaves room:
+
+| Point | Behaviour |
+|---|---|
+| Off | With no grant and nothing held, requests are passed over and not answered; a request that arrived before the holder first looked is never acted on later |
+| Replay | The nonce is recorded before the holder acts, and a refused request's nonce too, for 15 minutes, longer than any request lives |
+| On the bus | A request is posted byte for byte (it carries nothing redaction would change: `check_text`); outcomes and state changes are posted through the bus's redaction |
+| Start | `foremain track start d-<nonce> --no-launch` in the granted repository, then `claude -p --session-id <id> --permission-mode plan\|default\|acceptEdits --max-turns N --max-budget-usd X` with `CLAUDE_CONFIG_DIR` set to the account's directory (`~/.claude` for `default`, `~/.claude-acct-<name>`), or `codex exec --sandbox read-only\|workspace-write -C <worktree>` with `CODEX_HOME`; the process runs in its own process group with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` removed from its environment |
+| Send | Claude Code only: the text waits until the current run ends, then `claude -p --resume <id>` runs it with the same caps |
+| Stop and revoke | `TERM` to the session's process group; `revoke --stop` does so for every running session of the principal |
+| Ask first | A start from a grant with `ask_first`, or from another party, is held until `foremain drive approve <request id>` on the holder, which decides it again against the grant as it is then |
+| Audit | One `audit.jsonl` line per request (`kind: drive`, the principal, the request's SHA-256, the outcome), per grant and per revoke |
+
+The two-computer test runs two `abusd` daemons of one party over mutual TLS on 127.0.0.1 and a stand-in `claude`: no grant, nothing starts; with a grant the session starts under the account's directory in a track worktree with the requested caps; the account file's content and the account directory's name are on neither bus; the outcome reaches the sender; a resent envelope is refused as a replay; `revoke --stop` ends the session and later requests start nothing.
 
 ### 42.5 From a phone (designed)
 

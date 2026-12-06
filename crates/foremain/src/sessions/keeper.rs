@@ -405,6 +405,15 @@ fn fleet_once(ctx: &Ctx) {
     }
 }
 
+/// Requests to drive sessions here (design 42), when a bus is configured.
+fn drive_pass(ctx: &Ctx) {
+    if let Some(bus) = ctx.config.bus.as_deref() {
+        for l in crate::drive_cmd::keeper_pass(&ctx.home, bus) {
+            eprintln!("keeper: {l}");
+        }
+    }
+}
+
 /// The keeper loop. Never returns unless `once`.
 pub fn run(
     ctx_fn: &dyn Fn() -> Result<Ctx, String>,
@@ -448,6 +457,7 @@ pub fn run(
                         eprintln!("keeper: Overwatch: {e}");
                     }
                 }
+                drive_pass(&ctx);
                 if let Some(bus) = ctx.config.bus.clone()
                     && last_publish.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
