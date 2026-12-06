@@ -42,6 +42,8 @@ T3 Code runs agent sessions on one machine and lets a desktop app, a browser or 
 | Claude Code | Plugins enabled in the instance's Claude config directory, and plugins named by `--plugin-dir` in the instance's launch arguments. `foremain adapter install t3code` writes a plugin directory and adds it to every Claude instance | Guard refusal in a Full access thread (`permission_mode: bypassPermissions`), cold start context at session start, registry entry, `turn.end`; tools `bus_post` and `bus_read` |
 | Codex CLI | The instance's Codex home (`~/.codex` unless the instance names one): `hooks.json` once trusted with Codex's `/hooks`, and `[mcp_servers]` in `config.toml` | Guard refusal (exit 2); tools `bus_post` and `bus_read` |
 
+Sessions T3 Code starts say so: their registry entry carries `native.host: t3code` (and `native.t3code_thread`, the T3 Code thread id, for Claude Code), read from the variables T3 Code sets in the session (`T3CODE_THREAD_ID` for Claude Code, `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=T3 Code` for Codex's app-server), and `foremain top` shows them as `<name> · t3code`.
+
 ### Using foremAIn with T3 Code
 
 On the machine that runs T3 Code, with `foremain` on the `PATH` T3 Code's server runs with:

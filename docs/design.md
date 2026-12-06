@@ -258,7 +258,7 @@ A harness host runs harness sessions for a person and drives them from its own i
 
 | Host | Harnesses it starts | How foremAIn loads | Status |
 |---|---|---|---|
-| T3 Code 0.1.14 | Claude Code (Claude Agent SDK), Codex CLI (app-server) | Claude: `foremain adapter install t3code` writes a plugin directory (hooks, bus MCP server, skills) and adds `--plugin-dir` to every Claude instance's launch arguments in T3 Code's settings; Codex: the instance's `$CODEX_HOME` through `adapter install codex --user` | Built: guard refusal in Full access threads under both harnesses, bus MCP tools in both, cold start and registry entry for Claude, measured against T3 Code 0.1.14 with Claude Code 2.1.337 and codex-cli 0.172.0; payloads recorded in `crates/foremain-adapters/tests/fixtures/*/*-t3code-0.1.14/` |
+| T3 Code 0.1.14 | Claude Code (Claude Agent SDK), Codex CLI (app-server) | Claude: `foremain adapter install t3code` writes a plugin directory (hooks, bus MCP server, skills) and adds `--plugin-dir` to every Claude instance's launch arguments in T3 Code's settings; Codex: the instance's `$CODEX_HOME` through `adapter install codex --user` | Built: guard refusal in Full access threads under both harnesses, bus MCP tools in both, cold start and registry entry for Claude, and the registry's `native.host: t3code` (from `T3CODE_THREAD_ID` or Codex's originator variable) that `top` shows as `<name> · t3code` for both, measured against T3 Code 0.1.14 with Claude Code 2.1.337 and codex-cli 0.172.0; payloads recorded in `crates/foremain-adapters/tests/fixtures/*/*-t3code-0.1.14/` |
 
 ## 6. Language policy
 
