@@ -3904,6 +3904,7 @@ Remote workers (23) are the other direction: the computer with the credentials s
 | Never wider than the grant | Over 5,000 seeded random requests and grants, every allowed decision is inside the signer's grant on every axis | `no_decision_is_wider_than_its_grant` |
 | Send and stop reach only the principal's own sessions | The session must have been started by the same principal; `send` and `stop` carry no repository, harness, account, mode or cap | `send_and_stop_reach_only_sessions_this_principal_started` |
 | Another person asks first | A principal of another party always gets `ask_first`, whatever the grant says | `another_partys_request_always_asks_first` |
+| The sender refuses what the holder would | The sender runs `check_text` before signing and posts the request byte for byte, since the bus's redaction would change a signed body; the holder runs the same check again | `the_sender_check_refuses_what_the_holder_refuses` |
 | A phone is bound to its own grant | A phone request is decided under `phone:<device id>` after `foremain serve` checked its device key, nonce and time (11.3) | `a_phone_request_is_bound_to_its_device_grant` |
 
 When `mode` is absent the session runs at `ask` or the grant's cap, whichever is lower; absent turns and budget take the grant's caps.
