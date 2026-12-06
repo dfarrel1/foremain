@@ -613,6 +613,14 @@ fn looks_random(s: &str) -> bool {
     (mixed || one_case) && !path
 }
 
+/// Whether a secret an adopted rule found, after `before` in its match, is
+/// kept: a reference (`$VAR`), a UUID that identifies, or the user name of
+/// a URL (`https://bot:[withheld]@`), which the URL rule keeps by design.
+fn keep_adopted(before: &str, v: &str) -> bool {
+    let url_user = before.ends_with("://") || before.ends_with("//");
+    url_user || is_reference(v) || uuid_identifier(before, v)
+}
+
 /// Withhold credentials in `input`, keeping its layout.
 pub fn secrets(input: &str) -> String {
     let s = PRIVATE_KEY.replace_all(input, WITHHELD_KEY);
@@ -701,11 +709,7 @@ pub fn secrets(input: &str) -> String {
             c[0].to_owned()
         }
     });
-    // A span an earlier rule already withheld part of is left as it is:
-    // `https://bot:[withheld]@` keeps its user name.
-    adopted::withhold(&s, WITHHELD, &|before, v| {
-        v.contains(WITHHELD) || is_reference(v) || uuid_identifier(before, v)
-    })
+    adopted::withhold(&s, WITHHELD, &keep_adopted)
 }
 
 /// The second half of [`secrets`]: quoted values beside a credential name,
@@ -880,6 +884,25 @@ pub fn message(msg: &str, personal_data: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_span_partly_withheld_still_withholds_its_other_secret_part() {
+        // The URL rule withholds the password; Microsoft's URL-credential
+        // pattern then covers `user:[withheld]`: the user name stays.
+        assert_eq!(
+            secrets("git clone https://bot:s3cr3t@example.com/r.git"),
+            "git clone https://bot:[withheld]@example.com/r.git"
+        );
+        // A span with a marker and a second, still-visible secret: the
+        // second part is withheld, the marker left as it is.
+        let text = format!(
+            "x: ghp_{}:{WITHHELD}",
+            "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+        );
+        let out = adopted::withhold(&text, WITHHELD, &keep_adopted);
+        assert!(!out.contains("ghp_A1b2"), "{out}");
+        assert!(out.ends_with(WITHHELD), "{out}");
+    }
 
     #[test]
     fn references_counts_and_layout_are_kept() {
