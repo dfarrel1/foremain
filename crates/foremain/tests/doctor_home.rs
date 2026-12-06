@@ -172,3 +172,119 @@ fn a_required_isolation_refuses_to_serve_install_or_join_on_a_personal_home() {
     assert!(!home.join(".config/systemd").exists(), "a unit was written");
     assert_eq!(fs::read_dir(home).unwrap().count(), before);
 }
+
+fn check_id(o: &Output, id: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("a {id} check"))
+}
+
+fn doctor_in(home: &Path, dir: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_foremain"))
+        .args(["doctor", "--json"])
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+/// Every check carries the fields the report schema requires, and a
+/// warning never fails doctor.
+fn assert_report(o: &Output) {
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["schema_version"], 1);
+    for c in v["checks"].as_array().unwrap() {
+        assert!(c["id"].is_string() && c["what"].is_string(), "{c}");
+        assert!(
+            ["ok", "warn", "fail"].contains(&c["status"].as_str().unwrap()),
+            "{c}"
+        );
+    }
+    assert_eq!(o.status.success(), v["ok"].as_bool().unwrap());
+}
+
+#[test]
+fn repo_adopted_warns_in_a_repo_without_a_marker_and_skips_outside_one() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let o = doctor_in(&home, &home);
+    assert_report(&o);
+    let c = check_id(&o, "repo.adopted");
+    assert_eq!(c["status"], "ok", "{c}");
+    assert!(
+        c["what"]
+            .as_str()
+            .unwrap()
+            .contains("not in a git repository"),
+        "{c}"
+    );
+
+    let repo = t.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let g = Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(g.success());
+    let o = doctor_in(&home, &repo);
+    assert_report(&o);
+    assert!(o.status.success(), "a warning failed doctor");
+    let c = check_id(&o, "repo.adopted");
+    assert_eq!(c["status"], "warn", "{c}");
+    assert!(
+        c["fix"].as_str().unwrap().starts_with("foremain adopt"),
+        "{c}"
+    );
+
+    put(&repo, ".foremain.yaml", "schema_version: 2\n");
+    let o = doctor_in(&home, &repo);
+    let c = check_id(&o, "repo.adopted");
+    assert_eq!(c["status"], "ok", "{c}");
+}
+
+#[test]
+fn harness_wired_warns_until_a_harness_is_wired() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let o = doctor(home);
+    assert_report(&o);
+    let c = check_id(&o, "harness.wired");
+    assert_eq!(c["status"], "warn", "{c}");
+    assert!(
+        c["fix"]
+            .as_str()
+            .unwrap()
+            .contains("foremain adapter install <harness>"),
+        "{c}"
+    );
+
+    let o = run(home, &["adapter", "install", "codex", "--user", "--apply"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = doctor(home);
+    assert_report(&o);
+    let c = check_id(&o, "harness.wired");
+    assert_eq!(c["status"], "ok", "{c}");
+    assert_eq!(c["what"], "wired: codex", "{c}");
+
+    put(
+        home,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"foremain@foremain":true}}"#,
+    );
+    let c = check_id(&doctor(home), "harness.wired");
+    assert_eq!(c["what"], "wired: claude-code, codex", "{c}");
+}
