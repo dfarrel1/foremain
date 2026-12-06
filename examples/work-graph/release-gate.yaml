@@ -1,0 +1,142 @@
+# A work graph for a release push (design 43): close a 1.0 gate and tag the
+# release. Every name here is a fixture: the repository example-org/builder,
+# the sessions lane-a to lane-c and fix-101 to fix-103, the person lead.
+#
+#   foremain dag validate examples/work-graph/release-gate.yaml
+#   foremain dag status examples/work-graph/release-gate.yaml
+#
+# Shape: three fixes are the prerequisites of release 0.18.0; each open gate
+# row is then measured by a relay run on 0.18.0, recorded by a pull request,
+# and shows as measured in the gate document; a deciding batch settles two
+# rows that need a decision first; the lead closes the gate; 1.0 is tagged.
+schema_version: 1
+program: builder-1-0
+title: builder 1.0, the gate closed and the release tagged
+goal: release-1-0
+escalate_to: person:lead
+grants: [wake, raise]
+lanes:
+  gate-lanes: ["session:lane-a", "session:lane-b", "session:lane-c"]
+defaults:
+  expect: 2h
+  quiet: 45m
+  reassign_after: 30m
+  raise_after: 30m
+
+nodes:
+  # Release 0.18.0 and its prerequisites.
+  - id: fix-101
+    title: standup refuses a joining site
+    owner: session:fix-101
+    expect: 1h
+    done: {kind: pr_merged, pr: "example-org/builder#101"}
+  - id: fix-102
+    title: join-node refuses a read-only joiner
+    owner: session:fix-102
+    expect: 1h
+    done: {kind: pr_merged, pr: "example-org/builder#102"}
+  - id: fix-103
+    title: an empty token-name variable is refused
+    owner: session:fix-103
+    expect: 1h
+    done: {kind: pr_merged, pr: "example-org/builder#103"}
+  - id: release-0-18
+    title: release 0.18.0
+    owner: person:lead
+    depends_on: [fix-101, fix-102, fix-103]
+    expect: 45m
+    next: ci_run
+    step: run the release workflow for 0.18.0
+    done: {kind: tag_exists, repo: example-org/builder, tag: builder/v0.18.0}
+
+  # Row J22: hardware tier for the network tap.
+  - id: j22-run
+    title: J22 measured on 0.18.0 on the hardware tier
+    owner: lane:gate-lanes
+    reassign: true
+    depends_on: [release-0-18]
+    expect: 3h
+    quiet: 1h
+    step: submit the j22-hw job on the 0.18.0 binary to the relay
+    done: {kind: relay_job_exit0, job: "j22-hw-*"}
+  - id: j22-record
+    title: J22's record pull request
+    owner: lane:gate-lanes
+    reassign: true
+    depends_on: [j22-run]
+    expect: 1h
+    done: {kind: pr_merged, pr: "example-org/builder#120"}
+  - id: j22-row
+    title: the gate document says J22 is measured
+    owner: lane:gate-lanes
+    depends_on: [j22-record]
+    expect: 15m
+    done: {kind: file_contains, repo: example-org/builder, path: docs/gate.md, regex: '\| J22 \|[^|]*\| measured'}
+
+  # Row J12: hardware tier for the small-computer builder.
+  - id: j12-run
+    title: J12 measured on 0.18.0 on the hardware tier
+    owner: lane:gate-lanes
+    reassign: true
+    depends_on: [release-0-18]
+    expect: 3h
+    quiet: 1h
+    done: {kind: relay_job_exit0, job: "j12-hw-*"}
+  - id: j12-record
+    title: J12's record pull request
+    owner: lane:gate-lanes
+    reassign: true
+    depends_on: [j12-run]
+    expect: 1h
+    done: {kind: pr_merged, pr: "example-org/builder#121"}
+  - id: j12-row
+    title: the gate document says J12 is measured
+    owner: lane:gate-lanes
+    depends_on: [j12-record]
+    expect: 15m
+    done: {kind: file_contains, repo: example-org/builder, path: docs/gate.md, regex: '\| J12 \|[^|]*\| measured'}
+
+  # Rows I4 and I6 need a decision on their deciding path before they can
+  # be measured: a batch of probes, then the batch's pull request approved.
+  - id: decide-probes
+    title: the deciding-path probes for I4 and I6 pass
+    owner: session:lane-c
+    lane: gate-lanes
+    reassign: true
+    expect: 2h
+    done: {kind: relay_job_exit0, job: "i4-i6-decide-*-probe-*"}
+  - id: decide-batch
+    title: the deciding-path batch is green and approved
+    owner: session:lane-c
+    depends_on: [decide-probes]
+    expect: 1h
+    done: {kind: pr_green_approved, pr: "example-org/builder#130"}
+  - id: i4-row
+    title: the gate document says I4 is measured
+    owner: session:lane-c
+    depends_on: [decide-batch, release-0-18]
+    expect: 2h
+    watch: {relay: ["i4-measure-*"]}
+    done: {kind: file_contains, repo: example-org/builder, path: docs/gate.md, regex: '\| I4 \|[^|]*\| measured'}
+  - id: i6-row
+    title: the gate document says I6 is measured
+    owner: session:lane-c
+    depends_on: [decide-batch, release-0-18]
+    expect: 2h
+    watch: {relay: ["i6-measure-*"]}
+    done: {kind: file_contains, repo: example-org/builder, path: docs/gate.md, regex: '\| I6 \|[^|]*\| measured'}
+
+  # Close the gate and tag 1.0.
+  - id: gate-closed
+    title: the lead reads the gate and closes it
+    owner: person:lead
+    depends_on: [j22-row, j12-row, i4-row, i6-row]
+    expect: 30m
+    done: {kind: manual, approver: "person:lead"}
+  - id: release-1-0
+    title: release 1.0.0
+    owner: person:lead
+    depends_on: [gate-closed]
+    expect: 45m
+    next: ci_run
+    done: {kind: tag_exists, repo: example-org/builder, tag: builder/v1.0.0}

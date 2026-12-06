@@ -1,0 +1,520 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkGraph",
+  "description": "`work-graph.v1`: one program's expected work.",
+  "type": "object",
+  "properties": {
+    "defaults": {
+      "description": "Defaults for every node.",
+      "$ref": "#/$defs/Defaults",
+      "default": {
+        "discover": false
+      }
+    },
+    "escalate_to": {
+      "description": "Ask route for a raise: `self`, `person:<handle>`, `role:<name>` or\n`team`. Empty means `self`.",
+      "type": "string",
+      "default": ""
+    },
+    "goal": {
+      "description": "The node the program ends at; every other node must lead to it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "grants": {
+      "description": "The actions the reconciler takes; anything else is a suggestion.",
+      "type": "array",
+      "default": [
+        "wake",
+        "raise"
+      ],
+      "items": {
+        "$ref": "#/$defs/Grant"
+      }
+    },
+    "lanes": {
+      "description": "Named groups of sessions (`session:<name>`) a node may be handed to.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "default": {}
+    },
+    "nodes": {
+      "description": "The work.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Node"
+      }
+    },
+    "program": {
+      "description": "Short name, `[a-z0-9-]`: the state folder and the bus topic's subject.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "title": {
+      "description": "One-line title.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "program",
+    "nodes"
+  ],
+  "$defs": {
+    "ArtifactKind": {
+      "description": "What kind of thing a node's work produced.",
+      "oneOf": [
+        {
+          "description": "Activity on a pull request: a commit, comment, review or check.",
+          "type": "string",
+          "const": "pr"
+        },
+        {
+          "description": "A commit on a branch.",
+          "type": "string",
+          "const": "commit"
+        },
+        {
+          "description": "A CI workflow run.",
+          "type": "string",
+          "const": "ci_run"
+        },
+        {
+          "description": "A relay job queued, running or ended.",
+          "type": "string",
+          "const": "relay_job"
+        },
+        {
+          "description": "A bus message.",
+          "type": "string",
+          "const": "bus"
+        },
+        {
+          "description": "Any of these.",
+          "type": "string",
+          "const": "any"
+        }
+      ]
+    },
+    "Defaults": {
+      "description": "Defaults for every node.",
+      "type": "object",
+      "properties": {
+        "discover": {
+          "description": "Add a node for a pull request an artifact names and no node does.",
+          "type": "boolean",
+          "default": false
+        },
+        "expect": {
+          "description": "Expected length of a node (`2h`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quiet": {
+          "description": "Longest gap between artifacts before a ready node is silent (`45m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raise_after": {
+          "description": "Wait after the previous rung before raising (`30m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reassign_after": {
+          "description": "Wait after a wake before reassigning (`30m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Grant": {
+      "description": "An action the reconciler may take without asking.",
+      "oneOf": [
+        {
+          "description": "Message the owner, and type into its pane when it is idle.",
+          "type": "string",
+          "const": "wake"
+        },
+        {
+          "description": "Hand a silent node to a live worker of its lane.",
+          "type": "string",
+          "const": "reassign"
+        },
+        {
+          "description": "Raise an ask to a person.",
+          "type": "string",
+          "const": "raise"
+        }
+      ]
+    },
+    "Node": {
+      "description": "One piece of work.",
+      "type": "object",
+      "properties": {
+        "depends_on": {
+          "description": "Node ids this one waits for.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "done": {
+          "description": "The done-predicate.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Predicate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expect": {
+          "description": "Expected length, overriding the default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "`[A-Za-z0-9._-]`, unique in the graph.",
+          "type": "string"
+        },
+        "lane": {
+          "description": "The lane a reassignment draws from, when the owner is not a lane.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "The artifact expected next; default from the predicate.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "owner": {
+          "description": "`person:<handle>`, `session:<name>`, `lane:<name>` or `unassigned`.",
+          "type": "string",
+          "default": ""
+        },
+        "quiet": {
+          "description": "Longest gap between artifacts, overriding the default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reassign": {
+          "description": "The ladder may hand the node to a worker of its lane.",
+          "type": "boolean",
+          "default": false
+        },
+        "step": {
+          "description": "The exact next step, sent in a wake.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "One line.",
+          "type": "string",
+          "default": ""
+        },
+        "watch": {
+          "description": "Extra places activity for this node shows.",
+          "$ref": "#/$defs/Watch"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "Predicate": {
+      "description": "A machine-checkable test that a node is done (design 43.2).",
+      "oneOf": [
+        {
+          "description": "The pull request is merged.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr_merged"
+            },
+            "pr": {
+              "description": "`owner/repo#n`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "pr"
+          ]
+        },
+        {
+          "description": "Approved, and every check on its head passed or was skipped.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr_green_approved"
+            },
+            "pr": {
+              "description": "`owner/repo#n`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "pr"
+          ]
+        },
+        {
+          "description": "The newest completed run of the workflow succeeded.",
+          "type": "object",
+          "properties": {
+            "branch": {
+              "description": "Branch the run is on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "ci_run_success"
+            },
+            "repo": {
+              "description": "`owner/repo`.",
+              "type": "string"
+            },
+            "sha": {
+              "description": "Commit the run is for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workflow": {
+              "description": "Workflow file name or name.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "repo",
+            "workflow"
+          ]
+        },
+        {
+          "description": "A relay run whose job name matches the glob ended with exit 0.",
+          "type": "object",
+          "properties": {
+            "after": {
+              "description": "Only runs that ended after this time (RFC 3339) count.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "job": {
+              "description": "Job-name glob.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "relay_job_exit0"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "job"
+          ]
+        },
+        {
+          "description": "The file at a ref matches the regex.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "file_contains"
+            },
+            "path": {
+              "description": "Path in the repository.",
+              "type": "string"
+            },
+            "ref": {
+              "description": "Ref; default the default branch (`HEAD` locally).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "regex": {
+              "description": "Regular expression.",
+              "type": "string"
+            },
+            "repo": {
+              "description": "`owner/repo`, or an absolute path to a local repository.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "repo",
+            "path",
+            "regex"
+          ]
+        },
+        {
+          "description": "The tag exists.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "tag_exists"
+            },
+            "repo": {
+              "description": "`owner/repo`, or an absolute path to a local repository.",
+              "type": "string"
+            },
+            "tag": {
+              "description": "Tag name.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "repo",
+            "tag"
+          ]
+        },
+        {
+          "description": "The command exits 0, run read-only and offline in a sandbox.",
+          "type": "object",
+          "properties": {
+            "argv": {
+              "description": "Program and arguments, no shell.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "command_exit0"
+            },
+            "network": {
+              "description": "Allow the network.",
+              "type": "boolean",
+              "default": false
+            },
+            "timeout": {
+              "description": "Time limit (`30s`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "argv"
+          ]
+        },
+        {
+          "description": "A named person approved it with `foremain dag approve`.",
+          "type": "object",
+          "properties": {
+            "approver": {
+              "description": "`person:<handle>`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "approver"
+          ]
+        }
+      ]
+    },
+    "Watch": {
+      "description": "Extra places a node's activity shows.",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "Branches, `owner/repo:branch`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bus": {
+          "description": "Words a bus message must contain to count for this node.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prs": {
+          "description": "Pull requests, `owner/repo#n`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "relay": {
+          "description": "A relay job-name glob.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

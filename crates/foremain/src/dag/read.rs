@@ -1,0 +1,704 @@
+//! Readers for one pass (design 43.2, 43.5): each node's predicate and its
+//! artifacts, from GitHub, a local repository, the relay's records, the
+//! bus and a sandboxed command. Nothing here decides; it reads.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use foremain_core::dag::reconcile::{Artifact, Check, Verdict};
+use foremain_core::dag::{
+    ArtifactKind, Node, PrRef, Predicate, WorkGraph, refs_in, secs, text_matches,
+};
+use foremain_core::gates::glob_match;
+
+use super::gh::Gh;
+
+/// How a `command_exit0` predicate is contained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sandbox {
+    /// Linux: `bwrap`, the filesystem read-only, a private `/tmp`.
+    Bwrap,
+    /// macOS: `sandbox-exec` denying file writes.
+    SandboxExec,
+    /// None found: commands are not run.
+    Missing,
+}
+
+impl Sandbox {
+    /// The sandbox this machine has.
+    pub fn detect() -> Sandbox {
+        let on_path = |p: &str| {
+            std::env::var_os("PATH")
+                .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
+        };
+        if cfg!(target_os = "linux") && on_path("bwrap") {
+            Sandbox::Bwrap
+        } else if cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file() {
+            Sandbox::SandboxExec
+        } else {
+            Sandbox::Missing
+        }
+    }
+
+    /// The full argument vector that runs `argv` inside the sandbox.
+    pub fn wrap(self, argv: &[String], network: bool) -> Result<Vec<String>, String> {
+        let mut out: Vec<String> = match self {
+            Sandbox::Bwrap => {
+                let mut v: Vec<String> = [
+                    "bwrap",
+                    "--ro-bind",
+                    "/",
+                    "/",
+                    "--dev",
+                    "/dev",
+                    "--proc",
+                    "/proc",
+                    "--tmpfs",
+                    "/tmp",
+                    "--die-with-parent",
+                ]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect();
+                if !network {
+                    v.push("--unshare-net".into());
+                }
+                v
+            }
+            Sandbox::SandboxExec => {
+                let mut profile = String::from(
+                    "(version 1)(allow default)(deny file-write*)(allow file-write* (literal \"/dev/null\"))",
+                );
+                if !network {
+                    profile.push_str("(deny network*)");
+                }
+                vec!["/usr/bin/sandbox-exec".into(), "-p".into(), profile]
+            }
+            Sandbox::Missing => {
+                return Err("no sandbox on this machine (bwrap on Linux, sandbox-exec on macOS); the command is not run".into());
+            }
+        };
+        out.extend(argv.iter().cloned());
+        Ok(out)
+    }
+}
+
+/// What one pass reads from.
+pub struct Sources<'a> {
+    /// GitHub, cached and budgeted.
+    pub gh: Gh<'a>,
+    /// The relay's queue folder (`runs.tsv`, `queue/`, `running/`).
+    pub relay_root: Option<PathBuf>,
+    /// Bus events posted since the last pass.
+    pub bus: Vec<foremain_core::bus::Event>,
+    /// How commands are contained.
+    pub sandbox: Sandbox,
+}
+
+impl std::fmt::Debug for Sources<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Sources({:?}, relay {:?})", self.gh, self.relay_root)
+    }
+}
+
+/// One relay run (`runs.tsv`: `end name class key commits exit secs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayRun {
+    /// End (Unix seconds).
+    pub end: i64,
+    /// Job name.
+    pub name: String,
+    /// Exit status.
+    pub exit: i32,
+}
+
+/// Read `runs.tsv`; `#` lines and lines that do not parse are skipped.
+pub fn relay_runs(root: &Path) -> Vec<RelayRun> {
+    let Ok(text) = std::fs::read_to_string(root.join("runs.tsv")) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            Some(RelayRun {
+                end: foremain_core::time::Timestamp::parse(f.first()?)?.unix,
+                name: (*f.get(1)?).to_owned(),
+                exit: f.get(5)?.trim().parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+/// Job names in `queue/` or `running/` with their modification times.
+pub fn relay_entries(root: &Path, dir: &str) -> Vec<(String, i64)> {
+    let Ok(rd) = std::fs::read_dir(root.join(dir)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, i64)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                return None;
+            }
+            let t = e
+                .metadata()
+                .ok()?
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_secs();
+            Some((name, i64::try_from(t).ok()?))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn git(repo: &str, args: &[&str]) -> Result<(bool, String), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    Ok((
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    ))
+}
+
+fn local_commits(repo: &str, git_ref: &str, path: Option<&str>) -> Vec<Artifact> {
+    let mut args = vec!["log", "-n", "20", "--format=%ct%x09%an%x09%h %s", git_ref];
+    if let Some(p) = path {
+        args.extend(["--", p]);
+    }
+    let Ok((true, out)) = git(repo, &args) else {
+        return Vec::new();
+    };
+    out.lines()
+        .filter_map(|l| {
+            let mut f = l.splitn(3, '\t');
+            let at = f.next()?.parse().ok()?;
+            let by = f.next()?.to_owned();
+            let what = f.next()?.to_owned();
+            Some(Artifact {
+                at,
+                kind: ArtifactKind::Commit,
+                by,
+                refs: refs_in(&what, ""),
+                what: format!(
+                    "{} {what}",
+                    Path::new(repo)
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+                ),
+            })
+        })
+        .collect()
+}
+
+/// Run a command in the sandbox with a time limit and a cleared environment.
+pub fn run_sandboxed(
+    sandbox: Sandbox,
+    argv: &[String],
+    network: bool,
+    limit: Duration,
+) -> Result<i32, String> {
+    let full = sandbox.wrap(argv, network)?;
+    let mut cmd = Command::new(&full[0]);
+    cmd.args(&full[1..])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for k in ["PATH", "HOME", "LANG"] {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", full[0]))?;
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            return Ok(st.code().unwrap_or(-1));
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("timed out after {}s", limit.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn unknown(e: String) -> Check {
+    Check {
+        verdict: Verdict::Unknown,
+        evidence: e,
+        ..Check::default()
+    }
+}
+
+fn verdict(done: bool) -> Verdict {
+    if done {
+        Verdict::Done
+    } else {
+        Verdict::NotDone
+    }
+}
+
+/// Evaluate one node's predicate. Manual nodes are decided by approvals,
+/// not here.
+#[allow(clippy::too_many_lines)]
+pub fn check(src: &mut Sources<'_>, n: &Node) -> Option<Check> {
+    let p = n.done.as_ref()?;
+    Some(match p {
+        Predicate::PrMerged { pr } | Predicate::PrGreenApproved { pr } => {
+            let r = PrRef::parse(pr)?;
+            match src.gh.pr(&r) {
+                Err(e) => unknown(e),
+                Ok(None) => unknown(format!("{pr} not found")),
+                Ok(Some(v)) => {
+                    let merged = v.state == "MERGED";
+                    let green_approved = v.green && v.review == "APPROVED";
+                    let done = if matches!(p, Predicate::PrMerged { .. }) {
+                        merged
+                    } else {
+                        green_approved && v.state != "CLOSED"
+                    };
+                    Check {
+                        verdict: verdict(done),
+                        evidence: format!(
+                            "{pr} {}{}{}",
+                            v.state.to_lowercase(),
+                            if v.green { ", green" } else { "" },
+                            if v.review.is_empty() {
+                                String::new()
+                            } else {
+                                format!(", {}", v.review.to_lowercase())
+                            }
+                        ),
+                        at: if merged { v.merged_at } else { None },
+                        mergeable: !merged && v.state == "OPEN" && green_approved,
+                        queued: Vec::new(),
+                    }
+                }
+            }
+        }
+        Predicate::CiRunSuccess {
+            repo,
+            workflow,
+            branch,
+            sha,
+        } => match src
+            .gh
+            .runs(repo, workflow, branch.as_deref(), sha.as_deref())
+        {
+            Err(e) => unknown(e),
+            Ok(runs) => {
+                let newest = runs.iter().find(|r| r.status == "completed");
+                Check {
+                    verdict: verdict(newest.is_some_and(|r| r.conclusion == "success")),
+                    evidence: newest.map_or_else(
+                        || format!("no completed {workflow} run"),
+                        |r| format!("{workflow} run {} {}", r.id, r.conclusion),
+                    ),
+                    at: newest
+                        .filter(|r| r.conclusion == "success")
+                        .map(|r| r.updated),
+                    ..Check::default()
+                }
+            }
+        },
+        Predicate::RelayJobExit0 { job, after } => {
+            let Some(root) = src.relay_root.clone() else {
+                return Some(unknown("no relay root configured (dag.relay_root)".into()));
+            };
+            let after = after
+                .as_deref()
+                .and_then(foremain_core::time::Timestamp::parse)
+                .map_or(i64::MIN, |t| t.unix);
+            let runs = relay_runs(&root);
+            let pass = runs
+                .iter()
+                .filter(|r| r.exit == 0 && r.end >= after && glob_match(job, &r.name))
+                .max_by_key(|r| r.end);
+            let last = runs
+                .iter()
+                .filter(|r| glob_match(job, &r.name))
+                .max_by_key(|r| r.end);
+            Check {
+                verdict: verdict(pass.is_some()),
+                evidence: match (pass, last) {
+                    (Some(r), _) => format!("relay {} exit 0", r.name),
+                    (None, Some(r)) => format!("relay {} exit {}", r.name, r.exit),
+                    (None, None) => format!("no relay run of {job}"),
+                },
+                at: pass.map(|r| r.end),
+                mergeable: false,
+                queued: relay_entries(&root, "queue")
+                    .into_iter()
+                    .filter(|(n, _)| glob_match(job, n))
+                    .map(|(n, _)| n)
+                    .collect(),
+            }
+        }
+        Predicate::FileContains {
+            repo,
+            path,
+            regex,
+            git_ref,
+        } => {
+            let text = if repo.starts_with('/') {
+                let r = format!("{}:{path}", git_ref.as_deref().unwrap_or("HEAD"));
+                match git(repo, &["show", &r]) {
+                    Ok((true, t)) => Ok(Some(t)),
+                    Ok((false, _)) => Ok(None),
+                    Err(e) => Err(e),
+                }
+            } else {
+                src.gh.file(repo, path, git_ref.as_deref())
+            };
+            match text {
+                Err(e) => unknown(e),
+                Ok(None) => Check {
+                    verdict: Verdict::NotDone,
+                    evidence: format!("{repo}:{path} does not exist"),
+                    ..Check::default()
+                },
+                Ok(Some(t)) => match text_matches(regex, &t) {
+                    Err(e) => unknown(e),
+                    Ok(m) => Check {
+                        verdict: verdict(m),
+                        evidence: format!(
+                            "{repo}:{path} {} /{regex}/",
+                            if m { "matches" } else { "does not match" }
+                        ),
+                        ..Check::default()
+                    },
+                },
+            }
+        }
+        Predicate::TagExists { repo, tag } => {
+            let found = if repo.starts_with('/') {
+                git(
+                    repo,
+                    &["rev-parse", "-q", "--verify", &format!("refs/tags/{tag}")],
+                )
+                .map(|(ok, _)| ok)
+            } else {
+                src.gh.tag(repo, tag)
+            };
+            match found {
+                Err(e) => unknown(e),
+                Ok(f) => Check {
+                    verdict: verdict(f),
+                    evidence: format!("tag {tag} {}", if f { "exists" } else { "missing" }),
+                    ..Check::default()
+                },
+            }
+        }
+        Predicate::CommandExit0 {
+            argv,
+            network,
+            timeout,
+        } => {
+            let limit = timeout.as_deref().and_then(secs).unwrap_or(30);
+            match run_sandboxed(
+                src.sandbox,
+                argv,
+                *network,
+                Duration::from_secs(limit.unsigned_abs()),
+            ) {
+                Err(e) => unknown(e),
+                Ok(code) => Check {
+                    verdict: verdict(code == 0),
+                    evidence: format!("`{}` exit {code}", argv.join(" ")),
+                    ..Check::default()
+                },
+            }
+        }
+        Predicate::Manual { .. } => return None,
+    })
+}
+
+/// Every artifact of one ready node.
+#[allow(clippy::too_many_lines)]
+pub fn artifacts(
+    src: &mut Sources<'_>,
+    g: &WorkGraph,
+    n: &Node,
+    owner_name: &str,
+) -> Vec<Artifact> {
+    let mut out = Vec::new();
+    let mut prs: Vec<String> = n.watch.prs.clone();
+    let mut globs: Vec<String> = n.watch.relay.clone();
+    // (repository, branch, path): commits on a watched branch, or the
+    // commits that touch a predicate's file.
+    let mut branches: Vec<(String, Option<String>, Option<String>)> = n
+        .watch
+        .branches
+        .iter()
+        .filter_map(|b| {
+            b.split_once(':')
+                .map(|(r, br)| (r.to_owned(), Some(br.to_owned()), None))
+        })
+        .collect();
+    match &n.done {
+        Some(Predicate::PrMerged { pr } | Predicate::PrGreenApproved { pr }) => {
+            prs.push(pr.clone());
+        }
+        Some(Predicate::RelayJobExit0 { job, .. }) => globs.push(job.clone()),
+        Some(Predicate::CiRunSuccess {
+            repo,
+            workflow,
+            branch,
+            sha,
+        }) => {
+            if let Ok(runs) = src
+                .gh
+                .runs(repo, workflow, branch.as_deref(), sha.as_deref())
+            {
+                out.extend(runs.iter().map(|r| Artifact {
+                    at: r.updated.max(r.created),
+                    kind: ArtifactKind::CiRun,
+                    by: String::new(),
+                    what: format!(
+                        "{workflow} run {} {}",
+                        r.id,
+                        if r.conclusion.is_empty() {
+                            &r.status
+                        } else {
+                            &r.conclusion
+                        }
+                    ),
+                    refs: Vec::new(),
+                }));
+            }
+        }
+        Some(Predicate::FileContains {
+            repo,
+            git_ref,
+            path,
+            ..
+        }) if repo.starts_with('/') => {
+            out.extend(local_commits(
+                repo,
+                git_ref.as_deref().unwrap_or("HEAD"),
+                Some(path),
+            ));
+        }
+        Some(Predicate::FileContains {
+            repo,
+            git_ref,
+            path,
+            ..
+        }) => {
+            branches.push((repo.clone(), git_ref.clone(), Some(path.clone())));
+        }
+        Some(Predicate::TagExists { repo, .. }) if repo.starts_with('/') => {
+            out.extend(local_commits(repo, "HEAD", None));
+        }
+        _ => {}
+    }
+    prs.sort();
+    prs.dedup();
+    for pr in &prs {
+        if let Some(r) = PrRef::parse(pr)
+            && let Ok(Some(v)) = src.gh.pr(&r)
+        {
+            out.extend(v.artifacts.into_iter().map(|mut a| {
+                a.what = format!("{pr} {}", a.what);
+                a
+            }));
+        }
+    }
+    for (repo, br, path) in &branches {
+        if let Ok(c) = src.gh.commits(repo, br.as_deref(), path.as_deref()) {
+            out.extend(c);
+        }
+    }
+    if let Some(root) = src.relay_root.clone() {
+        let hit = |name: &str| globs.iter().any(|g| glob_match(g, name));
+        for r in relay_runs(&root).into_iter().filter(|r| hit(&r.name)) {
+            out.push(Artifact {
+                at: r.end,
+                kind: ArtifactKind::RelayJob,
+                by: String::new(),
+                what: format!("relay {} exit {}", r.name, r.exit),
+                refs: Vec::new(),
+            });
+        }
+        for dir in ["queue", "running"] {
+            for (name, at) in relay_entries(&root, dir)
+                .into_iter()
+                .filter(|(n, _)| hit(n))
+            {
+                out.push(Artifact {
+                    at,
+                    kind: ArtifactKind::RelayJob,
+                    by: String::new(),
+                    what: format!(
+                        "relay {name} {}",
+                        if dir == "queue" { "queued" } else { "running" }
+                    ),
+                    refs: Vec::new(),
+                });
+            }
+        }
+    }
+    for e in &src.bus {
+        if e.topic == "dag" {
+            continue;
+        }
+        let names_node = word_in(&e.msg, &n.id);
+        let watched = n.watch.bus.iter().any(|w| e.msg.contains(w.as_str()));
+        if !(names_node || watched) {
+            continue;
+        }
+        let Some(at) = foremain_core::time::Timestamp::parse(&e.ts).map(|t| t.unix) else {
+            continue;
+        };
+        let by = if e.agent.is_empty() {
+            e.session_id.clone()
+        } else {
+            e.agent.clone()
+        };
+        // A message from someone else that only names the node is talk about
+        // it, not work on it.
+        if !watched && !owner_name.is_empty() && by != owner_name && !lane_member(g, n, &by) {
+            continue;
+        }
+        out.push(Artifact {
+            at,
+            kind: ArtifactKind::Bus,
+            by,
+            what: format!(
+                "bus: {}",
+                e.msg
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(80)
+                    .collect::<String>()
+            ),
+            refs: refs_in(&e.msg, ""),
+        });
+    }
+    out
+}
+
+fn lane_member(g: &WorkGraph, n: &Node, by: &str) -> bool {
+    let lane = n
+        .lane
+        .clone()
+        .or_else(|| n.owner.strip_prefix("lane:").map(str::to_owned));
+    lane.and_then(|l| g.lanes.get(&l))
+        .is_some_and(|m| m.iter().any(|s| s.strip_prefix("session:") == Some(by)))
+}
+
+/// `word` appears in `text` with no identifier character on either side.
+pub fn word_in(text: &str, word: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    text.match_indices(word).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + word.len()..].chars().next();
+        !before.is_some_and(ident) && !after.is_some_and(|c| ident(c) && c != '.')
+    })
+}
+
+/// Read every predicate and the ready nodes' artifacts.
+pub fn read_all(
+    src: &mut Sources<'_>,
+    g: &WorkGraph,
+    skip_done: &dyn Fn(&str) -> bool,
+    ready: &dyn Fn(&str) -> Option<String>,
+) -> (BTreeMap<String, Check>, BTreeMap<String, Vec<Artifact>>) {
+    let mut checks = BTreeMap::new();
+    let mut arts = BTreeMap::new();
+    for n in &g.nodes {
+        if skip_done(&n.id) {
+            continue;
+        }
+        if let Some(c) = check(src, n) {
+            checks.insert(n.id.clone(), c);
+        }
+        if let Some(owner) = ready(&n.id) {
+            arts.insert(n.id.clone(), artifacts(src, g, n, &owner));
+        }
+    }
+    (checks, arts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_records_parse_and_skip_junk() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(
+            t.path().join("runs.tsv"),
+            "# end\tname\n2026-12-05T23:30:38Z\tsoak-1\tsoak\tk\tc\t0\t102\nnot a line\n2026-12-05T23:31:00Z\tsoak-2\tsoak\tk\t\t1\t30\n",
+        )
+        .unwrap();
+        let r = relay_runs(t.path());
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].name.as_str(), r[0].exit), ("soak-1", 0));
+        assert_eq!(r[1].exit, 1);
+    }
+
+    #[test]
+    fn a_node_id_is_found_as_a_word() {
+        assert!(word_in("dag: fix-7 opened acme/app#3", "fix-7"));
+        assert!(word_in("done with fix-7.", "fix-7"));
+        assert!(!word_in("fix-70 is something else", "fix-7"));
+        assert!(!word_in("prefix-7", "fix-7"));
+    }
+
+    #[test]
+    fn the_sandbox_wraps_read_only_and_offline_unless_granted() {
+        let v = Sandbox::Bwrap.wrap(&["true".into()], false).unwrap();
+        assert!(v.contains(&"--unshare-net".to_owned()) && v.contains(&"--ro-bind".to_owned()));
+        assert_eq!(v.last().map(String::as_str), Some("true"));
+        let v = Sandbox::Bwrap.wrap(&["true".into()], true).unwrap();
+        assert!(!v.contains(&"--unshare-net".to_owned()));
+        let v = Sandbox::SandboxExec.wrap(&["true".into()], false).unwrap();
+        assert!(v[2].contains("(deny network*)") && v[2].contains("(deny file-write*)"));
+        assert!(Sandbox::Missing.wrap(&["true".into()], false).is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_sandboxed_command_cannot_write_or_reach_the_network() {
+        if Sandbox::detect() != Sandbox::Bwrap {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let target = t.path().join("x");
+        let write = vec![
+            "sh".into(),
+            "-c".into(),
+            format!("echo hi > {}", target.display()),
+        ];
+        assert_ne!(
+            run_sandboxed(Sandbox::Bwrap, &write, false, Duration::from_secs(10)).unwrap(),
+            0
+        );
+        assert!(!target.exists());
+        let ok = vec!["sh".into(), "-c".into(), "test -r /etc/hostname".into()];
+        assert_eq!(
+            run_sandboxed(Sandbox::Bwrap, &ok, false, Duration::from_secs(10)).unwrap(),
+            0
+        );
+        let slow = vec!["sleep".into(), "5".into()];
+        assert!(run_sandboxed(Sandbox::Bwrap, &slow, false, Duration::from_millis(300)).is_err());
+    }
+}
