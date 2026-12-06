@@ -1,7 +1,7 @@
 //! The hook handlers that call other phases' tools: bus delivery (phase 5),
 //! session temp space (phase 4), and a marker that does not load.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::process::Command;
 

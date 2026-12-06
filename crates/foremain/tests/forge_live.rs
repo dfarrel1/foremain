@@ -16,6 +16,7 @@
 //! Without them the test says it did not run and passes; nothing here
 //! reaches anything but the loopback server.
 
+#[allow(dead_code)] // this binary uses part of the shared fixtures
 mod common;
 
 use std::time::{SystemTime, UNIX_EPOCH};

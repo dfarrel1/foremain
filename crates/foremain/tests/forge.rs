@@ -2,7 +2,7 @@
 //! hermetic: local bare remotes are the plain-git floor; a hosted URL on an
 //! unknown host is never guessed.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

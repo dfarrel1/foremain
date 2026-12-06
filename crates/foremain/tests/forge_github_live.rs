@@ -9,6 +9,7 @@
 //! on manual dispatch. Every branch, pull request and issue it makes is
 //! merged, deleted or closed before it ends.
 
+#[allow(dead_code)] // this binary uses part of the shared fixtures
 mod common;
 
 use std::time::{SystemTime, UNIX_EPOCH};

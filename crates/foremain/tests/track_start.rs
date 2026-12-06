@@ -1,6 +1,6 @@
 //! `foremain track start|status|stop` on the built binary, in a temp repo.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::Path;
 use std::process::{Command, Output, Stdio};

@@ -52,7 +52,7 @@ Measured on 5 December 2026 on the build machine (`buildpack-deps:resolute-scm` 
 ### Running them
 
 ```
-cargo test -p foremain --test team_e2e
+cargo test -p foremain --test it team_e2e::
 cargo build -p foremain -p abusd
 cargo xtask team-e2e containers --bin-dir target/debug --image <image with git and the build's glibc>
 cargo xtask team-e2e drills --bin-dir target/debug --image <same image> --forge-image <Forgejo image>

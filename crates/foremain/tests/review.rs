@@ -2,7 +2,7 @@
 //! read and search tools only, the headless turn runs read-only, and
 //! `foremain review` fails when the reviewer changed the tree anyway.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::Path;
 use std::process::{Command, Output};
