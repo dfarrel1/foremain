@@ -196,15 +196,49 @@ struct Allow {
     stopwords: Vec<String>,
 }
 
+/// One rule. Its regex compiles the first time one of its keywords is in
+/// a text, so a process that redacts a few short texts compiles only the
+/// rules those texts can match.
 struct Rule {
-    regex: Regex,
+    pattern: String,
+    /// Go's syntax (gitleaks, betterleaks), read through [`ascii`]; or
+    /// Microsoft's, used as written.
+    go_syntax: bool,
+    compiled: std::sync::OnceLock<Option<Regex>>,
     /// Microsoft's patterns name their secret `refine`; without it the
     /// secret is the whole match less the boundary characters around it.
-    whole_trimmed: bool,
+    ms: bool,
     secret_group: usize,
     entropy: Option<f64>,
     keywords: Vec<String>,
     allows: Vec<Allow>,
+}
+
+impl Rule {
+    fn new(pattern: &str, go_syntax: bool, ms: bool, secret_group: usize) -> Self {
+        Rule {
+            pattern: pattern.to_owned(),
+            go_syntax,
+            compiled: std::sync::OnceLock::new(),
+            ms,
+            secret_group,
+            entropy: None,
+            keywords: Vec::new(),
+            allows: Vec::new(),
+        }
+    }
+
+    fn regex(&self) -> Option<&Regex> {
+        self.compiled
+            .get_or_init(|| {
+                if self.go_syntax {
+                    compile(&self.pattern)
+                } else {
+                    Regex::new(&self.pattern).ok()
+                }
+            })
+            .as_ref()
+    }
 }
 
 /// The rules, and the ids of any whose regex the engine could not compile.
@@ -274,28 +308,24 @@ fn allow(t: &Table) -> Option<Allow> {
 static SET: LazyLock<Set> = LazyLock::new(|| {
     let doc = parse(GITLEAKS_TOML).expect("gitleaks/gitleaks.toml in the TOML subset read here");
     let mut rules = Vec::new();
-    let mut skipped = Vec::new();
+    let skipped = Vec::new();
     for (r, allows) in &doc.rules {
         let id = get_str(r, "id").unwrap_or("").to_owned();
         // A rule with no regex matches file paths only.
         let Some(pattern) = get_str(r, "regex") else {
             continue;
         };
-        let Some(regex) = compile(pattern) else {
-            skipped.push(id);
-            continue;
-        };
+        let _ = &id;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let group = get_num(r, "secretGroup").map_or(0, |g| g as usize);
         rules.push(Rule {
-            regex,
-            whole_trimmed: false,
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            secret_group: get_num(r, "secretGroup").map_or(0, |g| g as usize),
             entropy: get_num(r, "entropy"),
             keywords: get_list(r, "keywords")
                 .iter()
                 .map(|k| k.to_lowercase())
                 .collect(),
             allows: allows.iter().filter_map(allow).collect(),
+            ..Rule::new(pattern, true, false, group)
         });
     }
     Set {
@@ -320,7 +350,7 @@ static MS_FILES: [&str; 3] = [
 
 static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
     let mut rules = Vec::new();
-    let mut skipped = Vec::new();
+    let skipped = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for file in MS_FILES {
         let doc: serde_json::Value =
@@ -331,26 +361,15 @@ static MS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
             if !seen.insert(pattern.to_owned()) {
                 continue;
             }
-            let Ok(regex) = Regex::new(pattern) else {
-                skipped.push(id);
-                continue;
-            };
-            let refine = regex
-                .capture_names()
-                .position(|n| n == Some("refine"))
-                .unwrap_or(0);
+            let _ = &id;
             let keywords = p["Signatures"].as_array().map_or_default(|a| {
                 a.iter()
                     .filter_map(|k| k.as_str().map(str::to_lowercase))
                     .collect()
             });
             rules.push(Rule {
-                regex,
-                whole_trimmed: refine == 0,
-                secret_group: refine,
-                entropy: None,
                 keywords,
-                allows: Vec::new(),
+                ..Rule::new(pattern, false, true, 0)
             });
         }
     }
@@ -411,21 +430,19 @@ static BETTERLEAKS: LazyLock<(Vec<Rule>, Vec<String>)> = LazyLock::new(|| {
             skipped.push(format!("{id}: filter"));
             continue;
         };
-        let Some(regex) = get_str(r, "regex").and_then(compile) else {
+        let Some(pattern) = get_str(r, "regex") else {
             skipped.push(format!("{id}: regex"));
             continue;
         };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let group = get_num(r, "valueGroup").map_or(0, |g| g as usize);
         rules.push(Rule {
-            regex,
-            whole_trimmed: false,
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            secret_group: get_num(r, "valueGroup").map_or(0, |g| g as usize),
             entropy,
             keywords: get_list(r, "keywords")
                 .iter()
                 .map(|k| k.to_lowercase())
                 .collect(),
-            allows: Vec::new(),
+            ..Rule::new(pattern, true, false, group)
         });
     }
     (rules, skipped)
@@ -492,17 +509,29 @@ fn spans(text: &str) -> Vec<(usize, usize, usize)> {
         if !rule.keywords.is_empty() && !rule.keywords.iter().any(|k| lower.contains(k.as_str())) {
             continue;
         }
-        for c in rule.regex.captures_iter(text) {
+        let Some(regex) = rule.regex() else {
+            continue;
+        };
+        // Microsoft's secret is its `refine` group, else the trimmed match.
+        let group = if rule.ms {
+            regex
+                .capture_names()
+                .position(|n| n == Some("refine"))
+                .unwrap_or(0)
+        } else {
+            rule.secret_group
+        };
+        for c in regex.captures_iter(text) {
             let whole = c.get(0).expect("match");
-            let (start, end) = if rule.whole_trimmed {
+            let (start, end) = if rule.ms && group == 0 {
                 let token = |ch: char| ch.is_ascii_alphanumeric() || "+/=_-.~".contains(ch);
                 let w = whole.as_str();
                 let a = w.len() - w.trim_start_matches(|ch: char| !token(ch)).len();
                 let b = w.trim_end_matches(|ch: char| !token(ch)).len();
                 (whole.start() + a, whole.start() + b.max(a))
             } else {
-                let m = if rule.secret_group > 0 {
-                    c.get(rule.secret_group)
+                let m = if group > 0 {
+                    c.get(group)
                 } else {
                     (1..c.len()).find_map(|i| c.get(i).filter(|g| !g.is_empty()))
                 }
@@ -582,16 +611,30 @@ mod tests {
 
     #[test]
     fn every_security_utilities_pattern_compiles() {
-        assert!(MS.1.is_empty(), "patterns not compiled: {:?}", MS.1);
+        let bad: Vec<&str> =
+            MS.0.iter()
+                .filter(|r| r.regex().is_none())
+                .map(|r| r.pattern.as_str())
+                .collect();
+        assert!(
+            MS.1.is_empty() && bad.is_empty(),
+            "patterns not compiled: {bad:?}"
+        );
         assert_eq!(MS.0.len(), 77);
     }
 
     #[test]
     fn every_adopted_rule_compiles() {
+        let bad: Vec<&str> = SET
+            .rules
+            .iter()
+            .chain(BETTERLEAKS.0.iter())
+            .filter(|r| r.regex().is_none())
+            .map(|r| r.pattern.as_str())
+            .collect();
         assert!(
-            SET.skipped.is_empty(),
-            "rules not compiled: {:?}",
-            SET.skipped
+            SET.skipped.is_empty() && bad.is_empty(),
+            "rules not compiled: {bad:?}"
         );
         assert_eq!(SET.rules.len(), 221);
     }
