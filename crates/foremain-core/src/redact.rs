@@ -250,7 +250,7 @@ static QUOTED_BEFORE_NAME: LazyLock<Regex> = LazyLock::new(|| {
 /// `top-10-for-agentic-applications`) is an identifier, not a token, and
 /// is kept.
 static PREFIXED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{24,})")
+    re(r"\b([a-z][a-z0-9]{1,10}(?:[._-][a-z0-9]{1,8}){0,4}[._-])([A-Za-z0-9_-]{20,})")
 });
 
 fn is_word_body(body: &str) -> bool {
@@ -339,6 +339,12 @@ static POSITIONAL: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r#"(?i)(\b\w*(?:log_?in|sign_?in|authenticate)[ \t]*\([ \t]*[^,()"'\n]+,[ \t]*["'])([^"'\n]+)"#,
         // Basic credentials built in code: "Basic " + btoa("user:x").
         r#"(?i)(Basic[ \t]*["']?[ \t]*\+[ \t]*(?:btoa|base64\.b64encode|Base64\.encode\w*)\([ \t]*b?["'][^:"'\n]+:)([^"'\n]+)"#,
+        // `name - 'x'`: a dash as the separator after a credential name.
+        r#"(?i)(\b[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|access[_-]?key)\w*[ \t]+-[ \t]+["'])([^"'\n]+)"#,
+        // A credential element's whole text: `<secret>{AQAAABAAA x}</secret>`.
+        r"(?i)(<(?:[\w.-]*:)?(?:secret|password|passwd|token|apikey|api_key|privatekey|private_key)>)([^<]+)",
+        // Docker's `"auth": "<base64>"` in a registry config.
+        r#"(?i)(\\?"auth\\?"[ \t]*:[ \t]*\\?")([A-Za-z0-9+/]{8,}={0,2})"#,
         // A query or line-start name ending in pass (`userpass=`, `dbpass:`).
         r#"(?i)([?&;][a-z]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?=)([^&\s"']+)"#,
         r#"(?im)^([ \t]*[a-z_]*(?:db|user|admin|root|my|app|svc)pass(?:wd|word)?[ \t]*[:=][ \t]*["']?)([^"'\s]+)"#,
@@ -398,6 +404,23 @@ fn uuid_is_credential(name: &str) -> bool {
         .any(|w| n.contains(w));
     credential || UUID_VENDORS.iter().any(|v| n.contains(v))
 }
+
+/// A quoted value after a single word, with no operator (`vendor 'x'`),
+/// or a further quoted alternative after a value (`= 'x' | 'y'`): withheld
+/// when the value reads as random ([`reads_random`]).
+static QUOTED_AFTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r#"(\b[A-Za-z][\w.-]{1,40}[ \t]+["']?|["'][ \t]*\|[ \t]*["'])([A-Za-z0-9+/_.~=-]{8,200})(?:["']|\b)"#,
+    )
+});
+
+/// Prose that states a key: `your API key is x`, `the token is x`, the
+/// value unquoted and reading as random.
+static PROSE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)(\b(?:api[ _-]?key|key|token|secret|access[ _-]?key)\b[^\n.!?]{0,40}?\bis[ \t]+)([A-Za-z0-9+/_~=-]{16,})",
+    )
+});
 
 /// Candidates for the high-entropy rule.
 static LONG_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+/_-]{32,}={0,2}"));
@@ -590,6 +613,14 @@ fn looks_random(s: &str) -> bool {
     (mixed || one_case) && !path
 }
 
+/// Whether a secret an adopted rule found, after `before` in its match, is
+/// kept: a reference (`$VAR`), a UUID that identifies, or the user name of
+/// a URL (`https://bot:[withheld]@`), which the URL rule keeps by design.
+fn keep_adopted(before: &str, v: &str) -> bool {
+    let url_user = before.ends_with("://") || before.ends_with("//");
+    url_user || is_reference(v) || uuid_identifier(before, v)
+}
+
 /// Withhold credentials in `input`, keeping its layout.
 pub fn secrets(input: &str) -> String {
     let s = PRIVATE_KEY.replace_all(input, WITHHELD_KEY);
@@ -628,9 +659,57 @@ pub fn secrets(input: &str) -> String {
     let s = USER_FLAG.replace_all(&s, keep_or_withhold);
     let s = MAYBE_ASSIGN.replace_all(&s, withhold_if_credential);
     let s = quoted_and_shaped(&s);
-    adopted::withhold(&s, WITHHELD, &|before, v| {
-        is_reference(v) || uuid_identifier(before, v)
-    })
+    let s = PROSE_KEY.replace_all(&s, |c: &Captures<'_>| {
+        if reads_random(&c[2]) {
+            format!("{}{WITHHELD}", &c[1])
+        } else {
+            c[0].to_owned()
+        }
+    });
+    let before = s.clone().into_owned();
+    let s = QUOTED_AFTER_WORD.replace_all(&s, |c: &Captures<'_>| {
+        let whole = c.get(0).expect("match");
+        // An alternative after a value already withheld is a credential too.
+        let alternative =
+            c[1].starts_with(['"', '\'']) && before[..whole.start()].ends_with(WITHHELD);
+        let word = c[1]
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let digest = [
+            "commit", "sha", "hash", "digest", "checksum", "version", "id", "uuid",
+        ]
+        .iter()
+        .any(|d| {
+            word.trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                .ends_with(d)
+        });
+        // Unquoted after a bare word, a value needs 20 or more characters
+        // and is not a ULID (26 upper-case letters and digits, an event id).
+        let quoted = c[1].ends_with(['"', '\'']);
+        let ulid = c[2].len() == 26
+            && c[2]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
+        // Nor a path, nor a SHA-1 or SHA-256 in hexadecimal (a commit, a
+        // checksum).
+        let path = c[2].contains('/');
+        let sha = matches!(c[2].len(), 40 | 64) && c[2].bytes().all(|b| b.is_ascii_hexdigit());
+        // `name=value` pairs belong to the name-and-value rules.
+        let pair = c[2].trim_end_matches('=').contains('=');
+        let random = (reads_random(&c[2])
+            && !sha
+            && (quoted || (c[2].len() >= 20 && !ulid && !path && !pair)))
+            || (alternative && c[2].len() >= 8);
+        if random && !digest && (alternative || !uuid_identifier(&c[1], &c[2])) {
+            let tail = &c[0][c[1].len() + c[2].len()..];
+            format!("{}{WITHHELD}{tail}", &c[1])
+        } else {
+            c[0].to_owned()
+        }
+    });
+    adopted::withhold(&s, WITHHELD, &keep_adopted)
 }
 
 /// The second half of [`secrets`]: quoted values beside a credential name,
@@ -805,6 +884,25 @@ pub fn message(msg: &str, personal_data: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_span_partly_withheld_still_withholds_its_other_secret_part() {
+        // The URL rule withholds the password; Microsoft's URL-credential
+        // pattern then covers `user:[withheld]`: the user name stays.
+        assert_eq!(
+            secrets("git clone https://bot:s3cr3t@example.com/r.git"),
+            "git clone https://bot:[withheld]@example.com/r.git"
+        );
+        // A span with a marker and a second, still-visible secret: the
+        // second part is withheld, the marker left as it is.
+        let text = format!(
+            "x: ghp_{}:{WITHHELD}",
+            "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+        );
+        let out = adopted::withhold(&text, WITHHELD, &keep_adopted);
+        assert!(!out.contains("ghp_A1b2"), "{out}");
+        assert!(out.ends_with(WITHHELD), "{out}");
+    }
 
     #[test]
     fn references_counts_and_layout_are_kept() {

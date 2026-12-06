@@ -1,0 +1,904 @@
+[
+  {
+    "Id": "SEC101/177",
+    "Name": "SqlPrivateDefaultCloudSALegacyCommonAnnotatedSecurityKey",
+    "Label": "a SQL private default cloud SA legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAmsql[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/200",
+    "Name": "UnclassifiedLegacyCommonAnnotatedSecurityKey",
+    "Label": "an unclassified legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ9(?:9|D|H)[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{16}[A-Za-z][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{7}(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?)",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.4.24",
+    "LastUpdatedVersion": "1.4.24"
+  },
+  {
+    "Id": "SEC101/156",
+    "Name": "AadClientAppIdentifiableCredentials",
+    "Label": "an Azure Entra client app password",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^~.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-+/])(?P<refine>[~.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-]{3}(7|8)Q~[~.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-]{31,34})([^~.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-+/]|$)",
+    "Signatures": [
+      "8Q~",
+      "7Q~"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/158",
+    "Name": "AzureFunctionIdentifiableKey",
+    "Label": "an Azure Functions access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-]{44}AzFu[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_\\-]|$)",
+    "Signatures": [
+      "AzFu"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/166",
+    "Name": "AzureSearchIdentifiableQueryKey",
+    "Label": "an Azure Search query key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{42}AzSe[A-D][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{5})([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AzSe"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/167",
+    "Name": "AzureSearchIdentifiableAdminKey",
+    "Label": "an Azure Search admin key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{42}AzSe[A-D][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{5})([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AzSe"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/173",
+    "Name": "AzureRelayIdentifiableKey",
+    "Label": "an Azure Relay access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}\\+ARm[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+ARm"
+    ],
+    "CreatedVersion": "1.4.10",
+    "LastUpdatedVersion": "1.4.10"
+  },
+  {
+    "Id": "SEC101/172",
+    "Name": "AzureEventHubIdentifiableKey",
+    "Label": "an Azure Event Hub access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}\\+AEh[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+AEh"
+    ],
+    "CreatedVersion": "1.4.10",
+    "LastUpdatedVersion": "1.4.10"
+  },
+  {
+    "Id": "SEC101/171",
+    "Name": "AzureServiceBusIdentifiableKey",
+    "Label": "an Azure Service Bus access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}\\+ASb[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+ASb"
+    ],
+    "CreatedVersion": "1.4.10",
+    "LastUpdatedVersion": "1.4.10"
+  },
+  {
+    "Id": "SEC101/178",
+    "Name": "AzureIotHubIdentifiableKey",
+    "Label": "an Azure IoT Hub access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}AIoT[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AIoT"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/180",
+    "Name": "AzureIotDeviceIdentifiableKey",
+    "Label": "an Azure IoT device access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}AIoT[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AIoT"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/179",
+    "Name": "AzureIotDeviceProvisioningIdentifiableKey",
+    "Label": "an Azure IoT device provisioning key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}AIoT[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AIoT"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/152",
+    "Name": "AzureStorageAccountIdentifiableKey",
+    "Label": "an Azure storage account access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}\\+ASt[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+ASt"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/160",
+    "Name": "AzureCosmosDBIdentifiableKey",
+    "Label": "an Azure CosmosDB access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}ACDb[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "ACDb"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/163",
+    "Name": "AzureBatchIdentifiableKey",
+    "Label": "an Azure Batch access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}\\+ABa[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+ABa"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/170",
+    "Name": "AzureMLWebServiceClassicIdentifiableKey",
+    "Label": "an Azure ML web service (classic) access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}\\+AMC[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+AMC"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/181",
+    "Name": "AzureApimIdentifiableDirectManagementKey",
+    "Label": "an Azure API Management direct management key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}APIM[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "APIM"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/182",
+    "Name": "AzureApimIdentifiableSubscriptionKey",
+    "Label": "an Azure API Management subscription key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}APIM[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "APIM"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/183",
+    "Name": "AzureApimIdentifiableGatewayKey",
+    "Label": "an Azure API Management gateway key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}APIM[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "APIM"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/184",
+    "Name": "AzureApimIdentifiableRepositoryKey",
+    "Label": "an Azure API Management repository key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{76}APIM[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}[AQgw]==)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "APIM"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/154",
+    "Name": "AzureCacheForRedisIdentifiableKey",
+    "Label": "an Azure Cache for Redis access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}AzCa[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AzCa"
+    ],
+    "CreatedVersion": "1.4.10",
+    "LastUpdatedVersion": "1.4.10"
+  },
+  {
+    "Id": "SEC101/176",
+    "Name": "AzureContainerRegistryIdentifiableKey",
+    "Label": "an Azure Container Registry access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{42}\\+ACR[A-D][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5})([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "+ACR"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/031",
+    "Name": "NuGetApiKey",
+    "Label": "a NuGet API key",
+    "DetectionMetadata": "HighEntropy, FixedSignature, HighConfidence",
+    "Pattern": "(?i)(^|[^a-z0-9])(?P<refine>oy2[a-z2-7]{43})([^a-z0-9]|$)",
+    "Signatures": [
+      "oy2",
+      "OY2"
+    ],
+    "CreatedVersion": "1.4.2",
+    "LastUpdatedVersion": "1.4.2"
+  },
+  {
+    "Id": "SEC101/110",
+    "Name": "AzureDatabricksPat",
+    "Label": "an Azure Databricks personal access token (PAT)",
+    "DetectionMetadata": "HighEntropy, HighConfidence",
+    "Pattern": "(?:^|[^0-9a-f\\-])(?P<refine>dapi[0-9a-f\\-]{32,34})(?:[^0-9a-f\\-]|$)",
+    "Signatures": [
+      "dapi"
+    ],
+    "CreatedVersion": "1.4.12",
+    "LastUpdatedVersion": "1.4.12"
+  },
+  {
+    "Id": "SEC101/199",
+    "Name": "AzureEventGridIdentifiableKey",
+    "Label": "an Azure Event Grid legacy identifiable access key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_\\-])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{33}AZEG[A-P][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/]{5}=)([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890+/_=\\-]|$)",
+    "Signatures": [
+      "AZEG"
+    ],
+    "CreatedVersion": "1.4.20",
+    "LastUpdatedVersion": "1.4.20"
+  },
+  {
+    "Id": "SEC101/197",
+    "Name": "AzureAppConfigurationLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure App Configuration legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZAC[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/198",
+    "Name": "AzureFluidRelayLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Fluid Relay legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZFR[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/199",
+    "Name": "AzureEventGridLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Event Grid legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZEG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/201",
+    "Name": "AzureDevOpsLegacyCommonAnnotatedSecurityKeyPat",
+    "Label": "an Azure DevOps legacy CASK personal access token (PAT)",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZDO[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/202",
+    "Name": "AzureMixedRealityLegacyCommonAnnotatedSecurityKeyPat",
+    "Label": "an Azure Mixed Reality legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZMR[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/203",
+    "Name": "AzureMapsLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Maps legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZMP[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/204",
+    "Name": "AzureCommunicationServicesLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Communication Services legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAAZCS[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/205",
+    "Name": "AzureAIServicesLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure AI Services (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAAACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/206",
+    "Name": "AzureOpenAILegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure OpenAI (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAABACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/207",
+    "Name": "AzureAnomalyDetectorEELegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Anomaly Detector EE (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAACACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/208",
+    "Name": "AzureAnomalyDetectorLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Anomaly Detector (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAADACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/209",
+    "Name": "AzureCognitiveServicesLegacyCommonAnnotatedSecurityKey",
+    "Label": "a general Azure Cognitive Services legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAEACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/210",
+    "Name": "AzureComputerVisionLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Computer Vision (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAFACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/211",
+    "Name": "AzureContentModeratorLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Content Moderator (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAGACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/212",
+    "Name": "AzureContentSafetyLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Content Safety (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAHACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/213",
+    "Name": "AzureCustomVisionPredictionLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Custom Vision Prediction (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAIACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/214",
+    "Name": "AzureCustomVisionTrainingLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Custom Vision Training (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAJACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/215",
+    "Name": "AzureFaceLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Face (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAKACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/216",
+    "Name": "AzureFormRecognizerLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Form Recognizer (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAALACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/217",
+    "Name": "AzureHealthDecisionSupportLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Health Decision Support (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAMACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/218",
+    "Name": "AzureHealthInsightsLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Health Insights (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAANACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/219",
+    "Name": "AzureImmersiveReaderLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Immersive Reader (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAOACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/220",
+    "Name": "AzureInternalAllInOneLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Internal All-In-One (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAPACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/221",
+    "Name": "AzureKnowledgeLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Knowledge (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAQACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/222",
+    "Name": "AzureLuisAuthoringLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Luis Authoring (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAARACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/223",
+    "Name": "AzureLuisLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Luis (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAASACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/224",
+    "Name": "AzureMetricsAdvisorLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Metrics Advisor (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAATACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/225",
+    "Name": "AzurePersonalizerLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Personalizer (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAUACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/226",
+    "Name": "AzureQnAMakerLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure QnA Maker (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAVACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/227",
+    "Name": "AzureQnAMakerv2LegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure QnA Maker v2 (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAWACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/228",
+    "Name": "AzureSpeakerRecognitionLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Speaker Recognition (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAXACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/229",
+    "Name": "AzureSpeechServicesLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Speech Services (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAYACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/230",
+    "Name": "AzureSpeechTranslationLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Speech Translation (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAZACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/231",
+    "Name": "AzureTextAnalyticsLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Text Analytics (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAaACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/232",
+    "Name": "AzureTextTranslationLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Text Translation (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAbACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/233",
+    "Name": "AzureDummyLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Dummy (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAcACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/234",
+    "Name": "AzureTranscriptionIntelligenceLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Transcription Intelligence (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAdACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/235",
+    "Name": "AzureVideoIntelligenceLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Video Intelligence (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAeACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/236",
+    "Name": "AzureBingAutosuggestLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Autosuggest (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAfACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/237",
+    "Name": "AzureBingAutosuggestv7LegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Autosuggest v7 (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAgACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/238",
+    "Name": "AzureBingCustomSearchLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Custom Search (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAhACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/239",
+    "Name": "AzureBingCustomVisualSearchLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Custom VisualSearch (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAiACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/240",
+    "Name": "AzureBingEntitySearchLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Entity Search (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAjACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/241",
+    "Name": "AzureBingSearchLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Search (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAkACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/242",
+    "Name": "AzureBingSearchv7LegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Search v7 (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAlACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/243",
+    "Name": "AzureBingSpeechLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Speech (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAmACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/244",
+    "Name": "AzureBingSpellCheckLegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Spell Check (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAnACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/245",
+    "Name": "AzureBingSpellCheckv7LegacyCommonAnnotatedSecurityKey",
+    "Label": "an Azure Bing Spell Check v7 (Cognitive Services) legacy common annotated security key",
+    "DetectionMetadata": "Identifiable",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{52}JQQJ99[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890][A-L][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{12}AAAoACOG[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{4})(?:[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{2}==)?",
+    "Signatures": [
+      "JQQJ"
+    ],
+    "CreatedVersion": "1.18.0",
+    "LastUpdatedVersion": "1.18.0"
+  },
+  {
+    "Id": "SEC101/050",
+    "Name": "NpmAuthorKey",
+    "Label": "an NPM author key",
+    "DetectionMetadata": "HighEntropy, FixedSignature, HighConfidence",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>npm_[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]{36})([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]|$)",
+    "Signatures": [
+      "npm_"
+    ],
+    "CreatedVersion": "1.4.24",
+    "LastUpdatedVersion": "1.4.24"
+  },
+  {
+    "Id": "SEC101/565",
+    "Name": "SecretScanningSampleToken",
+    "Label": "a non-functional secret scanning sample token",
+    "DetectionMetadata": "HighEntropy, FixedSignature, HighConfidence",
+    "Pattern": "(^|[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890])(?P<refine>secret_scanning_ab85fc6f8d7638cf1c11da812da308d43_[0-9A-Za-z]{5})([^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890]|$)",
+    "Signatures": [
+      "ab85"
+    ],
+    "CreatedVersion": "1.4.11",
+    "LastUpdatedVersion": "1.4.11"
+  }
+]

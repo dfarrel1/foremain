@@ -95,7 +95,8 @@
 //!   72d0f960e74c9ac2c5f4e5e802b9f3e292a5b8ab, generates for 84 of its
 //!   patterns, at most five each, the secret being the pattern's `refine`
 //!   group. They are bare keys with no name beside them, most with
-//!   repeated-character bodies and a checksum. Not tuned against.
+//!   repeated-character bodies and a checksum. Measured untuned at 349
+//!   missed (the rules of #93); its patterns were then adopted whole.
 //!
 //! Samples whose secret is under 8 characters are left out of each. The
 //! files are gzipped so the samples, made-up keys of real shapes, do not
@@ -254,8 +255,154 @@ fn the_trivy_corpus_is_measured_and_does_not_regress() {
 fn the_security_utilities_corpus_is_measured_and_does_not_regress() {
     measure(
         "security-utilities/examples.json.gz",
-        "security-utilities examples (not tuned against)",
+        "security-utilities examples (its patterns adopted)",
         380,
-        349,
+        2,
     );
+}
+
+/// The held-out half of trufflehog's detector pattern tests (design 39.6).
+/// The data is fetched at test time by `tests/trufflehog-dump.sh`, which
+/// clones trufflehog at a pinned commit and records what its detectors
+/// report while their own tests run; it is used under trufflehog's own
+/// licence (AGPL-3.0) and never committed or redistributed with foremAIn.
+/// The test is ignored unless run with `--ignored`, so CI lists it as
+/// skipped. Without `FOREMAIN_TRUFFLEHOG_DUMP` naming that record, it prints
+/// that it was skipped and why; with it, a record that is missing, empty or
+/// short of samples fails the test.
+///
+/// Each input with a result is a sample; its secrets are each result's
+/// `Raw` of 8 or more characters found in the input. Not counted: `RawV2`
+/// (it joins ids to secrets), a `Raw` that is a URL with no user part, and
+/// a `Raw` that is the value of an identifying name (user, id, ikey, host,
+/// account, email, domain, url, tenant, org). The split is by the SHA-256
+/// of the input: first byte odd, held out; even, tuning. The rules were
+/// tuned on the tuning half only (24 of 809 missed at the end; the rules
+/// of #81 missed 140) and the held-out half was measured once, with the
+/// rules frozen: 17 of 744 (the rules of #81: 115).
+#[test]
+#[ignore = "needs the trufflehog record: run tests/trufflehog-dump.sh, set FOREMAIN_TRUFFLEHOG_DUMP, and pass --ignored"]
+fn the_trufflehog_held_out_half_is_measured() {
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("FOREMAIN_TRUFFLEHOG_DUMP") else {
+        println!(
+            "trufflehog: FOREMAIN_TRUFFLEHOG_DUMP is not set; run tests/trufflehog-dump.sh first"
+        );
+        return;
+    };
+    let ident = regex::Regex::new(
+        r#"(?i)\b[\w.-]*(?:user|username|login|email|account|_id|id|ikey|host|domain|url|tenant|org)["']?\s*(?:=|:|=>)\s*["']?$"#,
+    )
+    .unwrap();
+    let identifies = |text: &str, raw: &str| {
+        text.match_indices(raw).all(|(i, _)| {
+            let mut from = i.saturating_sub(60);
+            while !text.is_char_boundary(from) {
+                from += 1;
+            }
+            ident.is_match(&text[from..i])
+        })
+    };
+    let mut samples: Vec<(String, Vec<String>)> = Vec::new();
+    for line in std::fs::read_to_string(&path).unwrap().lines() {
+        let v: serde_json::Value = serde_json::from_str(line).unwrap();
+        let text = v["input"].as_str().unwrap().to_owned();
+        let secrets: Vec<String> = v["raws"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r.as_str())
+            .filter(|r| !r.starts_with("V2:") && r.len() >= 8 && text.contains(r))
+            .filter(|r| {
+                !((r.starts_with("http://") || r.starts_with("https://")) && !r.contains('@'))
+            })
+            .filter(|r| !identifies(&text, r))
+            .map(str::to_owned)
+            .collect();
+        if secrets.is_empty() {
+            continue;
+        }
+        match samples.iter_mut().find(|(t, _)| *t == text) {
+            Some((_, s)) => {
+                for x in secrets {
+                    if !s.contains(&x) {
+                        s.push(x);
+                    }
+                }
+            }
+            None => samples.push((text, secrets)),
+        }
+    }
+    let (mut held, mut tuning) = ((0, 0), (0, 0));
+    for (text, secrets) in &samples {
+        let out = foremain_core::redact::text(text);
+        let missed = secrets.iter().any(|s| out.contains(s.as_str()));
+        let half = if Sha256::digest(text.as_bytes())[0] % 2 == 1 {
+            &mut held
+        } else {
+            &mut tuning
+        };
+        half.0 += 1;
+        half.1 += usize::from(missed);
+    }
+    // A record that is empty or failed to fetch fails here, never passes
+    // with nothing measured.
+    assert!(
+        held.0 >= 700 && tuning.0 >= 700,
+        "the record at {path} holds {held:?} held-out and {tuning:?} tuning samples; \
+         rerun tests/trufflehog-dump.sh"
+    );
+    println!(
+        "trufflehog: held out {} of {} missed; tuning {} of {} missed",
+        held.1, held.0, tuning.1, tuning.0
+    );
+    assert!(held.1 <= 17 && tuning.1 <= 24, "{held:?} {tuning:?}");
+}
+
+/// Same rule lineage: betterleaks' true-positive tests for the rules
+/// gitleaks' set also has (MIT, `fixtures/betterleaks/LICENSE-MIT`, commit
+/// 641211421c9808df44769a74a96f8f854f771a81), in
+/// `fixtures/betterleaks/same-lineage-tests.json.gz`. Identifier and
+/// `skipReport` rules are left out, and any input already in the gitleaks
+/// or betterleaks sets. foremAIn's rules adopt gitleaks' set, which shares
+/// these rules' lineage, so a low count here is weaker evidence than on an
+/// independent set. Each sample is in a half by the SHA-256 of its input
+/// (first byte odd, held out), assigned before any measurement. The
+/// tuning half was measured first (0 of 294 missed, nothing tuned), then
+/// the held-out half once: 2 of 293 (the rules of #81: 15 and 14).
+#[test]
+fn the_same_lineage_betterleaks_tests_are_measured() {
+    let gz = std::fs::read(format!(
+        "{}/tests/fixtures/betterleaks/same-lineage-tests.json.gz",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut json = String::new();
+    flate2::read::GzDecoder::new(&gz[..])
+        .read_to_string(&mut json)
+        .unwrap();
+    let all: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+    let (mut held, mut tuning) = ((0, 0), (0, 0));
+    for s in &all {
+        let text = s["text"].as_str().unwrap();
+        let out = foremain_core::redact::text(text);
+        let missed = s["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| out.contains(p.as_str().unwrap()));
+        let half = if s["half"] == "held-out" {
+            &mut held
+        } else {
+            &mut tuning
+        };
+        half.0 += 1;
+        half.1 += usize::from(missed);
+    }
+    println!(
+        "betterleaks same lineage: held out {} of {} missed; tuning {} of {} missed",
+        held.1, held.0, tuning.1, tuning.0
+    );
+    assert_eq!((held.0, tuning.0), (293, 294));
+    assert!(held.1 <= 2 && tuning.1 == 0, "{held:?} {tuning:?}");
 }
