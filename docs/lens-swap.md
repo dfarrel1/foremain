@@ -35,8 +35,8 @@ above the prompt, and the fun card rotation. It makes no model calls. Guide mode
    claude plugin list
    ```
 
-   Write down its id (`lens@<marketplace>`). If it is not listed, it is loaded with `--plugin-dir` or
-   `CLAUDE_CODE_PLUGIN_DIRS`; note which.
+   Write down its id (`lens@<marketplace>`). When it is missing from the list, `--plugin-dir` or
+   `CLAUDE_CODE_PLUGIN_DIRS` loads it; note which.
 
 ## Swap
 
