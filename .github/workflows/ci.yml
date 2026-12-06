@@ -368,7 +368,7 @@ jobs:
               test -x "$HOME/.local/bin/foremain" && test -x "$HOME/.local/bin/abusd"
               test -f "$HOME/.local/bin/foremain.wasm"
               "$HOME/.local/bin/foremain" --version
-              "$HOME/.local/bin/abusd" 2>&1 | grep -q "abusd: usage"
+              "$HOME/.local/bin/abusd" --version
               grep -q "SHA-256 matches SHA256SUMS" /tmp/out
               grep -q "skipping attestation check: gh" /tmp/out
               grep -q "export PATH=\"\$HOME/.local/bin:\$PATH\"" /tmp/out
