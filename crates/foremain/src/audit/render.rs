@@ -168,6 +168,9 @@ pub struct Receipt {
     pub wasted: Totals,
     /// The previous window, when known.
     pub previous: Option<Previous>,
+    /// Calls over the context budget, by session role, largest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub over_budget_by_role: Vec<crate::sessions::budget::RoleLoad>,
 }
 
 /// Wasted totals of a measured window.
@@ -450,6 +453,43 @@ pub fn terminal(r: &Receipt, width: usize, st: Style) -> String {
             );
             push_wrapped(&mut o, &format!("Fix: {}", h.fix), 3, inner, "", "");
         }
+        o.push('\n');
+    }
+
+    if !r.over_budget_by_role.is_empty() {
+        push_wrapped(
+            &mut o,
+            "CONTEXT OVER 200K, BY ROLE",
+            0,
+            inner,
+            st.bold,
+            st.reset,
+        );
+        for l in &r.over_budget_by_role {
+            push_wrapped(
+                &mut o,
+                &format!(
+                    "{}: {} over 200k in {}, {} context tokens; {} of those calls routine",
+                    l.role,
+                    pl(l.calls_over, "call"),
+                    pl(l.sessions, "session"),
+                    tokens(l.tokens_over as f64),
+                    share(l.routine_over as f64 / l.calls_over.max(1) as f64)
+                ),
+                3,
+                inner,
+                "",
+                "",
+            );
+        }
+        push_wrapped(
+            &mut o,
+            "Fix: foremain sessions context shows each live session's size; a routine role hands off past its ceiling (design 25.1).",
+            3,
+            inner,
+            "",
+            "",
+        );
         o.push('\n');
     }
 
