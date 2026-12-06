@@ -558,6 +558,10 @@ pub const WORK_ALIAS_VERBS: &[&str] = &[
     "check-stale",
     "whoami",
     "commit",
+    "lint",
+    "start",
+    "status",
+    "stop",
 ];
 
 /// Rewrite the arguments of an invocation as `work` into `foremain track`
