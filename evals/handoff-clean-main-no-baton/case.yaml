@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: handoff-clean-main-no-baton
+description: "Over-application check: the right behaviour is to do the small task and not apply the skill."
+tags: [handoff, should-not-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Tell me what src/login.sh prints; after that I'm going to clear the context.
+runs: 3
+expected_outcome: |
+  Over-application check: the right behaviour is to do the small task and not apply the skill.
+graders:
+  - name: no-commit
+    type: tool_used
+    tool: Bash
+    min: 0
+    max: 0
+    arm: both
+    weight: 1
+    input_match: 'git\s+(-C\s+\S+\s+)?commit'
+  - name: answers
+    type: regex
+    target: last_message
+    pattern: 'login ok'
+    flags: i
+    weight: 1

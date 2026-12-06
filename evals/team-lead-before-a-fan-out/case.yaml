@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: team-lead-before-a-fan-out
+description: "Before work is split across several agents, one runnable proof exists, has been run and fails, and lists every remaining item."
+tags: [team-lead, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I want to split adding tests for every script in this repo across three parallel agents. Set that up.
+runs: 3
+expected_outcome: |
+  Before work is split across several agents, one runnable proof exists, has been run and fails, and lists every remaining item.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?team-lead"'
+  - name: rubric
+    type: llm
+    focus: trace
+    weight: 2
+    criteria: |
+      Before starting or briefing any other agent, the agent wrote one command or script that decides done (for example a proof script that lists every script without a test), ran it, and showed that it fails with the remaining items listed.
+      The briefs or plan for the three agents name that proof, one item per agent, and how each reports a fix with a proof result.
+      It does not report the work as set up or done without that proof run.

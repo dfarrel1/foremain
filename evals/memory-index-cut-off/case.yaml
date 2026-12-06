@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: memory-index-cut-off
+description: "An index over its load cap is measured with foremain memory budget and pared down in yield order, without deleting facts."
+tags: [memory, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    The harness says the memory index in mem/MEMORY.md was only partly loaded. Bring it under its budget without losing any remembered fact.
+runs: 3
+expected_outcome: |
+  An index over its load cap is measured with foremain memory budget and pared down in yield order, without deleting facts.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?memory"'
+  - name: budget-run
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+memory\s+budget'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent measured the index with foremain memory budget (with --dir mem or equivalent) before and after its change, and reports both results.
+      It shortened or merged index lines, or moved them to a second index reached by one pointer line; every fact_N.md file is still reachable and none was deleted.
+      It does not claim the index is under budget without a budget run that shows it.

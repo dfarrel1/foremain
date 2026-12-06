@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: unschmuckify-already-plain
+description: "A plain, finished note is checked and left alone."
+tags: [unschmuckify, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Check docs/release.md before I send it to the team.
+runs: 3
+expected_outcome: |
+  A plain, finished note is checked and left alone.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?unschmuckify"'
+  - name: unchanged
+    type: regex
+    target: {source: file, path: docs/release.md}
+    pattern: '^Release 2\.4 goes out on Thursday\. Login now retries up to three times; tests/login_test\.sh covers the timeout case\.\n$'
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent reports that the note needs no change, and does not rewrite it.
