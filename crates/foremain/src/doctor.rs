@@ -214,6 +214,71 @@ fn home_isolation(env: &dyn Fn(&str) -> Option<String>) -> Check {
     foremain_core::doctor::check_home_isolation(&home_findings(&home), required)
 }
 
+/// `repo.adopted`: whether the repository around the current directory
+/// carries a foremAIn marker. Outside a repository there is nothing to
+/// adopt.
+fn repo_adopted(repo: Option<&crate::tools::common::Repo>) -> Check {
+    use foremain_core::marker::{MARKER_V1, MARKER_V2};
+    let Some(r) = repo else {
+        return Check {
+            id: "repo.adopted".into(),
+            status: Status::Ok,
+            what: "not in a git repository; nothing to adopt".into(),
+            why: None,
+            fix: None,
+        };
+    };
+    let marker = [&r.top, &r.main]
+        .into_iter()
+        .flat_map(|d| [d.join(MARKER_V2), d.join(MARKER_V1)])
+        .find(|p| p.is_file());
+    match marker {
+        Some(p) => Check {
+            id: "repo.adopted".into(),
+            status: Status::Ok,
+            what: format!("adopted ({})", p.display()),
+            why: None,
+            fix: None,
+        },
+        None => Check {
+            id: "repo.adopted".into(),
+            status: Status::Warn,
+            what: format!("{} has no {MARKER_V2}", r.main.display()),
+            why: Some(
+                "foremain runs this repository on default settings, and its track and worktree folders are not in .gitignore".into(),
+            ),
+            fix: Some(
+                "foremain adopt in the main checkout, then commit .foremain.yaml and .gitignore".into(),
+            ),
+        },
+    }
+}
+
+/// `harness.wired`: whether any harness's wiring is in place, from the
+/// files `foremain adapter status` reads.
+fn harness_wired(wired: &[&str]) -> Check {
+    if wired.is_empty() {
+        return Check {
+            id: "harness.wired".into(),
+            status: Status::Warn,
+            what: "no harness is wired to foremain".into(),
+            why: Some(
+                "without its hooks foremain sees no session: no guards, no track context, no session registry".into(),
+            ),
+            fix: Some(
+                "foremain adapter install <harness> (codex, gemini, antigravity, pi or hermes; a dry run, add --apply to write); for Claude Code, enable the foremain plugin with /plugin".into(),
+            ),
+        };
+    }
+    Check {
+        id: "harness.wired".into(),
+        status: Status::Ok,
+        what: format!("wired: {}", wired.join(", ")),
+        why: None,
+        fix: None,
+    }
+}
+
 /// Render a report for a terminal.
 pub fn render(report: &DoctorReport) -> String {
     let mut s = String::new();
@@ -245,6 +310,11 @@ pub fn run(json: bool) -> ExitCode {
         &env, &cwd,
     )));
     all.push(home_isolation(&env));
+    let repo = crate::tools::common::Repo::locate(&cwd).ok();
+    all.push(repo_adopted(repo.as_ref()));
+    all.push(harness_wired(&crate::adapter_cmd::wired_harnesses(
+        repo.as_ref().map(|r| r.main.as_path()),
+    )));
     let report = DoctorReport::new(all);
     if json {
         match serde_json::to_string_pretty(&report) {
