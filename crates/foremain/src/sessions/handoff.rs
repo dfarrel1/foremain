@@ -572,6 +572,97 @@ pub fn move_ledger(
     Ok(())
 }
 
+/// Seconds before the keeper hands off the same session again.
+pub const HAND_OFF_AGAIN_SECS: i64 = 3600;
+
+/// The rows the keeper hands off now: Claude Code sessions on `machine`
+/// past their ceiling, whose role is recorded or named (never inferred),
+/// idle and in no tool call, and not handed off in the last
+/// [`HAND_OFF_AGAIN_SECS`]. A worker is never past a ceiling, so never due.
+pub fn due<'a>(
+    rows: &'a [super::budget::Row],
+    machine: &str,
+    acted: &std::collections::BTreeMap<String, i64>,
+    now: i64,
+) -> Vec<&'a super::budget::Row> {
+    rows.iter()
+        .filter(|r| {
+            r.over
+                && r.machine == machine
+                && r.harness == "claude-code"
+                && r.role_from != "inferred"
+                && r.state == "idle"
+                && !r.in_tool
+                && acted
+                    .get(&r.session_id)
+                    .is_none_or(|t| now - t >= HAND_OFF_AGAIN_SECS)
+        })
+        .collect()
+}
+
+/// The keeper's context pass, every 5 minutes with `context.keeper:
+/// handoff`: start `foremain sessions handoff` for each session [`due`],
+/// each in its own process so the keeper does not wait on it. Each run's
+/// output replaces `<keeper dir>/handoff-<session id>.log`.
+pub fn keeper_pass(
+    ctx: &super::ctx::Ctx,
+    last: &mut Option<std::time::Instant>,
+) -> Option<Vec<String>> {
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(300)) {
+        return None;
+    }
+    *last = Some(std::time::Instant::now());
+    let ceilings = super::budget::Ceilings::read(&super::budget::config_dir(ctx));
+    if !ceilings.keeper_hands_off {
+        return None;
+    }
+    let memo_path = ctx.keeper_dir().join("handoff.json");
+    let mut acted: std::collections::BTreeMap<String, i64> = std::fs::read(&memo_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    acted.retain(|_, t| ctx.now - *t < HAND_OFF_AGAIN_SECS);
+    let rows = super::budget::list(ctx);
+    let exe = std::env::current_exe().ok()?;
+    let mut lines = Vec::new();
+    for r in due(&rows, &ctx.machine, &acted, ctx.now) {
+        acted.insert(r.session_id.clone(), ctx.now);
+        let log = ctx
+            .keeper_dir()
+            .join(format!("handoff-{}.log", r.session_id));
+        let started = std::fs::create_dir_all(ctx.keeper_dir())
+            .and_then(|()| std::fs::File::create(&log))
+            .and_then(|out| {
+                let err = out.try_clone()?;
+                std::process::Command::new(&exe)
+                    .args(["sessions", "handoff", &r.session_id])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(out)
+                    .stderr(err)
+                    .spawn()
+            });
+        let context = r.context.unwrap_or(0) / 1000;
+        match started {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                lines.push(format!(
+                    "handoff started: {} {} ({context}k past {}k, {}); {}",
+                    r.label,
+                    r.session_id,
+                    r.ceiling / 1000,
+                    r.role,
+                    log.display()
+                ));
+            }
+            Err(e) => lines.push(format!("handoff of {}: {e}", r.session_id)),
+        }
+    }
+    if let Ok(b) = serde_json::to_vec(&acted) {
+        let _ = crate::hook::state::write_private(&memo_path, &b);
+    }
+    Some(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -811,5 +902,70 @@ mod tests {
     fn standard_model_drops_the_large_window() {
         assert_eq!(standard_model("claude-opus-5-5[1m]"), "claude-opus-5-5");
         assert_eq!(standard_model("opus"), "opus");
+    }
+
+    fn row(
+        sid: &str,
+        over: bool,
+        from: &'static str,
+        state: &str,
+        in_tool: bool,
+    ) -> super::super::budget::Row {
+        super::super::budget::Row {
+            machine: "m".into(),
+            harness: "claude-code".into(),
+            session_id: sid.into(),
+            label: sid.into(),
+            state: state.into(),
+            role: "lead".into(),
+            role_from: from,
+            context: Some(200_000),
+            ceiling: 150_000,
+            over,
+            turns_last_hour: 10,
+            routine_last_hour: 9,
+            in_tool,
+        }
+    }
+
+    #[test]
+    fn the_keeper_hands_off_only_idle_named_or_recorded_sessions_past_their_ceiling() {
+        let mut other_machine = row("elsewhere", true, "name", "idle", false);
+        other_machine.machine = "n".into();
+        let mut codex = row("codex", true, "name", "idle", false);
+        codex.harness = "codex".into();
+        let rows = vec![
+            row("named", true, "name", "idle", false),
+            row("recorded", true, "ledger", "idle", false),
+            row("under", false, "name", "idle", false),
+            row("inferred", true, "inferred", "idle", false),
+            row("busy", true, "name", "busy", false),
+            row("in-tool", true, "name", "idle", true),
+            row("recent", true, "name", "idle", false),
+            row("long-ago", true, "ledger", "idle", false),
+            other_machine,
+            codex,
+        ];
+        let acted = [
+            ("recent".to_string(), 1_000 - 60),
+            ("long-ago".to_string(), 1_000 - HAND_OFF_AGAIN_SECS),
+        ]
+        .into_iter()
+        .collect();
+        let got: Vec<&str> = due(&rows, "m", &acted, 1_000)
+            .iter()
+            .map(|r| r.session_id.as_str())
+            .collect();
+        assert_eq!(got, ["named", "recorded", "long-ago"]);
+    }
+
+    #[test]
+    fn the_keeper_hands_off_only_when_the_config_says_so() {
+        use super::super::budget::Ceilings;
+        assert!(!Ceilings::parse("").keeper_hands_off);
+        assert!(!Ceilings::parse("context:\n  keeper: off\n").keeper_hands_off);
+        let c = Ceilings::parse("context:\n  ceiling: 120000\n  keeper: handoff\n");
+        assert!(c.keeper_hands_off);
+        assert_eq!(c.of("lead"), 120_000);
     }
 }

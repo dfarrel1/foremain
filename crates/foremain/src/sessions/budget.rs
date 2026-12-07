@@ -190,6 +190,9 @@ pub struct Ceilings {
     pub default: u64,
     /// `context.roles.<role>`: a ceiling per role.
     pub by_role: BTreeMap<String, u64>,
+    /// `context.keeper: handoff`: the keeper hands off a session past its
+    /// ceiling (docs/context-policy.md). Off unless set.
+    pub keeper_hands_off: bool,
 }
 
 impl Default for Ceilings {
@@ -197,6 +200,7 @@ impl Default for Ceilings {
         Self {
             default: DEFAULT_CEILING,
             by_role: BTreeMap::new(),
+            keeper_hands_off: false,
         }
     }
 }
@@ -224,6 +228,10 @@ impl Ceilings {
                 }
             }
         }
+        out.keeper_hands_off = c
+            .and_then(|c| c.get("keeper"))
+            .and_then(serde_norway::Value::as_str)
+            == Some("handoff");
         out
     }
 

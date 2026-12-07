@@ -19,7 +19,7 @@ Every model call re-reads the session's whole context. A session that waits, rel
 | `foremain sessions context` | Lists each live session: context of its latest call, calls in the last hour, routine share, role, ceiling; `!` past the ceiling | written |
 | `foremain audit` | Splits the calls over 200,000 tokens by role, with how many were routine | written |
 | `foremain sessions handoff <ref>` | Hands one session off: note, then a fresh session on the standard window | written |
-| Keeper ceiling | The keeper hands off a routine-role session past its role's ceiling | designed |
+| Keeper ceiling | With `context.keeper: handoff`, the keeper hands off a routine-role session past its role's ceiling | written |
 | `foremain sessions spawn-worker` | Starts one worker for one item in a fresh tmux window | designed |
 
 ### Roles and ceilings
@@ -32,7 +32,15 @@ A session's role is the first of:
 
 A call is routine when its output is at most 1,000 tokens and it edits no file and runs no read, edit, build or test tool.
 
-Every role except `worker` has a ceiling. `context.ceiling` in `~/.config/foremain/config.yaml` sets the default (150,000) and `context.roles.<role>` sets one role's.
+Every role except `worker` has a ceiling. In `~/.config/foremain/config.yaml`:
+
+```yaml
+context:
+  ceiling: 150000      # the default ceiling of a routine role
+  roles:
+    relay: 100000      # one role's ceiling
+  keeper: handoff      # the keeper hands off sessions past their ceiling; off unless set
+```
 
 ### `foremain sessions handoff <ref>`
 
@@ -47,9 +55,16 @@ Every role except `worker` has a ceiling. `context.ceiling` in `~/.config/forema
 
 `--no-restart` writes the note only. `--dry-run` prints the note path, both asks and the launcher, and sends nothing.
 
-### Keeper ceiling (designed)
+### Keeper ceiling
 
-Each keeper pass reads the `sessions context` rows. A session past its ceiling whose role is recorded or named (never inferred) and that is idle is handed off as above. A worker is never handed off by the keeper. A session is handed off at most once per `ACT_AGAIN` window.
+With `context.keeper: handoff`, every 5 minutes the keeper (`foremain sessions keeper`) reads the `sessions context` rows and starts `foremain sessions handoff <id>` for each Claude Code session on this computer that is:
+
+- past its role's ceiling (a worker has none, so the keeper never hands one off);
+- of a role recorded in the ledger or given by its name, never an inferred one;
+- idle and in no tool call;
+- not handed off by the keeper in the last hour.
+
+Each handoff runs in its own process; its output replaces `~/.local/state/foremain/sessions/keeper/handoff-<id>.log`, and the keeper log gets one line per handoff started.
 
 ### `foremain sessions spawn-worker` (designed)
 

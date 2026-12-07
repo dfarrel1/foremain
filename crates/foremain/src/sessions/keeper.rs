@@ -428,6 +428,7 @@ pub fn run(
     let mut last_resources: Option<Instant> = None;
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
+    let mut last_context: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
@@ -436,11 +437,12 @@ pub fn run(
             Ok(ctx) => {
                 let names = ctx.tab_names();
                 term.keep_names(&names);
-                // Every 15 minutes, with sessions.checkpoint (36.4).
-                if let Some(lines) = super::checkpoint::keeper_pass(&ctx, &mut last_checkpoint) {
-                    for l in &lines {
-                        eprintln!("keeper: {l}");
-                    }
+                // Every 15 minutes, with sessions.checkpoint (36.4); every 5
+                // minutes, with context.keeper: handoff (25.1).
+                let checkpoint = super::checkpoint::keeper_pass(&ctx, &mut last_checkpoint);
+                let handoff = super::handoff::keeper_pass(&ctx, &mut last_context);
+                for l in checkpoint.into_iter().chain(handoff).flatten() {
+                    eprintln!("keeper: {l}");
                 }
                 // Once after each boot, with sessions.restore_at_boot (36.3).
                 if let Some(lines) = super::restore::keeper_pass(&ctx, term) {
