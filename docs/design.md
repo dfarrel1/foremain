@@ -3861,6 +3861,8 @@ When many sessions on several accounts and machines work one program (a release 
 
 Decided 5 Dec 2026, effective at once, from the inchworm research: constraint first (Goldratt), work-in-progress limits (Reinertsen, Little, Brooks), stop and swarm (Toyota), and paired reporting (Goodhart, METR), as in 41.1. These stay practice: no new tooling for any of them. Lanes are directed by the lead and one coordinator; any other coordinating session relays and informs, and does not issue orders.
 
+The failures seen while working one program this way, each with the signal that detects it from artifacts and what an automatic check must do, are listed in [workgraph-failure-modes.md](workgraph-failure-modes.md).
+
 ### 41.1 The rules
 
 | Rule | What a session does |
