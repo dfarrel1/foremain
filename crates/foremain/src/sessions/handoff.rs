@@ -650,7 +650,7 @@ mod tests {
     #[test]
     fn restart_keeps_mode_name_and_account_flags_and_leaves_the_large_window() {
         let old: Vec<String> = [
-            "/home/u/.local/bin/claude",
+            "/opt/claude/bin/claude",
             "--resume",
             "old-id",
             "--permission-mode",
@@ -667,7 +667,7 @@ mod tests {
         assert_eq!(
             a,
             [
-                "/home/u/.local/bin/claude",
+                "/opt/claude/bin/claude",
                 "--permission-mode",
                 "bypassPermissions",
                 "--model",
