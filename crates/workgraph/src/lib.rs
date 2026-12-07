@@ -8,9 +8,14 @@
 //! [`reconcile`] decides one outcome per ready node (met, diverged, silent)
 //! and climbs the escalation ladder; its actions are data for the caller.
 //!
-//! No I/O: predicate answers, artifacts, live workers and the clock come in
-//! as arguments.
+//! [`dist`] is the duration model of a kind of work and [`forecast`] the
+//! Monte Carlo forecast (docs/workgraph.md).
+//!
+//! No I/O: predicate answers, artifacts, live workers, duration history and
+//! the clock come in as arguments.
 
+pub mod dist;
+pub mod forecast;
 pub mod plan;
 pub mod reconcile;
 pub mod validate;
@@ -31,6 +36,12 @@ pub const DEFAULT_QUIET: &str = "45m";
 pub const DEFAULT_REASSIGN_AFTER: &str = "30m";
 /// Default wait after the previous rung before raising.
 pub const DEFAULT_RAISE_AFTER: &str = "30m";
+/// Default observations a kind's prior counts as.
+pub const DEFAULT_PRIOR_WEIGHT: f64 = 2.0;
+/// Default staleness probabilities for wake, reassign and raise.
+pub const DEFAULT_STALENESS: [f64; 3] = [0.10, 0.02, 0.005];
+/// Default Monte Carlo passes of the forecast.
+pub const DEFAULT_SAMPLES: u32 = 2000;
 
 /// `work-graph.v1`: one program's expected work.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -59,8 +70,130 @@ pub struct WorkGraph {
     /// Defaults for every node.
     #[serde(default)]
     pub defaults: Defaults,
+    /// Kinds of work: a duration prior and where history comes from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kinds: BTreeMap<String, Kind>,
+    /// Staleness probabilities the ladder climbs on, for nodes with a kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staleness: Option<Staleness>,
+    /// When a run kind is long and needs a probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inchworm: Option<Inchworm>,
+    /// The Monte Carlo forecast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<ForecastOpts>,
     /// The work.
     pub nodes: Vec<Node>,
+}
+
+/// A kind of work: what its durations look like before any history, and
+/// where its history comes from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Kind {
+    /// The duration before any history.
+    pub prior: Prior,
+    /// Where samples of its duration come from.
+    #[serde(default, skip_serializing_if = "History::is_empty")]
+    pub history: History,
+    /// Whether the work is a run (a job that executes) rather than waiting
+    /// for a merge or a decision; default true when `history.relay` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<bool>,
+}
+
+impl Kind {
+    /// Whether the kind is a run.
+    pub fn is_run(&self) -> bool {
+        self.run.unwrap_or(self.history.relay.is_some())
+    }
+}
+
+/// A kind's duration before any history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Prior {
+    /// Median duration (`6h`).
+    pub median: String,
+    /// 90th percentile (`2d`), above the median.
+    pub p90: String,
+    /// Observations the prior counts as (default 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+}
+
+/// Where a kind's duration samples come from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    /// A relay job-name glob: lines of `runs.tsv` that exited 0, with their
+    /// seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<String>,
+    /// Merged pull requests of a repository, opened to merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prs: Option<PrsHistory>,
+    /// Successful runs of a workflow, created to last updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<CiHistory>,
+}
+
+impl History {
+    /// No source.
+    pub fn is_empty(&self) -> bool {
+        self.relay.is_none() && self.prs.is_none() && self.ci.is_none()
+    }
+}
+
+/// Merged pull requests as history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrsHistory {
+    /// `owner/repo`.
+    pub repo: String,
+}
+
+/// Successful workflow runs as history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CiHistory {
+    /// `owner/repo`.
+    pub repo: String,
+    /// Workflow file name or name.
+    pub workflow: String,
+}
+
+/// Staleness probabilities, wake > reassign > raise.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Staleness {
+    /// Wake the owner when `p` falls below this (0.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<f64>,
+    /// Reassign when `p` falls below this (0.02).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reassign: Option<f64>,
+    /// Raise when `p` falls below this (0.005).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raise: Option<f64>,
+}
+
+/// When a run kind is long (design 38).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Inchworm {
+    /// A run kind whose median is at least this is long (`30m`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_after: Option<String>,
+}
+
+/// The Monte Carlo forecast.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForecastOpts {
+    /// Passes (2000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub samples: Option<u32>,
 }
 
 fn default_grants() -> Vec<Grant> {
@@ -141,6 +274,13 @@ pub struct Node {
     /// The lane a reassignment draws from, when the owner is not a lane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
+    /// The kind of work, a name in `kinds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The seconds-long check that must pass before a long run starts and
+    /// again when it overruns: any done-predicate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<Predicate>,
 }
 
 /// Extra places a node's activity shows.
@@ -487,6 +627,46 @@ impl WorkGraph {
             reassign_after: pick(None, d.reassign_after.as_ref(), DEFAULT_REASSIGN_AFTER),
             raise_after: pick(None, d.raise_after.as_ref(), DEFAULT_RAISE_AFTER),
         }
+    }
+
+    /// Staleness thresholds `[wake, reassign, raise]`.
+    pub fn staleness(&self) -> [f64; 3] {
+        let s = self.staleness.clone().unwrap_or_default();
+        let [w, re, ra] = DEFAULT_STALENESS;
+        [
+            s.wake.unwrap_or(w),
+            s.reassign.unwrap_or(re),
+            s.raise.unwrap_or(ra),
+        ]
+    }
+
+    /// Seconds from which a run kind is long.
+    pub fn long_after(&self) -> i64 {
+        self.inchworm
+            .as_ref()
+            .and_then(|i| i.long_after.as_deref())
+            .and_then(secs)
+            .unwrap_or(i64::try_from(foremain_core::inchworm_gate::LONG_AFTER_SECS).unwrap_or(1800))
+    }
+
+    /// Monte Carlo passes of the forecast.
+    pub fn samples(&self) -> u32 {
+        self.forecast
+            .as_ref()
+            .and_then(|f| f.samples)
+            .unwrap_or(DEFAULT_SAMPLES)
+    }
+
+    /// A kind's prior fit, when its durations parse.
+    pub fn prior_fit(k: &Kind) -> Option<dist::Fit> {
+        let median = secs(&k.prior.median)?;
+        let p90 = secs(&k.prior.p90)?;
+        #[allow(clippy::cast_precision_loss)]
+        Some(dist::Fit::prior(
+            median as f64,
+            p90 as f64,
+            k.prior.weight.unwrap_or(DEFAULT_PRIOR_WEIGHT),
+        ))
     }
 
     /// The artifact kind a node expects next, before any divergence.

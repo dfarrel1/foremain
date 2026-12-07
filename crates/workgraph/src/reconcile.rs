@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::plan::{Plan, plan};
+use super::dist::Fit;
+use super::forecast::{Range, SEED, forecast};
+use super::plan::{Plan, plan_with};
 use super::{ArtifactKind, Grant, Node, Owner, Predicate, WorkGraph};
 use foremain_core::time::utc_seconds;
 
@@ -109,6 +111,12 @@ pub struct Inputs {
     pub workers: Vec<Worker>,
     /// Manual approvals recorded: node to (who, when).
     pub approvals: BTreeMap<String, (String, i64)>,
+    /// Duration samples (seconds) by kind, from the kind's history sources.
+    /// The graph's own finished nodes are added by the pass.
+    pub history: BTreeMap<String, Vec<f64>>,
+    /// Probes evaluated this pass, by node: when the probe last passed, or
+    /// `None` when it has not. A node missing was not evaluated.
+    pub probes: BTreeMap<String, Option<i64>>,
 }
 
 /// How a node stands.
@@ -173,6 +181,18 @@ pub struct NodeRun {
     /// When the rung was reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rung_at: Option<i64>,
+    /// When the node's probe last passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_passed: Option<i64>,
+    /// When the owner was asked to run the probe before the stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_asked: Option<i64>,
+    /// When the node overran: its survival fell below `staleness.wake`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrun_at: Option<i64>,
+    /// The owner was asked to run the probe again after the overrun.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overrun_asked: bool,
 }
 
 /// A node added because an artifact named a pull request no node names.
@@ -287,7 +307,7 @@ pub struct AuditLine {
 }
 
 /// One node in the status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NodeStatus {
     /// Node id.
     pub id: String,
@@ -323,10 +343,39 @@ pub struct NodeStatus {
     /// What showed it done, or what was read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub evidence: String,
+    /// The node's kind of work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The probability that healthy work of its kind is still not done
+    /// after this much silence (ready nodes with a kind).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p_silent: Option<f64>,
+    /// Forecast finish (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Range>,
+    /// Share of forecast passes in which it was on the critical path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p_critical: Option<f64>,
+    /// The probe: `none`, `needed` or `passed <time>` (nodes with a kind).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+}
+
+/// One kind of work in the status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KindStatus {
+    /// Duration samples behind the fit.
+    pub n: usize,
+    /// Predictive 10th percentile, seconds.
+    pub p10: i64,
+    /// Predictive median, seconds.
+    pub p50: i64,
+    /// Predictive 90th percentile, seconds.
+    pub p90: i64,
 }
 
 /// `work-graph-status.v1`: one pass's status of a program.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Status {
     /// Always [`STATE_SCHEMA_VERSION`].
     pub schema_version: u32,
@@ -348,6 +397,12 @@ pub struct Status {
     /// Suggestions, most critical first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<String>,
+    /// Forecast finish of the goal, or of the latest sink (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Range>,
+    /// Each kind of work's fitted durations.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kinds: BTreeMap<String, KindStatus>,
 }
 
 /// The result of one pass.
@@ -363,6 +418,114 @@ pub struct Pass {
     pub status: Status,
     /// The plan.
     pub plan: Plan,
+}
+
+/// The fitted kinds of one pass and the thresholds they are judged by.
+#[derive(Debug, Clone)]
+struct Model {
+    fits: BTreeMap<String, Fit>,
+    /// `[wake, reassign, raise]`.
+    odds: [f64; 3],
+    long_after: i64,
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn fl(s: i64) -> f64 {
+    s as f64
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn secs_of(x: f64) -> i64 {
+    if x.is_finite() {
+        x.round().clamp(-9e15, 9e15) as i64
+    } else {
+        i64::MAX / 4
+    }
+}
+
+impl Model {
+    /// Each kind's prior, updated by its history and by the graph's own
+    /// finished nodes of that kind (ready to done; a node ready since the
+    /// graph was first seen is left out, its true start being unknown).
+    fn new(g: &WorkGraph, st: &State, history: &BTreeMap<String, Vec<f64>>) -> Model {
+        let mut fits = BTreeMap::new();
+        for (name, k) in &g.kinds {
+            let Some(prior) = WorkGraph::prior_fit(k) else {
+                continue;
+            };
+            let mut xs: Vec<f64> = history.get(name).cloned().unwrap_or_default();
+            for n in g.nodes.iter().filter(|n| n.kind.as_ref() == Some(name)) {
+                if let Some(r) = st.nodes.get(&n.id)
+                    && let (Some(done), Some(since)) = (r.done_at, r.ready_since)
+                    && since > st.started
+                    && done > since
+                {
+                    xs.push(fl(done - since));
+                }
+            }
+            fits.insert(name.clone(), prior.update(&xs));
+        }
+        Model {
+            fits,
+            odds: g.staleness(),
+            long_after: g.long_after(),
+        }
+    }
+
+    fn fit(&self, n: &Node) -> Option<&Fit> {
+        n.kind.as_ref().and_then(|k| self.fits.get(k))
+    }
+
+    /// Whether a node is of a long run kind (judged on the fit's median).
+    fn long(&self, g: &WorkGraph, n: &Node) -> bool {
+        n.kind
+            .as_ref()
+            .and_then(|k| g.kinds.get(k))
+            .is_some_and(super::Kind::is_run)
+            && self
+                .fit(n)
+                .is_some_and(|f| f.quantile(0.5) >= fl(self.long_after))
+    }
+}
+
+/// `survival(elapsed) / survival(elapsed - quiet)`: the probability that
+/// healthy work is still not done after this silence, given it was alive at
+/// `base`.
+fn p_silent(fit: &Fit, since: i64, base: i64, now: i64) -> f64 {
+    let den = fit.survival(fl((base - since).max(0)));
+    if den <= 0.0 {
+        return 0.0;
+    }
+    (fit.survival(fl((now - since).max(0))) / den).min(1.0)
+}
+
+/// When `p_silent` reaches `odds` with no artifact after `base`.
+fn p_reaches(fit: &Fit, since: i64, base: i64, odds: f64) -> i64 {
+    let s = odds * fit.survival(fl((base - since).max(0)));
+    since.saturating_add(secs_of(fit.quantile(1.0 - s)))
+}
+
+/// What moves the ladder: section 43's timers, or the staleness
+/// probability of a node with a kind.
+#[derive(Debug, Clone, Copy)]
+enum Clock {
+    Timer(super::Timing),
+    Odds { p: f64, reassign: f64, raise: f64 },
+}
+
+impl Clock {
+    fn reassign_due(self, rung_at: i64, now: i64) -> bool {
+        match self {
+            Clock::Timer(t) => now >= rung_at + t.reassign_after,
+            Clock::Odds { p, reassign, .. } => p < reassign,
+        }
+    }
+    fn raise_due(self, rung_at: i64, now: i64) -> bool {
+        match self {
+            Clock::Timer(t) => now >= rung_at + t.raise_after,
+            Clock::Odds { p, raise, .. } => p < raise,
+        }
+    }
 }
 
 /// Run one pass over a validated graph.
@@ -445,7 +608,26 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         .filter(|(_, r)| r.done_at.is_none())
         .filter_map(|(k, r)| r.ready_since.map(|t| (k.clone(), t)))
         .collect();
-    let pl = plan(g, &done, &ready, now);
+    let model = Model::new(g, &st, &inp.history);
+    // Nodes with a kind: their kind's median, or the median of what is
+    // left given the time already spent.
+    let remaining_of: BTreeMap<String, i64> = g
+        .nodes
+        .iter()
+        .filter(|n| !done.contains_key(&n.id))
+        .filter_map(|n| {
+            let fit = model.fit(n)?;
+            let r = match ready.get(&n.id) {
+                Some(&since) => {
+                    let e = fl((now - since).max(0));
+                    fit.quantile(1.0 - fit.survival(e) / 2.0) - e
+                }
+                None => fit.quantile(0.5),
+            };
+            Some((n.id.clone(), secs_of(r).max(60)))
+        })
+        .collect();
+    let pl = plan_with(g, &done, &ready, now, &remaining_of);
 
     // Nodes held by an owner this pass, for the claim rule.
     let mut holding: BTreeSet<String> = BTreeSet::new();
@@ -488,6 +670,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         };
         let owner = owner_of(n, run);
         let expected = run.expected.unwrap_or_else(|| WorkGraph::expected_kind(n));
+        probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
 
         // New artifacts: newer than the newest seen.
         let seen = run.last.as_ref().map_or(i64::MIN, |a| a.at);
@@ -558,7 +741,19 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
             run.last = Some((*newest).clone());
         } else {
             let base = since.max(run.last.as_ref().map_or(i64::MIN, |a| a.at));
-            if now <= base + t.quiet {
+            let clock = match model.fit(n) {
+                Some(fit) => Clock::Odds {
+                    p: p_silent(fit, since, base, now),
+                    reassign: model.odds[1],
+                    raise: model.odds[2],
+                },
+                None => Clock::Timer(t),
+            };
+            let quiet = match clock {
+                Clock::Timer(t) => now <= base + t.quiet,
+                Clock::Odds { p, .. } => p >= model.odds[0],
+            };
+            if quiet {
                 if !matches!(run.outcome, Outcome::OnTrack | Outcome::Diverged) {
                     run.outcome = Outcome::OnTrack;
                 }
@@ -569,7 +764,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
                     n,
                     run,
                     &owner,
-                    t,
+                    clock,
                     inp,
                     &holding,
                     &mut st.assigned,
@@ -625,7 +820,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
     suggestions.sort_by(|a, b| (a.0, a.1, a.2.node()).cmp(&(b.0, b.1, b.2.node())));
     actions.extend(suggestions.into_iter().map(|s| s.2));
 
-    let status = status(g, &st, &pl, inp, &actions);
+    let status = status(g, &st, &pl, inp, &actions, &model);
     Pass {
         state: st,
         actions,
@@ -749,7 +944,7 @@ fn ladder(
     n: &Node,
     run: &mut NodeRun,
     owner: &Owner,
-    t: super::Timing,
+    clock: Clock,
     inp: &Inputs,
     holding: &BTreeSet<String>,
     assigned: &mut BTreeMap<String, i64>,
@@ -875,14 +1070,14 @@ fn ladder(
             }
         }
         1 => {
-            if now >= rung_at + t.reassign_after && n.reassign {
+            if n.reassign && clock.reassign_due(rung_at, now) {
                 run.rung = 2;
                 run.rung_at = Some(now);
                 if !try_reassign(run, assigned, actions, log) {
                     // Nobody to hand it to: the raise waits from the wake.
                     run.rung_at = Some(rung_at);
                 }
-            } else if !n.reassign && now >= rung_at + t.raise_after {
+            } else if !n.reassign && clock.raise_due(rung_at, now) {
                 run.rung = 3;
                 run.rung_at = Some(now);
                 granted(
@@ -893,7 +1088,7 @@ fn ladder(
                 );
             }
         }
-        2 if now >= rung_at + t.raise_after => {
+        2 if clock.raise_due(rung_at, now) => {
             let how = if run.owner.is_some() {
                 "woken, then reassigned"
             } else {
@@ -907,9 +1102,168 @@ fn ladder(
     }
 }
 
-#[allow(clippy::many_single_char_names)]
-fn status(g: &WorkGraph, st: &State, pl: &Plan, inp: &Inputs, actions: &[Action]) -> Status {
+/// Why a long node's probe is needed now, if it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProbeNeed {
+    /// Not passed since the node became ready.
+    Start,
+    /// Not passed since the node overran.
+    Overrun,
+}
+
+fn probe_need(r: &NodeRun) -> Option<ProbeNeed> {
+    let since = r.ready_since?;
+    let passed = r.probe_passed.unwrap_or(i64::MIN);
+    match r.overrun_at {
+        Some(o) if passed < o => Some(ProbeNeed::Overrun),
+        _ if passed < since => Some(ProbeNeed::Start),
+        _ => None,
+    }
+}
+
+/// The probe rule for one ready node: record a pass, note an overrun, and
+/// ask the owner once before the stage and once after an overrun.
+#[allow(clippy::too_many_arguments)]
+fn probe_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    owner: &Owner,
+    model: &Model,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut impl FnMut(&str, &str, String),
+) {
     let now = inp.now;
+    if let Some(Some(at)) = inp.probes.get(&n.id) {
+        let at = (*at).min(now);
+        if run.probe_passed.is_none_or(|p| at > p) {
+            run.probe_passed = Some(at);
+            log(&n.id, "probe", format!("passed {}", utc_seconds(at)));
+        }
+    }
+    let (Some(probe), Some(fit), Some(since)) = (&n.probe, model.fit(n), run.ready_since) else {
+        return;
+    };
+    if !model.long(g, n) {
+        return;
+    }
+    let wake = model.odds[0];
+    if run.overrun_at.is_none() && fit.survival(fl((now - since).max(0))) < wake {
+        let at = since
+            .saturating_add(secs_of(fit.quantile(1.0 - wake)))
+            .min(now);
+        run.overrun_at = Some(at);
+        log(
+            &n.id,
+            "overrun",
+            format!(
+                "past its P{:.0} since {}",
+                (1.0 - wake) * 100.0,
+                utc_seconds(at)
+            ),
+        );
+    }
+    let kind = n.kind.clone().unwrap_or_default();
+    let text = match probe_need(run) {
+        Some(ProbeNeed::Overrun) if !run.overrun_asked => {
+            run.overrun_asked = true;
+            run.probe_asked.get_or_insert(now);
+            format!(
+                "[dag {}] {} ({}) has run {}, past what {kind} work usually takes ({} at P90). Run its probe again before going on: {}.",
+                g.program,
+                n.id,
+                n.title,
+                mins(now - since),
+                mins(secs_of(fit.quantile(0.9))),
+                probe.words()
+            )
+        }
+        Some(ProbeNeed::Start) if run.probe_asked.is_none() => {
+            run.probe_asked = Some(now);
+            format!(
+                "[dag {}] {} ({}) is a long run ({kind}, median {}). Run its probe first, before the stage: {}.",
+                g.program,
+                n.id,
+                n.title,
+                mins(secs_of(fit.quantile(0.5))),
+                probe.words()
+            )
+        }
+        _ => return,
+    };
+    if *owner == Owner::Unassigned || !g.granted(Grant::Wake) {
+        let why = if *owner == Owner::Unassigned {
+            "unassigned, nobody to wake"
+        } else {
+            "needs the wake grant"
+        };
+        let text = format!("run the probe ({}): {why}", probe.words());
+        log(&n.id, "suggest", text.clone());
+        actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text,
+        });
+        return;
+    }
+    let to = owner_word(owner);
+    log(&n.id, "wake", format!("wake {to}: probe {}", probe.words()));
+    actions.push(Action::Wake {
+        node: n.id.clone(),
+        to,
+        text,
+    });
+}
+
+/// The probe state in status: `none`, `needed` or `passed <time>`.
+fn probe_word(g: &WorkGraph, n: &Node, r: &NodeRun, model: &Model) -> String {
+    let ready = r.done_at.is_none() && r.ready_since.is_some();
+    if n.probe.is_none() || !model.long(g, n) {
+        return "none".into();
+    }
+    if ready && probe_need(r).is_some() {
+        return "needed".into();
+    }
+    match r.probe_passed {
+        Some(t) => format!("passed {}", utc_seconds(t)),
+        None => "none".into(),
+    }
+}
+
+/// Two significant digits.
+fn sig2(p: f64) -> String {
+    if p <= 0.0 || !p.is_finite() {
+        return "0".into();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let d = (1.0 - p.log10().floor()).max(1.0) as usize;
+    format!("{p:.d$}")
+}
+
+#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
+fn status(
+    g: &WorkGraph,
+    st: &State,
+    pl: &Plan,
+    inp: &Inputs,
+    actions: &[Action],
+    model: &Model,
+) -> Status {
+    let now = inp.now;
+    let fc = (!g.kinds.is_empty()).then(|| {
+        let done: BTreeMap<String, i64> = st
+            .nodes
+            .iter()
+            .filter_map(|(k, r)| r.done_at.map(|t| (k.clone(), t)))
+            .collect();
+        let ready: BTreeMap<String, i64> = st
+            .nodes
+            .iter()
+            .filter(|(_, r)| r.done_at.is_none())
+            .filter_map(|(k, r)| r.ready_since.map(|t| (k.clone(), t)))
+            .collect();
+        forecast(g, &model.fits, pl, &done, &ready, now, g.samples(), SEED)
+    });
     let critical: BTreeSet<&String> = pl.critical.iter().collect();
     let nodes = g
         .topo_order()
@@ -934,10 +1288,27 @@ fn status(g: &WorkGraph, st: &State, pl: &Plan, inp: &Inputs, actions: &[Action]
                         .max(r.last.as_ref().map_or(i64::MIN, |a| a.at)),
                 ),
             };
-            let next_artifact_by = match r.outcome {
+            let fit = model.fit(n);
+            let ready_base = match r.outcome {
                 Outcome::Done | Outcome::Waiting => None,
-                _ => reference.map(|b| b.max(r.rung_at.unwrap_or(i64::MIN)) + g.timing(n).quiet),
+                _ => r.ready_since.zip(reference),
             };
+            let next_artifact_by = match (fit, ready_base) {
+                (_, None) => None,
+                (Some(fit), Some((since, base))) => {
+                    let [wake, reassign, raise] = model.odds;
+                    let odds = match r.rung {
+                        0 => wake,
+                        1 if n.reassign => reassign,
+                        _ => raise,
+                    };
+                    Some(p_reaches(fit, since, base, odds))
+                }
+                (None, Some((_, b))) => {
+                    Some(b.max(r.rung_at.unwrap_or(i64::MIN)) + g.timing(n).quiet)
+                }
+            };
+            let node_fc = fc.as_ref().and_then(|f| f.nodes.get(id));
             NodeStatus {
                 id: id.clone(),
                 title: n.title.clone(),
@@ -967,6 +1338,13 @@ fn status(g: &WorkGraph, st: &State, pl: &Plan, inp: &Inputs, actions: &[Action]
                         .get(id)
                         .map_or_else(String::new, |c| c.evidence.clone())
                 },
+                kind: n.kind.clone(),
+                p_silent: fit
+                    .zip(ready_base)
+                    .map(|(fit, (since, base))| p_silent(fit, since, base, now)),
+                forecast: node_fc.map(|f| f.finish),
+                p_critical: node_fc.map(|f| f.p_critical),
+                probe: fit.map(|_| probe_word(g, n, r, model)),
             }
         })
         .collect();
@@ -984,6 +1362,22 @@ fn status(g: &WorkGraph, st: &State, pl: &Plan, inp: &Inputs, actions: &[Action]
             .filter_map(|a| match a {
                 Action::Suggest { node, text } => Some(format!("{node}: {text}")),
                 _ => None,
+            })
+            .collect(),
+        forecast: fc.map(|f| f.program),
+        kinds: model
+            .fits
+            .iter()
+            .map(|(k, f)| {
+                (
+                    k.clone(),
+                    KindStatus {
+                        n: f.n,
+                        p10: secs_of(f.quantile(0.1)),
+                        p50: secs_of(f.quantile(0.5)),
+                        p90: secs_of(f.quantile(0.9)),
+                    },
+                )
             })
             .collect(),
     }
@@ -1004,6 +1398,9 @@ pub fn render(s: &Status) -> String {
         count(Outcome::Waiting),
         utc_seconds(s.finish),
     );
+    if let Some(f) = &s.forecast {
+        out.push_str(&format!("forecast: finish {}\n", span(f)));
+    }
     let mut rows: Vec<&NodeStatus> = s.nodes.iter().collect();
     rows.sort_by_key(|n| (n.outcome != Outcome::Silent, n.outcome == Outcome::Done));
     for n in rows {
@@ -1030,11 +1427,24 @@ pub fn render(s: &Status) -> String {
         if n.unchecked {
             line.push_str(" [not checked this pass]");
         }
+        if let Some(p) = n.p_silent {
+            line.push_str(&format!(" p {}", sig2(p)));
+        }
+        if let Some(pr) = n.probe.as_deref().filter(|p| *p != "none") {
+            line.push_str(&format!(" probe {pr}"));
+        }
+        let eta = match (&n.kind, &n.forecast) {
+            (Some(_), Some(f)) => format!("finish {}", span(f)),
+            _ => format!("eta {}", utc_seconds(n.finish)),
+        };
         match n.outcome {
             Outcome::Done => line.push_str(&format!(" · {}", n.evidence)),
+            Outcome::Waiting if n.kind.is_some() && n.forecast.is_some() => {
+                line.push_str(&format!(" · {eta}"));
+            }
             Outcome::Waiting => {}
             _ => {
-                line.push_str(&format!(" · eta {}", utc_seconds(n.finish)));
+                line.push_str(&format!(" · {eta}"));
                 if let Some(l) = &n.last {
                     line.push_str(&format!(" · last {l}"));
                 }
@@ -1056,6 +1466,16 @@ pub fn render(s: &Status) -> String {
         out.push_str(&format!("suggest: {x}\n"));
     }
     out
+}
+
+/// A forecast range in words: `p10 … p50 … p90`, UTC.
+fn span(r: &Range) -> String {
+    format!(
+        "{} … {} … {}",
+        utc_seconds(r.p10),
+        utc_seconds(r.p50),
+        utc_seconds(r.p90)
+    )
 }
 
 /// The lens panel's lines for one program: a summary, each silent node,
@@ -1410,5 +1830,220 @@ mod tests {
             text.contains("critical path: fix -> soak -> ship"),
             "{text}"
         );
+    }
+
+    /// A graph with kinds: `w` a merge wait (no history, not a run), `hw` a
+    /// long run whose history is the relay.
+    fn kgraph(node: &str) -> WorkGraph {
+        WorkGraph::parse(&format!(
+            "schema_version: 1\nprogram: k\ngrants: [wake, reassign, raise]\nescalate_to: person:ana\nlanes: {{fixers: [\"session:w1\", \"session:w2\"]}}\nkinds:\n  w: {{prior: {{median: 1h, p90: 2h}}}}\n  hw: {{prior: {{median: 3h, p90: 6h}}, history: {{relay: \"hw-*\"}}}}\n  review: {{prior: {{median: 8h, p90: 2d}}, history: {{prs: {{repo: acme/app}}}}}}\nnodes:\n  - {{id: a, title: the work, owner: \"session:w0\", {node}}}\n"
+        ))
+        .unwrap()
+    }
+
+    fn row<'a>(p: &'a Pass, id: &str) -> &'a NodeStatus {
+        p.status.nodes.iter().find(|n| n.id == id).unwrap()
+    }
+
+    #[test]
+    fn staleness_is_one_after_an_artifact_and_falls_faster_late_in_a_stage() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let mut i = at(T0 + 60 * M);
+        i.artifacts
+            .extend([art("a", T0 + 60 * M, ArtifactKind::Pr, "w0")]);
+        let p1 = reconcile(&g, &p0.state, &i);
+        assert_eq!(row(&p1, "a").p_silent, Some(1.0));
+        assert_eq!(row(&p1, "a").kind.as_deref(), Some("w"));
+        // The same hour of silence, early and late in a 4h-median stage.
+        let fit = Fit::prior(4.0 * 3600.0, 8.0 * 3600.0, 2.0);
+        let early = p_silent(&fit, T0, T0 + 10 * M, T0 + 70 * M);
+        let late = p_silent(&fit, T0, T0 + 300 * M, T0 + 360 * M);
+        assert!(early > late, "{early} vs {late}");
+        assert!(early > 0.8, "{early}");
+    }
+
+    #[test]
+    fn the_ladder_climbs_on_staleness_one_rung_per_pass_and_activity_resets() {
+        let g = kgraph(
+            "kind: w, lane: fixers, reassign: true, done: {kind: pr_merged, pr: \"acme/app#1\"}",
+        );
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        // The wake falls due when p drops below 0.10: at the kind's P90, 2h.
+        let due = row(&p0, "a").next_artifact_by.unwrap();
+        assert!((due - (T0 + 120 * M)).abs() < 2 * M, "{}", due - T0);
+        // 100 minutes: p is above 0.10, on track.
+        let p1 = reconcile(&g, &p0.state, &at(T0 + 100 * M));
+        assert_eq!(p1.actions, Vec::<Action>::new());
+        assert_eq!(p1.state.nodes["a"].outcome, Outcome::OnTrack);
+        assert!(row(&p1, "a").p_silent.unwrap() > 0.1);
+        // 200 hours (the prior's tails are heavy): p is below every
+        // threshold, but the ladder climbs one rung per pass.
+        let p2 = reconcile(&g, &p1.state, &at(T0 + 12_000 * M));
+        assert!(row(&p2, "a").p_silent.unwrap() < 0.005);
+        assert_eq!(p2.state.nodes["a"].outcome, Outcome::Silent);
+        assert_eq!(kinds(&p2), ["wake"]);
+        let p3 = reconcile(&g, &p2.state, &at(T0 + 12_001 * M));
+        assert_eq!(kinds(&p3), ["reassign"]);
+        let p4 = reconcile(&g, &p3.state, &at(T0 + 12_002 * M));
+        assert_eq!(kinds(&p4), ["raise"]);
+        assert_eq!(
+            reconcile(&g, &p4.state, &at(T0 + 12_003 * M)).actions,
+            Vec::<Action>::new()
+        );
+        let mut i = at(T0 + 12_004 * M);
+        i.artifacts
+            .extend([art("a", T0 + 12_004 * M, ArtifactKind::Pr, "w2")]);
+        let p5 = reconcile(&g, &p4.state, &i);
+        assert_eq!(p5.state.nodes["a"].rung, 0);
+        assert_eq!(p5.state.nodes["a"].outcome, Outcome::OnTrack);
+        assert_eq!(row(&p5, "a").p_silent, Some(1.0));
+    }
+
+    #[test]
+    fn the_ladder_steps_on_the_thresholds_not_on_the_timers() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let fit = WorkGraph::prior_fit(&g.kinds["w"]).unwrap();
+        let t = |odds: f64| T0 + secs_of(fit.quantile(1.0 - odds));
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let p1 = reconcile(&g, &p0.state, &at(t(0.10) - 60));
+        assert_eq!(p1.actions, Vec::<Action>::new());
+        let p2 = reconcile(&g, &p1.state, &at(t(0.10) + 60));
+        assert_eq!(kinds(&p2), ["wake"]);
+        // No reassignment on this node: the raise waits for 0.005.
+        let p3 = reconcile(&g, &p2.state, &at(t(0.005) - 60));
+        assert_eq!(p3.actions, Vec::<Action>::new());
+        assert_eq!(row(&p3, "a").next_artifact_by, Some(t(0.005)));
+        let p4 = reconcile(&g, &p3.state, &at(t(0.005) + 60));
+        assert_eq!(kinds(&p4), ["raise"]);
+    }
+
+    #[test]
+    fn a_long_run_asks_for_its_probe_before_the_stage_and_again_on_overrun() {
+        let g = kgraph(
+            "kind: hw, probe: {kind: relay_job_exit0, job: \"hw-probe-*\"}, done: {kind: relay_job_exit0, job: \"hw-run-*\"}",
+        );
+        let with = |now: i64, probe: Option<i64>, active: bool| {
+            let mut i = at(now);
+            i.probes.insert("a".into(), probe);
+            if active {
+                i.artifacts
+                    .extend([art("a", now, ArtifactKind::RelayJob, "")]);
+            }
+            i
+        };
+        let p0 = reconcile(&g, &State::default(), &with(T0, None, false));
+        assert_eq!(kinds(&p0), ["wake"]);
+        match &p0.actions[0] {
+            Action::Wake { to, text, .. } => {
+                assert_eq!(to, "session:w0");
+                assert!(
+                    text.contains("a relay run of hw-probe-* that exits 0"),
+                    "{text}"
+                );
+                assert!(text.contains("probe first"), "{text}");
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(row(&p0, "a").probe.as_deref(), Some("needed"));
+        assert!(render(&p0.status).contains(" probe needed"));
+        // Asked once.
+        let p1 = reconcile(&g, &p0.state, &with(T0 + 5 * M, None, false));
+        assert_eq!(p1.actions, Vec::<Action>::new());
+        // The probe passes.
+        let p2 = reconcile(&g, &p1.state, &with(T0 + 10 * M, Some(T0 + 8 * M), false));
+        assert_eq!(p2.actions, Vec::<Action>::new());
+        let passed = format!("passed {}", utc_seconds(T0 + 8 * M));
+        assert_eq!(row(&p2, "a").probe.as_deref(), Some(passed.as_str()));
+        // Seven hours, past the P90 of 6h, still producing: ask once more.
+        let p3 = reconcile(&g, &p2.state, &with(T0 + 420 * M, Some(T0 + 8 * M), true));
+        assert_eq!(kinds(&p3), ["wake"]);
+        match &p3.actions[0] {
+            Action::Wake { text, .. } => assert!(text.contains("probe again"), "{text}"),
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(row(&p3, "a").probe.as_deref(), Some("needed"));
+        let p4 = reconcile(&g, &p3.state, &with(T0 + 425 * M, Some(T0 + 8 * M), true));
+        assert_eq!(p4.actions, Vec::<Action>::new());
+        assert_eq!(row(&p4, "a").probe.as_deref(), Some("needed"));
+        // A pass after the overrun began clears it.
+        let p5 = reconcile(&g, &p4.state, &with(T0 + 430 * M, Some(T0 + 428 * M), true));
+        assert_eq!(p5.actions, Vec::<Action>::new());
+        let passed = format!("passed {}", utc_seconds(T0 + 428 * M));
+        assert_eq!(row(&p5, "a").probe.as_deref(), Some(passed.as_str()));
+    }
+
+    #[test]
+    fn a_long_wait_that_is_not_a_run_needs_no_probe() {
+        let g = kgraph("kind: review, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        assert_eq!(
+            super::super::validate::problems(&g, ""),
+            Vec::<String>::new()
+        );
+        let mut i = at(T0);
+        i.probes.insert("a".into(), None);
+        let p = reconcile(&g, &State::default(), &i);
+        assert_eq!(p.actions, Vec::<Action>::new());
+        assert_eq!(row(&p, "a").probe.as_deref(), Some("none"));
+    }
+
+    #[test]
+    fn status_carries_the_forecast_and_render_shows_it() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let p = reconcile(&g, &State::default(), &at(T0));
+        let f = p.status.forecast.expect("a program forecast");
+        assert!(f.p10 < f.p50 && f.p50 < f.p90);
+        assert_eq!(row(&p, "a").forecast, Some(f));
+        assert_eq!(row(&p, "a").p_critical, Some(1.0));
+        assert_eq!(p.status.kinds["w"].n, 0);
+        assert!((p.status.kinds["w"].p50 - 3600).abs() < 36);
+        let text = render(&p.status);
+        assert!(
+            text.lines()
+                .nth(1)
+                .unwrap()
+                .starts_with("forecast: finish "),
+            "{text}"
+        );
+        assert!(text.contains(" p 1.0 "), "{text}");
+        assert!(
+            text.contains(&format!("finish {} … ", utc_seconds(f.p10))),
+            "{text}"
+        );
+        assert!(!text.contains(" eta "), "{text}");
+        // Without kinds, no forecast.
+        assert_eq!(
+            reconcile(&graph(""), &State::default(), &at(T0))
+                .status
+                .forecast,
+            None
+        );
+    }
+
+    #[test]
+    fn the_graphs_own_finished_nodes_are_history() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nkinds:\n  w: {prior: {median: 1h, p90: 2h}}\nnodes:\n  - {id: a, owner: unassigned, done: {kind: manual, approver: \"person:p\"}}\n  - {id: b, owner: unassigned, kind: w, depends_on: [a], done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut st = reconcile(&g, &State::default(), &at(T0)).state;
+        st.nodes.get_mut("a").unwrap().done_at = Some(T0 + M);
+        st.nodes.get_mut("b").unwrap().ready_since = Some(T0 + M);
+        st.nodes.get_mut("b").unwrap().done_at = Some(T0 + 301 * M);
+        let p = reconcile(&g, &st, &at(T0 + 302 * M));
+        assert_eq!(p.status.kinds["w"].n, 1);
+        assert!(p.status.kinds["w"].p50 > 3600);
+        let mut i = at(T0 + 302 * M);
+        i.history.insert("w".into(), vec![3600.0; 5]);
+        assert_eq!(reconcile(&g, &st, &i).status.kinds["w"].n, 6);
+    }
+
+    #[test]
+    fn two_significant_digits() {
+        assert_eq!(sig2(1.0), "1.0");
+        assert_eq!(sig2(0.5), "0.50");
+        assert_eq!(sig2(0.083_33), "0.083");
+        assert_eq!(sig2(0.004_21), "0.0042");
+        assert_eq!(sig2(0.0), "0");
     }
 }

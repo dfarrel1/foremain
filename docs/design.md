@@ -3973,7 +3973,7 @@ The phone page offers "start from a brief": a brief a person saved on a computer
 
 ## 43. The work graph and its reconciler
 
-**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/workgraph/` for the format, validation, plan and reconciler, no I/O; `crates/foremain/src/dag/` for the readers, effects and commands) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built.
+**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/workgraph/` for the format, validation, plan and reconciler, no I/O; `crates/foremain/src/dag/` for the readers, effects and commands) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Also written: kinds of work with a fitted duration model, staleness as a probability, the Monte Carlo forecast and the probe rule for long runs (docs/workgraph.md). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built.
 
 Work handed between agents stalls without anyone noticing. An agent acts only when something prompts it; a bus message waits for the receiving session's next prompt, so it never wakes an idle one; and a watcher fires on an event, never on the absence of one. So an assignment sits unclaimed, a run passes and nobody records it, a merge queue sits empty, and the hours a plan expected go by with nothing produced, until a person asks. A rule or a broadcast to the agents does not fix this, because it depends on an agent remembering it at the right moment.
 
@@ -4080,6 +4080,8 @@ The ladder climbs one rung per interval while the node stays silent, and drops b
 An unassigned node, once silent, goes straight to rung 2, and to rung 3 at once when no worker is eligible: there is nobody to wake.
 
 **The claim rule** picks one worker, deterministically: a member of the lane; live (a session row in `foremain top` that is not stopped or stalled); not the current owner; not owning another ready node of the same graph. Among those, nothing pending (the `done` group) before waiting, then the one handed a node least recently, then by name. No eligible worker means the rung is skipped. The new owner is recorded in the state, never in the graph file.
+
+The timers above apply to a node with no `kind`. A node that names a kind of work instead has its durations fitted from a prior and that kind's history, is silent when the probability that healthy work of its kind would still be quiet falls below `staleness.wake`, climbs the ladder on `staleness.reassign` and `staleness.raise`, gets a Monte Carlo forecast of its finish, and, when the kind is a long run, must pass a seconds-long probe before it starts and again when it overruns. docs/workgraph.md describes kinds, staleness, the forecast and probes.
 
 ### 43.7 Suggestions and grants
 

@@ -16,6 +16,17 @@
       "type": "string",
       "default": ""
     },
+    "forecast": {
+      "description": "The Monte Carlo forecast.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastOpts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "goal": {
       "description": "The node the program ends at; every other node must lead to it.",
       "type": [
@@ -32,6 +43,24 @@
       ],
       "items": {
         "$ref": "#/$defs/Grant"
+      }
+    },
+    "inchworm": {
+      "description": "When a run kind is long and needs a probe.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Inchworm"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kinds": {
+      "description": "Kinds of work: a duration prior and where history comes from.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Kind"
       }
     },
     "lanes": {
@@ -61,6 +90,17 @@
       "type": "integer",
       "format": "uint32",
       "minimum": 0
+    },
+    "staleness": {
+      "description": "Staleness probabilities the ladder climbs on, for nodes with a kind.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Staleness"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "title": {
       "description": "One-line title.",
@@ -110,6 +150,25 @@
         }
       ]
     },
+    "CiHistory": {
+      "description": "Successful workflow runs as history.",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "description": "`owner/repo`.",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "Workflow file name or name.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "workflow"
+      ]
+    },
     "Defaults": {
       "description": "Defaults for every node.",
       "type": "object",
@@ -150,6 +209,22 @@
       },
       "additionalProperties": false
     },
+    "ForecastOpts": {
+      "description": "The Monte Carlo forecast.",
+      "type": "object",
+      "properties": {
+        "samples": {
+          "description": "Passes (2000).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "Grant": {
       "description": "An action the reconciler may take without asking.",
       "oneOf": [
@@ -168,6 +243,81 @@
           "type": "string",
           "const": "raise"
         }
+      ]
+    },
+    "History": {
+      "description": "Where a kind's duration samples come from.",
+      "type": "object",
+      "properties": {
+        "ci": {
+          "description": "Successful runs of a workflow, created to last updated.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CiHistory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prs": {
+          "description": "Merged pull requests of a repository, opened to merged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrsHistory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relay": {
+          "description": "A relay job-name glob: lines of `runs.tsv` that exited 0, with their\nseconds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Inchworm": {
+      "description": "When a run kind is long (design 38).",
+      "type": "object",
+      "properties": {
+        "long_after": {
+          "description": "A run kind whose median is at least this is long (`30m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Kind": {
+      "description": "A kind of work: what its durations look like before any history, and\nwhere its history comes from.",
+      "type": "object",
+      "properties": {
+        "history": {
+          "description": "Where samples of its duration come from.",
+          "$ref": "#/$defs/History"
+        },
+        "prior": {
+          "description": "The duration before any history.",
+          "$ref": "#/$defs/Prior"
+        },
+        "run": {
+          "description": "Whether the work is a run (a job that executes) rather than waiting\nfor a merge or a decision; default true when `history.relay` is set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "prior"
       ]
     },
     "Node": {
@@ -204,6 +354,13 @@
           "description": "`[A-Za-z0-9._-]`, unique in the graph.",
           "type": "string"
         },
+        "kind": {
+          "description": "The kind of work, a name in `kinds`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "lane": {
           "description": "The lane a reassignment draws from, when the owner is not a lane.",
           "type": [
@@ -226,6 +383,17 @@
           "description": "`person:<handle>`, `session:<name>`, `lane:<name>` or `unassigned`.",
           "type": "string",
           "default": ""
+        },
+        "probe": {
+          "description": "The seconds-long check that must pass before a long run starts and\nagain when it overruns: any done-predicate.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Predicate"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "quiet": {
           "description": "Longest gap between artifacts, overriding the default.",
@@ -480,6 +648,78 @@
           ]
         }
       ]
+    },
+    "Prior": {
+      "description": "A kind's duration before any history.",
+      "type": "object",
+      "properties": {
+        "median": {
+          "description": "Median duration (`6h`).",
+          "type": "string"
+        },
+        "p90": {
+          "description": "90th percentile (`2d`), above the median.",
+          "type": "string"
+        },
+        "weight": {
+          "description": "Observations the prior counts as (default 2).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "median",
+        "p90"
+      ]
+    },
+    "PrsHistory": {
+      "description": "Merged pull requests as history.",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "description": "`owner/repo`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ]
+    },
+    "Staleness": {
+      "description": "Staleness probabilities, wake > reassign > raise.",
+      "type": "object",
+      "properties": {
+        "raise": {
+          "description": "Raise when `p` falls below this (0.005).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "reassign": {
+          "description": "Reassign when `p` falls below this (0.02).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "wake": {
+          "description": "Wake the owner when `p` falls below this (0.10).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
     },
     "Watch": {
       "description": "Extra places a node's activity shows.",
