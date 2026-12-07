@@ -19,6 +19,7 @@ Guards and hooks:
 Tracks:
   track        Track records and worktree per track
   issue        Take, release, list and check issues, so teammates and their agents never work on the same one
+  dag          The work graph: expected work as data, reconciled against what can be observed
 
 Sessions:
   status       Job runners' slots, jobs the inchworm check holds, stalled sessions and open pull requests' checks, one line each; the keeper posts it to the bus when a line changes
