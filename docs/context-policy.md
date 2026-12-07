@@ -1,0 +1,62 @@
+# Context policy
+
+Every model call re-reads the session's whole context. A session that waits, relays or coordinates makes many small calls, so a large context costs most there and buys least. The policy keeps routine sessions small and gives large windows only to deep work, for as long as that work lasts. [Design 25.1](design.md) lists it among the orchestration mechanisms; this page is the whole policy and what each part runs on.
+
+## The rules
+
+| Session | Window | Ends or restarts |
+|---|---|---|
+| Coordinator, lead, reviewer, watcher, relay | Standard | Hands off near its ceiling (default 150,000 tokens): writes a resume note and restarts fresh from that note alone |
+| Worker on deep work (large code changes, large reading, long reasoning) | 1M, only for that work | Scoped to one item; ends when the item ends |
+| Worker on ordinary work | Standard | Scoped to one item; ends when the item ends |
+| Small session that meets a big task | Stays standard | Delegates the task to a fresh worker and receives a summary |
+| Large reading (many files, long logs, whole PR stacks) | Short-lived subagent | Returns a summary and ends |
+
+## Commands
+
+| Command | What it does | Status |
+|---|---|---|
+| `foremain sessions context` | Lists each live session: context of its latest call, calls in the last hour, routine share, role, ceiling; `!` past the ceiling | written |
+| `foremain audit` | Splits the calls over 200,000 tokens by role, with how many were routine | written |
+| `foremain sessions handoff <ref>` | Hands one session off: note, then a fresh session on the standard window | written |
+| Keeper ceiling | The keeper hands off a routine-role session past its role's ceiling | designed |
+| `foremain sessions spawn-worker` | Starts one worker for one item in a fresh tmux window | designed |
+
+### Roles and ceilings
+
+A session's role is the first of:
+
+1. the role in the ledger (`foremain sessions ledger record --role`);
+2. the role its name gives (a tab name or a name the person set: coordinator, lead, reviewer, watcher, relay);
+3. an inferred role: `routine` when at least 6 calls in the last hour were at least 70 percent routine and none edited a file, else `worker`.
+
+A call is routine when its output is at most 1,000 tokens and it edits no file and runs no read, edit, build or test tool.
+
+Every role except `worker` has a ceiling. `context.ceiling` in `~/.config/foremain/config.yaml` sets the default (150,000) and `context.roles.<role>` sets one role's.
+
+### `foremain sessions handoff <ref>`
+
+`<ref>` is a name in the harness registry (`claude --name`), an id prefix of at least 8 characters, or any reference `foremain sessions resolve` takes. The session must be a Claude Code session in a tmux pane on this computer.
+
+1. It waits until the session is idle: not in a turn and not in a tool call. A session busy for the whole `--timeout` (default 10m) exits 3 with nothing sent.
+2. It asks the session to write its resume note to `~/.local/state/foremain/handoff/<session id>.md` and stop. A note left there by an earlier handoff is renamed to `<session id>.md.prev` first.
+3. When no note appears by the time the turn ends, it asks the session to reply with the note between a `BEGIN HANDOFF NOTE` line and an `END HANDOFF NOTE` line, using no tools, and writes that reply to the same path. A session whose tool calls fail still hands off.
+4. With no note after both asks it exits 1 and restarts nothing.
+5. It restarts the pane (`tmux respawn-pane`) with a launcher under `~/.local/state/foremain/sessions/launch/`: the same account (`CLAUDE_CONFIG_DIR`), folder, name and permission flags, the model without `[1m]` (or `--model`), a new session id, and the prompt `Resume from the handoff note at <path>: read it, then carry on with the next step it names.` The window keeps its name.
+6. The ledger entry moves to the new session id, so role, owner and brief carry over, and the old entry is closed as handed off, so `foremain sessions restore` does not reopen it.
+
+`--no-restart` writes the note only. `--dry-run` prints the note path, both asks and the launcher, and sends nothing.
+
+### Keeper ceiling (designed)
+
+Each keeper pass reads the `sessions context` rows. A session past its ceiling whose role is recorded or named (never inferred) and that is idle is handed off as above. A worker is never handed off by the keeper. A session is handed off at most once per `ACT_AGAIN` window.
+
+### `foremain sessions spawn-worker` (designed)
+
+Opens a fresh tmux window in session `work` on this computer running
+
+```
+CLAUDE_CONFIG_DIR=$HOME/.claude-acct-<acct> $HOME/.local/bin/claude --permission-mode bypassPermissions --model claude-opus-5-5 "<brief>"
+```
+
+with `[1m]` added to the model only for large code changes, large reading or long reasoning. One item per worker; the ledger records it as `worker` with its brief.

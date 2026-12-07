@@ -14,6 +14,7 @@ pub mod budget;
 pub mod checkpoint;
 pub mod collect;
 pub mod ctx;
+pub mod handoff;
 pub mod keeper;
 pub mod ledger;
 pub mod lens;
@@ -55,6 +56,7 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "overwatch"],
     &["sessions", "resolve"],
     &["sessions", "context"],
+    &["sessions", "handoff"],
     &["sessions", "accounts"],
     &["sessions", "ledger"],
     &["sessions", "restore"],
@@ -198,6 +200,7 @@ fn sessions_command() -> Command {
                 .arg(flag("refresh", "Collect now instead of reading the cache (at most every 10 minutes otherwise)"))
                 .arg(json()),
         )
+        .subcommand(handoff::command())
         .subcommand(ledger::command())
         .subcommand(
             Command::new("checkpoint")
@@ -941,6 +944,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
         }
         "overwatch" => overwatch_cmd(ctx, m),
+        "handoff" => handoff::cmd(ctx, m),
         "context" if s(m, "ref").is_none() => {
             let rows = budget::list(ctx);
             if m.get_flag("json") {

@@ -562,3 +562,20 @@ fn top_without_a_terminal_names_once_and_json() {
         o.err
     );
 }
+
+#[test]
+fn handoff_names_a_session_it_cannot_find_and_sends_nothing() {
+    let w = W::new(false);
+    let o = w.run(&["sessions", "handoff", "no-such-session", "--dry-run"]);
+    assert_eq!(o.code, 1, "{}", o.err);
+    assert!(
+        o.err.contains("foremain sessions handoff") && o.err.contains("no-such-session"),
+        "stderr: {}",
+        o.err
+    );
+    let h = w.run(&["sessions", "handoff", "--help"]);
+    assert_eq!(h.code, 0, "{}", h.err);
+    for word in ["--timeout", "--model", "--no-restart", "--dry-run"] {
+        assert!(h.out.contains(word), "help lacks {word}: {}", h.out);
+    }
+}
