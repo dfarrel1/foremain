@@ -2,7 +2,7 @@
 //! every page as a header (between `<!-- nav:start -->` and `<!-- nav:end -->`)
 //! and a footer (between `<!-- foot:start -->` and `<!-- foot:end -->`).
 //!
-//! The header is the wordmark, the current page's name, and one menu per
+//! The header is the wordmark, the page's sections, and one menu per
 //! group whose entries carry a one-line hook; on a phone one button opens the
 //! same groups full screen. The footer has the next page in the same group and
 //! a sitemap of every page. `nav --write` writes both blocks into each page;
@@ -236,6 +236,168 @@ pub const PAGES: &[Page] = &[
 pub const GITHUB: &str = "https://github.com/dfarrel1/foremain";
 pub const HEAD: &str = "nav";
 pub const FOOT: &str = "foot";
+
+/// Each page's sections for the header's first group: (page, [(section id, label)]), in page order,
+/// at most six, short labels. A page not listed has no section links. `check` fails when an id is
+/// not on its page.
+pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "index.html",
+        &[
+            ("what", "What it is"),
+            ("differs", "How it differs"),
+            ("bus", "The bus"),
+            ("install", "Install"),
+        ],
+    ),
+    (
+        "audit/index.html",
+        &[
+            ("findings", "Findings"),
+            ("habits", "Habits"),
+            ("cast", "The cast"),
+            ("how", "How it counts"),
+            ("private", "Private"),
+            ("output", "Sample week"),
+        ],
+    ),
+    (
+        "bus/index.html",
+        &[
+            ("anatomy", "Anatomy"),
+            ("mechanics", "Mechanics"),
+            ("try", "Try it"),
+            ("watch", "Watch"),
+            ("delivery", "Delivery"),
+            ("install", "Install"),
+        ],
+    ),
+    (
+        "fun/index.html",
+        &[
+            ("wall", "The wall"),
+            ("work", "While you work"),
+            ("make", "Make your own"),
+            ("control", "The knobs"),
+        ],
+    ),
+    (
+        "inchworm/index.html",
+        &[
+            ("paradox", "The paradox"),
+            ("doctrine", "The doctrine"),
+            ("machinery", "Machinery"),
+            ("skill", "Three cases"),
+            ("decides", "How it decides"),
+            ("use", "Use it"),
+        ],
+    ),
+    (
+        "inchworm/why/index.html",
+        &[
+            ("domain", "The domain"),
+            ("feel", "By feel"),
+            ("cases", "Cases"),
+            ("ends", "The two ends"),
+            ("open", "Unsolved"),
+            ("refs", "Sources"),
+        ],
+    ),
+    (
+        "lite/index.html",
+        &[
+            ("check", "Checks"),
+            ("decks", "Decks"),
+            ("gallery", "Gallery"),
+            ("install", "Install"),
+        ],
+    ),
+    (
+        "observability/index.html",
+        &[
+            ("anatomy", "Anatomy"),
+            ("mechanics", "Mechanics"),
+            ("queries", "Queries"),
+            ("try", "Try it"),
+            ("store", "The store"),
+        ],
+    ),
+    (
+        "setup/index.html",
+        &[
+            ("first-day", "First day"),
+            ("risk", "Risk"),
+            ("areas", "Areas"),
+            ("services", "Services"),
+        ],
+    ),
+    (
+        "skills/index.html",
+        &[("all", "All eight"), ("install", "Install")],
+    ),
+    (
+        "skills/closeout/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/design-work/index.html",
+        &[
+            ("mechanics", "How it works"),
+            ("made", "Made with it"),
+            ("see", "Before and after"),
+            ("get", "Get it"),
+        ],
+    ),
+    (
+        "skills/handoff/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/memory/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/merge-train/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/reviewer/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/team-lead/index.html",
+        &[("mechanics", "How it works"), ("get", "Get it")],
+    ),
+    (
+        "skills/visualization/index.html",
+        &[
+            ("mechanics", "How it works"),
+            ("made", "Made with it"),
+            ("see", "Critique log"),
+            ("get", "Get it"),
+        ],
+    ),
+    (
+        "unschmuckify/index.html",
+        &[
+            ("domains", "Domains"),
+            ("more", "More"),
+            ("what", "One pass"),
+            ("foremain", "In foremAIn"),
+            ("install", "Install"),
+        ],
+    ),
+];
+
+/// The GitHub mark (Octicons mark-github, MIT).
+const GH_MARK: &str = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82a7.6 7.6 0 0 0-4 0C3.49 1.13 2.82 1.35 2.82 1.35c-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8Z\"/></svg>";
+
+fn sections(from: &str) -> &'static [(&'static str, &'static str)] {
+    SECTIONS
+        .iter()
+        .find(|(p, _)| *p == from)
+        .map_or(&[], |(_, s)| s)
+}
 pub const SHOW: &str = "showcase";
 
 /// The picture of an entry's tile: `assets/tiles/<slug>.jpg`, a real
@@ -346,24 +508,35 @@ fn lockup(from: &str, class: &str) -> String {
     )
 }
 
-/// The header for the page at `from` (a path under `site/`).
+/// The header for the page at `from` (a path under `site/`): the sitenav (`assets/sitenav.css`,
+/// `assets/sitenav.js`): the wordmark, this page's sections, a hairline, the four group menus, GitHub.
 pub fn render(from: &str) -> String {
     let me = PAGES.iter().find(|e| e.path == from);
     let my_group = me.map_or("", group_of);
     let mut s = format!(
-        "\n<link rel=\"stylesheet\" href=\"{}\">\n<header class=\"fm-nav\">\n<a class=\"fm-home\" href=\"{}\"{}>{}</a>",
+        "\n<link rel=\"stylesheet\" href=\"{}\">\n<link rel=\"stylesheet\" href=\"{}\">\n<script src=\"{}\" defer></script>\n\
+         <header class=\"sitenav\">\n<div class=\"sitenav__bar\">\n<a class=\"sitenav__brand\" href=\"{}\"{}>{}</a>\n",
+        href(from, "assets/sitenav.css"),
         href(from, "assets/nav.css"),
+        href(from, "assets/sitenav.js"),
         href(from, "index.html"),
         home_current(from),
         lockup(from, "fm-mark")
     );
-    if let Some(e) = me.filter(|e| e.path != "index.html") {
-        s.push_str(&format!("<span class=\"fm-here\">{}</span>", e.label));
+    let secs = sections(from);
+    if !secs.is_empty() {
+        s.push_str("<div class=\"sitenav__links\"><nav class=\"sitenav__sections\" aria-label=\"On this page\">");
+        for (id, label) in secs {
+            s.push_str(&format!(
+                "<a class=\"sitenav__link\" href=\"#{id}\">{label}</a>"
+            ));
+        }
+        s.push_str("</nav></div>\n");
     }
     s.push_str(
-        "\n<input type=\"checkbox\" id=\"fm-open\" class=\"fm-toggle\" aria-label=\"Open the menu of pages\">\
+        "<input type=\"checkbox\" id=\"fm-open\" class=\"fm-toggle\" aria-label=\"Open the menu of pages\">\
          <label for=\"fm-open\" class=\"fm-menu\"><span class=\"fm-o\">Menu</span><span class=\"fm-c\">Close</span></label>\n\
-         <nav class=\"fm-groups\" aria-label=\"foremAIn pages\">\n",
+         <nav class=\"sitenav__site fm-groups\" aria-label=\"foremAIn pages\">\n",
     );
     for (key, title) in GROUPS {
         let entries: Vec<&Page> = top_level(key).collect();
@@ -401,7 +574,7 @@ pub fn render(from: &str) -> String {
         s.push_str("</ul></div>\n");
     }
     s.push_str(&format!(
-        "<a class=\"fm-gh\" href=\"{GITHUB}\">GitHub</a>\n</nav>\n</header>\n"
+        "</nav>\n<a class=\"sitenav__gh\" href=\"{GITHUB}\">{GH_MARK}<span>GitHub</span></a>\n</div>\n</header>\n"
     ));
     s
 }
@@ -575,11 +748,30 @@ pub fn problems(site: &Path) -> Vec<String> {
                 }
                 Some(b) => {
                     for h in hrefs(b) {
-                        if !h.starts_with("https://") && !site.join(resolve(e.path, h)).is_file() {
+                        if !h.starts_with("https://")
+                            && !h.starts_with('#')
+                            && !site.join(resolve(e.path, h)).is_file()
+                        {
                             bad.push(format!("site/{}: link {h} does not resolve", e.path));
                         }
                     }
                 }
+            }
+        }
+    }
+    for (page, secs) in SECTIONS {
+        let html = fs::read_to_string(site.join(page)).unwrap_or_default();
+        if secs.len() > 6 {
+            bad.push(format!(
+                "site/tools/src/nav.rs: {page} lists {} sections; the header holds six",
+                secs.len()
+            ));
+        }
+        for (id, _) in *secs {
+            if !html.contains(&format!("id=\"{id}\"")) {
+                bad.push(format!(
+                    "site/tools/src/nav.rs: {page} has no id=\"{id}\" for its section link"
+                ));
             }
         }
     }
@@ -648,14 +840,19 @@ mod tests {
         for e in PAGES.iter().filter(|e| is_page(e)) {
             let f = d.join(e.path);
             fs::create_dir_all(f.parent().unwrap()).unwrap();
+            let ids: String = sections(e.path)
+                .iter()
+                .map(|(id, _)| format!("<section id=\"{id}\"></section>"))
+                .collect();
             fs::write(
                 &f,
-                "<body>\n<!-- nav:start --><!-- nav:end -->\n<!-- foot:start --><!-- foot:end -->\n</body>",
+                format!("<body>\n<!-- nav:start --><!-- nav:end -->\n{ids}<!-- foot:start --><!-- foot:end -->\n</body>"),
             )
             .unwrap();
         }
         fs::create_dir_all(d.join("assets/tiles")).unwrap();
         fs::write(d.join("assets/nav.css"), "").unwrap();
+        fs::write(d.join("assets/sitenav.css"), "").unwrap();
         for e in PAGES.iter().filter(|e| e.tile) {
             fs::write(d.join(tile_image(e)), "").unwrap();
             fs::write(d.join(tile_image_dark(e)), "").unwrap();

@@ -43,7 +43,7 @@ figures and the header up to `--page-wide` (1400 px), running text at most `--me
 
 | Component | Markup | Rule |
 |---|---|---|
-| Header, footer | written by `nav --write` from `site/tools/src/nav.rs` | never edited by hand; the compact lockup, the page name, four group menus |
+| Header, footer | written by `nav --write` from `site/tools/src/nav.rs`; the header is the sitenav (`site/assets/sitenav.css`, `sitenav.js`), the group menus and footer `site/assets/nav.css` | never edited by hand. Header: the compact lockup; this page's sections (`SECTIONS` in `nav.rs`, at most six short labels, the one in view underlined in the accent); a hairline; the four group menus; GitHub as its mark and the word. Labels never break; sticky with a translucent ground; below 1320 px the sections take a second row that scrolls sideways; below 900 px the menus fold into one Menu button. **Checked:** every section id is on its page |
 | Hero | `<header class="intro">` with `.kicker`, `h1`, `.dek`, `ul.chips` | the h1 states what the page shows; the dek is one or two sentences; the first screen holds a real picture of the thing (`.intro-grid`) |
 | Section | `<section class="block"><div class="wrap">` | the `h2` states the claim the section proves, not a topic ("Checking one PR takes 3,570 tokens", not "Performance") |
 | Figure | `<figure class="fig">` + `<figcaption>` | every figure has a caption that says what to look at |
