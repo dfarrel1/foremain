@@ -12,7 +12,7 @@ use foremain::dag::act::{Effects, Reach};
 use foremain::dag::gh::GhApi;
 use foremain::dag::read::Sandbox;
 use foremain::dag::{PassOpts, World, pass, state_dir};
-use foremain_core::dag::reconcile::{Outcome, WorkerState};
+use foremain_workgraph::reconcile::{Outcome, WorkerState};
 
 #[derive(Debug, Default)]
 struct FakeGh {
@@ -330,7 +330,7 @@ nodes:
             .all(|l| l.contains("foremain dag@host-a") && l.contains("sha256:"))
     );
     // The status file is the last pass's.
-    let status: foremain_core::dag::reconcile::Status =
+    let status: foremain_workgraph::reconcile::Status =
         serde_json::from_str(&std::fs::read_to_string(dir.join("status.json")).unwrap()).unwrap();
     assert_eq!(status.at, t0 + 160 * 60);
 }

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use foremain_core::dag::reconcile::{Action, WorkerState};
+use foremain_workgraph::reconcile::{Action, WorkerState};
 
 /// A live session the actions can reach.
 #[derive(Debug, Clone, PartialEq, Eq)]

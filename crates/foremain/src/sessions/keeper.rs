@@ -405,13 +405,15 @@ fn fleet_once(ctx: &Ctx) {
     }
 }
 
-/// Requests to drive sessions here (design 42), when a bus is configured.
-fn drive_pass(ctx: &Ctx) {
+/// Requests to drive sessions here (design 42), when a bus is configured,
+/// then the work graphs in `dag.graphs`, every `dag.every` (design 43).
+fn drive_and_graph_pass(ctx: &Ctx, last_dag: &mut Option<Instant>) {
     if let Some(bus) = ctx.config.bus.as_deref() {
         for l in crate::drive_cmd::keeper_pass(&ctx.home, bus) {
             eprintln!("keeper: {l}");
         }
     }
+    crate::dag::keeper_tick(ctx, last_dag);
 }
 
 /// The keeper loop. Never returns unless `once`.
@@ -458,7 +460,7 @@ pub fn run(
                         eprintln!("keeper: Overwatch: {e}");
                     }
                 }
-                drive_pass(&ctx);
+                drive_and_graph_pass(&ctx, &mut last_dag);
                 if let Some(bus) = ctx.config.bus.clone()
                     && last_publish.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
@@ -515,8 +517,6 @@ pub fn run(
                         eprintln!("keeper: {l}");
                     }
                 }
-                // Work graphs in dag.graphs, every dag.every (design 43).
-                crate::dag::keeper_tick(&ctx, &mut last_dag);
                 // The daily review (design 15.10), when review.inchworm.at is set.
                 if last_review.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
                     last_review = Some(Instant::now());

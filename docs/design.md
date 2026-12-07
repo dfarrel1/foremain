@@ -303,6 +303,7 @@ foremAIn/
                              build, writes fuzz seeds
     foremain-forge/          the forge interface (21.3): GitHub, Forgejo/Gitea, plain git
     foremain-converge/       desired state, plan, apply, drift (section 22)
+    workgraph/               the work graph (section 43): format, validation, plan, reconciler; no I/O
   skills/                    one source, Agent Skills SKILL.md format
   agents/reviewer.md         (designed)
   memory-seeds/
@@ -340,6 +341,7 @@ foremAIn/
 | `foremain-git` | Run `git` with explicit timeouts; typed results; a timeout or error is never a pass; signature verification through `git verify-commit` | Use a library git implementation. foremAIn runs the user's `git` so their config, signing and hooks apply |
 | `foremain-forge` | The forge interface (21.3) and its implementations: GitHub through `gh`, Forgejo/Gitea through its REST API, GitLab, and the plain-git floor | Run inside a hook |
 | `foremain-converge` | Desired-state model for one state repo (one scope) layered with the machine file, signature verification of the commit, plan against the managed entries, staging of verified entries, drift report (section 22). The appliers per entry kind are designed, not built | Apply anything without a verified commit |
+| `foremain-workgraph` (`crates/workgraph`) | The work graph of section 43: the `work-graph.v1` format, validation, the plan and critical path, the reconciler; inputs and the clock come in as arguments | Read files, the forge or the clock itself |
 | `foremain-sys` | Paths (`XDG_*`, `HOME`), atomic file writes, the process runner with timeouts; used by the CLI and `foremain-git` | Decide policy |
 | `foremain-bus` | Bus file layout (`${XDG_STATE_HOME}/agent-bus/`), append with size cap, cursors, delivery formatting per harness, MCP server (`rmcp`) | Open network sockets |
 | `foremain` | `clap` command tree, hook dispatcher, `git` shim entry, `ratatui` TUI | Hold logic another crate could test without I/O |
@@ -3971,7 +3973,7 @@ The phone page offers "start from a brief": a brief a person saved on a computer
 
 ## 43. The work graph and its reconciler
 
-**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/foremain-core/src/dag/`, `crates/foremain/src/dag/`) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built.
+**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/workgraph/` for the format, validation, plan and reconciler, no I/O; `crates/foremain/src/dag/` for the readers, effects and commands) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built.
 
 Work handed between agents stalls without anyone noticing. An agent acts only when something prompts it; a bus message waits for the receiving session's next prompt, so it never wakes an idle one; and a watcher fires on an event, never on the absence of one. So an assignment sits unclaimed, a run passes and nobody records it, a merge queue sits empty, and the hours a plan expected go by with nothing produced, until a person asks. A rule or a broadcast to the agents does not fix this, because it depends on an agent remembering it at the right moment.
 

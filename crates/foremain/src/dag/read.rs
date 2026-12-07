@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use foremain_core::dag::reconcile::{Artifact, Check, Verdict};
-use foremain_core::dag::{
+use foremain_core::gates::glob_match;
+use foremain_workgraph::reconcile::{Artifact, Check, Verdict};
+use foremain_workgraph::{
     ArtifactKind, Node, PrRef, Predicate, WorkGraph, refs_in, secs, text_matches,
 };
-use foremain_core::gates::glob_match;
 
 use super::gh::Gh;
 
