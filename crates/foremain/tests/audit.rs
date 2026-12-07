@@ -391,7 +391,10 @@ fn calls_over_200k_are_counted_by_role() {
     let o = audit(home, &["--no-save"], None);
     let text = String::from_utf8_lossy(&o.stdout);
     assert!(text.contains("CONTEXT OVER 200K, BY ROLE"), "{text}");
-    assert!(text.contains("lead: 1 call over 200k in 1 session"), "{text}");
+    assert!(
+        text.contains("lead: 1 call over 200k in 1 session"),
+        "{text}"
+    );
     let v = json_of(&audit(home, &["--json", "--no-save"], None));
     assert_eq!(v["over_budget_by_role"][0]["role"], "lead");
 }
