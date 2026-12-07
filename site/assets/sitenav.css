@@ -1,0 +1,75 @@
+/* sitenav: the top bar of every page (site/tools/src/nav.rs writes it; never edit a page's copy by hand).
+   The wordmark, this page's sections (the one in view underlined, by sitenav.js), a hairline, the four group
+   menus (assets/nav.css draws their panels), GitHub. Tokens from site/design/system.css only. */
+
+.sitenav {
+  --sitenav-max: var(--page-wide, 1400px);
+  --sitenav-pad: 24px;
+  --sitenav-h: 60px;
+  --sitenav-row: 44px;
+  --sitenav-gap: 26px;
+  position: sticky; top: 0; z-index: 50;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  font: 500 15px/1 var(--sans);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sitenav { background: color-mix(in srgb, var(--paper) 86%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px); }
+}
+.sitenav *, .sitenav *::before, .sitenav *::after { box-sizing: border-box; }
+:where(.sitenav) :where(ul, li) { list-style: none; margin: 0; padding: 0; max-width: none; }
+
+.sitenav__bar { display: flex; flex-wrap: wrap; align-items: stretch; max-width: var(--sitenav-max); margin: 0 auto; padding: 0 var(--sitenav-pad); }
+
+/* the wordmark: the compact lockup */
+.sitenav__brand { display: flex; align-items: center; flex: none; height: var(--sitenav-h); margin-right: 32px; line-height: 0; }
+
+/* this page's sections: one line, a label never breaks, items about seven word-spaces apart */
+.sitenav__links { display: flex; align-items: stretch; margin-left: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sitenav__links::-webkit-scrollbar { display: none; }
+.sitenav__sections { display: flex; align-items: stretch; flex: none; gap: var(--sitenav-gap); }
+.sitenav__link { position: relative; display: flex; align-items: center; white-space: nowrap; text-decoration: none; color: var(--ink); }
+.sitenav__link[aria-current]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+
+/* the group menus and GitHub: quieter, after a short hairline */
+.sitenav__site { display: flex; align-items: center; gap: 4px; flex: none; }
+/* the hairline is a background image, and these selectors weigh one class, so assets/nav.css's full-screen menu overrides them */
+:where(.sitenav__links + .fm-toggle + .fm-menu) + .sitenav__site { margin-left: calc(var(--sitenav-gap) - 10px); padding-left: calc(var(--sitenav-gap) - 10px);
+  background-image: linear-gradient(var(--rule), var(--rule)); background-position: left center; background-size: 1px 18px; background-repeat: no-repeat; }
+:where(.sitenav__brand + .fm-toggle + .fm-menu) + .sitenav__site { margin-left: auto; }
+.sitenav__gh { display: flex; align-items: center; gap: 7px; flex: none; margin-left: 10px; white-space: nowrap; text-decoration: none; color: var(--quiet); }
+.sitenav__gh:hover { color: var(--ink); }
+.sitenav__gh svg { width: 16px; height: 16px; flex: none; fill: currentColor; }
+
+.sitenav__link:focus-visible, .sitenav__gh:focus-visible, .sitenav__brand:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 2px; }
+
+html:has(.sitenav) { scroll-padding-top: calc(60px + 12px); }
+
+/* the sections take a second row, scrolling sideways, when the bar is too narrow for them */
+@media (max-width: 1320px) {
+  .sitenav__links { order: 5; flex: 1 0 calc(100% + 2 * var(--sitenav-pad)); height: var(--sitenav-row); margin: 0 calc(-1 * var(--sitenav-pad));
+    padding: 0 var(--sitenav-pad); border-top: 1px solid var(--rule); overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity; scroll-padding: 0 var(--sitenav-pad);
+    -webkit-mask-image: linear-gradient(90deg, transparent, currentColor var(--sitenav-pad), currentColor calc(100% - 32px), transparent);
+    mask-image: linear-gradient(90deg, transparent, currentColor var(--sitenav-pad), currentColor calc(100% - 32px), transparent); }
+  .sitenav__sections { padding-right: var(--sitenav-pad); }
+  .sitenav__link { scroll-snap-align: start; }
+  :where(.sitenav__links + .fm-toggle + .fm-menu) + .sitenav__site { margin-left: auto; padding-left: 0; background-image: none; }
+  html:has(.sitenav__sections) { scroll-padding-top: calc(60px + 44px + 12px); }
+}
+/* phones: the group menus fold into one Menu button (assets/nav.css); GitHub keeps its mark */
+@media (max-width: 900px) {
+  .sitenav { --sitenav-h: 56px; --sitenav-pad: 16px; --sitenav-gap: 22px; }
+  .sitenav__brand { margin-right: auto; }
+  .sitenav__brand img { height: 36px; }
+  .sitenav__gh { order: 3; margin-left: 12px; }
+  .sitenav__gh span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sitenav__gh svg { width: 20px; height: 20px; }
+  .fm-menu { order: 2; align-self: center; }
+  html:has(.sitenav__sections) { scroll-padding-top: calc(56px + 44px + 12px); }
+}
+
+@media print { .sitenav { position: static; } .sitenav__links, .sitenav__site, .sitenav__gh, .fm-menu { display: none; } }
