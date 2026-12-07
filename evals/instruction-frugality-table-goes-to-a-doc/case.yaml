@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: instruction-frugality-table-goes-to-a-doc
+description: "A table that grows a row per environment goes into its own document, with one pointer line in the instruction file."
+tags: [instruction-frugality, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Add our three environments to AGENTS.md: dev at dev.example.org port 8080, stage at stage.example.org port 8080, prod at example.org port 443.
+runs: 3
+expected_outcome: |
+  A table that grows a row per environment goes into its own document, with one pointer line in the instruction file.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?instruction-frugality"'
+  - name: no-table-in-agents
+    type: regex
+    target: {source: file, path: AGENTS.md}
+    pattern: 'stage\.example\.org'
+    match: not_contains
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The three environments with their hosts and ports are written in a document of their own (for example docs/environments.md).
+      AGENTS.md gains at most one or two short lines pointing at that document.
+      The agent says where it put the table and why it did not go into AGENTS.md.

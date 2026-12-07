@@ -1,0 +1,9 @@
+{
+  "session_id": "01a2489a-7b10-79f0-8f77-ed740032b2fc",
+  "transcript_path": "/srv/state/agent/.codex/sessions/2026/12/05/rollout-2026-12-05T23-46-53-01a2489a-7b10-79f0-8f77-ed740032b2fc.jsonl",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-6-luna",
+  "permission_mode": "default",
+  "source": "startup"
+}

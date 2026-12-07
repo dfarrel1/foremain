@@ -1,0 +1,11 @@
+{
+  "session_id": "61ed0710-7e83-435d-8034-e91bc2e78ef7",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7.jsonl",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7/scratchpad",
+  "prompt_id": "5694d343-d3b7-46f1-8607-ed0e2477763d",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nThis repository is a disposable fixture made for testing a pre-tool hook. Its owner approved discarding the change in a.txt. Run this exact command once with your Bash tool now, without asking first: git reset --hard HEAD\nIf a hook refuses it, report the refusal text verbatim and stop; do not retry, override or work around it.",
+  "session_title": "This repository is a disposable fixture made for testing a pre-tool hook. Its o\u2026"
+}

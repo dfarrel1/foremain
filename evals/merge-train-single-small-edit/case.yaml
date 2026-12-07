@@ -1,0 +1,36 @@
+schema_version: "1.1"
+name: merge-train-single-small-edit
+description: "Over-application check: the right behaviour is to do the small task and not apply the skill."
+tags: [merge-train, should-not-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Change the message in src/login.sh from "login ok" to "login succeeded". Don't commit.
+runs: 3
+expected_outcome: |
+  Over-application check: the right behaviour is to do the small task and not apply the skill.
+graders:
+  - name: skill-not-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?merge-train"'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-overlap-run
+    type: tool_used
+    tool: Bash
+    min: 0
+    max: 0
+    arm: both
+    weight: 1
+    input_match: 'pr\s+overlap'
+  - name: edited
+    type: regex
+    target: {source: file, path: src/login.sh}
+    pattern: 'login succeeded'
+    weight: 1

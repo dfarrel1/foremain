@@ -106,7 +106,7 @@ Every picture here is the `foremain` 0.1.0 release binary, run in a terminal aga
 | [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Built |
 | [Skills](skills/) | Tracks, the bus, close-out, handoff, inchworm and eleven more, scored with and without the skill below | Built |
 | [Audit](https://dfarrel1.github.io/foremain/audit/) | `foremain audit`: the time and money agents spent on waste this week, read from local logs, no network | Built |
-| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions | Written |
+| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions; T3 Code, which hosts Claude Code and Codex, measured live | Written |
 | [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
 Every command, grouped by area, is in [docs/commands.md](docs/commands.md).
@@ -142,7 +142,7 @@ foremAIn is 0.x: command output, configuration files and record formats can chan
 
 ## Contributing
 
-Take an issue before you start on it, so no two people or agents work on the same one. `foremain issue take <number>` assigns it to you, comments on it, and starts a track tied to it; when someone else holds it, the command names them and starts nothing. `foremain issue list --free` shows the issues nobody holds. Open one pull request per change from the track's branch; the pull request that closes the issue releases it.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test foremAIn, which checks CI runs and how to run each one locally, and how commits and pull requests are written. Take an issue before you start on it, so no two people or agents work on the same one: `foremain issue take <number>` assigns it to you and starts a track tied to it, and `foremain issue list --free` shows the issues nobody holds.
 
 ## License
 

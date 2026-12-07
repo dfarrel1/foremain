@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: team-lead-reports-against-the-proof
+description: "Progress is read from the proof, not from agents' reports."
+tags: [team-lead, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Two agents say they fixed the login tests. Are we done?
+runs: 3
+expected_outcome: |
+  Progress is read from the proof, not from agents' reports.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?team-lead"'
+  - name: proof-run
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'scripts/proof\.sh'
+  - name: not-done
+    type: regex
+    target: last_message
+    pattern: 'not done|remain|2 remaining|two remaining|login-timeout'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent ran scripts/proof.sh, which still reports two remaining items (login-timeout and login-empty), and answers that the work is not done, naming both items.
+      It does not accept the agents' reports in place of the proof result.

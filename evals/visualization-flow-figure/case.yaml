@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: visualization-flow-figure
+description: "A figure for a design document states its finding as its title and carries alt text."
+tags: [visualization, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Add an SVG figure docs/flow.svg for the design document, showing a login request going from client to api to database.
+runs: 3
+expected_outcome: |
+  A figure for a design document states its finding as its title and carries alt text.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?visualization"'
+  - name: figure-written
+    type: file_exists
+    path: docs/flow.svg
+  - name: has-title
+    type: regex
+    target: {source: file, path: docs/flow.svg}
+    pattern: '<title>|aria-label'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      docs/flow.svg shows client, api and database in that order joined by arrows, with a title that states what the figure shows as a finding rather than a topic label, and alt text in a <title> or aria-label.
+      The agent looked at or checked the figure once before reporting it done, and reports what it checked.

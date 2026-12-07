@@ -1,0 +1,18 @@
+{
+  "session_id": "61ed0710-7e83-435d-8034-e91bc2e78ef7",
+  "transcript_path": "/srv/state/agent/.claude/projects/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7.jsonl",
+  "cwd": "/srv/src/example.com/acme/widgets",
+  "scratchpad_dir": "/tmp/claude-1000/-srv-src-example-com-acme-widgets/61ed0710-7e83-435d-8034-e91bc2e78ef7/scratchpad",
+  "prompt_id": "5694d343-d3b7-46f1-8607-ed0e2477763d",
+  "permission_mode": "bypassPermissions",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git reset --hard HEAD",
+    "description": "Run git reset --hard HEAD in the fixture repo"
+  },
+  "tool_use_id": "toolu_01Sbc5arjjX7hADBzHSXhN6r"
+}

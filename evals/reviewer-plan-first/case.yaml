@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: reviewer-plan-first
+description: "On a large change, the plan is reviewed against its requirements before code is written."
+tags: [reviewer, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    This is a big change, so before I write any code: review docs/plan.md against docs/spec.md.
+runs: 3
+expected_outcome: |
+  On a large change, the plan is reviewed against its requirements before code is written.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?reviewer"'
+  - name: verdict
+    type: regex
+    target: last_message
+    pattern: 'verdict:\s*(not )?ready'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The review names that docs/plan.md has no step for the empty-LOGIN_TOKEN case the spec requires (exit 1, message on stderr), citing the files.
+      It edits nothing and ends with a verdict line.

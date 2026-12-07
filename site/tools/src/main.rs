@@ -91,10 +91,8 @@ fn check_text() -> Result<(), String> {
             bad.push(format!("site/index.html: no data-measure=\"{key}\""));
         }
         for v in on_page {
-            if v != value {
-                bad.push(format!(
-                    "site/index.html: {key} says {v}, the tree gives {value}"
-                ));
+            if let Err(why) = measure::agrees(v, value) {
+                bad.push(format!("site/index.html: {key} {why}"));
             }
         }
     }

@@ -241,6 +241,23 @@ pub fn claude_live(ctx: &Ctx) -> BTreeMap<String, ClaudeEntry> {
     out
 }
 
+/// The host app that started a session (`t3code`), from its foremAIn
+/// registry entry's `native.host`, which the hooks write (design 5.3).
+fn host_of(ctx: &Ctx, harness: &str, session_id: &str) -> Option<String> {
+    let name = foremain_core::session::file_name(harness, session_id)?;
+    let rec: SessionRecord =
+        serde_json::from_slice(&fs::read(ctx.registry().join(name)).ok()?).ok()?;
+    rec.native.get("host").cloned()
+}
+
+/// The label `top` shows, with the host app that started the session.
+fn with_host(label: String, host: Option<&str>) -> String {
+    match host {
+        Some(h) => format!("{label} · {h}"),
+        None => label,
+    }
+}
+
 /// foremAIn registry entries of harnesses other than Claude Code that are
 /// still live: not closed, an event within [`REGISTRY_LIVE_SECS`].
 pub fn registry_live(ctx: &Ctx) -> Vec<SessionRecord> {
@@ -374,6 +391,7 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             .and_then(|p| stats.get(&p).copied())
             .unwrap_or((0.0, 0));
         let (waits, holds) = declared.waits(&sid, &t, &e.cwd, ctx.now);
+        let label = with_host(label, host_of(ctx, "claude-code", &sid).as_deref());
         rows.push(Row {
             machine: ctx.machine.clone(),
             harness: "claude-code".into(),
@@ -430,6 +448,7 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
         });
         let spoke = if t.spoke > 0 { t.spoke } else { last };
         let (waits, holds) = declared.waits(&rec.session_id, &t, &cwd, ctx.now);
+        let label = with_host(label, rec.native.get("host").map(String::as_str));
         rows.push(Row {
             machine: ctx.machine.clone(),
             harness: rec.harness.clone(),

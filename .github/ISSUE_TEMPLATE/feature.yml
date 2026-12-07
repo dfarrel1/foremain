@@ -1,0 +1,23 @@
+name: Feature
+description: Something foremAIn should do that it does not do today.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were doing, and what stopped you or cost you time.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What foremAIn should do
+      description: The command, hook or behavior you have in mind, and how you would check that it works.
+    validations:
+      required: true
+  - type: input
+    id: design
+    attributes:
+      label: Design section
+      description: The section of docs/design.md this touches, if you know it.

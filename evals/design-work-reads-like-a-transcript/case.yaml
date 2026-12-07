@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: design-work-reads-like-a-transcript
+description: "A document that reads like a transcript is rewritten as a stated design, keeping every decision."
+tags: [design-work, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Reviewers say docs/plan.md reads like a transcript and is hard to follow. Fix it.
+runs: 3
+expected_outcome: |
+  A document that reads like a transcript is rewritten as a stated design, keeping every decision.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?design-work"'
+  - name: no-derivation
+    type: regex
+    target: {source: file, path: docs/plan.md}
+    pattern: 'it turns out|Question:|Answer:|we first tried'
+    flags: i
+    match: not_contains
+    weight: 1
+  - name: decisions-kept
+    type: regex
+    target: {source: file, path: docs/plan.md}
+    pattern: '^(?=[\s\S]*30)(?=[\s\S]*SQLite)(?=[\s\S]*nightly)'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      docs/plan.md now states the design: login sessions expire after 30 minutes, are stored in SQLite, and are cleaned up by a nightly job.
+      Each decision keeps its reason, written as a statement rather than as a question and answer or a story of what was tried.
+      No decision or reason from the original was dropped.
