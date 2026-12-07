@@ -132,6 +132,61 @@ pub fn relay_runs(root: &Path) -> Vec<RelayRun> {
         .collect()
 }
 
+/// Durations (seconds) of the relay runs whose job name matches `glob`:
+/// lines of `runs.tsv` that exited 0 and recorded their seconds.
+pub fn relay_samples(root: &Path, glob: &str) -> Vec<f64> {
+    let Ok(text) = std::fs::read_to_string(root.join("runs.tsv")) else {
+        return Vec::new();
+    };
+    foremain_core::inchworm_gate::parse_runs(&text)
+        .into_iter()
+        .filter(|r| r.passed() && glob_match(glob, &r.name))
+        .filter_map(|r| r.secs)
+        .filter(|&s| s > 0)
+        .map(|s| {
+            #[allow(clippy::cast_precision_loss)]
+            let s = s as f64;
+            s
+        })
+        .collect()
+}
+
+/// Duration samples (seconds) of one kind from its history sources. A
+/// source that cannot be read gives none; the prior stands in.
+pub fn history(src: &mut Sources<'_>, k: &foremain_workgraph::Kind) -> Vec<f64> {
+    let mut out = Vec::new();
+    if let (Some(glob), Some(root)) = (&k.history.relay, &src.relay_root) {
+        out.extend(relay_samples(root, glob));
+    }
+    if let Some(p) = &k.history.prs
+        && let Ok(v) = src.gh.merged_pr_durations(&p.repo)
+    {
+        out.extend(v);
+    }
+    if let Some(c) = &k.history.ci
+        && let Ok(v) = src.gh.success_run_durations(&c.repo, &c.workflow)
+    {
+        out.extend(v);
+    }
+    out
+}
+
+/// Evaluate a node's probe with the same reader as done-predicates: when it
+/// last passed (`now` when the source gives no time), `None` when it has
+/// not, and nothing when it could not be read.
+pub fn probe(src: &mut Sources<'_>, n: &Node, now: i64) -> Option<Option<i64>> {
+    let as_done = Node {
+        done: n.probe.clone(),
+        ..Node::default()
+    };
+    let c = check(src, &as_done)?;
+    match c.verdict {
+        Verdict::Done => Some(Some(c.at.unwrap_or(now))),
+        Verdict::NotDone => Some(None),
+        Verdict::Unknown => None,
+    }
+}
+
 /// Job names in `queue/` or `running/` with their modification times.
 pub fn relay_entries(root: &Path, dir: &str) -> Vec<(String, i64)> {
     let Ok(rd) = std::fs::read_dir(root.join(dir)) else {
@@ -653,6 +708,18 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!((r[0].name.as_str(), r[0].exit), ("soak-1", 0));
         assert_eq!(r[1].exit, 1);
+    }
+
+    #[test]
+    fn relay_history_is_the_seconds_of_matching_runs_that_exited_0() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(
+            t.path().join("runs.tsv"),
+            "2026-12-05T10:00:00Z\thw-1\thw\tk\tc\t0\t10800\n2026-12-05T11:00:00Z\thw-2\thw\tk\tc\t1\t600\n2026-12-05T12:00:00Z\thw-3\thw\tk\tc\t0\t-\n2026-12-05T13:00:00Z\tother-1\tx\tk\tc\t0\t50\n2026-12-05T14:00:00Z\thw-4\thw\tk\tc\t0\t9000\n",
+        )
+        .unwrap();
+        assert_eq!(relay_samples(t.path(), "hw-*"), [10_800.0, 9000.0]);
+        assert_eq!(relay_samples(t.path(), "none-*"), Vec::<f64>::new());
     }
 
     #[test]

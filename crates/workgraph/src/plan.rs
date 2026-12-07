@@ -42,6 +42,19 @@ pub fn plan(
     ready_since: &BTreeMap<String, i64>,
     now: i64,
 ) -> Plan {
+    plan_with(g, done, ready_since, now, &BTreeMap::new())
+}
+
+/// [`plan`], with the remaining seconds of some nodes given: the nodes with
+/// a kind, whose remaining time is their kind's median rather than
+/// `expect`.
+pub fn plan_with(
+    g: &WorkGraph,
+    done: &BTreeMap<String, i64>,
+    ready_since: &BTreeMap<String, i64>,
+    now: i64,
+    remaining_of: &BTreeMap<String, i64>,
+) -> Plan {
     let order = g.topo_order();
     let mut nodes: BTreeMap<String, NodePlan> = BTreeMap::new();
     for id in &order {
@@ -58,9 +71,10 @@ pub fn plan(
             continue;
         }
         let t = g.timing(n);
-        let remaining = match ready_since.get(id) {
-            Some(&since) => (t.expect - (now - since).max(0)).max(t.quiet),
-            None => t.expect,
+        let remaining = match (remaining_of.get(id), ready_since.get(id)) {
+            (Some(&r), _) => r,
+            (None, Some(&since)) => (t.expect - (now - since).max(0)).max(t.quiet),
+            (None, None) => t.expect,
         };
         let start = n
             .depends_on
