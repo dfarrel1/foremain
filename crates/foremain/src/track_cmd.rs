@@ -117,7 +117,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("list")
-                .about("List active tracks, oldest pickup first")
+                .about("List active tracks, oldest pickup first; from the main checkout, also tracks whose record is only in their unmerged worktree (marked; worktree_only in --json)")
                 .arg(opt("owner", "OWNER", "Only tracks held by this owner"))
                 .arg(opt("status", "PREFIX", "Only tracks whose status starts with this"))
                 .arg(opt("cluster", "NAME", "Only tracks in this cluster").hide(true))
@@ -1142,10 +1142,18 @@ fn warn_unreadable(bad: &[Bad], repo: &Repo, io: &mut Io<'_>) {
     }
 }
 
+/// How `track list` marks a track whose record is only in its worktree.
+const WORKTREE_ONLY: &str = "worktree only; record not on main yet";
+
 fn list(m: &ArgMatches, repo: &Repo, io: &mut Io<'_>) -> u8 {
-    let a = Store::new(repo).active();
+    let store = Store::new(repo);
+    let a = store.active();
     warn_unreadable(&a.bad, repo, io);
-    let tracks: Vec<Track> = a.records.into_iter().map(|(_, t)| t).collect();
+    let mut tracks: Vec<Track> = a.records.into_iter().map(|(_, t)| t).collect();
+    let (only, bad) = worktree_only(repo, &store, &tracks);
+    warn_unreadable(&bad, repo, io);
+    let marked: Vec<String> = only.iter().map(|t| t.name.clone()).collect();
+    tracks.extend(only);
     let f = rules::ListFilter {
         owner: o(m, "owner"),
         status: o(m, "status"),
@@ -1153,14 +1161,82 @@ fn list(m: &ArgMatches, repo: &Repo, io: &mut Io<'_>) -> u8 {
     };
     let shown = rules::listed(&tracks, &f);
     if m.get_flag("json") {
-        let v: Vec<serde_json::Value> = shown.iter().map(|t| record_json(&t.to_node())).collect();
+        let v: Vec<serde_json::Value> = shown
+            .iter()
+            .map(|t| {
+                let mut v = record_json(&t.to_node());
+                if marked.contains(&t.name)
+                    && let Some(o) = v.as_object_mut()
+                {
+                    o.insert("worktree_only".into(), serde_json::Value::Bool(true));
+                }
+                v
+            })
+            .collect();
         say!(io.out, "{}", serde_json::Value::Array(v));
     } else if tracks.is_empty() {
         say!(io.out, "(no active tracks)");
     } else {
-        let _ = write!(io.out, "{}", rules::list_table(&shown));
+        let labelled: Vec<Track> = shown
+            .iter()
+            .map(|t| {
+                let mut t = (*t).clone();
+                if marked.contains(&t.name) {
+                    t.name = format!("{} ({WORKTREE_ONLY})", t.name);
+                }
+                t
+            })
+            .collect();
+        let rows: Vec<&Track> = labelled.iter().collect();
+        let _ = write!(io.out, "{}", rules::list_table(&rows));
     }
     0
+}
+
+/// From the main checkout: the records of track worktrees (branch
+/// `track/<name>`) that main does not hold yet, because the track was
+/// picked up inside its worktree and the branch is not merged. Elsewhere,
+/// none: a linked worktree already lists what it holds.
+fn worktree_only(repo: &Repo, store: &Store<'_>, on_main: &[Track]) -> (Vec<Track>, Vec<Bad>) {
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut found = Vec::new();
+    let mut bad = Vec::new();
+    let Some(main) = repo.main_root.as_deref() else {
+        return (found, bad);
+    };
+    if canon(main) != canon(&repo.root) {
+        return (found, bad);
+    }
+    let released: Vec<String> = store
+        .completed()
+        .records
+        .into_iter()
+        .map(|(_, c)| c.name)
+        .collect();
+    for w in crate::track_start::worktrees(main) {
+        let Some(name) = w.branch.as_deref().and_then(|b| b.strip_prefix("track/")) else {
+            continue;
+        };
+        if canon(&w.path) == canon(main)
+            || on_main.iter().any(|t| t.name == name)
+            || released.iter().any(|r| r == name)
+        {
+            continue;
+        }
+        let path = w
+            .path
+            .join(&repo.config.tracker_dir)
+            .join(ACTIVE_DIR)
+            .join(format!("{name}.yaml"));
+        if !path.is_file() {
+            continue;
+        }
+        match read_one(&path, Track::parse, track_name) {
+            Ok(t) => found.push(t),
+            Err(why) => bad.push(Bad { path, why }),
+        }
+    }
+    (found, bad)
 }
 
 fn check_stale(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8, String> {

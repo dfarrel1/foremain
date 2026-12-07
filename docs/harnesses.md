@@ -14,6 +14,7 @@ Which harness versions each adapter is written against, how each harness's event
 | Hermes Agent | 0.22.5 | Shell hooks in the profile's `config.yaml` | Golden tests; real-harness check not yet run |
 | Gemini CLI | 0.68 | `hooks` in `.gemini/settings.json` (or `~/.gemini/settings.json` with `--user`) | Golden tests; not yet run against the real harness |
 | Antigravity (`agy`) | 1.5.21 | Named `foremain` entry in `.agents/hooks.json` (or `~/.gemini/config/hooks.json` with `--user`) | Golden tests; payloads recorded from the real harness (`crates/foremain-adapters/tests/fixtures/antigravity/1.5.21/`); registry and activity seen live |
+| T3 Code (a host that runs Claude Code and Codex CLI) | 0.1.14, with Claude Code 2.1.337 and codex-cli 0.172.0 | Claude: a plugin directory named by `--plugin-dir` in each Claude instance's launch arguments (`foremain adapter install t3code`); Codex: the instance's `$CODEX_HOME/hooks.json` (`foremain adapter install codex --user`) | Measured live: in Full access threads the guard refused `git reset --hard HEAD` under both harnesses, and both listed the bus MCP tools; payloads recorded (`crates/foremain-adapters/tests/fixtures/claude-code/2.1.337-t3code-0.1.14/`, `.../codex/0.172.0-t3code-0.1.14/`) |
 
 ## Codex CLI
 
@@ -31,6 +32,49 @@ Codex runs a hook only after the person trusts it: start `codex` and approve for
 | `SessionEnd` | `session.end` | at most 3 seconds |
 
 Every payload carries `session_id`, `cwd` and `transcript_path` (the rollout file under `~/.codex/sessions/`). `foremain sessions open` resumes with `codex resume <id>`, keeping the approval policy (`on-request` or `never`) and sandbox the rollout recorded.
+
+## T3 Code
+
+T3 Code runs agent sessions on one machine and lets a desktop app, a browser or a phone drive them. It starts Claude Code through the Claude Agent SDK and Codex CLI through Codex's app-server, so foremAIn's hooks run inside its threads once each harness loads them. T3 Code is a host for those harnesses, not a harness of its own: its sessions show in foremAIn as `claude-code` and `codex` sessions.
+
+| Harness in a T3 Code thread | How foremAIn's hooks and bus load | Measured |
+|---|---|---|
+| Claude Code | Plugins enabled in the instance's Claude config directory, and plugins named by `--plugin-dir` in the instance's launch arguments. `foremain adapter install t3code` writes a plugin directory and adds it to every Claude instance | Guard refusal in a Full access thread (`permission_mode: bypassPermissions`), cold start context at session start, registry entry, `turn.end`; tools `bus_post` and `bus_read` |
+| Codex CLI | The instance's Codex home (`~/.codex` unless the instance names one): `hooks.json` once trusted with Codex's `/hooks`, and `[mcp_servers]` in `config.toml` | Guard refusal (exit 2); tools `bus_post` and `bus_read` |
+
+Sessions T3 Code starts say so: their registry entry carries `native.host: t3code` (and `native.t3code_thread`, the T3 Code thread id, for Claude Code), read from the variables T3 Code sets in the session (`T3CODE_THREAD_ID` for Claude Code, `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=T3 Code` for Codex's app-server), and `foremain top` shows them as `<name> · t3code`.
+
+### Using foremAIn with T3 Code
+
+On the machine that runs T3 Code, with `foremain` on the `PATH` T3 Code's server runs with:
+
+```sh
+foremain adapter install t3code             # shows the change
+foremain adapter install t3code --apply     # writes it
+foremain adapter status t3code              # exit 0 when every Claude instance loads the plugin
+```
+
+`install t3code` writes `${XDG_DATA_HOME:-~/.local/share}/foremain/t3code-plugin/` (the plugin manifest, the Claude Code plugin's `hooks/hooks.json`, a `.mcp.json` that runs `foremain bus mcp`, and the skills) and adds `--plugin-dir <that directory>` to the `launchArgs` of every Claude instance in `${T3CODE_HOME:-~/.t3}/userdata/settings.json`; with no Claude instance in the file it adds the default one, `claudeAgent`. `--t3-home <dir>` names another T3 Code home. T3 Code reads the file when it changes, so the next Claude thread loads the plugin. `uninstall t3code --apply` removes exactly the argument and the directory.
+
+For Codex threads, run the Codex steps with `CODEX_HOME` set to the Codex instance's home:
+
+```sh
+CODEX_HOME=~/.codex foremain adapter install codex --user --apply
+CODEX_HOME=~/.codex codex mcp add foremain-bus -- foremain bus mcp
+codex                                       # approve foremAIn's hooks with /hooks
+```
+
+### What T3 Code covers and what stays with foremAIn
+
+| Need | With T3 Code |
+|---|---|
+| Start, follow and steer sessions on the machine that holds the accounts, from a browser or phone | T3 Code's own app, for the sessions it runs |
+| Diff review, terminals, a pull request button | T3 Code |
+| Guards against destructive git and edits to the main checkout | foremAIn, inside T3 Code's threads (above) |
+| Tracks, worktree records, close-out, cold start | foremAIn |
+| Messages between sessions of any harness, on any computer | foremAIn's bus; T3 Code's threads reach it through the MCP tools |
+| One view of every session, including those T3 Code does not run | `foremain top` |
+| The needs-you queue across harnesses and computers | `foremain asks` |
 
 ## pi
 

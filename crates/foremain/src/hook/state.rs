@@ -90,6 +90,15 @@ pub fn heartbeat(
     if let Some(a) = identity.filter(|a| a.owner.is_some() || a.party.is_some()) {
         rec.attribution = a;
     }
+    // A session a host app started (T3 Code) says so, for `top` (design 5.3).
+    if let Some((host, thread)) =
+        foremain_adapters::t3code::host_from_env(|k| std::env::var(k).ok())
+    {
+        rec = rec.with_native("host", host);
+        if let Some(t) = thread {
+            rec = rec.with_native("t3code_thread", &t);
+        }
+    }
     let mut text = serde_json::to_vec_pretty(&rec).map_err(std::io::Error::other)?;
     text.push(b'\n');
     write_volatile(&path, &text)?;

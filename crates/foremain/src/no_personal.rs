@@ -28,6 +28,12 @@ const VENDORED: &[(&str, &str)] = &[
         "crates/foremain-core/src/redact/gitleaks/gitleaks.toml",
         "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf",
     ),
+    (
+        // betterleaks config/betterleaks.toml at commit 6412114 (MIT): its
+        // rules name the public hosts their tokens are checked against.
+        "crates/foremain-core/src/redact/betterleaks/betterleaks.toml",
+        "f0066ecd7557b8c85e307d3b3a3dfe599d19e6c87077b5c494735e81e1383110",
+    ),
 ];
 
 /// Whether `rel` is a [`VENDORED`] file with exactly its published bytes.

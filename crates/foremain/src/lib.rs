@@ -23,6 +23,7 @@ pub mod converge_cmd;
 pub mod dag;
 pub mod doctor;
 pub mod doctor_codex;
+pub mod drive_cmd;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
@@ -55,42 +56,118 @@ pub mod wait_cmd;
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
 
+/// The areas of `foremain --help` and docs/commands.md, in the order the
+/// help lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Area {
+    /// Repo setup, configuration and CI checks.
+    Repo,
+    /// Harness wiring, hooks and the git fallback.
+    Guards,
+    /// Track records and issues.
+    Tracks,
+    /// Live sessions and what they ask.
+    Sessions,
+    /// Messages between sessions.
+    Bus,
+    /// The forge and machine convergence.
+    Forge,
+    /// Worktrees, cold starts, scratch space, reviews and gates.
+    Tools,
+    /// Waste, token use, retention and telemetry.
+    Audit,
+    /// What sessions on each machine start with.
+    Peripheral,
+    /// People, their machines and agents.
+    Team,
+    /// The phone page.
+    Phone,
+}
+
+impl Area {
+    /// Every area, in help order.
+    pub const ALL: [Area; 11] = [
+        Area::Repo,
+        Area::Guards,
+        Area::Tracks,
+        Area::Sessions,
+        Area::Bus,
+        Area::Forge,
+        Area::Tools,
+        Area::Audit,
+        Area::Peripheral,
+        Area::Team,
+        Area::Phone,
+    ];
+
+    /// The heading `foremain --help` prints.
+    pub fn title(self) -> &'static str {
+        match self {
+            Area::Repo => "Repo and CI",
+            Area::Guards => "Guards and hooks",
+            Area::Tracks => "Tracks",
+            Area::Sessions => "Sessions",
+            Area::Bus => "Bus",
+            Area::Forge => "Forge and convergence",
+            Area::Tools => "Tools",
+            Area::Audit => "Audit",
+            Area::Peripheral => "Peripheral awareness",
+            Area::Team => "Team mode",
+            Area::Phone => "Phone page",
+        }
+    }
+}
+
 /// One command group of design section 8.1: its name, purpose and verbs.
 /// A group with no verbs is a single command.
 #[derive(Debug)]
 pub struct Group {
     /// Subcommand name.
     pub name: &'static str,
+    /// The area `foremain --help` lists it under.
+    pub area: Area,
     /// One-line purpose.
     pub about: &'static str,
     /// Verbs under it, empty for a single command.
     pub verbs: &'static [&'static str],
 }
 
-/// The command surface of design section 8.1.
+/// The command surface of design section 8.1; `foremain --help` lists it
+/// by area, in this order within each area.
 pub const SURFACE: &[Group] = &[
     Group {
+        name: "doctor",
+        area: Area::Repo,
+        about: "Dependencies, PATH order and config directories",
+        verbs: &[],
+    },
+    Group {
         name: "adapter",
+        area: Area::Guards,
         about: "Write, remove or show one harness's wiring; dry run by default",
         verbs: &["install", "uninstall", "status"],
     },
     Group {
         name: "run",
+        area: Area::Guards,
         about: "Start any agent with session registration, cold start and a post-exit check",
         verbs: &[],
     },
     Group {
         name: "hook",
+        area: Area::Guards,
         about: "Every hook, for every harness",
         verbs: &[],
     },
     Group {
         name: "git-hook",
+        area: Area::Guards,
         about: "Git hook dispatcher: foremAIn's checks, then the repo's own hook",
         verbs: &[],
     },
     Group {
         name: "track",
+        area: Area::Tracks,
         about: "Track records and worktree per track",
         verbs: &[
             "pickup",
@@ -108,11 +185,13 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "issue",
+        area: Area::Tracks,
         about: "Take, release, list and check issues, so teammates and their agents never work on the same one",
         verbs: &["take", "release", "list", "check"],
     },
     Group {
         name: "bus",
+        area: Area::Bus,
         about: "Post and read messages between sessions",
         verbs: &[
             "post",
@@ -128,96 +207,115 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "status",
+        area: Area::Sessions,
         about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
         verbs: &[],
     },
     Group {
         name: "top",
+        area: Area::Sessions,
         about: "Live view of every session of every harness",
         verbs: &[],
     },
     Group {
         name: "lens",
+        area: Area::Sessions,
         about: "Live side-pane view of any harness's actions, asks and optional local guide",
         verbs: &[],
     },
     Group {
         name: "asks",
+        area: Area::Sessions,
         about: "The needs-you queue in a terminal",
         verbs: &["list", "answer", "dismiss", "raise"],
     },
     Group {
         name: "map",
+        area: Area::Sessions,
         about: "Text work map: tracks, sessions, open asks, recent bus traffic",
         verbs: &[],
     },
     Group {
         name: "sessions",
+        area: Area::Sessions,
         about: "Find, reopen, name and publish sessions",
         verbs: &["scan", "open", "name", "publish", "keeper", "overwatch"],
     },
     Group {
         name: "worktree",
+        area: Area::Tools,
         about: "Remove worktrees whose branch is proven merged",
         verbs: &["reap"],
     },
     Group {
         name: "coldstart",
+        area: Area::Tools,
         about: "Leave, run, view or remove this repo's cold-start marker",
         verbs: &["leave", "check", "show", "clear"],
     },
     Group {
         name: "closeout",
+        area: Area::Tools,
         about: "The cleanliness checks, each result, and the verdict",
         verbs: &["check"],
     },
     Group {
         name: "check",
+        area: Area::Repo,
         about: "Run the repo's check: and record the result",
         verbs: &["run"],
     },
     Group {
         name: "next-id",
+        area: Area::Tools,
         about: "Next free record number across every remote branch",
         verbs: &[],
     },
     Group {
         name: "config",
+        area: Area::Repo,
         about: "The effective config; migrate a version 1 marker",
         verbs: &["get", "show", "migrate"],
     },
     Group {
         name: "adopt",
+        area: Area::Repo,
         about: "Write .foremain.yaml and ignore lines; copy chosen templates",
         verbs: &[],
     },
     Group {
         name: "instructions",
+        area: Area::Repo,
         about: "Write or refresh the managed block in a harness's instruction file",
         verbs: &["render"],
     },
     Group {
         name: "memory",
+        area: Area::Tools,
         about: "Copy missing memory seeds; report the memory index size",
         verbs: &["seed", "budget"],
     },
     Group {
         name: "scratch",
+        area: Area::Tools,
         about: "Report and clean session temp space",
         verbs: &["sweep", "watch", "report"],
     },
     Group {
         name: "pr",
+        area: Area::Tools,
         about: "Predict which open PRs conflict",
         verbs: &["overlap"],
     },
     Group {
         name: "prose",
+        area: Area::Tools,
         about: "Advisory scan of a draft for phrases and references a cold reader cannot use",
         verbs: &["scan"],
     },
     Group {
         name: "ci",
+        area: Area::Repo,
         about: "CI gates",
         verbs: &[
             "track-lint",
@@ -230,103 +328,123 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "fun",
+        area: Area::Tools,
         about: "Draw a card; check flashcards against their source docs",
         verbs: &["deal", "check", "weights", "off", "on", "stats"],
     },
     Group {
         name: "loop",
+        area: Area::Tools,
         about: "The keep/discard loop",
         verbs: &["new", "run", "status", "stop", "finish"],
     },
     Group {
         name: "code-claims",
+        area: Area::Repo,
         about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
         verbs: &["check"],
     },
     Group {
         name: "scan",
+        area: Area::Repo,
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
     },
     Group {
         name: "converge",
+        area: Area::Forge,
         about: "Pull this machine's desired state from a signed git repo and converge",
         verbs: &["init", "status", "service"],
     },
     Group {
         name: "team",
+        area: Area::Team,
         about: "A team of people, each with their own party, machines and agents (design 20)",
         verbs: &["create", "invite", "join", "admit", "remove", "status"],
     },
     Group {
         name: "forge",
+        area: Area::Forge,
         about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
         verbs: &["status", "pr", "note"],
     },
     Group {
+        name: "drive",
+        area: Area::Sessions,
+        about: "Start, prompt and stop sessions on the computer that holds the accounts",
+        verbs: drive_cmd::BUILT,
+    },
+    Group {
         name: "serve",
+        area: Area::Phone,
         about: "Serve the phone page on a private listener",
         verbs: &["run", "pair", "revoke", "status"],
     },
     Group {
         name: "prompt-line",
+        area: Area::Sessions,
         about: "One short line for a shell prompt",
         verbs: &[],
     },
     Group {
         name: "audit",
+        area: Area::Audit,
         about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
         verbs: &[],
     },
     Group {
         name: "wait",
+        area: Area::Bus,
         about: "Wait in the shell for a pull request, job, bus message or file, then print one line",
         verbs: &["pr", "job", "bus", "file"],
     },
     Group {
         name: "usage",
+        area: Area::Audit,
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
     },
     Group {
         name: "retention",
+        area: Area::Audit,
         about: "Remove what is older than the retention period from every store foremAIn writes (design 39.10)",
         verbs: &[],
     },
     Group {
         name: "otel",
+        area: Area::Audit,
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
     },
     Group {
         name: "review",
+        area: Area::Tools,
         about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
         verbs: &["inchworm"],
     },
     Group {
         name: "inchworm",
+        area: Area::Tools,
         about: "The inchworm gate for runs over 30 minutes (design 38)",
         verbs: &["check", "fix", "status"],
     },
     Group {
         name: "dag",
+        area: Area::Tracks,
         about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
         verbs: &["validate", "status", "reconcile", "approve"],
     },
     Group {
         name: "lab",
+        area: Area::Tools,
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
     },
     Group {
         name: "peripheral",
+        area: Area::Peripheral,
         about: "Peripheral awareness: the context sessions start with, per machine; `foremain converge` places it (design 30)",
         verbs: &["fingerprint", "diff", "fleet", "converge"],
-    },
-    Group {
-        name: "doctor",
-        about: "Dependencies, PATH order and config directories",
-        verbs: &[],
     },
 ];
 
@@ -456,6 +574,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["dag", verb] => dag::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
+        ["drive", verb] => drive_cmd::BUILT.contains(verb),
         ["issue", verb] => issue_cmd::BUILT.contains(verb),
         _ => tools::BUILT.contains(&path) || sessions::builds(path),
     }
@@ -468,6 +587,7 @@ fn own_command(name: &str) -> Option<Command> {
         "forge" => forge_cmd::command(),
         "team" => team_cmd::command(),
         "serve" => serve_cmd::command(),
+        "drive" => drive_cmd::command(),
         "audit" => audit::command(),
         "usage" => usage::command(),
         "retention" => retention_cmd::command(),
@@ -492,7 +612,11 @@ pub fn command() -> Command {
         .version(foremain_core::VERSION)
         .about("Run coding agents on serious engineering work, with a person in charge")
         .subcommand_required(true)
-        .arg_required_else_help(true);
+        .arg_required_else_help(true)
+        .help_template(
+            "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}Options:\n{options}{after-help}",
+        )
+        .after_help(START_HERE);
     for g in SURFACE {
         if let Some(own) = own_command(g.name) {
             root = root.subcommand(own);
@@ -545,7 +669,87 @@ pub fn command() -> Command {
         }
         root = root.subcommand(sub);
     }
-    root
+    let root = design_refs_to_long_about(root);
+    let grouped = grouped_commands(&root);
+    root.before_help(grouped)
+}
+
+const START_HERE: &str = "Start here:
+  foremain doctor                     Check dependencies, PATH order and config directories
+  foremain adapter install <harness>  Wire a harness to foremAIn (shows the change; --apply writes it)
+  foremain adopt                      Write .foremain.yaml and the ignore lines in this repository
+  foremain track start <name>         Start a track: its record, branch and worktree";
+
+/// The root help's command list: every visible command under its area.
+fn grouped_commands(root: &Command) -> String {
+    let rows: Vec<(Area, String, String)> = SURFACE
+        .iter()
+        .filter_map(|g| {
+            let c = root.find_subcommand(g.name).filter(|c| !c.is_hide_set())?;
+            let mut about = c.get_about().map_or_else(String::new, ToString::to_string);
+            let aliases: Vec<&str> = c.get_visible_aliases().collect();
+            if !aliases.is_empty() {
+                about.push_str(&format!(" [alias: {}]", aliases.join(", ")));
+            }
+            Some((g.area, g.name.to_owned(), about))
+        })
+        .collect();
+    let width = rows.iter().map(|(_, n, _)| n.len()).max().unwrap_or(0);
+    let mut out = Vec::new();
+    for area in Area::ALL {
+        let lines: Vec<String> = rows
+            .iter()
+            .filter(|(a, _, _)| *a == area)
+            .map(|(_, n, about)| format!("  {n:width$}  {about}"))
+            .collect();
+        if !lines.is_empty() {
+            out.push(format!("{}:\n{}", area.title(), lines.join("\n")));
+        }
+    }
+    out.join("\n\n")
+}
+
+/// Move design references out of each command's one-line `about` into its
+/// `long_about`, which only the command's own `--help` prints.
+fn design_refs_to_long_about(mut c: Command) -> Command {
+    if let Some(about) = c.get_about().map(ToString::to_string) {
+        let short = without_design_refs(&about);
+        if short != about {
+            if c.get_long_about().is_none() {
+                c = c.long_about(about);
+            }
+            c = c.about(short);
+        }
+    }
+    for sub in c.get_subcommands_mut() {
+        *sub = design_refs_to_long_about(std::mem::take(sub));
+    }
+    c
+}
+
+/// `text` without its "(design N.N)" and "(docs/...)" references.
+pub fn without_design_refs(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        let Some(len) = rest[open..].find(')') else {
+            break;
+        };
+        let inner = &rest[open + 1..open + len];
+        out.push_str(&rest[..open]);
+        if inner.starts_with("design ") || inner.starts_with("docs/") {
+            out.truncate(out.trim_end().len());
+        } else if let Some(i) = inner.find(", design ") {
+            out.push('(');
+            out.push_str(&inner[..i]);
+            out.push(')');
+        } else {
+            out.push_str(&rest[open..=open + len]);
+        }
+        rest = &rest[open + len + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn not_built(path: &str) -> ExitCode {
@@ -729,6 +933,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("forge", _) => forge_cmd::run(gm),
         ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
+        ("drive", _) => drive_cmd::run(gm),
         ("audit", _) => audit::run(gm),
         ("usage", _) => usage::run(gm),
         ("retention", _) => retention_cmd::run(gm),

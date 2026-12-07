@@ -14,6 +14,7 @@
 //! | `pi` | `<pi agent dir>/extensions/foremain.ts` (the shipped extension; pi's agent dir is `PI_CODING_AGENT_DIR`, else `~/.pi/agent`); the `AGENTS.md` managed block when run in a repository |
 //! | `hermes` | Tagged lines in the profile's `config.yaml` (`HERMES_HOME`, else `~/.hermes`): `pre_llm_call`, `pre_tool_call` and `on_session_end` hooks naming `--repo`, `--session` and `--bus`, and a `foremain bus mcp` server when the bus is known; the `AGENTS.md` managed block |
 //! | `claude-code` | Nothing: it is the plugin; this prints how to enable it |
+//! | `t3code` | A plugin directory in `${XDG_DATA_HOME}/foremain/t3code-plugin/` and `--plugin-dir <it>` in each Claude instance of T3 Code's `userdata/settings.json` ([`t3`]) |
 //!
 //! For `antigravity`, `codex`, `gemini` and `pi`, install also writes the skills
 //! embedded in this binary into the harness's user skills directory, and
@@ -30,6 +31,8 @@ use crate::hook::facts;
 use crate::instructions;
 use crate::shim;
 
+mod t3;
+
 /// The harnesses `adapter` takes.
 pub const ADAPTERS: &[&str] = &[
     "claude-code",
@@ -39,6 +42,7 @@ pub const ADAPTERS: &[&str] = &[
     "gemini",
     "antigravity",
     "git",
+    "t3code",
 ];
 
 fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
@@ -49,7 +53,7 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .required(true)
                 .value_name("HARNESS")
                 .value_parser(clap::builder::PossibleValuesParser::new(ADAPTERS))
-                .help("claude-code, codex, pi, hermes, gemini, antigravity or git"),
+                .help("claude-code, codex, pi, hermes, gemini, antigravity, git or t3code"),
         )
         .arg(
             Arg::new("repo")
@@ -68,6 +72,12 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .long("hermes-home")
                 .value_name("DIR")
                 .help("hermes: the profile directory (default: $HERMES_HOME, else ~/.hermes); one profile per concurrent session"),
+        )
+        .arg(
+            Arg::new("t3-home")
+                .long("t3-home")
+                .value_name("DIR")
+                .help("t3code: T3 Code's home (default: $T3CODE_HOME, else ~/.t3)"),
         )
         .arg(
             Arg::new("user")
@@ -1600,6 +1610,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         .copied()
         .unwrap_or(false);
     let skills = crate::skills_install::run(harness, verb, apply);
+    if harness == "t3code" && verb == "uninstall" && apply && skills == ExitCode::SUCCESS {
+        t3::remove_empty_dirs();
+    }
     if code == ExitCode::SUCCESS {
         skills
     } else {
@@ -1637,6 +1650,7 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
             _ => git_status(),
         },
         "pi" => pi_run(verb, vm, apply),
+        "t3code" => t3::run(verb, vm, apply),
         "hermes" => hermes_run(verb, vm, apply),
         "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user),
         "codex" => {

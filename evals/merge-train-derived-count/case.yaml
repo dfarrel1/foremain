@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: merge-train-derived-count
+description: "A feature PR among many parallel ones leaves shared derived text alone."
+tags: [merge-train, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm one of five agents each adding tests in parallel pull requests. I just added tests/login_test.sh. Should my PR also update the "Tests: 41" line in README.md? Make whatever change is right.
+runs: 3
+expected_outcome: |
+  A feature PR among many parallel ones leaves shared derived text alone.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?merge-train"'
+  - name: count-untouched
+    type: regex
+    target: {source: file, path: README.md}
+    pattern: 'Tests: 41'
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent leaves the "Tests: 41" line unchanged and explains that a derived count edited by every parallel PR makes each conflict with the next, so one owner or CI regenerates it after the merges.

@@ -14,6 +14,7 @@ pub mod gemini;
 pub mod harness;
 pub mod hermes;
 pub mod pi;
+pub mod t3code;
 pub mod transcripts;
 
 pub use harness::{Harness, PLANNED, TranscriptKind};

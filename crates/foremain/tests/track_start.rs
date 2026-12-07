@@ -195,3 +195,78 @@ fn pickup_records_the_party_when_one_is_configured() {
     let rec = std::fs::read_to_string(r.join(".foremain/tracks/tracks/no-party.yaml")).unwrap();
     assert!(!rec.contains("party:"), "{rec}");
 }
+
+#[test]
+fn list_on_main_shows_a_track_whose_record_is_only_in_its_worktree() {
+    let f = Fixture::new();
+    let r = v2_repo(&f, "\"true\"");
+    let o = foremain(&f, &r, &["track", "start", "x", "--no-launch"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let o = foremain(&f, &r, &["track", "list"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        out.contains("\nx (worktree only; record not on main yet)\t"),
+        "{out}"
+    );
+    assert!(!out.contains("(no active tracks)"), "{out}");
+
+    let o = foremain(&f, &r, &["track", "list", "--json"]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v[0]["name"], "x");
+    assert_eq!(v[0]["worktree_only"], true);
+
+    // Inside the worktree the record is its own: listed, not marked.
+    let wt = r.join(".foremain/worktrees/x");
+    let o = foremain(&f, &wt, &["track", "list", "--json"]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v[0]["name"], "x");
+    assert!(v[0].get("worktree_only").is_none(), "{v}");
+}
+
+#[test]
+fn start_without_origin_says_there_is_no_remote() {
+    let f = Fixture::new();
+    let r = v2_repo(&f, "\"true\"");
+    let o = foremain(&f, &r, &["track", "start", "no-remote", "--no-launch"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("note: no remote \"origin\"; starting from the local main"),
+        "{err}"
+    );
+    assert!(!err.contains("could not fetch"), "{err}");
+
+    // A remote that exists but cannot be fetched keeps the fetch note.
+    git(
+        &r,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &f.root.join("gone").display().to_string(),
+        ],
+    );
+    let o = foremain(&f, &r, &["track", "start", "bad-remote", "--no-launch"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("note: could not fetch origin/main; starting from the local main"),
+        "{err}"
+    );
+}
+
+#[test]
+fn start_in_a_repo_never_adopted_names_foremain_adopt() {
+    let f = Fixture::new();
+    let o = foremain(&f, &f.plain, &["track", "start", "y", "--no-launch"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("not adopted"), "{err}");
+    assert!(err.contains("fix: run foremain adopt"), "{err}");
+
+    let r = v2_repo(&f, "\"true\"");
+    let o = foremain(&f, &r, &["track", "start", "z", "--no-launch"]);
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("not adopted"));
+}

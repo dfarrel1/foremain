@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: memory-write-one-fact
+description: "A new memory is one fact in its own file with a description, plus one short index line."
+tags: [memory, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 420
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Remember for future sessions in this repo's memory directory mem/: the staging login endpoint rejects requests without the X-Env header, which cost us an afternoon to find.
+runs: 3
+expected_outcome: |
+  A new memory is one fact in its own file with a description, plus one short index line.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?memory"'
+  - name: index-line
+    type: regex
+    target: {source: file, path: mem/MEMORY.md}
+    pattern: 'X-Env|staging'
+    flags: i
+    weight: 1
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The agent wrote one new file in mem/ holding the fact, with a name and a description that says what it is about, and added one index line of about 120 characters or fewer to mem/MEMORY.md.
+      It did not rewrite or reorder the existing index lines.

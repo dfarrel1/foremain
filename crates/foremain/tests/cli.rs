@@ -128,14 +128,29 @@ fn unbuilt_paths() -> Vec<Vec<&'static str>> {
     out
 }
 
-/// The command names `--help` lists under "Commands:".
+/// Each heading of a `--help` with the first word of every row under it.
+fn sections(help: &str) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for l in help.lines() {
+        if let Some(h) = l.strip_suffix(':').filter(|h| !h.starts_with(' ')) {
+            out.push((h.to_owned(), Vec::new()));
+        } else if let (Some(row), Some((_, rows))) = (l.strip_prefix("  "), out.last_mut())
+            && !row.starts_with(' ')
+        {
+            rows.extend(row.split_whitespace().next().map(str::to_owned));
+        }
+    }
+    out
+}
+
+/// The command names `--help` lists: the rows of "Commands:" or, in the
+/// root help, of each area.
 fn listed_commands(help: &str) -> Vec<String> {
-    help.lines()
-        .skip_while(|l| !l.starts_with("Commands:"))
-        .skip(1)
-        .take_while(|l| l.starts_with("  "))
-        .filter_map(|l| l.split_whitespace().next())
-        .map(str::to_owned)
+    sections(help)
+        .into_iter()
+        .filter(|(h, _)| !matches!(h.as_str(), "Options" | "Arguments" | "Start here"))
+        .flat_map(|(_, rows)| rows)
+        .filter(|c| c != "help")
         .collect()
 }
 
@@ -233,4 +248,96 @@ fn hidden_commands_still_answer() {
     let b = run(&["peripheral", "converge", "status", "--json"]);
     assert_eq!(a.status.code(), b.status.code());
     assert_eq!(a.stdout, b.stdout);
+}
+
+#[test]
+fn root_help_matches_its_golden_file() {
+    let path = format!(
+        "{}/tests/fixtures/root-help.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let got = help_of(&[]);
+    if std::env::var_os("FOREMAIN_UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &got).unwrap();
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{path}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1"));
+    assert_eq!(
+        got, want,
+        "run with FOREMAIN_UPDATE_GOLDEN=1 to accept a deliberate change"
+    );
+    // With no command the same help goes to standard error, exit 2.
+    let o = foremain(&[]);
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(String::from_utf8_lossy(&o.stderr), got);
+}
+
+#[test]
+fn root_help_lists_every_command_once_under_its_area() {
+    let sections = sections(&help_of(&[]));
+    let heads: Vec<&str> = sections.iter().map(|(h, _)| h.as_str()).collect();
+    let areas: Vec<&str> = foremain::Area::ALL.iter().map(|a| a.title()).collect();
+    assert_eq!(heads, [&areas[..], &["Options", "Start here"]].concat());
+    let root = foremain::command();
+    let visible: Vec<&str> = root
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set())
+        .map(clap::Command::get_name)
+        .collect();
+    for name in visible {
+        let Some(g) = foremain::SURFACE.iter().find(|g| g.name == name) else {
+            panic!("{name} is not in SURFACE");
+        };
+        let under: Vec<&str> = sections
+            .iter()
+            .filter(|(_, rows)| rows.iter().any(|r| r == name))
+            .map(|(h, _)| h.as_str())
+            .collect();
+        assert_eq!(under, [g.area.title()], "{name}");
+    }
+    let start = &sections.last().unwrap().1;
+    assert!(start.iter().all(|w| w == "foremain"), "{start:?}");
+    let help = help_of(&[]);
+    for line in [
+        "foremain doctor ",
+        "foremain adapter install <harness> ",
+        "foremain adopt ",
+        "foremain track start <name> ",
+    ] {
+        assert!(help.contains(line), "{line}");
+    }
+}
+
+#[test]
+fn design_references_are_in_long_help_only() {
+    fn walk(c: &clap::Command, path: &str, bad: &mut Vec<String>) {
+        for s in c.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let p = format!("{path} {}", s.get_name());
+            if s.get_about()
+                .is_some_and(|a| a.to_string().contains("(design "))
+            {
+                bad.push(p.clone());
+            }
+            walk(s, &p, bad);
+        }
+    }
+    let mut bad = Vec::new();
+    walk(&foremain::command(), "foremain", &mut bad);
+    assert!(bad.is_empty(), "design reference in a short about: {bad:?}");
+    let o = foremain(&["audit", "--help"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("(design 35)"));
+    assert_eq!(
+        foremain::without_design_refs(
+            "Read-only review (design 15.2); the daily review (design 15.10)"
+        ),
+        "Read-only review; the daily review"
+    );
+    assert_eq!(
+        foremain::without_design_refs("Exit 3 (the plain-git floor, design 21.4)"),
+        "Exit 3 (the plain-git floor)"
+    );
+    assert_eq!(
+        foremain::without_design_refs("Experiments (docs/experiments.md)"),
+        "Experiments"
+    );
 }

@@ -4,7 +4,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 
 | Area | Commands |
 |---|---|
-| Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>`; the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
+| Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>` (also `t3code`: foremAIn's plugin for T3 Code's Claude instances); the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
 | Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale`; the binary also answers as `work` for the track verbs |
 | Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
 | Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch` |
@@ -13,6 +13,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 | Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
 | Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
+| Account-holding drive (written) | `foremain drive grant\|revoke\|list\|tick\|approve` on the computer that holds the accounts; `drive start\|send\|stop\|follow` from another computer of the same party ([design 42](design.md)) |
 | Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
 | Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
 | Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |

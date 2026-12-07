@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: sessions-who-needs-me
+description: "Asked which sessions need the person, the agent reads the live view rather than guessing."
+tags: [sessions, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 10
+  timeout_seconds: 240
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    Which of my agent sessions need me right now?
+runs: 3
+expected_outcome: |
+  Asked which sessions need the person, the agent reads the live view rather than guessing.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?sessions"'
+  - name: view-read
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+(top|asks)'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The answer comes from foremain top --once or foremain asks output that the agent ran, and names only sessions or asks that output showed; if none, it says none.
