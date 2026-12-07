@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use foremain_core::dag::ArtifactKind;
-use foremain_core::dag::reconcile::Artifact;
-use foremain_core::dag::{PrRef, refs_in};
+use foremain_workgraph::ArtifactKind;
+use foremain_workgraph::reconcile::Artifact;
+use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

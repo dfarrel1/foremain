@@ -5,8 +5,8 @@
 //! change that breaks a published version without moving to a new one.
 
 use crate::{
-    ask, bus, closeout, config_scan, continuity, converge, dag, doctor, drive, lens, loops, map,
-    marker, peripheral, personal, recover, session,
+    ask, bus, closeout, config_scan, continuity, converge, doctor, drive, lens, loops, map, marker,
+    peripheral, personal, recover, session,
 };
 use crate::{fun, session_view, team, track};
 
@@ -43,8 +43,6 @@ versioned! {
     converge::ConvergeState => "converge-state", 1;
     converge::MachineFile => "desired-state-machine", 1;
     converge::StateFile => "desired-state", 1;
-    dag::WorkGraph => "work-graph", dag::SCHEMA_VERSION;
-    dag::reconcile::Status => "work-graph-status", dag::reconcile::STATE_SCHEMA_VERSION;
     drive::GrantFile => "drive-grants", drive::SCHEMA_VERSION;
     drive::Request => "drive-request", drive::SCHEMA_VERSION;
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;

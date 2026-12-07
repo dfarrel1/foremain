@@ -182,7 +182,7 @@ fn predicate(id: &str, p: &Predicate, out: &mut Vec<String>) {
                 bad("relay_job_exit0 has an empty job glob".into());
             }
             if let Some(a) = after
-                && crate::time::Timestamp::parse(a).is_none()
+                && foremain_core::time::Timestamp::parse(a).is_none()
             {
                 bad(format!("after {a:?} is not an RFC 3339 time"));
             }

@@ -4,7 +4,7 @@
 //! records a manual node's approval. The keeper runs a pass for each graph
 //! in `dag.graphs` every `dag.every`.
 //!
-//! The decisions are `foremain_core::dag`'s; this module reads (`read`,
+//! The decisions are `foremain_workgraph`'s; this module reads (`read`,
 //! `gh`), acts (`act`) and keeps the state folder.
 
 pub mod act;
@@ -17,8 +17,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use foremain_core::dag::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
-use foremain_core::dag::{Owner, Predicate, WorkGraph, validate};
+use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
+use foremain_workgraph::{Owner, Predicate, WorkGraph, validate};
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
@@ -55,13 +55,13 @@ impl Config {
     fn every(&self) -> i64 {
         self.every
             .as_deref()
-            .and_then(foremain_core::dag::secs)
+            .and_then(foremain_workgraph::secs)
             .unwrap_or(300)
     }
     fn ttl(&self) -> i64 {
         self.cache_ttl
             .as_deref()
-            .and_then(foremain_core::dag::secs)
+            .and_then(foremain_workgraph::secs)
             .unwrap_or(300)
     }
     fn budget(&self) -> usize {

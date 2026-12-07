@@ -437,7 +437,7 @@ pub fn text_matches(pattern: &str, text: &str) -> Result<bool, String> {
 
 /// A duration field in seconds (`90s`, `45m`, `2h`, `1h30m`).
 pub fn secs(s: &str) -> Option<i64> {
-    crate::inchworm_gate::parse_duration(s)
+    foremain_core::inchworm_gate::parse_duration(s)
         .filter(|&n| n > 0)
         .and_then(|n| i64::try_from(n).ok())
 }
@@ -555,6 +555,19 @@ impl WorkGraph {
         }
         out
     }
+}
+
+/// The graph file and the status file are versioned formats (design 12),
+/// published as `schemas/work-graph.v1.json` and
+/// `schemas/work-graph-status.v1.json`.
+impl foremain_core::schema::Versioned for WorkGraph {
+    const SCHEMA: &'static str = "work-graph";
+    const VERSION: u32 = SCHEMA_VERSION;
+}
+
+impl foremain_core::schema::Versioned for reconcile::Status {
+    const SCHEMA: &'static str = "work-graph-status";
+    const VERSION: u32 = reconcile::STATE_SCHEMA_VERSION;
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::plan::{Plan, plan};
 use super::{ArtifactKind, Grant, Node, Owner, Predicate, WorkGraph};
-use crate::time::utc_seconds;
+use foremain_core::time::utc_seconds;
 
 /// `schema_version` of the state and of the status.
 pub const STATE_SCHEMA_VERSION: u32 = 1;
