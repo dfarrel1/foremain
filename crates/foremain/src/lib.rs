@@ -369,6 +369,7 @@ pub const SURFACE: &[Group] = &[
     },
     Group {
         name: "drive",
+        area: Area::Sessions,
         about: "Start, prompt and stop sessions on the computer that holds the accounts",
         verbs: drive_cmd::BUILT,
     },
