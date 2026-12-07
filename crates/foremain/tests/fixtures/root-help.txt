@@ -27,6 +27,7 @@ Sessions:
   asks         The needs-you queue in a terminal
   map          Text work map: tracks, sessions, open asks, recent bus traffic
   sessions     Find, reopen, name and publish sessions
+  drive        Start, prompt and stop sessions on the computer that holds the accounts
 
 Bus:
   bus          Post and read messages between sessions

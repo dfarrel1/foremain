@@ -282,6 +282,17 @@ pub fn audit(o: &Opts) -> Receipt {
     let (sessions, counts) = gather(&stores, o.since - len - rules::IDLE_MAX, o.progress);
     let current = clipped(&sessions, o.since, o.now);
     let m = rules::measure(&current, o.offset);
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| o.homes.home.join(".local/state"), PathBuf::from);
+    let over_budget_by_role = crate::sessions::budget::by_role(
+        &current,
+        &crate::sessions::budget::recorded_roles_in(&state),
+        rules::CONTEXT_BUDGET,
+    )
+    .into_iter()
+    .filter(|r| r.calls_over > 0)
+    .collect();
     let reaches_back = sessions
         .iter()
         .any(|s| s.calls.first().is_some_and(|c| c.ts < o.since - len / 2));
@@ -348,6 +359,7 @@ pub fn audit(o: &Opts) -> Receipt {
         categories: render::lines(&m),
         wasted: render::totals(&m),
         previous,
+        over_budget_by_role,
     }
 }
 

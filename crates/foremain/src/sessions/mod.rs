@@ -10,6 +10,7 @@ pub mod accounts;
 pub mod ask_sync;
 pub mod asks;
 pub mod asks_remote;
+pub mod budget;
 pub mod checkpoint;
 pub mod collect;
 pub mod ctx;
@@ -186,9 +187,10 @@ fn sessions_command() -> Command {
         )
         .subcommand(
             Command::new("context")
-                .about("A redacted, harness-neutral handoff packet for one session")
-                .arg(Arg::new("ref").required(true).value_name("REF"))
-                .arg(flag("hosts", "Also search the computers in sessions.machines (over SSH)")),
+                .about("Each live session's context size, recent turns, routine share and role; with REF, a redacted, harness-neutral handoff packet for that session")
+                .arg(Arg::new("ref").value_name("REF"))
+                .arg(flag("hosts", "Also search the computers in sessions.machines (over SSH)"))
+                .arg(json()),
         )
         .subcommand(
             Command::new("accounts")
@@ -939,6 +941,18 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             }
         }
         "overwatch" => overwatch_cmd(ctx, m),
+        "context" if s(m, "ref").is_none() => {
+            let rows = budget::list(ctx);
+            if m.get_flag("json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rows).unwrap_or_default()
+                );
+            } else {
+                print!("{}", budget::table(&rows));
+            }
+            ExitCode::SUCCESS
+        }
         "resolve" | "context" => {
             let mut all = refs::local(ctx);
             if m.get_flag("hosts") {
