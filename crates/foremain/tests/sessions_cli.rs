@@ -579,3 +579,56 @@ fn handoff_names_a_session_it_cannot_find_and_sends_nothing() {
         assert!(h.out.contains(word), "help lacks {word}: {}", h.out);
     }
 }
+
+#[test]
+fn spawn_worker_needs_a_real_account_and_brief_and_dry_run_starts_nothing() {
+    let w = W::new(false);
+    let brief = w.home.join("brief.md");
+    fs::write(&brief, "do the item\n").unwrap();
+    let b = brief.display().to_string();
+    let o = w.run(&[
+        "sessions",
+        "spawn-worker",
+        "w1",
+        "--brief",
+        &b,
+        "--account",
+        "nope",
+    ]);
+    assert_eq!(o.code, 1, "{}", o.err);
+    assert!(
+        o.err
+            .contains(".claude-acct-nope: no such account directory"),
+        "{}",
+        o.err
+    );
+    fs::create_dir_all(w.home.join(".claude-acct-gov")).unwrap();
+    let o = w.run(&[
+        "sessions",
+        "spawn-worker",
+        "w1",
+        "--brief",
+        &b,
+        "--account",
+        "gov",
+        "--dry-run",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(
+        o.out
+            .contains("--permission-mode bypassPermissions --model claude-opus-5-5 --name w1"),
+        "{}",
+        o.out
+    );
+    assert!(o.out.contains(".claude-acct-gov"), "{}", o.out);
+    let o = w.run(&[
+        "sessions",
+        "spawn-worker",
+        "w 1",
+        "--brief",
+        &b,
+        "--account",
+        "gov",
+    ]);
+    assert_eq!(o.code, 1, "{}", o.err);
+}

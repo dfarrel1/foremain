@@ -25,6 +25,7 @@ pub mod recover;
 pub mod refs;
 pub mod remote;
 pub mod restore;
+pub mod spawn_worker;
 pub mod terminal;
 pub mod top;
 
@@ -57,6 +58,7 @@ pub const BUILT: &[&[&str]] = &[
     &["sessions", "resolve"],
     &["sessions", "context"],
     &["sessions", "handoff"],
+    &["sessions", "spawn-worker"],
     &["sessions", "accounts"],
     &["sessions", "ledger"],
     &["sessions", "restore"],
@@ -201,6 +203,7 @@ fn sessions_command() -> Command {
                 .arg(json()),
         )
         .subcommand(handoff::command())
+        .subcommand(spawn_worker::command())
         .subcommand(ledger::command())
         .subcommand(
             Command::new("checkpoint")
@@ -945,6 +948,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         }
         "overwatch" => overwatch_cmd(ctx, m),
         "handoff" => handoff::cmd(ctx, m),
+        "spawn-worker" => spawn_worker::cmd(ctx, m),
         "context" if s(m, "ref").is_none() => {
             let rows = budget::list(ctx);
             if m.get_flag("json") {

@@ -246,6 +246,7 @@ pub const SURFACE: &[Group] = &[
             "keeper",
             "overwatch",
             "handoff",
+            "spawn-worker",
         ],
     },
     Group {

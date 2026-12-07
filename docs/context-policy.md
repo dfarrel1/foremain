@@ -20,7 +20,7 @@ Every model call re-reads the session's whole context. A session that waits, rel
 | `foremain audit` | Splits the calls over 200,000 tokens by role, with how many were routine | written |
 | `foremain sessions handoff <ref>` | Hands one session off: note, then a fresh session on the standard window | written |
 | Keeper ceiling | With `context.keeper: handoff`, the keeper hands off a routine-role session past its role's ceiling | written |
-| `foremain sessions spawn-worker` | Starts one worker for one item in a fresh tmux window | designed |
+| `foremain sessions spawn-worker` | Starts one worker for one item in a fresh tmux window | written |
 
 ### Roles and ceilings
 
@@ -66,12 +66,20 @@ With `context.keeper: handoff`, every 5 minutes the keeper (`foremain sessions k
 
 Each handoff runs in its own process; its output replaces `~/.local/state/foremain/sessions/keeper/handoff-<id>.log`, and the keeper log gets one line per handoff started.
 
-### `foremain sessions spawn-worker` (designed)
-
-Opens a fresh tmux window in session `work` on this computer running
+### `foremain sessions spawn-worker`
 
 ```
-CLAUDE_CONFIG_DIR=$HOME/.claude-acct-<acct> $HOME/.local/bin/claude --permission-mode bypassPermissions --model claude-opus-5-5 "<brief>"
+foremain sessions spawn-worker <name> --brief <file> --account <acct> [--large] [--prompt <text>] [--cwd <dir>] [--owner <who>] [--dry-run]
 ```
 
-with `[1m]` added to the model only for large code changes, large reading or long reasoning. One item per worker; the ledger records it as `worker` with its brief.
+Run it on the computer the worker should run on (`ssh <host> foremain sessions spawn-worker ...` for another). It opens window `<name>` in tmux session `work` (creating the session when needed) and runs, with `CLAUDE_CONFIG_DIR=$HOME/.claude-acct-<acct>`:
+
+```
+$HOME/.local/bin/claude --permission-mode bypassPermissions --model claude-opus-5-5 --name <name> --session-id <new id> "<prompt>"
+```
+
+- `--large` adds `[1m]` to the model: only for large code changes, large reading or long reasoning.
+- The prompt defaults to `You are worker <name>. Read <brief> in full and act on it now. Your worker name is <name>.`
+- One item per worker: a window of that name already in `work` is refused.
+- The ledger records the new session as `worker`, with its brief, account, folder, owner and terminal `tmux:work:<name>`.
+- `--dry-run` prints the launcher and the tmux commands and starts nothing.
