@@ -499,7 +499,9 @@ impl Forge for PlainGit {
             Op::ReviewsList => Support::Degraded(
                 "Reviewed-by: trailers (shown, not counted) and signed notes in refs/notes/review",
             ),
-            Op::ReviewsRequest => Support::Degraded("a review-request bus event"),
+            Op::ReviewsRequest => Support::Unavailable(
+                "ask with a bus event: foremain bus post info --to <session> \"review requested\"",
+            ),
             Op::ChecksList => Support::Degraded("signed check notes in refs/notes/checks"),
             Op::PrGet => Support::Unavailable("no pull request numbers without a forge"),
             Op::MergedProof => Support::Unavailable("not applicable: merge proof is by patch id"),
@@ -510,8 +512,8 @@ impl Forge for PlainGit {
             Op::IssuesGet | Op::IssuesList | Op::IssuesComment => {
                 Support::Unavailable("track records only")
             }
-            Op::IssuesAssign => Support::Degraded(
-                "a claim file on the foremain/claims branch (foremain issue take)",
+            Op::IssuesAssign => Support::Unavailable(
+                "claims are claim files on the foremain/claims branch: foremain issue take",
             ),
             Op::EventsPoll => Support::Unavailable("designed, not built (polling of refs)"),
             Op::IdentityLogin => Support::Unavailable("no forge login; the signer is user.email"),
