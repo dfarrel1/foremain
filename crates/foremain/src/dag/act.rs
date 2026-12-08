@@ -25,6 +25,9 @@ pub trait Effects {
     fn post(&mut self, to: &str, text: &str) -> Result<(), String>;
     /// Type `text` and Enter into a tmux pane.
     fn type_into(&mut self, pane: &str, text: &str) -> Result<(), String>;
+    /// The command in a tmux pane's foreground, or `None` when the pane is
+    /// gone.
+    fn pane_command(&mut self, pane: &str) -> Option<String>;
     /// Raise an ask; returns its id.
     fn raise(
         &mut self,
@@ -36,12 +39,23 @@ pub trait Effects {
     ) -> Result<String, String>;
 }
 
+/// Shells an agent's pane falls back to when the agent exits or crashes.
+const SHELLS: &[&str] = &[
+    "bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "tcsh", "csh", "nu", "login",
+];
+
+fn is_shell(command: &str) -> bool {
+    SHELLS.contains(&command.trim().trim_start_matches('-'))
+}
+
 fn find<'a>(reach: &'a [Reach], name: &str) -> Option<&'a Reach> {
     reach.iter().find(|r| r.names.iter().any(|n| n == name))
 }
 
 /// Deliver a wake to a session: always on the bus; also typed into its pane
-/// when it is idle or waiting and its pane is known.
+/// when it is idle or waiting, its pane is known, and the pane still runs the
+/// agent. A session whose agent has exited can still read as idle; its pane
+/// then runs a shell, and text typed there would run as a command.
 fn wake_session(
     fx: &mut dyn Effects,
     reach: &[Reach],
@@ -55,10 +69,19 @@ fn wake_session(
         ));
     };
     match (&r.pane, r.state) {
-        (Some(p), WorkerState::Idle | WorkerState::Waiting) => {
-            fx.type_into(p, text)?;
-            Ok(format!("posted to {name} and typed into tmux pane {p}"))
-        }
+        (Some(p), WorkerState::Idle | WorkerState::Waiting) => match fx.pane_command(p) {
+            None => Ok(format!(
+                "posted to {name} (tmux pane {p} is gone: delivered at its next prompt)"
+            )),
+            Some(c) if is_shell(&c) => Ok(format!(
+                "posted to {name} (tmux pane {p} runs {}, not the agent: nothing typed)",
+                c.trim()
+            )),
+            Some(_) => {
+                fx.type_into(p, text)?;
+                Ok(format!("posted to {name} and typed into tmux pane {p}"))
+            }
+        },
         (Some(_), s) => Ok(format!(
             "posted to {name} ({}: delivered at its next prompt)",
             s.word()
@@ -196,6 +219,23 @@ impl Effects for Real {
         Ok(())
     }
 
+    fn pane_command(&mut self, pane: &str) -> Option<String> {
+        let o = Command::new("tmux")
+            .args([
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{pane_current_command}",
+            ])
+            .output()
+            .ok()?;
+        o.status
+            .success()
+            .then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .filter(|c| !c.is_empty())
+    }
+
     fn raise(
         &mut self,
         node: &str,
@@ -240,5 +280,71 @@ impl Effects for Real {
             )?;
         }
         Ok(a.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        foreground: Option<String>,
+        posts: Vec<String>,
+        typed: Vec<String>,
+    }
+
+    impl Effects for Fake {
+        fn post(&mut self, to: &str, _: &str) -> Result<(), String> {
+            self.posts.push(to.to_owned());
+            Ok(())
+        }
+        fn type_into(&mut self, pane: &str, _: &str) -> Result<(), String> {
+            self.typed.push(pane.to_owned());
+            Ok(())
+        }
+        fn pane_command(&mut self, _: &str) -> Option<String> {
+            self.foreground.clone()
+        }
+        fn raise(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &[String],
+        ) -> Result<String, String> {
+            Err("not used".into())
+        }
+    }
+
+    fn idle() -> Vec<Reach> {
+        vec![Reach {
+            names: vec!["w1".into()],
+            state: WorkerState::Idle,
+            pane: Some("work:2".into()),
+        }]
+    }
+
+    /// An idle session whose pane has fallen back to a shell, or whose pane
+    /// is gone, is told on the bus only: nothing is typed.
+    #[test]
+    fn a_wake_types_only_into_a_pane_that_still_runs_the_agent() {
+        for (fg, typed, says) in [
+            (Some("claude"), true, "typed into tmux pane work:2"),
+            (Some("node"), true, "typed into tmux pane work:2"),
+            (Some("bash"), false, "runs bash, not the agent"),
+            (Some("-zsh"), false, "runs -zsh, not the agent"),
+            (None, false, "is gone"),
+        ] {
+            let mut fx = Fake {
+                foreground: fg.map(str::to_owned),
+                ..Fake::default()
+            };
+            let done = wake_session(&mut fx, &idle(), "w1", "wake").unwrap();
+            assert_eq!(fx.posts, vec!["w1".to_owned()], "{fg:?}");
+            assert_eq!(!fx.typed.is_empty(), typed, "{fg:?}: {done}");
+            assert!(done.contains(says), "{fg:?}: {done}");
+        }
     }
 }

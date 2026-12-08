@@ -4077,7 +4077,7 @@ The ladder climbs one rung per interval while the node stays silent, and drops b
 
 | Rung | When | Action |
 |---|---|---|
-| 1. Wake | At once | A bus message to the owner (`to` the session, topic `dag`) with the node, how long it has been silent, and the exact next step; when the owner's session is idle and its ledger entry names a tmux pane, the same text is typed into that pane, so the session takes a turn. A `lane:` owner: every live member of the lane is woken. A `person:` owner gets an ask instead. Without the `wake` grant, a suggestion |
+| 1. Wake | At once | A bus message to the owner (`to` the session, topic `dag`) with the node, how long it has been silent, and the exact next step; when the owner's session is idle, its ledger entry names a tmux pane and that pane's foreground command is not a shell, the same text is typed into that pane, so the session takes a turn; a pane that has fallen back to a shell, or is gone, gets the bus message only. A `lane:` owner: every live member of the lane is woken. A `person:` owner gets an ask instead. Without the `wake` grant, a suggestion |
 | 2. Reassign | `reassign_after` after the wake | With the `reassign` grant and `reassign: true` on the node: the node goes to a worker of its lane by the claim rule below, who is woken with the same step, and the previous owner is told. Otherwise this rung is skipped |
 | 3. Raise | `raise_after` after rung 2 (or after the wake when 2 was skipped) | An ask (the needs-you queue: lens, `foremain asks`, the phone) routed to `escalate_to`, naming the node, the silence, who was woken and when, and the offered answers. Raised once; a new ask only after the node moves again |
 

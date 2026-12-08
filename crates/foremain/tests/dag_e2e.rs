@@ -54,6 +54,10 @@ impl Effects for Recorder {
         self.typed.push((pane.to_owned(), text.to_owned()));
         Ok(())
     }
+    fn pane_command(&mut self, pane: &str) -> Option<String> {
+        // w1's pane still runs its agent.
+        (pane == "work:2").then(|| "claude".to_owned())
+    }
     fn raise(
         &mut self,
         node: &str,
