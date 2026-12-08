@@ -1,0 +1,333 @@
+=== every key
+capacity.policy  (sessions::limits::policy_words)
+[
+    "sonnet-first",
+    "keep-one-free",
+]
+context  (sessions::budget::Ceilings::read)
+Ceilings {
+    default: 160000,
+    by_role: {
+        "lead": 400000,
+        "reviewer": 120000,
+    },
+}
+sessions  (sessions::ctx::load_config)
+Ok(
+    SessionsConfig {
+        machines: [
+            "host-b",
+        ],
+        claude_config_dirs: [
+            "/srv/claude-a",
+        ],
+        remote_cmd: Some(
+            PerHost(
+                {
+                    "host-b": "foremain top --json --all",
+                },
+            ),
+        ),
+        routes: {
+            "host-b": [
+                "host-b.example.com",
+            ],
+        },
+        accounts: Some(
+            true,
+        ),
+        terminal: Some(
+            "tmux",
+        ),
+        bus: Some(
+            "/srv/bus",
+        ),
+        publish_text: true,
+        claude_agents: true,
+        overwatch_harness: Some(
+            "codex",
+        ),
+        overwatch_dir: Some(
+            "/srv/overwatch",
+        ),
+        restore_at_boot: true,
+        checkpoint: true,
+    },
+)
+wait_in_turn.guard  (hook::wait::configured)
+true
+inchworm  (hook::inchworm::config)
+Config {
+    stable: Some(
+        "/srv/inchworm/stable",
+    ),
+    records: Some(
+        "/srv/inchworm/records",
+    ),
+    ledger: Some(
+        "/srv/inchworm/ledger.jsonl",
+    ),
+    done_dir: Some(
+        "/srv/inchworm/done",
+    ),
+    max_age_min: Some(
+        90,
+    ),
+}
+placement, machine  (hook::placement::config)
+(
+    Config {
+        roles: [
+            (
+                "host-a",
+                "interactive",
+            ),
+            (
+                "host-b",
+                "build",
+            ),
+        ],
+        heavy: [
+            "cargo build",
+            "docker build",
+        ],
+    },
+    Some(
+        "host-a",
+    ),
+)
+peripheral.exec  (peripheral::exec_targets)
+{
+    "box-1": "docker exec box-1",
+    "vm-1": "ssh vm-1",
+}
+team.membership_check  (team_cmd::membership_check_on)
+true
+fun.max_tier  (fun_cmd::max_tier)
+Ok(
+    4,
+)
+serve, notify.include_text  (serve_cmd::conf)
+Ok(
+    Conf {
+        listen: Some(
+            "127.0.0.1:8787",
+        ),
+        origin: Some(
+            "https://phone.example.com",
+        ),
+        tls: true,
+        ntfy: Some(
+            "https://ntfy.example.com/topic",
+        ),
+        web: true,
+        web_hosts: [
+            "push.example.com",
+        ],
+        include_text: true,
+    },
+)
+retention.days  (retention_cmd::period)
+Ok(
+    Some(
+        (
+            30,
+            User,
+        ),
+    ),
+)
+review.inchworm  (review::load)
+Ok(
+    Config {
+        out_dir: Some(
+            "/srv/review",
+        ),
+        hours: Some(
+            12.0,
+        ),
+        harness: Some(
+            "claude",
+        ),
+        bus: Some(
+            "/srv/bus",
+        ),
+        notify_to: Some(
+            "lead",
+        ),
+        ceiling_pct: Some(
+            60.0,
+        ),
+        max_turns: Some(
+            40,
+        ),
+        timeout_min: Some(
+            30,
+        ),
+        workdir: Some(
+            "/srv/work",
+        ),
+        at: Some(
+            "06:30",
+        ),
+        sources: [
+            Source {
+                name: "otel",
+                kind: "otel",
+                run: None,
+                path: None,
+                dir: None,
+                glob: None,
+                bus: None,
+                queries: [],
+                days: None,
+                timeout: None,
+                max_bytes: None,
+                long_seconds: None,
+                idle_gap_seconds: None,
+                info_chars: None,
+            },
+        ],
+    },
+)
+security.isolation  (doctor::isolation_required)
+true
+
+=== malformed
+capacity.policy  (sessions::limits::policy_words)
+[]
+context  (sessions::budget::Ceilings::read)
+Ceilings {
+    default: 150000,
+    by_role: {},
+}
+sessions  (sessions::ctx::load_config)
+Err(
+    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+)
+wait_in_turn.guard  (hook::wait::configured)
+false
+inchworm  (hook::inchworm::config)
+Config {
+    stable: None,
+    records: None,
+    ledger: None,
+    done_dir: None,
+    max_age_min: None,
+}
+placement, machine  (hook::placement::config)
+(
+    Config {
+        roles: [],
+        heavy: [],
+    },
+    None,
+)
+peripheral.exec  (peripheral::exec_targets)
+{}
+team.membership_check  (team_cmd::membership_check_on)
+false
+fun.max_tier  (fun_cmd::max_tier)
+Err(
+    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+)
+serve, notify.include_text  (serve_cmd::conf)
+Err(
+    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+)
+retention.days  (retention_cmd::period)
+Err(
+    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+)
+review.inchworm  (review::load)
+Err(
+    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+)
+security.isolation  (doctor::isolation_required)
+false
+
+=== no file
+capacity.policy  (sessions::limits::policy_words)
+[]
+context  (sessions::budget::Ceilings::read)
+Ceilings {
+    default: 150000,
+    by_role: {},
+}
+sessions  (sessions::ctx::load_config)
+Ok(
+    SessionsConfig {
+        machines: [],
+        claude_config_dirs: [],
+        remote_cmd: None,
+        routes: {},
+        accounts: None,
+        terminal: None,
+        bus: None,
+        publish_text: false,
+        claude_agents: false,
+        overwatch_harness: None,
+        overwatch_dir: None,
+        restore_at_boot: false,
+        checkpoint: false,
+    },
+)
+wait_in_turn.guard  (hook::wait::configured)
+false
+inchworm  (hook::inchworm::config)
+Config {
+    stable: None,
+    records: None,
+    ledger: None,
+    done_dir: None,
+    max_age_min: None,
+}
+placement, machine  (hook::placement::config)
+(
+    Config {
+        roles: [],
+        heavy: [],
+    },
+    None,
+)
+peripheral.exec  (peripheral::exec_targets)
+{}
+team.membership_check  (team_cmd::membership_check_on)
+false
+fun.max_tier  (fun_cmd::max_tier)
+Ok(
+    2,
+)
+serve, notify.include_text  (serve_cmd::conf)
+Ok(
+    Conf {
+        listen: None,
+        origin: None,
+        tls: false,
+        ntfy: None,
+        web: false,
+        web_hosts: [],
+        include_text: false,
+    },
+)
+retention.days  (retention_cmd::period)
+Ok(
+    None,
+)
+review.inchworm  (review::load)
+Ok(
+    Config {
+        out_dir: None,
+        hours: None,
+        harness: None,
+        bus: None,
+        notify_to: None,
+        ceiling_pct: None,
+        max_turns: None,
+        timeout_min: None,
+        workdir: None,
+        at: None,
+        sources: [],
+    },
+)
+security.isolation  (doctor::isolation_required)
+false

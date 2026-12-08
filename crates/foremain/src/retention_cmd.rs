@@ -94,7 +94,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, want: &dyn Fn(&str) -> bool) {
 /// The period in force: `flag`, else the shorter of `retention.days` in
 /// the user config and in the applied team directory, both under
 /// `config` (`${XDG_CONFIG_HOME}/foremain`).
-fn period(flag: Option<u32>, config: &Path) -> Result<Option<(u32, retention::Source)>, String> {
+pub(crate) fn period(
+    flag: Option<u32>,
+    config: &Path,
+) -> Result<Option<(u32, retention::Source)>, String> {
     if let Some(d) = flag {
         return Ok(Some((d, retention::Source::Flag)));
     }

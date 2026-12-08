@@ -52,6 +52,9 @@ pub mod track_start;
 pub mod usage;
 pub mod wait_cmd;
 
+#[cfg(test)]
+mod config_golden;
+
 /// Exit code of an unbuilt command.
 pub const EXIT_NOT_BUILT: u8 = 2;
 

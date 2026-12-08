@@ -7,12 +7,12 @@
 //! internally allows and writes one line to `foremain.log` (design 13.3).
 
 pub(crate) mod facts;
-mod inchworm;
+pub(crate) mod inchworm;
 pub(crate) mod issue;
 pub(crate) mod placement;
 pub(crate) mod state;
 pub(crate) mod verify;
-mod wait;
+pub(crate) mod wait;
 mod wired;
 
 use std::collections::HashMap;
@@ -73,6 +73,20 @@ impl HookEnv {
             now,
             process_cwd: std::env::current_dir().ok(),
             deadline: std::time::Instant::now() + budget,
+        }
+    }
+
+    /// A hook environment holding only `vars`, for tests.
+    #[cfg(test)]
+    pub(crate) fn from_vars(vars: &[(&str, &str)]) -> Self {
+        Self {
+            vars: vars
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            now: 0,
+            process_cwd: None,
+            deadline: std::time::Instant::now() + DEFAULT_BUDGET,
         }
     }
 
