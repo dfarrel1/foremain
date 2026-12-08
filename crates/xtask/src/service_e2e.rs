@@ -14,7 +14,7 @@
 use std::process::Command;
 
 /// What runs in the container, as root, once systemd is up.
-const SCRIPT: &str = r##"
+const SCRIPT: &str = r#"
 set -u
 U=alice
 useradd -m -s /bin/sh $U
@@ -70,7 +70,7 @@ done
 echo "step: unit files"
 for f in /home/$U/.config/systemd/user/*.service; do echo "--- $f"; cat "$f"; done
 exit $fail
-"##;
+"#;
 
 const DOCKERFILE: &str = "RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv dbus-user-session curl >/dev/null && rm -rf /var/lib/apt/lists/*\nCMD [\"/sbin/init\"]\n";
 
