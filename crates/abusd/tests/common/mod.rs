@@ -243,6 +243,28 @@ impl Node {
         }
     }
 
+    /// Sends SIGTERM, what launchd and systemd send to stop a service, and
+    /// waits up to `within` for the daemon to exit. Its exit status, or
+    /// `None` when it was still running at the deadline (it is then killed).
+    pub fn terminate(&mut self, within: Duration) -> Option<std::process::ExitStatus> {
+        let mut c = self.child.take()?;
+        let sent = Command::new("kill")
+            .args(["-TERM", &c.id().to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(sent, "kill -TERM {} failed", c.id());
+        let start = Instant::now();
+        while start.elapsed() < within {
+            if let Ok(Some(status)) = c.try_wait() {
+                return Some(status);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = c.kill();
+        let _ = c.wait();
+        None
+    }
+
     pub fn log_text(&self) -> String {
         fs::read_to_string(&self.log).unwrap_or_default()
     }
