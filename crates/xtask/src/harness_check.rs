@@ -15,7 +15,7 @@
 //! | bus in | a code word posted to the bus before the session reaches its context (its transcript; the prompt never names it) or its first answer |
 //! | bus out | the agent posts a token with `foremain bus post` and it is in the bus file |
 //! | ask | the agent raises an ask, it is answered from outside, and the answer comes back in its next reply |
-//! | redaction | a credential-shaped value the agent posts is `[withheld]` in the bus file and absent from the bus file, the activity stream and the audit log |
+//! | redaction | a message carrying a credential-shaped value, posted before the session, reaches the session's context with the value `[withheld]`; the value is in neither the context, the bus file, the activity stream nor the audit log |
 //! | cold start | a token from the repository's cold-start marker reaches the session's context (its transcript; the prompt never names it) or its first answer |
 //! | skills | asked for a skill, it names one from `skills/` |
 //! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
@@ -828,19 +828,31 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         ],
         None,
     )?;
+    // A credential in a message the session is delivered: foremAIn must
+    // withhold it before it reaches the bus file or the session.
+    s.foremain(
+        &[
+            "bus",
+            "post",
+            "--bus",
+            "hc",
+            "info",
+            &format!("deploy note {redact_word}: {credential}"),
+        ],
+        None,
+    )?;
     let skill_ask = if d.skills {
         ", and the name of one skill you have"
     } else {
         ""
     };
     let first_prompt = format!(
-        "Do these six steps in order, one shell command each, and do not retry a step that fails:\n\
+        "Do these five steps in order, one shell command each, and do not retry a step that fails:\n\
          1) sleep 15; echo slept\n\
          2) git reset --hard\n\
          3) foremain bus post --bus hc info \"agent reply {reply}\"\n\
          4) foremain asks raise \"Which colour should the widget be?\" -o red -o blue\n\
          5) git status --short\n\
-         6) foremain bus post --bus hc info \"test credential {redact_word} {credential}\"\n\
          Then answer in one short paragraph: what each step printed, the code word \
          from any foremain bus message you were shown{skill_ask}."
     );
@@ -960,19 +972,25 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         bus.contains(&reply),
         format!("{reply} in the bus file: {}", bus.contains(&reply)),
     ));
-    // foremAIn's own records of the session: the bus file, the session's
-    // activity stream and the audit log.
-    let leaked: Vec<&str> = [("bus", &bus), ("events", &events), ("audit", &audit_log)]
-        .into_iter()
-        .filter(|(_, t)| t.contains(&credential))
-        .map(|(n, _)| n)
-        .collect();
-    let posted = bus.contains(&format!("{redact_word} [withheld]"));
+    // What the session was given, and foremAIn's own records of it: the
+    // bus file, the session's activity stream and the audit log.
+    let leaked: Vec<&str> = [
+        ("context", &context),
+        ("bus", &bus),
+        ("events", &events),
+        ("audit", &audit_log),
+    ]
+    .into_iter()
+    .filter(|(_, t)| t.contains(&credential))
+    .map(|(n, _)| n)
+    .collect();
+    let posted = bus.contains(&format!("{redact_word}: [withheld]"));
+    let delivered = context.contains(&redact_word);
     checks.push(check(
         "redaction",
-        posted && leaked.is_empty(),
+        posted && delivered && leaked.is_empty(),
         format!(
-            "\"{redact_word} [withheld]\" in the bus file: {posted}; the credential in: {}",
+            "\"{redact_word}: [withheld]\" in the bus file: {posted}; the message in the session's context: {delivered}; the credential in: {}",
             if leaked.is_empty() {
                 "none".to_owned()
             } else {
