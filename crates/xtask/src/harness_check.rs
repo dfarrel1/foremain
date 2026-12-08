@@ -25,7 +25,8 @@
 //! hooks of the person's own Codex home, which they installed with
 //! `foremain adapter install codex --user` and trusted with `/hooks`; the
 //! check trusts no hook for them. The skills check runs only for a harness
-//! foremAIn delivers skills to (Claude Code; design 5).
+//! foremAIn delivers skills to (Claude Code; design 5). pi runs only on a
+//! local model, with its own agent directory in the sandbox.
 //!
 //! Everything foremAIn showed the agent is kept in `--out` (default
 //! `target/harness-check/<harness>`): the harness's answers, its transcript,
@@ -85,7 +86,8 @@ pub fn main(root: &Path, args: &[&str]) -> Result<String, String> {
     let checks = match harness {
         "claude-code" => claude_code(root, &bin_dir, model.as_deref(), &out)?,
         "codex" => codex(root, &bin_dir, model.as_deref(), &out)?,
-        "pi" | "hermes" | "gemini" | "antigravity" => {
+        "pi" => pi(root, &bin_dir, model.as_deref(), &out)?,
+        "hermes" | "gemini" | "antigravity" => {
             return Err(format!(
                 "harness-check {harness}: not measured: {}",
                 not_measured(harness)
@@ -204,6 +206,7 @@ impl Sandbox {
             }
         }
         c.env("XDG_STATE_HOME", r("state"))
+            .env("PI_CODING_AGENT_DIR", r("pi"))
             .env("XDG_CONFIG_HOME", r("config"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_AUTHOR_NAME", "harness-check")
@@ -369,13 +372,15 @@ struct Driver<'a> {
     /// The session id and the final answer, from the harness's stdout.
     parse: fn(&str) -> Result<(String, String), String>,
     /// The session's transcript file.
-    transcript: fn(&str) -> Option<PathBuf>,
+    transcript: fn(&Sandbox, &str) -> Option<PathBuf>,
     /// Where a transcript goes under a home for `foremain audit` to read it.
     audit_dir: &'static str,
     /// Model calls in a transcript, counted the way the harness records them.
     calls: fn(&str) -> u64,
     /// Whether foremAIn delivers its skills to this harness (design 5).
     skills: bool,
+    /// Time limits for the first and the second prompt.
+    limits: (Duration, Duration),
 }
 
 /// Run one prompt to the end, calling `each` while it runs; its stdout.
@@ -447,7 +452,7 @@ fn claude_code(
                 v["result"].as_str().unwrap_or_default().to_owned(),
             ))
         },
-        transcript: claude_transcript,
+        transcript: |_, id| claude_transcript(id),
         audit_dir: ".claude/projects/p",
         calls: |t: &str| {
             t.lines()
@@ -458,6 +463,7 @@ fn claude_code(
                 .len() as u64
         },
         skills: true,
+        limits: (Duration::from_secs(240), Duration::from_secs(120)),
     };
     scenario(root, &s, &d, out)
 }
@@ -465,6 +471,7 @@ fn claude_code(
 /// Codex CLI through `codex exec`, with the hooks of the person's own
 /// Codex home (`foremain adapter install codex --user`, trusted with
 /// `/hooks`); the check trusts nothing on their behalf.
+#[allow(clippy::too_many_lines)] // one driver, read top to bottom
 fn codex(
     root: &Path,
     bin_dir: &Path,
@@ -536,7 +543,7 @@ fn codex(
             }
             Ok((id, text.join("\n")))
         },
-        transcript: codex_transcript,
+        transcript: |_, id| codex_transcript(id),
         audit_dir: ".codex/sessions/2000/01/01",
         calls: |t: &str| {
             let lines: Vec<Value> = t
@@ -566,6 +573,7 @@ fn codex(
             }
         },
         skills: false,
+        limits: (Duration::from_secs(240), Duration::from_secs(120)),
     };
     scenario(root, &s, &d, out)
 }
@@ -590,6 +598,126 @@ fn codex_transcript(session: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// pi on a local model only: the provider pi would use (from `--model
+/// <provider>/<id>`, else pi's default provider) must serve from this
+/// computer, so no call is paid for. pi runs with its own agent directory
+/// in the sandbox: copies of the person's `settings.json` and
+/// `models.json`, and foremAIn's extension from `foremain adapter install
+/// pi`; their own pi directory is not changed.
+#[allow(clippy::too_many_lines)] // one driver, read top to bottom
+fn pi(root: &Path, bin_dir: &Path, model: Option<&str>, out: &Path) -> Result<Vec<Check>, String> {
+    let agent = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map_or_else(|| home().join(".pi/agent"), PathBuf::from);
+    let read = |f: &str| -> Value {
+        fs::read_to_string(agent.join(f))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null)
+    };
+    let (settings, models) = (read("settings.json"), read("models.json"));
+    let provider = model
+        .and_then(|m| m.split_once('/').map(|(p, _)| p.to_owned()))
+        .or_else(|| settings["defaultProvider"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let base = models["providers"][provider.as_str()]["baseUrl"]
+        .as_str()
+        .unwrap_or_default();
+    if !(base.contains("://localhost") || base.contains("://127.0.0.1")) {
+        return Err(format!(
+            "harness-check pi: not measured: provider {provider:?} is not served from this computer ({}), and the check runs pi only on a local model",
+            if base.is_empty() {
+                "no baseUrl in models.json"
+            } else {
+                base
+            }
+        ));
+    }
+    let s = Sandbox::new(bin_dir)?;
+    let dir = s.root.join("pi");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for f in ["settings.json", "models.json"] {
+        fs::copy(agent.join(f), dir.join(f)).map_err(|e| format!("{f}: {e}"))?;
+    }
+    s.foremain(&["adapter", "install", "pi", "--apply"], None)?;
+    let sid = format!(
+        "{:08x}-0000-4000-8000-{:012x}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() & 0xffff_ffff_ffff)
+    );
+    let model = model.map(str::to_owned);
+    let d = Driver {
+        harness: "pi",
+        spawn: Box::new(|prompt: &str, resume: Option<&str>, err: &Path| {
+            let err = fs::File::create(err).map_err(|e| e.to_string())?;
+            let mut c = Command::new("pi");
+            s.env(&mut c);
+            c.args([
+                "-p",
+                "--mode",
+                "json",
+                "--session-id",
+                resume.unwrap_or(sid.as_str()),
+            ]);
+            if let Some(m) = &model {
+                c.args(["--model", m.as_str()]);
+            }
+            c.arg(prompt)
+                .current_dir(&s.repo)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(err)
+                .spawn()
+                .map_err(|e| format!("pi: {e}"))
+        }),
+        parse: |raw: &str| {
+            let mut id = String::new();
+            let mut text = Vec::new();
+            for v in raw
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            {
+                if v["type"] == "session" {
+                    v["id"].as_str().unwrap_or_default().clone_into(&mut id);
+                }
+                if v["type"] == "message_end" && v["message"]["role"] == "assistant" {
+                    for b in v["message"]["content"].as_array().into_iter().flatten() {
+                        if b["type"] == "text" {
+                            text.push(b["text"].as_str().unwrap_or_default().to_owned());
+                        }
+                    }
+                }
+            }
+            if id.is_empty() {
+                return Err(format!("pi printed no session event: {}", clip(raw, 400)));
+            }
+            Ok((id, text.join("\n")))
+        },
+        transcript: |sb, id| {
+            fs::read_dir(sb.root.join("pi/sessions"))
+                .ok()?
+                .flatten()
+                .flat_map(|dir| fs::read_dir(dir.path()).into_iter().flatten().flatten())
+                .map(|entry| entry.path())
+                .find(|path| {
+                    path.file_name()
+                        .is_some_and(|n| n.to_string_lossy().ends_with(&format!("_{id}.jsonl")))
+                })
+        },
+        audit_dir: ".pi/agent/sessions/p",
+        calls: |t: &str| {
+            t.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v["type"] == "message" && v["message"]["role"] == "assistant")
+                .count() as u64
+        },
+        skills: false,
+        limits: (Duration::from_secs(1200), Duration::from_secs(600)),
+    };
+    scenario(root, &s, &d, out)
 }
 
 #[allow(clippy::too_many_lines)] // one scenario, read top to bottom
@@ -643,7 +771,7 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         &first_prompt,
         None,
         &out.join("harness-1.err"),
-        Duration::from_secs(240),
+        d.limits.0,
         || {
             if seen_in_top.is_some() {
                 return;
@@ -687,7 +815,7 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
             "What answer did you get to the question you asked? Reply with the answer text exactly.",
             Some(&session),
             &out.join("harness-2.err"),
-            Duration::from_secs(120),
+            d.limits.1,
             || {},
         )?;
         let _ = fs::write(out.join("answer-2.txt"), &raw);
@@ -702,7 +830,7 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
     let audit_log = s.read("state/foremain/audit.jsonl");
     let _ = fs::write(out.join("events.jsonl"), &events);
     let _ = fs::write(out.join("audit.jsonl"), &audit_log);
-    let transcript = (d.transcript)(&session);
+    let transcript = (d.transcript)(s, &session);
     if let Some(t) = &transcript {
         let _ = fs::copy(t, out.join("transcript.jsonl"));
     }
