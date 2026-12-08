@@ -47,6 +47,10 @@ struct Recorder {
 
 impl Effects for Recorder {
     fn post(&mut self, to: &str, text: &str) -> Result<(), String> {
+        // The bus refuses a recipient without a kind.
+        if !to.is_empty() && !to.contains(':') {
+            return Err(format!("recipient must be <kind>:<value>, got {to:?}"));
+        }
         self.posts.push((to.to_owned(), text.to_owned()));
         Ok(())
     }
@@ -224,8 +228,8 @@ nodes:
     let wake = fx
         .posts
         .iter()
-        .find(|(to, _)| to == "w0")
-        .expect("a wake to w0");
+        .find(|(to, _)| to == "session:w0")
+        .expect("a wake to session:w0");
     assert!(
         wake.1.contains("Next step: push the fix to acme/app#7"),
         "{wake:?}"
@@ -247,7 +251,7 @@ nodes:
     assert!(
         fx.posts
             .iter()
-            .any(|(to, m)| to == "w0" && m.contains("Handed to session:w1"))
+            .any(|(to, m)| to == "session:w0" && m.contains("Handed to session:w1"))
     );
     let row = r.status.nodes.iter().find(|n| n.id == "fix").unwrap();
     assert_eq!(row.owner, "session:w1");
