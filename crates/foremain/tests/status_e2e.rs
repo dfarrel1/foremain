@@ -107,6 +107,12 @@ impl Computer {
         o
     }
 
+    /// One keeper pass; what it said on stderr.
+    fn keeper(&self) -> String {
+        let o = self.run(&["sessions", "keeper", "run", "--once"]);
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    }
+
     fn status_posts(&self) -> Vec<String> {
         let o = self.run(&["bus", "tail", "--bus", "b", "--format", "text"]);
         let text = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -161,21 +167,21 @@ fn status_reads_the_runner_over_ssh_and_the_keeper_posts_only_changes() {
     );
 
     // First pass: the status is posted.
-    c.run(&["sessions", "keeper", "run", "--once"]);
+    let said = c.keeper();
     let posts = c.status_posts();
-    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert_eq!(posts.len(), 1, "{posts:?}\nkeeper:\n{said}");
     assert!(posts[0].contains(&format!("+ {runner}")), "{posts:?}");
     assert!(posts[0].contains(&format!("+ {held}")), "{posts:?}");
 
     // Nothing changed: no post.
-    c.run(&["sessions", "keeper", "run", "--once"]);
-    assert_eq!(c.status_posts().len(), 1);
+    let said = c.keeper();
+    assert_eq!(c.status_posts().len(), 1, "keeper:\n{said}");
 
     // The held job is released: one post, naming the line that went.
     fs::remove_file(c.queue.join("held/job-c")).unwrap();
-    c.run(&["sessions", "keeper", "run", "--once"]);
+    let said = c.keeper();
     let posts = c.status_posts();
-    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert_eq!(posts.len(), 2, "{posts:?}\nkeeper:\n{said}");
     assert!(
         posts[1].starts_with("  status changed (1 line gone):"),
         "{posts:?}"
