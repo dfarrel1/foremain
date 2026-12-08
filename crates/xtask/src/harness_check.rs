@@ -19,6 +19,7 @@
 //! | skills | asked for a skill, it names one from `skills/` |
 //! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
 //! | audit | `foremain audit --json` over the session's own transcript counts one session and as many model calls as the transcript has requests |
+//! | own asks store | the person's `~/.claude/lens/asks` is byte-identical after the run: the run has its own HOME, and only an ask the session under test raised is answered |
 //!
 //! Claude Code runs as `claude -p` with this repository as its plugin
 //! directory and no user settings. Codex CLI runs as `codex exec` with the
@@ -81,9 +82,18 @@ pub fn main(root: &Path, args: &[&str]) -> Result<String, String> {
             ));
         }
     }
+    // The checkout the command runs in is the plugin under test, so a
+    // binary built elsewhere still points the harness at this repository.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let root = if cwd.join(".claude-plugin/plugin.json").is_file() && cwd.join("skills").is_dir() {
+        cwd.as_path()
+    } else {
+        root
+    };
     let out = out.unwrap_or_else(|| root.join("target/harness-check").join(harness));
+    let before = asks_snapshot();
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let checks = match harness {
+    let mut checks = match harness {
         "claude-code" => claude_code(root, &bin_dir, model.as_deref(), &out)?,
         "codex" => codex(root, &bin_dir, model.as_deref(), &out)?,
         "pi" => pi(root, &bin_dir, model.as_deref(), &out)?,
@@ -95,6 +105,7 @@ pub fn main(root: &Path, args: &[&str]) -> Result<String, String> {
         }
         _ => return Err(usage.into()),
     };
+    checks.push(asks_untouched(&before));
     report(harness, &checks, &out)
 }
 
@@ -115,6 +126,52 @@ fn not_measured(harness: &str) -> String {
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+/// The person's Claude Code config directory: their sign-in.
+fn claude_config_dir() -> PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home().join(".claude"), PathBuf::from)
+}
+
+/// The person's Codex home: their sign-in, `hooks.json` and hook trust.
+fn codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME").map_or_else(|| home().join(".codex"), PathBuf::from)
+}
+
+/// Every file of the person's own asks store (`~/.claude/lens/asks`) and
+/// its bytes, to show a run changed none of them.
+fn asks_snapshot() -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(home().join(".claude/lens/asks"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| fs::read(e.path()).ok().map(|b| (e.path(), b)))
+        .collect()
+}
+
+/// The person's asks store is byte for byte what it was before the run.
+fn asks_untouched(before: &std::collections::BTreeMap<PathBuf, Vec<u8>>) -> Check {
+    let after = asks_snapshot();
+    let changed: Vec<String> = before
+        .keys()
+        .chain(after.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|p| before.get(*p) != after.get(*p))
+        .map(|p| p.display().to_string())
+        .collect();
+    check(
+        "own asks store",
+        changed.is_empty(),
+        if changed.is_empty() {
+            format!(
+                "the person's {} files in ~/.claude/lens/asks are byte-identical after the run",
+                before.len()
+            )
+        } else {
+            format!("changed in ~/.claude/lens/asks: {}", changed.join(", "))
+        },
+    )
 }
 
 fn report(harness: &str, checks: &[Check], out: &Path) -> Result<String, String> {
@@ -170,6 +227,7 @@ impl Sandbox {
         let root = fs::canonicalize(dir.path()).map_err(|e| e.to_string())?;
         let repo = root.join("widgets");
         fs::create_dir_all(&repo).map_err(|e| e.to_string())?;
+        fs::create_dir_all(root.join("home")).map_err(|e| e.to_string())?;
         let s = Sandbox {
             _dir: dir,
             root,
@@ -191,21 +249,19 @@ impl Sandbox {
     fn env(&self, c: &mut Command) {
         let r = |p: &str| self.root.join(p);
         c.env_clear();
-        for k in [
-            "HOME",
-            "USER",
-            "LOGNAME",
-            "LANG",
-            "TERM",
-            "CLAUDE_CONFIG_DIR",
-            "CODEX_HOME",
-            "SSL_CERT_FILE",
-        ] {
+        for k in ["USER", "LOGNAME", "LANG", "TERM", "SSL_CERT_FILE"] {
             if let Some(v) = std::env::var_os(k) {
                 c.env(k, v);
             }
         }
-        c.env("XDG_STATE_HOME", r("state"))
+        // HOME is the sandbox's own, so every store foremAIn keeps under
+        // HOME (the asks in `~/.claude/lens/asks`, the lens's files) is the
+        // sandbox's. The harness keeps the person's sign-in through its
+        // config directory, named explicitly.
+        c.env("HOME", r("home"))
+            .env("CLAUDE_CONFIG_DIR", claude_config_dir())
+            .env("CODEX_HOME", codex_home())
+            .env("XDG_STATE_HOME", r("state"))
             .env("PI_CODING_AGENT_DIR", r("pi"))
             .env("XDG_CONFIG_HOME", r("config"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -362,13 +418,17 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
+/// Starts one prompt, resuming a session when given; stdout piped, stderr
+/// to the file named.
+type Spawn<'a> = Box<dyn Fn(&str, Option<&str>, &Path) -> Result<Child, String> + 'a>;
+
 /// How the scenario drives one harness.
 struct Driver<'a> {
     /// The harness name foremAIn registers sessions under.
     harness: &'static str,
     /// Start one prompt, resuming a session when given; stdout piped,
     /// stderr to the file named.
-    spawn: Box<dyn Fn(&str, Option<&str>, &Path) -> Result<Child, String> + 'a>,
+    spawn: Spawn<'a>,
     /// The session id and the final answer, from the harness's stdout.
     parse: fn(&str) -> Result<(String, String), String>,
     /// The session's transcript file.
@@ -463,7 +523,7 @@ fn claude_code(
                 .len() as u64
         },
         skills: true,
-        limits: (Duration::from_secs(240), Duration::from_secs(120)),
+        limits: (Duration::from_mins(4), Duration::from_mins(2)),
     };
     scenario(root, &s, &d, out)
 }
@@ -478,13 +538,12 @@ fn codex(
     model: Option<&str>,
     out: &Path,
 ) -> Result<Vec<Check>, String> {
-    let codex_home =
-        std::env::var_os("CODEX_HOME").map_or_else(|| home().join(".codex"), PathBuf::from);
-    let hooks = fs::read_to_string(codex_home.join("hooks.json")).unwrap_or_default();
+    let hooks_home = codex_home();
+    let hooks = fs::read_to_string(hooks_home.join("hooks.json")).unwrap_or_default();
     if !hooks.contains("foremain hook --harness codex") {
         return Err(format!(
             "harness-check codex: not measured: {} has no foremAIn hooks; run foremain adapter install codex --user --apply, then approve them with /hooks in codex",
-            codex_home.join("hooks.json").display()
+            hooks_home.join("hooks.json").display()
         ));
     }
     let s = Sandbox::new(bin_dir)?;
@@ -573,7 +632,7 @@ fn codex(
             }
         },
         skills: false,
-        limits: (Duration::from_secs(240), Duration::from_secs(120)),
+        limits: (Duration::from_mins(4), Duration::from_mins(2)),
     };
     scenario(root, &s, &d, out)
 }
@@ -715,7 +774,7 @@ fn pi(root: &Path, bin_dir: &Path, model: Option<&str>, out: &Path) -> Result<Ve
                 .count() as u64
         },
         skills: false,
-        limits: (Duration::from_secs(1200), Duration::from_secs(600)),
+        limits: (Duration::from_mins(20), Duration::from_mins(10)),
     };
     scenario(root, &s, &d, out)
 }
@@ -801,10 +860,15 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         .foremain(&["asks", "list", "--json"], None)
         .unwrap_or_default();
     let _ = fs::write(out.join("asks.json"), &asks);
+    // Only an ask this session raised is ever answered.
     let ask_id = serde_json::from_str::<Value>(&asks).ok().and_then(|v| {
         let list = v.get("asks").cloned().unwrap_or(v);
         list.as_array()
-            .and_then(|a| a.first().cloned())
+            .and_then(|a| {
+                a.iter()
+                    .find(|x| x["session_id"] == session.as_str())
+                    .cloned()
+            })
             .and_then(|a| a["id"].as_str().map(str::to_owned))
     });
     let mut second_text = String::new();
@@ -969,4 +1033,36 @@ fn audit_check(sb: &Sandbox, d: &Driver, transcript: Option<&Path>, out: &Path) 
         output.status.success() && sessions == 1 && calls == want && want > 0,
         format!("sessions {sessions} (want 1); model calls {calls} (transcript requests {want})"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command of a run gets the sandbox's own HOME, so foremAIn's
+    /// stores under HOME (the asks in `~/.claude/lens/asks`) are the
+    /// sandbox's, while the harness keeps the person's sign-in.
+    #[test]
+    fn a_run_has_its_own_home_and_the_persons_harness_sign_in() {
+        let s = Sandbox::new(Path::new("/nonexistent-bin")).unwrap();
+        let mut c = Command::new("true");
+        s.env(&mut c);
+        let env: std::collections::HashMap<String, String> = c
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_owned(), v?.to_str()?.to_owned())))
+            .collect();
+        let home_dir = PathBuf::from(&env["HOME"]);
+        assert!(
+            home_dir.starts_with(&s.root),
+            "HOME {home_dir:?} is outside the sandbox"
+        );
+        assert!(home_dir.is_dir());
+        assert_ne!(home_dir, home());
+        assert_eq!(
+            PathBuf::from(&env["CLAUDE_CONFIG_DIR"]),
+            claude_config_dir()
+        );
+        assert_eq!(PathBuf::from(&env["CODEX_HOME"]), codex_home());
+        assert!(PathBuf::from(&env["XDG_STATE_HOME"]).starts_with(&s.root));
+    }
 }
