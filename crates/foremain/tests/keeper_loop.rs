@@ -222,11 +222,16 @@ impl Drop for Computer {
     }
 }
 
+/// Running, as opposed to gone or exited and not yet reaped (a zombie).
 fn pid_alive(pid: &str) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| s.rsplit_once(") ").map(|(_, r)| !r.starts_with('Z')))
+        .unwrap_or(false)
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // one scenario, read top to bottom
 fn the_keeper_loop_acts_on_a_start_a_stop_and_a_second_start_on_later_passes() {
     let mut c = Computer::new();
     let entry: Value = serde_json::from_slice(&c.run(&abusd_bin(), &["keygen"]).stdout).unwrap();

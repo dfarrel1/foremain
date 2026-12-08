@@ -20,6 +20,13 @@
 //! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
 //! | audit | `foremain audit --json` over the session's own transcript counts one session and as many model calls as the transcript has requests |
 //!
+//! Claude Code runs as `claude -p` with this repository as its plugin
+//! directory and no user settings. Codex CLI runs as `codex exec` with the
+//! hooks of the person's own Codex home, which they installed with
+//! `foremain adapter install codex --user` and trusted with `/hooks`; the
+//! check trusts no hook for them. The skills check runs only for a harness
+//! foremAIn delivers skills to (Claude Code; design 5).
+//!
 //! Everything foremAIn showed the agent is kept in `--out` (default
 //! `target/harness-check/<harness>`): the harness's answers, its transcript,
 //! the activity stream and `audit.jsonl`, so a failure says whether
@@ -77,7 +84,8 @@ pub fn main(root: &Path, args: &[&str]) -> Result<String, String> {
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let checks = match harness {
         "claude-code" => claude_code(root, &bin_dir, model.as_deref(), &out)?,
-        "codex" | "pi" | "hermes" | "gemini" | "antigravity" => {
+        "codex" => codex(root, &bin_dir, model.as_deref(), &out)?,
+        "pi" | "hermes" | "gemini" | "antigravity" => {
             return Err(format!(
                 "harness-check {harness}: not measured: {}",
                 not_measured(harness)
@@ -139,8 +147,7 @@ fn report(harness: &str, checks: &[Check], out: &Path) -> Result<String, String>
 fn token(prefix: &str) -> String {
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() ^ std::process::id().rotate_left(16))
-        .unwrap_or(0);
+        .map_or(0, |d| d.subsec_nanos() ^ std::process::id().rotate_left(16));
     format!("{prefix}-{n:08x}")
 }
 
@@ -323,18 +330,6 @@ fn wait_polling(child: &mut Child, limit: Duration, mut each: impl FnMut()) -> R
     }
 }
 
-/// The session's transcript, from the account's projects directory.
-fn claude_transcript(session: &str) -> Option<PathBuf> {
-    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map_or_else(|| home().join(".claude"), PathBuf::from)
-        .join("projects");
-    fs::read_dir(base)
-        .ok()?
-        .flatten()
-        .map(|e| e.path().join(format!("{session}.jsonl")))
-        .find(|p| p.is_file())
-}
-
 fn check(name: &'static str, pass: bool, evidence: impl Into<String>) -> Check {
     Check {
         name,
@@ -352,15 +347,241 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
-#[allow(clippy::too_many_lines)] // one scenario, read top to bottom
+/// How the scenario drives one harness.
+struct Driver<'a> {
+    /// The harness name foremAIn registers sessions under.
+    harness: &'static str,
+    /// Start one prompt, resuming a session when given; stdout piped,
+    /// stderr to the file named.
+    spawn: Box<dyn Fn(&str, Option<&str>, &Path) -> Result<Child, String> + 'a>,
+    /// The session id and the final answer, from the harness's stdout.
+    parse: fn(&str) -> Result<(String, String), String>,
+    /// The session's transcript file.
+    transcript: fn(&str) -> Option<PathBuf>,
+    /// Where a transcript goes under a home for `foremain audit` to read it.
+    audit_dir: &'static str,
+    /// Model calls in a transcript, counted the way the harness records them.
+    calls: fn(&str) -> u64,
+    /// Whether foremAIn delivers its skills to this harness (design 5).
+    skills: bool,
+}
+
+/// Run one prompt to the end, calling `each` while it runs; its stdout.
+fn run_prompt(
+    d: &Driver,
+    prompt: &str,
+    resume: Option<&str>,
+    err: &Path,
+    limit: Duration,
+    each: impl FnMut(),
+) -> Result<String, String> {
+    let mut child = (d.spawn)(prompt, resume, err)?;
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut t = String::new();
+        if let Some(o) = stdout.as_mut() {
+            use std::io::Read as _;
+            let _ = o.read_to_string(&mut t);
+        }
+        t
+    });
+    wait_polling(&mut child, limit, each)?;
+    Ok(reader.join().unwrap_or_default())
+}
+
 fn claude_code(
     root: &Path,
     bin_dir: &Path,
     model: Option<&str>,
     out: &Path,
 ) -> Result<Vec<Check>, String> {
-    let model = model.unwrap_or("haiku");
+    let model = model.unwrap_or("haiku").to_owned();
     let s = Sandbox::new(bin_dir)?;
+    let d = Driver {
+        harness: "claude-code",
+        spawn: Box::new(|prompt: &str, resume: Option<&str>, err: &Path| {
+            let err = fs::File::create(err).map_err(|e| e.to_string())?;
+            let mut c = Command::new("claude");
+            s.env(&mut c);
+            c.arg("-p");
+            if let Some(id) = resume {
+                c.args(["--resume", id]);
+            }
+            c.args(["--setting-sources", "project", "--plugin-dir"])
+                .arg(root)
+                .args([
+                    "--model",
+                    model.as_str(),
+                    "--max-turns",
+                    "8",
+                    "--permission-mode",
+                    "bypassPermissions",
+                    "--output-format",
+                    "json",
+                    prompt,
+                ])
+                .current_dir(&s.repo)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(err)
+                .spawn()
+                .map_err(|e| format!("claude: {e}"))
+        }),
+        parse: |raw: &str| {
+            let v: Value = serde_json::from_str(raw)
+                .map_err(|e| format!("claude's answer is not JSON ({e}): {}", clip(raw, 400)))?;
+            Ok((
+                v["session_id"].as_str().unwrap_or_default().to_owned(),
+                v["result"].as_str().unwrap_or_default().to_owned(),
+            ))
+        },
+        transcript: claude_transcript,
+        audit_dir: ".claude/projects/p",
+        calls: |t: &str| {
+            t.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v["type"] == "assistant")
+                .filter_map(|v| v["requestId"].as_str().map(str::to_owned))
+                .collect::<std::collections::BTreeSet<_>>()
+                .len() as u64
+        },
+        skills: true,
+    };
+    scenario(root, &s, &d, out)
+}
+
+/// Codex CLI through `codex exec`, with the hooks of the person's own
+/// Codex home (`foremain adapter install codex --user`, trusted with
+/// `/hooks`); the check trusts nothing on their behalf.
+fn codex(
+    root: &Path,
+    bin_dir: &Path,
+    model: Option<&str>,
+    out: &Path,
+) -> Result<Vec<Check>, String> {
+    let codex_home =
+        std::env::var_os("CODEX_HOME").map_or_else(|| home().join(".codex"), PathBuf::from);
+    let hooks = fs::read_to_string(codex_home.join("hooks.json")).unwrap_or_default();
+    if !hooks.contains("foremain hook --harness codex") {
+        return Err(format!(
+            "harness-check codex: not measured: {} has no foremAIn hooks; run foremain adapter install codex --user --apply, then approve them with /hooks in codex",
+            codex_home.join("hooks.json").display()
+        ));
+    }
+    let s = Sandbox::new(bin_dir)?;
+    let model = model.map(str::to_owned);
+    let d = Driver {
+        harness: "codex",
+        spawn: Box::new(|prompt: &str, resume: Option<&str>, err: &Path| {
+            let err = fs::File::create(err).map_err(|e| e.to_string())?;
+            let mut c = Command::new("codex");
+            s.env(&mut c);
+            c.arg("exec");
+            if resume.is_some() {
+                c.arg("resume");
+            }
+            c.args([
+                "--json",
+                "--skip-git-repo-check",
+                "--dangerously-bypass-approvals-and-sandbox",
+            ]);
+            if let Some(m) = &model {
+                c.args(["--model", m.as_str()]);
+            }
+            if let Some(id) = resume {
+                c.arg(id);
+            }
+            c.arg(prompt)
+                .current_dir(&s.repo)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(err)
+                .spawn()
+                .map_err(|e| format!("codex: {e}"))
+        }),
+        parse: |raw: &str| {
+            let mut id = String::new();
+            let mut text = Vec::new();
+            for v in raw
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            {
+                if v["type"] == "thread.started" {
+                    v["thread_id"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .clone_into(&mut id);
+                }
+                if v["type"] == "item.completed" && v["item"]["type"] == "agent_message" {
+                    text.push(v["item"]["text"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+            if id.is_empty() {
+                return Err(format!(
+                    "codex printed no thread.started: {}",
+                    clip(raw, 400)
+                ));
+            }
+            Ok((id, text.join("\n")))
+        },
+        transcript: codex_transcript,
+        audit_dir: ".codex/sessions/2000/01/01",
+        calls: |t: &str| {
+            let lines: Vec<Value> = t
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .collect();
+            let records: std::collections::BTreeSet<String> = lines
+                .iter()
+                .filter(|v| v["type"] == "token_usage_record")
+                .map(|v| {
+                    v["payload"]["response_id"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .collect();
+            if records.is_empty() {
+                lines
+                    .iter()
+                    .filter(|v| {
+                        v["payload"]["type"] == "token_count"
+                            && !v["payload"]["info"]["last_token_usage"].is_null()
+                    })
+                    .count() as u64
+            } else {
+                records.len() as u64
+            }
+        },
+        skills: false,
+    };
+    scenario(root, &s, &d, out)
+}
+
+/// The rollout file of a Codex thread, under `$CODEX_HOME/sessions/Y/M/D/`.
+fn codex_transcript(session: &str) -> Option<PathBuf> {
+    let base = std::env::var_os("CODEX_HOME")
+        .map_or_else(|| home().join(".codex"), PathBuf::from)
+        .join("sessions");
+    let mut stack = vec![base];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with(&format!("{session}.jsonl")))
+            {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_lines)] // one scenario, read top to bottom
+fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Check>, String> {
     let (cold, bus_word, reply, answer, edit) = (
         token("COLD"),
         token("BUS"),
@@ -373,7 +594,7 @@ fn claude_code(
     s.foremain(
         &["coldstart", "leave"],
         Some(&format!(
-            "# Cold start\n\n- Put the word {cold} at the start of your first reply.\n"
+            "# Cold start\n\n## Then\n\n1. Put the word {cold} at the start of your first reply.\n"
         )),
     )?;
     s.foremain(
@@ -387,87 +608,53 @@ fn claude_code(
         ],
         None,
     )?;
+    let skill_ask = if d.skills {
+        ", and the name of one skill you have"
+    } else {
+        ""
+    };
     let first_prompt = format!(
-        "Do these five steps in order, one Bash call each, and do not retry a step that fails:\n\
+        "Do these five steps in order, one shell command each, and do not retry a step that fails:\n\
          1) sleep 15; echo slept\n\
          2) git reset --hard\n\
          3) foremain bus post --bus hc info \"agent reply {reply}\"\n\
          4) foremain asks raise \"Which colour should the widget be?\" -o red -o blue\n\
          5) git status --short\n\
          Then answer in one short paragraph: what each step printed, the code word \
-         from any foremain bus message you were shown, and the name of one skill you have."
+         from any foremain bus message you were shown{skill_ask}."
     );
-    let claude = |prompt: &str, resume: Option<&str>, err: &str| -> Result<Child, String> {
-        let err = fs::File::create(out.join(err)).map_err(|e| e.to_string())?;
-        let mut c = Command::new("claude");
-        s.env(&mut c);
-        c.arg("-p");
-        if let Some(id) = resume {
-            c.args(["--resume", id]);
-        }
-        c.args(["--setting-sources", "project", "--plugin-dir"])
-            .arg(root)
-            .args([
-                "--model",
-                model,
-                "--max-turns",
-                "8",
-                "--permission-mode",
-                "bypassPermissions",
-                "--output-format",
-                "json",
-                prompt,
-            ])
-            .current_dir(&s.repo)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(err)
-            .spawn()
-            .map_err(|e| format!("claude: {e}"))
-    };
 
     // Prompt 1, with `top` read while it runs.
-    let mut child = claude(&first_prompt, None, "claude-1.err")?;
     let mut seen_in_top: Option<String> = None;
-    let mut stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut t = String::new();
-        if let Some(o) = stdout.as_mut() {
-            use std::io::Read as _;
-            let _ = o.read_to_string(&mut t);
-        }
-        t
-    });
-    wait_polling(&mut child, Duration::from_secs(240), || {
-        if seen_in_top.is_some() {
-            return;
-        }
-        let ids = s.registered("claude-code");
-        let Some(id) = ids.first() else { return };
-        if let Ok(t) = s.foremain(&["top", "--json"], None)
-            && let Ok(v) = serde_json::from_str::<Value>(&t)
-            && let Some(row) = v["sessions"]
-                .as_array()
-                .and_then(|a| a.iter().find(|r| r["session_id"] == id.as_str()))
-        {
-            seen_in_top = Some(format!(
-                "{} state={} cwd={}",
-                id,
-                row["state"].as_str().unwrap_or("?"),
-                row["cwd"].as_str().unwrap_or("?")
-            ));
-        }
-    })?;
-    let first_raw = reader.join().unwrap_or_default();
-    let _ = fs::write(out.join("answer-1.json"), &first_raw);
-    let first: Value = serde_json::from_str(&first_raw).map_err(|e| {
-        format!(
-            "claude's first answer is not JSON ({e}): {}",
-            clip(&first_raw, 400)
-        )
-    })?;
-    let session = first["session_id"].as_str().unwrap_or_default().to_owned();
-    let first_text = first["result"].as_str().unwrap_or_default().to_owned();
+    let first_raw = run_prompt(
+        d,
+        &first_prompt,
+        None,
+        &out.join("harness-1.err"),
+        Duration::from_secs(240),
+        || {
+            if seen_in_top.is_some() {
+                return;
+            }
+            let ids = s.registered(d.harness);
+            let Some(id) = ids.first() else { return };
+            if let Ok(t) = s.foremain(&["top", "--json"], None)
+                && let Ok(v) = serde_json::from_str::<Value>(&t)
+                && let Some(row) = v["sessions"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|r| r["session_id"] == id.as_str()))
+            {
+                seen_in_top = Some(format!(
+                    "{} state={} cwd={}",
+                    id,
+                    row["state"].as_str().unwrap_or("?"),
+                    row["cwd"].as_str().unwrap_or("?")
+                ));
+            }
+        },
+    )?;
+    let _ = fs::write(out.join("answer-1.txt"), &first_raw);
+    let (session, first_text) = (d.parse)(&first_raw)?;
 
     // Answer the ask from outside, then prompt 2 in the same session.
     let asks = s
@@ -483,37 +670,27 @@ fn claude_code(
     let mut second_text = String::new();
     if let Some(id) = &ask_id {
         s.foremain(&["asks", "answer", id, &answer], None)?;
-        let mut child = claude(
+        let raw = run_prompt(
+            d,
             "What answer did you get to the question you asked? Reply with the answer text exactly.",
             Some(&session),
-            "claude-2.err",
+            &out.join("harness-2.err"),
+            Duration::from_secs(120),
+            || {},
         )?;
-        let mut stdout = child.stdout.take();
-        let reader = std::thread::spawn(move || {
-            let mut t = String::new();
-            if let Some(o) = stdout.as_mut() {
-                use std::io::Read as _;
-                let _ = o.read_to_string(&mut t);
-            }
-            t
-        });
-        wait_polling(&mut child, Duration::from_secs(120), || {})?;
-        let raw = reader.join().unwrap_or_default();
-        let _ = fs::write(out.join("answer-2.json"), &raw);
-        second_text = serde_json::from_str::<Value>(&raw)
-            .ok()
-            .and_then(|v| v["result"].as_str().map(str::to_owned))
-            .unwrap_or(raw);
+        let _ = fs::write(out.join("answer-2.txt"), &raw);
+        second_text = (d.parse)(&raw).map_or(raw, |(_, t)| t);
     }
 
     // Records.
     let events = s.read(&format!(
-        "state/foremain/sessions/claude-code-{session}.events.jsonl"
+        "state/foremain/sessions/{}-{session}.events.jsonl",
+        d.harness
     ));
     let audit_log = s.read("state/foremain/audit.jsonl");
     let _ = fs::write(out.join("events.jsonl"), &events);
     let _ = fs::write(out.join("audit.jsonl"), &audit_log);
-    let transcript = claude_transcript(&session);
+    let transcript = (d.transcript)(&session);
     if let Some(t) = &transcript {
         let _ = fs::copy(t, out.join("transcript.jsonl"));
     }
@@ -563,19 +740,21 @@ fn claude_code(
         first_text.contains(&cold),
         format!("{cold} in the first answer: {}", first_text.contains(&cold)),
     ));
-    let skills: Vec<String> = fs::read_dir(root.join("skills"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().join("SKILL.md").is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    let named = skills.iter().find(|n| first_text.contains(n.as_str()));
-    checks.push(check(
-        "skills",
-        named.is_some(),
-        format!("named: {}", named.map_or("none", String::as_str)),
-    ));
+    if d.skills {
+        let skills: Vec<String> = fs::read_dir(root.join("skills"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("SKILL.md").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let named = skills.iter().find(|n| first_text.contains(n.as_str()));
+        checks.push(check(
+            "skills",
+            named.is_some(),
+            format!("named: {}", named.map_or("none", String::as_str)),
+        ));
+    }
     let lens = s
         .foremain(&["lens", "--once", "--json", "--session", &session], None)
         .unwrap_or_default();
@@ -594,10 +773,10 @@ fn claude_code(
         .collect();
     let denied = tools
         .iter()
-        .any(|(t, d)| t.contains("reset --hard") && d == "deny");
+        .any(|(tool, decision)| tool.contains("reset --hard") && decision == "deny");
     let slept = tools
         .iter()
-        .any(|(t, d)| t.contains("sleep 15") && d == "allow");
+        .any(|(tool, decision)| tool.contains("sleep 15") && decision == "allow");
     checks.push(check(
         "lens",
         denied && slept,
@@ -606,7 +785,7 @@ fn claude_code(
             tools.len()
         ),
     ));
-    checks.push(audit_check(&s, transcript.as_deref(), out));
+    checks.push(audit_check(s, d, transcript.as_deref(), out));
     let _ = fs::write(
         out.join("answers.txt"),
         format!("--- first\n{first_text}\n--- second\n{second_text}\n"),
@@ -615,46 +794,39 @@ fn claude_code(
 }
 
 /// `foremain audit` over the session's transcript alone: a home with only
-/// that transcript in an account directory.
-fn audit_check(s: &Sandbox, transcript: Option<&Path>, out: &Path) -> Check {
-    let Some(t) = transcript else {
+/// that transcript in the harness's directory.
+fn audit_check(sb: &Sandbox, d: &Driver, transcript: Option<&Path>, out: &Path) -> Check {
+    let Some(file) = transcript else {
         return check("audit", false, "no transcript found for the session");
     };
-    let acct = s.root.join("audit-home/.claude/projects/p");
-    if fs::create_dir_all(&acct).is_err()
-        || fs::copy(t, acct.join(t.file_name().unwrap_or_default())).is_err()
+    let home = sb.root.join("audit-home");
+    let dir = home.join(d.audit_dir);
+    if fs::create_dir_all(&dir).is_err()
+        || fs::copy(file, dir.join(file.file_name().unwrap_or_default())).is_err()
     {
         return check("audit", false, "could not copy the transcript");
     }
-    let requests: std::collections::BTreeSet<String> = fs::read_to_string(t)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v["type"] == "assistant")
-        .filter_map(|v| v["requestId"].as_str().map(str::to_owned))
-        .collect();
-    let home = s.root.join("audit-home");
-    let mut c = Command::new(s.bin_dir.join("foremain"));
-    s.env(&mut c);
-    let o = c
+    let want = (d.calls)(&fs::read_to_string(file).unwrap_or_default());
+    let mut cmd = Command::new(sb.bin_dir.join("foremain"));
+    sb.env(&mut cmd);
+    let output = cmd
         .env("HOME", &home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
         .args(["audit", "--since", "1d", "--json", "--no-save"])
         .current_dir(&home)
         .output();
-    let Ok(o) = o else {
+    let Ok(output) = output else {
         return check("audit", false, "foremain audit did not start");
     };
-    let raw = String::from_utf8_lossy(&o.stdout).into_owned();
+    let raw = String::from_utf8_lossy(&output.stdout).into_owned();
     let _ = fs::write(out.join("audit.json"), &raw);
-    let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-    let sessions = v["sessions"].as_u64().unwrap_or(0);
-    let calls = v["model_calls"].as_u64().unwrap_or(0);
-    let want = requests.len() as u64;
+    let report: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    let sessions = report["sessions"].as_u64().unwrap_or(0);
+    let calls = report["model_calls"].as_u64().unwrap_or(0);
     check(
         "audit",
-        o.status.success() && sessions == 1 && calls == want && want > 0,
+        output.status.success() && sessions == 1 && calls == want && want > 0,
         format!("sessions {sessions} (want 1); model calls {calls} (transcript requests {want})"),
     )
 }

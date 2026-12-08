@@ -116,7 +116,7 @@ impl Home {
                     stack.push(p);
                 } else if name.contains(".tmp") {
                     bad.push(format!("{} (temporary file left)", p.display()));
-                } else if name.ends_with(".json") {
+                } else if p.extension().is_some_and(|x| x == "json") {
                     let t = fs::read_to_string(&p).unwrap_or_default();
                     if serde_json::from_str::<serde_json::Value>(&t).is_err() {
                         bad.push(format!("{} (does not parse)", p.display()));
