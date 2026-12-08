@@ -30,10 +30,14 @@
 //!   is below zero (design 15.5, 18.2); the release workflow runs it.
 //! - `eval-coverage`: fail when a skill has fewer than three eval cases or no
 //!   over-application case (design 15.5).
+//! - `harness-check <harness>`: the real harness, signed in as it already is,
+//!   with the adapter wired against `--bin-dir`; guard, `top`, bus, asks,
+//!   cold start, skills, lens and audit checked (design 17).
 
 mod eval_codex;
 mod eval_coverage;
 mod eval_published;
+mod harness_check;
 mod isolation_e2e;
 mod seeds;
 mod team_e2e;
@@ -107,8 +111,9 @@ fn main() -> ExitCode {
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         ["eval-published"] => eval_published::main(&root),
         ["eval-coverage"] => eval_coverage::main(&root),
+        ["harness-check", rest @ ..] => harness_check::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
                 .into(),
         ),
     };
