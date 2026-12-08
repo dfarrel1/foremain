@@ -531,14 +531,29 @@ fn a_tool_call_runs_git_once() {
 #[cfg(unix)]
 #[test]
 fn a_slow_git_cannot_hold_a_hook_past_its_budget() {
-    // Regression: each git call had its own 3 s limit and nothing bounded
-    // the whole run, so a hung git held session start for tens of seconds.
+    // Regression: each git call had its own limit (10 s or 30 s) and nothing
+    // bounded the whole run, so a hung git held session start for tens of
+    // seconds. The test reads when each git was killed, not how long the
+    // hook took: a loaded host stretches the hook's start-up and exit, which
+    // says nothing about the budget.
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let bin = f.root.join("slow-bin");
+    let starts = f.root.join("git-starts");
     std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&starts).unwrap();
+    // Each git creates a file named for its pid, sleeps 8 s and then writes
+    // "finished". Git's own limits (10 s, 30 s) would let it finish; only
+    // the 2 s hook budget kills it first.
     let git = bin.join("git");
-    std::fs::write(&git, "#!/bin/sh\nexec sleep 5\n").unwrap();
+    std::fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\nf='{}'/$$\n: > \"$f\"\nsleep 8\necho finished > \"$f\"\n",
+            starts.display()
+        ),
+    )
+    .unwrap();
     std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!(
         "{}:{}",
@@ -547,21 +562,41 @@ fn a_slow_git_cannot_hold_a_hook_past_its_budget() {
     );
     let env = Env::default()
         .var("PATH", &path)
-        .var("FOREMAIN_HOOK_BUDGET_MS", "700");
-    let start = std::time::Instant::now();
+        .var("FOREMAIN_HOOK_BUDGET_MS", "2000");
     let o = f.hook(
         "session.start",
         &f.repo,
         &input(&f.repo, "SessionStart"),
         &env,
     );
-    let took = start.elapsed();
     assert_eq!(o.status.code(), Some(0));
-    assert!(took < std::time::Duration::from_secs(4), "{took:?}");
     let log = std::fs::read_to_string(f.state.join("foremain/foremain.log")).unwrap_or_default();
     assert!(log.contains("over the hook budget"), "{log}");
-    // The guard still decides without git.
-    let start = std::time::Instant::now();
+    assert!(gits_killed(&starts) > 0, "session start ran no git");
+    // The guard still decides; any git it started was killed the same way.
     assert_eq!(f.bash(&f.repo, "git reset --hard", &env), "deny");
-    assert!(start.elapsed() < std::time::Duration::from_secs(4));
+    gits_killed(&starts);
+}
+
+/// Every git that started in `dir` was killed before the hook returned: it
+/// did not finish its sleep and does not run on. Returns how many started
+/// and empties `dir`.
+#[cfg(unix)]
+fn gits_killed(dir: &std::path::Path) -> usize {
+    let mut n = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let p = entry.unwrap().path();
+        let pid: i32 = p.file_name().unwrap().to_str().unwrap().parse().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "",
+            "git {pid} finished its sleep: the hook budget did not kill it"
+        );
+        let alive = rustix::process::Pid::from_raw(pid)
+            .is_some_and(|p| rustix::process::test_kill_process(p).is_ok());
+        assert!(!alive, "git {pid} outlived the hook");
+        std::fs::remove_file(&p).unwrap();
+        n += 1;
+    }
+    n
 }
