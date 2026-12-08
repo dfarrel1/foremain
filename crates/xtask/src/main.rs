@@ -23,6 +23,9 @@
 //! - `isolation-e2e --bin-dir <dir> --image <image>`: two OS users in one
 //!   container; the second can read none of the first's foremAIn state
 //!   (design 39.8).
+//! - `service-e2e --bin-dir <dir> --image <image>`: the four generated systemd
+//!   user units installed under a real systemd in a container; each is
+//!   active, does its job and stops with `Result=success` (refactor plan T4).
 //! - `eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]`:
 //!   run the `evals/` cases through Codex CLI, with and without the skills,
 //!   and grade them (design 15.5).
@@ -40,6 +43,7 @@ mod eval_published;
 mod harness_check;
 mod isolation_e2e;
 mod seeds;
+mod service_e2e;
 mod team_e2e;
 mod vectors;
 
@@ -108,12 +112,13 @@ fn main() -> ExitCode {
             forge,
         ] => team_e2e::drills(bin, image, forge),
         ["isolation-e2e", "--bin-dir", bin, "--image", image] => isolation_e2e::run(bin, image),
+        ["service-e2e", "--bin-dir", bin, "--image", image] => service_e2e::run(bin, image),
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         ["eval-published"] => eval_published::main(&root),
         ["eval-coverage"] => eval_coverage::main(&root),
         ["harness-check", rest @ ..] => harness_check::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | service-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
                 .into(),
         ),
     };
