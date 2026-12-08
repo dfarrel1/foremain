@@ -114,6 +114,9 @@ impl Computer {
     }
 
     /// The text of each bus message with topic `status`, oldest first.
+    /// JSON, not `--format text`: the text view leaves out the reader's
+    /// own session's messages, and every command here has the test as its
+    /// parent, so it counts as the keeper's session.
     fn status_posts(&self) -> Vec<String> {
         let o = self.run(&["bus", "tail", "--bus", "b", "--format", "json"]);
         String::from_utf8_lossy(&o.stdout)
@@ -157,20 +160,7 @@ fn status_reads_the_runner_over_ssh_and_the_keeper_posts_only_changes() {
     // First pass: the status is posted.
     let said = c.keeper();
     let posts = c.status_posts();
-    let text_tail = String::from_utf8_lossy(
-        &c.run(&["bus", "tail", "--bus", "b", "--format", "text"])
-            .stdout,
-    )
-    .into_owned();
-    assert_eq!(
-        posts.len(),
-        1,
-        "{posts:?}\nkeeper:\n{said}\ntext tail:\n{text_tail}"
-    );
-    assert!(
-        text_tail.contains("topic=status"),
-        "text tail:\n{text_tail}"
-    );
+    assert_eq!(posts.len(), 1, "{posts:?}\nkeeper:\n{said}");
     assert!(posts[0].contains(&format!("+ {runner}")), "{posts:?}");
     assert!(posts[0].contains(&format!("+ {held}")), "{posts:?}");
 
