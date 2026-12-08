@@ -1014,14 +1014,7 @@ pub(crate) fn current_exe() -> Result<PathBuf, String> {
 }
 
 pub(crate) fn uid() -> u32 {
-    #[cfg(unix)]
-    {
-        rustix::process::getuid().as_raw()
-    }
-    #[cfg(not(unix))]
-    {
-        0
-    }
+    rustix::process::getuid().as_raw()
 }
 
 #[allow(clippy::too_many_lines)]

@@ -59,7 +59,7 @@ foremAIn is a system for running many coding agents across several people and co
 curl -fsSL https://raw.githubusercontent.com/dfarrel1/foremain/main/install.sh | sh
 ```
 
-This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin` for macOS or Linux, after checking each archive against the release's `SHA256SUMS`. It never uses `sudo` and wires nothing. Then wire your agent:
+This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin` for macOS or Linux (Windows is not supported), after checking each archive against the release's `SHA256SUMS`. It never uses `sudo` and wires nothing. Then wire your agent:
 
 | Agent | Wire it |
 |---|---|

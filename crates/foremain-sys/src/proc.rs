@@ -271,7 +271,6 @@ fn wait(child: Child, timeout: Duration, group: bool) -> io::Result<Option<ExitS
     }
 }
 
-#[cfg(unix)]
 fn kill(pid: u32, group: bool) {
     let Some(p) = i32::try_from(pid)
         .ok()
@@ -286,9 +285,6 @@ fn kill(pid: u32, group: bool) {
         rustix::process::kill_process(p, sig)
     };
 }
-
-#[cfg(not(unix))]
-fn kill(_pid: u32, _group: bool) {}
 
 /// A pipe read to its end on its own thread, into a buffer the caller can
 /// take at a deadline whether or not the end came.

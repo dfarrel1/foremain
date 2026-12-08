@@ -1098,7 +1098,7 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 
 ### 18.2 Release
 
-- Tags `vX.Y.Z`. Archives built by `cargo-dist` for macOS arm64 and x86_64, Linux x86_64 and arm64 (static musl). Windows is not built.
+- Tags `vX.Y.Z`. Archives built by `cargo-dist` for macOS arm64 and x86_64, Linux x86_64 and arm64 (static musl). Windows is not supported: the code is Unix-only (process groups, file modes, `exec`), and `foremain-sys`, which every crate with operating-system code depends on, stops a non-Unix build with `compile_error!`.
 - `SHA256SUMS` and GitHub artifact attestations on every archive; `install.sh` verifies the checksum, and the attestation when `gh` is present. It installs to `~/.local/bin`, never uses `sudo`, never edits shell startup files, installs no adapter, and prints the `PATH` line and the `foremain adapter install` command for each harness it finds.
 - `cargo install` from crates.io.
 - No release ships a skill measured to make the agent worse. **Built:** the release workflow's first job runs `cargo xtask eval-published` (`crates/xtask/src/eval_published.rs`, unit tests in the same file), which reads every table with a Delta column under the README's "Skill evals" section and fails on any delta below zero, or on a table it cannot read; the build jobs wait for it.

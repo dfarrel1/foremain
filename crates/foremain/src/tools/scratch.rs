@@ -85,10 +85,7 @@ pub fn default_root() -> PathBuf {
     let base =
         std::env::var_os("CLAUDE_CODE_TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
     let base = fs::canonicalize(&base).unwrap_or(base);
-    #[cfg(unix)]
     let uid = rustix::process::getuid().as_raw();
-    #[cfg(not(unix))]
-    let uid = 0;
     base.join(format!("claude-{uid}"))
 }
 

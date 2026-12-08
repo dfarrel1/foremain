@@ -117,15 +117,9 @@ pub struct EventCache {
     streams: std::collections::HashMap<std::path::PathBuf, Stream>,
 }
 
-#[cfg(unix)]
 fn file_id(m: &fs::Metadata) -> u64 {
     use std::os::unix::fs::MetadataExt;
     m.ino()
-}
-
-#[cfg(not(unix))]
-fn file_id(_m: &fs::Metadata) -> u64 {
-    0
 }
 
 impl EventCache {

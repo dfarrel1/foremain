@@ -1071,14 +1071,8 @@ fn git_install(apply: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(unix)]
 fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
-}
-
-#[cfg(not(unix))]
-fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
-    std::fs::copy(target, link).map(|_| ())
 }
 
 fn git_uninstall(apply: bool) -> ExitCode {

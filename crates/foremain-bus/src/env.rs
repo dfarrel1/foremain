@@ -20,10 +20,7 @@ impl Env {
     pub fn from_process() -> Env {
         Env {
             vars: std::env::vars().collect(),
-            #[cfg(unix)]
             ppid: std::os::unix::process::parent_id(),
-            #[cfg(not(unix))]
-            ppid: 0,
         }
     }
 

@@ -1,6 +1,6 @@
 # Install
 
-Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not built. You need `curl` (or `wget`) and `git` 2.25 or newer.
+Each release carries archives for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, static). Windows is not supported: foremAIn is Unix-only, and a build for a non-Unix target stops with a compile error. You need `curl` (or `wget`) and `git` 2.25 or newer.
 
 **1. Install the binaries.** This puts `foremain` and `abusd` (the bus daemon) in `~/.local/bin`:
 

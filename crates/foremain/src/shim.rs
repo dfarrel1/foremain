@@ -44,14 +44,9 @@ pub fn shim_dir() -> Option<PathBuf> {
 }
 
 fn is_executable(p: &Path) -> bool {
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        p.is_file()
     }
 }
 
@@ -179,7 +174,6 @@ fix: install git and put its directory on PATH after the shim directory, then ru
     exec(&real, args.first().map(OsString::as_os_str), rest)
 }
 
-#[cfg(unix)]
 fn exec(real: &Path, argv0: Option<&OsStr>, rest: &[OsString]) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let mut c = std::process::Command::new(real);
@@ -192,17 +186,6 @@ fn exec(real: &Path, argv0: Option<&OsStr>, rest: &[OsString]) -> ExitCode {
         real.display()
     );
     ExitCode::from(126)
-}
-
-#[cfg(not(unix))]
-fn exec(real: &Path, _argv0: Option<&OsStr>, rest: &[OsString]) -> ExitCode {
-    match std::process::Command::new(real).args(rest).status() {
-        Ok(s) => ExitCode::from(u8::try_from(s.code().unwrap_or(1)).unwrap_or(1)),
-        Err(e) => {
-            eprintln!("foremain git shim: could not run {}: {e}", real.display());
-            ExitCode::from(126)
-        }
-    }
 }
 
 #[cfg(test)]
