@@ -170,7 +170,8 @@ nodes:
             .collect()
     }
 
-    /// The bus messages with topic `dag`.
+    /// The bus messages with topic `dag`: wakes addressed to a session, and
+    /// the reconciler's summaries of outcome changes, addressed to no one.
     fn dag_posts(&self) -> Vec<Value> {
         self.ok(&["bus", "tail", "--bus", "b", "--format", "json"])
             .lines()
@@ -219,14 +220,15 @@ fn a_silent_node_is_woken_then_raised_and_the_program_finishes() {
     );
 
     // The owner never acts: it is woken on the bus, addressed as a session.
-    let said = passes_until(&h, "a wake on the bus", |h| !h.dag_posts().is_empty());
-    let posts = h.dag_posts();
-    let wake = &posts[0];
-    assert_eq!(
-        wake["to"],
-        serde_json::json!(["session:s1"]),
-        "{wake}\n{said}"
-    );
+    let to_s1 = |h: &Home| {
+        h.dag_posts()
+            .into_iter()
+            .find(|m| m["to"] == serde_json::json!(["session:s1"]))
+    };
+    let said = passes_until(&h, "a wake to session:s1 on the bus", |h| {
+        to_s1(h).is_some()
+    });
+    let wake = to_s1(&h).unwrap();
     assert!(
         wake["msg"].as_str().unwrap().contains("tag v1"),
         "the wake names the next step: {wake}"
