@@ -239,7 +239,15 @@ pub const SURFACE: &[Group] = &[
         name: "sessions",
         area: Area::Sessions,
         about: "Find, reopen, name and publish sessions",
-        verbs: &["scan", "open", "name", "publish", "keeper", "overwatch"],
+        verbs: &[
+            "scan",
+            "open",
+            "name",
+            "publish",
+            "keeper",
+            "overwatch",
+            "handoff",
+        ],
     },
     Group {
         name: "worktree",
