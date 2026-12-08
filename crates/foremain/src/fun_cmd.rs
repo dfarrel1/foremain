@@ -171,7 +171,7 @@ impl Env {
 }
 
 /// `fun.max_tier` from `config.yaml`, as a rank in [`fun::TIERS`].
-fn max_tier(config: &Path) -> Result<usize, String> {
+pub(crate) fn max_tier(config: &Path) -> Result<usize, String> {
     let text = match std::fs::read_to_string(config) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),

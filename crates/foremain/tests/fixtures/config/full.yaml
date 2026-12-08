@@ -1,0 +1,78 @@
+# Every key a reader of the user config takes (refactor plan step 1.5).
+# config_golden.rs records what each reader sees in config-readers.txt.
+machine: host-a
+capacity:
+  policy: [sonnet-first, keep-one-free]
+context:
+  ceiling: 160000
+  roles:
+    Lead: 400000
+    reviewer: 120000
+sessions:
+  machines: [host-b]
+  claude_config_dirs: [/srv/claude-a]
+  remote_cmd:
+    host-b: foremain top --json --all
+  routes:
+    host-b: [host-b.example.com]
+  accounts: true
+  terminal: tmux
+  bus: /srv/bus
+  publish_text: true
+  claude_agents: true
+  overwatch_harness: codex
+  overwatch_dir: /srv/overwatch
+  restore_at_boot: true
+  checkpoint: true
+wait_in_turn:
+  guard: refuse
+inchworm:
+  stable: /srv/inchworm/stable
+  records: /srv/inchworm/records
+  ledger: /srv/inchworm/ledger.jsonl
+  done_dir: /srv/inchworm/done
+  max_age_min: 90
+placement:
+  roles:
+    host-a: Interactive
+    host-b: build
+  heavy: ["cargo build", "docker build"]
+peripheral:
+  exec:
+    box-1: docker exec box-1
+    vm-1: ssh vm-1
+team:
+  membership_check: "on"
+fun:
+  max_tier: spicy
+serve:
+  listen: 127.0.0.1:8787
+  origin: https://phone.example.com
+  tls: {}
+  push:
+    ntfy:
+      url: https://ntfy.example.com/topic
+    web:
+      hosts: [push.example.com]
+    include_text: true
+notify:
+  include_text: false
+retention:
+  days: 30
+review:
+  inchworm:
+    out_dir: /srv/review
+    hours: 12
+    harness: claude
+    bus: /srv/bus
+    notify_to: lead
+    ceiling_pct: 60
+    max_turns: 40
+    timeout_min: 30
+    workdir: /srv/work
+    at: "06:30"
+    sources:
+      - name: otel
+        kind: otel
+security:
+  isolation: required
