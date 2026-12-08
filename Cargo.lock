@@ -1375,6 +1375,7 @@ version = "0.1.0"
 dependencies = [
  "foremain-core",
  "foremain-git",
+ "foremain-sys",
  "serde",
  "serde_json",
  "tempfile",

@@ -18,7 +18,6 @@ pub mod peripheral;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,6 +27,7 @@ use foremain_core::converge::{
 use foremain_core::schema::Versioned;
 use foremain_core::time::Timestamp;
 use foremain_git::Outcome;
+use foremain_sys::fsx;
 use serde::Serialize;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -114,40 +114,11 @@ fn io_refusal(what: &str, path: &Path, e: &std::io::Error) -> Refusal {
     )
 }
 
-fn mkdirs(p: &Path) -> std::io::Result<()> {
-    let mut b = fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(p)
-}
-
-/// Write a file atomically (temporary file, then rename), mode 0600, its
-/// directory created with mode 0700.
+/// Write a file atomically (temporary file, then rename), flushed to disk,
+/// mode 0600, its directory created with mode 0700.
 fn write_atomic(p: &Path, data: &[u8]) -> Result<(), Refusal> {
-    let dir = p.parent().unwrap_or(Path::new("."));
-    mkdirs(dir).map_err(|e| io_refusal("create", dir, &e))?;
-    let name = p
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.foremain-tmp"));
-    let _ = fs::remove_file(&tmp);
-    let mut o = OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(&tmp).map_err(|e| io_refusal("create", &tmp, &e))?;
-    f.write_all(data)
-        .and_then(|()| f.sync_all())
-        .map_err(|e| io_refusal("write", &tmp, &e))?;
-    drop(f);
-    fs::rename(&tmp, p).map_err(|e| io_refusal("replace", p, &e))
+    fsx::write_atomic(p, data, fsx::Mode::Private, fsx::Durability::Durable)
+        .map_err(|e| io_refusal("write", p, &e))
 }
 
 fn rfc3339(unix: i64) -> String {
@@ -173,33 +144,13 @@ pub fn age(from_rfc3339: &str, now: i64) -> String {
 }
 
 fn audit(p: &Paths, now: i64, event: &str, commit: Option<&str>, detail: &str) {
-    let path = p.audit();
-    if mkdirs(path.parent().unwrap_or(Path::new("."))).is_err() {
-        return;
-    }
-    if fs::metadata(&path).is_ok_and(|m| m.len() > AUDIT_CAP)
-        && let Ok(text) = fs::read_to_string(&path)
-    {
-        let keep = text.len() / 2;
-        let cut = text[keep..].find('\n').map_or(text.len(), |i| keep + i + 1);
-        let _ = write_atomic(&path, &text.as_bytes()[cut..]);
-    }
     let line = serde_json::json!({
         "time": rfc3339(now),
         "event": event,
         "commit": commit,
         "detail": detail,
     });
-    let mut o = OpenOptions::new();
-    o.append(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    if let Ok(mut f) = o.open(&path) {
-        let _ = writeln!(f, "{line}");
-    }
+    let _ = fsx::append_line(&p.audit(), &line.to_string(), AUDIT_CAP);
 }
 
 /// Holds the run lock until dropped: an OS file lock, released when the
@@ -212,7 +163,7 @@ struct Lock {
 fn lock(p: &Paths) -> Result<Lock, Refusal> {
     let path = p.lock();
     let dir = path.parent().unwrap_or(Path::new("."));
-    mkdirs(dir).map_err(|e| io_refusal("create", dir, &e))?;
+    fsx::ensure_private_dir(dir).map_err(|e| io_refusal("create", dir, &e))?;
     let mut o = OpenOptions::new();
     o.write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -425,7 +376,7 @@ fn is_ancestor(cache: &Path, a: &str, b: &str) -> Result<bool, String> {
 fn fetch(p: &Paths, cfg: &ConvergeConfig) -> Result<String, String> {
     let cache = p.cache();
     if !cache.join("HEAD").exists() {
-        mkdirs(&cache).map_err(|e| e.to_string())?;
+        fsx::ensure_private_dir(&cache).map_err(|e| e.to_string())?;
         git(&cache, &["init", "--quiet", "--bare"])?;
     }
     let spec = format!("+{}:{FETCHED_REF}", cfg.branch);
@@ -540,7 +491,7 @@ fn verify(paths: &Paths, from: Option<&str>, target: &str, now: i64) -> Result<u
     let root = fs::read_to_string(paths.trust_root())
         .map_err(|e| io_refusal("read", &paths.trust_root(), &e))?;
     let dir = paths.signers_dir();
-    mkdirs(&dir).map_err(|e| io_refusal("create", &dir, &e))?;
+    fsx::ensure_private_dir(&dir).map_err(|e| io_refusal("create", &dir, &e))?;
     let mut checked = 0;
     let mut files: BTreeMap<String, PathBuf> = BTreeMap::new();
     for line in list.lines() {
