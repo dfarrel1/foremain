@@ -4113,7 +4113,7 @@ Bus messages are posted as agent `dag-<program>` under the person's own `owner` 
 | (keeper) | `dag.graphs` in the user config lists the files; every `dag.every` the keeper runs a pass for each |
 | `foremain lens` | A work graph panel per program from `status.json`: silent nodes first, then the critical path |
 
-`crates/foremain/tests/dag_cli_e2e.rs` runs these commands with the built binary on a local repository, the bus and the asks folder, on the real clock: a silent node's owner is woken on the bus as `session:<id>`, the person is asked, the tag lands, the approver approves, and both nodes are done, each step in the audit log. The GitHub predicates are read only through a stand-in `gh` (`tests/dag_e2e.rs`).
+`crates/foremain/tests/dag_cli_e2e.rs` runs these commands with the built binary on a local repository, the bus and the asks folder, on the real clock: a silent node's owner is woken on the bus as `session:<id>`, the person is asked, the tag lands, the approver approves, and both nodes are done, each step in the audit log. The GitHub predicates are tested only against a fake GitHub (`tests/dag_e2e.rs`).
 
 ### 43.10 Security
 
