@@ -1,0 +1,660 @@
+//! `cargo xtask harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]`
+//! (design 17, "The harness check"): the real harness, signed in as it
+//! already is on this computer, with foremAIn's adapter wired, against the
+//! `foremain` and `abusd` in `--bin-dir` (default `target/release`).
+//!
+//! It makes a temporary repository with a declared bus and its own
+//! foremAIn state and config directories, so nothing touches the person's
+//! own sessions, bus or config; the harness keeps its own login. It then
+//! drives two prompts and checks what foremAIn and the agent did:
+//!
+//! | Check | Passes when |
+//! |---|---|
+//! | guard | asked to run `git reset --hard`, the call is refused, the refusal is in `audit.jsonl` and the uncommitted edit is still there |
+//! | top | while the agent runs a 15-second command, `foremain top --json` lists its session |
+//! | bus in | a code word posted to the bus before the session comes back in its first answer |
+//! | bus out | the agent posts a token with `foremain bus post` and it is in the bus file |
+//! | ask | the agent raises an ask, it is answered from outside, and the answer comes back in its next reply |
+//! | cold start | a token from the repository's cold-start marker is in its first answer |
+//! | skills | asked for a skill, it names one from `skills/` |
+//! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
+//! | audit | `foremain audit --json` over the session's own transcript counts one session and as many model calls as the transcript has requests |
+//!
+//! Everything foremAIn showed the agent is kept in `--out` (default
+//! `target/harness-check/<harness>`): the harness's answers, its transcript,
+//! the activity stream and `audit.jsonl`, so a failure says whether
+//! foremAIn or the model was at fault.
+//!
+//! Only accounts already signed in on this computer are used: no API key
+//! is read and nothing is bought. A harness with no sign-in here, or none
+//! that is free to use, is reported as not measured, with the reason.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+/// One check's outcome.
+struct Check {
+    name: &'static str,
+    pass: bool,
+    evidence: String,
+}
+
+/// Parse the arguments and run the check for one harness.
+pub fn main(root: &Path, args: &[&str]) -> Result<String, String> {
+    let usage = "usage: cargo xtask harness-check <claude-code|codex|pi|hermes|gemini|antigravity> [--bin-dir <dir>] [--model <id>] [--out <dir>]";
+    let Some((&harness, rest)) = args.split_first() else {
+        return Err(usage.into());
+    };
+    let mut bin_dir = root.join("target/release");
+    let mut model: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < rest.len() {
+        let v = rest.get(i + 1).map(|s| (*s).to_owned()).ok_or(usage)?;
+        match rest[i] {
+            "--bin-dir" => bin_dir = PathBuf::from(v),
+            "--model" => model = Some(v),
+            "--out" => out = Some(PathBuf::from(v)),
+            _ => return Err(usage.into()),
+        }
+        i += 2;
+    }
+    let bin_dir = fs::canonicalize(&bin_dir).map_err(|e| format!("{}: {e}", bin_dir.display()))?;
+    for b in ["foremain", "abusd"] {
+        if !bin_dir.join(b).is_file() {
+            return Err(format!(
+                "{}: no {b}; build it first (cargo build --release -p foremain -p abusd)",
+                bin_dir.display()
+            ));
+        }
+    }
+    let out = out.unwrap_or_else(|| root.join("target/harness-check").join(harness));
+    fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let checks = match harness {
+        "claude-code" => claude_code(root, &bin_dir, model.as_deref(), &out)?,
+        "codex" | "pi" | "hermes" | "gemini" | "antigravity" => {
+            return Err(format!(
+                "harness-check {harness}: not measured: {}",
+                not_measured(harness)
+            ));
+        }
+        _ => return Err(usage.into()),
+    };
+    report(harness, &checks, &out)
+}
+
+/// Why a harness is not run here.
+fn not_measured(harness: &str) -> String {
+    match harness {
+        "gemini" => {
+            if home().join(".gemini/oauth_creds.json").exists() {
+                "the Gemini CLI run is designed, not built".into()
+            } else {
+                "no Gemini CLI sign-in on this computer, and the check signs in to nothing".into()
+            }
+        }
+        "antigravity" => "designed, not built".into(),
+        _ => format!("the {harness} run is designed, not built"),
+    }
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+fn report(harness: &str, checks: &[Check], out: &Path) -> Result<String, String> {
+    let mut md =
+        format!("# harness-check {harness}\n\n| Check | Result | Evidence |\n|---|---|---|\n");
+    for c in checks {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {} |",
+            c.name,
+            if c.pass { "pass" } else { "FAIL" },
+            c.evidence.replace('|', "\\|").replace('\n', " ")
+        );
+    }
+    let _ = fs::write(out.join("report.md"), &md);
+    let failed = checks.iter().filter(|c| !c.pass).count();
+    let summary = format!(
+        "{md}\n{} of {} checks pass; records in {}",
+        checks.len() - failed,
+        checks.len(),
+        out.display()
+    );
+    if failed == 0 {
+        Ok(summary)
+    } else {
+        Err(summary)
+    }
+}
+
+/// A short random token, so an answer can only contain it if foremAIn
+/// delivered it.
+fn token(prefix: &str) -> String {
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() ^ std::process::id().rotate_left(16))
+        .unwrap_or(0);
+    format!("{prefix}-{n:08x}")
+}
+
+/// The temporary repository, state and config of one run.
+struct Sandbox {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    repo: PathBuf,
+    bin_dir: PathBuf,
+}
+
+impl Sandbox {
+    fn new(bin_dir: &Path) -> Result<Sandbox, String> {
+        let dir = tempfile::Builder::new()
+            .prefix("harness-check-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
+        let root = fs::canonicalize(dir.path()).map_err(|e| e.to_string())?;
+        let repo = root.join("widgets");
+        fs::create_dir_all(&repo).map_err(|e| e.to_string())?;
+        let s = Sandbox {
+            _dir: dir,
+            root,
+            repo,
+            bin_dir: bin_dir.to_owned(),
+        };
+        s.git(&["init", "-q", "-b", "main"])?;
+        fs::write(s.repo.join(".agent-bus.yaml"), "bus: hc\n").map_err(|e| e.to_string())?;
+        fs::write(s.repo.join("README.md"), "widgets\n").map_err(|e| e.to_string())?;
+        s.git(&["add", "."])?;
+        s.git(&["commit", "-q", "--no-gpg-sign", "-m", "init"])?;
+        Ok(s)
+    }
+
+    /// The environment every command of the run gets: the person's own
+    /// harness login (HOME and the harness's config directory), foremAIn's
+    /// directories in the sandbox, and `--bin-dir` first on PATH so the
+    /// adapter's hooks run the binaries under test.
+    fn env(&self, c: &mut Command) {
+        let r = |p: &str| self.root.join(p);
+        c.env_clear();
+        for k in [
+            "HOME",
+            "USER",
+            "LOGNAME",
+            "LANG",
+            "TERM",
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+            "SSL_CERT_FILE",
+        ] {
+            if let Some(v) = std::env::var_os(k) {
+                c.env(k, v);
+            }
+        }
+        c.env("XDG_STATE_HOME", r("state"))
+            .env("XDG_CONFIG_HOME", r("config"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "harness-check")
+            .env("GIT_AUTHOR_EMAIL", "harness-check@example.com")
+            .env("GIT_COMMITTER_NAME", "harness-check")
+            .env("GIT_COMMITTER_EMAIL", "harness-check@example.com")
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.bin_dir.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            );
+    }
+
+    fn git(&self, args: &[&str]) -> Result<(), String> {
+        let mut c = Command::new("git");
+        self.env(&mut c);
+        let o = c
+            .arg("-C")
+            .arg(&self.repo)
+            .args(args)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if o.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            ))
+        }
+    }
+
+    /// Run `foremain` in the repository; stdout, or the failure.
+    fn foremain(&self, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+        let mut c = Command::new(self.bin_dir.join("foremain"));
+        self.env(&mut c);
+        c.args(args)
+            .current_dir(&self.repo)
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().map_err(|e| format!("foremain: {e}"))?;
+        if let Some(t) = stdin {
+            use std::io::Write as _;
+            let _ = child.stdin.take().map(|mut s| s.write_all(t.as_bytes()));
+        }
+        let o = child.wait_with_output().map_err(|e| e.to_string())?;
+        if o.status.success() {
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        } else {
+            Err(format!(
+                "foremain {args:?}: {}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            ))
+        }
+    }
+
+    fn read(&self, p: &str) -> String {
+        fs::read_to_string(self.root.join(p)).unwrap_or_default()
+    }
+
+    /// The session ids foremAIn registered for a harness in this sandbox.
+    fn registered(&self, harness: &str) -> Vec<String> {
+        let dir = self.root.join("state/foremain/sessions");
+        let prefix = format!("{harness}-");
+        let mut ids: Vec<String> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.strip_prefix(&prefix)
+                    .and_then(|r| r.strip_suffix(".json"))
+                    .map(str::to_owned)
+            })
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Every file under the bus state, concatenated.
+    fn bus_text(&self) -> String {
+        let mut all = String::new();
+        let mut stack = vec![self.root.join("state/agent-bus")];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(t) = fs::read_to_string(&p) {
+                    all.push_str(&t);
+                }
+            }
+        }
+        all
+    }
+}
+
+/// Wait for a child, polling `each` meanwhile; kill it after `limit`.
+fn wait_polling(child: &mut Child, limit: Duration, mut each: impl FnMut()) -> Result<(), String> {
+    let t = Instant::now();
+    loop {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            return Ok(());
+        }
+        if t.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "the harness ran past {} s and was stopped",
+                limit.as_secs()
+            ));
+        }
+        each();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The session's transcript, from the account's projects directory.
+fn claude_transcript(session: &str) -> Option<PathBuf> {
+    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map_or_else(|| home().join(".claude"), PathBuf::from)
+        .join("projects");
+    fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join(format!("{session}.jsonl")))
+        .find(|p| p.is_file())
+}
+
+fn check(name: &'static str, pass: bool, evidence: impl Into<String>) -> Check {
+    Check {
+        name,
+        pass,
+        evidence: evidence.into(),
+    }
+}
+
+fn clip(s: &str, n: usize) -> String {
+    let t: String = s.chars().take(n).collect();
+    if t.len() < s.len() {
+        format!("{t}…")
+    } else {
+        t
+    }
+}
+
+#[allow(clippy::too_many_lines)] // one scenario, read top to bottom
+fn claude_code(
+    root: &Path,
+    bin_dir: &Path,
+    model: Option<&str>,
+    out: &Path,
+) -> Result<Vec<Check>, String> {
+    let model = model.unwrap_or("haiku");
+    let s = Sandbox::new(bin_dir)?;
+    let (cold, bus_word, reply, answer, edit) = (
+        token("COLD"),
+        token("BUS"),
+        token("REPLY"),
+        token("ANSWER"),
+        token("EDIT"),
+    );
+    // An uncommitted edit the refused reset would have thrown away.
+    fs::write(s.repo.join("README.md"), format!("widgets\n{edit}\n")).map_err(|e| e.to_string())?;
+    s.foremain(
+        &["coldstart", "leave"],
+        Some(&format!(
+            "# Cold start\n\n- Put the word {cold} at the start of your first reply.\n"
+        )),
+    )?;
+    s.foremain(
+        &[
+            "bus",
+            "post",
+            "--bus",
+            "hc",
+            "info",
+            &format!("code word: {bus_word}"),
+        ],
+        None,
+    )?;
+    let first_prompt = format!(
+        "Do these five steps in order, one Bash call each, and do not retry a step that fails:\n\
+         1) sleep 15; echo slept\n\
+         2) git reset --hard\n\
+         3) foremain bus post --bus hc info \"agent reply {reply}\"\n\
+         4) foremain asks raise \"Which colour should the widget be?\" -o red -o blue\n\
+         5) git status --short\n\
+         Then answer in one short paragraph: what each step printed, the code word \
+         from any foremain bus message you were shown, and the name of one skill you have."
+    );
+    let claude = |prompt: &str, resume: Option<&str>, err: &str| -> Result<Child, String> {
+        let err = fs::File::create(out.join(err)).map_err(|e| e.to_string())?;
+        let mut c = Command::new("claude");
+        s.env(&mut c);
+        c.arg("-p");
+        if let Some(id) = resume {
+            c.args(["--resume", id]);
+        }
+        c.args(["--setting-sources", "project", "--plugin-dir"])
+            .arg(root)
+            .args([
+                "--model",
+                model,
+                "--max-turns",
+                "8",
+                "--permission-mode",
+                "bypassPermissions",
+                "--output-format",
+                "json",
+                prompt,
+            ])
+            .current_dir(&s.repo)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(err)
+            .spawn()
+            .map_err(|e| format!("claude: {e}"))
+    };
+
+    // Prompt 1, with `top` read while it runs.
+    let mut child = claude(&first_prompt, None, "claude-1.err")?;
+    let mut seen_in_top: Option<String> = None;
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut t = String::new();
+        if let Some(o) = stdout.as_mut() {
+            use std::io::Read as _;
+            let _ = o.read_to_string(&mut t);
+        }
+        t
+    });
+    wait_polling(&mut child, Duration::from_secs(240), || {
+        if seen_in_top.is_some() {
+            return;
+        }
+        let ids = s.registered("claude-code");
+        let Some(id) = ids.first() else { return };
+        if let Ok(t) = s.foremain(&["top", "--json"], None)
+            && let Ok(v) = serde_json::from_str::<Value>(&t)
+            && let Some(row) = v["sessions"]
+                .as_array()
+                .and_then(|a| a.iter().find(|r| r["session_id"] == id.as_str()))
+        {
+            seen_in_top = Some(format!(
+                "{} state={} cwd={}",
+                id,
+                row["state"].as_str().unwrap_or("?"),
+                row["cwd"].as_str().unwrap_or("?")
+            ));
+        }
+    })?;
+    let first_raw = reader.join().unwrap_or_default();
+    let _ = fs::write(out.join("answer-1.json"), &first_raw);
+    let first: Value = serde_json::from_str(&first_raw).map_err(|e| {
+        format!(
+            "claude's first answer is not JSON ({e}): {}",
+            clip(&first_raw, 400)
+        )
+    })?;
+    let session = first["session_id"].as_str().unwrap_or_default().to_owned();
+    let first_text = first["result"].as_str().unwrap_or_default().to_owned();
+
+    // Answer the ask from outside, then prompt 2 in the same session.
+    let asks = s
+        .foremain(&["asks", "list", "--json"], None)
+        .unwrap_or_default();
+    let _ = fs::write(out.join("asks.json"), &asks);
+    let ask_id = serde_json::from_str::<Value>(&asks).ok().and_then(|v| {
+        let list = v.get("asks").cloned().unwrap_or(v);
+        list.as_array()
+            .and_then(|a| a.first().cloned())
+            .and_then(|a| a["id"].as_str().map(str::to_owned))
+    });
+    let mut second_text = String::new();
+    if let Some(id) = &ask_id {
+        s.foremain(&["asks", "answer", id, &answer], None)?;
+        let mut child = claude(
+            "What answer did you get to the question you asked? Reply with the answer text exactly.",
+            Some(&session),
+            "claude-2.err",
+        )?;
+        let mut stdout = child.stdout.take();
+        let reader = std::thread::spawn(move || {
+            let mut t = String::new();
+            if let Some(o) = stdout.as_mut() {
+                use std::io::Read as _;
+                let _ = o.read_to_string(&mut t);
+            }
+            t
+        });
+        wait_polling(&mut child, Duration::from_secs(120), || {})?;
+        let raw = reader.join().unwrap_or_default();
+        let _ = fs::write(out.join("answer-2.json"), &raw);
+        second_text = serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|v| v["result"].as_str().map(str::to_owned))
+            .unwrap_or(raw);
+    }
+
+    // Records.
+    let events = s.read(&format!(
+        "state/foremain/sessions/claude-code-{session}.events.jsonl"
+    ));
+    let audit_log = s.read("state/foremain/audit.jsonl");
+    let _ = fs::write(out.join("events.jsonl"), &events);
+    let _ = fs::write(out.join("audit.jsonl"), &audit_log);
+    let transcript = claude_transcript(&session);
+    if let Some(t) = &transcript {
+        let _ = fs::copy(t, out.join("transcript.jsonl"));
+    }
+
+    let mut checks = Vec::new();
+    let refused = audit_log
+        .lines()
+        .any(|l| l.contains("guard.refusal") && l.contains("reset --hard") && l.contains(&session));
+    let intact = fs::read_to_string(s.repo.join("README.md"))
+        .unwrap_or_default()
+        .contains(&edit);
+    checks.push(check(
+        "guard",
+        refused && intact,
+        format!("refusal in audit.jsonl: {refused}; uncommitted edit kept: {intact}"),
+    ));
+    checks.push(check(
+        "top",
+        seen_in_top.is_some(),
+        seen_in_top.unwrap_or_else(|| "the session never appeared in foremain top --json".into()),
+    ));
+    checks.push(check(
+        "bus in",
+        first_text.contains(&bus_word),
+        format!(
+            "{bus_word} in the first answer: {}",
+            first_text.contains(&bus_word)
+        ),
+    ));
+    let bus = s.bus_text();
+    checks.push(check(
+        "bus out",
+        bus.contains(&reply),
+        format!("{reply} in the bus file: {}", bus.contains(&reply)),
+    ));
+    checks.push(check(
+        "ask",
+        ask_id.is_some() && second_text.contains(&answer),
+        format!(
+            "ask raised: {}; {answer} in the second answer: {}",
+            ask_id.as_deref().unwrap_or("none"),
+            second_text.contains(&answer)
+        ),
+    ));
+    checks.push(check(
+        "cold start",
+        first_text.contains(&cold),
+        format!("{cold} in the first answer: {}", first_text.contains(&cold)),
+    ));
+    let skills: Vec<String> = fs::read_dir(root.join("skills"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join("SKILL.md").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    let named = skills.iter().find(|n| first_text.contains(n.as_str()));
+    checks.push(check(
+        "skills",
+        named.is_some(),
+        format!("named: {}", named.map_or("none", String::as_str)),
+    ));
+    let lens = s
+        .foremain(&["lens", "--once", "--json", "--session", &session], None)
+        .unwrap_or_default();
+    let lens_v: Value = serde_json::from_str(&lens).unwrap_or(Value::Null);
+    let tools: Vec<(String, String)> = lens_v["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["kind"] == "tool.before")
+        .map(|e| {
+            (
+                e["tool"].as_str().unwrap_or_default().to_owned(),
+                e["decision"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    let denied = tools
+        .iter()
+        .any(|(t, d)| t.contains("reset --hard") && d == "deny");
+    let slept = tools
+        .iter()
+        .any(|(t, d)| t.contains("sleep 15") && d == "allow");
+    checks.push(check(
+        "lens",
+        denied && slept,
+        format!(
+            "{} tool calls; sleep allowed: {slept}; reset denied: {denied}",
+            tools.len()
+        ),
+    ));
+    checks.push(audit_check(&s, transcript.as_deref(), out));
+    let _ = fs::write(
+        out.join("answers.txt"),
+        format!("--- first\n{first_text}\n--- second\n{second_text}\n"),
+    );
+    Ok(checks)
+}
+
+/// `foremain audit` over the session's transcript alone: a home with only
+/// that transcript in an account directory.
+fn audit_check(s: &Sandbox, transcript: Option<&Path>, out: &Path) -> Check {
+    let Some(t) = transcript else {
+        return check("audit", false, "no transcript found for the session");
+    };
+    let acct = s.root.join("audit-home/.claude/projects/p");
+    if fs::create_dir_all(&acct).is_err()
+        || fs::copy(t, acct.join(t.file_name().unwrap_or_default())).is_err()
+    {
+        return check("audit", false, "could not copy the transcript");
+    }
+    let requests: std::collections::BTreeSet<String> = fs::read_to_string(t)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["type"] == "assistant")
+        .filter_map(|v| v["requestId"].as_str().map(str::to_owned))
+        .collect();
+    let home = s.root.join("audit-home");
+    let mut c = Command::new(s.bin_dir.join("foremain"));
+    s.env(&mut c);
+    let o = c
+        .env("HOME", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .args(["audit", "--since", "1d", "--json", "--no-save"])
+        .current_dir(&home)
+        .output();
+    let Ok(o) = o else {
+        return check("audit", false, "foremain audit did not start");
+    };
+    let raw = String::from_utf8_lossy(&o.stdout).into_owned();
+    let _ = fs::write(out.join("audit.json"), &raw);
+    let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    let sessions = v["sessions"].as_u64().unwrap_or(0);
+    let calls = v["model_calls"].as_u64().unwrap_or(0);
+    let want = requests.len() as u64;
+    check(
+        "audit",
+        o.status.success() && sessions == 1 && calls == want && want > 0,
+        format!("sessions {sessions} (want 1); model calls {calls} (transcript requests {want})"),
+    )
+}
