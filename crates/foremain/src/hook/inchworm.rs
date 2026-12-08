@@ -31,7 +31,7 @@ use super::{HookEnv, Run, state};
 
 /// The guard's configuration, after the environment's overrides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Config {
+pub(crate) struct Config {
     stable: Option<String>,
     records: Option<String>,
     ledger: Option<String>,
@@ -39,7 +39,7 @@ struct Config {
     max_age_min: Option<i64>,
 }
 
-fn config(env: &HookEnv) -> Config {
+pub(crate) fn config(env: &HookEnv) -> Config {
     let mut c = Config::default();
     if let Some(dir) = env.config_dir() {
         let text = std::fs::read_to_string(dir.join("foremain/config.yaml")).unwrap_or_default();
