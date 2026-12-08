@@ -19,11 +19,12 @@ to them as evidence, and sets out how both enter the model in
 | 5. Keeping the catalog true | entry versions and verification dates, canaries, version watchers, decaying trust |
 | Appendix | every catalog row with its behaviours |
 
-Each claim carries a confidence: **documented** (the vendor's documentation,
-specification or source), **observed** (a public issue or release note
-describing the behaviour), **measured** (counted from records, with the count
-and its basis), or **assumed** (not confirmed; the evidence in section 3
-updates it). Each entry also names the version it was seen on and the date it was last
+Each claim carries a confidence: **documented** (a vendor's documentation,
+specification or source, or this repository's source, linked), **own design**
+(the written design of a part of our own orchestration layer that is not
+published), **observed** (a public issue or release note describing the
+behaviour), **measured** (counted from records, with the count and its
+basis), or **assumed** (not confirmed; the evidence in section 3 updates it). Each entry also names the version it was seen on and the date it was last
 verified. Behaviour IDs (A1, R4, ...) are stable; new behaviours get new IDs.
 
 **Status:** written: this catalog, the hazards table and the evidence mapping.
@@ -32,7 +33,7 @@ and the catalog data file, canaries and version watchers of section 5.
 
 ## 1. Runtime behaviours
 
-The reconciler starts from what agent runtimes, the tools around them and our own orchestration layer are known to do, and this section lists those behaviours by layer. Confidence says where each claim comes from: vendor documentation or source (documented), a public issue report (observed), our own transcript and record counts (measured), or an expectation not yet checked (assumed).
+The reconciler starts from what agent runtimes, the tools around them and our own orchestration layer are known to do, and this section lists those behaviours by layer. Confidence says where each claim comes from: vendor documentation or source, or this repository's source (documented), the unpublished design of our own orchestration layer (own design), a public issue report (observed), our own transcript and record counts (measured), or an expectation not yet checked (assumed).
 
 ### A. Agent CLI session
 
@@ -53,7 +54,7 @@ An agent CLI session is one interactive or headless run of Claude Code, Codex CL
 | A3 | context-ceiling | Codex compacts at `model_auto_compact_token_limit`; `ContextWindowExceeded` ends the turn and is never retried. | [Codex error.rs] | Codex CLI 0.172.0 | 2026-12-08 | documented |
 | A3 | context-ceiling | Gemini CLI compresses at half the context window by default (`model.compressionThreshold` 0.5). | [Gemini config] | Gemini CLI docs 0.71.0 | 2026-12-08 | documented |
 | A3 | context-ceiling | Antigravity's compaction threshold is fixed and reported near 500K tokens. | [agy forum] | Antigravity CLI (version not recorded) | 2026-12-08 | observed |
-| A3 | context-ceiling | Workers send HANDOFF near 150K tokens; the lead restarts them fresh from their resume note. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
+| A3 | context-ceiling | Workers send HANDOFF near 150K tokens; the lead restarts them fresh from their resume note. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
 | A3 | context-ceiling | 45% of interactive sessions compact at least once; first compaction at median 3.2 h (p10 65 min, p90 14.6 h). | measured: 311 sessions | Claude Code 2.1.319–2.1.339 | 2026-12-08 | measured |
 | A4 | turn-ended-idle | Background work cut off by a restart appears as a note in the resumed transcript; no turn starts until the next prompt. | [CC sessions] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | A4 | turn-ended-idle | Whether finished background work starts a turn in an idle interactive session is not documented. | [CC subagents] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | assumed |
@@ -84,7 +85,7 @@ An agent CLI session is one interactive or headless run of Claude Code, Codex CL
 | A10 | transcript-storage | Antigravity keeps `transcript.jsonl` and a SQLite file per conversation. | [agy #76] | Antigravity CLI (version not recorded) | 2026-12-08 | observed |
 | A11 | hooks | Claude Code has 34 hook events; exit 2 blocks where blocking is allowed; failures and timeouts let the action proceed unless `onFailure: block`. | [CC hooks] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | A11 | hooks | Codex loads hooks from `~/.codex/hooks.json`, `config.toml` and trusted project layers. | [Codex config advanced] | Codex CLI 0.172.0 | 2026-12-08 | documented |
-| A11 | hooks | Session-bus delivery is a hook that runs only at session start and prompt submit. | the bus's design | bus design | 2026-12-08 | documented |
+| A11 | hooks | Session-bus delivery is a hook that runs only at session start and prompt submit. | [bus deliver.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
 | A12 | permission-mode | Claude Code modes: default, acceptEdits, plan, auto, dontAsk, bypassPermissions; `ask` rules, questions and plan approval wait for a human. | [CC modes] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | A12 | permission-mode | `-p` denies unapproved calls unless a hook or prompt tool approves; auto mode pauses after 3 classifier blocks in a row or 20 total. | [CC headless]; [CC modes] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | A12 | permission-mode | Codex pairs `approval_policy` with `sandbox_mode` (read-only, workspace-write, danger-full-access); `exec` rejects all approval requests. | [Codex config] | Codex CLI 0.172.0 | 2026-12-08 | documented |
@@ -102,7 +103,7 @@ A session can start helpers: subagents, background shell commands, monitors. The
 |---|---|---|---|---|---|---|
 | B1 | background-dies-with-parent | Claude Code stops background tasks at exit, detached ones included; resume does not restore background shells or monitors. | [CC interactive]; [CC sessions] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | B1 | background-dies-with-parent | A foreground subagent's background command is killed when the subagent ends, despite a promised completion notice. | [CC #83627] | Claude Code 2.1.220 | 2026-12-08 | observed |
-| B1 | background-dies-with-parent | The account rotator resumes a session on another account without its background shells and helpers. | the account rotator's design | account rotator design | 2026-12-08 | documented |
+| B1 | background-dies-with-parent | The account rotator resumes a session on another account without its background shells and helpers. | the account rotator's design | account rotator design | 2026-12-08 | own design |
 | B2 | subagent-output-unread | A background subagent's result arrives as a notification "in a later turn". | [CC subagents] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | B2 | subagent-output-unread | A subagent that ended its turn is not re-invoked when its background task finishes; output sits on disk. | [CC #78782] | Claude Code 2.1.214, 2.1.221 | 2026-12-08 | observed |
 | B2 | subagent-output-unread | A background subagent can wedge before its first reply: user records only, no assistant record. | [CC #86200] | Claude Code (version not recorded) | 2026-12-08 | observed |
@@ -158,8 +159,8 @@ Interactive sessions run in tmux panes, and scripts drive them by typing keys an
 | E2 | busy-pane-input | `codex queue --thread <id>` delivers a message without typing into the pane. | [Codex commands] | Codex CLI 0.172.0 | 2026-12-08 | documented |
 | E3 | pane-identity-shift | Pane `%N`, window `@N` and session `$N` ids hold for the object's life; window and pane indexes renumber. | [tmux(1)] | tmux 3.6 | 2026-12-08 | documented |
 | E4 | pane-dead-or-missing | `pane_dead` is visible only with `remain-on-exit`; otherwise the pane disappears. | [tmux(1)] | tmux 3.6 | 2026-12-08 | documented |
-| E4 | pane-dead-or-missing | A user service keeps the tmux session alive; its windows and agents do not return after a reboot. | the orchestration layer's design | orchestration layer design | 2026-12-08 | observed |
-| E5 | launch-environment | The launcher sets model, permission mode and prompt, answers start-up dialogs, and exits with distinct codes for started, dialog stuck, prompt not seen, no input box in 90 s. | the launcher's design | launcher design | 2026-12-08 | documented |
+| E4 | pane-dead-or-missing | A user service keeps the tmux session alive; its windows and agents do not return after a reboot. | the orchestration layer's design | orchestration layer design | 2026-12-08 | own design |
+| E5 | launch-environment | The launcher sets model, permission mode and prompt, answers start-up dialogs, and exits with distinct codes for started, dialog stuck, prompt not seen, no input box in 90 s. | the launcher's design | launcher design | 2026-12-08 | own design |
 | E5 | launch-environment | In a never-trusted folder, Claude Code `-p` connects `.mcp.json` servers unasked, runs project hooks and ignores project allow rules. | [CC permissions] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | E5 | launch-environment | A resumed Codex exec reuses its stored directory and sandbox unless flags come before `resume`. | [Codex exec] | Codex CLI 0.172.0 | 2026-12-08 | documented |
 | E5 | launch-environment | An open inherited stdin pipe can stall Antigravity print mode; `stdin=/dev/null` avoids it. | [agy #318] | Antigravity CLI (version not recorded) | 2026-12-08 | observed |
@@ -170,15 +171,15 @@ The job relay carries shell-script jobs from a queue folder to temporary cloud m
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| R1 | job-held | A job over 30 min whose class last failed is held until each failure has a recorded fix and a passing probe; re-checked each minute. | the relay's design | relay design | 2026-12-08 | documented |
-| R2 | job-exit-code | Completion is a one-line `result` file; 143 is cancelled, 255 a host stop, other codes the job's own; no wall-clock limit. | the relay's design | relay design | 2026-12-08 | documented |
-| R2 | job-exit-code | 57.6% exit 0, 24.3% exit 1, 9.8% cancelled, 3.0% relay error, 2.5% exit 3, 0.7% refused. | measured: 2,019 jobs | relay records | 2026-12-08 | measured |
-| R3 | kept-vm-capacity | Up to 10 slots per host, one kept for probes; a job without room returns to the queue with a WAITING note; host start retried 3 times. | the relay's design | relay design | 2026-12-08 | documented |
+| R1 | job-held | A job over 30 min whose class last failed is held until each failure has a recorded fix and a passing probe; re-checked each minute. | the relay's design | relay design | 2026-12-08 | own design |
+| R2 | job-exit-code | Completion is a one-line `result` file; 143 is cancelled, 255 a host stop, other codes the job's own; no wall-clock limit. | the relay's design | relay design | 2026-12-08 | own design |
+| R2 | job-exit-code | 57.6% exit 0, 24.3% exit 1, 9.8% cancelled, 3.0% relay error, 2.5% exit 3, 0.7% refused, 2.1% ten other exit codes. | measured: 2,019 jobs | relay records | 2026-12-08 | measured |
+| R3 | kept-vm-capacity | Up to 10 slots per host, one kept for probes; a job without room returns to the queue with a WAITING note; host start retried 3 times. | the relay's design | relay design | 2026-12-08 | own design |
 | R4 | long-run-no-probe | Jobs declare expected length and vouching probes; probes run median 0.9 min (p90 24.7), full runs 9.3 min (p90 65.2). | the relay's design; measured: 1,140 runs | relay design; relay records | 2026-12-08 | measured |
-| R5 | job-input-rendering | Comment lines declare pool, disk, memory, length and probes; credential-shaped text, identical resubmits of a failure and unpushed commits are refused. | the relay's design | relay design | 2026-12-08 | documented |
-| R6 | relay-state-drift | Each job's stage is kept on disk and a restarted relay resumes from it; slot records can disagree with live hosts. | the relay's design | relay design | 2026-12-08 | documented |
+| R5 | job-input-rendering | Comment lines declare pool, disk, memory, length and probes; credential-shaped text, identical resubmits of a failure and unpushed commits are refused. | the relay's design | relay design | 2026-12-08 | own design |
+| R6 | relay-state-drift | Each job's stage is kept on disk and a restarted relay resumes from it; slot records can disagree with live hosts. | the relay's design | relay design | 2026-12-08 | own design |
 | R7 | placement-capability-mismatch | Jobs go to the pool they declare; the relay does not check that the host has every tool or credential needed. | the relay's design | relay design | 2026-12-08 | assumed |
-| R8 | shared-resource-collision | Machines a run leaves alive keep their slot as a lab for two hours unless renewed; later jobs can share it. | the relay's design | relay design | 2026-12-08 | documented |
+| R8 | shared-resource-collision | Machines a run leaves alive keep their slot as a lab for two hours unless renewed; later jobs can share it. | the relay's design | relay design | 2026-12-08 | own design |
 
 ### G. Session bus
 
@@ -186,12 +187,12 @@ The session bus carries messages between agent sessions on one or more machines.
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| G1 | message-to-dead-address | Events name up to eight recipients by session id, track, agent name or party; a changed session id stops collecting its messages. | the bus's design | bus design | 2026-12-08 | documented |
-| G2 | message-backlog | Delivery happens only at session start or prompt submit; an idle session sees nothing until something types into it. | the bus's design | bus design | 2026-12-08 | observed |
-| G2 | message-backlog | Acknowledgements are events referring to another event; each session keeps a byte-offset read cursor. | the bus's design | bus design | 2026-12-08 | documented |
-| G3 | broadcast-noise | Levels are info, warn, urgent; addressed events and warn or urgent broadcasts arrive in full, others as a count. | the bus's design | bus design | 2026-12-08 | documented |
-| G4 | bus-replication-fault | Each machine keeps an append-only JSONL log; a daemon replicates signed events over mutual TLS, with an ssh copy every 2 min. | the bus's design | bus design | 2026-12-08 | documented |
-| G5 | bus-client-limits | The log is archived monthly by rename and never pruned; clients read from their cursor to the end. | the bus's design | bus design | 2026-12-08 | documented |
+| G1 | message-to-dead-address | Events name up to eight recipients by session id, track, agent name or party; an event addressed to a session id reaches only that id, so a session whose id changed stops collecting its messages. | [bus model bus.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
+| G2 | message-backlog | Delivery into a session's context happens only at session start or prompt submit; an idle session sees nothing until something types into it or it reads the bus itself. | [bus deliver.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
+| G2 | message-backlog | Acknowledgements are events referring to another event by id or timestamp; each session keeps a byte-offset read cursor per namespace. | [bus file.rs]; [bus CLI bus.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
+| G3 | broadcast-noise | Levels are info, warn, urgent; each delivery shows at most 5 info, 8 warn and 20 urgent or addressed events within 16 KB, each limit set by an environment variable. | [bus deliver.rs]; [bus model bus.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
+| G4 | bus-replication-fault | Each machine keeps an append-only JSONL log per namespace; the daemon replicates signed events over mutual TLS and, while the link is degraded, copies missing lines over ssh every 60 s. | [abusd main.rs]; [abusd tls.rs]; [bus syncssh.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
+| G5 | bus-client-limits | The log is archived by rename when its month ends; `foremain retention` removes archived months older than the retention period; clients read from their cursor to the end. | [bus file.rs]; [retention.rs] | bus in this repository, foremain 0.1.0 | 2026-12-08 | documented |
 
 ### H. Forge, merge queue and review
 
@@ -199,15 +200,15 @@ Changes reach the main branch through pull requests, a reviewer verdict and a me
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| H1 | merge-queue-stall | Only the lead queues, via a 5-min script: not draft, not conflicting, all latest checks passed, non-author verdict on the head. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
-| H1 | merge-queue-stall | An ejected head is not retried until a new head is pushed; hold and skip lists exclude PRs. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
-| H2 | review-missing | A reviewer posts PASS or BLOCK naming the PR head; the author's verdict does not count; a later BLOCK wins. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
+| H1 | merge-queue-stall | Only the lead queues, via a 5-min script: not draft, not conflicting, all latest checks passed, non-author verdict on the head. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
+| H1 | merge-queue-stall | An ejected head is not retried until a new head is pushed; hold and skip lists exclude PRs. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
+| H2 | review-missing | A reviewer posts PASS or BLOCK naming the PR head; the author's verdict does not count; a later BLOCK wins. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
 | H3 | branch-stale-rerun | A stale branch or stuck check needs an update, rerun or close-reopen before the queue accepts it. | none | not observed | not checked | assumed |
-| H4 | auto-merge-unset | PRs are queued by script, not forge auto-merge; a PR the script skips stays unqueued. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
+| H4 | auto-merge-unset | PRs are queued by script, not forge auto-merge; a PR the script skips stays unqueued. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
 | H5 | token-scope | A forge token missing a scope gets 403 on that call while other calls succeed. | none | not observed | not checked | assumed |
-| H6 | integration-conflict | Changes can pass alone and fail together; the main-branch watcher reverts a commit that turned a passing check red. | the CI watcher's design | CI watcher design | 2026-12-08 | documented |
-| H7 | green-definition-mismatch | The forge's required checks can differ from the expected set; the queue script requires every latest check. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
-| H8 | release-sequencing | Release PRs are queued by hand, only after the fixes they carry have merged. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
+| H6 | integration-conflict | Changes can pass alone and fail together; the main-branch watcher reverts a commit that turned a passing check red. | the CI watcher's design | CI watcher design | 2026-12-08 | own design |
+| H7 | green-definition-mismatch | The forge's required checks can differ from the expected set; the queue script requires every latest check. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
+| H8 | release-sequencing | Release PRs are queued by hand, only after the fixes they carry have merged. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
 | H9 | forge-api-limits | Forge APIs page results, share rate limits across one login, and lag behind head updates. | none | not observed | not checked | assumed |
 
 ### I. CI
@@ -216,7 +217,7 @@ CI runs the checks that gate the merge queue. These rows cover time limits, outa
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| I1 | ci-flake-timeout | Workers wait on CI with one blocking watch; the main-branch watcher reruns an outside-cause failure once. | the CI watcher's design | CI watcher design | 2026-12-08 | documented |
+| I1 | ci-flake-timeout | Workers wait on CI with one blocking watch; the main-branch watcher reruns an outside-cause failure once. | the CI watcher's design | CI watcher design | 2026-12-08 | own design |
 | I2 | ci-provider-outage | A hosted CI outage queues or fails checks on every PR at once. | none | not observed | not checked | assumed |
 | I3 | ci-gate-regenerate | Some gates print their own fix (regenerate, re-sign) that changes committed files only. | none | not observed | not checked | assumed |
 | I4 | ci-cost-capacity | Runner capacity caps concurrent jobs; cache misses lengthen runs. | none | not observed | not checked | assumed |
@@ -228,13 +229,13 @@ Work passes from the lead to a worker by brief, back by status report, and to a 
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| J1 | brief-ambiguity | Each worker has a brief and common rules; its launch prompt points at both plus any resume note. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
-| J2 | resume-note-stale | A worker blocked over 15 min writes a resume note, records its wait, tells the lead and exits; a 5-min timer resumes it. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
+| J1 | brief-ambiguity | Each worker has a brief and common rules; its launch prompt points at both plus any resume note. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
+| J2 | resume-note-stale | A worker blocked over 15 min writes a resume note, records its wait, tells the lead and exits; a 5-min timer resumes it. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
 | J3 | lost-on-rotation | State held only in context is lost at a fresh restart; compaction keeps only listed items (A3). | [CC context] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | J4 | role-duplication | Two processes resuming one session write one transcript and lose messages; `--fork-session` avoids it. | [CC sessions] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
-| J5 | report-overstates | Workers report READY FOR REVIEW (PR and head), BLOCKED, DONE, PARKED or HANDOFF; nothing verifies the claim. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
-| J6 | split-source-of-truth | An hourly index copies worker, open-item and job state that also lives in the forge, relay and bus. | the lead/worker protocol | protocol design | 2026-12-08 | documented |
-| J7 | single-party-bottleneck | Only the lead queues PRs, and release PRs by hand. | the merge-queue script's design | merge-queue script design | 2026-12-08 | documented |
+| J5 | report-overstates | Workers report READY FOR REVIEW (PR and head), BLOCKED, DONE, PARKED or HANDOFF; nothing verifies the claim. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
+| J6 | split-source-of-truth | An hourly index copies worker, open-item and job state that also lives in the forge, relay and bus. | the lead/worker protocol | protocol design | 2026-12-08 | own design |
+| J7 | single-party-bottleneck | Only the lead queues PRs, and release PRs by hand. | the merge-queue script's design | merge-queue script design | 2026-12-08 | own design |
 
 ### K. Detectors and watchdogs
 
@@ -242,12 +243,12 @@ Detectors read artifacts and act when work looks stuck. These rows cover the sta
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| K1 | detector-false-positive | Every 10 min the stall detector reads forge, relay, bus and panes and applies nine rules with 10–60 min thresholds. | the stall detector's design | stall detector design | 2026-12-08 | documented |
-| K2 | remedy-no-effect | Each stall: wake the owner's pane, report to the lead, mark urgent 20 min later, then clear. | the stall detector's design | stall detector design | 2026-12-08 | documented |
+| K1 | detector-false-positive | Every 10 min the stall detector reads forge, relay, bus and panes and applies nine rules with 10–60 min thresholds. | the stall detector's design | stall detector design | 2026-12-08 | own design |
+| K2 | remedy-no-effect | Each stall: wake the owner's pane, report to the lead, mark urgent 20 min later, then clear. | the stall detector's design | stall detector design | 2026-12-08 | own design |
 | K3 | watchdog-resurrects | The Claude Code supervisor restarts an unresponsive session after machine sleep; `claude respawn` restarts on request. | [CC agent view] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
-| K3 | watchdog-resurrects | An idle sweep resumes windows whose agent exited; a login-expiry sweep revives sessions on a fallback account. | the orchestration layer's design | orchestration layer design | 2026-12-08 | documented |
+| K3 | watchdog-resurrects | An idle sweep resumes windows whose agent exited; a login-expiry sweep revives sessions on a fallback account. | the orchestration layer's design | orchestration layer design | 2026-12-08 | own design |
 | K4 | detector-blind | Transcript mtime and last-record meaning are undocumented, and the format changes between versions. | [CC sessions] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
-| K5 | vacuous-pass | Stall-detector actions need a sentinel file; without it every run is dry but still rewrites its status page. | the stall detector's design | stall detector design | 2026-12-08 | documented |
+| K5 | vacuous-pass | Stall-detector actions need a sentinel file; without it every run is dry but still rewrites its status page. | the stall detector's design | stall detector design | 2026-12-08 | own design |
 | K5 | vacuous-pass | Antigravity headless soft-denies approvals it cannot get and still exits 0. | [agy headless] | Antigravity CLI (version not recorded) | 2026-12-08 | documented |
 
 ### L. Credentials, accounts and approvals
@@ -256,7 +257,7 @@ Agents act with credentials, plan accounts and approvals that belong to people a
 
 | ID | Behaviour | What the runtime does | Source | Seen on | Verified | Confidence |
 |---|---|---|---|---|---|---|
-| L1 | account-limit-rotation | Every 5 min the rotator reads weekly usage; at a limit prompt it stops the session and resumes the same id on the account with most room. | the account rotator's design | account rotator design | 2026-12-08 | documented |
+| L1 | account-limit-rotation | Every 5 min the rotator reads weekly usage; at a limit prompt it stops the session and resumes the same id on the account with most room. | the account rotator's design | account rotator design | 2026-12-08 | own design |
 | L2 | interactive-auth-human | Codex `mcp login --no-browser` serves headless hosts; Gemini CLI exits 41 and Antigravity "authentication required" instead of hanging. | [Codex MCP]; [Gemini exit codes]; [agy headless] | Codex CLI 0.172.0; Gemini CLI docs 0.71.0; Antigravity CLI (version not recorded) | 2026-12-08 | documented |
 | L3 | credential-expiry | Codex never retries `RefreshTokenFailed` or auth denials; the turn ends. | [Codex error.rs] | Codex CLI 0.172.0 | 2026-12-08 | documented |
 | L3 | credential-expiry | A credential failing mid-session writes an `authentication_failed` API error record. | measured: 20 sessions | Claude Code 2.1.319–2.1.339 | 2026-12-08 | measured |
@@ -273,7 +274,7 @@ Agents, builds and relays share disk, memory and CPU on each host. These rows co
 | M1 | disk-full | Claude Code kills a background task past 5 GB of output; Managed Agents sandboxes have 10 GB disk; the bus never prunes. | [CC interactive]; [MA sandboxes] | Claude Code docs, CLI 2.1.339; Managed Agents docs (beta 2026-04-01); bus design | 2026-12-08 | documented |
 | M2 | destructive-cleanup | Deleting a Managed Agents session deletes its files; `codex delete` is permanent; Claude Code removes clean unnamed worktrees at exit. | [MA ops]; [Codex commands]; [CC worktrees] | Managed Agents docs (beta 2026-04-01); Codex CLI 0.172.0; Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
 | M3 | cpu-mem-contention | Under memory pressure Claude Code stops background tasks of sessions idle 30 min or more. | [CC interactive] | Claude Code docs, CLI 2.1.339 | 2026-12-08 | documented |
-| M3 | cpu-mem-contention | A build wrapper allows three heavy builds per machine; others wait with no timeout. | the build limiter's design | build limiter design | 2026-12-08 | documented |
+| M3 | cpu-mem-contention | A build wrapper allows three heavy builds per machine; others wait with no timeout. | the build limiter's design | build limiter design | 2026-12-08 | own design |
 | M4 | orphan-process | Claude Code `-p` can stay alive after its final text when earlier commands ran in the background. | [CC #61416] | Claude Code 2.1.148 | 2026-12-08 | observed |
 | M4 | orphan-process | Processes started outside the agent (pane wrappers, samplers, relay labs) are not stopped when it exits. | none | not observed | not checked | assumed |
 
@@ -327,12 +328,20 @@ Agents, builds and relays share disk, memory and CPU on each host. These rows co
 [agy headless]: https://antigravity.google/docs/cli/headless.md
 [agy #76]: https://github.com/google-antigravity/antigravity-cli/issues/76
 [agy #318]: https://github.com/google-antigravity/antigravity-cli/issues/318
-[agy forum]: https://discuss.ai.google.dev/t/frustrated-with-aggressive-context-compaction-before-plan-execution/167983 "vendor documentation; no-personal: allow"
+[agy forum]: https://discuss.ai.google.dev/t/frustrated-with-aggressive-context-compaction-before-plan-execution/167983 "community forum thread; no-personal: allow"
 [MCP changelog]: https://modelcontextprotocol.io/specification/2026-07-28/changelog "vendor documentation; no-personal: allow"
 [MCP auth]: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization "vendor documentation; no-personal: allow"
 [MCP 2025 transports]: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports "vendor documentation; no-personal: allow"
 [MCP 2025 lifecycle]: https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle "vendor documentation; no-personal: allow"
 [tmux(1)]: https://github.com/tmux/tmux/blob/master/tmux.1
+[bus deliver.rs]: ../crates/foremain-bus/src/deliver.rs
+[bus file.rs]: ../crates/foremain-bus/src/file.rs
+[bus syncssh.rs]: ../crates/foremain-bus/src/syncssh.rs
+[bus model bus.rs]: ../crates/foremain-core/src/bus.rs
+[bus CLI bus.rs]: ../crates/foremain/src/bus.rs
+[abusd main.rs]: ../crates/abusd/src/main.rs
+[abusd tls.rs]: ../crates/abusd/src/tls.rs
+[retention.rs]: ../crates/foremain-core/src/retention.rs
 [orca #13805]: https://github.com/stablyai/orca/issues/13805
 [netsky codex.rs]: https://docs.rs/crate/netsky-core/0.1.2/source/src/runtime/codex.rs
 
@@ -425,7 +434,8 @@ Each behaviour above can leave work stuck, lost or wrongly marked done, and the 
 ## 3. Evidence: the failure catalog
 
 The [failure catalog](workgraph-failure-modes.md) is the first evidence set.
-Each of its 158 rows is mapped below to the behaviours it exercised: one
+Each of its 158 rows is mapped below to the behaviours it exercised (two
+rows carry merged IDs, F28+F29 and F52+F53, and each counts once): one
 primary behaviour, whose occurrence caused the failure, and up to three
 secondary ones. Together the rows record 1,012 occurrences. The reconciler as
 written handles 9 rows fully, 37 partly and 112 not at all.
