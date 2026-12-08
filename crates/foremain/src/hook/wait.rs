@@ -31,7 +31,7 @@ fn switch(v: &str) -> Option<bool> {
 }
 
 /// `wait_in_turn.guard` in the person's config.
-fn configured(env: &HookEnv) -> bool {
+pub(crate) fn configured(env: &HookEnv) -> bool {
     let Some(dir) = env.config_dir() else {
         return false;
     };

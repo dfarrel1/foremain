@@ -404,6 +404,11 @@ pub const VARS: &[(&str, Use, &str)] = &[
     ),
     ("FOREMAIN_TAB_TITLE", Use::Read, "turns tab titles on"),
     (
+        "FOREMAIN_UPDATE_GOLDEN",
+        Use::Read,
+        "rewrites a golden test file instead of comparing with it",
+    ),
+    (
         "FOREMAIN_VECTORS_DECK",
         Use::Set,
         "the deck the vectors check renders",

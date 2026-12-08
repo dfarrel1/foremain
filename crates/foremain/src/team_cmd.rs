@@ -797,7 +797,7 @@ fn membership(
 }
 
 /// Whether `team.membership_check` is on in the user config.
-fn membership_check_on(config_dir: &Path) -> bool {
+pub(crate) fn membership_check_on(config_dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(config_dir.join("foremain/config.yaml")) else {
         return false;
     };

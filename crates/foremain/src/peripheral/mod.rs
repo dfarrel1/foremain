@@ -350,7 +350,7 @@ fn diff_cmd(m: &ArgMatches) -> ExitCode {
 
 /// `peripheral.exec` from the user config: container and VM names and the
 /// command prefix that runs each one's `foremain`.
-fn exec_targets(config_dir: &Path) -> std::collections::BTreeMap<String, String> {
+pub(crate) fn exec_targets(config_dir: &Path) -> std::collections::BTreeMap<String, String> {
     let text = std::fs::read_to_string(config_dir.join("foremain/config.yaml")).unwrap_or_default();
     let v: serde_norway::Value = serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
     v.get("peripheral")

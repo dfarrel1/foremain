@@ -14,6 +14,7 @@ const ALLOWED: &[(&str, usize)] = &[
     ("adapter_cmd/t3.rs", 1),
     ("bus_status.rs", 1),
     ("canary_cmd.rs", 2),
+    ("config_golden.rs", 1),
     ("dag/read.rs", 2),
     ("doctor.rs", 1),
     ("hook/state.rs", 1),
