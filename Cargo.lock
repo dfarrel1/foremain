@@ -1325,6 +1325,7 @@ dependencies = [
  "foremain-serve",
  "foremain-shell",
  "foremain-sys",
+ "foremain-workgraph",
  "gethostname",
  "hex",
  "ratatui",
@@ -1459,6 +1460,18 @@ dependencies = [
  "foremain-core",
  "serde_json",
  "wasmi",
+]
+
+[[package]]
+name = "foremain-workgraph"
+version = "0.1.0"
+dependencies = [
+ "foremain-core",
+ "regex",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "serde_norway",
 ]
 
 [[package]]
@@ -5503,6 +5516,7 @@ dependencies = [
  "flate2",
  "foremain-core",
  "foremain-shell",
+ "foremain-workgraph",
  "regex",
  "schemars 1.2.3",
  "serde",

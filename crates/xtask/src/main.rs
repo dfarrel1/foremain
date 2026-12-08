@@ -161,6 +161,8 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<ConvergeState>(),
         entry::<MachineFile>(),
         entry::<StateFile>(),
+        entry::<foremain_workgraph::WorkGraph>(),
+        entry::<foremain_workgraph::reconcile::Status>(),
         entry::<DoctorReport>(),
         entry::<foremain_core::drive::GrantFile>(),
         entry::<foremain_core::drive::Request>(),
