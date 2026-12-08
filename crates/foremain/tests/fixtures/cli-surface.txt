@@ -1,0 +1,207 @@
+foremain  json:-
+foremain doctor  json:json  --json
+foremain adapter  json:-
+foremain adapter install  json:-  <HARNESS> --repo= --bus= --hermes-home= --t3-home= --user --force-enable --apply
+foremain adapter uninstall  json:-  <HARNESS> --repo= --bus= --hermes-home= --t3-home= --user --apply
+foremain adapter status  json:-  <HARNESS> --repo= --bus= --hermes-home= --t3-home= --user
+foremain run  json:-  <HARNESS> --program= <ARGS>...
+foremain hook  json:-  --harness= --bus= --repo= --session= --from-plugin <EVENT>
+foremain git-hook  json:-  <HOOK> <args>...
+foremain track  json:-
+foremain track pickup  json:-  <NAME> --scope= --eta= --note= --cross-refs= --master
+foremain track update  json:-  <NAME> --status= --scope= --note= --eta= --done-when= --evidence=
+foremain track release  json:-  <NAME> --final-commit= --allow-unmerged= --keep-worktree
+foremain track list  json:json  --owner= --status= --json
+foremain track commit  json:-  <NAME> --message= --paths=
+foremain track lint  json:json  --json
+foremain track whoami  json:-
+foremain track check-stale  json:json  --threshold= --json
+foremain track start  json:json  <NAME> --harness= --no-launch --no-check --issue= --json
+foremain track status  json:json  --json
+foremain track stop  json:-
+foremain issue  json:-
+foremain issue take  json:json  <ISSUE> --eta= --track= --no-track --no-check --remote= --json
+foremain issue release  json:-  <ISSUE> --note= --remote=
+foremain issue list  json:json  --free --mine --remote= --json
+foremain issue check  json:json  <ISSUE> --quiet --remote= --json
+foremain bus  json:-
+foremain bus post  json:-  <level> <msg>... --topic= --kind= --ns= --to= --ref= --track= --force --wait-ack= --bus=
+foremain bus read  json:json  --topic= --limit= --include-own --json --bus=
+foremain bus tail  json:format  --since= --cursor --track= --topic= --ns= --format= --bus=
+foremain bus ack  json:-  <ID|TS> --note= --ns= --bus=
+foremain bus cursor  json:-  --ns= --stored --set= --bus=
+foremain bus mcp  json:-  --bus=
+foremain bus watch  json:-  --bus= --all --machine= --program= --session= --kind= --hide-status --once --width=
+foremain bus service  json:-
+foremain bus service install  json:-  --apply --abusd= --force
+foremain bus service uninstall  json:-  --apply
+foremain bus service status  json:-
+foremain bus status  json:json  --bus= --json --line
+foremain bus repair  json:-  --peer= --host= --wait= --force
+foremain status  json:json  --json
+foremain top  json:json  --json --hosts= --once --width= --queue= --machine=
+foremain lens  json:json  --harness= --session= --limit= --once --json --guide --ollama-addr= --ollama-model=
+foremain asks  json:-
+foremain asks list  json:json  --all --json
+foremain asks answer  json:-  <ID> <ANSWER>...
+foremain asks dismiss  json:-  <ID> --reason=
+foremain asks raise  json:json  <QUESTION> --option= --why= --if-silent= --route= --json
+foremain map  json:json  <REPO> --bus= --json
+foremain sessions  json:-
+foremain sessions scan  json:json  --hours= --json
+foremain sessions open  json:-  <SPEC>... --terminal= --prompt-file= --kick --skip-permissions --dry-run
+foremain sessions name  json:-  <session> <name> --terminal=
+foremain sessions publish  json:-  --bus= --loop --every=
+foremain sessions resolve  json:json  <REF> --hosts --json
+foremain sessions context  json:json  <REF> --hosts --json
+foremain sessions accounts  json:json  --refresh --json
+foremain sessions handoff  json:-  <REF> --timeout= --model= --no-restart --dry-run
+foremain sessions ledger  json:-
+foremain sessions ledger record  json:-  --session= --harness= --cwd= --role= --owner= --brief= --name= --loop= --watcher= --no-watchers --doing= --next= --config-dir= --terminal= --bus= --quiet
+foremain sessions ledger close  json:-  <ID> --reason= --bus=
+foremain sessions ledger list  json:json  --all --closed --bus= --json
+foremain sessions ledger run  json:-  --session= --bus=
+foremain sessions ledger run start  json:-  --id= --what= --phase= --resume= --restart= --record=
+foremain sessions ledger run phase  json:-  --id= <PHASE> --resume=
+foremain sessions ledger run end  json:-  --id= --failed --phase=
+foremain sessions ledger seed  json:-  --dry-run --bus=
+foremain sessions checkpoint  json:-  --only= --no-push
+foremain sessions restore  json:-  --dry-run --only= --max-idle-hours= --terminal=
+foremain sessions keeper  json:-
+foremain sessions keeper install  json:-  --apply
+foremain sessions keeper uninstall  json:-  --apply
+foremain sessions keeper status  json:-
+foremain sessions keeper run  json:-  --every= --once --terminal=
+foremain sessions overwatch  json:-
+foremain sessions overwatch enable  json:-  --harness= --skip-permissions --terminal=
+foremain sessions overwatch disable  json:-
+foremain sessions overwatch status  json:-
+foremain worktree  json:-
+foremain worktree reap  json:json  --apply --yes --allow-ignored --idle-days= --skip-open-prs --keep-branches --json
+foremain coldstart  json:-
+foremain coldstart leave  json:-  --repo=
+foremain coldstart check  json:json  --repo= --json --hook=
+foremain coldstart show  json:-  --repo= --path
+foremain coldstart clear  json:-  --repo=
+foremain closeout  json:-
+foremain closeout check  json:json  --track= --repo= --scratch= --json
+foremain next-id  json:json  <KIND> --collisions --fetch --json
+foremain config  json:-
+foremain config get  json:-  <KEY> --default=
+foremain config show  json:json  --json
+foremain config migrate  json:-  --dry-run
+foremain adopt  json:-  --local --bus= --no-master-guards --dry-run
+foremain memory  json:-
+foremain memory seed  json:-  --dir= --project= --harness= --dry-run
+foremain memory budget  json:json  --dir= --project= --harness= --cap-lines= --cap-bytes= --target-bytes= --json
+foremain scratch  json:-
+foremain scratch sweep  json:json  --harness= --root= --hours= --except= --apply --json
+foremain scratch watch  json:-  --harness= --root= --session= --project= --disk-min-gb= --self-max-gb= --every-min= --hook=
+foremain scratch report  json:json  --harness= --root= --json
+foremain pr  json:-
+foremain pr overlap  json:json  <BRANCH> --ignore= --json
+foremain prose  json:-
+foremain prose scan  json:-  <FILE>...
+foremain ci  json:-
+foremain ci track-lint  json:json  --json
+foremain ci instructions-size  json:-  <FILE>... --trip= --target=
+foremain ci agent-refs  json:-  --staged --commits= --census
+foremain ci no-personal  json:json  --root= --needles= --hash-word= --json
+foremain ci ascii-art  json:-  --as= <PATH>...
+foremain fun  json:-  <deck> --at-most= --seed=
+foremain fun deal  json:-  <deck> --at-most= --seed=
+foremain fun check  json:-
+foremain fun weights  json:-  <DECK=N>...
+foremain fun off  json:-
+foremain fun on  json:-
+foremain fun stats  json:-
+foremain loop  json:-
+foremain loop new  json:-  <NAME>
+foremain loop run  json:-  <NAME> --idea= --program= --dry-run
+foremain loop status  json:json  <NAME> --json
+foremain loop stop  json:-  <NAME>
+foremain loop finish  json:-  <NAME>
+foremain code-claims  json:-
+foremain code-claims check  json:json  <FILE> --rev= --json
+foremain scan  json:json  <PATH>... --json
+foremain converge  json:json  --apply --fix-drift --to= --json
+foremain converge init  json:-  <REPO> --signers= --branch= --machine= --replace
+foremain converge status  json:json  --json
+foremain team  json:-
+foremain team create  json:-  <NAME> --state= --endpoint= --organization= --organization-url= --forge-login=
+foremain team invite  json:-  <HANDLE> --state= --out=
+foremain team join  json:-  <INVITE> --endpoint= --forge-login= --out= --no-converge
+foremain team admit  json:-  <REQUEST> --state=
+foremain team remove  json:-  <HANDLE> --state=
+foremain team check-members  json:json  --state= --json
+foremain team signers  json:-  --state= --apply
+foremain team status  json:json  --json --removed=
+foremain forge  json:-
+foremain forge status  json:json  --remote= --json
+foremain forge pr  json:-
+foremain forge pr create  json:json  --title= --body= --head= --base= --remote= --json
+foremain forge pr list  json:json  --state= --head= --mine --limit= --remote= --json
+foremain forge pr checks  json:json  <PR|BRANCH> --remote= --json
+foremain forge pr reviews  json:json  <PR|BRANCH> --remote= --json
+foremain forge pr automerge  json:-  <PR|BRANCH> --on-review --method= --timeout= --remote= --repo= --bus=
+foremain forge note  json:-
+foremain forge note review  json:-  <COMMIT> --state= --push --remote=
+foremain forge note check  json:-  <COMMIT> --name= --state= --push --remote=
+foremain drive  json:-
+foremain drive grant  json:-  <principal> --repo= --harness= --account= --max-mode= --max-turns= --max-budget-usd= --max-sessions= --expires= --ask-first
+foremain drive revoke  json:-  <principal> --stop
+foremain drive list  json:-
+foremain drive start  json:-  --on= --repo= --harness= --account= --brief= --mode= --max-turns= --max-budget-usd= --bus=
+foremain drive send  json:-  --on= <session> <text> --bus=
+foremain drive stop  json:-  --on= <session> --bus=
+foremain drive follow  json:-  <session> --bus=
+foremain drive tick  json:-  --bus=
+foremain drive approve  json:-  <nonce> --bus=
+foremain serve  json:-  --listen= --origin= --bus=
+foremain serve run  json:-  --listen= --origin= --bus=
+foremain serve pair  json:-  --name= --origin=
+foremain serve revoke  json:-  <DEVICE>
+foremain serve service  json:-
+foremain serve service install  json:-  --apply
+foremain serve service uninstall  json:-  --apply
+foremain serve service status  json:-
+foremain serve status  json:json  --json
+foremain audit  json:json  --since= --json --no-save --explain --image= --size= --character= --share
+foremain wait  json:-
+foremain wait pr  json:-  <NUMBER|BRANCH> <until> --remote= --repo= --timeout=
+foremain wait job  json:-  <NAME> --dir= --timeout=
+foremain wait bus  json:-  --from= --topic= --since= --bus= --timeout=
+foremain wait file  json:-  <PATH> --match= --timeout=
+foremain usage  json:json  --by= --json
+foremain usage scan  json:json  --json
+foremain retention  json:json  --days= --apply --json
+foremain otel  json:-
+foremain otel export  json:json  --backfill --since= --out= --json
+foremain otel flush  json:-
+foremain otel report  json:-  --days= --query= --format=
+foremain review  json:-  --harness= --base= --spec= --model= --max-budget-usd= --program= --dry-run
+foremain review inchworm  json:-  --config= --hours= --out-dir= --dry-run
+foremain inchworm  json:-
+foremain inchworm check  json:-  <script> --name= --root= --repo= --commits= --long-after= --max-behind= --dry-run
+foremain inchworm fix  json:-  --root= --fingerprint= --class= --step= --fix= --probe= --path= --by=
+foremain inchworm status  json:json  --root= --json
+foremain dag  json:-
+foremain dag validate  json:-  <file>
+foremain dag status  json:json  <file> --json --offline
+foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
+foremain dag approve  json:-  <file> <node>
+foremain canary  json:-
+foremain canary list  json:-  --catalog= --entries
+foremain canary run  json:-  <CANARY>... --catalog= --write --agent= --model= --transcripts= --pools=
+foremain lab  json:-
+foremain lab plan  json:-  <EXPERIMENT.yaml>
+foremain lab run  json:-  <EXPERIMENT.yaml> --out= --parallel= --backend= --script= --stilted-cmd= --limit= --no-export
+foremain lab report  json:json  <DIR> --clickhouse= --experiment= --iters= --json
+foremain peripheral  json:-
+foremain peripheral resources  json:-
+foremain peripheral resources check  json:-
+foremain peripheral resources watch  json:-
+foremain peripheral resources service  json:-  <verb> --apply
+foremain peripheral fingerprint  json:-  --cwd= --compact
+foremain peripheral diff  json:json  <A> <B> --json
+foremain peripheral fleet  json:json  --hosts= --exec= --against= --no-otel --json

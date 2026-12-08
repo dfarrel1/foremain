@@ -341,3 +341,74 @@ fn design_references_are_in_long_help_only() {
         "Experiments"
     );
 }
+
+/// One line per visible command path: the path, whether it takes `--json`
+/// (`json`, `format` for `--format json`, or `-`), then its arguments.
+fn surface_lines(c: &clap::Command, path: &str, out: &mut Vec<String>) {
+    let mut json = "-";
+    let mut args = Vec::new();
+    for a in c.get_arguments() {
+        if a.is_hide_set() || matches!(a.get_id().as_str(), "help" | "version") {
+            continue;
+        }
+        let takes = !a.is_positional() && a.get_action().takes_values();
+        if a.get_long() == Some("json") {
+            json = "json";
+        } else if a.get_long() == Some("format")
+            && a.get_possible_values()
+                .iter()
+                .any(|v| v.get_name() == "json")
+        {
+            json = "format";
+        }
+        let name = if a.is_positional() {
+            let v = a
+                .get_value_names()
+                .and_then(|v| v.first())
+                .map_or_else(|| a.get_id().to_string(), ToString::to_string);
+            let many = matches!(a.get_action(), clap::ArgAction::Append)
+                || a.get_num_args().is_some_and(|n| n.max_values() > 1);
+            format!("<{v}>{}", if many { "..." } else { "" })
+        } else {
+            let flag = a.get_long().map_or_else(
+                || format!("-{}", a.get_short().unwrap_or('?')),
+                |l| format!("--{l}"),
+            );
+            if takes { format!("{flag}=") } else { flag }
+        };
+        args.push(name);
+    }
+    out.push(
+        format!("{path}  json:{json}  {}", args.join(" "))
+            .trim_end()
+            .to_owned(),
+    );
+    for s in c.get_subcommands().filter(|s| !s.is_hide_set()) {
+        surface_lines(s, &format!("{path} {}", s.get_name()), out);
+    }
+}
+
+#[test]
+fn command_surface_matches_its_golden_file() {
+    let path = format!(
+        "{}/tests/fixtures/cli-surface.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut lines = Vec::new();
+    surface_lines(&foremain::command(), "foremain", &mut lines);
+    let got = lines.join("\n") + "\n";
+    if std::env::var_os("FOREMAIN_UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &got).unwrap();
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{path}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1"));
+    assert_eq!(
+        got, want,
+        "the command surface changed; run with FOREMAIN_UPDATE_GOLDEN=1 to accept a deliberate change"
+    );
+    assert!(
+        lines.len() > 100,
+        "surface walk found {} paths",
+        lines.len()
+    );
+}
