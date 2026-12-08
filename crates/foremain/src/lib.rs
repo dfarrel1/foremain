@@ -16,6 +16,7 @@ pub mod automerge;
 pub mod bus;
 pub mod bus_status;
 pub mod bus_watch;
+pub mod canary_cmd;
 pub mod claims;
 pub mod code_claims_cmd;
 pub mod config_cmd;
@@ -428,6 +429,12 @@ pub const SURFACE: &[Group] = &[
         verbs: &["check", "fix", "status"],
     },
     Group {
+        name: "canary",
+        area: Area::Tools,
+        about: "Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)",
+        verbs: &["list", "run"],
+    },
+    Group {
         name: "lab",
         area: Area::Tools,
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
@@ -564,6 +571,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["config", verb] => ["get", "show", "migrate"].contains(verb),
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
+        ["canary", verb] => canary_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
         ["drive", verb] => drive_cmd::BUILT.contains(verb),
@@ -588,6 +596,7 @@ fn own_command(name: &str) -> Option<Command> {
         "otel" => otel::command(),
         "review" => review::command(),
         "inchworm" => inchworm_cmd::command(),
+        "canary" => canary_cmd::command(),
         "lab" => lab::command(),
         "scan" => scan_cmd::command(),
         "loop" => loop_cmd::command(),
@@ -936,6 +945,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
         ("inchworm", _) => inchworm_cmd::run(gm),
+        ("canary", _) => canary_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("wait", _) => wait_cmd::run(gm),
         ("adapter", _) => adapter_cmd::run(gm),

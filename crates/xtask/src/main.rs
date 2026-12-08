@@ -170,6 +170,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<Finding>(),
         entry::<foremain_core::peripheral::Fingerprint>(),
         entry::<foremain_core::recover::Summary>(),
+        entry::<foremain_core::runtime_priors::Catalog>(),
         entry::<SessionRecord>(),
         entry::<foremain_core::session_view::Snapshot>(),
         entry::<TeamDirectory>(),
