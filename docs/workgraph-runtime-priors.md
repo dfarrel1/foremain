@@ -28,8 +28,10 @@ basis), or **assumed** (not confirmed; the evidence in section 3 updates it). Ea
 verified. Behaviour IDs (A1, R4, ...) are stable; new behaviours get new IDs.
 
 **Status:** written: this catalog, the hazards table and the evidence mapping.
-Designed, not built: the owner-state model of section 4 in `crates/workgraph`,
-and the catalog data file, canaries and version watchers of section 5.
+Built: the catalog data file and the canaries of section 5 (design 44).
+Written: the hazards loaded as rate priors in `crates/workgraph`. Designed,
+not built: the owner-state model of section 4 and the version watchers of
+section 5.
 
 ## 1. Runtime behaviours
 
@@ -586,8 +588,11 @@ a prior rate, a set of signals that reveal it, and the action it calls for. The
 reconciler picks the action from the most probable state, not from the age of
 the silence alone.
 
-**Status:** designed, not built. The catalog on this page is written; the code
-that loads it is the next change.
+**Status:** the catalog on this page is written, and its hazards are loaded as
+rate priors (gamma distributions weighted by verification age and version) in
+`crates/workgraph` ([workgraph.md](workgraph.md), "Rate priors"). The owner
+states, observation model, decisions and observation log below are designed,
+not built.
 
 ### Owner states
 
