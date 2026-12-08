@@ -93,13 +93,7 @@ pub fn default_root() -> PathBuf {
 }
 
 fn mtime(p: &Path) -> Option<u64> {
-    fs::metadata(p)
-        .ok()?
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs())
+    foremain_sys::fsx::mtime(p).and_then(|t| u64::try_from(t).ok())
 }
 
 /// Every session directory under the root.

@@ -264,12 +264,9 @@ fn size(p: &Path) -> u64 {
     fs::metadata(p).map_or(0, |m| m.len())
 }
 
+/// A file's modification time, 0 when it cannot be read.
 fn mtime(p: &Path) -> i64 {
-    fs::metadata(p)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+    foremain_sys::fsx::mtime(p).unwrap_or(0)
 }
 
 /// Cursors that start at the end of every record: history is the backfill's.

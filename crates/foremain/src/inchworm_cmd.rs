@@ -127,9 +127,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
 }
 
 fn now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let secs = foremain_sys::clock::since_epoch().as_secs();
     foremain_core::time::utc_seconds(i64::try_from(secs).unwrap_or(0))
 }
 

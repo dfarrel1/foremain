@@ -18,6 +18,7 @@ use std::fs;
 use std::path::Path;
 
 use foremain_core::session_view::{HELD, HELD_BOUND_SECS, HELD_STALLED, Row, SAME_FAILURE, View};
+use foremain_sys::fsx::mtime;
 
 /// The relay counts as up while `STATUS` is younger than this (seconds).
 pub const RELAY_FRESH_SECS: i64 = 60;
@@ -25,10 +26,6 @@ pub const RELAY_FRESH_SECS: i64 = 60;
 /// rows lists one that passed for 10 minutes, one that failed until a
 /// session names it, and settles waits on jobs against all of them.
 pub const DONE_SHOWN_SECS: i64 = 24 * 3600;
-
-fn mtime(p: &Path) -> Option<i64> {
-    super::collect::file_mtime(p)
-}
 
 /// The last non-empty line of a job's `run.log` (its last 400 bytes).
 fn last_line(p: &Path) -> String {

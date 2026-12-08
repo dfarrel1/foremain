@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use foremain_sys::fsx::mtime;
 use foremain_sys::proc::Outcome;
 use serde::Deserialize;
 use serde_json::Value;
@@ -295,11 +296,6 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             walk(&p, out);
         }
     }
-}
-
-fn mtime(p: &Path) -> Option<i64> {
-    let t = std::fs::metadata(p).ok()?.modified().ok()?;
-    i64::try_from(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()).ok()
 }
 
 fn short(s: &str, n: usize) -> String {

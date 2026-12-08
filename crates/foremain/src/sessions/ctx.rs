@@ -260,9 +260,7 @@ impl std::fmt::Debug for Ctx {
 
 /// Seconds since the epoch.
 pub fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    foremain_sys::clock::unix_secs()
 }
 
 /// Load the user config, then fill gaps from today's lens config

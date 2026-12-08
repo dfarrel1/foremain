@@ -137,9 +137,7 @@ fn audit(env: &[(String, String)], r: &guard::Refusal) {
     let Some(dir) = state::state_dir_in(|k| get(k).map(str::to_owned)) else {
         return;
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    let now = foremain_sys::clock::unix_secs();
     let line = serde_json::json!({
         "schema_version": 1,
         "at": foremain_core::session::rfc3339(now),

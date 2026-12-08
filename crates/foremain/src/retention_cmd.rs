@@ -137,9 +137,7 @@ fn now_of(m: &ArgMatches) -> Result<i64, String> {
             .map(|t| t.unix)
             .ok_or_else(|| format!("--now {s} is not an RFC 3339 time"));
     }
-    Ok(std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0)))
+    Ok(foremain_sys::clock::unix_secs())
 }
 
 /// What retention does to each store file at `cutoff`; removes when `apply`.

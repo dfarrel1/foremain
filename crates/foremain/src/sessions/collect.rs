@@ -15,6 +15,7 @@ use foremain_adapters::transcripts::{self, Transcript};
 use foremain_core::session::{SessionRecord, SessionState};
 use foremain_core::session_view::{self, LabelFacts, Row};
 use foremain_core::time::Timestamp;
+use foremain_sys::fsx::mtime;
 use serde_json::Value;
 
 use super::ctx::{Ctx, account_name};
@@ -29,11 +30,6 @@ pub const REGISTRY_LIVE_SECS: i64 = 12 * 3600;
 /// A working entry whose last event is older than this is shown idle: its
 /// session most likely died mid-turn.
 pub const REGISTRY_WORKING_SECS: i64 = 600;
-
-fn mtime(p: &Path) -> Option<i64> {
-    let m = fs::metadata(p).ok()?.modified().ok()?;
-    i64::try_from(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()).ok()
-}
 
 /// Read the tail of a transcript: `(text, partial)`.
 pub fn read_tail(p: &Path, max: u64) -> Option<(String, bool)> {
@@ -487,11 +483,6 @@ fn claude_transcripts_path<'a>(
 /// Parse an ISO timestamp to Unix seconds (0 when it does not parse).
 pub fn iso_secs(s: Option<&str>) -> i64 {
     s.and_then(Timestamp::parse).map_or(0, |t| t.unix)
-}
-
-/// File modification time, Unix seconds.
-pub fn file_mtime(p: &Path) -> Option<i64> {
-    mtime(p)
 }
 
 #[cfg(test)]

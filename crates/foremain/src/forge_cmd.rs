@@ -12,7 +12,7 @@
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::marker::Effective;
@@ -637,9 +637,7 @@ fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
     if !known {
         return ExitCode::from(2);
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let now = foremain_sys::clock::since_epoch().as_secs();
     let cwd = std::env::current_dir().unwrap_or_else(|_| repo.top.clone());
     let floor = PlainGit::new(&cwd, &remote, &repo.trunk());
     let rec = match floor.add_note(

@@ -14,6 +14,7 @@ use foremain_core::peripheral::{
     FileSig, Fingerprint, HarnessContext, HookEvent, MemorySig, Plugin, ProjectContext,
     SCHEMA_VERSION, SessionCwd, Skill, short_hash,
 };
+use foremain_sys::fsx::mtime;
 use serde_json::Value;
 
 /// `<program> --version`, first line.
@@ -118,13 +119,6 @@ pub fn tilde(home: &Path, path: &Path) -> String {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),
     }
-}
-
-fn mtime(p: &Path) -> Option<i64> {
-    let m = fs::metadata(p).ok()?.modified().ok()?;
-    m.duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_secs()).ok())
 }
 
 fn file_sig(home: &Path, p: &Path) -> Option<FileSig> {

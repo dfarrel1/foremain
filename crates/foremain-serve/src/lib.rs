@@ -23,9 +23,7 @@ pub mod webpush;
 
 /// Seconds since the Unix epoch.
 pub fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    foremain_sys::clock::unix_secs()
 }
 
 /// `n` random bytes as lowercase hex.

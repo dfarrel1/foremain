@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use foremain_core::marker::Effective;
 use foremain_git::Outcome;
@@ -64,9 +64,7 @@ pub fn git_t(dir: &Path, args: &[&str], timeout: Duration) -> Result<String, Str
 
 /// Seconds since the Unix epoch.
 pub fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    foremain_sys::clock::since_epoch().as_secs()
 }
 
 /// Print a refusal or error as what, why and the fix; exit 2.

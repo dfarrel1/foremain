@@ -422,9 +422,7 @@ pub fn trust_entry(key: &SigningKey, m: &Machine) -> (String, TrustEntry) {
 }
 
 pub fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    foremain_sys::clock::unix_secs()
 }
 
 // ---------- log queries ----------

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_forge::{Check, CheckState, Detected, Op, Pr, PrState, Support};
@@ -503,11 +503,7 @@ pub(crate) fn forge_error(e: &foremain_forge::ForgeError) -> Result<Seen, String
 }
 
 pub(crate) fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_secs()).ok())
-        .unwrap_or(0)
+    foremain_sys::clock::unix_secs()
 }
 
 fn bus_probe(m: &ArgMatches) -> Result<Probe, String> {
