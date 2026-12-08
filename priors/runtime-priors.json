@@ -504,7 +504,7 @@
     {
       "id": "A11",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
       "claim": "Session-bus delivery is a hook that runs only at session start and prompt submit.",
@@ -972,7 +972,7 @@
       "observed_on": "relay records",
       "verified_at": "2026-12-08",
       "verified_by": "measured",
-      "claim": "57.6% exit 0, 24.3% exit 1, 9.8% cancelled, 3.0% relay error, 2.5% exit 3, 0.7% refused.",
+      "claim": "57.6% exit 0, 24.3% exit 1, 9.8% cancelled, 3.0% relay error, 2.5% exit 3, 0.7% refused, 2.1% ten other exit codes.",
       "state": "current"
     },
     {
@@ -1043,55 +1043,55 @@
     {
       "id": "G1",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "Events name up to eight recipients by session id, track, agent name or party; a changed session id stops collecting its messages.",
+      "claim": "Events name up to eight recipients by session id, track, agent name or party; an event addressed to a session id reaches only that id, so a session whose id changed stops collecting its messages.",
       "state": "current"
     },
     {
       "id": "G2",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "Delivery happens only at session start or prompt submit; an idle session sees nothing until something types into it.",
+      "claim": "Delivery into a session's context happens only at session start or prompt submit; an idle session sees nothing until something types into it or it reads the bus itself.",
       "state": "current"
     },
     {
       "id": "G2",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "Acknowledgements are events referring to another event; each session keeps a byte-offset read cursor.",
+      "claim": "Acknowledgements are events referring to another event by id or timestamp; each session keeps a byte-offset read cursor per namespace.",
       "state": "current"
     },
     {
       "id": "G3",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "Levels are info, warn, urgent; addressed events and warn or urgent broadcasts arrive in full, others as a count.",
+      "claim": "Levels are info, warn, urgent; each delivery shows at most 5 info, 8 warn and 20 urgent or addressed events within 16 KB, each limit set by an environment variable.",
       "state": "current"
     },
     {
       "id": "G4",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "Each machine keeps an append-only JSONL log; a daemon replicates signed events over mutual TLS, with an ssh copy every 2 min.",
+      "claim": "Each machine keeps an append-only JSONL log per namespace; the daemon replicates signed events over mutual TLS and, while the link is degraded, copies missing lines over ssh every 60 s.",
       "state": "current"
     },
     {
       "id": "G5",
       "component": "bus",
-      "observed_on": "bus design",
+      "observed_on": "bus in this repository, foremain 0.1.0",
       "verified_at": "2026-12-08",
       "verified_by": "doc",
-      "claim": "The log is archived monthly by rename and never pruned; clients read from their cursor to the end.",
+      "claim": "The log is archived by rename when its month ends; `foremain retention` removes archived months older than the retention period; clients read from their cursor to the end.",
       "state": "current"
     },
     {
