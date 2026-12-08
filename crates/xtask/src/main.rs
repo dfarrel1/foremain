@@ -23,6 +23,10 @@
 //! - `isolation-e2e --bin-dir <dir> --image <image>`: two OS users in one
 //!   container; the second can read none of the first's foremAIn state
 //!   (design 39.8).
+//! - `docs-check [--write]`: fail when the generated tables of
+//!   `docs/commands.md` differ from the `foremain` command tree (`--write`
+//!   regenerates them), when a doc names a `foremain` command that does not
+//!   exist, or when a relative link or anchor in the docs reaches nothing.
 //! - `eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run]`:
 //!   run the `evals/` cases through Codex CLI, with and without the skills,
 //!   and grade them (design 15.5).
@@ -31,6 +35,7 @@
 //! - `eval-coverage`: fail when a skill has fewer than three eval cases or no
 //!   over-application case (design 15.5).
 
+mod docs_check;
 mod eval_codex;
 mod eval_coverage;
 mod eval_published;
@@ -104,11 +109,15 @@ fn main() -> ExitCode {
             forge,
         ] => team_e2e::drills(bin, image, forge),
         ["isolation-e2e", "--bin-dir", bin, "--image", image] => isolation_e2e::run(bin, image),
+        ["docs-check"] => git_files(&root).and_then(|f| docs_check::run(&root, &f, false)),
+        ["docs-check", "--write"] => {
+            git_files(&root).and_then(|f| docs_check::run(&root, &f, true))
+        }
         ["eval-codex", rest @ ..] => eval_codex::main(&root, rest),
         ["eval-published"] => eval_published::main(&root),
         ["eval-coverage"] => eval_coverage::main(&root),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | docs-check [--write] | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage"
                 .into(),
         ),
     };
