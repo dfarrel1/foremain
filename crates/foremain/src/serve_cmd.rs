@@ -107,7 +107,7 @@ pub fn command() -> Command {
 
 /// The `serve:` section of the user config.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct Conf {
+pub(crate) struct Conf {
     listen: Option<String>,
     origin: Option<String>,
     tls: bool,
@@ -121,7 +121,7 @@ struct Conf {
     include_text: bool,
 }
 
-fn conf(paths: &foremain_sys::paths::Paths) -> Result<Conf, String> {
+pub(crate) fn conf(paths: &foremain_sys::paths::Paths) -> Result<Conf, String> {
     let Ok(dir) = paths.config() else {
         return Ok(Conf::default());
     };

@@ -163,7 +163,7 @@ pub fn home_findings(home: &Path) -> Vec<(&'static str, Vec<String>)> {
 }
 
 /// `security.isolation: required` in `${XDG_CONFIG_HOME}/foremain/config.yaml`.
-fn isolation_required(config: &Path) -> bool {
+pub(crate) fn isolation_required(config: &Path) -> bool {
     std::fs::read_to_string(config)
         .ok()
         .and_then(|t| serde_norway::from_str::<serde_norway::Value>(&t).ok())
