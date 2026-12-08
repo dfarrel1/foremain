@@ -2,7 +2,7 @@
 //! failure counts per claim, and the hold on `foremain asks raise` after a
 //! claim fails twice.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::io::Write as _;
 use std::path::Path;

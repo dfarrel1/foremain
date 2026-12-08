@@ -1,6 +1,6 @@
 //! `foremain config` and `foremain adopt`.
 
-mod inproc;
+use crate::inproc;
 
 use inproc::Fixture;
 

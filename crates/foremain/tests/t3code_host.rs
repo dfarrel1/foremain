@@ -5,7 +5,7 @@
 //! t3code` writes, reports and removes exactly its plugin directory and
 //! launch argument.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

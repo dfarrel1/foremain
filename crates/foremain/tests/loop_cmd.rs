@@ -2,7 +2,7 @@
 //! committed, every other change is restored, a change outside `editable`
 //! restores the whole iteration, and the loop stops at its cap.
 
-mod hook_fixture;
+use crate::hook_fixture;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

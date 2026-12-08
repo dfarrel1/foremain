@@ -6,8 +6,6 @@
 //! the real `gh` is never reached; a test that needs `gh` installs a fake
 //! one that prints canned JSON.
 
-#![allow(dead_code)]
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};

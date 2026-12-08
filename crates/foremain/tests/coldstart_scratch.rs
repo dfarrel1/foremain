@@ -5,7 +5,7 @@
 //! read by the hook script) belong to the hook dispatcher of phase 2 and
 //! are not here.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

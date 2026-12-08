@@ -1,7 +1,7 @@
 //! `foremain track`: behaviour beyond the `work` parity scenarios, including
 //! each deliberate change from `work`.
 
-mod inproc;
+use crate::inproc;
 
 use std::fs;
 
