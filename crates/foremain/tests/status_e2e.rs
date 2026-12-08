@@ -113,27 +113,15 @@ impl Computer {
         String::from_utf8_lossy(&o.stderr).into_owned()
     }
 
+    /// The text of each bus message with topic `status`, oldest first.
     fn status_posts(&self) -> Vec<String> {
-        let o = self.run(&["bus", "tail", "--bus", "b", "--format", "text"]);
-        let text = String::from_utf8_lossy(&o.stdout).into_owned();
-        // Each message is a header line, then its indented body.
-        let mut posts = Vec::new();
-        let mut cur: Option<String> = None;
-        for l in text.lines() {
-            if l.starts_with('[') {
-                if let Some(p) = cur.take() {
-                    posts.push(p);
-                }
-                if l.contains("topic=status ") {
-                    cur = Some(String::new());
-                }
-            } else if let Some(p) = cur.as_mut() {
-                p.push_str(l);
-                p.push('\n');
-            }
-        }
-        posts.extend(cur);
-        posts
+        let o = self.run(&["bus", "tail", "--bus", "b", "--format", "json"]);
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|m| m["topic"] == "status")
+            .map(|m| m["msg"].as_str().unwrap_or_default().to_owned())
+            .collect()
     }
 }
 
@@ -169,7 +157,20 @@ fn status_reads_the_runner_over_ssh_and_the_keeper_posts_only_changes() {
     // First pass: the status is posted.
     let said = c.keeper();
     let posts = c.status_posts();
-    assert_eq!(posts.len(), 1, "{posts:?}\nkeeper:\n{said}");
+    let text_tail = String::from_utf8_lossy(
+        &c.run(&["bus", "tail", "--bus", "b", "--format", "text"])
+            .stdout,
+    )
+    .into_owned();
+    assert_eq!(
+        posts.len(),
+        1,
+        "{posts:?}\nkeeper:\n{said}\ntext tail:\n{text_tail}"
+    );
+    assert!(
+        text_tail.contains("topic=status"),
+        "text tail:\n{text_tail}"
+    );
     assert!(posts[0].contains(&format!("+ {runner}")), "{posts:?}");
     assert!(posts[0].contains(&format!("+ {held}")), "{posts:?}");
 
@@ -183,9 +184,9 @@ fn status_reads_the_runner_over_ssh_and_the_keeper_posts_only_changes() {
     let posts = c.status_posts();
     assert_eq!(posts.len(), 2, "{posts:?}\nkeeper:\n{said}");
     assert!(
-        posts[1].starts_with("  status changed (1 line gone):"),
+        posts[1].starts_with("status changed (1 line gone):"),
         "{posts:?}"
     );
-    assert!(posts[1].contains(&format!("  {runner}")), "{posts:?}");
+    assert!(posts[1].contains(&format!("\n  {runner}")), "{posts:?}");
     assert!(!posts[1].contains("held by"), "{posts:?}");
 }
