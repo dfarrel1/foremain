@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 9 (the pi and Hermes adapters) and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check (17), which is designed, runs against the real harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). Phase 9 (the pi and Hermes adapters) and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check (17), which is designed, runs against the real harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are written. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -4121,3 +4121,42 @@ Bus messages are posted as agent `dag-<program>` under the person's own `owner` 
 ### 43.10 Security
 
 The graph holds no secret: validation refuses credential shapes, and a predicate names a token only by the environment variable it is read from. `command_exit0` runs read-only and offline unless the node grants the network. GitHub predicates use the configured read token and only read. The reconciler never merges, pushes, cancels or deletes; its writes are its own state folder, bus messages, asks, and text typed into a session's pane under the `wake` grant.
+
+## 44. Runtime priors and canaries
+
+**Status:** written. The catalog, its schema, `foremain canary list` and `foremain canary run` with five canaries are written; version watchers, the daily schedule and loading the catalog as priors in the work graph are designed.
+
+What agent CLIs, the tools around them and our own orchestration layer do changes with releases, and sometimes on the server side with no release. The work graph's reconciler reads those behaviours as priors, so they are kept as tested data: `priors/runtime-priors.json` (schema `runtime-priors.v1`), shipped in the binary.
+
+### 44.1 The catalog
+
+| Field | Meaning |
+|---|---|
+| `components[]` | each component an entry names: `name`, `owner` (`vendor` or `own`), and `recheck_days` when it differs from the default (14 for a vendor component, 30 for our own) |
+| `entries[].id` | the behaviour ID: a layer letter and a number (`A2`); several entries can share one |
+| `entries[].component` | the component that exhibits it |
+| `entries[].observed_on` | the version it was seen on; absent when never observed |
+| `entries[].verified_at` | UTC date of the last check that confirmed it; absent when never checked |
+| `entries[].verified_by` | `doc`, `measured`, `canary` or `inferred` |
+| `entries[].claim` | the behaviour, one sentence |
+| `entries[].canary` | the canary that checks it, when one exists |
+| `entries[].state` | `current`, `stale` or `drifted`, as last written |
+
+An entry is read as **drifted** when its state says so, **stale** when it was never checked or its last check is older than its component's interval, and **current** otherwise. Its prior weight is `2^(-age / 30 days)`, times 0.25 when its component's version changed since the check, and zero when drifted or never checked: an unchecked assumption carries no weight.
+
+### 44.2 Canaries
+
+| Canary | Kind | Asserts |
+|---|---|---|
+| `a1-pane-shell-after-exit` | active | after the agent CLI exits in a throwaway tmux pane (two Ctrl-C), the pane's foreground command is the shell |
+| `a2-resume-keeps-id` | active | a headless session resumed with `--resume` reports the same session id; two short turns on `--model` (default `haiku`) |
+| `a6-usage-limit-record` | passive | the newest usage-limit record in the Claude Code transcripts has `error: rate_limit`, a numeric `quotaLimits.resetsAt`, and text the accounts view's limit reader parses |
+| `r4-long-job-held` | self | `foremain inchworm check` (38) holds a job expected to run three hours whose class failed with no recorded fix, and names the failure |
+| `r7-pool-tools` | self | every host of each pool in a pools file has the pool's tools; pools are deployment configuration, so it skips without `--pools` |
+
+A canary that cannot run here (no agent CLI, no tmux, no record, no pools file) skips and says why. `foremain canary run --catalog <file> --write` records the results in that file: a pass sets `verified_at` to today, `verified_by` to `canary`, the state to `current` and `observed_on` to the version the canary saw; a failure sets the state to `drifted`. A run never changes a claim. The exit code is 1 when a canary failed.
+
+| Command | Does |
+|---|---|
+| `foremain canary list [--catalog <file>] [--entries]` | The canaries, the catalog's entries by state today; `--entries` lists each entry with its state and weight |
+| `foremain canary run [<canary>...] [--catalog <file> [--write]] [--agent <cmd>] [--model <m>] [--transcripts <dir>] [--pools <file>]` | Runs the named canaries, or all of them |
