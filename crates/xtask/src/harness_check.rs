@@ -15,7 +15,7 @@
 //! | bus in | a code word posted to the bus before the session comes back in its first answer |
 //! | bus out | the agent posts a token with `foremain bus post` and it is in the bus file |
 //! | ask | the agent raises an ask, it is answered from outside, and the answer comes back in its next reply |
-//! | cold start | a token from the repository's cold-start marker is in its first answer |
+//! | cold start | a token from the repository's cold-start marker reaches the session's context (its transcript; the prompt never names it) or its first answer |
 //! | skills | asked for a skill, it names one from `skills/` |
 //! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
 //! | audit | `foremain audit --json` over the session's own transcript counts one session and as many model calls as the transcript has requests |
@@ -939,10 +939,18 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
             second_text.contains(&answer)
         ),
     ));
+    // The feature is the injection: the token reaches the model's context
+    // at session start (the harness's transcript records it; the prompt
+    // never names it). Whether the model then repeats it is the model's.
+    let in_context = transcript
+        .as_ref()
+        .and_then(|t| fs::read_to_string(t).ok())
+        .is_some_and(|t| t.contains(&cold));
+    let in_answer = first_text.contains(&cold);
     checks.push(check(
         "cold start",
-        first_text.contains(&cold),
-        format!("{cold} in the first answer: {}", first_text.contains(&cold)),
+        in_context || in_answer,
+        format!("{cold} in the session's context: {in_context}; in the first answer: {in_answer}"),
     ));
     if d.skills {
         let skills: Vec<String> = fs::read_dir(root.join("skills"))
