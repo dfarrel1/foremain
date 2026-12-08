@@ -1,65 +1,55 @@
-/* The shared header and footer (site/tools/src/nav.rs writes them into every page).
-   Colours and fonts are the design system's tokens (site/design/system.css), which every page links first;
-   a dark-only page follows through its color-scheme. No script. */
-.fm-nav, .fm-foot { --fm-ink: var(--ink); --fm-quiet: var(--quiet); --fm-accent: var(--accent); --fm-bg: var(--paper);
+/* The shared footer, and the group menus inside the header (site/tools/src/nav.rs writes both into every page;
+   the header's own layout is assets/sitenav.css). Colours and fonts are the design system's tokens
+   (site/design/system.css), which every page links first; a dark-only page follows through its color-scheme. */
+.fm-groups, .fm-foot { --fm-ink: var(--ink); --fm-quiet: var(--quiet); --fm-accent: var(--accent); --fm-bg: var(--paper);
   --fm-panel: var(--panel); --fm-rule: var(--rule); --fm-link: var(--link); --fm-mono: var(--mono); --fm-sans: var(--sans);
-  box-sizing: border-box; color: var(--fm-ink); }
-.fm-nav *, .fm-foot * { box-sizing: border-box; }
-.fm-nav ul, .fm-foot ul { list-style: none; margin: 0; padding: 0; max-width: none; }
-.fm-nav li, .fm-foot li { margin: 0; max-width: none; }
-.fm-nav a:focus-visible, .fm-foot a:focus-visible, .fm-gb:focus-visible, .fm-toggle:focus-visible + .fm-menu { outline: 3px solid var(--fm-accent); outline-offset: 2px; }
+  box-sizing: border-box; }
+.fm-menu { --fm-ink: var(--ink); --fm-panel: var(--panel); --fm-rule: var(--rule); --fm-sans: var(--sans); --fm-accent: var(--accent); }
+.fm-foot * { box-sizing: border-box; }
+.fm-foot ul { list-style: none; margin: 0; padding: 0; max-width: none; }
+.fm-foot li { margin: 0; max-width: none; }
+.fm-foot a:focus-visible, .fm-gb:focus-visible, .fm-p a:focus-visible, .fm-toggle:focus-visible + .fm-menu { outline: 3px solid var(--fm-accent); outline-offset: 2px; }
 
-/* header: wordmark, the page's name, four group menus */
-.fm-nav { position: relative; z-index: 50; display: flex; align-items: center; justify-content: flex-start; gap: 6px 14px;
-  max-width: 1400px; margin: 0 auto; padding: 12px 24px; min-height: 60px; font: 15px/1.4 var(--fm-sans); }
-.fm-home { color: var(--fm-ink); text-decoration: none; font: 700 18px var(--fm-mono); white-space: nowrap; }
-.fm-home span, .fm-home b { font: inherit; letter-spacing: normal; }
-.fm-home b { color: var(--fm-accent); }
-.fm-here { color: var(--fm-quiet); font: 15px var(--fm-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.fm-here::before { content: "/"; margin-right: 12px; color: var(--fm-quiet); }
-.fm-groups { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+/* the four group menus: a button each, its panel on hover or focus */
 .fm-g { position: relative; }
-.fm-gb { font: 600 15px var(--fm-sans); color: var(--fm-quiet); background: none; border: 0; border-radius: 3px; padding: 8px 10px; cursor: pointer; }
+.fm-gb { font: 500 15px var(--fm-sans); color: var(--fm-quiet); background: none; border: 0; border-radius: 3px; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
 .fm-gb::after { content: ""; display: inline-block; margin-left: 7px; vertical-align: 3px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
 .fm-g:hover .fm-gb, .fm-g:focus-within .fm-gb { color: var(--fm-ink); }
-.fm-g.fm-in .fm-gb { color: var(--fm-ink); box-shadow: inset 0 -3px 0 var(--fm-accent); }
-.fm-p { display: none; position: absolute; top: 100%; right: 0; width: 360px; padding: 8px; background: var(--fm-panel);
+.fm-g.fm-in .fm-gb { color: var(--fm-ink); }
+.fm-p { display: none; position: absolute; top: 100%; right: 0; width: 360px; padding: 8px; background: var(--fm-panel); line-height: 1.4;
   border: 1px solid var(--fm-rule); border-radius: 4px; box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 16%, transparent); }
 .fm-g:hover .fm-p, .fm-g:focus-within .fm-p { display: block; }
 .fm-p > li > a { display: block; padding: 8px 10px; border-radius: 3px; text-decoration: none; color: var(--fm-ink); }
 .fm-p > li > a:hover { background: var(--fm-bg); }
 .fm-p b { display: block; font-weight: 700; }
-.fm-p span { display: block; color: var(--fm-quiet); font-size: 14px; }
+.fm-p span { display: block; color: var(--fm-quiet); font-size: 14px; font-weight: 400; }
 .fm-p a[aria-current="page"] { background: var(--fm-bg); box-shadow: inset 3px 0 0 var(--fm-accent); }
-.fm-kids { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 10px 8px; font-size: 14px; }
+.fm-kids { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 10px 8px; font-size: 14px; font-weight: 400; }
 .fm-kids a { color: var(--fm-link); }
 .fm-kids a[aria-current="page"] { color: var(--fm-ink); font-weight: 700; text-decoration-color: var(--fm-accent); }
-.fm-gh { color: var(--fm-quiet); text-decoration: none; font-weight: 600; padding: 8px 10px; }
-.fm-gh:hover { color: var(--fm-ink); }
 .fm-toggle { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.fm-menu { display: none; margin-left: auto; cursor: pointer; border: 1px solid var(--fm-rule); border-radius: 3px; padding: 6px 14px;
+.fm-menu { display: none; cursor: pointer; border: 1px solid var(--fm-rule); border-radius: 3px; padding: 6px 14px;
   font: 700 15px var(--fm-sans); color: var(--fm-ink); background: var(--fm-panel); }
 .fm-menu .fm-c { display: none; }
 
 /* phone: one button opens the same groups full screen */
 @media (max-width: 900px) {
-  .fm-nav { padding: 10px 16px; }
+  .sitenav { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--paper); }
   .fm-menu { display: block; }
   .fm-groups { display: none; }
   .fm-toggle:checked ~ .fm-menu { position: fixed; top: 10px; right: 16px; z-index: 1001; }
   .fm-toggle:checked ~ .fm-menu .fm-o { display: none; }
   .fm-toggle:checked ~ .fm-menu .fm-c { display: inline; }
-  .fm-toggle:checked ~ .fm-groups { display: block; position: fixed; inset: 0; z-index: 1000; overflow-y: auto;
-    background: var(--fm-bg); padding: 64px 16px 32px; }
+  .fm-toggle:checked ~ .fm-groups { display: block; position: fixed; inset: 0; z-index: 1000; overflow-y: auto; margin: 0;
+    background: var(--fm-bg); padding: 64px 16px 32px; font-size: 15px; }
   .fm-g { margin-bottom: 18px; }
   .fm-gb { pointer-events: none; padding: 0 0 6px; font: 700 13px var(--fm-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--fm-accent); }
   .fm-gb::after { content: none; }
-  .fm-g.fm-in .fm-gb { box-shadow: none; color: var(--fm-accent); }
+  .fm-g.fm-in .fm-gb { color: var(--fm-accent); }
   .fm-p { display: block; position: static; width: auto; padding: 0; border: 0; box-shadow: none; background: none; border-top: 1px solid var(--fm-rule); }
   .fm-p > li { border-bottom: 1px solid var(--fm-rule); }
   .fm-p > li > a { padding: 10px 4px; }
   .fm-kids { padding: 0 4px 12px 18px; font-size: 15px; gap: 6px 16px; }
-  .fm-gh { display: inline-block; padding: 8px 4px; }
   body:has(.fm-toggle:checked) { overflow: hidden; }
 }
 
@@ -76,7 +66,7 @@
 .fm-map a:hover { text-decoration: underline; }
 .fm-map a[aria-current="page"] { color: var(--fm-ink); font-weight: 700; }
 @media (max-width: 900px) { .fm-foot { padding: 0 16px 32px; } .fm-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media print { .fm-nav, .fm-foot { display: none; } }
+@media print { .fm-foot { display: none; } }
 
 /* the home page's showcase: one tile per page, in the nav's groups (written by site/tools nav --write) */
 .fm-show .fm-tg { font: 700 13px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); margin: 28px 0 10px; }
@@ -95,7 +85,6 @@
 .fm-tiles span { display: block; padding: 0 14px 14px; color: var(--quiet); font-size: 15px; line-height: 1.45; }
 
 /* the compact lockup (site/assets/brand/lockup-*.svg) in the header and the footer */
-.fm-home { display: inline-flex; align-items: center; gap: 8px; }
 .fm-mark { display: block; width: auto; height: 40px; flex: none; }
 .fm-lockup { display: inline-block; margin: 0 0 12px; line-height: 0; }
 .fm-foot-mark { display: block; width: auto; height: 56px; }

@@ -11,11 +11,15 @@
 </head>
 <body>
 <!-- nav:start -->
+<link rel="stylesheet" href="../../assets/sitenav.css">
 <link rel="stylesheet" href="../../assets/nav.css">
-<header class="fm-nav">
-<a class="fm-home" href="../../index.html"><img class="fm-mark fm-l" src="../../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="../../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a><span class="fm-here">Why the middle is hard</span>
+<script src="../../assets/sitenav.js" defer></script>
+<header class="sitenav">
+<div class="sitenav__bar">
+<a class="sitenav__brand" href="../../index.html"><img class="fm-mark fm-l" src="../../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="fm-mark fm-d" src="../../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a>
+<div class="sitenav__links"><nav class="sitenav__sections" aria-label="On this page"><a class="sitenav__link" href="#domain">The domain</a><a class="sitenav__link" href="#feel">By feel</a><a class="sitenav__link" href="#cases">Cases</a><a class="sitenav__link" href="#ends">The two ends</a><a class="sitenav__link" href="#open">Unsolved</a><a class="sitenav__link" href="#refs">Sources</a></nav></div>
 <input type="checkbox" id="fm-open" class="fm-toggle" aria-label="Open the menu of pages"><label for="fm-open" class="fm-menu"><span class="fm-o">Menu</span><span class="fm-c">Close</span></label>
-<nav class="fm-groups" aria-label="foremAIn pages">
+<nav class="sitenav__site fm-groups" aria-label="foremAIn pages">
 <div class="fm-g"><button type="button" class="fm-gb">The tool</button><ul class="fm-p">
 <li><a href="../../audit/index.html"><b>Audit</b><span>Where a week of agent time went, from your own records</span></a></li>
 <li><a href="../../index.html#top"><b>Top and sessions</b><span>Every session on every computer in one terminal view</span></a></li>
@@ -38,8 +42,9 @@
 <li><a href="../../security/index.html"><b>Security evidence</b><span>Each security and privacy control, its status and its test</span></a></li>
 <li><a href="../../design/index.html"><b>Design system</b><span>The colours, type and components every page is built from</span></a></li>
 </ul></div>
-<a class="fm-gh" href="https://github.com/dfarrel1/foremain">GitHub</a>
 </nav>
+<a class="sitenav__gh" href="https://github.com/dfarrel1/foremain"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82a7.6 7.6 0 0 0-4 0C3.49 1.13 2.82 1.35 2.82 1.35c-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a>
+</div>
 </header>
 <!-- nav:end -->
 

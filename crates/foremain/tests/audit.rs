@@ -365,6 +365,41 @@ fn fixture_logs_give_the_expected_receipt() {
 }
 
 #[test]
+fn calls_over_200k_are_counted_by_role() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fixture(home);
+    // No recorded role: the session edited files, so it is a worker.
+    let v = json_of(&audit(home, &["--json", "--no-save"], None));
+    let rows = v["over_budget_by_role"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["role"], "worker");
+    assert_eq!(rows[0]["calls_over"], 1);
+    assert_eq!(rows[0]["tokens_over"], 300_005);
+    assert_eq!(rows[0]["routine_over"], 1);
+    // A role recorded in the ledger names it.
+    let entry = foremain_core::continuity::Entry {
+        session_id: "c-1".into(),
+        role: foremain_core::continuity::Role::Lead,
+        ..Default::default()
+    };
+    write(
+        home,
+        "state/foremain/continuity/ledger/c-1.json",
+        &serde_json::to_string(&entry).unwrap(),
+    );
+    let o = audit(home, &["--no-save"], None);
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("CONTEXT OVER 200K, BY ROLE"), "{text}");
+    assert!(
+        text.contains("lead: 1 call over 200k in 1 session"),
+        "{text}"
+    );
+    let v = json_of(&audit(home, &["--json", "--no-save"], None));
+    assert_eq!(v["over_budget_by_role"][0]["role"], "lead");
+}
+
+#[test]
 fn no_text_from_the_logs_reaches_any_output() {
     let d = tempfile::tempdir().unwrap();
     fixture(d.path());
@@ -472,11 +507,12 @@ fn terminal_leads_with_the_biggest_findings_and_their_fixes() {
     assert!(at("CODE THE AGENTS WROTE") < at("THE REST"));
     assert!(at("THE REST") < at("Read-only"));
     assert!(at("CODE THE AGENTS WROTE") < at("HABITS, COUNTED"));
-    assert!(at("HABITS, COUNTED") < at("THE REST"));
+    assert!(at("HABITS, COUNTED") < at("CONTEXT OVER 200K, BY ROLE"));
+    assert!(at("CONTEXT OVER 200K, BY ROLE") < at("THE REST"));
     assert_eq!(
         text.matches("Fix: ").count(),
-        6,
-        "three findings, the code block and two habits:\n{text}"
+        7,
+        "three findings, the code block, two habits and the by-role block:\n{text}"
     );
     assert!(text.contains("of tokens"), "{text}");
     assert!(text.contains("Measured: "), "{text}");

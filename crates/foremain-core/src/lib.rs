@@ -54,6 +54,7 @@ pub mod redact;
 pub mod removed;
 pub mod resubmit;
 pub mod retention;
+pub mod runtime_priors;
 pub mod schema;
 pub mod scratch;
 pub mod session;

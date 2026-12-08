@@ -1,0 +1,1460 @@
+{
+  "schema_version": 1,
+  "components": [
+    {
+      "name": "claude-code",
+      "owner": "vendor"
+    },
+    {
+      "name": "codex-cli",
+      "owner": "vendor"
+    },
+    {
+      "name": "gemini-cli",
+      "owner": "vendor"
+    },
+    {
+      "name": "antigravity-cli",
+      "owner": "vendor"
+    },
+    {
+      "name": "handoff",
+      "owner": "own"
+    },
+    {
+      "name": "claude-api",
+      "owner": "vendor"
+    },
+    {
+      "name": "bus",
+      "owner": "own"
+    },
+    {
+      "name": "account-rotator",
+      "owner": "own"
+    },
+    {
+      "name": "claude-agent-sdk",
+      "owner": "vendor"
+    },
+    {
+      "name": "claude-managed-agents",
+      "owner": "vendor"
+    },
+    {
+      "name": "mcp-spec",
+      "owner": "vendor"
+    },
+    {
+      "name": "tmux",
+      "owner": "vendor"
+    },
+    {
+      "name": "orchestration",
+      "owner": "own"
+    },
+    {
+      "name": "launcher",
+      "owner": "own"
+    },
+    {
+      "name": "relay",
+      "owner": "own"
+    },
+    {
+      "name": "foremain",
+      "owner": "own"
+    },
+    {
+      "name": "merge-queue",
+      "owner": "own"
+    },
+    {
+      "name": "ci-watcher",
+      "owner": "own"
+    },
+    {
+      "name": "stall-detector",
+      "owner": "own"
+    },
+    {
+      "name": "build-limiter",
+      "owner": "own"
+    },
+    {
+      "name": "host",
+      "owner": "own"
+    }
+  ],
+  "entries": [
+    {
+      "id": "A1",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code `-p` exits 0 on success, non-zero on failure, 143 on SIGTERM with no result for the open turn.",
+      "state": "current"
+    },
+    {
+      "id": "A1",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex `exec` exits 1 on a non-retrying error, a failed or interrupted turn, or a failed required MCP server; else 0.",
+      "state": "current"
+    },
+    {
+      "id": "A1",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Gemini CLI headless exits 0, 1 (API), 41 (auth), 42 (input), 44 (sandbox), 52 (config), 53 (turn limit), 54 (tool), 55 (untrusted), 130 (cancel).",
+      "state": "current"
+    },
+    {
+      "id": "A1",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Antigravity print mode without a TTY has exited 0 with empty stdout, including on server 429s.",
+      "state": "current"
+    },
+    {
+      "id": "A1",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "71 of 311 interactive sessions span two or more CLI versions, so their process restarted at least once.",
+      "state": "current"
+    },
+    {
+      "id": "A1",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.339; tmux 3.6",
+      "verified_by": "inferred",
+      "claim": "After the agent exits in a terminal pane, the pane's foreground command is the shell again.",
+      "canary": "a1-pane-shell-after-exit",
+      "state": "current"
+    },
+    {
+      "id": "A2",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`--resume` and `--continue` keep the id and append to the same file; `--fork-session`, `/branch` and `/clear` start a new id.",
+      "canary": "a2-resume-keeps-id",
+      "state": "current"
+    },
+    {
+      "id": "A2",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "A new-id continuation leaves a `continued-in` record in the old file or `forkedFrom` on copied records in the new one.",
+      "state": "current"
+    },
+    {
+      "id": "A2",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0; Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`codex fork` copies a session under a new id; Antigravity `-c` silently starts a new conversation if the last id is gone.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code 1M models compact near 367K tokens (400K window by default); 200K models compact at 200K; with auto-compact off, the session stops.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Compaction keeps system prompt, CLAUDE.md, rules, memory, the plan, five recent files and skill bodies; the rest becomes a summary.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex compacts at `model_auto_compact_token_limit`; `ContextWindowExceeded` ends the turn and is never retried.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Gemini CLI compresses at half the context window by default (`model.compressionThreshold` 0.5).",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Antigravity's compaction threshold is fixed and reported near 500K tokens.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Workers send HANDOFF near 150K tokens; the lead restarts them fresh from their resume note.",
+      "state": "current"
+    },
+    {
+      "id": "A3",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "45% of interactive sessions compact at least once; first compaction at median 3.2 h (p10 65 min, p90 14.6 h).",
+      "state": "current"
+    },
+    {
+      "id": "A4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Background work cut off by a restart appears as a note in the resumed transcript; no turn starts until the next prompt.",
+      "state": "current"
+    },
+    {
+      "id": "A4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "inferred",
+      "claim": "Whether finished background work starts a turn in an idle interactive session is not documented.",
+      "state": "current"
+    },
+    {
+      "id": "A4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code `-p` takes one more turn per finished background command, then stops leftovers after 10 min idle.",
+      "state": "current"
+    },
+    {
+      "id": "A4",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex `notify` runs a program on `agent-turn-complete` with thread id and last message.",
+      "state": "current"
+    },
+    {
+      "id": "A5",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code shows a trust dialog on first interactive start in a folder; `-p` and SDK runs never do.",
+      "state": "current"
+    },
+    {
+      "id": "A5",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`claude agents --json` gives `state` (working, blocked, done, failed, stopped) and `waitingFor` (permission prompt, input needed, dialog open).",
+      "state": "current"
+    },
+    {
+      "id": "A5",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "On persistent 429, interactive Gemini CLI opens a model-fallback dialog that blocks until answered.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Subscription limits run on 5-hour and weekly windows; a stop shows `Usage limit reached · limit resets <time>`, then auto-continues at reset, at most three times.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "inferred",
+      "claim": "`-p` and SDK runs at a plan limit end with an error result.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "Each stop writes an `isApiErrorMessage` record with `error: rate_limit` and reset text, repeated on every re-attempt.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0; Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex ends the turn with \"Try again at <time>\" and never retries; Gemini CLI does not retry quota resets over 30 s away.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`agy usage` prints quota; a 429 `RESOURCE_EXHAUSTED` is reported to block the whole account.",
+      "state": "current"
+    },
+    {
+      "id": "A6",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "A usage-limit stop is written to the transcript as an API error record with error `rate_limit`, a reset time in `quotaLimits.resetsAt` and text naming the reset.",
+      "canary": "a6-usage-limit-record",
+      "state": "current"
+    },
+    {
+      "id": "A7",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code retries up to 10 times with backoff; `-p` emits `system/api_retry` events; silence cut at 300 s (events) or 180 s (first byte).",
+      "state": "current"
+    },
+    {
+      "id": "A7",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "Transcripts hold no 529 or 5xx records: retries are not written, only the final failure.",
+      "state": "current"
+    },
+    {
+      "id": "A7",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0; Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex retries HTTP 4 and streams 5 times, 5 min stream idle limit; Gemini CLI tries 10 times, 5 s backoff doubling to 30 s.",
+      "state": "current"
+    },
+    {
+      "id": "A8",
+      "component": "claude-api",
+      "observed_on": "Claude API docs; Agent SDK docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A refusal is HTTP 200 with `stop_reason: refusal`; SDK and `-p` results carry it and no `structured_output`.",
+      "state": "current"
+    },
+    {
+      "id": "A8",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339; Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Some models re-run a flagged request on a fallback model; with no fallback the transcript gets `model_refusal_no_fallback`.",
+      "state": "current"
+    },
+    {
+      "id": "A8",
+      "component": "claude-code",
+      "verified_by": "inferred",
+      "claim": "After a refusal with no fallback, the turn ends and the session idles at its prompt.",
+      "state": "current"
+    },
+    {
+      "id": "A9",
+      "component": "claude-api",
+      "observed_on": "Claude API docs",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "API cache entries live 5 min, refreshed on use; 1-hour entries cost 2× input to write; reads cost 0.1× or less.",
+      "state": "current"
+    },
+    {
+      "id": "A9",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code's main conversation gets 1 h on a subscription within plan usage, 5 min on API keys; subagents and compaction get 5 min.",
+      "state": "current"
+    },
+    {
+      "id": "A9",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A wake after the TTL, a model switch or a fallback reprocesses the whole history uncached; compacting an old resumed session costs most.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code writes `~/.claude/projects/<cwd-slug>/<session-id>.jsonl`, subagents under `<session>/subagents/`; files over 30 days old are deleted.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The entry format is internal and changes between versions; stable reads are `/export`, `-p` JSON, hook `transcript_path`.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "Every transcript file is named by its session id and holds one session id.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex writes `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`, may compress idle ones to `.jsonl.zst`; `exec --ephemeral` writes none.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Gemini CLI writes `~/.gemini/tmp/<project_hash>/chats/session-*.jsonl` and deletes after 30 days.",
+      "state": "current"
+    },
+    {
+      "id": "A10",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Antigravity keeps `transcript.jsonl` and a SQLite file per conversation.",
+      "state": "current"
+    },
+    {
+      "id": "A11",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code has 34 hook events; exit 2 blocks where blocking is allowed; failures and timeouts let the action proceed unless `onFailure: block`.",
+      "state": "current"
+    },
+    {
+      "id": "A11",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex loads hooks from `~/.codex/hooks.json`, `config.toml` and trusted project layers.",
+      "state": "current"
+    },
+    {
+      "id": "A11",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Session-bus delivery is a hook that runs only at session start and prompt submit.",
+      "state": "current"
+    },
+    {
+      "id": "A12",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code modes: default, acceptEdits, plan, auto, dontAsk, bypassPermissions; `ask` rules, questions and plan approval wait for a human.",
+      "state": "current"
+    },
+    {
+      "id": "A12",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`-p` denies unapproved calls unless a hook or prompt tool approves; auto mode pauses after 3 classifier blocks in a row or 20 total.",
+      "state": "current"
+    },
+    {
+      "id": "A12",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex pairs `approval_policy` with `sandbox_mode` (read-only, workspace-write, danger-full-access); `exec` rejects all approval requests.",
+      "state": "current"
+    },
+    {
+      "id": "A12",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0; Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Gemini CLI turns `ask_user` into deny when headless; Antigravity soft-denies and still exits 0.",
+      "state": "current"
+    },
+    {
+      "id": "A13",
+      "component": "claude-code",
+      "verified_by": "inferred",
+      "claim": "An agent may act other than its brief (misread, momentum, ignored rule, over-correction); no runtime reports it.",
+      "state": "current"
+    },
+    {
+      "id": "A14",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`/loop` and cron tasks fire only while the CLI runs and is idle; missed fires are not replayed; tasks expire after 30 days.",
+      "state": "current"
+    },
+    {
+      "id": "A15",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`--worktree` makes `.claude/worktrees/<name>/`; interactive exit removes a clean unnamed one; `-p` leaves worktree and lock behind.",
+      "state": "current"
+    },
+    {
+      "id": "A16",
+      "component": "claude-code",
+      "verified_by": "inferred",
+      "claim": "The model has no clock; times it writes are its own estimate unless it reads the system clock.",
+      "state": "current"
+    },
+    {
+      "id": "B1",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code stops background tasks at exit, detached ones included; resume does not restore background shells or monitors.",
+      "state": "current"
+    },
+    {
+      "id": "B1",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.220",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A foreground subagent's background command is killed when the subagent ends, despite a promised completion notice.",
+      "state": "current"
+    },
+    {
+      "id": "B1",
+      "component": "account-rotator",
+      "observed_on": "account rotator design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The account rotator resumes a session on another account without its background shells and helpers.",
+      "state": "current"
+    },
+    {
+      "id": "B2",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A background subagent's result arrives as a notification \"in a later turn\".",
+      "state": "current"
+    },
+    {
+      "id": "B2",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.214, 2.1.221",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A subagent that ended its turn is not re-invoked when its background task finishes; output sits on disk.",
+      "state": "current"
+    },
+    {
+      "id": "B2",
+      "component": "claude-code",
+      "observed_on": "Claude Code (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A background subagent can wedge before its first reply: user records only, no assistant record.",
+      "state": "current"
+    },
+    {
+      "id": "B3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Background subagents get fewer tools; their permission prompts surface in the main session, naming the subagent.",
+      "state": "current"
+    },
+    {
+      "id": "B3",
+      "component": "claude-code",
+      "verified_by": "inferred",
+      "claim": "A delegated agent acting beyond its brief leaves no runtime signal of its own.",
+      "state": "current"
+    },
+    {
+      "id": "C1",
+      "component": "claude-agent-sdk",
+      "observed_on": "Agent SDK docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "No SDK-level tool timeout; Bash moves to the background at 120 s; unattended background commands stop at 30 min (up to 2 h).",
+      "state": "current"
+    },
+    {
+      "id": "C1",
+      "component": "claude-agent-sdk",
+      "observed_on": "Agent SDK docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`maxTurns` and `maxBudgetUsd` end a run with `error_max_turns` or `error_max_budget_usd` and no `result`.",
+      "state": "current"
+    },
+    {
+      "id": "C2",
+      "component": "claude-agent-sdk",
+      "observed_on": "Agent SDK docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "On SIGTERM no new calls start and the open turn gets no result record; a crash emits `error_during_execution`.",
+      "state": "current"
+    },
+    {
+      "id": "C2",
+      "component": "claude-agent-sdk",
+      "observed_on": "Agent SDK docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`sessionStore` retries an append 3 times, then emits `mirror_error` and drops the batch.",
+      "state": "current"
+    },
+    {
+      "id": "C2",
+      "component": "claude-managed-agents",
+      "observed_on": "Managed Agents docs (beta 2026-04-01)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Managed Agents checkpoint the sandbox at idle; state lasts 30 days from creation; status is `idle`, `running`, `rescheduling` or `terminated`.",
+      "state": "current"
+    },
+    {
+      "id": "C3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code resume does not restore `--mcp-config`, `--settings`, `--add-dir` or tool allow/deny flags.",
+      "state": "current"
+    },
+    {
+      "id": "C3",
+      "component": "claude-agent-sdk",
+      "verified_by": "inferred",
+      "claim": "Our long-running services (relay, merge-queue script, stall detector) keep the configuration read at start.",
+      "state": "current"
+    },
+    {
+      "id": "D1",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code `-p` waits up to 30 s (`MCP_TIMEOUT`) for servers; a stdio server that fails is skipped; tool search loads tools on demand.",
+      "state": "current"
+    },
+    {
+      "id": "D1",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex gives servers 10 s; `required = true` fails startup; optional servers get 1 s before the tool list is built.",
+      "state": "current"
+    },
+    {
+      "id": "D1",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2026-07-28",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "No handshake: each request carries version and capabilities; a client may call `server/discover` first.",
+      "state": "current"
+    },
+    {
+      "id": "D1",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2025-11-25",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`initialize` then `notifications/initialized` must precede other requests.",
+      "state": "current"
+    },
+    {
+      "id": "D2",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code retries a dropped remote server 5 times, then marks it failed; `-p` restarts a dead stdio server on next call.",
+      "state": "current"
+    },
+    {
+      "id": "D2",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339; Codex CLI 0.172.0; Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Tool call timeouts: Claude Code about 28 h when unset, Codex 60 s, Gemini CLI 10 min.",
+      "state": "current"
+    },
+    {
+      "id": "D2",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2026-07-28",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A broken stream loses the in-flight request, re-sent under a new id; closing an HTTP stream cancels; `ping` is removed.",
+      "state": "current"
+    },
+    {
+      "id": "D2",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2025-11-25",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Streams resume with `Last-Event-ID`; a disconnect is not a cancel; `ping` checks liveness.",
+      "state": "current"
+    },
+    {
+      "id": "D3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code on a 401 refreshes the token, reconnects and retries once before flagging the server.",
+      "state": "current"
+    },
+    {
+      "id": "D3",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2026-07-28",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "OAuth 2.1 on HTTP only; refresh tokens are optional, so without one the interactive login repeats; 403 `insufficient_scope` triggers a scope step-up.",
+      "state": "current"
+    },
+    {
+      "id": "D4",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2026-07-28",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Per request a server sees version, capabilities, optional client name, trace context, arguments and, on HTTP, the bearer token; no session id.",
+      "state": "current"
+    },
+    {
+      "id": "D4",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2025-11-25",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A server may assign `Mcp-Session-Id`, echoed on every request, and end it at any time with a 404.",
+      "state": "current"
+    },
+    {
+      "id": "D4",
+      "component": "mcp-spec",
+      "observed_on": "MCP 2026-07-28",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Servers must check token audience and never pass client tokens upstream; stdio servers read credentials from their environment.",
+      "state": "current"
+    },
+    {
+      "id": "D4",
+      "component": "mcp-spec",
+      "verified_by": "inferred",
+      "claim": "A server does not see the conversation, other servers' tools, approvals, or whether the agent is idle.",
+      "state": "current"
+    },
+    {
+      "id": "E1",
+      "component": "tmux",
+      "observed_on": "tmux 3.6",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`pane_current_command` names the foreground process; `pane_pid` is the first process, usually the shell.",
+      "state": "current"
+    },
+    {
+      "id": "E1",
+      "component": "tmux",
+      "verified_by": "inferred",
+      "claim": "A Node-based agent CLI shows as `node`, so the name alone may not identify the agent.",
+      "state": "current"
+    },
+    {
+      "id": "E2",
+      "component": "tmux",
+      "observed_on": "tmux 3.6",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`send-keys` reads words as key names unless `-l`; send text with `-l`, then Return as a separate call.",
+      "state": "current"
+    },
+    {
+      "id": "E2",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex treats a fast character burst as a paste, so a Return inside it becomes a newline.",
+      "state": "current"
+    },
+    {
+      "id": "E2",
+      "component": "tmux",
+      "observed_on": "third-party TUI report",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A TUI dialog can swallow Return while `send-keys` reports success; keys sent before start-up finishes can be dropped.",
+      "state": "current"
+    },
+    {
+      "id": "E2",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`codex queue --thread <id>` delivers a message without typing into the pane.",
+      "state": "current"
+    },
+    {
+      "id": "E3",
+      "component": "tmux",
+      "observed_on": "tmux 3.6",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Pane `%N`, window `@N` and session `$N` ids hold for the object's life; window and pane indexes renumber.",
+      "state": "current"
+    },
+    {
+      "id": "E4",
+      "component": "tmux",
+      "observed_on": "tmux 3.6",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "`pane_dead` is visible only with `remain-on-exit`; otherwise the pane disappears.",
+      "state": "current"
+    },
+    {
+      "id": "E4",
+      "component": "orchestration",
+      "observed_on": "orchestration layer design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A user service keeps the tmux session alive; its windows and agents do not return after a reboot.",
+      "state": "current"
+    },
+    {
+      "id": "E5",
+      "component": "launcher",
+      "observed_on": "launcher design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The launcher sets model, permission mode and prompt, answers start-up dialogs, and exits with distinct codes for started, dialog stuck, prompt not seen, no input box in 90 s.",
+      "state": "current"
+    },
+    {
+      "id": "E5",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "In a never-trusted folder, Claude Code `-p` connects `.mcp.json` servers unasked, runs project hooks and ignores project allow rules.",
+      "state": "current"
+    },
+    {
+      "id": "E5",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A resumed Codex exec reuses its stored directory and sandbox unless flags come before `resume`.",
+      "state": "current"
+    },
+    {
+      "id": "E5",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "An open inherited stdin pipe can stall Antigravity print mode; `stdin=/dev/null` avoids it.",
+      "state": "current"
+    },
+    {
+      "id": "R1",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A job over 30 min whose class last failed is held until each failure has a recorded fix and a passing probe; re-checked each minute.",
+      "state": "current"
+    },
+    {
+      "id": "R2",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Completion is a one-line `result` file; 143 is cancelled, 255 a host stop, other codes the job's own; no wall-clock limit.",
+      "state": "current"
+    },
+    {
+      "id": "R2",
+      "component": "relay",
+      "observed_on": "relay records",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "57.6% exit 0, 24.3% exit 1, 9.8% cancelled, 3.0% relay error, 2.5% exit 3, 0.7% refused, 2.1% ten other exit codes.",
+      "state": "current"
+    },
+    {
+      "id": "R3",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Up to 10 slots per host, one kept for probes; a job without room returns to the queue with a WAITING note; host start retried 3 times.",
+      "state": "current"
+    },
+    {
+      "id": "R4",
+      "component": "relay",
+      "observed_on": "relay design; relay records",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "Jobs declare expected length and vouching probes; probes run median 0.9 min (p90 24.7), full runs 9.3 min (p90 65.2).",
+      "state": "current"
+    },
+    {
+      "id": "R4",
+      "component": "foremain",
+      "observed_on": "foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A job expected to run over 30 minutes whose class failed with no recorded fix is held, and the hold names the unsolved failure.",
+      "canary": "r4-long-job-held",
+      "state": "current"
+    },
+    {
+      "id": "R5",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Comment lines declare pool, disk, memory, length and probes; credential-shaped text, identical resubmits of a failure and unpushed commits are refused.",
+      "state": "current"
+    },
+    {
+      "id": "R6",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Each job's stage is kept on disk and a restarted relay resumes from it; slot records can disagree with live hosts.",
+      "state": "current"
+    },
+    {
+      "id": "R7",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "inferred",
+      "claim": "Jobs go to the pool they declare; the relay does not check that the host has every tool or credential needed.",
+      "canary": "r7-pool-tools",
+      "state": "current"
+    },
+    {
+      "id": "R8",
+      "component": "relay",
+      "observed_on": "relay design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Machines a run leaves alive keep their slot as a lab for two hours unless renewed; later jobs can share it.",
+      "state": "current"
+    },
+    {
+      "id": "G1",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Events name up to eight recipients by session id, track, agent name or party; an event addressed to a session id reaches only that id, so a session whose id changed stops collecting its messages.",
+      "state": "current"
+    },
+    {
+      "id": "G2",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Delivery into a session's context happens only at session start or prompt submit; an idle session sees nothing until something types into it or it reads the bus itself.",
+      "state": "current"
+    },
+    {
+      "id": "G2",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Acknowledgements are events referring to another event by id or timestamp; each session keeps a byte-offset read cursor per namespace.",
+      "state": "current"
+    },
+    {
+      "id": "G3",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Levels are info, warn, urgent; each delivery shows at most 5 info, 8 warn and 20 urgent or addressed events within 16 KB, each limit set by an environment variable.",
+      "state": "current"
+    },
+    {
+      "id": "G4",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Each machine keeps an append-only JSONL log per namespace; the daemon replicates signed events over mutual TLS and, while the link is degraded, copies missing lines over ssh every 60 s.",
+      "state": "current"
+    },
+    {
+      "id": "G5",
+      "component": "bus",
+      "observed_on": "bus in this repository, foremain 0.1.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The log is archived by rename when its month ends; `foremain retention` removes archived months older than the retention period; clients read from their cursor to the end.",
+      "state": "current"
+    },
+    {
+      "id": "H1",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Only the lead queues, via a 5-min script: not draft, not conflicting, all latest checks passed, non-author verdict on the head.",
+      "state": "current"
+    },
+    {
+      "id": "H1",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "An ejected head is not retried until a new head is pushed; hold and skip lists exclude PRs.",
+      "state": "current"
+    },
+    {
+      "id": "H2",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A reviewer posts PASS or BLOCK naming the PR head; the author's verdict does not count; a later BLOCK wins.",
+      "state": "current"
+    },
+    {
+      "id": "H3",
+      "component": "merge-queue",
+      "verified_by": "inferred",
+      "claim": "A stale branch or stuck check needs an update, rerun or close-reopen before the queue accepts it.",
+      "state": "current"
+    },
+    {
+      "id": "H4",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "PRs are queued by script, not forge auto-merge; a PR the script skips stays unqueued.",
+      "state": "current"
+    },
+    {
+      "id": "H5",
+      "component": "merge-queue",
+      "verified_by": "inferred",
+      "claim": "A forge token missing a scope gets 403 on that call while other calls succeed.",
+      "state": "current"
+    },
+    {
+      "id": "H6",
+      "component": "ci-watcher",
+      "observed_on": "CI watcher design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Changes can pass alone and fail together; the main-branch watcher reverts a commit that turned a passing check red.",
+      "state": "current"
+    },
+    {
+      "id": "H7",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The forge's required checks can differ from the expected set; the queue script requires every latest check.",
+      "state": "current"
+    },
+    {
+      "id": "H8",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Release PRs are queued by hand, only after the fixes they carry have merged.",
+      "state": "current"
+    },
+    {
+      "id": "H9",
+      "component": "merge-queue",
+      "verified_by": "inferred",
+      "claim": "Forge APIs page results, share rate limits across one login, and lag behind head updates.",
+      "state": "current"
+    },
+    {
+      "id": "I1",
+      "component": "ci-watcher",
+      "observed_on": "CI watcher design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Workers wait on CI with one blocking watch; the main-branch watcher reruns an outside-cause failure once.",
+      "state": "current"
+    },
+    {
+      "id": "I2",
+      "component": "ci-watcher",
+      "verified_by": "inferred",
+      "claim": "A hosted CI outage queues or fails checks on every PR at once.",
+      "state": "current"
+    },
+    {
+      "id": "I3",
+      "component": "ci-watcher",
+      "verified_by": "inferred",
+      "claim": "Some gates print their own fix (regenerate, re-sign) that changes committed files only.",
+      "state": "current"
+    },
+    {
+      "id": "I4",
+      "component": "ci-watcher",
+      "verified_by": "inferred",
+      "claim": "Runner capacity caps concurrent jobs; cache misses lengthen runs.",
+      "state": "current"
+    },
+    {
+      "id": "I5",
+      "component": "ci-watcher",
+      "verified_by": "inferred",
+      "claim": "Concurrency groups or duplicate triggers cancel runs and can leave a head with no successful result.",
+      "state": "current"
+    },
+    {
+      "id": "J1",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Each worker has a brief and common rules; its launch prompt points at both plus any resume note.",
+      "state": "current"
+    },
+    {
+      "id": "J2",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A worker blocked over 15 min writes a resume note, records its wait, tells the lead and exits; a 5-min timer resumes it.",
+      "state": "current"
+    },
+    {
+      "id": "J3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "State held only in context is lost at a fresh restart; compaction keeps only listed items (A3).",
+      "state": "current"
+    },
+    {
+      "id": "J4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Two processes resuming one session write one transcript and lose messages; `--fork-session` avoids it.",
+      "state": "current"
+    },
+    {
+      "id": "J5",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Workers report READY FOR REVIEW (PR and head), BLOCKED, DONE, PARKED or HANDOFF; nothing verifies the claim.",
+      "state": "current"
+    },
+    {
+      "id": "J6",
+      "component": "handoff",
+      "observed_on": "protocol design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "An hourly index copies worker, open-item and job state that also lives in the forge, relay and bus.",
+      "state": "current"
+    },
+    {
+      "id": "J7",
+      "component": "merge-queue",
+      "observed_on": "merge-queue script design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Only the lead queues PRs, and release PRs by hand.",
+      "state": "current"
+    },
+    {
+      "id": "K1",
+      "component": "stall-detector",
+      "observed_on": "stall detector design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Every 10 min the stall detector reads forge, relay, bus and panes and applies nine rules with 10–60 min thresholds.",
+      "state": "current"
+    },
+    {
+      "id": "K2",
+      "component": "stall-detector",
+      "observed_on": "stall detector design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Each stall: wake the owner's pane, report to the lead, mark urgent 20 min later, then clear.",
+      "state": "current"
+    },
+    {
+      "id": "K3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "The Claude Code supervisor restarts an unresponsive session after machine sleep; `claude respawn` restarts on request.",
+      "state": "current"
+    },
+    {
+      "id": "K3",
+      "component": "orchestration",
+      "observed_on": "orchestration layer design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "An idle sweep resumes windows whose agent exited; a login-expiry sweep revives sessions on a fallback account.",
+      "state": "current"
+    },
+    {
+      "id": "K4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Transcript mtime and last-record meaning are undocumented, and the format changes between versions.",
+      "state": "current"
+    },
+    {
+      "id": "K5",
+      "component": "stall-detector",
+      "observed_on": "stall detector design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Stall-detector actions need a sentinel file; without it every run is dry but still rewrites its status page.",
+      "state": "current"
+    },
+    {
+      "id": "K5",
+      "component": "antigravity-cli",
+      "observed_on": "Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Antigravity headless soft-denies approvals it cannot get and still exits 0.",
+      "state": "current"
+    },
+    {
+      "id": "L1",
+      "component": "account-rotator",
+      "observed_on": "account rotator design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Every 5 min the rotator reads weekly usage; at a limit prompt it stops the session and resumes the same id on the account with most room.",
+      "state": "current"
+    },
+    {
+      "id": "L2",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0; Gemini CLI docs 0.71.0; Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex `mcp login --no-browser` serves headless hosts; Gemini CLI exits 41 and Antigravity \"authentication required\" instead of hanging.",
+      "state": "current"
+    },
+    {
+      "id": "L3",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex never retries `RefreshTokenFailed` or auth denials; the turn ends.",
+      "state": "current"
+    },
+    {
+      "id": "L3",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.319–2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "measured",
+      "claim": "A credential failing mid-session writes an `authentication_failed` API error record.",
+      "state": "current"
+    },
+    {
+      "id": "L4",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339; Codex CLI 0.172.0; Gemini CLI docs 0.71.0; Antigravity CLI (version not recorded)",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Full-access switches: `bypassPermissions`, Codex `--yolo`, Gemini yolo (command line only), Antigravity `--dangerously-skip-permissions`.",
+      "state": "current"
+    },
+    {
+      "id": "L4",
+      "component": "gemini-cli",
+      "observed_on": "Gemini CLI docs 0.71.0",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Gemini `trust: true` on an MCP server skips confirmation for all its tools.",
+      "state": "current"
+    },
+    {
+      "id": "L5",
+      "component": "codex-cli",
+      "observed_on": "Codex CLI 0.172.0; Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Codex keeps `auth.json` under `CODEX_HOME`; Claude Code stores folder trust in `~/.claude.json`; neither travels with the repo.",
+      "state": "current"
+    },
+    {
+      "id": "M1",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339; Managed Agents docs (beta 2026-04-01); bus design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code kills a background task past 5 GB of output; Managed Agents sandboxes have 10 GB disk; the bus never prunes.",
+      "state": "current"
+    },
+    {
+      "id": "M2",
+      "component": "claude-managed-agents",
+      "observed_on": "Managed Agents docs (beta 2026-04-01); Codex CLI 0.172.0; Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Deleting a Managed Agents session deletes its files; `codex delete` is permanent; Claude Code removes clean unnamed worktrees at exit.",
+      "state": "current"
+    },
+    {
+      "id": "M3",
+      "component": "claude-code",
+      "observed_on": "Claude Code docs, CLI 2.1.339",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Under memory pressure Claude Code stops background tasks of sessions idle 30 min or more.",
+      "state": "current"
+    },
+    {
+      "id": "M3",
+      "component": "build-limiter",
+      "observed_on": "build limiter design",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "A build wrapper allows three heavy builds per machine; others wait with no timeout.",
+      "state": "current"
+    },
+    {
+      "id": "M4",
+      "component": "claude-code",
+      "observed_on": "Claude Code 2.1.148",
+      "verified_at": "2026-12-08",
+      "verified_by": "doc",
+      "claim": "Claude Code `-p` can stay alive after its final text when earlier commands ran in the background.",
+      "state": "current"
+    },
+    {
+      "id": "M4",
+      "component": "host",
+      "verified_by": "inferred",
+      "claim": "Processes started outside the agent (pane wrappers, samplers, relay labs) are not stopped when it exits.",
+      "state": "current"
+    }
+  ]
+}
