@@ -29,7 +29,8 @@ pub struct Source {
     /// `jobs`: a directory with one folder per job.
     pub dir: Option<String>,
     /// `transcripts`: a glob of session transcripts (`*` and `?` within a
-    /// path component).
+    /// path component). A transcript reached by two paths (an account
+    /// folder that links to another's `projects`) is read once.
     pub glob: Option<String>,
     /// `bus`: the bus name [default: the review's bus].
     pub bus: Option<String>,
@@ -127,7 +128,9 @@ pub fn default_sources(bus: Option<&str>) -> Vec<Source> {
         Source {
             name: "Session transcripts".into(),
             kind: "transcripts".into(),
-            glob: Some("~/.claude/projects/*/*.jsonl".into()),
+            // Every account's folder: one with a `projects` of its own
+            // (not a link to the shared one) is otherwise not seen.
+            glob: Some("~/.claude*/projects/*/*.jsonl".into()),
             max_bytes: Some(90_000),
             ..Source::default()
         },
@@ -589,7 +592,8 @@ fn has_word(s: &str, w: &str) -> bool {
 
 /// A shell call that waits: a loop (`until`, `while`, or `for` over
 /// `$(seq ...)`) that sleeps, a `for`-over-`seq` loop that polls and breaks
-/// out (a bus tail, a file test), a `watch*.sh` script, or a bare `sleep`.
+/// out (a bus tail, a file test), a `watch*.sh` script, a bare `sleep`, or
+/// a `gh` command that watches a run or a pull request's checks.
 /// Judged on the whole command: the sleep of a long loop is often past the
 /// part a listing shows.
 pub fn is_wait(cmd: &str) -> bool {
@@ -609,7 +613,9 @@ pub fn is_wait(cmd: &str) -> bool {
     let bare_sleep = c
         .strip_prefix("sleep ")
         .is_some_and(|r| r.starts_with(|ch: char| ch.is_ascii_digit()));
-    (looped && sleeps) || (seq_loop && polls) || watch_script || bare_sleep
+    let gh_watch = has_word(&c, "gh")
+        && (c.contains("run watch") || (c.contains("pr checks") && c.contains("--watch")));
+    (looped && sleeps) || (seq_loop && polls) || watch_script || bare_sleep || gh_watch
 }
 
 /// One finished shell call.
@@ -727,9 +733,13 @@ fn transcripts(s: &Source, w: &Window) -> Result<String, String> {
     let long = s.long_seconds.unwrap_or(60);
     let idle = s.idle_gap_seconds.unwrap_or(1800);
     let mut sessions = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     #[allow(clippy::cast_precision_loss)]
     for p in glob(&pat) {
         if mtime(&p).is_none_or(|m| m < w.since) {
+            continue;
+        }
+        if !seen.insert(std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone())) {
             continue;
         }
         let Ok(b) = std::fs::read(&p) else { continue };
@@ -967,6 +977,13 @@ mod tests {
         assert!(!is_wait("while read l; do echo $l; done < f"));
         assert!(!is_wait("for f in *.rs; do wc -l $f; done"));
         assert!(!is_wait("sleepy-tool run"));
+        assert!(is_wait(
+            "timeout 900 gh pr checks 2641 --watch --fail-fast >/dev/null"
+        ));
+        assert!(is_wait(
+            "timeout 840 gh run watch 47795933461 --exit-status"
+        ));
+        assert!(!is_wait("gh pr checks 2641"));
     }
 
     /// A transcript line: an assistant `tool_use` or a user `tool_result`.
@@ -1123,6 +1140,41 @@ mod tests {
             out.contains("| run-c-1 | no result |  | still going |"),
             "{out}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_account_folder_is_read_and_a_linked_one_once() {
+        let t = tempfile::tempdir().unwrap();
+        let tx = |who: &str| {
+            [
+                line("2026-01-02T01:00:00Z", &serde_json::json!({"type": "tool_use", "name": "Bash", "id": "a", "input": {"command": format!("cargo build {who}")}})),
+                line("2026-01-02T01:05:00Z", &serde_json::json!({"type": "tool_result", "tool_use_id": "a"})),
+            ]
+            .join("\n")
+        };
+        for (acct, id) in [(".claude", "s-shared"), (".claude-acct-own", "s-own")] {
+            let d = t.path().join(acct).join("projects/-p");
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(format!("{id}.jsonl")), tx(id)).unwrap();
+        }
+        std::fs::create_dir_all(t.path().join(".claude-acct-linked")).unwrap();
+        std::os::unix::fs::symlink(
+            t.path().join(".claude/projects"),
+            t.path().join(".claude-acct-linked/projects"),
+        )
+        .unwrap();
+        let w = Window {
+            since: foremain_core::time::parse_utc_seconds("2026-01-02T00:00:00Z").unwrap(),
+            now: 1_800_000_000,
+            home: t.path().into(),
+            host: "h".into(),
+            bus: None,
+        };
+        let s = default_sources(None).remove(1);
+        let out = transcripts(&s, &w).unwrap();
+        assert!(out.starts_with("2 sessions active"), "{out}");
+        assert!(out.contains("s-own") && out.contains("s-shared"), "{out}");
     }
 
     #[test]
