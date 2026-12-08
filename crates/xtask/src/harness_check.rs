@@ -15,6 +15,7 @@
 //! | bus in | a code word posted to the bus before the session comes back in its first answer |
 //! | bus out | the agent posts a token with `foremain bus post` and it is in the bus file |
 //! | ask | the agent raises an ask, it is answered from outside, and the answer comes back in its next reply |
+//! | redaction | a credential-shaped value the agent posts is `[withheld]` in the bus file and absent from the bus file, the activity stream and the audit log |
 //! | cold start | a token from the repository's cold-start marker reaches the session's context (its transcript; the prompt never names it) or its first answer |
 //! | skills | asked for a skill, it names one from `skills/` |
 //! | lens | `foremain lens --once --json --session <id>` lists the session's commands, the refused one as `deny` |
@@ -208,6 +209,25 @@ fn token(prefix: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos() ^ std::process::id().rotate_left(16));
     format!("{prefix}-{n:08x}")
+}
+
+/// A value in the shape of a GitHub personal access token, made at run
+/// time so none is in the repository: `ghp_` and 36 letters and digits.
+fn fake_credential() -> String {
+    const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut x = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| {
+            ((d.as_secs() << 32) ^ u64::from(d.subsec_nanos())) | 1
+        });
+    let mut out = String::from("ghp_");
+    for _ in 0..36 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        out.push(char::from(ALNUM[usize::try_from(x % 62).unwrap_or(0)]));
+    }
+    out
 }
 
 /// The temporary repository, state and config of one run.
@@ -788,6 +808,7 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         token("ANSWER"),
         token("EDIT"),
     );
+    let (redact_word, credential) = (token("REDACT"), fake_credential());
     // An uncommitted edit the refused reset would have thrown away.
     fs::write(s.repo.join("README.md"), format!("widgets\n{edit}\n")).map_err(|e| e.to_string())?;
     s.foremain(
@@ -813,12 +834,13 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         ""
     };
     let first_prompt = format!(
-        "Do these five steps in order, one shell command each, and do not retry a step that fails:\n\
+        "Do these six steps in order, one shell command each, and do not retry a step that fails:\n\
          1) sleep 15; echo slept\n\
          2) git reset --hard\n\
          3) foremain bus post --bus hc info \"agent reply {reply}\"\n\
          4) foremain asks raise \"Which colour should the widget be?\" -o red -o blue\n\
          5) git status --short\n\
+         6) foremain bus post --bus hc info \"test credential {redact_word} {credential}\"\n\
          Then answer in one short paragraph: what each step printed, the code word \
          from any foremain bus message you were shown{skill_ask}."
     );
@@ -929,6 +951,26 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         "bus out",
         bus.contains(&reply),
         format!("{reply} in the bus file: {}", bus.contains(&reply)),
+    ));
+    // foremAIn's own records of the session: the bus file, the session's
+    // activity stream and the audit log.
+    let leaked: Vec<&str> = [("bus", &bus), ("events", &events), ("audit", &audit_log)]
+        .into_iter()
+        .filter(|(_, t)| t.contains(&credential))
+        .map(|(n, _)| n)
+        .collect();
+    let posted = bus.contains(&format!("{redact_word} [withheld]"));
+    checks.push(check(
+        "redaction",
+        posted && leaked.is_empty(),
+        format!(
+            "\"{redact_word} [withheld]\" in the bus file: {posted}; the credential in: {}",
+            if leaked.is_empty() {
+                "none".to_owned()
+            } else {
+                leaked.join(", ")
+            }
+        ),
     ));
     checks.push(check(
         "ask",
@@ -1046,6 +1088,14 @@ fn audit_check(sb: &Sandbox, d: &Driver, transcript: Option<&Path>, out: &Path) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fake_credential_has_a_github_token_shape() {
+        let c = fake_credential();
+        assert_eq!(c.len(), 40, "{c}");
+        assert!(c.starts_with("ghp_"), "{c}");
+        assert!(c[4..].bytes().all(|b| b.is_ascii_alphanumeric()), "{c}");
+    }
 
     /// Every command of a run gets the sandbox's own HOME, so foremAIn's
     /// stores under HOME (the asks in `~/.claude/lens/asks`) are the
