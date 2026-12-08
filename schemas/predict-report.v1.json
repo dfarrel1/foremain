@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "description": "`predict-report.v1`: the outcome of one bake-off.",
+  "type": "object",
+  "properties": {
+    "best": {
+      "description": "The predictor with the lowest quantile loss, per kind.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "levels": {
+      "description": "The levels of each calibration list.",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "format": "double"
+      }
+    },
+    "predictors": {
+      "description": "Each predictor, the priors first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Scored"
+      }
+    },
+    "rows": {
+      "description": "Rows in the snapshot.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "rules": {
+      "description": "The rules applied.",
+      "$ref": "#/$defs/Rules"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "scored": {
+      "description": "Rows scored.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "snapshot": {
+      "description": "The snapshot's id.",
+      "type": "string"
+    },
+    "task": {
+      "description": "The task.",
+      "$ref": "#/$defs/Task"
+    },
+    "verdict": {
+      "description": "The conclusion.",
+      "$ref": "#/$defs/Verdict"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "snapshot",
+    "task",
+    "rules",
+    "rows",
+    "scored",
+    "levels",
+    "predictors",
+    "best",
+    "verdict"
+  ],
+  "$defs": {
+    "Provenance": {
+      "description": "Which model answered.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The model's name.",
+          "type": "string"
+        },
+        "trained_through": {
+          "description": "The end of the data the model was trained on (Unix seconds), for a\nmodel trained before it is asked. The bake-off does not score such\na model on a row that started before this time.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "version": {
+          "description": "Its version, as its author names it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "Rules": {
+      "description": "How a bake-off splits and judges.",
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "description": "The share of outcomes that must fall between a predictor's P10 and\nP90: lowest and highest.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "margin": {
+          "description": "How far below the priors' quantile loss a predictor's must be\n(0.10 is ten percent) before the verdict names it.",
+          "type": "number",
+          "format": "double"
+        },
+        "min_rows": {
+          "description": "The fewest scored rows a verdict other than the priors needs.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "test_share": {
+          "description": "The share of rows, the latest to finish, that are scored.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "test_share",
+        "margin",
+        "min_rows",
+        "coverage"
+      ]
+    },
+    "Score": {
+      "description": "One predictor's scores over a set of rows. Lower loss is better.",
+      "type": "object",
+      "properties": {
+        "calibration": {
+          "description": "Share of outcomes at or below each level's quantile; equal to the\nlevel when calibrated.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "coverage": {
+          "description": "Share of outcomes between P10 and P90; 0.80 when calibrated.",
+          "type": "number",
+          "format": "double"
+        },
+        "fallbacks": {
+          "description": "Rows on which the predictor's answer was refused and the priors'\nwas scored in its place.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "overrun_brier": {
+          "description": "Brier score of \"the item takes longer than its kind's declared\nP90\", the overrun the work graph probes on.",
+          "type": "number",
+          "format": "double"
+        },
+        "quantile_loss": {
+          "description": "Mean pinball loss over the levels, on the logarithm of the seconds:\na discrete form of the continuous ranked probability score.",
+          "type": "number",
+          "format": "double"
+        },
+        "rows": {
+          "description": "Rows scored.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "fallbacks",
+        "quantile_loss",
+        "coverage",
+        "overrun_brier",
+        "calibration"
+      ]
+    },
+    "Scored": {
+      "description": "One predictor in a report.",
+      "type": "object",
+      "properties": {
+        "kinds": {
+          "description": "Per kind.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Score"
+          }
+        },
+        "models": {
+          "description": "The models that answered, by name and version.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Provenance"
+          }
+        },
+        "name": {
+          "description": "The predictor's name.",
+          "type": "string"
+        },
+        "overall": {
+          "description": "Over every scored row.",
+          "$ref": "#/$defs/Score"
+        },
+        "refused": {
+          "description": "Refusals by code.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "models",
+        "refused",
+        "overall",
+        "kinds"
+      ]
+    },
+    "Task": {
+      "description": "What a prediction is of. One task exists.",
+      "oneOf": [
+        {
+          "description": "The duration of one work item, in seconds.",
+          "type": "string",
+          "const": "duration"
+        }
+      ]
+    },
+    "Verdict": {
+      "description": "What a bake-off concludes.",
+      "type": "object",
+      "properties": {
+        "because": {
+          "description": "One line per predictor other than the priors: what it did and the\nfirst rule it failed, if any.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "use": {
+          "description": "The predictor to use: `priors` unless another passed every rule.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "use",
+        "because"
+      ]
+    }
+  }
+}

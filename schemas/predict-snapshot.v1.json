@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Snapshot",
+  "description": "`predict-snapshot.v1`: finished work, frozen. `id` is the SHA-256 of\nthe kinds and rows, so a report names exactly the history it scored.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "SHA-256 of `task`, `kinds` and `rows` as compact JSON, lowercase hex.",
+      "type": "string"
+    },
+    "kinds": {
+      "description": "The kinds the rows name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SnapshotKind"
+      }
+    },
+    "rows": {
+      "description": "Finished items, ordered by `ended`, then `started`, then `kind`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SnapshotRow"
+      }
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "task": {
+      "description": "What the rows are durations of.",
+      "$ref": "#/$defs/Task"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "task",
+    "kinds",
+    "rows"
+  ],
+  "$defs": {
+    "PriorSecs": {
+      "description": "A kind's declared prior, in seconds.",
+      "type": "object",
+      "properties": {
+        "median": {
+          "description": "Median duration.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "p90": {
+          "description": "90th percentile.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "weight": {
+          "description": "Observations the prior counts as.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "median",
+        "p90",
+        "weight"
+      ]
+    },
+    "SnapshotKind": {
+      "description": "One kind in a snapshot.",
+      "type": "object",
+      "properties": {
+        "prior": {
+          "description": "Its declared prior.",
+          "$ref": "#/$defs/PriorSecs"
+        },
+        "source": {
+          "description": "Where its durations were read from.",
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "prior"
+      ]
+    },
+    "SnapshotRow": {
+      "description": "One finished work item in a snapshot.",
+      "type": "object",
+      "properties": {
+        "ended": {
+          "description": "When it finished (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "description": "Its kind.",
+          "type": "string"
+        },
+        "started": {
+          "description": "When it started.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ended",
+        "started",
+        "kind"
+      ]
+    },
+    "Source": {
+      "description": "Where a kind's durations are read from (docs/workgraph.md).",
+      "oneOf": [
+        {
+          "description": "The relay's run records.",
+          "type": "string",
+          "const": "relay"
+        },
+        {
+          "description": "Merged pull requests, opened to merged.",
+          "type": "string",
+          "const": "prs"
+        },
+        {
+          "description": "Successful CI runs.",
+          "type": "string",
+          "const": "ci"
+        },
+        {
+          "description": "The graph's own finished nodes.",
+          "type": "string",
+          "const": "graph"
+        }
+      ]
+    },
+    "Task": {
+      "description": "What a prediction is of. One task exists.",
+      "oneOf": [
+        {
+          "description": "The duration of one work item, in seconds.",
+          "type": "string",
+          "const": "duration"
+        }
+      ]
+    }
+  }
+}

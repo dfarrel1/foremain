@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Response",
+  "description": "One response line.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The request's `id`.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "model": {
+      "description": "Which model answered.",
+      "$ref": "#/$defs/Provenance"
+    },
+    "quantiles": {
+      "description": "The duration (seconds) at each requested level.",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "format": "double"
+      }
+    },
+    "v": {
+      "description": "Always [`WIRE_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "quantiles",
+    "model"
+  ],
+  "$defs": {
+    "Provenance": {
+      "description": "Which model answered.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The model's name.",
+          "type": "string"
+        },
+        "trained_through": {
+          "description": "The end of the data the model was trained on (Unix seconds), for a\nmodel trained before it is asked. The bake-off does not score such\na model on a row that started before this time.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "version": {
+          "description": "Its version, as its author names it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ]
+    }
+  }
+}
