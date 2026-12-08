@@ -39,6 +39,8 @@ mod config;
 mod converge;
 #[path = "doctor_home.rs"]
 mod doctor_home;
+#[path = "drive_e2e.rs"]
+mod drive_e2e;
 #[path = "forge.rs"]
 mod forge;
 #[path = "fun_cli.rs"]
@@ -93,6 +95,8 @@ mod sessions_ledger;
 mod sessions_parity;
 #[path = "skills_commands.rs"]
 mod skills_commands;
+#[path = "t3code_host.rs"]
+mod t3code_host;
 #[path = "team_asks_claims.rs"]
 mod team_asks_claims;
 #[path = "team_e2e.rs"]
