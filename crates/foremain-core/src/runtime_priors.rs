@@ -243,30 +243,30 @@ pub struct Outcome {
 }
 
 /// Days since 1970-01-01 of a `YYYY-MM-DD` date.
-pub fn date_days(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+pub fn date_days(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return None;
     }
-    let num = |r: std::ops::Range<usize>| -> Option<i64> {
-        let part = s.get(r)?;
+    let num = |range: std::ops::Range<usize>| -> Option<i64> {
+        let part = text.get(range)?;
         if !part.bytes().all(|c| c.is_ascii_digit()) {
             return None;
         }
         part.parse().ok()
     };
-    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
-    let days_in = match m {
+    let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let days_in = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
         2 => 28,
         _ => return None,
     };
-    if d < 1 || d > days_in {
+    if day < 1 || day > days_in {
         return None;
     }
-    Some(days_from_civil(y, m, d))
+    Some(days_from_civil(year, month, day))
 }
 
 /// Read and validate a catalog.
@@ -469,7 +469,11 @@ mod tests {
     fn the_bundled_catalog_is_sound_and_in_its_file_form() {
         let c = parse(BUNDLED).unwrap();
         assert!(c.entries.len() > 100);
-        assert_eq!(c.to_file_text(), BUNDLED, "priors/runtime-priors.json is not in canonical form");
+        assert_eq!(
+            c.to_file_text(),
+            BUNDLED,
+            "priors/runtime-priors.json is not in canonical form"
+        );
     }
 
     #[test]
@@ -477,7 +481,9 @@ mod tests {
         let c = parse(BUNDLED).unwrap();
         for k in CANARIES {
             assert!(
-                c.entries.iter().any(|e| e.canary.as_deref() == Some(k.name)),
+                c.entries
+                    .iter()
+                    .any(|e| e.canary.as_deref() == Some(k.name)),
                 "{} checks no entry",
                 k.name
             );
@@ -489,7 +495,14 @@ mod tests {
         assert_eq!(date_days("1970-01-01"), Some(0));
         assert_eq!(date_days("2026-12-08"), Some(days_from_civil(2026, 12, 8)));
         assert_eq!(date_days("2024-02-29"), Some(days_from_civil(2024, 2, 29)));
-        for bad in ["2026-02-29", "2026-13-01", "2026-1-01", "26-12-08", "2026-12-0x", ""] {
+        for bad in [
+            "2026-02-29",
+            "2026-13-01",
+            "2026-1-01",
+            "26-12-08",
+            "2026-12-0x",
+            "",
+        ] {
             assert_eq!(date_days(bad), None, "{bad}");
         }
     }
@@ -535,7 +548,13 @@ mod tests {
         let s: Vec<_> = c.entries.iter().map(|e| c.state_on(e, today)).collect();
         assert_eq!(
             s,
-            [State::Current, State::Stale, State::Stale, State::Current, State::Drifted]
+            [
+                State::Current,
+                State::Stale,
+                State::Stale,
+                State::Current,
+                State::Drifted
+            ]
         );
         c.components[0].recheck_days = Some(30);
         assert_eq!(c.state_on(&c.entries[1], today), State::Current);

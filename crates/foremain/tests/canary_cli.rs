@@ -57,11 +57,7 @@ fn list_names_every_canary_and_counts_the_bundled_catalog() {
     }
     assert!(s.contains("catalog on "), "{s}");
     let e = foremain(&["canary", "list", "--entries"], &[]);
-    assert!(
-        out(&e).contains("canary a2-resume-keeps-id"),
-        "{}",
-        out(&e)
-    );
+    assert!(out(&e).contains("canary a2-resume-keeps-id"), "{}", out(&e));
 }
 
 #[test]
@@ -101,7 +97,10 @@ fn a2_pass_verifies_its_entry_and_a_failure_marks_it_drifted() {
         .iter()
         .find(|e| e.canary.as_deref() == Some("a2-resume-keeps-id"))
         .expect("entry");
-    assert_eq!(e.verified_by, foremain_core::runtime_priors::VerifiedBy::Canary);
+    assert_eq!(
+        e.verified_by,
+        foremain_core::runtime_priors::VerifiedBy::Canary
+    );
     assert_eq!(e.observed_on.as_deref(), Some("9.9.9 (Fake Agent)"));
 
     let o = foremain(&args, &[("FAKE_NEW_ID", "99999999-0000")]);
@@ -120,16 +119,35 @@ fn a2_pass_verifies_its_entry_and_a_failure_marks_it_drifted() {
 #[test]
 fn a_missing_agent_skips_and_bad_input_exits_2() {
     let o = foremain(
-        &["canary", "run", "a2-resume-keeps-id", "--agent", "/nonexistent/agent"],
+        &[
+            "canary",
+            "run",
+            "a2-resume-keeps-id",
+            "--agent",
+            "/nonexistent/agent",
+        ],
         &[],
     );
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
-    assert!(out(&o).starts_with("skip a2-resume-keeps-id"), "{}", out(&o));
+    assert!(
+        out(&o).starts_with("skip a2-resume-keeps-id"),
+        "{}",
+        out(&o)
+    );
     let o = foremain(&["canary", "run", "no-such-canary"], &[]);
     assert_eq!(o.status.code(), Some(2), "{}", out(&o));
-    assert!(out(&o).contains("fix: one of a1-pane-shell-after-exit"), "{}", out(&o));
+    assert!(
+        out(&o).contains("fix: one of a1-pane-shell-after-exit"),
+        "{}",
+        out(&o)
+    );
     let o = foremain(&["canary", "run", "r4-long-job-held", "--write"], &[]);
-    assert_eq!(o.status.code(), Some(2), "--write needs --catalog: {}", out(&o));
+    assert_eq!(
+        o.status.code(),
+        Some(2),
+        "--write needs --catalog: {}",
+        out(&o)
+    );
 }
 
 #[test]
@@ -138,7 +156,20 @@ fn a1_in_a_real_tmux_pane_when_tmux_is_installed() {
         eprintln!("skipped: tmux not installed");
         return;
     }
-    let o = foremain(&["canary", "run", "a1-pane-shell-after-exit", "--agent", "cat"], &[]);
+    let o = foremain(
+        &[
+            "canary",
+            "run",
+            "a1-pane-shell-after-exit",
+            "--agent",
+            "cat",
+        ],
+        &[],
+    );
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
-    assert!(out(&o).starts_with("pass a1-pane-shell-after-exit"), "{}", out(&o));
+    assert!(
+        out(&o).starts_with("pass a1-pane-shell-after-exit"),
+        "{}",
+        out(&o)
+    );
 }

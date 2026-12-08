@@ -50,6 +50,7 @@ Tools:
   loop         The keep/discard loop
   review       Read-only review of this change in a fresh headless turn; `review inchworm`: the daily doctrine review
   inchworm     The inchworm gate for runs over 30 minutes
+  canary       Check the runtime priors catalog against the agent CLIs, tools and layers it describes
   lab          Controlled experiments on teams of agents
 
 Audit:

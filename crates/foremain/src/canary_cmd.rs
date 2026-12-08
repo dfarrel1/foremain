@@ -21,9 +21,10 @@ pub const BUILT: &[&str] = &["list", "run"];
 /// The `canary` command tree.
 pub fn command() -> Command {
     let catalog = || {
-        Arg::new("catalog").long("catalog").value_name("FILE").help(
-            "A runtime-priors.v1 catalog file [default: the catalog this release ships]",
-        )
+        Arg::new("catalog")
+            .long("catalog")
+            .value_name("FILE")
+            .help("A runtime-priors.v1 catalog file [default: the catalog this release ships]")
     };
     Command::new("canary")
         .about("Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)")
@@ -197,9 +198,10 @@ fn run_canaries(m: &ArgMatches) -> u8 {
             return 2;
         }
     };
-    let names: Vec<String> = m
-        .get_many::<String>("names")
-        .map_or_else(|| CANARIES.iter().map(|k| k.name.to_owned()).collect(), |v| v.cloned().collect());
+    let names: Vec<String> = m.get_many::<String>("names").map_or_else(
+        || CANARIES.iter().map(|k| k.name.to_owned()).collect(),
+        |v| v.cloned().collect(),
+    );
     if let Some(bad) = names.iter().find(|n| rp::canary(n).is_none()) {
         let known: Vec<&str> = CANARIES.iter().map(|k| k.name).collect();
         eprintln!(
@@ -391,7 +393,12 @@ pub struct Waits {
     pub poll: Duration,
 }
 
-fn wait_for(p: &dyn Pane, limit: Duration, poll: Duration, ok: impl Fn(&str) -> bool) -> Option<String> {
+fn wait_for(
+    p: &dyn Pane,
+    limit: Duration,
+    poll: Duration,
+    ok: impl Fn(&str) -> bool,
+) -> Option<String> {
     let start = Instant::now();
     let mut last = None;
     loop {
@@ -408,11 +415,32 @@ fn wait_for(p: &dyn Pane, limit: Duration, poll: Duration, ok: impl Fn(&str) -> 
     }
 }
 
+/// The pane's foreground command once two reads a poll apart agree: a new
+/// pane can report its server's own process before the shell has started.
+fn settled(p: &dyn Pane, limit: Duration, poll: Duration) -> Option<String> {
+    let start = Instant::now();
+    let mut last: Option<String> = None;
+    loop {
+        let now = p.foreground();
+        if now.is_some() && now == last {
+            return now;
+        }
+        if start.elapsed() >= limit {
+            return None;
+        }
+        last = now;
+        thread::sleep(poll);
+    }
+}
+
 /// A1: start `agent` in the pane, interrupt it twice (the agent CLI's own
 /// exit), and check that the pane's foreground command is the shell again.
 pub fn a1_check(p: &dyn Pane, agent: &str, w: Waits) -> (Verdict, String) {
-    let Some(shell) = wait_for(p, w.start, w.poll, |_| true) else {
-        return (Verdict::Skip, "the pane reported no foreground command".into());
+    let Some(shell) = settled(p, w.start, w.poll) else {
+        return (
+            Verdict::Skip,
+            "the pane reported no foreground command".into(),
+        );
     };
     if let Err(e) = p.type_line(agent) {
         return (Verdict::Skip, format!("typing into the pane: {e}"));
@@ -420,7 +448,10 @@ pub fn a1_check(p: &dyn Pane, agent: &str, w: Waits) -> (Verdict, String) {
     let Some(started) = wait_for(p, w.start, w.poll, |f| f != shell) else {
         return (
             Verdict::Skip,
-            format!("{agent} did not take the pane's foreground within {}s", w.start.as_secs()),
+            format!(
+                "{agent} did not take the pane's foreground within {}s",
+                w.start.as_secs()
+            ),
         );
     };
     for _ in 0..2 {
@@ -430,7 +461,10 @@ pub fn a1_check(p: &dyn Pane, agent: &str, w: Waits) -> (Verdict, String) {
         thread::sleep(w.poll.min(Duration::from_millis(300)));
     }
     match wait_for(p, w.exit, w.poll, |f| f == shell) {
-        Some(_) => (Verdict::Pass, format!("foreground {started}, then {shell} after exit")),
+        Some(_) => (
+            Verdict::Pass,
+            format!("foreground {started}, then {shell} after exit"),
+        ),
         None => (
             Verdict::Fail,
             format!(
@@ -461,7 +495,17 @@ impl TmuxPane {
         };
         let o = p
             .tmux()
-            .args(["new-session", "-d", "-s", "canary", "-x", "160", "-y", "48", "-c"])
+            .args([
+                "new-session",
+                "-d",
+                "-s",
+                "canary",
+                "-x",
+                "160",
+                "-y",
+                "48",
+                "-c",
+            ])
             .arg(dir)
             .arg("sh")
             .output()
@@ -492,7 +536,13 @@ impl Pane for TmuxPane {
     fn foreground(&self) -> Option<String> {
         let o = self
             .tmux()
-            .args(["display-message", "-p", "-t", "canary", "#{pane_current_command}"])
+            .args([
+                "display-message",
+                "-p",
+                "-t",
+                "canary",
+                "#{pane_current_command}",
+            ])
             .output()
             .ok()?;
         let f = first_line(&o.stdout);
@@ -534,8 +584,7 @@ fn a1(ctx: &Ctx) -> Check {
     let tmux = Proc::new("tmux")
         .arg("-V")
         .output()
-        .map(|o| first_line(&o.stdout))
-        .unwrap_or_default();
+        .map_or_else(|_| String::new(), |o| first_line(&o.stdout));
     (v, o, Some(format!("{version}; {tmux}")))
 }
 
@@ -553,7 +602,11 @@ fn turn(ctx: &Ctx, dir: &Path, resume: Option<&str>) -> Result<String, String> {
         format!(
             "exit {}, no JSON result: {}",
             o.status,
-            first_line(if o.stdout.is_empty() { &o.stderr } else { &o.stdout })
+            first_line(if o.stdout.is_empty() {
+                &o.stderr
+            } else {
+                &o.stdout
+            })
         )
     })?;
     if v.get("is_error").and_then(Value::as_bool) == Some(true) {
@@ -619,7 +672,7 @@ fn jsonl_files(dir: &Path, depth: u8, out: &mut Vec<(SystemTime, PathBuf)>) {
 pub fn a6(dir: &Path) -> Check {
     let mut files = Vec::new();
     jsonl_files(dir, 3, &mut files);
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     files.truncate(A6_FILES);
     let mut best: Option<(String, Value)> = None;
     for (mtime, p) in &files {
@@ -659,7 +712,10 @@ pub fn a6(dir: &Path) -> Check {
     let Some((ts, v)) = best else {
         return (
             Verdict::Skip,
-            format!("no usage-limit record in {} transcript file(s)", files.len()),
+            format!(
+                "no usage-limit record in {} transcript file(s)",
+                files.len()
+            ),
             None,
         );
     };
@@ -675,13 +731,12 @@ pub fn a6(dir: &Path) -> Check {
         .get("message")
         .and_then(|m| m.get("content"))
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_else(String::new, |a| {
             a.iter()
                 .filter_map(|b| b.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join(" ")
-        })
-        .unwrap_or_default();
+        });
     let notice = crate::sessions::accounts::claude_limit_notice(text.trim())
         .filter(|(_, reset)| !reset.is_empty());
     match (resets, notice) {
@@ -749,7 +804,11 @@ pub fn r4(foremain: &Path) -> Check {
     );
     let version = Some(format!("foremain {}", foremain_core::VERSION));
     match o {
-        Err(e) => (Verdict::Skip, format!("foremain inchworm check: {e}"), version),
+        Err(e) => (
+            Verdict::Skip,
+            format!("foremain inchworm check: {e}"),
+            version,
+        ),
         Ok(o) => {
             let text = String::from_utf8_lossy(&o.stdout).into_owned();
             let held = o.status.code() == Some(3) && text.contains("held at step");
@@ -761,7 +820,11 @@ pub fn r4(foremain: &Path) -> Check {
                     format!(
                         "exit {}, expected 3 and a hold naming {fp}: {}",
                         o.status,
-                        first_line(if text.is_empty() { &o.stderr } else { text.as_bytes() })
+                        first_line(if text.is_empty() {
+                            &o.stderr
+                        } else {
+                            text.as_bytes()
+                        })
                     ),
                     version,
                 )
@@ -772,8 +835,7 @@ pub fn r4(foremain: &Path) -> Check {
 
 fn is_tool_name(t: &str) -> bool {
     !t.is_empty()
-        && t
-            .bytes()
+        && t.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
 }
 
@@ -811,19 +873,35 @@ pub fn r7(pools: &Path) -> Check {
     let strs = |p: &Value, k: &str| -> Vec<String> {
         p.get(k)
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_else(Vec::new, |a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
     };
-    let list = v.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let list = v
+        .get("pools")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     if list.is_empty() {
-        return (Verdict::Skip, format!("{}: no pools", pools.display()), None);
+        return (
+            Verdict::Skip,
+            format!("{}: no pools", pools.display()),
+            None,
+        );
     }
     let (mut checked, mut missing, mut unreachable) = (0, Vec::new(), Vec::new());
     for p in &list {
         let name = p.get("name").and_then(Value::as_str).unwrap_or("?");
         let tools = strs(p, "tools");
         if let Some(bad) = tools.iter().find(|t| !is_tool_name(t)) {
-            return (Verdict::Skip, format!("pool {name}: {bad:?} is not a command name"), None);
+            return (
+                Verdict::Skip,
+                format!("pool {name}: {bad:?} is not a command name"),
+                None,
+            );
         }
         for host in strs(p, "hosts") {
             let mut reached = true;
@@ -851,11 +929,19 @@ pub fn r7(pools: &Path) -> Check {
         format!("; not reached: {}", unreachable.join(", "))
     };
     if !missing.is_empty() {
-        (Verdict::Fail, format!("missing {}{note}", missing.join(", ")), None)
+        (
+            Verdict::Fail,
+            format!("missing {}{note}", missing.join(", ")),
+            None,
+        )
     } else if checked == 0 {
         (Verdict::Skip, format!("no host reached{note}"), None)
     } else {
-        (Verdict::Pass, format!("{checked} tool check(s) present{note}"), None)
+        (
+            Verdict::Pass,
+            format!("{checked} tool check(s) present{note}"),
+            None,
+        )
     }
 }
 
@@ -920,6 +1006,32 @@ mod tests {
     }
 
     #[test]
+    fn a1_takes_the_shell_only_once_the_pane_settles() {
+        struct Settling<'a>(&'a FakePane, &'a Cell<u32>);
+        impl Pane for Settling<'_> {
+            fn foreground(&self) -> Option<String> {
+                self.1.set(self.1.get() + 1);
+                if self.1.get() == 2 {
+                    *self.0.fg.borrow_mut() = "sh".into();
+                }
+                self.0.foreground()
+            }
+            fn type_line(&self, t: &str) -> Result<(), String> {
+                self.0.type_line(t)
+            }
+            fn interrupt(&self) -> Result<(), String> {
+                self.0.interrupt()
+            }
+        }
+        let p = pane(2, "sh");
+        *p.fg.borrow_mut() = "tmux".into();
+        let reads = Cell::new(0);
+        let (v, o) = a1_check(&Settling(&p, &reads), "claude", fast());
+        assert_eq!(v, Verdict::Pass, "{o}");
+        assert!(o.contains("then sh after exit"), "{o}");
+    }
+
+    #[test]
     fn a1_skips_when_the_agent_never_starts() {
         struct Dead;
         impl Pane for Dead {
@@ -949,9 +1061,19 @@ mod tests {
     #[test]
     fn a6_reads_the_newest_usage_limit_record() {
         let t = tempfile::tempdir().unwrap();
-        let old = LIMIT.replace("2026-11-19T13:31:06.748Z", "2026-11-01T00:00:00.000Z").replace("1795651200", "\"soon\"");
-        write(t.path(), "p1/a.jsonl", &format!("{{\"type\":\"user\"}}\n{old}\n"));
-        write(t.path(), "p2/b/subagents/agent-x.jsonl", &format!("{LIMIT}\n"));
+        let old = LIMIT
+            .replace("2026-11-19T13:31:06.748Z", "2026-11-01T00:00:00.000Z")
+            .replace("1795651200", "\"soon\"");
+        write(
+            t.path(),
+            "p1/a.jsonl",
+            &format!("{{\"type\":\"user\"}}\n{old}\n"),
+        );
+        write(
+            t.path(),
+            "p2/b/subagents/agent-x.jsonl",
+            &format!("{LIMIT}\n"),
+        );
         let (v, o, version) = a6(t.path());
         assert_eq!(v, Verdict::Pass, "{o}");
         assert!(o.contains("weekly limit, resetsAt 1795651200"), "{o}");
@@ -963,9 +1085,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (v, _, _) = a6(t.path());
         assert_eq!(v, Verdict::Skip);
-        let drifted = LIMIT
-            .replace("\"resetsAt\":1795651200,", "")
-            .replace("You've hit your weekly limit · resets Nov 26, 12am (UTC)", "Limit reached");
+        let drifted = LIMIT.replace("\"resetsAt\":1795651200,", "").replace(
+            "You've hit your weekly limit · resets Nov 26, 12am (UTC)",
+            "Limit reached",
+        );
         write(t.path(), "p/a.jsonl", &format!("{drifted}\n"));
         let (v, o, _) = a6(t.path());
         assert_eq!(v, Verdict::Fail, "{o}");
@@ -977,14 +1100,26 @@ mod tests {
     fn r7_finds_a_missing_tool_on_this_machine() {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("pools.json");
-        fs::write(&p, r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh"]}]}"#).unwrap();
+        fs::write(
+            &p,
+            r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh"]}]}"#,
+        )
+        .unwrap();
         let (v, o, _) = r7(&p);
         assert_eq!(v, Verdict::Pass, "{o}");
-        fs::write(&p, r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh","no-such-tool-xyz"]}]}"#).unwrap();
+        fs::write(
+            &p,
+            r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh","no-such-tool-xyz"]}]}"#,
+        )
+        .unwrap();
         let (v, o, _) = r7(&p);
         assert_eq!(v, Verdict::Fail, "{o}");
         assert!(o.contains("build/local: no-such-tool-xyz"), "{o}");
-        fs::write(&p, r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh; rm"]}]}"#).unwrap();
+        fs::write(
+            &p,
+            r#"{"pools":[{"name":"build","hosts":["local"],"tools":["sh; rm"]}]}"#,
+        )
+        .unwrap();
         assert_eq!(r7(&p).0, Verdict::Skip);
     }
 
