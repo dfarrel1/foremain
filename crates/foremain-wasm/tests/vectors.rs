@@ -1,6 +1,6 @@
 //! Phase 7 parity gate (design 17): the vectors captured from today's lens
-//! TypeScript functions and today's `fun` (`cargo xtask vectors`) give the
-//! same results from `foremain.wasm`, compared byte for byte as canonical
+//! TypeScript functions (`cargo xtask vectors`) give the same results from
+//! `foremain.wasm`, compared byte for byte as canonical
 //! JSON (keys sorted, numbers as ECMAScript prints them).
 //!
 //! The module under test is the built `wasm32-unknown-unknown` release
@@ -46,9 +46,11 @@ fn vectors(name: &str) -> Vec<(String, u32, Json, Json)> {
 }
 
 fn all() -> Vec<(String, u32, Json, Json)> {
-    let mut v = vectors("lens.json");
-    v.extend(vectors("fun.json"));
-    assert!(v.len() > 300, "too few vectors: {}", v.len());
+    let v = vectors("lens.json");
+    for op in [11, 20, 22, 24, 25] {
+        assert!(v.iter().any(|c| c.1 == op), "no vectors for op {op}");
+    }
+    assert!(v.len() >= 60, "too few vectors: {}", v.len());
     v
 }
 

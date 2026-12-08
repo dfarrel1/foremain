@@ -1,8 +1,8 @@
-//! Card codes, the fun deal and the card faces, shared by lens and
+//! The fun deal and the card faces, shared by lens and
 //! `foremain fun` (design 8.1, 12; phase 7).
 //!
-//! Ported from today's lens `register.tsx` (card codes, its deal and deck
-//! odds, the card faces) and today's `fun` (flashcard withholding). Deck
+//! Ported from today's lens `register.tsx` (its deal and deck odds, the
+//! card faces) and today's `fun` (flashcard withholding). Deck
 //! kinds are generic (design 13.6, L6): `mind` (real quotations with a
 //! picture), `fresh` (made on demand by a model, lens only), `custom`
 //! (named cards with stats, the shape today's private deck used) and `card`
@@ -29,43 +29,6 @@ pub const OFF_HINT: &str = " · /nofun stops these";
 
 /// Card face width for wrapped text.
 pub const ARTW: usize = 56;
-
-/// lens's `codeOf`: a card's two-character code (36 x 36), from a 31-hash of
-/// its id's UTF-16 units.
-pub fn code_of(id: &str) -> String {
-    let mut h: u32 = 0;
-    for ch in id.chars() {
-        // `charCodeAt(0)` of a code point: its first UTF-16 unit.
-        let mut b = [0u16; 2];
-        let unit = ch.encode_utf16(&mut b)[0];
-        h = h.wrapping_mul(31).wrapping_add(u32::from(unit));
-    }
-    let n = h % 1296;
-    let digit = |d: u32| char::from_digit(d, 36).unwrap_or('0');
-    if n < 36 {
-        format!("0{}", digit(n))
-    } else {
-        format!("{}{}", digit(n / 36), digit(n % 36))
-    }
-}
-
-/// lens's `byCode`: the card whose code is `code`, else, for a code of digits
-/// up to 9, the n-th card from the end. Returns the index into `ids`.
-pub fn by_code(ids: &[String], code: &str) -> Option<usize> {
-    let want = code.to_lowercase();
-    if let Some(i) = ids.iter().position(|id| code_of(id) == want) {
-        return Some(i);
-    }
-    if !want.is_empty() && want.bytes().all(|b| b.is_ascii_digit()) {
-        let n: f64 = want.parse().ok()?;
-        if n <= 9.0 {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let n = n as usize;
-            return ids.len().checked_sub(n).filter(|&i| i < ids.len());
-        }
-    }
-    None
-}
 
 /// The random numbers a draw consumes.
 #[derive(Debug)]
@@ -483,37 +446,6 @@ pub fn face(deck: &str, item: &Json) -> Option<Json> {
     }
 }
 
-/// A `fresh` card from the model's reply, and the recent-concepts list with
-/// its concept appended (the last 50 are kept); `None` when the reply holds
-/// no `line` or no `art` array.
-pub fn fresh_card(reply: &str, recent: &[String]) -> Option<(Json, Vec<String>)> {
-    let o = js::parse_braced(reply)?;
-    if !js::truthy(o.get("line")) {
-        return None;
-    }
-    let art = o.get("art").and_then(Json::as_array)?;
-    let mut rec: Vec<String> = recent.to_vec();
-    rec.push(js::string(o.get("concept")));
-    let rec = rec.split_off(rec.len().saturating_sub(50));
-    let foot = if js::truthy(o.get("who")) {
-        vec![format!("after {}", tpl(o.get("who")))]
-    } else {
-        vec![]
-    };
-    let card = js_obj! {
-        "kind" => "art",
-        "deck" => "fresh",
-        "art" => art_of(Some(&Json::Arr(art.iter().take(7).cloned().collect()))),
-        "text" => wrap(&js::string(o.get("line")), ARTW),
-        "foot" => foot,
-        "caption" => format!(
-            "✦ for fun · made fresh, not a quote · {}{OFF_HINT}",
-            js::string_or(o.get("concept"), "")
-        ),
-    };
-    Some((card, rec))
-}
-
 /// One draw from a pack deck as lens's `drawFrom` does it: up to 12 deals
 /// (fewer for a small deck), skipping flashcards that are withheld. Returns
 /// the index drawn, if any, and the deck's deal after.
@@ -538,16 +470,6 @@ pub fn draw_index(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn codes_are_two_base36_characters() {
-        assert_eq!(code_of(""), "00");
-        assert_eq!(code_of("a"), "2p"); // 97 = 2*36 + 25
-        let ids: Vec<String> = ["x1", "x2", "x3"].iter().map(|s| (*s).into()).collect();
-        assert_eq!(by_code(&ids, &code_of("x2")), Some(1));
-        assert_eq!(by_code(&ids, "1"), Some(2));
-        assert_eq!(by_code(&ids, "0"), None);
-    }
 
     #[test]
     fn deal_shows_every_card_once_before_a_repeat() {

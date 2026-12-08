@@ -87,7 +87,7 @@ fn main() -> ExitCode {
             Path::new(lens),
             Path::new(fun),
             deck,
-            &root.join("crates/foremain-wasm/tests/vectors"),
+            &root,
         ),
         ["team-e2e", "containers", "--bin-dir", bin, "--image", image] => {
             team_e2e::containers(bin, image)

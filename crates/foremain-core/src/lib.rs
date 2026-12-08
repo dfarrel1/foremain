@@ -22,7 +22,6 @@ pub mod converge;
 pub mod converge_peripheral;
 pub mod doctor;
 pub mod drive;
-pub mod edit_diff;
 pub mod event;
 pub mod fun;
 pub mod gates;
@@ -64,7 +63,6 @@ pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;
-pub mod transcript;
 pub mod verify;
 pub mod yaml;
 
