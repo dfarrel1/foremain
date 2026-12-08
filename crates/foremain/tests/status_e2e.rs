@@ -18,6 +18,17 @@ fn write(p: &Path, text: &str, mode: u32) {
     fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// The caller's PATH without any directory that holds a `foremain`, so an
+/// installed copy on the machine running the test is not a second copy.
+fn system_path() -> String {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty() && !Path::new(d).join("foremain").exists())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 struct Computer {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -87,14 +98,7 @@ impl Computer {
             .env("TMUX_TMPDIR", &self.root)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("SSH_LOG", r("ssh.log"))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    r("bin").display(),
-                    std::env::var("PATH").unwrap_or_default()
-                ),
-            )
+            .env("PATH", format!("{}:{}", r("bin").display(), system_path()))
             .current_dir(r("widgets"))
             .stdin(Stdio::null())
             .output()

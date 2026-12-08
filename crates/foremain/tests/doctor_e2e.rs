@@ -13,6 +13,17 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+/// The caller's PATH without any directory that holds a `foremain`, so an
+/// installed copy on the machine running the test is not a second copy.
+fn system_path() -> String {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty() && !Path::new(d).join("foremain").exists())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 struct Home {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -64,13 +75,9 @@ impl Home {
         c
     }
 
-    /// `bin` first, then the system's PATH.
+    /// `bin` first, then the caller's PATH without other copies.
     fn path(&self) -> String {
-        format!(
-            "{}:{}",
-            self.root.join("bin").display(),
-            std::env::var("PATH").unwrap_or_default()
-        )
+        format!("{}:{}", self.root.join("bin").display(), system_path())
     }
 
     fn git(&self, args: &[&str]) {
