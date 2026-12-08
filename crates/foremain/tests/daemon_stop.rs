@@ -116,6 +116,16 @@ impl Home {
                     stack.push(p);
                 } else if name.contains(".tmp") {
                     bad.push(format!("{} (temporary file left)", p.display()));
+                } else if p.extension().is_some_and(|x| x == "jsonl") {
+                    let t = fs::read_to_string(&p).unwrap_or_default();
+                    if !t.is_empty() && !t.ends_with('\n') {
+                        bad.push(format!("{} (last line cut off)", p.display()));
+                    }
+                    for l in t.lines().filter(|l| !l.trim().is_empty()) {
+                        if serde_json::from_str::<serde_json::Value>(l).is_err() {
+                            bad.push(format!("{} (line does not parse: {l})", p.display()));
+                        }
+                    }
                 } else if p.extension().is_some_and(|x| x == "json") {
                     let t = fs::read_to_string(&p).unwrap_or_default();
                     if serde_json::from_str::<serde_json::Value>(&t).is_err() {

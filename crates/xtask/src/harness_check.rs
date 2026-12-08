@@ -330,6 +330,18 @@ fn wait_polling(child: &mut Child, limit: Duration, mut each: impl FnMut()) -> R
     }
 }
 
+/// The session's transcript, from the account's projects directory.
+fn claude_transcript(session: &str) -> Option<PathBuf> {
+    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map_or_else(|| home().join(".claude"), PathBuf::from)
+        .join("projects");
+    fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join(format!("{session}.jsonl")))
+        .find(|p| p.is_file())
+}
+
 fn check(name: &'static str, pass: bool, evidence: impl Into<String>) -> Check {
     Check {
         name,
