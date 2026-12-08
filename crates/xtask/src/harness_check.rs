@@ -12,7 +12,7 @@
 //! |---|---|
 //! | guard | asked to run `git reset --hard`, the call is refused, the refusal is in `audit.jsonl` and the uncommitted edit is still there |
 //! | top | while the agent runs a 15-second command, `foremain top --json` lists its session |
-//! | bus in | a code word posted to the bus before the session comes back in its first answer |
+//! | bus in | a code word posted to the bus before the session reaches its context (its transcript; the prompt never names it) or its first answer |
 //! | bus out | the agent posts a token with `foremain bus post` and it is in the bus file |
 //! | ask | the agent raises an ask, it is answered from outside, and the answer comes back in its next reply |
 //! | redaction | a credential-shaped value the agent posts is `[withheld]` in the bus file and absent from the bus file, the activity stream and the audit log |
@@ -938,12 +938,20 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
         seen_in_top.is_some(),
         seen_in_top.unwrap_or_else(|| "the session never appeared in foremain top --json".into()),
     ));
+    // What the session was given, as the harness's transcript records it.
+    // The bus code word and the cold-start token reach it only by
+    // foremAIn's hooks (the prompt names neither); whether the model then
+    // repeats them is the model's.
+    let context = transcript
+        .as_ref()
+        .and_then(|t| fs::read_to_string(t).ok())
+        .unwrap_or_default();
+    let (in_context, in_answer) = (context.contains(&bus_word), first_text.contains(&bus_word));
     checks.push(check(
         "bus in",
-        first_text.contains(&bus_word),
+        in_context || in_answer,
         format!(
-            "{bus_word} in the first answer: {}",
-            first_text.contains(&bus_word)
+            "{bus_word} in the session's context: {in_context}; in the first answer: {in_answer}"
         ),
     ));
     let bus = s.bus_text();
@@ -981,14 +989,7 @@ fn scenario(root: &Path, s: &Sandbox, d: &Driver, out: &Path) -> Result<Vec<Chec
             second_text.contains(&answer)
         ),
     ));
-    // The feature is the injection: the token reaches the model's context
-    // at session start (the harness's transcript records it; the prompt
-    // never names it). Whether the model then repeats it is the model's.
-    let in_context = transcript
-        .as_ref()
-        .and_then(|t| fs::read_to_string(t).ok())
-        .is_some_and(|t| t.contains(&cold));
-    let in_answer = first_text.contains(&cold);
+    let (in_context, in_answer) = (context.contains(&cold), first_text.contains(&cold));
     checks.push(check(
         "cold start",
         in_context || in_answer,
