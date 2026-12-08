@@ -41,6 +41,44 @@ pub struct Catalog {
     pub components: Vec<Component>,
     /// The behaviours.
     pub entries: Vec<Entry>,
+    /// Prior rates of the failures behaviours cause, from the priors page's
+    /// hazards table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hazards: Vec<Hazard>,
+}
+
+/// How often a behaviour causes its failure, per unit of exposure: the prior
+/// the work graph starts each behaviour's rate from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Hazard {
+    /// The behaviour ID (`A1`); an entry must carry it.
+    pub id: String,
+    /// The unit of exposure, lower snake case (`session_hour`, `run`, `pr`).
+    pub per: String,
+    /// Occurrences per unit: the prior's mean.
+    pub rate: f64,
+    /// Where the rate comes from.
+    pub basis: Basis,
+    /// Occurrences counted (measured rates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<f64>,
+    /// The exposure they were counted over, in `per` units (measured rates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<f64>,
+    /// The behaviour whose rate for the same unit this one repeats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
+}
+
+/// Where a rate comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Basis {
+    /// Counted from records: `count` occurrences over `exposure`.
+    Measured,
+    /// Expected, not counted: worth one occurrence as evidence.
+    Assumed,
 }
 
 /// A component that exhibits behaviours: an agent CLI, a specification, a
@@ -335,7 +373,68 @@ impl Catalog {
                 }
             }
         }
+        self.validate_hazards(&mut out);
         out
+    }
+
+    fn validate_hazards(&self, out: &mut Vec<String>) {
+        for (i, h) in self.hazards.iter().enumerate() {
+            let at = format!("hazard {} ({} per {})", i + 1, h.id, h.per);
+            if !self.entries.iter().any(|e| e.id == h.id) {
+                out.push(format!("{at}: no entry carries {}", h.id));
+            }
+            if h.per.is_empty()
+                || !h
+                    .per
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+            {
+                out.push(format!("{at}: unit is not lower snake case"));
+            }
+            if !(h.rate.is_finite() && h.rate > 0.0) {
+                out.push(format!("{at}: rate {} is not a positive number", h.rate));
+            }
+            if self.hazards[..i]
+                .iter()
+                .any(|o| o.id == h.id && o.per == h.per)
+            {
+                out.push(format!("{at}: listed twice"));
+            }
+            match (h.basis, h.count, h.exposure) {
+                (Basis::Measured, Some(k), Some(t)) => {
+                    if !(k.is_finite() && k >= 0.0 && t.is_finite() && t > 0.0) {
+                        out.push(format!("{at}: count {k} or exposure {t} out of range"));
+                    } else if (h.rate - k / t).abs() > 0.01 * h.rate.max(k / t) {
+                        out.push(format!("{at}: rate {} is not count / exposure", h.rate));
+                    }
+                }
+                (Basis::Measured, _, _) => {
+                    out.push(format!("{at}: a measured rate needs a count and exposure"));
+                }
+                (Basis::Assumed, None, None) => {}
+                (Basis::Assumed, _, _) => {
+                    out.push(format!("{at}: an assumed rate with a count or exposure"));
+                }
+            }
+            if let Some(other) = &h.same_as {
+                let same = self.hazard(other, &h.per).is_some_and(|o| {
+                    o.same_as.is_none()
+                        && (o.rate, o.basis, o.count, o.exposure)
+                            == (h.rate, h.basis, h.count, h.exposure)
+                });
+                if !same {
+                    out.push(format!(
+                        "{at}: same_as {other} names no rate per {} with these numbers",
+                        h.per
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The hazard of behaviour `id` per unit `per`.
+    pub fn hazard(&self, id: &str, per: &str) -> Option<&Hazard> {
+        self.hazards.iter().find(|h| h.id == id && h.per == per)
     }
 
     /// The component named `name`.
@@ -462,7 +561,106 @@ mod tests {
                 },
             ],
             entries,
+            hazards: Vec::new(),
         }
+    }
+
+    fn hazard(id: &str, per: &str, rate: f64) -> Hazard {
+        Hazard {
+            id: id.into(),
+            per: per.into(),
+            rate,
+            basis: Basis::Assumed,
+            count: None,
+            exposure: None,
+            same_as: None,
+        }
+    }
+
+    fn measured(id: &str, per: &str, count: f64, exposure: f64) -> Hazard {
+        Hazard {
+            rate: count / exposure,
+            basis: Basis::Measured,
+            count: Some(count),
+            exposure: Some(exposure),
+            ..hazard(id, per, 1.0)
+        }
+    }
+
+    #[test]
+    fn the_bundled_catalog_carries_measured_and_assumed_rates() {
+        let c = parse(BUNDLED).unwrap();
+        let a1 = c.hazard("A1", "session_hour").expect("A1 per session-hour");
+        assert_eq!(a1.basis, Basis::Measured);
+        assert_eq!((a1.count, a1.exposure), (Some(71.0), Some(3883.0)));
+        let b2 = c.hazard("B2", "background_task").expect("B2");
+        assert_eq!((b2.basis, b2.rate), (Basis::Assumed, 0.05));
+        let e1 = c.hazard("E1", "session_hour").expect("E1 shares A1's rate");
+        assert_eq!(e1.same_as.as_deref(), Some("A1"));
+        assert_eq!(
+            (e1.rate, e1.count, e1.exposure),
+            (a1.rate, a1.count, a1.exposure)
+        );
+        assert!(c.hazards.len() > 60, "{} hazards", c.hazards.len());
+    }
+
+    #[test]
+    fn a_hazard_must_name_a_behaviour_a_unit_and_a_sound_rate() {
+        let mut c = catalog(vec![entry("A1", Some("2026-12-08")), entry("E1", None)]);
+        c.hazards = vec![
+            measured("A1", "session_hour", 71.0, 3883.0),
+            Hazard {
+                same_as: Some("A1".into()),
+                ..measured("E1", "session_hour", 71.0, 3883.0)
+            },
+        ];
+        assert_eq!(c.validate(), Vec::<String>::new());
+        let bad = |h: Hazard| {
+            let mut c = c.clone();
+            c.hazards.push(h);
+            c.validate().join("; ")
+        };
+        assert!(bad(hazard("Z9", "run", 0.1)).contains("no entry carries Z9"));
+        assert!(bad(hazard("A1", "Session hour", 0.1)).contains("unit"));
+        assert!(bad(hazard("A1", "run", 0.0)).contains("rate"));
+        assert!(bad(hazard("A1", "run", f64::NAN)).contains("rate"));
+        assert!(bad(hazard("A1", "session_hour", 0.1)).contains("listed twice"));
+        assert!(
+            bad(Hazard {
+                basis: Basis::Measured,
+                ..hazard("A1", "run", 0.1)
+            })
+            .contains("count and exposure")
+        );
+        assert!(
+            bad(Hazard {
+                count: Some(1.0),
+                exposure: Some(10.0),
+                ..hazard("A1", "run", 0.1)
+            })
+            .contains("assumed rate with a count")
+        );
+        assert!(
+            bad(Hazard {
+                rate: 0.5,
+                ..measured("A1", "run", 1.0, 10.0)
+            })
+            .contains("count / exposure")
+        );
+        assert!(
+            bad(Hazard {
+                same_as: Some("A1".into()),
+                ..hazard("E1", "run", 0.1)
+            })
+            .contains("same_as A1")
+        );
+        assert!(
+            bad(Hazard {
+                same_as: Some("A1".into()),
+                ..measured("E1", "pr", 71.0, 3883.0)
+            })
+            .contains("same_as A1")
+        );
     }
 
     #[test]

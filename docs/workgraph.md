@@ -14,6 +14,8 @@ reads the history and the clock and passes them in, so every number in
 duration model, staleness as a probability, the Monte Carlo forecast, the
 probe rule, their fields in `work-graph.v1` and `work-graph-status.v1`, and
 the history readers for relay records, merged pull requests and CI runs.
+Written: the rate priors of runtime behaviours, loaded from the runtime
+priors catalog; the reconciler does not consult them yet.
 
 ## Kinds of work
 
@@ -135,6 +137,42 @@ probe for that stage must pass, and it must pass again when the stage overruns.
 
 The ask is a wake action under the wake grant, and its text names the probe.
 Status shows each node's probe state as `none`, `needed` or `passed <time>`.
+
+## Rate priors
+
+Silence has causes besides slow work: the owner exited, its turn ended and
+nothing woke it, it hit a usage limit. The runtime priors page
+([workgraph-runtime-priors.md](workgraph-runtime-priors.md), sections 2 and
+4) gives each such behaviour a rate, and the catalog file
+`priors/runtime-priors.json` (design 44) carries those rates as `hazards`:
+a behaviour ID, a unit of exposure, a rate and its basis.
+
+`rates::Rates::load` turns each hazard into a gamma distribution over the
+rate:
+
+| Basis | Prior |
+|---|---|
+| measured, `count` k over `exposure` T | gamma(k, T); half an occurrence when k is 0 |
+| assumed, `rate` r | gamma(1, 1/r): the same mean, worth one occurrence |
+| `same_as` another behaviour | that behaviour's numbers |
+
+Each prior is then scaled by its behaviour's weight, gamma(w·α, w·β): the
+same mean, less evidence, so new counts move it faster. A behaviour weighs
+as much as its best entry in the catalog: `2^(-age / 30 days)` since that
+entry was verified, times 0.25 when its component's version changed since.
+A behaviour whose entries are all drifted or never verified has no rate,
+and decisions that would need it rely on the duration model alone.
+
+Counts update a prior in closed form: after k occurrences in exposure T,
+gamma(α + k, β + T). `Gamma::p_any(t)` is the chance of at least one
+occurrence in t units with the rate itself uncertain, `1 − (β/(β+t))^α`; it
+is the building block of the owner-state model on the runtime priors page,
+which is designed, not built.
+
+Rows of the hazards table that are not one rate carry no hazard: a range
+(A9), an outcome mix (R2), durations (R4, which belong to a kind's duration
+prior), certainties (D4, E4), and rates scaled by an unknown share (A14, B1,
+G1, J7).
 
 ## File and status fields
 

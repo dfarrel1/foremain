@@ -4119,7 +4119,7 @@ The graph holds no secret: validation refuses credential shapes, and a predicate
 
 ## 44. Runtime priors and canaries
 
-**Status:** partly built. The catalog, its schema, `foremain canary list` and `foremain canary run` are built; the canaries `a1-pane-shell-after-exit`, `a6-usage-limit-record` and `r4-long-job-held` are built (measured against Claude Code 2.1.337 and tmux 3.6), and `a2-resume-keeps-id` and `r7-pool-tools` are written. Version watchers, the daily schedule and loading the catalog as priors in the work graph are designed.
+**Status:** partly built. The catalog, its schema, `foremain canary list` and `foremain canary run` are built; the canaries `a1-pane-shell-after-exit`, `a6-usage-limit-record` and `r4-long-job-held` are built (measured against Claude Code 2.1.337 and tmux 3.6), and `a2-resume-keeps-id` and `r7-pool-tools` are written. The catalog's hazards are loaded as rate priors in `crates/workgraph` (docs/workgraph.md, "Rate priors"); the reconciler does not consult them yet. Version watchers and the daily schedule are designed.
 
 What agent CLIs, the tools around them and our own orchestration layer do changes with releases, and sometimes on the server side with no release. The work graph's reconciler reads those behaviours as priors, so they are kept as tested data: `priors/runtime-priors.json` (schema `runtime-priors.v1`), shipped in the binary.
 
@@ -4136,6 +4136,7 @@ What agent CLIs, the tools around them and our own orchestration layer do change
 | `entries[].claim` | the behaviour, one sentence |
 | `entries[].canary` | the canary that checks it, when one exists |
 | `entries[].state` | `current`, `stale` or `drifted`, as last written |
+| `hazards[]` | the prior rate of the failure a behaviour causes: `id`, `per` (the unit of exposure, `session_hour`, `run`, `pr`), `rate`, `basis` (`measured` with its `count` and `exposure`, or `assumed`), and `same_as` when it repeats another behaviour's rate |
 
 An entry is read as **drifted** when its state says so, **stale** when it was never checked or its last check is older than its component's interval, and **current** otherwise. Its prior weight is `2^(-age / 30 days)`, times 0.25 when its component's version changed since the check, and zero when drifted or never checked: an unchecked assumption carries no weight.
 

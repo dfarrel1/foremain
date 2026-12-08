@@ -18,6 +18,13 @@
         "$ref": "#/$defs/Entry"
       }
     },
+    "hazards": {
+      "description": "Prior rates of the failures behaviours cause, from the priors page's\nhazards table.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Hazard"
+      }
+    },
     "schema_version": {
       "description": "On-disk schema version (`1`).",
       "type": "integer",
@@ -32,6 +39,21 @@
     "entries"
   ],
   "$defs": {
+    "Basis": {
+      "description": "Where a rate comes from.",
+      "oneOf": [
+        {
+          "description": "Counted from records: `count` occurrences over `exposure`.",
+          "type": "string",
+          "const": "measured"
+        },
+        {
+          "description": "Expected, not counted: worth one occurrence as evidence.",
+          "type": "string",
+          "const": "assumed"
+        }
+      ]
+    },
     "Component": {
       "description": "A component that exhibits behaviours: an agent CLI, a specification, a\nterminal multiplexer, or a part of our own orchestration layer.",
       "type": "object",
@@ -113,6 +135,59 @@
         "verified_by",
         "claim",
         "state"
+      ]
+    },
+    "Hazard": {
+      "description": "How often a behaviour causes its failure, per unit of exposure: the prior\nthe work graph starts each behaviour's rate from.",
+      "type": "object",
+      "properties": {
+        "basis": {
+          "description": "Where the rate comes from.",
+          "$ref": "#/$defs/Basis"
+        },
+        "count": {
+          "description": "Occurrences counted (measured rates).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "exposure": {
+          "description": "The exposure they were counted over, in `per` units (measured rates).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "id": {
+          "description": "The behaviour ID (`A1`); an entry must carry it.",
+          "type": "string"
+        },
+        "per": {
+          "description": "The unit of exposure, lower snake case (`session_hour`, `run`, `pr`).",
+          "type": "string"
+        },
+        "rate": {
+          "description": "Occurrences per unit: the prior's mean.",
+          "type": "number",
+          "format": "double"
+        },
+        "same_as": {
+          "description": "The behaviour whose rate for the same unit this one repeats.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "per",
+        "rate",
+        "basis"
       ]
     },
     "Owner": {

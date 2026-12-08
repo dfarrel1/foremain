@@ -1456,5 +1456,503 @@
       "claim": "Processes started outside the agent (pane wrappers, samplers, relay labs) are not stopped when it exits.",
       "state": "current"
     }
+  ],
+  "hazards": [
+    {
+      "id": "A1",
+      "per": "session_hour",
+      "rate": 0.01828,
+      "basis": "measured",
+      "count": 71.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A2",
+      "per": "session_hour",
+      "rate": 0.001288,
+      "basis": "measured",
+      "count": 5.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A3",
+      "per": "session_hour",
+      "rate": 0.1584,
+      "basis": "measured",
+      "count": 615.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A3",
+      "per": "subagent_hour",
+      "rate": 0.05263,
+      "basis": "measured",
+      "count": 43.0,
+      "exposure": 817.0
+    },
+    {
+      "id": "A3",
+      "per": "headless_run",
+      "rate": 0.000109,
+      "basis": "measured",
+      "count": 1.0,
+      "exposure": 9175.0
+    },
+    {
+      "id": "A4",
+      "per": "session_hour",
+      "rate": 0.4216,
+      "basis": "measured",
+      "count": 1637.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A5",
+      "per": "session_hour",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "A6",
+      "per": "session_hour",
+      "rate": 0.0188,
+      "basis": "measured",
+      "count": 73.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A7",
+      "per": "session_hour",
+      "rate": 0.005923,
+      "basis": "measured",
+      "count": 23.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "A8",
+      "per": "session_hour",
+      "rate": 0.0006383,
+      "basis": "measured",
+      "count": 3.0,
+      "exposure": 4700.0
+    },
+    {
+      "id": "A8",
+      "per": "model_response",
+      "rate": 0.00003433,
+      "basis": "measured",
+      "count": 16.0,
+      "exposure": 466000.0
+    },
+    {
+      "id": "A10",
+      "per": "cli_release",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "A11",
+      "per": "session_hour",
+      "rate": 0.001,
+      "basis": "assumed"
+    },
+    {
+      "id": "A12",
+      "per": "headless_write_run",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "A13",
+      "per": "brief",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "A15",
+      "per": "headless_worktree_run",
+      "rate": 0.5,
+      "basis": "assumed"
+    },
+    {
+      "id": "A16",
+      "per": "agent_written_time",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "B2",
+      "per": "background_task",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "B3",
+      "per": "delegated_task",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "C1",
+      "per": "run",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "C2",
+      "per": "run",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "C3",
+      "per": "config_change",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "D1",
+      "per": "mcp_run",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "D2",
+      "per": "tool_call",
+      "rate": 0.005,
+      "basis": "assumed"
+    },
+    {
+      "id": "D3",
+      "per": "remote_session_day",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "E1",
+      "per": "session_hour",
+      "rate": 0.01828,
+      "basis": "measured",
+      "count": 71.0,
+      "exposure": 3883.0,
+      "same_as": "A1"
+    },
+    {
+      "id": "E2",
+      "per": "typed_message",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "E3",
+      "per": "indexed_message",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "E5",
+      "per": "launch",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "R1",
+      "per": "long_run",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "R3",
+      "per": "run",
+      "rate": 0.006934,
+      "basis": "measured",
+      "count": 14.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "R5",
+      "per": "run",
+      "rate": 0.007429,
+      "basis": "measured",
+      "count": 15.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "R6",
+      "per": "run",
+      "rate": 0.01535,
+      "basis": "measured",
+      "count": 31.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "R7",
+      "per": "run",
+      "rate": 0.001981,
+      "basis": "measured",
+      "count": 4.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "R8",
+      "per": "run",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "G2",
+      "per": "coordinator_hour",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "G3",
+      "per": "broadcast",
+      "rate": 0.2,
+      "basis": "assumed"
+    },
+    {
+      "id": "G4",
+      "per": "detector_action",
+      "rate": 0.01887,
+      "basis": "measured",
+      "count": 30.0,
+      "exposure": 1590.0
+    },
+    {
+      "id": "G5",
+      "per": "message",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "H1",
+      "per": "pr",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "H2",
+      "per": "pr",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "H3",
+      "per": "pr",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "H4",
+      "per": "pr",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "H5",
+      "per": "pr",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "H6",
+      "per": "merged_pr",
+      "rate": 0.06452,
+      "basis": "measured",
+      "count": 2.0,
+      "exposure": 31.0
+    },
+    {
+      "id": "H7",
+      "per": "pr",
+      "rate": 0.03,
+      "basis": "assumed"
+    },
+    {
+      "id": "H8",
+      "per": "release",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "H9",
+      "per": "pr",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "I1",
+      "per": "main_run",
+      "rate": 0.06452,
+      "basis": "measured",
+      "count": 2.0,
+      "exposure": 31.0
+    },
+    {
+      "id": "I2",
+      "per": "run",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "I3",
+      "per": "pr",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "I4",
+      "per": "run",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "I5",
+      "per": "run",
+      "rate": 0.03,
+      "basis": "assumed"
+    },
+    {
+      "id": "J1",
+      "per": "handoff",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "J2",
+      "per": "handoff",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "J3",
+      "per": "session_hour",
+      "rate": 0.1584,
+      "basis": "measured",
+      "count": 615.0,
+      "exposure": 3883.0,
+      "same_as": "A3"
+    },
+    {
+      "id": "J4",
+      "per": "role_handoff",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "J5",
+      "per": "handoff",
+      "rate": 0.1,
+      "basis": "assumed"
+    },
+    {
+      "id": "J6",
+      "per": "handoff",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "K1",
+      "per": "alert",
+      "rate": 0.2,
+      "basis": "assumed"
+    },
+    {
+      "id": "K2",
+      "per": "wake",
+      "rate": 0.1321,
+      "basis": "measured",
+      "count": 14.0,
+      "exposure": 106.0
+    },
+    {
+      "id": "K2",
+      "per": "posted_stall",
+      "rate": 0.1774,
+      "basis": "measured",
+      "count": 105.0,
+      "exposure": 592.0
+    },
+    {
+      "id": "K3",
+      "per": "restart",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "K4",
+      "per": "rule",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "K5",
+      "per": "guard_run",
+      "rate": 0.05,
+      "basis": "assumed"
+    },
+    {
+      "id": "L1",
+      "per": "day",
+      "rate": 2.357,
+      "basis": "measured",
+      "count": 33.0,
+      "exposure": 14.0
+    },
+    {
+      "id": "L2",
+      "per": "run",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "L3",
+      "per": "session_hour",
+      "rate": 0.005151,
+      "basis": "measured",
+      "count": 20.0,
+      "exposure": 3883.0
+    },
+    {
+      "id": "L4",
+      "per": "grant",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "L5",
+      "per": "run",
+      "rate": 0.0009906,
+      "basis": "measured",
+      "count": 2.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "M1",
+      "per": "run",
+      "rate": 0.0009906,
+      "basis": "measured",
+      "count": 2.0,
+      "exposure": 2019.0
+    },
+    {
+      "id": "M2",
+      "per": "cleanup",
+      "rate": 0.01,
+      "basis": "assumed"
+    },
+    {
+      "id": "M3",
+      "per": "heavy_build",
+      "rate": 0.02,
+      "basis": "assumed"
+    },
+    {
+      "id": "M4",
+      "per": "session_end",
+      "rate": 0.05,
+      "basis": "assumed"
+    }
   ]
 }

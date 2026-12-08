@@ -9,7 +9,9 @@
 //! and climbs the escalation ladder; its actions are data for the caller.
 //!
 //! [`dist`] is the duration model of a kind of work and [`forecast`] the
-//! Monte Carlo forecast (docs/workgraph.md).
+//! Monte Carlo forecast (docs/workgraph.md). [`rates`] holds the prior rates
+//! of the failures runtime behaviours cause, read from the runtime priors
+//! catalog.
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
@@ -17,6 +19,7 @@
 pub mod dist;
 pub mod forecast;
 pub mod plan;
+pub mod rates;
 pub mod reconcile;
 pub mod validate;
 
