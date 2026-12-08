@@ -11,8 +11,9 @@
 //!   receive, send, addressed) replayed through each harness's hook and the
 //!   environment its adapter sets, with no model in the loop.
 //!
-//! The real-harness runs (`cargo xtask harness-check pi|hermes`) are the
-//! release gate; this file is what CI can prove on every PR.
+//! The real-harness runs (`cargo xtask harness-check pi|hermes`) are
+//! designed, not built; until they pass, the pi and Hermes adapters are
+//! written. This file is what CI can prove on every PR.
 
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 
