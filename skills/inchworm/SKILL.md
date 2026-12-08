@@ -53,6 +53,19 @@ deep-research report goes to a specialist when one is configured:
 `foremain specialist list`, then
 `foremain specialist run <capability> --brief <file> --out <dir>`.
 
+## While a long run is going, the inchworm keeps diving
+
+A long run that must happen anyway (a release round, a soak, a full end-to-end
+suite, a migration rehearsal) spends most of its clock on settled, repetitive
+steps. Use that clock: in parallel, probe every area of the run that is still
+in doubt, starting with the steps the run reaches last. A probe that finds a
+fault the run would hit tells you before the run gets there: fix it, and stop
+or restart the run early instead of waiting for it to fail. A probe that finds
+nothing raises the confidence in the run at no cost to its clock.
+
+The probes must not touch what the run uses (its hosts, home directory, state
+or locks): run them on a copy, a second box, or read-only.
+
 ## Fast moves that are usually available
 
 | Instead of | Ask the narrow question directly |
@@ -111,6 +124,8 @@ job, a headless agent run), check every line:
 - [ ] The question it answers is written down, with the result that would mean
       "done".
 - [ ] The probe that proves the run can succeed has passed once by hand.
+- [ ] The areas of the run still in doubt are listed, and a probe for each
+      runs beside it on a copy, a second box or read-only, last steps first.
 - [ ] Scope is limited by the tool, not by instructions: an `editable` list, a
       worktree of its own, or a sandbox.
 - [ ] A time cap and an iteration or turn cap are set.
