@@ -1,0 +1,41 @@
+step adopt: exit Some(0)
+step track start: exit Some(0)
+step hook session.start: exit Some(0)
+step hook prompt.submit: exit Some(0)
+step hook session.end: exit Some(0)
+step bus post: exit Some(0)
+step coldstart leave: exit Some(0)
+step converge init: exit Some(0)
+
+dir  0700 config/foremain
+dir  0700 config/foremain/converge
+dir  0700 state/agent-bus
+dir  0700 state/agent-bus/buses
+dir  0700 state/agent-bus/buses/#
+dir  0700 state/foremain
+dir  0700 state/foremain/coldstart
+dir  0700 state/foremain/continuity
+dir  0700 state/foremain/continuity/ledger
+dir  0700 state/foremain/converge
+dir  0700 state/foremain/otel
+dir  0700 state/foremain/sessions
+dir  0755 repo/.foremain
+dir  0755 repo/.foremain/worktrees
+dir  0755 repo/.foremain/worktrees/t1
+dir  0755 repo/.foremain/worktrees/t1/.foremain
+dir  0755 repo/.foremain/worktrees/t1/.foremain/tracks
+dir  0755 repo/.foremain/worktrees/t1/.foremain/tracks/tracks
+file 0600 config/foremain/converge/config.json
+file 0600 config/foremain/converge/trust-root.allowed_signers
+file 0600 state/agent-bus/buses/#/internal.jsonl
+file 0600 state/foremain/coldstart/#.md
+file 0600 state/foremain/continuity/ledger/sess-1.json
+file 0600 state/foremain/converge/audit.log
+file 0600 state/foremain/converge/state.json
+file 0600 state/foremain/otel/bus-hops.jsonl
+file 0600 state/foremain/sessions/claude-code-sess-1.events.jsonl
+file 0600 state/foremain/sessions/claude-code-sess-1.json
+file 0644 repo/.foremain.yaml
+file 0644 repo/.foremain/worktrees/t1/.foremain/tracks/_schema_version
+file 0644 repo/.foremain/worktrees/t1/.foremain/tracks/tracks/t1.yaml
+file 0644 repo/.gitignore
