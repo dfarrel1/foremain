@@ -6,8 +6,9 @@
 //! added). The user writes the configuration the setup guide asks for and
 //! pairs a phone first, as `docs/setup/optional.md` orders it. Passing
 //! means every unit is active, each does its job (abusd reports ready,
-//! serve answers HTTP, peripheral state is written, a bus post lands in
-//! the bus file), and each stops through systemd with `Result=success`.
+//! serve gives the app shell and refuses `/api/state` to an unpaired
+//! caller, peripheral state is written, a bus post lands in the bus file),
+//! and each stops through systemd with `Result=success`.
 //! The container needs `--privileged` and the host's cgroup tree, so this
 //! runs on a disposable machine, not in the pull-request CI.
 
@@ -55,7 +56,8 @@ done
 
 echo "step: each does its job"
 check "abusd ready (journal or log)" "as 'journalctl --user -q --no-pager -u \"*abus*\" 2>/dev/null; cat .local/state/foremain/abusd.log 2>/dev/null' | grep -q 'abusd: ready'"
-check "serve answers HTTP on 127.0.0.1:8737" "as 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8737/' | grep -qE '^[1-5][0-9][0-9]$'"
+check "serve gives the app shell on 127.0.0.1:8737 (200)" "[ \"\$(as 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8737/')\" = 200 ]"
+check "serve refuses /api/state without a paired device (401)" "[ \"\$(as 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8737/api/state')\" = 401 ]"
 check "peripheral state written (the keeper or the resource watch)" "[ -d /home/$U/.local/state/foremain/peripheral ]"
 as 'foremain bus post --bus b info "unit-check" > /dev/null'
 check "a bus post lands in the bus file" "grep -rq unit-check /home/$U/.local/state/agent-bus/buses/b/"
