@@ -28,7 +28,7 @@ impl GhApi for FakeGh {
     }
 }
 
-const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName";
+const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
 
 fn pr(state: &str, merged_at: &str) -> String {
     format!(
@@ -642,4 +642,136 @@ fn a_pass_on_a_stale_head_is_ready_but_red_and_a_merge_without_a_pass_is_recorde
     );
     let lines = std::fs::read_to_string(state_dir(&state, "rel").join("drift.jsonl")).unwrap();
     assert_eq!(lines.lines().count(), 2, "{lines}");
+}
+
+/// GitHub's answers for an open refresh: three pushed heads (green, then
+/// red twice) and a pin file moved to `target`.
+fn refresh_answers([h1, h2, h3]: [&str; 3], target: &str) -> FakeGh {
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{h3}","baseRefName":"main","headRefName":"chore/refresh",
+              "statusCheckRollup":[{{"name":"render-diff","conclusion":"FAILURE"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"render-diff"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    // Newest first, as the API answers: h3 red, h2 red (and one run
+    // cancelled), h1 green.
+    gh.answers.insert(
+        "api repos/acme/app/actions/runs?branch=chore/refresh&event=pull_request&per_page=100 --jq [.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion}]".into(),
+        Some(format!(
+            r#"[{{"id":30,"sha":"{h3}","at":"2027-01-15T03:00:00Z","status":"completed","conclusion":"failure"}},
+               {{"id":31,"sha":"{h3}","at":"2027-01-15T03:00:01Z","status":"completed","conclusion":"success"}},
+               {{"id":20,"sha":"{h2}","at":"2027-01-15T02:00:00Z","status":"completed","conclusion":"failure"}},
+               {{"id":21,"sha":"{h2}","at":"2027-01-15T02:00:01Z","status":"completed","conclusion":"cancelled"}},
+               {{"id":10,"sha":"{h1}","at":"2027-01-15T01:00:00Z","status":"completed","conclusion":"success"}}]"#
+        )),
+    );
+    let jobs = |id: u32| {
+        format!(
+            "api repos/acme/app/actions/runs/{id}/jobs?per_page=100 --jq [.jobs[]|select(.conclusion==\"failure\" or .conclusion==\"timed_out\")|.name]"
+        )
+    };
+    gh.answers
+        .insert(jobs(30), Some(r#"["render-diff"]"#.into()));
+    gh.answers
+        .insert(jobs(20), Some(r#"["render-diff","embargo"]"#.into()));
+    gh.answers.insert(
+        "api repos/acme/app/pulls/7/files?per_page=100 --jq [.[]|select(.filename|endswith(\".ref\"))|{filename,patch}]".into(),
+        Some(format!(
+            r#"[{{"filename":"goatcore.ref","patch":"@@ -1 +1 @@\n-cb4f79680000000000000000000000000000000\n+{target}"}}]"#
+        )),
+    );
+    gh
+}
+
+#[test]
+fn red_at_two_pushed_heads_and_a_pin_move_red_at_its_head_are_differences() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: refresh, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let (h1, h2, h3) = (
+        "a2b9f6b911aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "91b7eb3b9ebbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "c633d1f68d5fc5bdd42168afb61453fb9fddeb9f",
+    );
+    let target = "e4c98cbe0123456789abcdef0123456789abcdef";
+    let mut gh = refresh_answers([h1, h2, h3], target);
+    let mut fx = Recorder {
+        asks,
+        now: 1_800_000_000,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let world = World {
+        api: &mut gh,
+        relay_root: None,
+        bus: vec![],
+        reach: sessions(),
+        sandbox: Sandbox::Missing,
+    };
+    let opts = PassOpts {
+        now: 1_800_000_000,
+        act: true,
+        write: true,
+        recheck: false,
+        ttl: 300,
+        budget: 20,
+        by: "foremain dag@host-a".into(),
+    };
+    let res = pass(&graph, &state, world, &mut fx, &opts).unwrap();
+    let node = &res.status.nodes[0];
+    let pr = node.pr.as_ref().expect("the pull request's facts");
+    assert_eq!(pr.heads_error, "");
+    assert_eq!(
+        pr.heads.iter().map(|h| h.sha.as_str()).collect::<Vec<_>>(),
+        [h2, h3]
+    );
+    assert_eq!(pr.pins[0].path, "goatcore.ref");
+    assert_eq!(pr.pins[0].to, target);
+    let found = pr.findings();
+    assert!(
+        matches!(
+            found[..],
+            [
+                foremain_workgraph::actual::Finding::RedTwice(_),
+                foremain_workgraph::actual::Finding::RefreshUnprobed(_)
+            ]
+        ),
+        "{found:?}"
+    );
+    assert_eq!(
+        found[0].text(),
+        "red at 91b7eb3b9e (embargo; render-diff, required) and then at c633d1f68d (render-diff, required)"
+    );
+    // The larger of the two: red_twice at the reassign threshold.
+    assert_eq!(
+        node.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::RedTwice
+    );
+    let text = foremain_workgraph::surprise::explain(&res.status, "refresh").unwrap();
+    assert!(
+        text.contains("differs: moves goatcore.ref to e4c98cbe01"),
+        "{text}"
+    );
+    assert!(
+        text.contains("remedy: order to the owner: no push until"),
+        "{text}"
+    );
 }
