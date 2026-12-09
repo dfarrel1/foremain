@@ -223,7 +223,7 @@ fn leaf_errors(root: &Path, check: bool) -> Result<String, String> {
 
 /// docs/commands.md with its leaf row written from foreleaf's verb list,
 /// placed after the phone page row when it is not there yet.
-fn leaf_surface_text(md: &str) -> String {
+fn leaf_surface_text(md: &str) -> Result<String, String> {
     let row = foremain_leaf::verbs::commands_row();
     let mut out: Vec<String> = Vec::new();
     let mut placed = false;
@@ -241,9 +241,14 @@ fn leaf_surface_text(md: &str) -> String {
             placed = true;
         }
     }
+    if !placed {
+        return Err(
+            "leaf-surface: docs/commands.md has neither a \"| Pages people answer |\" row nor a \"| Phone page\" row to put it after".to_owned(),
+        );
+    }
     let mut s = out.join("\n");
     s.push('\n');
-    s
+    Ok(s)
 }
 
 /// The leaf row of docs/commands.md, from `foremain_leaf::verbs`
@@ -251,7 +256,7 @@ fn leaf_surface_text(md: &str) -> String {
 fn leaf_surface(root: &Path, check: bool) -> Result<String, String> {
     let path = root.join("docs/commands.md");
     let have = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let want = leaf_surface_text(&have);
+    let want = leaf_surface_text(&have)?;
     if have == want {
         return Ok("leaf-surface: docs/commands.md matches the verb list".to_owned());
     }
