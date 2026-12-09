@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-leaf="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approve a plan</title>
+<script type="application/leaf-manifest+json" id="leaf-manifest">
+{"schema": "leaf.manifest.v1",
+ "title": "Approve a plan",
+ "data_schema": {"type": "object", "required": ["steps"],
+  "properties": {
+   "title": {"type": "string"}, "version": {"type": "string"}, "summary": {"type": "string"},
+   "steps": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name"],
+    "properties": {"name": {"type": "string"}, "risk": {"type": "string"}, "detail": {"type": "string"}}}}}},
+ "controls": [
+  {"id": "approve", "kind": "choice", "label": "Ship this plan?", "options": ["yes", "no", "change"]},
+  {"id": "notes", "kind": "text", "label": "What should change?", "max_length": 4000, "show_if": {"approve": "change"}},
+  {"id": "send", "kind": "submit", "label": "Send", "controls": ["approve", "notes"]}]}
+</script>
+<script type="application/leaf-data+json" id="leaf-data">
+{}
+</script>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 auto;padding:16px;max-width:42rem;overflow-wrap:anywhere;background:#fff;color:#111}
+h1{font-size:1.4rem;line-height:1.3;margin:.5rem 0 1rem}
+h2{font-size:1.1rem;margin:1.5rem 0 .5rem}
+.meta{color:#555;margin:0 0 1rem}
+li{margin:.4rem 0}
+.detail{color:#444;margin:.2rem 0 0}
+@media (prefers-color-scheme:dark){body{background:#111;color:#eee}.meta,.detail{color:#aaa}}
+</style>
+</head>
+<body>
+<h1 data-leaf-if="/title" data-leaf-bind="/title"></h1>
+<p class="meta" data-leaf-if="/version">Release plan for <span data-leaf-bind="/version"></span></p>
+<p data-leaf-if="/summary" data-leaf-bind="/summary"></p>
+<ol data-leaf-each="/steps">
+<li><span data-leaf-bind="name"></span><span data-leaf-if="risk"> (<span data-leaf-bind="risk"></span> risk)</span><p class="detail" data-leaf-if="detail" data-leaf-bind="detail"></p></li>
+</ol>
+<div data-leaf-control="approve"></div>
+<div data-leaf-control="notes"></div>
+<div data-leaf-control="send"></div>
+</body>
+</html>

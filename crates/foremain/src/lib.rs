@@ -33,6 +33,7 @@ pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod leaf_cmd;
 pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
@@ -436,6 +437,12 @@ pub const SURFACE: &[Group] = &[
         verbs: &["validate", "status", "reconcile", "approve"],
     },
     Group {
+        name: "leaf",
+        area: Area::Phone,
+        about: "Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/foreleaf.md)",
+        verbs: leaf_cmd::BUILT,
+    },
+    Group {
         name: "canary",
         area: Area::Tools,
         about: "Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)",
@@ -579,6 +586,7 @@ pub fn is_built(path: &[&str]) -> bool {
         ["peripheral", verb] => peripheral::BUILT.contains(verb),
         ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
         ["dag", verb] => dag::BUILT.contains(verb),
+        ["leaf", verb] => leaf_cmd::BUILT.contains(verb),
         ["canary", verb] => canary_cmd::BUILT.contains(verb),
         ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
         ["team", verb] => team_cmd::BUILT.contains(verb),
@@ -605,6 +613,7 @@ fn own_command(name: &str) -> Option<Command> {
         "review" => review::command(),
         "inchworm" => inchworm_cmd::command(),
         "dag" => dag::command(),
+        "leaf" => leaf_cmd::command(),
         "canary" => canary_cmd::command(),
         "lab" => lab::command(),
         "scan" => scan_cmd::command(),
@@ -892,6 +901,7 @@ fn dispatch(m: &ArgMatches) -> ExitCode {
         ("loop", _) => loop_cmd::run(gm),
         ("inchworm", _) => inchworm_cmd::run(gm),
         ("dag", _) => dag::run(gm),
+        ("leaf", _) => leaf_cmd::run(gm),
         ("canary", _) => canary_cmd::run(gm),
         ("fun", _) => fun_cmd::run(gm),
         ("wait", _) => wait_cmd::run(gm),

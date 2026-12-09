@@ -1322,6 +1322,7 @@ dependencies = [
  "foremain-core",
  "foremain-forge",
  "foremain-git",
+ "foremain-leaf",
  "foremain-serve",
  "foremain-shell",
  "foremain-sys",
@@ -1413,6 +1414,22 @@ name = "foremain-git"
 version = "0.1.0"
 dependencies = [
  "foremain-sys",
+ "tempfile",
+]
+
+[[package]]
+name = "foremain-leaf"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "foremain-core",
+ "getrandom 0.3.4",
+ "hex",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2",
  "tempfile",
 ]
 
@@ -5516,6 +5533,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "foremain-core",
+ "foremain-leaf",
  "foremain-shell",
  "foremain-workgraph",
  "regex",

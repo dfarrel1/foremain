@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "leaf.event.v1",
+  "description": "One answer: a line of a page's `events.jsonl`.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "The viewer's clock, RFC 3339.",
+      "type": "string"
+    },
+    "control": {
+      "description": "The control's id.",
+      "type": "string"
+    },
+    "id": {
+      "description": "A random UUID per event; a retried post is stored once.",
+      "type": "string"
+    },
+    "kind": {
+      "description": "The control's kind.",
+      "$ref": "#/$defs/Kind"
+    },
+    "page": {
+      "description": "`sha256:<64 hex>` of the page's bytes, stamped by the receiver.",
+      "type": "string"
+    },
+    "schema": {
+      "description": "Always `leaf.event.v1`.",
+      "type": "string"
+    },
+    "seq": {
+      "description": "The receiver's per-page counter, from 1.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "value": {
+      "description": "The new value (docs/foreleaf.md 2.3)."
+    },
+    "viewer": {
+      "description": "A random id per browser per page, `v:<id>`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "page",
+    "control",
+    "kind",
+    "value",
+    "viewer",
+    "id",
+    "at",
+    "seq"
+  ],
+  "$defs": {
+    "Kind": {
+      "description": "What a control is.",
+      "oneOf": [
+        {
+          "description": "Pressed: `true`.",
+          "type": "string",
+          "const": "button"
+        },
+        {
+          "description": "On or off.",
+          "type": "string",
+          "const": "toggle"
+        },
+        {
+          "description": "One of `options`.",
+          "type": "string",
+          "const": "choice"
+        },
+        {
+          "description": "Several of `options`.",
+          "type": "string",
+          "const": "multi"
+        },
+        {
+          "description": "Every option, in order.",
+          "type": "string",
+          "const": "rank"
+        },
+        {
+          "description": "A string up to `max_length`.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "A number.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "An ISO 8601 date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "A number between `min` and `max`.",
+          "type": "string",
+          "const": "range"
+        },
+        {
+          "description": "Shows only matching rows; sends no event.",
+          "type": "string",
+          "const": "filter"
+        },
+        {
+          "description": "The listed controls' values as one object.",
+          "type": "string",
+          "const": "submit"
+        }
+      ]
+    }
+  }
+}
