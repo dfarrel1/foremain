@@ -59,7 +59,7 @@ pub fn command() -> Command {
                 .about("Compare two fingerprints as a plain table: item, each side, the newer side, severity")
                 .arg(Arg::new("a").required(true).value_name("A").help("A fingerprint file, or - for standard input"))
                 .arg(Arg::new("b").required(true).value_name("B").help("A fingerprint file, or - for standard input"))
-                .arg(json_arg()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("fleet")
@@ -90,20 +90,13 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Do not send the check to the OTLP endpoint"),
                 )
-                .arg(json_arg()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             crate::converge_cmd::command()
                 .about("Bring this machine to the declared instructions, memory and plugins: `foremain converge`, which places them (design 30.4)")
                 .hide(true),
         )
-}
-
-fn json_arg() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
 }
 
 /// Run `foremain peripheral <verb>`.

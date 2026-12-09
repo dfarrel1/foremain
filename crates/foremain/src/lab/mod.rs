@@ -95,7 +95,7 @@ pub fn command() -> Command {
                         .default_value("10000")
                         .value_parser(clap::value_parser!(usize)),
                 )
-                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the report as JSON")),
+                .arg(crate::output::json_flag().help("Print the report as JSON")),
         )
 }
 
@@ -601,7 +601,7 @@ fn report_cmd(m: &ArgMatches) -> Result<(), String> {
         );
     }
     if m.get_flag("json") {
-        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        crate::output::emit_json(&r);
     } else {
         print!("{}", report::render(&r));
     }

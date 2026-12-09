@@ -50,12 +50,7 @@ pub fn command() -> Command {
                         "Write the OTLP JSON requests to FILE, one per line, instead of sending",
                     ),
                 )
-                .arg(
-                    Arg::new("json")
-                        .long("json")
-                        .action(ArgAction::SetTrue)
-                        .help("Print the counts as JSON"),
-                ),
+                .arg(crate::output::json_flag().help("Print the counts as JSON")),
         )
         .subcommand(
             Command::new("flush")

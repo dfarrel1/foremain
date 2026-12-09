@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use foremain_core::closeout::{CloseoutCheck, CloseoutReport, render};
 use foremain_core::git_text;
 
@@ -43,12 +43,7 @@ pub fn command() -> Command {
                 .value_name("DIR")
                 .help("Where to look for left-behind key material [default: $TMPDIR, else /tmp]"),
         )
-        .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
-                .help("Print the report as JSON"),
-        )
+        .arg(crate::output::json_flag().help("Print the report as JSON"))
 }
 
 fn check_fetch(repo: &Repo, remote: &str, net: Duration) -> CloseoutCheck {

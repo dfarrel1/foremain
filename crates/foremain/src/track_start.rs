@@ -34,13 +34,6 @@ const LAUNCH: &[(&str, &str)] = &[
     ("aider", "aider"),
 ];
 
-fn json_flag() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 /// `track start`.
 pub fn start_command() -> Command {
     Command::new("start")
@@ -57,14 +50,14 @@ pub fn start_command() -> Command {
         .arg(Arg::new("no-launch").long("no-launch").action(ArgAction::SetTrue).help("Prepare the worktree and print it; do not launch"))
         .arg(Arg::new("no-check").long("no-check").action(ArgAction::SetTrue).help("Skip the baseline check"))
         .arg(Arg::new("issue").long("issue").value_name("ISSUE").help("The issue this track works on; refused when someone else holds it (foremain issue check), recorded on the track"))
-        .arg(json_flag())
+        .arg(crate::output::json_flag())
 }
 
 /// `track status`.
 pub fn status_command() -> Command {
     Command::new("status")
         .about("Which track worktree this directory is in, its branch and dirty state, and every track worktree")
-        .arg(json_flag())
+        .arg(crate::output::json_flag())
 }
 
 /// `track stop`.

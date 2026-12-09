@@ -158,7 +158,7 @@ pub fn command() -> Command {
             Command::new("check-members")
                 .about("Whether every person in the directory is still an active member of its organization (design 39.9); exit 1 when one is not")
                 .arg(Arg::new("state").long("state").value_name("CHECKOUT").help("Read the directory from this checkout of the team's state repo [default: the applied directory]"))
-                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("signers")
@@ -169,7 +169,7 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("status")
                 .about("The team this machine has applied: members, machines, and whether this party is one")
-                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
+                .arg(crate::output::json_flag())
                 .arg(
                     Arg::new("removed")
                         .long("removed")

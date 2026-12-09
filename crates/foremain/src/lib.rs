@@ -36,6 +36,7 @@ pub mod lab;
 pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
+pub mod output;
 pub mod peripheral;
 pub mod repo;
 pub mod retention_cmd;
@@ -467,13 +468,6 @@ fn rest() -> Arg {
         .help("Arguments (this command is designed, not built)")
 }
 
-fn json_flag() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 fn no_personal_command() -> Command {
     Command::new("no-personal")
         .about(
@@ -495,7 +489,7 @@ fn no_personal_command() -> Command {
                 .value_name("WORD")
                 .help("Print the built-in private-word list entry for WORD, scan nothing"),
         )
-        .arg(json_flag())
+        .arg(output::json_flag())
 }
 
 fn ascii_art_command() -> Command {
@@ -645,7 +639,7 @@ pub fn command() -> Command {
             "issue" => sub = issue_cmd::command(),
             "config" => sub = config_cmd::command(),
             "adopt" => sub = config_cmd::adopt_command(),
-            "doctor" => sub = sub.arg(json_flag()),
+            "doctor" => sub = sub.arg(output::json_flag()),
             "converge" => sub = converge_cmd::command(),
             "hook" => sub = hook_args(sub),
             "adapter" => sub = adapter_cmd::command(),
@@ -668,7 +662,7 @@ pub fn command() -> Command {
                     } else if (g.name, *v) == ("ci", "track-lint") {
                         Command::new("track-lint")
                             .about("Every track record parses, has no duplicate keys and is keyed by its file name")
-                            .arg(json_flag())
+                            .arg(output::json_flag())
                     } else if let Some(built) = tools::verb_command(g.name, v) {
                         built
                     } else {

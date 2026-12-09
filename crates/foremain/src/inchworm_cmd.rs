@@ -106,12 +106,7 @@ pub fn command() -> Command {
             Command::new("status")
                 .about("Held jobs and what each waits on")
                 .arg(root_arg())
-                .arg(
-                    Arg::new("json")
-                        .long("json")
-                        .action(ArgAction::SetTrue)
-                        .help("Print the result as JSON"),
-                ),
+                .arg(crate::output::json_flag().help("Print the result as JSON")),
         )
 }
 

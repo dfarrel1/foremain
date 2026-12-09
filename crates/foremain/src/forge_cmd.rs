@@ -83,13 +83,6 @@ fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-fn json_flag() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 fn remote_arg() -> Arg {
     Arg::new("remote")
         .long("remote")
@@ -113,7 +106,7 @@ pub fn command() -> Command {
             Command::new("status")
                 .about("Which forge answers for each remote, and what is full, degraded or unavailable")
                 .arg(remote_arg())
-                .arg(json_flag()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("pr")
@@ -127,7 +120,7 @@ pub fn command() -> Command {
                         .arg(Arg::new("head").long("head").value_name("BRANCH").help("[default: the current branch]"))
                         .arg(Arg::new("base").long("base").value_name("BRANCH").help("[default: the trunk]"))
                         .arg(remote_arg())
-                        .arg(json_flag()),
+                        .arg(crate::output::json_flag()),
                 )
                 .subcommand(
                     Command::new("list")
@@ -147,21 +140,21 @@ pub fn command() -> Command {
                                 .default_value("100"),
                         )
                         .arg(remote_arg())
-                        .arg(json_flag()),
+                        .arg(crate::output::json_flag()),
                 )
                 .subcommand(
                     Command::new("checks")
                         .about("Checks on a pull request's head, required ones marked; exit 1 unless every required check passed")
                         .arg(pr_arg())
                         .arg(remote_arg())
-                        .arg(json_flag()),
+                        .arg(crate::output::json_flag()),
                 )
                 .subcommand(
                     Command::new("reviews")
                         .about("Reviews of a pull request, with where each came from")
                         .arg(pr_arg())
                         .arg(remote_arg())
-                        .arg(json_flag()),
+                        .arg(crate::output::json_flag()),
                 )
                 .subcommand(crate::automerge::command()),
         )
@@ -397,7 +390,7 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match d.forge.pr_create(&new) {
         Ok(Created::Pr(p)) => {
             if m.get_flag("json") {
-                println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default());
+                crate::output::emit_json(&p);
             } else {
                 println!("{}", pr_line(&p));
                 if let Some(u) = &p.url {
@@ -481,7 +474,7 @@ fn pr_list(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match d.forge.pr_list(&q) {
         Ok(prs) => {
             if m.get_flag("json") {
-                println!("{}", serde_json::to_string_pretty(&prs).unwrap_or_default());
+                crate::output::emit_json(&prs);
             } else {
                 for p in &prs {
                     println!("{}", pr_line(p));
@@ -594,7 +587,7 @@ fn pr_reviews(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match d.forge.reviews_list(&pr) {
         Ok(rs) => {
             if m.get_flag("json") {
-                println!("{}", serde_json::to_string_pretty(&rs).unwrap_or_default());
+                crate::output::emit_json(&rs);
             } else {
                 for r in &rs {
                     println!(

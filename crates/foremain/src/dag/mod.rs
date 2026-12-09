@@ -621,10 +621,7 @@ fn file_arg() -> Arg {
 }
 
 fn json_arg() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the status as JSON (work-graph-status.v1)")
+    crate::output::json_flag().help("Print the status as JSON (work-graph-status.v1)")
 }
 
 /// The `dag` command tree.

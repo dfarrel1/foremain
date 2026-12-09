@@ -472,7 +472,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             "remote_problems": rm.problems,
             "rows": rows,
         });
-        println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+        crate::output::emit_json(&doc);
     } else {
         for p in &rm.problems {
             eprintln!("warning: {p}; worktrees that depend on it are held");
