@@ -238,7 +238,7 @@ fn deliver_never_fails() {
         "conflict",
         &[
             (".agent-bus.yaml", "bus: nf\n"),
-            (".claude/agent-workflow.yaml", "version: 1\n"),
+            (".claude/agent-workflow.yaml", "version: 1\nbus: other\n"),
         ],
     );
     let not_a_dir = sb.root.join("state-is-a-file");

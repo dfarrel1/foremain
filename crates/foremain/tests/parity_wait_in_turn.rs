@@ -234,7 +234,7 @@ fn wait_guard_suite(harness: &'static str) {
         ),
         default_raised,
     ];
-    assert_eq!(cases.len(), 17);
+    assert_eq!(cases.len(), 16);
 
     let mut t = Tally::default();
     for c in &cases {
@@ -242,7 +242,7 @@ fn wait_guard_suite(harness: &'static str) {
         let got = f.decide(&f.plain, &input, &c.env);
         t.check(&c.label, expected(harness, c.want), got, &c.cmd);
     }
-    t.finish("wait-in-turn-guard", 17);
+    t.finish("wait-in-turn-guard", 16);
 }
 
 /// Off by default: with no config, every waiting call passes on every

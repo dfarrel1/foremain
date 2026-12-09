@@ -142,8 +142,17 @@ fn replay(sc: &Value) -> Outcome {
         sc.get("env")
             .and_then(Value::as_object)
             .map_or_else(BTreeMap::new, |m| {
+                // `work` read its owner from WORK_OWNER; foremAIn reads
+                // FOREMAIN_OWNER.
                 m.iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+                    .map(|(k, v)| {
+                        let k = if k == "WORK_OWNER" {
+                            "FOREMAIN_OWNER"
+                        } else {
+                            k
+                        };
+                        (k.to_owned(), v.as_str().unwrap().to_owned())
+                    })
                     .collect()
             });
     // A repo with no marker of its own gets an empty version 1 marker, kept

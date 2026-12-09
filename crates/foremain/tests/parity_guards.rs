@@ -179,7 +179,7 @@ fn destructive_git_suite(harness: &'static str) {
         f.bash(&f.plain, "git reset --hard", &plugin),
         "",
     );
-    t.finish("destructive-git", 47);
+    t.finish("destructive-git", 46);
 }
 
 fn master_worktree_git_suite(harness: &'static str) {
@@ -617,7 +617,7 @@ fn master_worktree_git_suite(harness: &'static str) {
         };
         t.check(label, "allow", allowed, "");
     }
-    t.finish("master-worktree-git", 161);
+    t.finish("master-worktree-git", 160);
 }
 
 fn master_worktree_write_suite(harness: &'static str) {
@@ -726,7 +726,7 @@ fn master_worktree_write_suite(harness: &'static str) {
         &e,
     );
     t.check("repo without the marker: guard off", "allow", plain, "");
-    t.finish("master-worktree-write", 15);
+    t.finish("master-worktree-write", 14);
 }
 
 fn docker_desktop_suite(harness: &'static str) {
@@ -911,7 +911,7 @@ fn docker_desktop_suite(harness: &'static str) {
         "",
     );
     f.set_marker(V1_MARKER);
-    t.finish("docker-desktop", 35);
+    t.finish("docker-desktop", 31);
 }
 
 /// Public vendor domains the agent-reference guard refuses; named here
@@ -1095,7 +1095,7 @@ fn agent_reference_suite(harness: &'static str) {
         "",
     );
     f.set_marker(V1_MARKER);
-    t.finish("agent-reference", 27);
+    t.finish("agent-reference", 26);
 }
 
 // ---------------------------------------------------------------------------

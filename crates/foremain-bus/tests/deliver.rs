@@ -431,7 +431,7 @@ fn conflict_is_reported_once() {
         "c",
         &[
             (".agent-bus.yaml", "bus: nf\n"),
-            (".claude/agent-workflow.yaml", "version: 1\n"),
+            (".claude/agent-workflow.yaml", "version: 1\nbus: other\n"),
         ],
     );
     let d = deliver(

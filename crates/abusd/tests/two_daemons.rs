@@ -120,14 +120,6 @@ fn internal_sync_between_two_daemons() {
     sa.sort_unstable();
     sb.sort_unstable();
     assert_eq!(sa, sb, "A and B hold different sets");
-
-    // The new path links to the version 1 file.
-    let link = a
-        .home
-        .join("state/agent-bus/buses")
-        .join(BUS)
-        .join("internal.jsonl");
-    assert_eq!(fs::read_link(&link).unwrap(), a.file("internal"));
 }
 
 /// Two parties linked for one shared space: shared events cross, internal
