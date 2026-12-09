@@ -193,6 +193,8 @@ foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
 foremain dag order  json:-  <file> <node> --to= --text=
 foremain dag claim  json:-  <file> <node> <stage>
 foremain dag take  json:-  <file> <node>
+foremain dag rootcause  json:-
+foremain dag rootcause close  json:-  <file> <class> --fix=
 foremain dag approve  json:-  <file> <node>
 foremain canary  json:-
 foremain canary list  json:-  --catalog= --entries
