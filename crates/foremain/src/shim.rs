@@ -20,7 +20,7 @@ use foremain_core::guard::{self, GuardContext, GuardId, RepoFacts};
 use crate::hook::{facts, state};
 
 /// Exit code of a refused git command.
-pub const EXIT_REFUSED: u8 = 1;
+pub const EXIT_REFUSED: u8 = foremain_core::refusal::Exit::Failed.code();
 
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
@@ -163,7 +163,7 @@ pub fn run(args: &[OsString]) -> ExitCode {
 why: the shim runs the destructive-git guard and then the first other `git` on PATH; there is none\n\
 fix: install git and put its directory on PATH after the shim directory, then run: foremain doctor"
         );
-        return ExitCode::from(127);
+        return ExitCode::from(foremain_core::refusal::Exit::NotFound.code());
     };
     let rest = args.get(1..).unwrap_or_default();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
@@ -189,7 +189,7 @@ fn exec(real: &Path, argv0: Option<&OsStr>, rest: &[OsString]) -> ExitCode {
         "foremain git shim: could not run {}: {err}\nfix: check that file is an executable git, then run: foremain doctor",
         real.display()
     );
-    ExitCode::from(126)
+    ExitCode::from(foremain_core::refusal::Exit::NotExecutable.code())
 }
 
 #[cfg(test)]
