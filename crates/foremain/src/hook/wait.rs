@@ -32,14 +32,11 @@ fn switch(v: &str) -> Option<bool> {
 
 /// `wait_in_turn.guard` in the person's config.
 pub(crate) fn configured(env: &HookEnv) -> bool {
-    let Some(dir) = env.config_dir() else {
-        return false;
-    };
-    let Ok(text) = std::fs::read_to_string(dir.join("foremain/config.yaml")) else {
-        return false;
-    };
-    let v: serde_norway::Value = serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
-    match v.get("wait_in_turn").and_then(|w| w.get("guard")) {
+    match env
+        .user_config()
+        .section("wait_in_turn")
+        .and_then(|w| w.get("guard"))
+    {
         Some(serde_norway::Value::Bool(b)) => *b,
         Some(serde_norway::Value::String(s)) => switch(s) == Some(true),
         _ => false,

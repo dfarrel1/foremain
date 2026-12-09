@@ -473,14 +473,9 @@ pub fn run(
                         eprintln!("keeper: publish: {e}");
                     }
                 }
-                let words = ctx
-                    .env
-                    .get("XDG_CONFIG_HOME")
-                    .filter(|s| s.starts_with('/'))
-                    .map_or_else(
-                        || super::limits::policy_words(&ctx.home.join(".config")),
-                        |d| super::limits::policy_words(Path::new(d)),
-                    );
+                let words = super::limits::policy_words(
+                    &crate::user_config::load(ctx.env.vars()).or_default(),
+                );
                 if words.iter().any(|w| w == "recover-limits")
                     && last_limits.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
