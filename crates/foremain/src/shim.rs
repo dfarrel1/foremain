@@ -10,6 +10,7 @@
 //! When no real git is found it says so and exits 127, the shell's code for
 //! a missing command.
 
+use foremain_sys::ctx::Vars;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -36,11 +37,12 @@ pub fn data_dir(xdg_data: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
 
 /// The shim directory for the process's environment.
 pub fn shim_dir() -> Option<PathBuf> {
-    data_dir(
-        std::env::var("XDG_DATA_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    )
-    .map(|d| d.join("shim"))
+    shim_dir_in(&Vars::from_process())
+}
+
+/// The shim directory these variables name.
+pub fn shim_dir_in(vars: &Vars) -> Option<PathBuf> {
+    data_dir(vars.raw("XDG_DATA_HOME"), vars.raw("HOME")).map(|d| d.join("shim"))
 }
 
 fn is_executable(p: &Path) -> bool {
@@ -148,10 +150,14 @@ fn audit(env: &[(String, String)], r: &guard::Refusal) {
 
 /// Run as `git`: guard, then hand over to the real git.
 pub fn run(args: &[OsString]) -> ExitCode {
-    let env: Vec<(String, String)> = std::env::vars().collect();
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let vars = Vars::from_process();
+    let env: Vec<(String, String)> = vars
+        .iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    let path = OsString::from(vars.raw("PATH").unwrap_or_default());
     let me = std::env::current_exe().ok();
-    let Some(real) = find_real_git(&path, me.as_deref(), shim_dir().as_deref()) else {
+    let Some(real) = find_real_git(&path, me.as_deref(), shim_dir_in(&vars).as_deref()) else {
         eprintln!(
             "foremain git shim: no real git found on PATH after the shim\n\
 why: the shim runs the destructive-git guard and then the first other `git` on PATH; there is none\n\
