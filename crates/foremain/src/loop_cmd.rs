@@ -84,8 +84,10 @@ pub fn command() -> Command {
 }
 
 fn refuse(verb: &str, what: &str, why: &str, fix: &str) -> ExitCode {
-    eprintln!("foremain loop {verb}: {what}\nwhy: {why}\nfix: {fix}");
-    ExitCode::from(1)
+    let r =
+        foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
+    eprintln!("{}", r.render(&format!("loop {verb}")));
+    ExitCode::from(r.exit().code())
 }
 
 struct Paths {
