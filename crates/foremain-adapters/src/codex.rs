@@ -39,6 +39,20 @@ use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Codex.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::Codex,
+    program: "codex",
+    target_version: Some(TARGET_VERSION),
+    pre_tool_matcher: Some(PRE_TOOL_MATCHER),
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: Some(crate::TranscriptKind::Codex),
+    skills_dir: Some(".agents/skills"),
+    scratch_root: None,
+};
+
 /// The Codex version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.172";
 

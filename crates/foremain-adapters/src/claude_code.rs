@@ -26,6 +26,28 @@ use crate::common::{self, Context, Style, first_bool, first_str, str_field};
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::ClaudeCode.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::ClaudeCode,
+    program: "claude",
+    target_version: None,
+    pre_tool_matcher: Some(PRE_TOOL_MATCHER),
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: Some(crate::TranscriptKind::Claude),
+    skills_dir: None,
+    scratch_root: Some(scratch_root),
+};
+
+/// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
+fn scratch_root(env: &dyn Fn(&str) -> Option<String>, uid: u32) -> std::path::PathBuf {
+    let base = env("CLAUDE_CODE_TMPDIR")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/tmp".into());
+    std::path::Path::new(&base).join(format!("claude-{uid}"))
+}
+
 /// Claude Code's tools that write a file, and the input field naming it.
 const WRITE_TOOLS: &[(&str, &str)] = &[
     ("Edit", "file_path"),
