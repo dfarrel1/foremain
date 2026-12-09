@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Catalog",
+  "description": "The catalog file.",
+  "type": "object",
+  "properties": {
+    "components": {
+      "description": "Every component an entry names.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Component"
+      }
+    },
+    "entries": {
+      "description": "The behaviours.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Entry"
+      }
+    },
+    "schema_version": {
+      "description": "On-disk schema version (`1`).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "components",
+    "entries"
+  ],
+  "$defs": {
+    "Component": {
+      "description": "A component that exhibits behaviours: an agent CLI, a specification, a\nterminal multiplexer, or a part of our own orchestration layer.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name, as entries give it (`claude-code`, `tmux`, `relay`).",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Who changes it.",
+          "$ref": "#/$defs/Owner"
+        },
+        "recheck_days": {
+          "description": "Days after its last check that an entry is stale [default: 14 for a\nvendor component, 30 for our own].",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "owner"
+      ]
+    },
+    "Entry": {
+      "description": "One behaviour.",
+      "type": "object",
+      "properties": {
+        "canary": {
+          "description": "The canary that checks it, when it can be exercised cheaply.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "claim": {
+          "description": "The behaviour, one sentence.",
+          "type": "string"
+        },
+        "component": {
+          "description": "The component that exhibits it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The behaviour ID (`A2`): a layer letter and a number. Several entries\ncan share one.",
+          "type": "string"
+        },
+        "observed_on": {
+          "description": "The version it was seen on: CLI version, model id, specification\nrevision, or our own component's version. Absent when never observed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "Its state as last written: `drifted` when a canary failed.",
+          "$ref": "#/$defs/State"
+        },
+        "verified_at": {
+          "description": "UTC date (`YYYY-MM-DD`) of the last check that confirmed it. Absent\nwhen never checked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified_by": {
+          "description": "How that check was made.",
+          "$ref": "#/$defs/VerifiedBy"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "component",
+        "verified_by",
+        "claim",
+        "state"
+      ]
+    },
+    "Owner": {
+      "description": "Who changes a component.",
+      "oneOf": [
+        {
+          "description": "A vendor: it can change with any release, or on the server side.",
+          "type": "string",
+          "const": "vendor"
+        },
+        {
+          "description": "Our own layer: it changes with our commits.",
+          "type": "string",
+          "const": "own"
+        }
+      ]
+    },
+    "State": {
+      "description": "An entry's state.",
+      "oneOf": [
+        {
+          "description": "Checked within its component's re-check interval.",
+          "type": "string",
+          "const": "current"
+        },
+        {
+          "description": "Past its re-check interval, or never checked.",
+          "type": "string",
+          "const": "stale"
+        },
+        {
+          "description": "A canary failed, or an observation contradicted it.",
+          "type": "string",
+          "const": "drifted"
+        }
+      ]
+    },
+    "VerifiedBy": {
+      "description": "How an entry was last confirmed.",
+      "oneOf": [
+        {
+          "description": "Read from the vendor's documentation or source, or a public report.",
+          "type": "string",
+          "const": "doc"
+        },
+        {
+          "description": "Counted from records.",
+          "type": "string",
+          "const": "measured"
+        },
+        {
+          "description": "A canary passed.",
+          "type": "string",
+          "const": "canary"
+        },
+        {
+          "description": "Expected, not checked.",
+          "type": "string",
+          "const": "inferred"
+        }
+      ]
+    }
+  }
+}

@@ -8,7 +8,7 @@ use crate::{
     ask, bus, closeout, config_scan, continuity, converge, doctor, drive, lens, loops, map, marker,
     peripheral, personal, recover, session,
 };
-use crate::{fun, session_view, team, track};
+use crate::{fun, runtime_priors, session_view, team, track};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -54,6 +54,7 @@ versioned! {
     peripheral::Fingerprint => "peripheral-fingerprint", peripheral::SCHEMA_VERSION;
     personal::Finding => "no-personal-finding", 1;
     recover::Summary => "session-summary", 1;
+    runtime_priors::Catalog => "runtime-priors", runtime_priors::SCHEMA_VERSION;
     session::SessionRecord => "session", session::SCHEMA_VERSION;
     session_view::Snapshot => "top-snapshot", session_view::SCHEMA_VERSION;
     team::TeamDirectory => "team-directory", team::DIRECTORY_SCHEMA_VERSION;
