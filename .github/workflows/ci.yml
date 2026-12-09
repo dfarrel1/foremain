@@ -68,6 +68,23 @@ jobs:
         shell: bash
         run: FOREMAIN_REDACTION_SUMMARY="$GITHUB_STEP_SUMMARY" cargo test --locked -p foremain-core --test redaction_corpus
 
+  leaf-phone:
+    name: foreleaf L1 end to end on a phone browser (docs/foreleaf.md 14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The runner's Node; an exact Playwright and its Chromium.
+      - run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.57.0
+      - run: '"$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: an agent makes a page, a Pixel 7 browser answers it, the agent reads the typed event
+        shell: bash
+        run: FOREMAIN_PLAYWRIGHT="$RUNNER_TEMP/pw" cargo test --locked -p foremain --test leaf_phone_e2e -- --ignored
+
   wasm:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
