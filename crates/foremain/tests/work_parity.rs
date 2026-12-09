@@ -169,7 +169,7 @@ fn replay(sc: &Value) -> Outcome {
         cwd,
         now: Timestamp::parse(sc["now"].as_str().unwrap()).unwrap(),
         host: "host-a".into(),
-        vars,
+        vars: foremain_sys::ctx::Vars::from_pairs(vars),
     };
     let mut args: Vec<OsString> = vec!["foremain".into(), "track".into()];
     args.extend(strings(sc, "cmd").into_iter().map(OsString::from));

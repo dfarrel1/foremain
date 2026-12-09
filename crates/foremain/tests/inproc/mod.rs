@@ -2,7 +2,6 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -79,8 +78,7 @@ pub struct Run {
 }
 
 pub fn run(cwd: &Path, args: &[&str]) -> Run {
-    let mut vars = BTreeMap::new();
-    vars.insert("FOREMAIN_OWNER".to_owned(), "alice".to_owned());
+    let vars = foremain_sys::ctx::Vars::from_pairs([("FOREMAIN_OWNER", "alice")]);
     let ctx = Ctx {
         cwd: cwd.to_path_buf(),
         now: Timestamp::parse(NOW).unwrap(),

@@ -15,7 +15,6 @@ pub(crate) mod verify;
 mod wait;
 mod wired;
 
-use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -48,7 +47,7 @@ const HANDOFF_WINDOW_MIN: u64 = 30;
 /// Everything the hook reads from its process: environment and clock.
 #[derive(Debug, Clone)]
 pub struct HookEnv {
-    vars: HashMap<String, String>,
+    vars: foremain_sys::ctx::Vars,
     /// Seconds since the Unix epoch.
     pub now: i64,
     /// The process's working directory.
@@ -60,15 +59,15 @@ pub struct HookEnv {
 impl HookEnv {
     /// The real environment and clock.
     pub fn from_process() -> Self {
-        let now = foremain_sys::clock::unix_secs();
-        let vars: HashMap<String, String> = std::env::vars().collect();
-        let budget = vars
-            .get("FOREMAIN_HOOK_BUDGET_MS")
+        let sys = foremain_sys::ctx::Ctx::from_process();
+        let budget = sys
+            .vars
+            .raw("FOREMAIN_HOOK_BUDGET_MS")
             .and_then(|v| v.parse::<u64>().ok())
             .map_or(DEFAULT_BUDGET, Duration::from_millis);
         Self {
-            vars,
-            now,
+            vars: sys.vars,
+            now: sys.now,
             process_cwd: std::env::current_dir().ok(),
             deadline: std::time::Instant::now() + budget,
         }
@@ -82,10 +81,7 @@ impl HookEnv {
     }
 
     fn get(&self, k: &str) -> Option<&str> {
-        self.vars
-            .get(k)
-            .map(String::as_str)
-            .filter(|v| !v.is_empty())
+        self.vars.get(k)
     }
 
     /// The first of `keys` that is set.
@@ -288,8 +284,7 @@ impl Run<'_> {
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
         ctx.tmpdir = self.env.first(&["TMPDIR"]).map(str::to_owned);
-        ctx.env_allow =
-            guard::overrides_in(self.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        ctx.env_allow = guard::overrides_in(self.env.vars.iter());
         ctx
     }
 
@@ -679,9 +674,7 @@ fn identity(run: &Run) -> Option<foremain_core::team::Attribution> {
     if run.event.kind != EventKind::SessionStart {
         return None;
     }
-    let env = foremain_bus::env::Env::from_pairs(
-        run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())),
-    );
+    let env = foremain_bus::env::Env::from_pairs(run.env.vars.iter());
     let owner = foremain_bus::identity::owner(&env, &run.cwd);
     let party =
         foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party);
@@ -862,8 +855,7 @@ fn claim_warnings(run: &Run, tracker_dir: &str, out: &mut Outcome) {
         return;
     };
     let paths = if t.paths.is_empty() { t.scope } else { t.paths };
-    let env =
-        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env = foremain_bus::Env::from_vars(&run.env.vars);
     for w in crate::claims::context_warnings(&env, &run.cwd, &paths) {
         out.context.push(format!("Claim overlap: {w}"));
     }
@@ -902,8 +894,7 @@ fn asks_deliver(run: &Run, out: &mut Outcome) {
     // An answer given on another machine (the phone page, the person's
     // other computer, the teammate the ask was routed to) is recorded here
     // first, so it is delivered like a local one.
-    let env =
-        foremain_bus::Env::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env = foremain_bus::Env::from_vars(&run.env.vars);
     let remote = crate::sessions::ask_sync::open(&env, &run.cwd).and_then(|o| {
         o.map(|o| crate::sessions::ask_sync::team(&env).map(|t| (o, t)))
             .transpose()

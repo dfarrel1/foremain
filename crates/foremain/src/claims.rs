@@ -15,6 +15,7 @@ use foremain_bus::Env;
 use foremain_bus::ops::{self, Opened};
 use foremain_core::bus::INTERNAL;
 use foremain_core::claim::{self, Claim, Held, Overlap};
+use foremain_sys::ctx::Vars;
 
 use crate::sessions::ask_sync;
 
@@ -41,14 +42,8 @@ impl ClaimBus {
     }
 
     /// From the `track` commands' variables.
-    pub fn from_vars(
-        vars: &BTreeMap<String, String>,
-        dir: &Path,
-    ) -> Result<Option<ClaimBus>, String> {
-        ClaimBus::open(
-            &Env::from_pairs(vars.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
-            dir,
-        )
+    pub fn from_vars(vars: &Vars, dir: &Path) -> Result<Option<ClaimBus>, String> {
+        ClaimBus::open(&Env::from_vars(vars), dir)
     }
 
     /// Who holds each subject, from `internal` and the team space.

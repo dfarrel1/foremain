@@ -277,7 +277,12 @@ pub fn load_config(config_dir: &Path) -> Result<SessionsConfig, String> {
 impl Ctx {
     /// The process's own surroundings.
     pub fn from_process() -> Result<Ctx, String> {
-        let env = Env::from_process();
+        Ctx::from_sys(&foremain_sys::ctx::Ctx::from_process())
+    }
+
+    /// A command's surroundings as `foremain_sys` reads them.
+    pub fn from_sys(sys: &foremain_sys::ctx::Ctx) -> Result<Ctx, String> {
+        let env = Env::from_ctx(sys);
         let home = env.home().map_err(|e| format!("{e}\nfix: set HOME"))?;
         let state = state::state_dir_in(|k| env.get(k).map(str::to_owned))
             .ok_or("no state directory: set HOME or XDG_STATE_HOME to an absolute path")?;
@@ -291,7 +296,7 @@ impl Ctx {
             home,
             state,
             env,
-            now: unix_now(),
+            now: sys.now,
             machine,
             config,
             probe: Box::new(System),
