@@ -101,6 +101,25 @@ pub struct PrFacts {
     /// `pending` is empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub checks_error: String,
+    /// Its entry in the base branch's merge queue; read for open pull
+    /// requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<QueueEntry>,
+    /// Why the merge queue could not be read.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub queue_error: String,
+}
+
+/// A pull request's place in its base branch's merge queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueEntry {
+    /// Its position, 1 first.
+    pub position: i64,
+    /// GitHub's state of the entry: `QUEUED`, `AWAITING_CHECKS`,
+    /// `MERGEABLE`, `UNMERGEABLE` or `LOCKED`.
+    pub state: String,
+    /// When it was queued (Unix seconds).
+    pub at: i64,
 }
 
 /// An order to a node's owner, as `foremain dag order` recorded it in
@@ -160,12 +179,15 @@ pub struct StageClaim {
 
 impl StageClaim {
     /// Whether the artifacts bear the claim out: `Some(false)` for a `done`
-    /// claim on a node whose done-predicate does not hold, or a `merged`
-    /// claim on a pull request read as not merged; `None` for a stage the
-    /// pass does not check, or a `merged` claim with no pull request read.
+    /// claim on a node whose done-predicate does not hold, a `queued` claim
+    /// on a pull request neither in the merge queue nor merged, or a
+    /// `merged` claim on a pull request read as not merged; `None` for a
+    /// stage the pass does not check, or a pull request claim with no pull
+    /// request read.
     pub fn verified(&self, done: bool, pr: Option<&PrFacts>) -> Option<bool> {
         match self.stage.as_str() {
             "done" => Some(done),
+            "queued" => pr.map(|p| p.queue.is_some() || p.state == "MERGED"),
             "merged" => pr.map(|p| p.state == "MERGED"),
             _ => None,
         }

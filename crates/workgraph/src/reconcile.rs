@@ -2775,7 +2775,7 @@ mod tests {
     }
 
     #[test]
-    fn a_merged_claim_is_checked_against_the_pull_request() {
+    fn queued_and_merged_claims_are_checked_against_the_pull_request() {
         use crate::actual::{PrFacts, StageClaim};
         let c = StageClaim {
             node: "a".into(),
@@ -2790,6 +2790,21 @@ mod tests {
         assert_eq!(c.verified(false, Some(&pr("OPEN"))), Some(false));
         assert_eq!(c.verified(false, Some(&pr("MERGED"))), Some(true));
         assert_eq!(c.verified(true, None), None);
+        let q = StageClaim {
+            stage: "queued".into(),
+            ..c
+        };
+        assert_eq!(q.verified(false, Some(&pr("OPEN"))), Some(false));
+        let queued = PrFacts {
+            queue: Some(crate::actual::QueueEntry {
+                position: 1,
+                state: "QUEUED".into(),
+                at: T0,
+            }),
+            ..pr("OPEN")
+        };
+        assert_eq!(q.verified(false, Some(&queued)), Some(true));
+        assert_eq!(q.verified(true, Some(&pr("MERGED"))), Some(true));
     }
 
     #[test]

@@ -750,6 +750,13 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
             Ok(names) => (actual::required_at_head(names, &results).0, Vec::new()),
             Err(_) => (Vec::new(), Vec::new()),
         };
+        // The merge queue, for every open pull request: one can be queued
+        // with a required check failed at its head.
+        let queue = if v.state == "OPEN" {
+            src.gh.queue(&r)
+        } else {
+            Ok(None)
+        };
         out.insert(
             n.id.clone(),
             PrFacts {
@@ -767,6 +774,8 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                 heads_error,
                 pins,
                 checks_error: v.checks_error.clone(),
+                queue_error: queue.as_ref().err().cloned().unwrap_or_default(),
+                queue: queue.unwrap_or_default(),
             },
         );
     }
