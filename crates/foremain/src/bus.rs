@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use foremain_bus::deliver::{self, Harness};
+use foremain_bus::deliver;
 use foremain_bus::file::{Record, system_clock};
 use foremain_bus::ops::{self, FRAMING, PostOpts};
 use foremain_bus::service::{self, Manager};
@@ -743,12 +743,12 @@ fn run_deliver(env: &Env, name: &str, bus: Option<&str>) -> ExitCode {
     let name = name.to_string();
     let bus = bus.map(String::from);
     let result = std::panic::catch_unwind(|| {
-        let Some(h) = Harness::parse(&name) else {
+        let Some(h) = deliver::harness(&name) else {
             return deliver::Delivery {
                 output: String::new(),
                 errors: vec![format!(
                     "deliver: --harness must be one of {}, got {name:?}",
-                    Harness::NAMES.join(", ")
+                    deliver::names().join(", ")
                 )],
             };
         };

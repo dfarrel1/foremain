@@ -24,7 +24,7 @@ use crate::Rendered;
 use crate::common::{self, Context, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "claude-code";
+pub const HARNESS: &str = foremain_core::harness::Harness::ClaudeCode.name();
 
 /// Claude Code's tools that write a file, and the input field naming it.
 const WRITE_TOOLS: &[(&str, &str)] = &[

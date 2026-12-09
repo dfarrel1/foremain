@@ -41,7 +41,7 @@ use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "antigravity";
+pub const HARNESS: &str = foremain_core::harness::Harness::Antigravity.name();
 
 /// The agy version whose hook reference and tool names this adapter follows.
 pub const TARGET_VERSION: &str = "1.5.21";

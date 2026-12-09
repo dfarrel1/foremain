@@ -32,7 +32,7 @@ use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "pi";
+pub const HARNESS: &str = foremain_core::harness::Harness::Pi.name();
 
 /// The pi version whose extension API this adapter targets.
 pub const TARGET_VERSION: &str = "1.4";

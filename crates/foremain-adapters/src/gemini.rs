@@ -28,7 +28,7 @@ use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "gemini";
+pub const HARNESS: &str = foremain_core::harness::Harness::Gemini.name();
 
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)
 /// and tool names this adapter follows.
