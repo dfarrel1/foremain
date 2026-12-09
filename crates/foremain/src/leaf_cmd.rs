@@ -415,12 +415,14 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
         if let Ok(q) = foremain_serve::qr(&url) {
             eprintln!("{q}");
         }
-        eprintln!("open: {url}  (QR code above; waiting up to {wait_for})");
+        eprintln!(
+            "open: {url}  (QR code above; waiting up to {wait_for} for an answer after seq {since})"
+        );
         eprintln!(
             "      the private network's HTTPS front end forwards /leaf/ to 127.0.0.1:{port}"
         );
     } else {
-        eprintln!("open: {url}  (waiting up to {wait_for})");
+        eprintln!("open: {url}  (waiting up to {wait_for} for an answer after seq {since})");
     }
     let start = std::time::Instant::now();
     // The highest seq whose response the listener has written.
