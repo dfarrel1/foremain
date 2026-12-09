@@ -43,6 +43,19 @@ pub fn viewer(token: &str, title: &str) -> String {
     )
 }
 
+/// The page's policy as a header, so it holds wherever the page's own meta
+/// sits: a frame without same origin, and the standard policy for the
+/// released runtime the page carries.
+fn page_csp(page: &[u8]) -> String {
+    let text = String::from_utf8_lossy(page);
+    let runtime = crate::RUNTIMES
+        .iter()
+        .rev()
+        .find(|(_, r)| text.contains(r))
+        .map_or_else(crate::runtime, |(_, r)| r);
+    format!("sandbox allow-scripts; {}", crate::csp(runtime))
+}
+
 /// The viewer's policy: its own script, its own frame and its own posts.
 pub fn viewer_csp() -> String {
     let hash =
@@ -118,10 +131,7 @@ fn handle(mut conn: TcpStream, site: &Site) -> Option<crate::model::Event> {
         Response {
             status: "200 OK",
             kind: "text/html; charset=utf-8",
-            headers: vec![(
-                "Content-Security-Policy",
-                "sandbox allow-scripts".to_owned(),
-            )],
+            headers: vec![("Content-Security-Policy", page_csp(&site.page))],
             body: site.page.clone(),
         }
     } else if path == format!("{base}/events") && method == "POST" {
@@ -184,4 +194,18 @@ fn allowed(origin: &str, origins: &[String]) -> bool {
         || ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"]
             .iter()
             .any(|p| o.starts_with(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_csp;
+
+    #[test]
+    fn the_page_is_served_with_its_policy_as_a_header() {
+        let page = include_bytes!("../tests/leaf-conformance/pass/approve.html");
+        assert_eq!(
+            page_csp(page),
+            format!("sandbox allow-scripts; {}", crate::csp(crate::runtime()))
+        );
+    }
 }

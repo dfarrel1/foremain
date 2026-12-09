@@ -505,6 +505,27 @@ pub fn check(src: &str) -> Report {
     }
 }
 
+/// Elements a browser keeps in `<head>` (HTML, "in head" insertion mode).
+const HEAD_CONTENT: &[&str] = &[
+    "base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style",
+    "script", "template",
+];
+
+/// Whether token `i` sits where a browser still reads `<head>`: only the
+/// doctype, comments, white space and head elements come before it.
+pub(crate) fn in_head(src: &str, toks: &[Tok], i: usize) -> bool {
+    toks[..i].iter().all(|t| match t {
+        Tok::Start { name, .. } => {
+            name == "html" || name == "head" || HEAD_CONTENT.contains(&name.as_str())
+        }
+        Tok::End { name, .. } => HEAD_CONTENT.contains(&name.as_str()),
+        Tok::Text { start, end, raw } => {
+            let text = src[*start..*end].trim();
+            *raw || text.is_empty() || text.starts_with("<!")
+        }
+    })
+}
+
 /// Scripts, external references, credential fields, the runtime and CSP.
 #[allow(clippy::too_many_lines)] // one pass over every tag and attribute
 fn resources(src: &str, toks: &[Tok], m: Option<&Manifest>, out: &mut Vec<Refusal>) {
@@ -561,6 +582,13 @@ fn resources(src: &str, toks: &[Tok], m: Option<&Manifest>, out: &mut Vec<Refusa
                     "a meta refresh leaves the page",
                 )),
                 Some("content-security-policy") => {
+                    if !in_head(src, toks, i) {
+                        out.push(Refusal::new(
+                            "LEAF-034",
+                            Some(line),
+                            "the content security policy is not in <head>, where a browser applies it",
+                        ));
+                    }
                     if csp.is_some() {
                         out.push(Refusal::new(
                             "LEAF-034",
