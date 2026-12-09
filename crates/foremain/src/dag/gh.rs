@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use foremain_workgraph::ArtifactKind;
+use foremain_workgraph::actual::{Verdict, Word, parse_verdict};
 use foremain_workgraph::reconcile::Artifact;
 use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
@@ -119,7 +120,21 @@ pub struct PrView {
     pub green: bool,
     /// Commits, comments, reviews and checks.
     pub artifacts: Vec<Artifact>,
+    /// When it was opened.
+    pub opened_at: Option<i64>,
+    /// The head sha.
+    pub head: String,
+    /// The base branch.
+    pub base: String,
+    /// Each check at the head: name and result (`SUCCESS`, `FAILURE`, ...,
+    /// empty while running).
+    pub results: Vec<(String, String)>,
+    /// Review verdicts, oldest first.
+    pub verdicts: Vec<Verdict>,
 }
+
+/// The fields `pr` asks `gh pr view` for.
+pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName";
 
 /// A workflow run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,7 +242,7 @@ impl<'a> Gh<'a> {
             "-R",
             &pr.repo,
             "--json",
-            "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews",
+            PR_FIELDS,
         ]
         .iter()
         .map(|s| (*s).to_owned())
@@ -237,6 +252,61 @@ impl<'a> Gh<'a> {
         };
         let v: Value = serde_json::from_str(&body).map_err(|e| format!("gh pr view {pr}: {e}"))?;
         Ok(Some(parse_pr(&v, &pr.repo)))
+    }
+
+    /// The checks the base branch requires: its rulesets'
+    /// `required_status_checks` rules, then classic branch protection as
+    /// the branch reports it, which needs only read access. The union;
+    /// an error only when neither source could be read.
+    pub fn required_checks(&mut self, repo: &str, base: &str) -> Result<Vec<String>, String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut errors = Vec::new();
+        let rules = vec![
+            "api".to_owned(),
+            format!("repos/{repo}/rules/branches/{base}"),
+        ];
+        match self.get(&rules, |_| false) {
+            Ok(body) => {
+                let v: Value =
+                    serde_json::from_str(body.as_deref().unwrap_or("[]")).unwrap_or(Value::Null);
+                for r in v.as_array().into_iter().flatten() {
+                    if s(r, "type") == "required_status_checks" {
+                        for c in r
+                            .pointer("/parameters/required_status_checks")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                        {
+                            out.push(s(c, "context"));
+                        }
+                    }
+                }
+            }
+            Err(e) => errors.push(format!("rulesets: {e}")),
+        }
+        let branch = vec!["api".to_owned(), format!("repos/{repo}/branches/{base}")];
+        match self.get(&branch, |_| false) {
+            Ok(body) => {
+                let v: Value =
+                    serde_json::from_str(body.as_deref().unwrap_or("{}")).unwrap_or(Value::Null);
+                for c in v
+                    .pointer("/protection/required_status_checks/contexts")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    out.push(c.as_str().unwrap_or("").to_owned());
+                }
+            }
+            Err(e) => errors.push(format!("branch protection: {e}")),
+        }
+        if errors.len() == 2 {
+            return Err(errors.join("; "));
+        }
+        out.retain(|c| !c.is_empty());
+        out.sort();
+        out.dedup();
+        Ok(out)
     }
 
     /// Recent runs of a workflow, newest first.
@@ -422,7 +492,76 @@ impl<'a> Gh<'a> {
     }
 }
 
-/// Parse `gh pr view --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews`.
+/// Every check at the head: whether all passed (and there is one), each
+/// one's name and result, and an artifact per check that has a time.
+fn check_results(checks: &[Value], arts: &mut Vec<Artifact>) -> (bool, Vec<(String, String)>) {
+    let mut green = !checks.is_empty();
+    let mut results = Vec::new();
+    for c in checks {
+        let name = if s(c, "name").is_empty() {
+            s(c, "context")
+        } else {
+            s(c, "name")
+        };
+        // CheckRun: status + conclusion; StatusContext: state.
+        let result = if s(c, "conclusion").is_empty() {
+            s(c, "state")
+        } else {
+            s(c, "conclusion")
+        };
+        let ok = matches!(
+            result.to_ascii_uppercase().as_str(),
+            "SUCCESS" | "SKIPPED" | "NEUTRAL"
+        );
+        green &= ok;
+        results.push((name.clone(), result.clone()));
+        if let Some(at) = c
+            .get("completedAt")
+            .and_then(ts)
+            .or_else(|| c.get("startedAt").and_then(ts))
+        {
+            arts.push(Artifact {
+                at,
+                kind: ArtifactKind::Pr,
+                by: String::new(),
+                what: format!(
+                    "check {name} {}",
+                    if result.is_empty() {
+                        "running".into()
+                    } else {
+                        result.to_lowercase()
+                    }
+                ),
+                refs: Vec::new(),
+            });
+        }
+    }
+    (green, results)
+}
+
+/// A GitHub review on a commit as a verdict: approved is a `PASS`, changes
+/// requested a `BLOCK`.
+fn review_verdict(r: &Value, at: i64) -> Option<Verdict> {
+    let sha = r
+        .get("commit")
+        .and_then(|c| c.get("oid"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let word = match s(r, "state").as_str() {
+        "APPROVED" => Word::Pass,
+        "CHANGES_REQUESTED" => Word::Block,
+        _ => return None,
+    };
+    (sha.len() == 40).then(|| Verdict {
+        by: login(r),
+        word,
+        sha,
+        at,
+    })
+}
+
+/// Parse `gh pr view --json` with [`PR_FIELDS`].
 pub fn parse_pr(v: &Value, repo: &str) -> PrView {
     let mut arts = Vec::new();
     let empty = Vec::new();
@@ -448,9 +587,13 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             });
         }
     }
+    let mut verdicts = Vec::new();
     for c in list("comments") {
         if let Some(at) = c.get("createdAt").and_then(ts) {
             let body = s(&c, "body");
+            if let Some((by, word, sha)) = parse_verdict(&body) {
+                verdicts.push(Verdict { by, word, sha, at });
+            }
             arts.push(Artifact {
                 at,
                 kind: ArtifactKind::Pr,
@@ -462,6 +605,7 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
     }
     for r in list("reviews") {
         if let Some(at) = r.get("submittedAt").and_then(ts) {
+            verdicts.extend(review_verdict(&r, at));
             arts.push(Artifact {
                 at,
                 kind: ArtifactKind::Pr,
@@ -471,52 +615,21 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             });
         }
     }
-    let checks = list("statusCheckRollup");
-    let mut green = !checks.is_empty();
-    for c in &checks {
-        let name = if s(c, "name").is_empty() {
-            s(c, "context")
-        } else {
-            s(c, "name")
-        };
-        // CheckRun: status + conclusion; StatusContext: state.
-        let result = if s(c, "conclusion").is_empty() {
-            s(c, "state")
-        } else {
-            s(c, "conclusion")
-        };
-        let ok = matches!(
-            result.to_ascii_uppercase().as_str(),
-            "SUCCESS" | "SKIPPED" | "NEUTRAL"
-        );
-        green &= ok;
-        if let Some(at) = c
-            .get("completedAt")
-            .and_then(ts)
-            .or_else(|| c.get("startedAt").and_then(ts))
-        {
-            arts.push(Artifact {
-                at,
-                kind: ArtifactKind::Pr,
-                by: String::new(),
-                what: format!(
-                    "check {name} {}",
-                    if result.is_empty() {
-                        "running".into()
-                    } else {
-                        result.to_lowercase()
-                    }
-                ),
-                refs: Vec::new(),
-            });
-        }
-    }
+    let (green, results) = check_results(&list("statusCheckRollup"), &mut arts);
     PrView {
         state: s(v, "state"),
         merged_at: v.get("mergedAt").and_then(ts),
         review: s(v, "reviewDecision"),
         green,
         artifacts: arts,
+        opened_at: v.get("createdAt").and_then(ts),
+        head: s(v, "headRefOid").to_ascii_lowercase(),
+        base: s(v, "baseRefName"),
+        results,
+        verdicts: {
+            verdicts.sort_by_key(|v| v.at);
+            verdicts
+        },
     }
 }
 
@@ -548,9 +661,7 @@ mod tests {
                            {"__typename":"StatusContext","context":"dco","state":"SUCCESS","startedAt":"2026-12-05T20:01:00Z"}]}"#;
 
     fn key(pr: &str) -> String {
-        format!(
-            "pr view {pr} -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews"
-        )
+        format!("pr view {pr} -R acme/app --json {PR_FIELDS}")
     }
 
     #[test]
@@ -613,6 +724,79 @@ mod tests {
         // Cached: no second call.
         gh.merged_pr_durations("acme/app").unwrap();
         assert_eq!(gh.used, 2);
+    }
+
+    #[test]
+    fn verdicts_come_from_comment_first_lines_and_reviews_on_a_commit() {
+        let h = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+        let body = format!(
+            r#"{{"state":"OPEN","createdAt":"2026-12-05T19:00:00Z","headRefOid":"{h}","baseRefName":"main",
+              "comments":[{{"author":{{"login":"a"}},"createdAt":"2026-12-05T20:10:00Z","body":"fm-rev: PASS at {h}. Fine."}},
+                          {{"author":{{"login":"a"}},"createdAt":"2026-12-05T20:00:00Z","body":"fm-rev: PENDING at {h}"}},
+                          {{"author":{{"login":"a"}},"createdAt":"2026-12-05T20:20:00Z","body":"PASS"}}],
+              "reviews":[{{"author":{{"login":"rev"}},"submittedAt":"2026-12-05T20:30:00Z","state":"CHANGES_REQUESTED","commit":{{"oid":"{h}"}}}},
+                         {{"author":{{"login":"rev"}},"submittedAt":"2026-12-05T20:31:00Z","state":"COMMENTED","commit":{{"oid":"{h}"}}}}],
+              "statusCheckRollup":[{{"name":"test","conclusion":"FAILURE"}}]}}"#
+        );
+        let p = parse_pr(&serde_json::from_str(&body).unwrap(), "acme/app");
+        assert_eq!(p.head, h);
+        assert_eq!(p.base, "main");
+        assert!(p.opened_at.is_some());
+        let words: Vec<(String, Word)> =
+            p.verdicts.iter().map(|v| (v.by.clone(), v.word)).collect();
+        assert_eq!(
+            words,
+            vec![
+                ("fm-rev".to_owned(), Word::Pending),
+                ("fm-rev".to_owned(), Word::Pass),
+                ("rev".to_owned(), Word::Block)
+            ]
+        );
+        assert_eq!(p.results, vec![("test".to_owned(), "FAILURE".to_owned())]);
+    }
+
+    #[test]
+    fn required_checks_are_the_union_of_rulesets_and_branch_protection() {
+        let mut api = Canned::default();
+        api.answers.insert(
+            "api repos/acme/app/rules/branches/main".into(),
+            Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"},{"context":"dco"}]}},{"type":"deletion"}]"#.into()),
+        );
+        api.answers.insert(
+            "api repos/acme/app/branches/main".into(),
+            Some(r#"{"protected":true,"protection":{"required_status_checks":{"contexts":["ci","fmt"]}}}"#.into()),
+        );
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 1000, 300, 10);
+        assert_eq!(
+            gh.required_checks("acme/app", "main").unwrap(),
+            vec!["ci", "dco", "fmt"]
+        );
+        // Rulesets empty, classic protection readable: what the branch says.
+        let mut api = Canned::default();
+        api.answers.insert(
+            "api repos/acme/app/rules/branches/main".into(),
+            Some("[]".into()),
+        );
+        api.answers.insert(
+            "api repos/acme/app/branches/main".into(),
+            Some(r#"{"protection":{"required_status_checks":{"contexts":["test"]}}}"#.into()),
+        );
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 1000, 300, 10);
+        assert_eq!(
+            gh.required_checks("acme/app", "main").unwrap(),
+            vec!["test"]
+        );
+        // Neither readable: unknown with both errors, never "none required".
+        let mut api = Canned::default();
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 1000, 300, 10);
+        let e = gh.required_checks("acme/app", "main").unwrap_err();
+        assert!(
+            e.contains("rulesets") && e.contains("branch protection"),
+            "{e}"
+        );
     }
 
     #[test]
