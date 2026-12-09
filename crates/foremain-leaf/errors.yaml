@@ -1,0 +1,71 @@
+# Every LEAF- code foreleaf prints (docs/foreleaf.md 2.2). Compiled into the
+# binary for `foremain leaf explain`; docs/leaf-errors.md is generated from
+# it by `cargo xtask leaf-errors`.
+- code: LEAF-001
+  title: 'manifest or data block missing, duplicated or unparseable'
+  cause: 'A page holds exactly one script#leaf-manifest of type application/leaf-manifest+json and one script#leaf-data of type application/leaf-data+json, each valid JSON.'
+  fix: 'Build the page from data and a template with `foremain leaf build --data <json> --template <name>`, or add the missing block by hand.'
+- code: LEAF-002
+  title: 'manifest invalid'
+  cause: 'The manifest breaks a rule of leaf.manifest.v1 (schemas/leaf-manifest.v1.json), names a control that does not exist, repeats a control id, or its data_schema uses a keyword the kernel does not check.'
+  fix: 'Correct the manifest field the refusal names. A data_schema may use type, enum, const, required, properties, additionalProperties, items, minItems, maxItems, minLength, maxLength, minimum, maximum, exclusiveMinimum, exclusiveMaximum, allOf, anyOf, oneOf, not, and $ref to #/$defs/.'
+- code: LEAF-003
+  title: 'data invalid against data_schema'
+  cause: 'The data block does not satisfy the manifest''s data_schema at the pointer the refusal names.'
+  fix: 'Correct the data and build again: `foremain leaf build --data <json> --template <name>`.'
+- code: LEAF-004
+  title: 'not a foreleaf page of a known version'
+  cause: 'The <html> element lacks data-leaf="1", the major version of the page format this binary reads.'
+  fix: 'Build the page with `foremain leaf build`, which writes data-leaf="1", or stamp a hand-written page with `foremain leaf build <page.html>`.'
+- code: LEAF-010
+  title: 'a bind pointer that does not resolve'
+  cause: 'An element''s data-leaf-bind (or a template''s data-leaf-each) names a JSON pointer with no value in the data block.'
+  fix: 'Correct the pointer, or add the value to the data and run `foremain leaf build <page.html> --rebind`.'
+- code: LEAF-011
+  title: 'a value the bind''s format cannot show'
+  cause: 'data-leaf-format is not one of text, number, date, percent, list, or the value has the wrong type for it (an object, a list under text, a string under number or percent).'
+  fix: 'Bind a scalar, or a list of scalars with data-leaf-format="list".'
+- code: LEAF-012
+  title: 'bound text differs from data'
+  cause: 'The text of an element with data-leaf-bind is not the formatted data value, so the page shows a fact the data does not hold.'
+  fix: 'Rewrite every bound text from the data with `foremain leaf build <page.html> --rebind`.'
+- code: LEAF-020
+  title: 'controls drawn and declared disagree'
+  cause: 'An element names a control (data-leaf-control) the manifest does not declare, a declared control has no element, or one control is drawn twice.'
+  fix: 'Give every declared control exactly one <div data-leaf-control="<id>"></div>, and declare every control drawn.'
+- code: LEAF-030
+  title: 'a runtime that is not a released version'
+  cause: 'script#leaf-runtime is missing or differs, byte for byte, from every runtime this binary carries.'
+  fix: 'Stamp the page with the released runtime: `foremain leaf build <page.html>`.'
+- code: LEAF-031
+  title: 'an external resource reference'
+  cause: 'The page loads or links to something outside itself (src, href, srcset, url() in CSS, @import, <link>, <iframe>, <object>, <embed>, <base>, a meta refresh), other than data: URIs, #fragments and links to the origins listed in the manifest''s links.'
+  fix: 'Inline images and fonts as data: URIs; list a link''s origin in the manifest''s links.'
+- code: LEAF-032
+  title: 'a script other than the runtime'
+  cause: 'The page holds a <script> that is not the manifest, the data block or the runtime, an on* event attribute, or a javascript: URL. Authors write no script in format version 1.'
+  fix: 'Remove the script; declare a control in the manifest for every interaction.'
+- code: LEAF-033
+  title: 'a password field or a credential autocomplete'
+  cause: 'The page asks for a password (input type=password) or marks a field for credentials or card details with autocomplete. foreleaf never asks for passwords.'
+  fix: 'Remove the field.'
+- code: LEAF-034
+  title: 'the content security policy is missing or not the standard one'
+  cause: 'The page''s <meta http-equiv="Content-Security-Policy"> is missing or differs from the policy that pins the runtime by its hash.'
+  fix: 'Stamp the page: `foremain leaf build <page.html>`.'
+- code: LEAF-040
+  title: 'a page over 2 MiB'
+  cause: 'A page is a message, at most 2 MiB.'
+  fix: 'Move bulk data out of the page, or split it into several pages.'
+- code: LEAF-050
+  title: 'an answer the control does not accept'
+  cause: 'An event names a control the page does not declare, a different kind, or a value of the wrong type or out of range (an option not listed, text over max_length, a number outside min and max), or the event is over 8 KiB.'
+  fix: 'Answer with a value the control declares; `foremain leaf get <page.html> --manifest` lists the controls.'
+- code: LEAF-051
+  title: 'the page''s inbox is full'
+  cause: 'A page takes at most 10,000 events.'
+  fix: 'Build a new page for further answers.'
+- code: LEAF-060
+  title: 'no page matches'
+  cause: 'The argument is neither a page file nor a digest (sha256:<hex>, at least 12 hex digits) of a page this computer has opened or answered, or the digest prefix matches more than one page.'
+  fix: 'Pass the page file, or a longer digest from `foremain leaf get <page.html> --digest`.'

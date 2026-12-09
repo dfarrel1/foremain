@@ -12,6 +12,7 @@ publish.workspace = true
 flate2 = "1.1.11"
 foremain-core.workspace = true
 foremain-workgraph.workspace = true
+foremain-leaf.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

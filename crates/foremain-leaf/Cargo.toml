@@ -1,0 +1,26 @@
+[package]
+name = "foremain-leaf"
+description = "foreleaf's kernel (docs/foreleaf.md): pages people and agents both read and answer, their check, typed events and the local inbox."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+foremain-core.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

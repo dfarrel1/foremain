@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "leaf.manifest.v1",
+  "description": "A page's manifest: `script#leaf-manifest`.",
+  "type": "object",
+  "properties": {
+    "controls": {
+      "description": "The declared interaction points; none on a read-only page.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Control"
+      }
+    },
+    "data_schema": {
+      "description": "A JSON Schema the data block is checked against; no remote `$ref`."
+    },
+    "expires": {
+      "description": "When stores delete the page (RFC 3339).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "links": {
+      "description": "Origins the page may link to.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "made_by": {
+      "description": "Labels: the tool, a purpose, a trace id. Never an account, a name or\na host.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "replaces": {
+      "description": "The digest of the page this one revises.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "description": "Always `leaf.manifest.v1`.",
+      "type": "string"
+    },
+    "title": {
+      "description": "The page's title, the same as its `<title>`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "title"
+  ],
+  "$defs": {
+    "Control": {
+      "description": "One declared control.",
+      "type": "object",
+      "properties": {
+        "controls": {
+          "description": "For `submit`: the controls whose values it sends.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "Unique on the page: letters, digits, `-` and `_`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What it is.",
+          "$ref": "#/$defs/Kind"
+        },
+        "label": {
+          "description": "What the person reads beside it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "description": "For `number` and `range`.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "max_length": {
+          "description": "For `text`: the longest answer, at most 4,000.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "min": {
+          "description": "For `number` and `range`.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "options": {
+          "description": "For `choice`, `multi` and `rank`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "options_from": {
+          "description": "In a template only: a JSON pointer to an array in the data whose\nitems (strings, or objects with an `id`) become `options` at build.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "show_if": {
+          "description": "Shown only while every named control has the given value (or one of\na list of values).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "Kind": {
+      "description": "What a control is.",
+      "oneOf": [
+        {
+          "description": "Pressed: `true`.",
+          "type": "string",
+          "const": "button"
+        },
+        {
+          "description": "On or off.",
+          "type": "string",
+          "const": "toggle"
+        },
+        {
+          "description": "One of `options`.",
+          "type": "string",
+          "const": "choice"
+        },
+        {
+          "description": "Several of `options`.",
+          "type": "string",
+          "const": "multi"
+        },
+        {
+          "description": "Every option, in order.",
+          "type": "string",
+          "const": "rank"
+        },
+        {
+          "description": "A string up to `max_length`.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "A number.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "An ISO 8601 date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "A number between `min` and `max`.",
+          "type": "string",
+          "const": "range"
+        },
+        {
+          "description": "Shows only matching rows; sends no event.",
+          "type": "string",
+          "const": "filter"
+        },
+        {
+          "description": "The listed controls' values as one object.",
+          "type": "string",
+          "const": "submit"
+        }
+      ]
+    }
+  }
+}
