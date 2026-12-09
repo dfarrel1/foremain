@@ -47,7 +47,7 @@ fn present(v: Option<&Value>) -> bool {
 /// Expand `data-leaf-if` and `data-leaf-each`, make relative bind pointers
 /// absolute, and write every bound text from `data`.
 pub fn expand(src: &str, data: &Value, scope: &str) -> Result<String, Refusal> {
-    let toks = html::tokens(src);
+    let (toks, line_index) = (html::tokens(src), html::Lines::new(src));
     let mut out = String::with_capacity(src.len());
     let mut i = 0;
     let mut copied = 0;
@@ -69,7 +69,7 @@ pub fn expand(src: &str, data: &Value, scope: &str) -> Result<String, Refusal> {
             i += 1;
             continue;
         }
-        let line = html::line_of(src, *start);
+        let line = line_index.of(*start);
         let close = html::matching_end(&toks, i).ok_or_else(|| {
             Refusal::new(
                 "LEAF-010",
