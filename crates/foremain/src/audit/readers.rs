@@ -681,14 +681,10 @@ pub struct Homes {
 }
 
 impl Homes {
-    /// From the environment.
-    pub fn from_env() -> Option<Self> {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        let env = |k: &str| {
-            std::env::var_os(k)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        };
+    /// From these variables.
+    pub fn from_vars(vars: &foremain_sys::ctx::Vars) -> Option<Self> {
+        let home = PathBuf::from(vars.raw("HOME")?);
+        let env = |k: &str| vars.get(k).map(PathBuf::from);
         Some(Self {
             claude: env("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
             codex: env("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
