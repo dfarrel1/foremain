@@ -350,10 +350,10 @@ fn diff_cmd(m: &ArgMatches) -> ExitCode {
 
 /// `peripheral.exec` from the user config: container and VM names and the
 /// command prefix that runs each one's `foremain`.
-pub(crate) fn exec_targets(config_dir: &Path) -> std::collections::BTreeMap<String, String> {
-    let text = std::fs::read_to_string(config_dir.join("foremain/config.yaml")).unwrap_or_default();
-    let v: serde_norway::Value = serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
-    v.get("peripheral")
+pub(crate) fn exec_targets(
+    c: &foremain_core::user_config::UserConfig,
+) -> std::collections::BTreeMap<String, String> {
+    c.section("peripheral")
         .and_then(|p| p.get("exec"))
         .and_then(serde_norway::Value::as_mapping)
         .map_or_default(|m| {
@@ -388,7 +388,7 @@ pub fn run_fleet(
         .get("XDG_CONFIG_HOME")
         .filter(|s| s.starts_with('/'))
         .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-    let mut exec = exec_targets(&config_dir);
+    let mut exec = exec_targets(&crate::user_config::load(ctx.env.vars()).or_default());
     for e in extra_exec {
         let (k, v) = e
             .split_once('=')

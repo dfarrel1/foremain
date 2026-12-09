@@ -10,7 +10,6 @@
 //! (moves before the limit: `balance-accounts`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::Duration;
 
 use foremain_core::capacity::{self, Action, Key, Lane, LimitStop, Policy, Room, SignIn};
@@ -620,10 +619,8 @@ impl Panes for Iterm {
 }
 
 /// `capacity.policy` from the user config.
-pub fn policy_words(config_dir: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(config_dir.join("foremain/config.yaml")).unwrap_or_default();
-    let v: serde_norway::Value = serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
-    v.get("capacity")
+pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
+    c.section("capacity")
         .and_then(|c| c.get("policy"))
         .and_then(serde_norway::Value::as_sequence)
         .map_or_default(|s| {

@@ -54,6 +54,9 @@ pub struct HookEnv {
     pub process_cwd: Option<PathBuf>,
     /// When this hook run's budget ends.
     pub deadline: std::time::Instant,
+    /// The user config, read on first use; defaults when it is missing or
+    /// does not parse (a hook never fails a harness over it).
+    user_config: std::sync::OnceLock<foremain_core::user_config::UserConfig>,
 }
 
 impl HookEnv {
@@ -70,6 +73,7 @@ impl HookEnv {
             now: sys.now,
             process_cwd: std::env::current_dir().ok(),
             deadline: std::time::Instant::now() + budget,
+            user_config: std::sync::OnceLock::new(),
         }
     }
 
@@ -81,6 +85,7 @@ impl HookEnv {
             now: 0,
             process_cwd: None,
             deadline: std::time::Instant::now() + DEFAULT_BUDGET,
+            user_config: std::sync::OnceLock::new(),
         }
     }
 
@@ -89,6 +94,12 @@ impl HookEnv {
     fn left(&self) -> Duration {
         self.deadline
             .saturating_duration_since(std::time::Instant::now())
+    }
+
+    /// The user config, read once per hook run.
+    pub(crate) fn user_config(&self) -> &foremain_core::user_config::UserConfig {
+        self.user_config
+            .get_or_init(|| crate::user_config::load(&self.vars).or_default())
     }
 
     fn get(&self, k: &str) -> Option<&str> {
