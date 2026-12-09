@@ -89,6 +89,8 @@ fn main() -> ExitCode {
         ["languages"] => languages(&root),
         ["errors"] => errors(&root, false),
         ["errors", "--check"] => errors(&root, true),
+        ["leaf-errors"] => leaf_errors(&root, false),
+        ["leaf-errors", "--check"] => leaf_errors(&root, true),
         ["wasm-check", file] => wasm_check(Path::new(file)),
         ["wasm-build"] => wasm_build(&root, false),
         ["wasm-build", "--check"] => wasm_build(&root, true),
@@ -120,7 +122,7 @@ fn main() -> ExitCode {
         ["eval-coverage"] => eval_coverage::main(&root),
         ["harness-check", rest @ ..] => harness_check::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | errors [--check] | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | service-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | errors [--check] | leaf-errors [--check] | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | service-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
                 .into(),
         ),
     };
@@ -173,6 +175,8 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<ConvergeState>(),
         entry::<MachineFile>(),
         entry::<StateFile>(),
+        entry::<foremain_leaf::model::Manifest>(),
+        entry::<foremain_leaf::model::Event>(),
         entry::<foremain_workgraph::WorkGraph>(),
         entry::<foremain_workgraph::reconcile::Status>(),
         entry::<foremain_workgraph::predict::Snapshot>(),
@@ -198,6 +202,20 @@ fn schema_files() -> BTreeMap<String, String> {
     ]
     .into_iter()
     .collect()
+}
+
+/// docs/leaf-errors.md from foreleaf's catalogue (`errors.yaml`).
+fn leaf_errors(root: &Path, check: bool) -> Result<String, String> {
+    let path = root.join("docs/leaf-errors.md");
+    let want = foremain_leaf::errors::markdown();
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(want.as_str()) {
+        return Ok("leaf-errors: docs/leaf-errors.md is current".to_owned());
+    }
+    if check {
+        return Err("leaf-errors: docs/leaf-errors.md is out of date\nwhy: it is generated from crates/foremain-leaf/errors.yaml (docs/foreleaf.md 2.2)\nfix: cargo xtask leaf-errors, then commit it".to_owned());
+    }
+    std::fs::write(&path, want).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok("leaf-errors: wrote docs/leaf-errors.md".to_owned())
 }
 
 /// Fail when a generated schema keeps the version (and so the file name) of

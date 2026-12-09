@@ -190,6 +190,14 @@ foremain dag validate  json:-  <file>
 foremain dag status  json:json  <file> --json --offline
 foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
 foremain dag approve  json:-  <file> <node>
+foremain leaf  json:-
+foremain leaf build  json:json  <PAGE> --data= --template= --out= --rebind --json
+foremain leaf check  json:json  <PAGE> --json
+foremain leaf get  json:json  <PAGE> --data --manifest --digest --json
+foremain leaf wait  json:json  <PAGE> --timeout= --since= --any --json
+foremain leaf events  json:json  <PAGE> --since= --follow --state --match= --json
+foremain leaf answer  json:json  <PAGE> <CONTROL[=VALUE]>... --json
+foremain leaf explain  json:json  <CODE> --json
 foremain canary  json:-
 foremain canary list  json:-  --catalog= --entries
 foremain canary run  json:-  <CANARY>... --catalog= --write --agent= --model= --transcripts= --pools=

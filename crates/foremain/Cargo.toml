@@ -17,6 +17,7 @@ clap.workspace = true
 foremain-adapters.workspace = true
 foremain-core.workspace = true
 foremain-workgraph.workspace = true
+foremain-leaf.workspace = true
 foremain-converge.workspace = true
 foremain-bus.workspace = true
 anyhow.workspace = true

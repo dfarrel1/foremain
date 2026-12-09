@@ -52,6 +52,13 @@ foremain otel export  needs --backfill
 foremain inchworm status  exit:0  json  schema_version:no
 foremain dag status  needs <file>
 foremain dag reconcile  needs <file>
+foremain leaf build  exit:2  empty  schema_version:no
+foremain leaf check  needs <page>
+foremain leaf get  needs <page>
+foremain leaf wait  needs <page>
+foremain leaf events  needs <page>
+foremain leaf answer  needs <page>
+foremain leaf explain  needs <code>
 foremain lab report  exit:1  empty  schema_version:no
 foremain peripheral diff  needs <a> <b>
 foremain peripheral fleet  exit:0  json  schema_version:yes
