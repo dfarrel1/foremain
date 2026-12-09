@@ -69,16 +69,17 @@ pub fn dispatch(
     group: &str,
     verb: Option<(&str, &ArgMatches)>,
     gm: &ArgMatches,
+    ctx: &crate::repo::Ctx,
 ) -> Option<ExitCode> {
     Some(match (group, verb) {
-        ("next-id", _) => next_id::run(gm),
-        ("worktree", Some(("reap", m))) => reap::run(m),
-        ("closeout", Some(("check", m))) => closeout::run(m),
+        ("next-id", _) => next_id::run(gm, ctx),
+        ("worktree", Some(("reap", m))) => reap::run(m, ctx),
+        ("closeout", Some(("check", m))) => closeout::run(m, ctx),
         ("coldstart", Some((v, m))) => coldstart::run(v, m),
         ("scratch", Some((v, m))) => scratch::run(v, m),
-        ("pr", Some(("overlap", m))) => pr_overlap::run(m),
+        ("pr", Some(("overlap", m))) => pr_overlap::run(m, ctx),
         ("prose", Some(("scan", m))) => prose::run(m),
-        ("memory", Some((v, m))) => memory::run(v, m),
+        ("memory", Some((v, m))) => memory::run(v, m, ctx),
         ("ci", Some((v @ ("instructions-size" | "agent-refs"), m))) => ci_gates::run(v, m),
         _ => return None,
     })

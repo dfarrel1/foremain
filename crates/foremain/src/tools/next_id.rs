@@ -81,7 +81,7 @@ fn claims_on(repo: &Repo, layout: &Layout, refs: &[&str]) -> Vec<Claim> {
 }
 
 /// Run `foremain next-id`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let cmd = "next-id";
     let kind = match m.get_one::<String>("kind") {
         None => None,
@@ -103,7 +103,11 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     if m.get_flag("fetch") {
         eprintln!("fetching all remotes (the slow, current answer)...");
-        if let Err(e) = git_t(&repo.main, &["fetch", "--all", "--quiet"], net_timeout()) {
+        if let Err(e) = git_t(
+            &repo.main,
+            &["fetch", "--all", "--quiet"],
+            net_timeout(&sys.vars),
+        ) {
             return refuse(
                 cmd,
                 "git fetch --all failed",
