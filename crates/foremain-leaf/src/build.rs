@@ -202,12 +202,18 @@ pub fn stamp(src: &str) -> String {
     };
     let is_runtime =
         |t: &Tok| t.start_name() == Some("script") && t.attr("id") == Some("leaf-runtime");
-    let has_csp = toks.iter().any(is_csp);
+    let first_csp = toks.iter().position(is_csp);
+    let has_csp = first_csp.is_some();
     let has_runtime = toks.iter().any(is_runtime);
     let has_charset = toks
         .iter()
         .any(|t| t.start_name() == Some("meta") && t.attr("charset").is_some());
-    rewrite(src, |toks, i| {
+    let has_head = toks.iter().any(|t| t.start_name() == Some("head"));
+    let first_html = toks.iter().position(|t| t.start_name() == Some("html"));
+    let has_body_end = toks
+        .iter()
+        .any(|t| matches!(t, Tok::End { name, .. } if name == "body"));
+    let mut out = rewrite(src, |toks, i| {
         let t = &toks[i];
         let (a, z) = t.span();
         match t {
@@ -223,9 +229,15 @@ pub fn stamp(src: &str) -> String {
                     name: "data-leaf".into(),
                     value: "1".into(),
                 });
-                Some((a, z, html::start_tag(name, &attrs, *closed)))
+                let mut tag = html::start_tag(name, &attrs, *closed);
+                if !has_csp && !has_charset && !has_head && first_html == Some(i) {
+                    tag = format!("{tag}\n{meta}");
+                }
+                Some((a, z, tag))
             }
-            _ if is_csp(t) => Some((a, z, meta.clone())),
+            // One policy: the first is replaced, any other removed.
+            _ if is_csp(t) && first_csp == Some(i) => Some((a, z, meta.clone())),
+            _ if is_csp(t) => Some((a, z, String::new())),
             Tok::Start { name, .. }
                 if !has_csp
                     && ((name == "meta" && t.attr("charset").is_some())
@@ -242,7 +254,16 @@ pub fn stamp(src: &str) -> String {
             }
             _ => None,
         }
-    })
+    });
+    // A page with no </body> still gets the runtime, at its end.
+    if !has_runtime && !has_body_end {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&script);
+        out.push('\n');
+    }
+    out
 }
 
 /// Fill a template with data: resolve `options_from`, check the data,
@@ -299,7 +320,7 @@ pub fn from_template(template: &str, data: &Value) -> Result<String, Refusal> {
         |t| t.start_name() == Some("title"),
         &html::escape_text(&m.title),
     );
-    Ok(stamp(&expand(&src, data, "")?))
+    stamped(&expand(&src, data, "")?)
 }
 
 /// Stamp a hand-written page; with `rebind`, rewrite every bound text from
@@ -311,7 +332,43 @@ pub fn hand_written(src: &str, rebind: bool) -> Result<String, Refusal> {
     } else {
         src.to_owned()
     };
-    Ok(stamp(&body))
+    stamped(&body)
+}
+
+/// Stamp `src`, and refuse when markup before the runtime or the policy
+/// (a tag never closed, an end tag running into the next) swallows what was
+/// inserted, so that a page `build` writes always carries both.
+fn stamped(src: &str) -> Result<String, Refusal> {
+    let out = stamp(src);
+    let report = page::check(&out);
+    let Some(refused) = report
+        .refusals
+        .iter()
+        .find(|f| f.code == "LEAF-030" || f.code == "LEAF-034")
+    else {
+        return Ok(out);
+    };
+    let toks = html::tokens(&out);
+    let (what, marker) = if refused.code == "LEAF-034" {
+        ("policy", "<meta http-equiv=\"Content-Security-Policy\"")
+    } else {
+        ("runtime", "<script id=\"leaf-runtime\">")
+    };
+    let at = out.rfind(marker).unwrap_or(0);
+    let swallower = toks
+        .iter()
+        .find(|t| t.span().0 < at && at < t.span().1)
+        .map_or_else(String::new, |t| {
+            let (a, z) = t.span();
+            let s = html::collapse(&out[a..z]);
+            format!(": `{}` ", s.chars().take(24).collect::<String>())
+        });
+    Err(Refusal::new(
+        "LEAF-001",
+        None,
+        format!("a tag before the {what} is not closed{swallower}takes in the {what} build inserted"),
+    )
+    .fix("Close every tag with > and every <script>, <style>, <title> and <textarea> with its end tag, then build again."))
 }
 
 /// Read a page that may not carry `data-leaf="1"` yet.

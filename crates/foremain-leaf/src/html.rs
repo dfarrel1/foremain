@@ -82,7 +82,8 @@ const VOID: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr",
 ];
-const RAW: &[&str] = &["script", "style", "title", "textarea"];
+/// Elements whose content is raw text, up to their own end tag.
+pub const RAW: &[&str] = &["script", "style", "title", "textarea"];
 
 /// Tokenize `s`.
 pub fn tokens(s: &str) -> Vec<Tok> {
@@ -186,9 +187,10 @@ pub fn tokens(s: &str) -> Vec<Tok> {
 }
 
 fn find_ci(hay: &str, needle: &str) -> Option<usize> {
-    let h = hay.as_bytes();
     let n = needle.as_bytes();
-    (0..=h.len().saturating_sub(n.len())).find(|&k| h[k..k + n.len()].eq_ignore_ascii_case(n))
+    hay.as_bytes()
+        .windows(n.len())
+        .position(|w| w.eq_ignore_ascii_case(n))
 }
 
 /// Parse attributes from `i` (just past the tag name) to `>`; returns the
@@ -399,6 +401,17 @@ pub fn line_of(s: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_text_open_at_the_end_is_text_not_a_panic() {
+        // Found by `fuzz/fuzz_targets/leaf_check.rs`: the closing tag is longer
+        // than what is left of the page.
+        for src in ["<script>", "<script>x", "<title>", "<p><style>a"] {
+            let _ = tokens(src);
+        }
+        assert_eq!(find_ci("ab", "</script"), None);
+        assert_eq!(find_ci("x</SCRIPT>", "</script"), Some(1));
+    }
 
     #[test]
     fn tags_attributes_and_raw_text() {
