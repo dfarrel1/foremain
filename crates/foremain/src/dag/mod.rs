@@ -338,6 +338,7 @@ pub fn pass(
         })
         .collect();
     let mut done = Vec::new();
+    let mut orders: Vec<foremain_workgraph::actual::Order> = Vec::new();
     if o.act {
         for a in &p.actions {
             if matches!(a, reconcile::Action::Suggest { .. }) {
@@ -347,6 +348,24 @@ pub fn pass(
                 Ok(r) => r,
                 Err(e) => format!("failed: {e}"),
             };
+            if let reconcile::Action::Order {
+                node,
+                to,
+                text,
+                remedy,
+            } = a
+            {
+                orders.push(foremain_workgraph::actual::Order {
+                    node: node.clone(),
+                    claim: "order".into(),
+                    to: to.clone(),
+                    at: o.now,
+                    by: o.by.clone(),
+                    text: text.clone(),
+                    delivery: line.clone(),
+                    remedy: Some(remedy.clone()),
+                });
+            }
             audit.push(AuditLine {
                 at: foremain_core::time::utc_seconds(o.now),
                 program: g.program.clone(),
@@ -379,6 +398,7 @@ pub fn pass(
         write_json(&dir.join("status.json"), &p.status).map_err(e1)?;
         write_json(&dir.join("cache.json"), &cache).map_err(e1)?;
         append_audit(&dir.join("audit.jsonl"), &audit).map_err(e1)?;
+        append_jsonl(&dir.join("claims.jsonl"), &orders).map_err(e1)?;
         if let Some(d) = &p.status.drift {
             append_jsonl(
                 &dir.join("drift.jsonl"),
@@ -409,6 +429,11 @@ pub fn describe(a: &reconcile::Action) -> String {
             format!("{node}: reassign {from} -> {to}")
         }
         reconcile::Action::Raise { node, route, .. } => format!("{node}: raise an ask to {route}"),
+        reconcile::Action::Order {
+            node, to, remedy, ..
+        } => {
+            format!("{node}: order {to} ({remedy})")
+        }
         reconcile::Action::Suggest { node, text } => format!("{node}: suggest {text}"),
     }
 }
@@ -519,6 +544,7 @@ pub fn order(
         by: by.to_owned(),
         text,
         delivery,
+        remedy: None,
     };
     let line = AuditLine {
         at: foremain_core::time::utc_seconds(now),
