@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::path::Path;
-use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{ArgMatches, Command};
@@ -164,12 +163,12 @@ fn prs(rows: &[Row], vars: &foremain_sys::ctx::Vars) -> Vec<PrLine> {
 }
 
 /// Run `foremain status`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let ctx = match Ctx::from_process() {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let ctx = match Ctx::from_repo(sys) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("foremain status: {e}");
-            return ExitCode::from(2);
+            crate::say!(io.err, "foremain status: {e}");
+            return 2;
         }
     };
     let rows = rows(&ctx);
@@ -180,7 +179,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             foremain_core::schema::Output::Status,
             &serde_json::json!({ "lines": lines, "prs": prs }),
         );
-        println!("{doc}");
+        crate::say!(io.out, "{doc}");
     } else {
         // Stalled bus requests, read from the bus the keeper posts to.
         let mut requests = Vec::new();
@@ -193,10 +192,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 .collect();
         }
         for l in text(&lines, &requests, std::io::stdout().is_terminal()) {
-            println!("{l}");
+            crate::say!(io.out, "{l}");
         }
     }
-    ExitCode::SUCCESS
+    0
 }
 
 /// What `foremain status` prints without `--json`: the lines, then each

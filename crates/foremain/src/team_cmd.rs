@@ -15,7 +15,7 @@
 //! runs `foremain team admit <request>` and pushes.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command as Proc, ExitCode};
+use std::process::Command as Proc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::team::{Invite, JoinRequest, Machine, Person, TeamDirectory};
@@ -167,9 +167,9 @@ pub fn command() -> Command {
         )
 }
 
-fn fail(verb: &str, msg: &str) -> ExitCode {
-    eprintln!("foremain team {verb}: {msg}");
-    ExitCode::from(1)
+fn fail(err: &mut dyn std::io::Write, verb: &str, msg: &str) -> u8 {
+    crate::say!(err, "foremain team {verb}: {msg}");
+    1
 }
 
 fn s<'a>(m: &'a ArgMatches, k: &str) -> &'a str {
@@ -177,9 +177,9 @@ fn s<'a>(m: &'a ArgMatches, k: &str) -> &'a str {
 }
 
 /// Run `foremain team`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
     let r = match verb {
         "create" => create(vm),
@@ -192,24 +192,20 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "check-members" => {
             return match check_members(vm) {
                 Ok((out, all_members)) => {
-                    print!("{out}");
-                    if all_members {
-                        ExitCode::SUCCESS
-                    } else {
-                        ExitCode::from(1)
-                    }
+                    let _ = write!(io.out, "{out}");
+                    u8::from(!all_members)
                 }
-                Err(e) => fail(verb, &e),
+                Err(e) => fail(io.err, verb, &e),
             };
         }
-        _ => return ExitCode::from(2),
+        _ => return 2,
     };
     match r {
         Ok(out) => {
-            print!("{out}");
-            ExitCode::SUCCESS
+            let _ = write!(io.out, "{out}");
+            0
         }
-        Err(e) => fail(verb, &e),
+        Err(e) => fail(io.err, verb, &e),
     }
 }
 
