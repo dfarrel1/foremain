@@ -31,6 +31,13 @@
       "description": "Program.",
       "type": "string"
     },
+    "rootcause": {
+      "description": "Root-cause items, each with its class's drift before and after.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RootCauseView"
+      }
+    },
     "schema_version": {
       "description": "Always [`REPORT_SCHEMA_VERSION`].",
       "type": "integer",
@@ -326,8 +333,42 @@
         "table_version"
       ]
     },
+    "Fix": {
+      "description": "A root-cause item closed with its fix, as `foremain dag rootcause close`\nrecorded it in `claims.jsonl`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who closed it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `fix`.",
+          "type": "string"
+        },
+        "class": {
+          "description": "The class it fixes, as its status word.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "The fix: a pull request, commit or document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim",
+        "class",
+        "fix",
+        "by",
+        "at"
+      ]
+    },
     "Ledger": {
-      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead`.",
+      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead + untracked`.",
       "type": "object",
       "properties": {
         "counted": {
@@ -437,6 +478,84 @@
       "required": [
         "n",
         "excess"
+      ]
+    },
+    "RootCause": {
+      "description": "A root-cause item (docs/drift.md): a class that keeps opening\ndifferences, for a durable fix to the mechanism.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class.",
+          "$ref": "#/$defs/Class"
+        },
+        "fix": {
+          "description": "The fix it was closed with; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "description": "The ids whose differences filed it, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened_at": {
+          "description": "When it was filed or last reopened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "raised": {
+          "description": "It was raised to `escalate_to`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "nodes",
+        "opened_at"
+      ]
+    },
+    "RootCauseView": {
+      "description": "A root-cause item with its class's share of drift: the baseline over\nthe 7 days before it was filed, and the days since its fix.",
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "description": "The class's daily drift over the 7 days before it was filed.",
+          "$ref": "#/$defs/Trend"
+        },
+        "item": {
+          "description": "The item.",
+          "$ref": "#/$defs/RootCause"
+        },
+        "since_fix": {
+          "description": "The class's daily drift since its fix; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worked": {
+          "description": "Whether the fix worked: every day since it is below the baseline's\nlower limit. Absent while open, with no day since the fix, or with\nno limits.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item",
+        "baseline"
       ]
     },
     "Surprise": {
