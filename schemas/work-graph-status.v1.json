@@ -145,6 +145,16 @@
           "description": "Open with no owner: `−log₂` of the reassign threshold.",
           "type": "string",
           "const": "unowned"
+        },
+        {
+          "description": "A reviewer's `PASS` names a sha that is not the head, or a required\ncheck at the head failed: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "ready_but_red"
+        },
+        {
+          "description": "Merged over a `BLOCK`, or with no `PASS` at the merged head on a\npull request that has verdicts: `−log₂` of the raise threshold.",
+          "type": "string",
+          "const": "merged_over_block"
         }
       ]
     },
@@ -433,6 +443,17 @@
           ],
           "format": "double"
         },
+        "pr": {
+          "description": "Its pull request as read this pass.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrFacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "probe": {
           "description": "The probe: `none`, `needed` or `passed <time>` (nodes with a kind).",
           "type": [
@@ -536,6 +557,75 @@
         "excess"
       ]
     },
+    "PrFacts": {
+      "description": "A node's pull request as the artifacts show it.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The base branch.",
+          "type": "string"
+        },
+        "failed": {
+          "description": "Required checks at the head that failed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "head": {
+          "description": "The head sha: the merged head once merged.",
+          "type": "string"
+        },
+        "opened_at": {
+          "description": "When it was opened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "pending": {
+          "description": "Required checks at the head not yet passed or failed, or missing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pr": {
+          "description": "`owner/repo#n`.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Required checks on the base branch; `None` when neither source could\nbe read.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_error": {
+          "description": "Why the required checks are unknown.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`OPEN`, `MERGED` or `CLOSED`.",
+          "type": "string"
+        },
+        "verdicts": {
+          "description": "Review verdicts, any head, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Verdict"
+          }
+        }
+      },
+      "required": [
+        "pr",
+        "state",
+        "opened_at",
+        "head",
+        "base"
+      ]
+    },
     "Range": {
       "description": "P10, P50 and P90 of a finish time (Unix seconds).",
       "type": "object",
@@ -589,6 +679,55 @@
         "bits",
         "excess",
         "class"
+      ]
+    },
+    "Verdict": {
+      "description": "One review verdict: a GitHub review on a commit, or a comment whose\nfirst line is `<reviewer>: PASS|BLOCK|PENDING at <40-hex sha>`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "The reviewer: the name before the colon, or the review's author.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "The full sha it names.",
+          "type": "string"
+        },
+        "word": {
+          "description": "The word.",
+          "$ref": "#/$defs/Word"
+        }
+      },
+      "required": [
+        "by",
+        "word",
+        "sha",
+        "at"
+      ]
+    },
+    "Word": {
+      "description": "A review verdict's word.",
+      "oneOf": [
+        {
+          "description": "Fit to merge at the sha named.",
+          "type": "string",
+          "const": "pass"
+        },
+        {
+          "description": "Not fit to merge at the sha named.",
+          "type": "string",
+          "const": "block"
+        },
+        {
+          "description": "Reviewed, waiting on something; not a claim.",
+          "type": "string",
+          "const": "pending"
+        }
       ]
     }
   }

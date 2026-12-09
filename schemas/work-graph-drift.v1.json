@@ -100,6 +100,16 @@
           "description": "Open with no owner: `−log₂` of the reassign threshold.",
           "type": "string",
           "const": "unowned"
+        },
+        {
+          "description": "A reviewer's `PASS` names a sha that is not the head, or a required\ncheck at the head failed: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "ready_but_red"
+        },
+        {
+          "description": "Merged over a `BLOCK`, or with no `PASS` at the merged head on a\npull request that has verdicts: `−log₂` of the raise threshold.",
+          "type": "string",
+          "const": "merged_over_block"
         }
       ]
     },

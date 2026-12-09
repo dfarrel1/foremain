@@ -18,6 +18,7 @@
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
 
+pub mod actual;
 pub mod dist;
 pub mod forecast;
 pub mod plan;
