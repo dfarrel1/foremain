@@ -250,6 +250,31 @@ fn copied_answers_append_once_and_events_follow_the_inbox() {
     assert_eq!(s["viewer"], "v:abc");
 }
 
+/// `-` names stdin, which is read once: `open -` serves the page it read,
+/// and `answer` refuses page and answers both on stdin.
+#[test]
+fn a_page_on_stdin_is_read_once() {
+    let h = Home::new();
+    h.build("plan.html");
+    let page = fs::read(h.root.join("plan.html")).unwrap();
+    let mut c = h
+        .cmd(&["leaf", "open", "-", "--port", "0", "--timeout", "1s"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(c.stdin.as_mut().unwrap(), &page).unwrap();
+    drop(c.stdin.take());
+    let o = c.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(4), "served, then timed out: {err}");
+    assert!(err.contains("open: http://127.0.0.1:"), "{err}");
+
+    let o = h.run(&["leaf", "answer", "-", "-"]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
 /// Every `--json` line a verb prints names a schema its entry in
 /// `foremain_leaf::verbs` declares.
 #[test]
