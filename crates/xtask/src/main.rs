@@ -175,6 +175,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<StateFile>(),
         entry::<foremain_workgraph::WorkGraph>(),
         entry::<foremain_workgraph::reconcile::Status>(),
+        entry::<foremain_workgraph::surprise::Report>(),
         entry::<foremain_workgraph::predict::Snapshot>(),
         entry::<foremain_workgraph::predict::Report>(),
         entry::<foremain_workgraph::predict::Request>(),

@@ -188,6 +188,7 @@ foremain inchworm status  json:json  --root= --json
 foremain dag  json:-
 foremain dag validate  json:-  <file>
 foremain dag status  json:json  <file> --json --offline
+foremain dag drift  json:json  <file> --json --node= --days= --offline
 foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
 foremain dag approve  json:-  <file> <node>
 foremain canary  json:-

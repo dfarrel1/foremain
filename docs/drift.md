@@ -20,11 +20,12 @@ A person runs `foremain dag drift` and reads every current difference, worst
 first, with its evidence and its remedy, without asking an agent to look.
 
 **Status:** written: surprise per node, calibration per kind and drift with
-its ledger in `foremain dag status` and `work-graph-status.v1`
-(`crates/workgraph/src/surprise.rs`), from what the reconciler already reads.
-Designed, not built: the actual layer's pull-request, verdict and owner
-readers, claims and orders, `drift.jsonl` and `foremain dag drift`, the
-remedies beyond the ladder, root-cause items and the other numbers. The build
+its ledger in `foremain dag status` and `work-graph-status.v1`, from what the
+reconciler already reads; `drift.jsonl`, appended by every writing pass, and
+`foremain dag drift` with the daily trend (`crates/workgraph/src/surprise.rs`,
+`work-graph-drift.v1`). Designed, not built: the actual layer's
+pull-request, verdict and owner readers, claims and orders, the remedies
+beyond the ladder, root-cause items and the other numbers. The build
 order is at the end of this page.
 
 ## One node, two layers
@@ -210,8 +211,10 @@ lowers drift and passes coverage, and fails sharpness.
 
 ### The trend
 
-Every refresh appends one line to `drift.jsonl` beside `audit.jsonl`: the
-time, drift, the per-class sums, the counts, and the bits table's version. The
+Every writing pass (`foremain dag reconcile`, and the keeper's pass) appends
+one line to `drift.jsonl` beside `audit.jsonl`: the time, drift, the excess
+per class, the counts, and the bits table's version. Lines of another table
+version are left out of the trend. The
 daily value is the mean of that day's lines (UTC), so refreshing more often
 does not change it. `foremain dag drift --days <n>` prints the daily series,
 its mean, and the natural limits of an individuals chart (mean ± 2.66 × the
@@ -275,7 +278,7 @@ provisional, ledger, window, listed_from, table_version}`.
 | Command | Does |
 |---|---|
 | `foremain dag status <file> [--json]` | as today, with surprise per node and drift |
-| `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence and remedy, drift and its parts, the daily trend; `--node` explains one node: what the plan said, what the artifacts show, since when, the owner, the remedies taken |
+| `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; the remedies per difference come with step 5 |
 | `foremain dag order <file> <node> --to <owner>` | record and deliver an order |
 | `foremain dag claim <file> <node> <stage>` | record a claim |
 | `foremain dag take <file> <node>` | a person takes a node over |
@@ -291,8 +294,8 @@ repositories:
 
 1. This page.
 2. Surprise per node, calibration per kind and drift in the status, from what
-   the reconciler already reads (written). Then `drift.jsonl` and
-   `foremain dag drift` with the trend.
+   the reconciler already reads; `drift.jsonl` and `foremain dag drift` with
+   the trend (written).
 3. The actual layer for pull requests: required checks, verdicts, the merge
    queue; `ready_but_red`, `merged_over_block`.
 4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
