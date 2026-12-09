@@ -12,6 +12,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 foremain-core = { path = "../crates/foremain-core" }
 foremain-shell = { path = "../crates/foremain-shell" }
+foremain-leaf = { path = "../crates/foremain-leaf" }
 
 # Not a member of the main workspace: it builds only with nightly and
 # cargo-fuzz (design 18.1, "Fuzz").
@@ -21,6 +22,13 @@ members = ["."]
 [[bin]]
 name = "parse"
 path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "leaf_check"
+path = "fuzz_targets/leaf_check.rs"
 test = false
 doc = false
 bench = false

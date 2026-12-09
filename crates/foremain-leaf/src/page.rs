@@ -351,6 +351,39 @@ fn css_refusals(css: &str, line: usize, out: &mut Vec<Refusal>) {
     }
 }
 
+/// A tag that never reaches its `>`, or an end tag that runs into the next
+/// tag, swallows the markup after it; a raw-text element never closed takes
+/// the rest of the page as its text. Either way nothing after it, the runtime
+/// included, is read as an element.
+fn unclosed(src: &str, toks: &[Tok], lines: &html::Lines, out: &mut Vec<Refusal>) {
+    for (i, t) in toks.iter().enumerate() {
+        let (a, z) = t.span();
+        let message = match t {
+            Tok::Start { name, .. } | Tok::End { name, .. } if !src[a..z].ends_with('>') => {
+                format!("<{name} is never closed with >, so it takes the markup after it")
+            }
+            Tok::End { name, .. } if src[a + 1..z].contains('<') => {
+                format!("</{name} runs into the next tag; an end tag is </{name}>")
+            }
+            Tok::Start { name, attrs, .. } if attrs.iter().any(|x| x.name.contains('<')) => {
+                format!("<{name} runs into the next tag before its >")
+            }
+            Tok::Start {
+                name,
+                closed: false,
+                ..
+            } if html::RAW.contains(&name.as_str()) && html::matching_end(toks, i).is_none() => {
+                format!("<{name}> is never closed, so the rest of the page is its text")
+            }
+            _ => continue,
+        };
+        out.push(
+            Refusal::new("LEAF-001", Some(lines.of(a)), message)
+                .fix("Close the tag where it ends, then build the page again."),
+        );
+    }
+}
+
 /// Check a page: every rule of docs/foreleaf.md 2.2.
 #[allow(clippy::too_many_lines)] // one pass over the rules of 2.2, in order
 pub fn check(src: &str) -> Report {
@@ -369,6 +402,7 @@ pub fn check(src: &str) -> Report {
             ),
         ));
     }
+    unclosed(src, &toks, &line_index, &mut out);
     let read = match read_toks(src, &toks) {
         Ok(r) => Some(r),
         Err(r) => {

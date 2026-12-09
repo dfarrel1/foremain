@@ -134,6 +134,12 @@ jobs:
       - name: fuzz for 120 seconds
         working-directory: fuzz
         run: cargo fuzz run --sanitizer none parse corpus/parse -- -max_total_time=120 -timeout=10
+      - name: fuzz foreleaf's check and stamp for 60 seconds, from the conformance pages
+        working-directory: fuzz
+        run: |
+          mkdir -p corpus/leaf_check
+          cp ../crates/foremain-leaf/tests/leaf-conformance/pass/*.html ../crates/foremain-leaf/tests/leaf-conformance/refuse/*.html corpus/leaf_check/
+          cargo fuzz run --sanitizer none leaf_check corpus/leaf_check -- -max_total_time=60 -timeout=10
 
   repo-gates:
     name: languages, no-personal, schemas
