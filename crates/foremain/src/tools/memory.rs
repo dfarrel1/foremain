@@ -6,12 +6,11 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::memory as core;
 
-use super::common::{Repo, refuse};
+use super::common::{Repo, refuse_to};
 
 macro_rules! seed {
     ($name:literal) => {
@@ -114,17 +113,17 @@ fn memory_dir(m: &ArgMatches, sys: &crate::repo::Ctx) -> Result<PathBuf, String>
         .join("memory"))
 }
 
-fn seed(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
+fn seed(m: &ArgMatches, dir: &std::path::Path, io: &mut crate::repo::Io<'_>) -> u8 {
     let dry = m.get_flag("dry-run");
     let index = dir.join("MEMORY.md");
     let mut added = 0;
     for (name, text) in SEEDS {
         if dir.join(name).exists() {
-            println!("keep    {name} (already present)");
+            crate::say!(io.out, "keep    {name} (already present)");
             continue;
         }
         if dry {
-            println!("would add {name}");
+            crate::say!(io.out, "would add {name}");
             continue;
         }
         let Some((title, desc)) = core::front_matter(text) else {
@@ -146,25 +145,30 @@ fn seed(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
                 fs::write(&index, format!("{cur}{sep}{line}\n"))
             });
         if let Err(e) = written {
-            return refuse(
+            return refuse_to(
+                io.err,
                 "memory seed",
                 &format!("could not write {name}"),
                 &e.to_string(),
                 &format!("check that {} is writable", dir.display()),
             );
         }
-        println!("added   {name}");
+        crate::say!(io.out, "added   {name}");
         added += 1;
     }
-    println!("memory dir: {} ({added} added)", dir.display());
-    ExitCode::SUCCESS
+    crate::say!(io.out, "memory dir: {} ({added} added)", dir.display());
+    0
 }
 
-fn budget(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
+fn budget(m: &ArgMatches, dir: &std::path::Path, io: &mut crate::repo::Io<'_>) -> u8 {
     let index = dir.join("MEMORY.md");
     let Ok(text) = fs::read_to_string(&index) else {
-        println!("no index at {}; nothing to measure", index.display());
-        return ExitCode::SUCCESS;
+        crate::say!(
+            io.out,
+            "no index at {}; nothing to measure",
+            index.display()
+        );
+        return 0;
     };
     let is_memory = |n: &String| {
         std::path::Path::new(n)
@@ -191,23 +195,24 @@ fn budget(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
         get("target-bytes", core::DEFAULT_TARGET_BYTES),
     );
     if m.get_flag("json") {
-        crate::output::emit_json(&b);
+        crate::output::write_json(io.out, &b);
     } else {
-        print!("{}", core::render_budget(&b, &index.display().to_string()));
+        let _ = write!(
+            io.out,
+            "{}",
+            core::render_budget(&b, &index.display().to_string())
+        );
     }
-    if b.over_cap {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    u8::from(b.over_cap)
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(verb: &str, m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let dir = match memory_dir(m, sys) {
         Ok(d) => d,
         Err(e) => {
-            return refuse(
+            return refuse_to(
+                io.err,
                 &format!("memory {verb}"),
                 "cannot tell which memory directory",
                 &e,
@@ -216,9 +221,9 @@ pub fn run(verb: &str, m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         }
     };
     if verb == "seed" {
-        seed(m, &dir)
+        seed(m, &dir, io)
     } else {
-        budget(m, &dir)
+        budget(m, &dir, io)
     }
 }
 

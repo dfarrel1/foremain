@@ -5,7 +5,6 @@
 use std::fs;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::git_text::{self, StatusSummary};
@@ -14,7 +13,7 @@ use foremain_core::reap::{
 };
 use serde_json::json;
 
-use super::common::{Repo, git, git_t, net_timeout, now_secs, refuse};
+use super::common::{Repo, git, git_t, net_timeout, now_secs, refuse_to};
 use super::procs;
 
 /// Walk at most this many entries when measuring idle age.
@@ -322,11 +321,11 @@ fn render(rows: &[PlanRow]) -> String {
     s
 }
 
-fn confirm() -> Result<bool, ()> {
+fn confirm(io: &mut crate::repo::Io<'_>) -> Result<bool, ()> {
     if !std::io::stdin().is_terminal() {
         return Err(());
     }
-    print!("\nProceed with --apply? [y/N] ");
+    let _ = write!(io.out, "\nProceed with --apply? [y/N] ");
     let _ = std::io::stdout().flush();
     let mut ans = String::new();
     let _ = std::io::stdin().lock().read_line(&mut ans);
@@ -350,7 +349,7 @@ fn snapshot(repo: &Repo, branch: &str) -> Result<PathBuf, String> {
 }
 
 /// Apply one row; `false` when something failed (reported).
-fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool) -> bool {
+fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool, io: &mut crate::repo::Io<'_>) -> bool {
     let delete = if keep_branches {
         BranchDelete::None
     } else {
@@ -365,7 +364,8 @@ fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool) -> bool {
         (_, Some(b)) => match snapshot(repo, b) {
             Ok(p) => Some(p),
             Err(e) => {
-                println!(
+                crate::say!(
+                    io.out,
                     "SKIP     {}: could not write the snapshot bundle ({e}); worktree and branch left in place",
                     r.label
                 );
@@ -375,21 +375,23 @@ fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool) -> bool {
     };
     if r.dir_gone {
         if let Err(e) = git(&repo.main, &["worktree", "prune"]) {
-            println!("FAILED   {}: {e}; branch kept", r.label);
+            crate::say!(io.out, "FAILED   {}: {e}; branch kept", r.label);
             return false;
         }
-        println!("PRUNED   {} (directory was already gone)", r.label);
+        crate::say!(io.out, "PRUNED   {} (directory was already gone)", r.label);
     } else {
         // No --force: git itself refuses a worktree that gained changes since
         // the plan was made. A refusal is reported; nothing is forced.
         if let Err(e) = git(&repo.main, &["worktree", "remove", &r.path]) {
-            println!(
+            crate::say!(
+                io.out,
                 "FAILED   {}: {e}; nothing else was done for it (no forced removal)",
                 r.label
             );
             return false;
         }
-        println!(
+        crate::say!(
+            io.out,
             "{}  {}",
             if r.action == Action::Reclaim {
                 "RECLAIMED"
@@ -407,28 +409,30 @@ fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool) -> bool {
         BranchDelete::None => {}
         BranchDelete::Safe => {
             if git(&repo.main, &["branch", "-d", b]).is_ok() {
-                println!("         deleted branch {b} (snapshot: {snap})");
+                crate::say!(io.out, "         deleted branch {b} (snapshot: {snap})");
             } else {
-                println!(
+                crate::say!(
+                    io.out,
                     "         kept branch {b}: git does not see it merged into the current branch or its upstream.\n         If you are sure its work is elsewhere: git branch -D {b} (snapshot: {snap})"
                 );
             }
         }
         BranchDelete::Force { pr } => match git(&repo.main, &["branch", "-D", b]) {
-            Ok(_) => println!(
+            Ok(_) => crate::say!(
+                io.out,
                 "         deleted branch {b}: merged pull request #{pr} has its tip (snapshot: {snap})"
             ),
-            Err(e) => println!("         kept branch {b}: {e}"),
+            Err(e) => crate::say!(io.out, "         kept branch {b}: {e}"),
         },
     }
     true
 }
 
 /// Run `foremain worktree reap`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let cmd = "worktree reap";
     let cwd = sys.cwd.clone();
-    let repo = match Repo::here(cmd) {
+    let repo = match Repo::here_in(cmd, &sys.cwd, io.err) {
         Ok(r) => r,
         Err(code) => return code,
     };
@@ -436,7 +440,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let list = match git(&repo.main, &["worktree", "list", "--porcelain"]) {
         Ok(l) => l,
         Err(e) => {
-            return refuse(
+            return refuse_to(
+                io.err,
                 cmd,
                 "could not list worktrees",
                 &e,
@@ -472,13 +477,13 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             "remote_problems": rm.problems,
             "rows": rows,
         });
-        crate::output::emit_json(&doc);
+        crate::output::write_json(io.out, &doc);
     } else {
         for p in &rm.problems {
-            eprintln!("warning: {p}; worktrees that depend on it are held");
+            crate::say!(io.err, "warning: {p}; worktrees that depend on it are held");
         }
-        print!("{}", render(&rows));
-        println!("\nsummary: {}", reap::summary(&rows));
+        let _ = write!(io.out, "{}", render(&rows));
+        crate::say!(io.out, "\nsummary: {}", reap::summary(&rows));
     }
     let actionable: Vec<&PlanRow> = rows
         .iter()
@@ -486,25 +491,27 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         .collect();
     if !m.get_flag("apply") {
         if !m.get_flag("json") {
-            println!(
+            crate::say!(
+                io.out,
                 "\n(dry run: nothing changed; foremain worktree reap --apply does the REAP and RECLAIM rows)"
             );
         }
-        return ExitCode::SUCCESS;
+        return 0;
     }
     if actionable.is_empty() {
-        println!("nothing to remove.");
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "nothing to remove.");
+        return 0;
     }
     if !m.get_flag("yes") {
-        match confirm() {
+        match confirm(io) {
             Ok(true) => {}
             Ok(false) => {
-                println!("aborted; nothing changed.");
-                return ExitCode::SUCCESS;
+                crate::say!(io.out, "aborted; nothing changed.");
+                return 0;
             }
             Err(()) => {
-                return refuse(
+                return refuse_to(
+                    io.err,
                     cmd,
                     "--apply needs a confirmation and standard input is not a terminal",
                     "a removal nobody confirmed is not a removal anybody chose",
@@ -515,16 +522,13 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     }
     let mut ok = true;
     for r in actionable {
-        ok &= apply_row(&repo, r, m.get_flag("keep-branches"));
+        ok &= apply_row(&repo, r, m.get_flag("keep-branches"), io);
     }
-    println!("\nremaining worktrees:");
-    print!(
+    crate::say!(io.out, "\nremaining worktrees:");
+    let _ = write!(
+        io.out,
         "{}",
         git(&repo.main, &["worktree", "list"]).unwrap_or_default()
     );
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!ok)
 }

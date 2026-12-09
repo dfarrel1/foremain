@@ -1,12 +1,10 @@
 //! `foremain pr overlap [<branch>]`: open pull requests that conflict with
 //! trunk, overlap a branch, or share files with each other.
 
-use std::process::ExitCode;
-
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::overlap::{self, PrFacts};
 
-use super::common::{Repo, git, git_t, net_timeout, refuse};
+use super::common::{Repo, git, git_t, net_timeout, refuse_to};
 
 /// The `overlap` verb.
 pub fn command() -> Command {
@@ -53,10 +51,14 @@ fn conflicts(repo: &Repo, base: &str, head: &str) -> Result<bool, String> {
 }
 
 /// The open pull requests' numbers and head branches, or the refusal.
-fn open_prs(forge: &dyn foremain_forge::Forge) -> Result<Vec<(u64, String)>, ExitCode> {
+fn open_prs(
+    forge: &dyn foremain_forge::Forge,
+    io: &mut crate::repo::Io<'_>,
+) -> Result<Vec<(u64, String)>, u8> {
     let cmd = "pr overlap";
     if forge.kind() == foremain_forge::Kind::Git {
-        return Err(refuse(
+        return Err(refuse_to(
+            io.err,
             cmd,
             &format!(
                 "{} is plain git: there are no open pull requests to compare",
@@ -70,14 +72,16 @@ fn open_prs(forge: &dyn foremain_forge::Forge) -> Result<Vec<(u64, String)>, Exi
         .pr_list(&foremain_forge::PrQuery::new(foremain_forge::StateFilter::Open).limit(200))
         .map_err(|e| {
             if e.kind == foremain_forge::ErrorKind::NotInstalled {
-                refuse(
+                refuse_to(
+                    io.err,
                     cmd,
                     &e.what,
                     "open pull requests are listed through the GitHub CLI",
                     "install the GitHub CLI and run gh auth login",
                 )
             } else {
-                refuse(
+                refuse_to(
+                    io.err,
                     cmd,
                     "could not list pull requests",
                     &format!("{}: {}", e.what, e.why),
@@ -109,14 +113,15 @@ fn pr_facts(repo: &Repo, remote: &str, base: &str, number: u64, branch: String) 
 }
 
 /// Run `foremain pr overlap`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let cmd = "pr overlap";
-    let repo = match Repo::here(cmd) {
+    let repo = match Repo::here_in(cmd, &sys.cwd, io.err) {
         Ok(r) => r,
         Err(code) => return code,
     };
     let Some(remote) = repo.remotes().into_iter().next() else {
-        return refuse(
+        return refuse_to(
+            io.err,
             cmd,
             "no remote",
             "open pull requests live on a remote",
@@ -126,21 +131,22 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let detected = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config, &sys.vars)
     {
         Ok(d) => d,
-        Err(e) => return refuse(cmd, &e.what, &e.why, &e.fix),
+        Err(e) => return refuse_to(io.err, cmd, &e.what, &e.why, &e.fix),
     };
     if let Err(e) = git_t(
         &repo.main,
         &["fetch", "--quiet", &remote],
         net_timeout(&sys.vars),
     ) {
-        return refuse(
+        return refuse_to(
+            io.err,
             cmd,
             "fetch failed",
             &e,
             &format!("check access to {remote}; a stale answer is not given"),
         );
     }
-    let prs = match open_prs(detected.forge.as_ref()) {
+    let prs = match open_prs(detected.forge.as_ref(), io) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -164,7 +170,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             match files(&repo, &base, &head) {
                 Ok(f) => Some(f),
                 Err(e) => {
-                    return refuse(
+                    return refuse_to(
+                        io.err,
                         cmd,
                         &format!("cannot diff {b} against {base}"),
                         &e,
@@ -176,19 +183,21 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     };
     let findings = overlap::analyze(&facts, &ignore, mine.as_deref());
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&findings).unwrap_or_default()
         );
     } else if findings.is_empty() {
-        println!(
+        crate::say!(
+            io.out,
             "no conflicts with {base} and no shared files across {} open pull request(s)",
             facts.len()
         );
     } else {
         for f in &findings {
-            println!("{}", f.line());
+            crate::say!(io.out, "{}", f.line());
         }
     }
-    ExitCode::SUCCESS
+    0
 }
