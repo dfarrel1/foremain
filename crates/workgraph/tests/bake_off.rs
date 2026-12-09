@@ -3,7 +3,7 @@
 //! example in docs/workgraph.md. The same snapshot gives the same report.
 
 use foremain_workgraph::predict::{
-    Empirical, PRIORS, Predictor, Report, Rules, Snapshot, bake_off,
+    Empirical, PRIORS, Predictor, Recent, Report, Rules, Snapshot, bake_off,
 };
 
 const SNAPSHOT: &str = include_str!("fixtures/predict-snapshot.json");
@@ -11,7 +11,8 @@ const REPORT: &str = "tests/fixtures/predict-report.txt";
 
 fn run() -> Report {
     let snap: Snapshot = serde_json::from_str(SNAPSHOT).expect("the snapshot parses");
-    let mut candidates: Vec<Box<dyn Predictor>> = vec![Box::new(Empirical)];
+    let mut candidates: Vec<Box<dyn Predictor>> =
+        vec![Box::new(Empirical), Box::new(Recent::default())];
     bake_off(&snap, &mut candidates, &Rules::default()).expect("the snapshot verifies")
 }
 

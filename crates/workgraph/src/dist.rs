@@ -241,18 +241,28 @@ impl Fit {
     /// skipped).
     #[must_use]
     pub fn update(&self, samples: &[f64]) -> Fit {
-        let xs: Vec<f64> = samples
+        let pairs: Vec<(f64, f64)> = samples.iter().map(|s| (*s, 1.0)).collect();
+        self.update_weighted(&pairs)
+    }
+
+    /// The posterior after these `(seconds, weight)` samples: a sample of
+    /// weight `w` counts as `w` observations, so the posterior's mean and
+    /// spread follow the heavier samples, and a total weight below the
+    /// number of samples leaves it as uncertain as that many observations.
+    /// Non-positive durations and weights are skipped.
+    #[must_use]
+    pub fn update_weighted(&self, samples: &[(f64, f64)]) -> Fit {
+        let xs: Vec<(f64, f64)> = samples
             .iter()
-            .filter(|s| s.is_finite() && **s > 0.0)
-            .map(|s| s.ln())
+            .filter(|(s, w)| s.is_finite() && *s > 0.0 && w.is_finite() && *w > 0.0)
+            .map(|(s, w)| (s.ln(), *w))
             .collect();
         if xs.is_empty() {
             return *self;
         }
-        #[allow(clippy::cast_precision_loss)]
-        let n = xs.len() as f64;
-        let mean = xs.iter().sum::<f64>() / n;
-        let ss: f64 = xs.iter().map(|x| (x - mean).powi(2)).sum();
+        let n: f64 = xs.iter().map(|(_, w)| w).sum();
+        let mean = xs.iter().map(|(x, w)| w * x).sum::<f64>() / n;
+        let ss: f64 = xs.iter().map(|(x, w)| w * (x - mean).powi(2)).sum();
         let kappa = self.kappa + n;
         Fit {
             mu: (self.kappa * self.mu + n * mean) / kappa,
