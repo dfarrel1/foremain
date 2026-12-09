@@ -79,6 +79,13 @@
       "description": "Program.",
       "type": "string"
     },
+    "rootcause": {
+      "description": "Root-cause items, open and closed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RootCause"
+      }
+    },
     "schema_version": {
       "description": "Always [`STATE_SCHEMA_VERSION`].",
       "type": "integer",
@@ -332,6 +339,40 @@
         "table_version"
       ]
     },
+    "Fix": {
+      "description": "A root-cause item closed with its fix, as `foremain dag rootcause close`\nrecorded it in `claims.jsonl`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who closed it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `fix`.",
+          "type": "string"
+        },
+        "class": {
+          "description": "The class it fixes, as its status word.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "The fix: a pull request, commit or document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim",
+        "class",
+        "fix",
+        "by",
+        "at"
+      ]
+    },
     "HeadRun": {
       "description": "CI at one pushed head: what the workflow runs for that sha show.",
       "type": "object",
@@ -446,7 +487,7 @@
       ]
     },
     "Ledger": {
-      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead`.",
+      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead + untracked`.",
       "type": "object",
       "properties": {
         "counted": {
@@ -993,6 +1034,48 @@
         "p10",
         "p50",
         "p90"
+      ]
+    },
+    "RootCause": {
+      "description": "A root-cause item (docs/drift.md): a class that keeps opening\ndifferences, for a durable fix to the mechanism.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class.",
+          "$ref": "#/$defs/Class"
+        },
+        "fix": {
+          "description": "The fix it was closed with; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "description": "The ids whose differences filed it, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened_at": {
+          "description": "When it was filed or last reopened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "raised": {
+          "description": "It was raised to `escalate_to`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "nodes",
+        "opened_at"
       ]
     },
     "StageClaim": {

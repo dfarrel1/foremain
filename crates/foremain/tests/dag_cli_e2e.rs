@@ -485,3 +485,65 @@ fn a_node_taken_over_is_never_woken_or_raised() {
     let text = h.ok(&["dag", "drift", &graph, "--node", "build"]);
     assert!(text.contains("taken:  by person:lead"), "{text}");
 }
+
+#[test]
+fn three_silent_nodes_file_a_root_cause_item_and_its_fix_closes_it() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    fs::write(
+        &h.graph,
+        "schema_version: 1
+program: rel
+escalate_to: self
+grants: [wake, raise]
+defaults: {quiet: 2s, reassign_after: 60s, raise_after: 60s}
+nodes:
+  - {id: a, owner: session:s1, done: {kind: manual, approver: person:lead}}
+  - {id: b, owner: session:s2, done: {kind: manual, approver: person:lead}}
+  - {id: c, owner: session:s3, done: {kind: manual, approver: person:lead}}
+  - {id: d, owner: person:lead, depends_on: [a, b, c], done: {kind: manual, approver: person:lead}}
+",
+    )
+    .unwrap();
+    let close = |h: &Home, class: &str| {
+        h.foremain(&[
+            "dag",
+            "rootcause",
+            "close",
+            &graph,
+            class,
+            "--fix",
+            "acme/app#9",
+        ])
+    };
+    // Nothing filed yet: closing is refused.
+    assert!(!close(&h, "silent").status.success());
+
+    passes_until(&h, "a root-cause ask", |h| {
+        h.open_asks().iter().any(|a| {
+            a["title"]
+                .as_str()
+                .is_some_and(|t| t.contains("root cause of silent"))
+        })
+    });
+    let text = String::from_utf8_lossy(&h.foremain(&["dag", "drift", &graph]).stdout).into_owned();
+    assert!(text.contains("rootcause silent: open"), "{text}");
+    assert!(h.audit().contains("filed silent"), "{}", h.audit());
+
+    assert!(!close(&h, "nope").status.success());
+    let out = String::from_utf8_lossy(&close(&h, "silent").stdout).into_owned();
+    assert!(
+        out.contains("rootcause:silent: fix acme/app#9 recorded"),
+        "{out}"
+    );
+    h.pass();
+    let text = String::from_utf8_lossy(&h.foremain(&["dag", "drift", &graph]).stdout).into_owned();
+    assert!(
+        text.contains("rootcause silent: closed") && text.contains("fix acme/app#9 by person:lead"),
+        "{text}"
+    );
+    let v: Value =
+        serde_json::from_slice(&h.foremain(&["dag", "drift", &graph, "--json"]).stdout).unwrap();
+    assert_eq!(v["rootcause"][0]["item"]["class"], "silent");
+    assert_eq!(v["rootcause"][0]["item"]["fix"]["fix"], "acme/app#9");
+}

@@ -441,6 +441,7 @@ pub const SURFACE: &[Group] = &[
             "order",
             "claim",
             "take",
+            "rootcause",
             "approve",
         ],
     },
