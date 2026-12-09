@@ -5,8 +5,7 @@
 //! phone.mjs`, a Pixel 7 viewport with touch) that opens the address
 //! `foremain leaf open --phone` prints.
 //!
-//! Expected to fail until stage L1 builds `foremain leaf`, so it is
-//! ignored. Run it with
+//! It needs a browser, so it is ignored in CI. Run it with
 //! `FOREMAIN_PLAYWRIGHT=<dir with node_modules/playwright> cargo test -p
 //! foremain --test leaf_phone_e2e -- --ignored`.
 
@@ -117,7 +116,8 @@ fn wait_exit(child: &mut Child, limit: Duration) -> Option<(i32, u128)> {
 }
 
 #[test]
-#[ignore = "expected to fail until foreleaf stage L1 builds `foremain leaf` (docs/foreleaf.md 14); needs FOREMAIN_PLAYWRIGHT"]
+#[ignore = "needs a browser: FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright"]
+#[allow(clippy::too_many_lines)] // one person, one page, start to finish
 fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
     let playwright = std::env::var("FOREMAIN_PLAYWRIGHT")
         .expect("FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright");
@@ -141,13 +141,7 @@ fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
         "plan.html",
     ]);
     let bytes = fs::read(h.root.join("plan.html")).unwrap();
-    let digest = format!(
-        "sha256:{}",
-        Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    );
+    let digest = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
     h.ok(&["leaf", "check", "plan.html"]);
     let got = h.ok(&["leaf", "get", "plan.html", "--digest"]);
     let named = got

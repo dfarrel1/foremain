@@ -2,8 +2,9 @@
 //! with a manifest, a data block, the visible page and the standard
 //! runtime; a person's answer is a typed event in the page's inbox.
 //!
-//! This crate holds the format, the check, the build and the inbox; the
-//! `foremain leaf` commands are in the `foremain` crate.
+//! This crate holds the format, the check, the build, the inbox and the
+//! loopback server; the `foremain leaf` commands are in the `foremain`
+//! crate.
 
 pub mod build;
 pub mod errors;
@@ -12,6 +13,7 @@ pub mod inbox;
 pub mod model;
 pub mod page;
 pub mod schema;
+pub mod serve;
 
 use base64::Engine as _;
 use sha2::{Digest as _, Sha256};

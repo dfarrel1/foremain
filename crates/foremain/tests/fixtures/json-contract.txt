@@ -55,6 +55,7 @@ foremain dag reconcile  needs <file>
 foremain leaf build  exit:2  empty  schema_version:no
 foremain leaf check  needs <page>
 foremain leaf get  needs <page>
+foremain leaf open  needs <page>
 foremain leaf wait  needs <page>
 foremain leaf events  needs <page>
 foremain leaf answer  needs <page>
