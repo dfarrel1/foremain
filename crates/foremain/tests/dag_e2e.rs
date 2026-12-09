@@ -694,6 +694,7 @@ fn refresh_answers([h1, h2, h3]: [&str; 3], target: &str) -> FakeGh {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn red_at_two_pushed_heads_and_a_pin_move_red_at_its_head_are_differences() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
@@ -773,6 +774,73 @@ fn red_at_two_pushed_heads_and_a_pin_move_red_at_its_head_are_differences() {
     assert!(
         text.contains("remedy: order to the owner: no push until"),
         "{text}"
+    );
+    // Without the wake grant the remedy order is a suggestion only.
+    assert!(
+        res.status.suggestions.iter().any(
+            |s| s.contains("red_twice+refresh_unprobed@") && s.contains("needs the wake grant")
+        ),
+        "{:?}",
+        res.status.suggestions
+    );
+    let claims = state_dir(&state, "rel").join("claims.jsonl");
+    assert!(!claims.exists());
+    // With it, the owner gets the order once per red head, recorded as an
+    // order so its acknowledgement is measured.
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: [wake]\nnodes:\n  - {id: refresh, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    for (now, lines) in [(1_800_000_060, 1), (1_800_000_120, 1)] {
+        let mut gh = refresh_answers([h1, h2, h3], target);
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        let res = pass(&graph, &state, world, &mut fx, &opts).unwrap();
+        let text = std::fs::read_to_string(&claims).unwrap();
+        assert_eq!(text.lines().count(), lines, "{text}");
+        assert!(
+            text.contains("\"remedy\":\"red_twice+refresh_unprobed@"),
+            "{text}"
+        );
+        // Orders are read at the start of a pass: the status shows it from
+        // the next one.
+        if now == 1_800_000_120 {
+            let order = res.status.nodes[0].order.as_ref().expect("the order");
+            assert_eq!(order.order.to, "session:w1");
+            assert!(order.order.delivered(), "{}", order.order.delivery);
+        }
+    }
+    let typed: Vec<&String> = fx
+        .typed
+        .iter()
+        .filter(|(pane, _)| pane == "work:2")
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert!(
+        typed[0].contains("No push until every required check has run locally, together"),
+        "{}",
+        typed[0]
+    );
+    assert!(
+        typed[0].contains("assemble, render and run the security checks at the target ref"),
+        "{}",
+        typed[0]
     );
 }
 
