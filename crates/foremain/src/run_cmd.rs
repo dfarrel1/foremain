@@ -235,7 +235,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             eprintln!(
                 "foremain run: could not start {program}: {e}\nwhy: {harness} runs as `{program}` on PATH\nfix: install it, or name the program with --program <path>"
             );
-            return ExitCode::from(127);
+            return ExitCode::from(foremain_core::refusal::Exit::NotFound.code());
         }
     };
     if let (Some(t), Some(k)) = (&tree, &keys)
