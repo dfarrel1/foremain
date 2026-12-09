@@ -50,8 +50,8 @@
   cause: 'The page asks for a password (input type=password) or marks a field for credentials or card details with autocomplete. foreleaf never asks for passwords.'
   fix: 'Remove the field.'
 - code: LEAF-034
-  title: 'the content security policy is missing or not the standard one'
-  cause: 'The page''s <meta http-equiv="Content-Security-Policy"> is missing or differs from the policy that pins the runtime by its hash.'
+  title: 'the content security policy is missing, misplaced or not the standard one'
+  cause: 'The page''s <meta http-equiv="Content-Security-Policy"> is missing, sits outside <head> where a browser ignores it, or differs from the policy that pins the runtime by its hash.'
   fix: 'Stamp the page: `foremain leaf build <page.html>`.'
 - code: LEAF-040
   title: 'a page over 2 MiB'
