@@ -36,7 +36,7 @@ pub fn command() -> Command {
     Command::new("audit")
         .about("The biggest measured sources of agent waste on this computer's logs, each with its fix (design 35)")
         .arg(Arg::new("since").long("since").value_name("7d|30d|YYYY-MM-DD").default_value("7d").help("Window start: a number of days back, or a date"))
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the result as JSON (audit.v2)"))
+        .arg(crate::output::json_flag().help("Print the result as JSON (audit.v2)"))
         .arg(Arg::new("no-save").long("no-save").action(ArgAction::SetTrue).help("Do not append this receipt's numbers to the local history file"))
         .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue).help("Print how each finding and category is measured and what removes it"))
         .arg(Arg::new("image").long("image").value_name("FILE.png").help("Also write the share image to this file (SVG when the name ends in .svg)"))
@@ -500,7 +500,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     };
     let r = audit(&o);
     if m.get_flag("json") {
-        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        crate::output::emit_json(&r);
     } else {
         let tty = std::io::stdout().is_terminal();
         let color = tty && ctx.vars.get("NO_COLOR").is_none();

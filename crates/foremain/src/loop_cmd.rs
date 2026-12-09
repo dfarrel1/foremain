@@ -64,12 +64,7 @@ pub fn command() -> Command {
                     "The results so far, the best score, the iterations left and whether it runs",
                 )
                 .arg(name_arg())
-                .arg(
-                    Arg::new("json")
-                        .long("json")
-                        .action(ArgAction::SetTrue)
-                        .help("Print the loop as loop.v1 JSON"),
-                ),
+                .arg(crate::output::json_flag().help("Print the loop as loop.v1 JSON")),
         )
         .subcommand(
             Command::new("stop")

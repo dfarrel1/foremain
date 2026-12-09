@@ -30,7 +30,7 @@ pub fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Remove; without it only list what would go"),
         )
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
+        .arg(crate::output::json_flag())
         .arg(Arg::new("now").long("now").hide(true).value_name("RFC3339"))
 }
 

@@ -34,13 +34,6 @@ fn common_args(c: Command) -> Command {
     )
 }
 
-fn json_arg() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 /// The verbs.
 pub fn command(verb: &str) -> Command {
     match verb {
@@ -48,7 +41,7 @@ pub fn command(verb: &str) -> Command {
             .arg(Arg::new("hours").long("hours").value_name("H").default_value("72").value_parser(clap::value_parser!(f64)).help("Idle hours before a session counts as finished"))
             .arg(Arg::new("except").long("except").value_name("SESSION").help("The current session, never swept"))
             .arg(Arg::new("apply").long("apply").action(ArgAction::SetTrue).help("Remove them (needs a working process list)"))
-            .arg(json_arg()),
+            .arg(crate::output::json_flag()),
         "watch" => common_args(Command::new("watch").about("Warn when free disk is low or this session's temp dir is large; at most once per interval"))
             .arg(Arg::new("session").long("session").required(true).value_name("ID"))
             .arg(
@@ -63,7 +56,7 @@ pub fn command(verb: &str) -> Command {
             .arg(Arg::new("self-max-gb").long("self-max-gb").default_value("2").value_parser(clap::value_parser!(f64)))
             .arg(Arg::new("every-min").long("every-min").default_value("15").value_parser(clap::value_parser!(f64)))
             .arg(Arg::new("hook").long("hook").value_name("HARNESS").value_parser(["claude-code"]).help("Print in a harness's prompt hook format")),
-        _ => common_args(Command::new("report").about("Size and idle time of every session temp dir, largest first, and free disk")).arg(json_arg()),
+        _ => common_args(Command::new("report").about("Size and idle time of every session temp dir, largest first, and free disk")).arg(crate::output::json_flag()),
     }
 }
 
