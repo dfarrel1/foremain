@@ -210,7 +210,16 @@ pub fn format_value(v: &Value, format: &str) -> Result<String, String> {
         })
     };
     match format {
-        "text" | "date" => scalar(v),
+        "text" => scalar(v),
+        "date" => match v.as_str() {
+            Some(s)
+                if s.get(..10).is_some_and(crate::inbox::is_date)
+                    && (s.len() == 10 || s.as_bytes()[10] == b'T') =>
+            {
+                Ok(s.to_owned())
+            }
+            _ => Err("date shows an ISO 8601 date, YYYY-MM-DD".to_owned()),
+        },
         "number" => match v {
             Value::Number(n) => Ok(n.to_string()),
             _ => Err("number shows a number".to_owned()),

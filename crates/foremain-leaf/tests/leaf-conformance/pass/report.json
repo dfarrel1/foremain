@@ -1,0 +1,24 @@
+{
+ "digest": "sha256:012ae0d6a5b1cfa44fa757ee5ac8ca2d76448b0d218f8e1d6a6037d6d74eaaef",
+ "data": {
+  "sections": [
+   {
+    "heading": "Passed",
+    "items": [
+     "linux",
+     "macos"
+    ]
+   },
+   {
+    "body": "windows: link error",
+    "heading": "Failed",
+    "items": [
+     "windows"
+    ]
+   }
+  ],
+  "summary": "2 of 3 jobs passed",
+  "title": "Nightly build"
+ },
+ "controls": []
+}

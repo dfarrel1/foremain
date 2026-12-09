@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy window</title>
+<script type="application/leaf-manifest+json" id="leaf-manifest">
+{"schema": "leaf.manifest.v1",
+ "title": "Deploy window",
+ "data_schema": {"type": "object", "required": ["service", "share"]},
+ "controls": [
+  {"id": "when", "kind": "date", "label": "Deploy on"},
+  {"id": "ok", "kind": "toggle", "label": "Notify the on-call"},
+  {"id": "send", "kind": "submit", "label": "Send", "controls": ["when", "ok"]}]}
+</script>
+<script type="application/leaf-data+json" id="leaf-data">
+{"service": "inbox", "share": 0.25}
+</script>
+</head>
+<body>
+<h1>Deploy <span data-leaf-bind="/service">inbox</span></h1>
+<p>Traffic share: <span data-leaf-bind="/share" data-leaf-format="percent">25%</span></p>
+<div data-leaf-control="when"></div>
+<div data-leaf-control="ok"></div>
+<div data-leaf-control="send"></div>
+</body>
+</html>
