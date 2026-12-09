@@ -433,7 +433,14 @@ pub const SURFACE: &[Group] = &[
         name: "dag",
         area: Area::Tracks,
         about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
-        verbs: &["validate", "status", "drift", "reconcile", "approve"],
+        verbs: &[
+            "validate",
+            "status",
+            "drift",
+            "reconcile",
+            "order",
+            "approve",
+        ],
     },
     Group {
         name: "canary",

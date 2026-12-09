@@ -28,9 +28,11 @@ from rulesets and branch protection, their results at the head, review
 verdicts, CI at the last pushed heads, the pin files a pull request moves,
 and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
 `refresh_unprobed` (`crates/workgraph/src/actual.rs`,
-`crates/foremain/src/dag/read.rs`).
-Designed, not built: the merge queue, owner liveness, claims and orders, the
-remedies beyond the ladder, root-cause items and the other numbers. The build
+`crates/foremain/src/dag/read.rs`); `owner_down` for a stalled or stopped
+session; `foremain dag order` with `claims.jsonl` and `order_unacked`.
+Designed, not built: the merge queue, a missing owner, `lead_down`, stage
+claims, the remedies beyond the ladder, root-cause items and the other
+numbers. The build
 order is at the end of this page.
 
 ## One node, two layers
@@ -115,9 +117,15 @@ the actual layer; it is what the actual layer is checked against.
 Claims are kept in `claims.jsonl` in the program's state folder, one line each
 with the node, the claim, who made it, when, and where it was read.
 
-An order is delivered by the wake path of 43.6. It is **acknowledged** when
-the owner, after delivery, posts a bus message naming the node, starts a turn
-(its session leaves `idle`), or produces an artifact for the node.
+An order is delivered by the wake path of 43.6: typed into a live session's
+pane or posted to it, posted for a lane, or raised as an ask to a person. Its
+line in `claims.jsonl` holds the node, `to`, `at`, `by`, the text and what
+delivery reported; a failed delivery is recorded and is not an unacknowledged
+order. It is **acknowledged** when an artifact for the node follows delivery:
+a bus message from the owner naming the node, a commit, a pull-request event
+(written). An owner's session leaving `idle` after delivery is designed, not
+built: it is not kept between passes yet. Each node in the status carries its
+latest order, `acked_at` and `unacked`.
 
 ## Surprise
 
@@ -163,7 +171,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 
 | Class | Holds when | Bits | Remedy |
 |---|---|---|---|
-| `order_unacked` | an order was delivered and no acknowledgement followed within `ack_within` (default 2 min) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
+| `order_unacked` | open, an order was delivered and no artifact for the node followed within `ack_within` (`defaults.ack_within`, default 2 min) (written) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
@@ -299,8 +307,8 @@ provisional, ledger, window, listed_from, table_version}`.
 |---|---|
 | `foremain dag status <file> [--json]` | as today, with surprise per node and drift |
 | `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; each pull-request difference prints its remedy, and carrying the remedies out comes with step 5 |
-| `foremain dag order <file> <node> --to <owner>` | record and deliver an order |
-| `foremain dag claim <file> <node> <stage>` | record a claim |
+| `foremain dag order <file> <node> [--to <owner>] [--text <text>]` | deliver an order by the wake path and record it with what delivery reported; `--to` defaults to the node's current owner; exit 1 when delivery failed (written) |
+| `foremain dag claim <file> <node> <stage>` | record a claim (designed) |
 | `foremain dag take <file> <node>` | a person takes a node over |
 | `foremain dag rootcause close <file> <class> --fix <ref>` | close a root-cause item |
 
@@ -320,8 +328,8 @@ repositories:
    verdicts; `ready_but_red`, `merged_over_block` (written). CI at the
    pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
    The merge queue follows.
-4. Owner liveness, orders and acknowledgement (`owner_down` for a stalled or
-   stopped session written); `dag order`, `dag claim`;
-   `order_unacked`, `owner_down`, `lead_down`.
+4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
+   stopped session, `dag order` and `order_unacked` (written); `dag claim`,
+   `lead_down` (designed).
 5. Remedies, `dag take` and root-cause items.
 6. The other numbers.
