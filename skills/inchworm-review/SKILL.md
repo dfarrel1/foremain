@@ -61,6 +61,7 @@ the records show one.
 | Rows sitting "in part" | The program's count unchanged while new work opened |
 | More lanes than the accounts carry | Hours at a usage-limit menu |
 | A long run with no probes beside it | A run of an hour or more that must happen anyway, with areas still in doubt (a step never run before, a new input, a changed host) and no parallel probe of them in the records while it ran; worst when it failed late on one of those areas |
+| A pull request pushed red twice in a row without a local reproduction | Two consecutive heads of one pull request failing CI, with no record of the failing gates run locally against the exact target between the pushes; worst when the base or pinned version could not pass on its own |
 | Over-application | A probe ritual on creative or ad hoc work, or a gate refusing an effect run: the doctrine also fails when applied where it does not belong |
 
 For each habit found, write:
