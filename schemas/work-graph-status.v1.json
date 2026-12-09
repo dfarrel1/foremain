@@ -866,6 +866,21 @@
           "description": "`owner/repo#n`.",
           "type": "string"
         },
+        "queue": {
+          "description": "Its entry in the base branch's merge queue; read for open pull\nrequests.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue_error": {
+          "description": "Why the merge queue could not be read.",
+          "type": "string"
+        },
         "required": {
           "description": "Required checks on the base branch; `None` when neither source could\nbe read.",
           "type": [
@@ -898,6 +913,31 @@
         "opened_at",
         "head",
         "base"
+      ]
+    },
+    "QueueEntry": {
+      "description": "A pull request's place in its base branch's merge queue.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was queued (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "position": {
+          "description": "Its position, 1 first.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "GitHub's state of the entry: `QUEUED`, `AWAITING_CHECKS`,\n`MERGEABLE`, `UNMERGEABLE` or `LOCKED`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "state",
+        "at"
       ]
     },
     "Range": {
