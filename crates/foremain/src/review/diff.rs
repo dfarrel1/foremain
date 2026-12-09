@@ -175,8 +175,10 @@ pub fn argv(
 }
 
 fn refuse(what: &str, why: &str, fix: &str) -> ExitCode {
-    eprintln!("foremain review: {what}\nwhy: {why}\nfix: {fix}");
-    ExitCode::from(1)
+    let r =
+        foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
+    eprintln!("{}", r.render("review"));
+    ExitCode::from(r.exit().code())
 }
 
 /// Run `foremain review`.

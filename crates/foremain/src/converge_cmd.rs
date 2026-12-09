@@ -117,6 +117,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Ok(p) => p,
         Err(e) => {
             return refused(&Refusal {
+                code: foremain_core::refusal::Code::Other,
                 what: "no place for convergence files".into(),
                 why: e,
                 fix: "set HOME (or XDG_CONFIG_HOME and XDG_STATE_HOME) to absolute paths".into(),
