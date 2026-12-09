@@ -128,7 +128,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             "git remote add origin <url>",
         );
     };
-    let detected = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config) {
+    let detected = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config, &sys.vars)
+    {
         Ok(d) => d,
         Err(e) => return refuse(cmd, &e.what, &e.why, &e.fix),
     };
