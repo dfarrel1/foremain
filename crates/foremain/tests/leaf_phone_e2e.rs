@@ -141,7 +141,13 @@ fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
         "plan.html",
     ]);
     let bytes = fs::read(h.root.join("plan.html")).unwrap();
-    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let digest = format!(
+        "sha256:{}",
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
     h.ok(&["leaf", "check", "plan.html"]);
     let got = h.ok(&["leaf", "get", "plan.html", "--digest"]);
     let named = got
