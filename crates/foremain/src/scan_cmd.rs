@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use std::collections::BTreeMap;
 
 use foremain_core::config_scan::{self, Finding, Origin, Pins, Scope};
@@ -176,9 +176,7 @@ pub fn command() -> Command {
                 .help("Files or directories to scan as shared project files [default: this repository's harness files and your own harness configuration]"),
         )
         .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
+            crate::output::json_flag()
                 .help("Print the findings as JSON (scan-finding.v1 each)"),
         )
 }

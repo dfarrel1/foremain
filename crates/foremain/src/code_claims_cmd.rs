@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use foremain_core::code_claims::{self, Claim, Counts};
 use foremain_sys::proc::Outcome;
 
@@ -37,9 +37,7 @@ pub fn command() -> Command {
                         .help("The commit the cited files are read at"),
                 )
                 .arg(
-                    Arg::new("json")
-                        .long("json")
-                        .action(ArgAction::SetTrue)
+                    crate::output::json_flag()
                         .help("Print the result as JSON"),
                 ),
         )

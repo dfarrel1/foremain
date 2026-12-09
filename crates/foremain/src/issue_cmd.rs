@@ -44,13 +44,6 @@ fn remote_arg() -> Arg {
     )
 }
 
-fn json_arg() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 /// The `issue` command tree.
 pub fn command() -> Command {
     Command::new("issue")
@@ -65,7 +58,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("no-track").long("no-track").action(ArgAction::SetTrue).help("Take the issue; start no track"))
                 .arg(Arg::new("no-check").long("no-check").action(ArgAction::SetTrue).help("Skip the track's baseline check"))
                 .arg(remote_arg())
-                .arg(json_arg()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("release")
@@ -80,7 +73,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("free").long("free").action(ArgAction::SetTrue).help("Only issues nobody holds"))
                 .arg(Arg::new("mine").long("mine").action(ArgAction::SetTrue).help("Only issues you hold"))
                 .arg(remote_arg())
-                .arg(json_arg()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("check")
@@ -88,7 +81,7 @@ pub fn command() -> Command {
                 .arg(issue_arg())
                 .arg(Arg::new("quiet").long("quiet").action(ArgAction::SetTrue).help("Print nothing; only the exit status and the kept answer"))
                 .arg(remote_arg())
-                .arg(json_arg()),
+                .arg(crate::output::json_flag()),
         )
 }
 

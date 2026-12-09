@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{ArgMatches, Command};
 use foremain_core::session_view::{self, Row};
 use foremain_core::stalled;
 use foremain_core::status_board::{self, PrLine};
@@ -25,9 +25,7 @@ pub fn command() -> Command {
     Command::new("status")
         .about("Job runners' slots, jobs the inchworm check holds, stalled sessions and open pull requests' checks, one line each; the keeper posts it to the bus when a line changes")
         .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
+            crate::output::json_flag()
                 .help("The lines and the pull requests as JSON"),
         )
 }

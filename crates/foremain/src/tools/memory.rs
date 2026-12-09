@@ -86,12 +86,7 @@ pub fn command(verb: &str) -> Command {
                 .value_parser(clap::value_parser!(usize))
                 .default_value("20000"),
         )
-        .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
-                .help("Print the report as JSON"),
-        ),
+        .arg(crate::output::json_flag().help("Print the report as JSON")),
     }
 }
 
@@ -196,7 +191,7 @@ fn budget(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
         get("target-bytes", core::DEFAULT_TARGET_BYTES),
     );
     if m.get_flag("json") {
-        println!("{}", serde_json::to_string_pretty(&b).unwrap_or_default());
+        crate::output::emit_json(&b);
     } else {
         print!("{}", core::render_budget(&b, &index.display().to_string()));
     }

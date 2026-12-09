@@ -10,10 +10,7 @@ use crate::repo::{Ctx, Io, Repo, git_out};
 use crate::say;
 
 fn json() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
+    crate::output::json_flag().help("Print the result as JSON")
 }
 
 fn dry_run() -> Arg {

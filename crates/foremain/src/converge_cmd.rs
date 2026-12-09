@@ -9,13 +9,6 @@ use std::process::ExitCode;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_converge::{Options, Paths, Refusal};
 
-fn json_flag() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
-}
-
 /// The `converge` command tree.
 pub fn command() -> Command {
     Command::new("converge")
@@ -40,7 +33,7 @@ pub fn command() -> Command {
                 .value_name("COMMIT")
                 .help("Converge to this verified commit and hold it; `head` releases a hold"),
         )
-        .arg(json_flag())
+        .arg(crate::output::json_flag())
         .subcommand(
             Command::new("init")
                 .about("Point this machine at a desired-state repo and set its first trust root")
@@ -79,7 +72,7 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("status")
                 .about("Applied commit, its age, last fetch, drift; no fetch")
-                .arg(json_flag()),
+                .arg(crate::output::json_flag()),
         )
         .subcommand(
             Command::new("service")
@@ -108,7 +101,7 @@ fn refused(r: &Refusal) -> ExitCode {
 }
 
 fn print_json<T: serde::Serialize>(v: &T) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    crate::output::emit_json(v);
 }
 
 /// Run `foremain converge ...`.

@@ -969,7 +969,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             if verb == "context" {
                 print!("{}", refs::context(ctx, e));
             } else if m.get_flag("json") {
-                println!("{}", serde_json::to_string_pretty(e).unwrap_or_default());
+                crate::output::emit_json(e);
             } else {
                 print!("{}", refs::describe(e));
             }
@@ -977,7 +977,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         }
         "accounts" => match accounts::refresh(ctx, m.get_flag("refresh")) {
             Ok(c) if m.get_flag("json") => {
-                println!("{}", serde_json::to_string_pretty(&c).unwrap_or_default());
+                crate::output::emit_json(&c);
                 ExitCode::SUCCESS
             }
             Ok(c) => {
@@ -1346,7 +1346,7 @@ fn map_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     match build_map(ctx, &dir, s(m, "bus")) {
         Ok(map) => {
             if m.get_flag("json") {
-                println!("{}", serde_json::to_string_pretty(&map).unwrap_or_default());
+                crate::output::emit_json(&map);
             } else {
                 let _ = write!(
                     std::io::stdout(),

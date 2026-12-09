@@ -29,7 +29,7 @@ pub fn command(verb: &str) -> Command {
         "check" => Command::new("check")
             .about("Fire the marker once: start its ## Run lines in the background and print its ## Then text")
             .arg(repo_arg())
-            .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the result as JSON"))
+            .arg(crate::output::json_flag().help("Print the result as JSON"))
             .arg(Arg::new("hook").long("hook").value_name("HARNESS").value_parser(["claude-code"]).help("Print the result in a harness's session-start hook format")),
         "show" => Command::new("show")
             .about("Print the marker, or say there is none")
