@@ -288,3 +288,73 @@ fn a_silent_node_is_woken_then_raised_and_the_program_finishes() {
         );
     }
 }
+
+#[test]
+fn every_pass_records_drift_and_dag_drift_lists_the_silent_node_until_it_is_done() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let drift = |h: &Home, extra: &[&str]| {
+        let mut args = vec!["dag", "drift", graph.as_str()];
+        args.extend_from_slice(extra);
+        h.foremain(&args)
+    };
+
+    // Woken once: a node with no kind scores the wake threshold's bits.
+    passes_until(&h, "build woken", |h| h.audit().contains("posted to s1"));
+    let o = drift(&h, &[]);
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert_eq!(
+        o.status.code(),
+        Some(2),
+        "{text}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(text.contains("drift: +"), "{text}");
+    assert!(text.contains("silent   build"), "{text}");
+    assert!(text.contains("passes)"), "the trend has today: {text}");
+
+    let o = drift(&h, &["--json"]);
+    assert_eq!(o.status.code(), Some(2));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["schema_version"], 1);
+    assert_eq!(v["program"], "rel");
+    assert_eq!(v["differences"][0]["id"], "build");
+    assert_eq!(v["differences"][0]["surprise"]["class"], "silent");
+    assert!(v["differences"][0]["surprise"]["bits"].as_f64().unwrap() >= 3.3);
+    let ledger = &v["drift"]["ledger"];
+    assert_eq!(ledger["nodes"], 2);
+    assert_eq!(ledger["waiting"], 1);
+    assert_eq!(v["trend"]["days"].as_array().unwrap().len(), 1);
+
+    // Each writing pass appended one line; `dag status` and `dag drift`
+    // wrote none.
+    let lines = fs::read_to_string(h.root.join("state/foremain/dag/rel/drift.jsonl")).unwrap();
+    let n = lines.lines().count();
+    assert!(n >= 2, "{lines}");
+    h.ok(&["dag", "status", &graph]);
+    let _ = drift(&h, &[]);
+    let after = fs::read_to_string(h.root.join("state/foremain/dag/rel/drift.jsonl")).unwrap();
+    assert_eq!(after.lines().count(), n);
+    let first: Value = serde_json::from_str(lines.lines().next().unwrap()).unwrap();
+    assert_eq!(first["table_version"], 1);
+
+    let o = drift(&h, &["--node", "build"]);
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success(), "{text}");
+    assert!(text.contains("plan:   owner session:s1"), "{text}");
+    assert!(text.contains("surprise: "), "{text}");
+    assert!(!drift(&h, &["--node", "nope"]).status.success());
+
+    // Done and approved: nothing differs.
+    h.git(&["tag", "v1"]);
+    h.pass();
+    h.ok(&["dag", "approve", &graph, "ship"]);
+    h.pass();
+    let o = drift(&h, &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+}

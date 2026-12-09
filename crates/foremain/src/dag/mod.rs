@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
-use foremain_workgraph::{Owner, Predicate, WorkGraph, validate};
+use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
@@ -28,7 +28,7 @@ use gh::{Cache, Gh, GhApi};
 use read::{Sandbox, Sources};
 
 /// The verbs that run.
-pub const BUILT: &[&str] = &["validate", "status", "reconcile", "approve"];
+pub const BUILT: &[&str] = &["validate", "status", "drift", "reconcile", "approve"];
 
 /// `dag` in `${XDG_CONFIG_HOME}/foremain/config.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -366,6 +366,13 @@ pub fn pass(
         write_json(&dir.join("status.json"), &p.status).map_err(e1)?;
         write_json(&dir.join("cache.json"), &cache).map_err(e1)?;
         append_audit(&dir.join("audit.jsonl"), &audit).map_err(e1)?;
+        if let Some(d) = &p.status.drift {
+            append_jsonl(
+                &dir.join("drift.jsonl"),
+                &[surprise::DriftLine::of(d, o.now)],
+            )
+            .map_err(e1)?;
+        }
     }
     let planned = p
         .actions
@@ -394,6 +401,23 @@ pub fn describe(a: &reconcile::Action) -> String {
 }
 
 fn append_audit(p: &Path, lines: &[AuditLine]) -> Result<(), String> {
+    append_jsonl(p, lines)
+}
+
+/// The drift lines of a program; a line that does not parse is skipped.
+pub fn read_drift_lines(dir: &Path) -> Result<Vec<surprise::DriftLine>, String> {
+    let p = dir.join("drift.jsonl");
+    match std::fs::read_to_string(&p) {
+        Ok(t) => Ok(t
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+fn append_jsonl<T: Serialize>(p: &Path, lines: &[T]) -> Result<(), String> {
     use std::io::Write as _;
     if lines.is_empty() {
         return Ok(());
@@ -641,6 +665,15 @@ pub fn command() -> Command {
                 .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
         )
         .subcommand(
+            Command::new("drift")
+                .about("Drift and the differences worst first, each kind's calibration and the daily trend; exit 0 when nothing differs, 2 when something does (docs/drift.md)")
+                .arg(file_arg())
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the report as JSON (work-graph-drift.v1)"))
+                .arg(Arg::new("node").long("node").value_name("ID").help("Explain one node: the plan, what was read, its surprise"))
+                .arg(Arg::new("days").long("days").value_name("N").value_parser(clap::value_parser!(i64).range(1..=366)).default_value("28").help("Days of trend"))
+                .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
+        )
+        .subcommand(
             Command::new("reconcile")
                 .about("Run passes: read, decide, carry out the granted actions, write the state and audit log")
                 .arg(file_arg())
@@ -726,6 +759,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 Err(p) => refused(&p),
             }
         }
+        Some(("drift", sm)) => drift_cmd(sm, &file(sm)),
         Some(("reconcile", sm)) => {
             let dry = sm.get_flag("dry-run");
             loop {
@@ -765,6 +799,53 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             sm.get_one::<String>("node").map_or("", String::as_str),
         ),
         _ => ExitCode::from(2),
+    }
+}
+
+fn drift_cmd(sm: &ArgMatches, file: &Path) -> ExitCode {
+    let (ctx, cfg) = match ctx_or_exit() {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let r = match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline: sm.get_flag("offline"),
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => r,
+        Err(p) => return refused(&p),
+    };
+    if let Some(id) = sm.get_one::<String>("node") {
+        return match surprise::explain(&r.status, id) {
+            Some(t) => {
+                print!("{t}");
+                ExitCode::SUCCESS
+            }
+            None => refused(&[format!("no node {id} in {}", r.status.program)]),
+        };
+    }
+    let dir = state_dir(&ctx.state, &r.status.program);
+    let lines = match read_drift_lines(&dir) {
+        Ok(l) => l,
+        Err(e) => return refused(&[e]),
+    };
+    let days = sm.get_one::<i64>("days").copied().unwrap_or(28);
+    let Some(rep) = surprise::report(&r.status, &lines, days) else {
+        return refused(&["the status carries no drift".to_owned()]);
+    };
+    if sm.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+    } else {
+        print!("{}", surprise::render_report(&rep));
+    }
+    if rep.differences.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
     }
 }
 

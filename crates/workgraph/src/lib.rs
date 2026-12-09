@@ -756,6 +756,13 @@ impl foremain_core::schema::Versioned for reconcile::Status {
     const VERSION: u32 = reconcile::STATE_SCHEMA_VERSION;
 }
 
+/// The drift report (docs/drift.md), published as
+/// `schemas/work-graph-drift.v1.json`.
+impl foremain_core::schema::Versioned for surprise::Report {
+    const SCHEMA: &'static str = "work-graph-drift";
+    const VERSION: u32 = surprise::REPORT_SCHEMA_VERSION;
+}
+
 /// The prediction seam's formats (docs/predict.md): the snapshot and report
 /// files, and the request and response lines a model speaks.
 impl foremain_core::schema::Versioned for predict::Snapshot {
