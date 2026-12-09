@@ -376,6 +376,51 @@ impl Predictor for Empirical {
     }
 }
 
+/// The fitted priors with recent history weighing more: the newest
+/// sample counts fully and each older one by half again every
+/// `half_life` samples, so a kind whose durations have moved is
+/// predicted from where they are now. With no history it gives the
+/// priors' answer.
+#[derive(Debug, Clone, Copy)]
+pub struct Recent {
+    /// Samples, counted back from the newest, after which a sample
+    /// counts half.
+    pub half_life: f64,
+}
+
+impl Default for Recent {
+    fn default() -> Recent {
+        Recent { half_life: 10.0 }
+    }
+}
+
+impl Predictor for Recent {
+    fn name(&self) -> &'static str {
+        "recent"
+    }
+    fn predict(&mut self, req: &Request) -> Result<Response, Refused> {
+        let xs = samples(req);
+        let newest = xs.len().saturating_sub(1);
+        #[allow(clippy::cast_precision_loss)]
+        let weighted: Vec<(f64, f64)> = xs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (*s, 0.5f64.powf((newest - i) as f64 / self.half_life)))
+            .collect();
+        let fit = req.row.prior.fit().update_weighted(&weighted);
+        Ok(Response {
+            v: WIRE_VERSION,
+            id: req.id,
+            quantiles: req.levels.iter().map(|p| fit.quantile(*p)).collect(),
+            model: Provenance {
+                name: self.name().into(),
+                version: format!("1 (half-life {} samples)", self.half_life),
+                trained_through: None,
+            },
+        })
+    }
+}
+
 /// One kind in a snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -902,6 +947,39 @@ mod tests {
         for t in [600.0, 900.0, 1200.0] {
             assert!((q.survival(t) - fit.survival(t)).abs() < 0.02, "{t}");
         }
+    }
+
+    #[test]
+    fn equal_weights_give_the_unweighted_fit() {
+        let xs = [600.0, 900.0, 1300.0, 0.0, 2000.0];
+        let pairs: Vec<(f64, f64)> = xs.iter().map(|x| (*x, 1.0)).collect();
+        let prior = Fit::prior(3600.0, 7200.0, 2.0);
+        assert_eq!(prior.update(&xs), prior.update_weighted(&pairs));
+        // A weight of zero leaves the sample out.
+        let mut dropped = pairs.clone();
+        dropped.push((50_000.0, 0.0));
+        assert_eq!(prior.update(&xs), prior.update_weighted(&dropped));
+    }
+
+    #[test]
+    fn recent_follows_durations_that_have_moved() {
+        // Forty items took 300 seconds, then twenty took 3,000.
+        let mut snap = snapshot(61, 300.0, 0.1);
+        for r in &mut snap.rows[40..] {
+            r.ended = r.started + 3000;
+        }
+        let snap = Snapshot::freeze(snap.kinds, snap.rows);
+        let req = snap.request(60);
+        let p50 = |p: &mut dyn Predictor| p.predict(&req).unwrap().quantiles[4];
+        let (priors, recent) = (p50(&mut Priors), p50(&mut Recent::default()));
+        assert!(priors < 1000.0, "{priors}");
+        assert!(recent > 1500.0, "{recent}");
+        // With no history it is the priors.
+        let first = snap.request(0);
+        assert_eq!(
+            Recent::default().predict(&first).unwrap().quantiles,
+            Priors.predict(&first).unwrap().quantiles
+        );
     }
 
     #[test]
