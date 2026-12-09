@@ -1,16 +1,16 @@
 //! The environment a bus command runs in, passed explicitly so every
 //! decision can be tested without touching the process environment.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
+use foremain_sys::ctx::Vars;
 use foremain_sys::paths::{Base, Paths};
 
 /// Environment variables, home directory and parent process of one run.
 #[derive(Debug, Clone, Default)]
 pub struct Env {
-    vars: BTreeMap<String, String>,
+    vars: Vars,
     /// Parent process ID, the session fallback (`p<ppid>`).
     pub ppid: u32,
 }
@@ -18,10 +18,28 @@ pub struct Env {
 impl Env {
     /// The environment of this process.
     pub fn from_process() -> Env {
+        Env::from_ctx(&foremain_sys::ctx::Ctx::from_process())
+    }
+
+    /// The environment of a command's surroundings.
+    pub fn from_ctx(ctx: &foremain_sys::ctx::Ctx) -> Env {
         Env {
-            vars: std::env::vars().collect(),
-            ppid: std::os::unix::process::parent_id(),
+            vars: ctx.vars.clone(),
+            ppid: ctx.ppid,
         }
+    }
+
+    /// These variables, with parent process 1.
+    pub fn from_vars(vars: &Vars) -> Env {
+        Env {
+            vars: vars.clone(),
+            ppid: 1,
+        }
+    }
+
+    /// The variables.
+    pub fn vars(&self) -> &Vars {
+        &self.vars
     }
 
     /// An environment from pairs, for tests and for callers that build one.
@@ -32,37 +50,29 @@ impl Env {
         V: Into<String>,
     {
         Env {
-            vars: pairs
-                .into_iter()
-                .map(|(k, v)| (k.into(), v.into()))
-                .collect(),
+            vars: Vars::from_pairs(pairs),
             ppid: 1,
         }
     }
 
     /// Set one variable; an empty value counts as unset.
     pub fn set(&mut self, key: &str, val: &str) {
-        self.vars.insert(key.into(), val.into());
+        self.vars.set(key, val);
     }
 
     /// A variable's value, `None` when unset or empty.
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.vars
-            .get(key)
-            .map(String::as_str)
-            .filter(|v| !v.is_empty())
+        self.vars.get(key)
     }
 
     /// The first of `keys` that is set.
     pub fn first(&self, keys: &[&str]) -> Option<&str> {
-        keys.iter().find_map(|k| self.get(k))
+        self.vars.first(keys)
     }
 
     /// An integer knob, `def` when unset or not a number.
     pub fn int(&self, keys: &[&str], def: i64) -> i64 {
-        self.first(keys)
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(def)
+        self.vars.int(keys, def)
     }
 
     /// `$HOME`.
@@ -76,7 +86,7 @@ impl Env {
     /// `foremain_sys::paths` (a relative value is ignored, as the XDG rules
     /// say).
     pub fn paths(&self) -> Paths {
-        Paths::from_lookup(|k| self.get(k).map(String::from))
+        self.vars.paths()
     }
 
     fn bus_dir(&self, base: Base) -> Result<PathBuf> {

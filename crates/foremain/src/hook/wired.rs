@@ -11,7 +11,7 @@ use super::Run;
 use crate::tools::scratch;
 
 fn bus_env(run: &Run) -> BusEnv {
-    BusEnv::from_pairs(run.env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+    BusEnv::from_vars(&run.env.vars)
 }
 
 /// `bus.deliver` (session start: catch-up; prompt: new events), through

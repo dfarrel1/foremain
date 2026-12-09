@@ -6,7 +6,6 @@
 //! linked worktree made before the marker was committed still finds it; at
 //! each root `.foremain.yaml` wins over the version 1 marker.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +13,7 @@ use std::time::Duration;
 use foremain_core::marker::{Effective, MARKER_V1, MARKER_V2, MarkerError};
 use foremain_core::time::Timestamp;
 use foremain_git::Outcome;
+use foremain_sys::ctx::Vars;
 
 /// How long a git query may take.
 pub const GIT_QUERY: Duration = Duration::from_secs(30);
@@ -28,24 +28,33 @@ pub struct Ctx {
     /// This computer's host name.
     pub host: String,
     /// Environment variables the commands read.
-    pub vars: BTreeMap<String, String>,
+    pub vars: Vars,
 }
 
 impl Ctx {
     /// The process's own surroundings.
     pub fn from_process() -> Self {
-        let now = foremain_sys::clock::unix_secs();
+        Self::from_sys(foremain_sys::ctx::Ctx::from_process())
+    }
+
+    /// A command's surroundings as `foremain_sys` reads them.
+    pub fn from_sys(c: foremain_sys::ctx::Ctx) -> Self {
         Self {
-            cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            now: Timestamp::from_unix(now),
-            host: gethostname::gethostname().to_string_lossy().into_owned(),
-            vars: std::env::vars().collect(),
+            cwd: c.cwd,
+            now: Timestamp::from_unix(c.now),
+            host: c.host,
+            vars: c.vars,
         }
     }
 
     /// One environment variable.
     pub fn var(&self, k: &str) -> Option<String> {
-        self.vars.get(k).cloned()
+        self.vars.raw(k).map(str::to_owned)
+    }
+
+    /// The variables as a bus environment.
+    pub fn bus_env(&self) -> foremain_bus::env::Env {
+        foremain_bus::env::Env::from_vars(&self.vars)
     }
 }
 

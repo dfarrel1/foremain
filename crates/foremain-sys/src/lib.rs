@@ -2,6 +2,8 @@
 //! one implementation:
 //!
 //! - [`clock`]: the wall clock, read in one place.
+//! - [`ctx`]: the surroundings of one command run (environment, working
+//!   directory, time, host), read once, and the table of `FOREMAIN_*` names.
 //! - [`paths`]: the XDG base directories and foremAIn's directory in each,
 //!   from one environment snapshot.
 //! - [`fsx`]: atomic writes with an explicit durability, private files and
@@ -18,6 +20,7 @@
 compile_error!("foremAIn supports Unix only (Linux and macOS); Windows is not supported");
 
 pub mod clock;
+pub mod ctx;
 pub mod fsx;
 pub mod paths;
 pub mod proc;

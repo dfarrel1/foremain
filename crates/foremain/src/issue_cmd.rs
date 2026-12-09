@@ -228,8 +228,7 @@ fn open(ctx: &Ctx, m: &ArgMatches) -> Result<Opened, Stop> {
 
 /// Who is acting: the person, and the session when an agent acts for them.
 fn claimant(ctx: &Ctx, o: &Opened) -> Result<Claimant, Stop> {
-    let env =
-        foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env = ctx.bus_env();
     let harness = foremain_bus::identity::provider(&env);
     let explicit = env.first(&foremain_bus::identity::SESSION_VARS).is_some();
     let session = if harness.is_empty() && !explicit {
@@ -362,8 +361,7 @@ fn post(
         return;
     }
     let msg = claim::claim_event(claim);
-    let env =
-        foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env = ctx.bus_env();
     let ns = o
         .repo
         .config
