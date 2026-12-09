@@ -174,7 +174,10 @@ pub fn run_cli(root: &str, needles: Option<&str>, json: bool) -> ExitCode {
         }
     };
     if json {
-        match serde_json::to_string_pretty(&report) {
+        match serde_json::to_string_pretty(&crate::output::stamped(
+            foremain_core::schema::Output::NoPersonal,
+            &report,
+        )) {
             Ok(t) => println!("{t}"),
             Err(e) => {
                 eprintln!("foremain ci no-personal: {e}");

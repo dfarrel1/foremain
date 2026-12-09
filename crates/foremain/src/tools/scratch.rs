@@ -196,8 +196,11 @@ fn sweep(m: &ArgMatches) -> ExitCode {
     if m.get_flag("json") {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "applied": apply, "root": root, "rows": rows }))
-                .unwrap_or_default()
+            serde_json::to_string_pretty(&crate::output::stamped(
+                foremain_core::schema::Output::ScratchSweep,
+                &json!({ "applied": apply, "root": root, "rows": rows })
+            ))
+            .unwrap_or_default()
         );
     } else {
         let verb = if apply { "removed" } else { "would remove" };
@@ -346,9 +349,10 @@ fn report(m: &ArgMatches) -> ExitCode {
     if m.get_flag("json") {
         println!(
             "{}",
-            serde_json::to_string_pretty(
+            serde_json::to_string_pretty(&crate::output::stamped(
+                foremain_core::schema::Output::ScratchReport,
                 &json!({ "root": root, "free_gib": free_gib(&root), "sessions": rows })
-            )
+            ))
             .unwrap_or_default()
         );
         return ExitCode::SUCCESS;

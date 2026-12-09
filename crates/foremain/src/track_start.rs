@@ -390,10 +390,13 @@ pub fn status(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
         say!(
             io.out,
             "{}",
-            json!({
-                "directory": here, "main_checkout": in_main, "branch": branch, "track": track,
-                "dirty": dirty, "worktrees": all.iter().map(|(t, p)| json!({"track": t, "path": p})).collect::<Vec<_>>()
-            })
+            crate::output::stamped(
+                foremain_core::schema::Output::TrackStatus,
+                &json!({
+                    "directory": here, "main_checkout": in_main, "branch": branch, "track": track,
+                    "dirty": dirty, "worktrees": all.iter().map(|(t, p)| json!({"track": t, "path": p})).collect::<Vec<_>>()
+                })
+            )
         );
         return 0;
     }

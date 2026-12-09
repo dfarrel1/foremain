@@ -3,15 +3,15 @@ foremain track list  exit:0  json  schema_version:no
 foremain track lint  exit:0  json  schema_version:yes
 foremain track check-stale  exit:0  json  schema_version:no
 foremain track start  needs <name>
-foremain track status  exit:0  json  schema_version:no
+foremain track status  exit:0  json  schema_version:yes
 foremain issue take  needs <issue>
 foremain issue list  exit:0  json  schema_version:no
 foremain issue check  needs <issue>
 foremain bus read  exit:0  empty  schema_version:no
-foremain bus status  exit:1  json  schema_version:no
-foremain status  exit:0  json  schema_version:no
+foremain bus status  exit:1  json  schema_version:yes
+foremain status  exit:0  json  schema_version:yes
 foremain top  exit:0  json  schema_version:yes
-foremain lens  exit:0  json  schema_version:no
+foremain lens  exit:0  json  schema_version:yes
 foremain asks list  exit:0  json  schema_version:no
 foremain asks raise  needs <question>
 foremain map  exit:0  json  schema_version:yes
@@ -23,16 +23,16 @@ foremain sessions ledger list  exit:0  json  schema_version:no
 foremain worktree reap  exit:0  json  schema_version:yes
 foremain coldstart check  exit:0  empty  schema_version:no
 foremain closeout check  exit:0  json  schema_version:yes
-foremain next-id  exit:0  json  schema_version:no
+foremain next-id  exit:0  json  schema_version:yes
 foremain config show  exit:0  json  schema_version:no
 foremain memory budget  exit:0  not-json  schema_version:no
-foremain scratch sweep  exit:0  json  schema_version:no
-foremain scratch report  exit:0  json  schema_version:no
+foremain scratch sweep  exit:0  json  schema_version:yes
+foremain scratch report  exit:0  json  schema_version:yes
 foremain pr overlap  exit:1  empty  schema_version:no
 foremain ci track-lint  exit:0  json  schema_version:yes
-foremain ci no-personal  exit:0  json  schema_version:no
+foremain ci no-personal  exit:0  json  schema_version:yes
 foremain loop status  needs <name>
-foremain code-claims check  exit:0  json  schema_version:no
+foremain code-claims check  exit:0  json  schema_version:yes
 foremain scan  exit:0  json  schema_version:no
 foremain converge  exit:1  empty  schema_version:no
 foremain converge status  exit:1  empty  schema_version:no
@@ -43,10 +43,10 @@ foremain forge pr create  needs --title
 foremain forge pr list  exit:0  json  schema_version:no
 foremain forge pr checks  needs <pr>
 foremain forge pr reviews  needs <pr>
-foremain serve status  exit:0  json  schema_version:no
+foremain serve status  exit:0  json  schema_version:yes
 foremain audit  exit:0  json  schema_version:no
-foremain usage  exit:0  json  schema_version:no
-foremain usage scan  exit:0  json  schema_version:no
+foremain usage  exit:0  json  schema_version:yes
+foremain usage scan  exit:0  json  schema_version:yes
 foremain retention  exit:0  not-json  schema_version:no
 foremain otel export  needs --backfill
 foremain inchworm status  exit:0  json  schema_version:no
@@ -54,4 +54,4 @@ foremain dag status  needs <file>
 foremain dag reconcile  needs <file>
 foremain lab report  exit:1  empty  schema_version:no
 foremain peripheral diff  needs <a> <b>
-foremain peripheral fleet  exit:0  json  schema_version:no
+foremain peripheral fleet  exit:0  json  schema_version:yes
