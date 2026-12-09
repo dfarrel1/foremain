@@ -279,6 +279,7 @@ mod tests {
     #[test]
     fn names_and_params_are_unique() {
         let mut names: Vec<&str> = VERBS.iter().map(|v| v.name).collect();
+        names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), VERBS.len());
         for v in VERBS {
