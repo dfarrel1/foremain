@@ -130,6 +130,11 @@
           "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
           "type": "string",
           "const": "order_unacked"
+        },
+        {
+          "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
+          "type": "string",
+          "const": "lead_down"
         }
       ]
     },
@@ -312,7 +317,7 @@
       ]
     },
     "Ledger": {
-      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes`.",
+      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead`.",
       "type": "object",
       "properties": {
         "counted": {
@@ -323,6 +328,12 @@
         },
         "done_before_window": {
           "description": "Finished before the window.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "lead": {
+          "description": "1 when the lead session is down and counted with the nodes.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
