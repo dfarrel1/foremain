@@ -43,9 +43,19 @@ Send, prints the answer on stdout and exits 0; it exits 4 when the time runs
 out. When a tool call cannot block that long, start it in the background
 (the harness's background run, or
 `nohup foremain leaf open plan.html --phone > answer.json 2> open.log &`),
-read the address from `open.log`, and wait in steps with
-`foremain leaf wait plan.html --timeout 9m`, which prints the same answer
-once it arrives and exits 4 to be run again.
+read the address from `open.log`, and wait in steps:
+
+```bash
+foremain leaf wait plan.html --timeout 5s; echo "exit $?"
+```
+
+Exit 0 prints the answer; exit 4 means not yet. Make each step shorter than
+your shell tool waits for a command: 9m in Claude Code, 5s in Codex CLI.
+
+**Stay in your turn until the answer arrives.** Ending the turn with "I am
+waiting" stops you from reading the answer, and the person is not coming back
+to this conversation to say they answered. Run the step again after each
+exit 4 until the answer comes or the time the person gave runs out.
 
 ## 3. Read the answer
 
