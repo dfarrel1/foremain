@@ -149,6 +149,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: every source extension is listed in docs/languages.md
         run: cargo xtask languages
+      - name: docs/errors.md lists every exit code and refusal code
+        run: cargo xtask errors --check
       - name: no personal material
         run: cargo run --quiet --locked -p foremain -- ci no-personal
       - name: agent configuration (design 15.8)
