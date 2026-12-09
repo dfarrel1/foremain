@@ -7,6 +7,7 @@
 //! `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID` in the agent's environment; and exits with the agent's exit code. A red check prints one
 //! line and does not change the exit code. It sees no mid-session events.
 
+use foremain_adapters::HarnessExt as _;
 use foremain_sys::ctx::{Ctx, Vars};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};

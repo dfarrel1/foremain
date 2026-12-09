@@ -23,36 +23,26 @@ use crate::identity::{self, SESSION_VARS};
 use crate::location;
 use crate::ops::{FRAMING, external_block, render_event};
 
-/// A harness whose hook output format delivery knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Harness {
-    /// Claude Code: plain text on standard output.
-    ClaudeCode,
-    /// Codex CLI: Claude Code's hook format, plain text.
-    Codex,
-    /// Gemini CLI: `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}`.
-    Gemini,
-    /// Hermes `pre_llm_call`: `{"context": ...}`.
-    Hermes,
-    /// pi, through its extension: plain text added as a message.
-    Pi,
+pub use foremain_core::harness::Harness;
+
+/// The harnesses whose hook output format delivery knows, in the order its
+/// messages list them.
+pub const DELIVERS: [Harness; 5] = [
+    Harness::ClaudeCode,
+    Harness::Codex,
+    Harness::Gemini,
+    Harness::Hermes,
+    Harness::Pi,
+];
+
+/// The harness named `s`, when delivery knows its output format.
+pub fn harness(s: &str) -> Option<Harness> {
+    Harness::parse(s).filter(|h| DELIVERS.contains(h))
 }
 
-impl Harness {
-    /// Every harness name delivery accepts.
-    pub const NAMES: [&'static str; 5] = ["claude-code", "codex", "gemini", "hermes", "pi"];
-
-    /// Parse a harness name.
-    pub fn parse(s: &str) -> Option<Harness> {
-        Some(match s {
-            "claude-code" => Harness::ClaudeCode,
-            "codex" => Harness::Codex,
-            "gemini" => Harness::Gemini,
-            "hermes" => Harness::Hermes,
-            "pi" => Harness::Pi,
-            _ => return None,
-        })
-    }
+/// The names [`harness`] accepts.
+pub fn names() -> Vec<&'static str> {
+    DELIVERS.iter().map(|h| h.name()).collect()
 }
 
 /// The part of the hook JSON delivery reads. Claude Code, Codex, Gemini CLI,
@@ -177,6 +167,11 @@ pub fn deliver(
     }
     d.output = match harness {
         Harness::ClaudeCode | Harness::Codex | Harness::Pi => text,
+        Harness::Antigravity => {
+            d.errors
+                .push("deliver: antigravity has no delivery hook format".into());
+            return d;
+        }
         // The "context" string is added to the turn's user message.
         Harness::Hermes => format!("{}\n", json!({ "context": text })),
         // The CLI rejects any other text on standard output.

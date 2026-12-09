@@ -4,6 +4,7 @@
 //! these files unchanged; a deliberate output change updates them with
 //! `FOREMAIN_UPDATE_GOLDEN=1 cargo test -p foremain-adapters --test golden`.
 
+use foremain_adapters::HarnessExt as _;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 

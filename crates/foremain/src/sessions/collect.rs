@@ -6,6 +6,7 @@
 //! 3. foremAIn's session registry, for every other harness (Codex, pi,
 //!    Hermes, ...), with the harness's transcript where a reader exists.
 
+use foremain_adapters::HarnessExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
