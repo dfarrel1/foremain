@@ -19,7 +19,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgMatches, Command};
 use serde::{Deserialize, Serialize};
@@ -945,12 +944,12 @@ pub fn scan(udir: &Path) -> Scanned {
 }
 
 /// Run `foremain usage ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let udir = match dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("foremain usage: {e}");
-            return ExitCode::from(1);
+            crate::say!(io.err, "foremain usage: {e}");
+            return 1;
         }
     };
     if let Some(("scan", sm)) = m.subcommand() {
@@ -960,7 +959,8 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             errors,
         } = scan(&udir);
         if sm.get_flag("json") {
-            println!(
+            crate::say!(
+                io.out,
                 "{}",
                 crate::output::stamped(
                     foremain_core::schema::Output::UsageScan,
@@ -968,26 +968,30 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 )
             );
         } else {
-            println!("read {files} Claude Code record(s); {calls} call(s) added");
+            crate::say!(
+                io.out,
+                "read {files} Claude Code record(s); {calls} call(s) added"
+            );
             for e in &errors {
-                eprintln!("  {e}");
+                crate::say!(io.err, "  {e}");
             }
         }
-        return ExitCode::SUCCESS;
+        return 0;
     }
     let now = crate::sessions::ctx::unix_now();
     let calls = load(&udir, now - 31 * 86_400);
     let by = m.get_one::<String>("by").map_or("harness", String::as_str);
     let s = summary(&calls, now, by);
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             crate::output::stamped(foremain_core::schema::Output::Usage, &s)
         );
     } else {
-        print!("{}", render(&s));
+        let _ = write!(io.out, "{}", render(&s));
     }
-    ExitCode::SUCCESS
+    0
 }
 
 #[cfg(test)]

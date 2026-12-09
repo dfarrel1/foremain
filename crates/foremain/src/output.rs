@@ -15,7 +15,16 @@ pub fn json_flag() -> Arg {
 
 /// Print `v` as pretty JSON on standard output, one document and a newline.
 pub fn emit_json<T: Serialize + ?Sized>(v: &T) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    write_json(&mut std::io::stdout(), v);
+}
+
+/// Write `v` to `out` as pretty JSON, one document and a newline.
+pub fn write_json<T: Serialize + ?Sized>(out: &mut dyn std::io::Write, v: &T) {
+    crate::say!(
+        out,
+        "{}",
+        serde_json::to_string_pretty(v).unwrap_or_default()
+    );
 }
 
 /// `v` as JSON with `schema_version` set from `out` (design 12): the one way

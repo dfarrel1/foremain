@@ -7,8 +7,8 @@
 //! day while a period is set.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::retention;
@@ -142,7 +142,7 @@ fn now_of(m: &ArgMatches) -> Result<i64, String> {
 }
 
 /// What retention does to each store file at `cutoff`; removes when `apply`.
-fn sweep(state: &Path, cutoff: i64, apply: bool) -> (Vec<Item>, bool) {
+fn sweep(state: &Path, cutoff: i64, apply: bool, err: &mut dyn Write) -> (Vec<Item>, bool) {
     let mut items = Vec::new();
     let mut failed = false;
     for p in store_files(state) {
@@ -153,7 +153,7 @@ fn sweep(state: &Path, cutoff: i64, apply: bool) -> (Vec<Item>, bool) {
         if whole {
             let lines = fs::read_to_string(&p).map_or(0, |t| t.lines().count());
             if apply && let Err(e) = fs::remove_file(&p) {
-                eprintln!("foremain retention: {shown}: {e}");
+                crate::say!(err, "foremain retention: {shown}: {e}");
                 failed = true;
             }
             items.push(Item {
@@ -177,7 +177,7 @@ fn sweep(state: &Path, cutoff: i64, apply: bool) -> (Vec<Item>, bool) {
                 untimed_lines: k.untimed,
             }),
             Err(e) => {
-                eprintln!("foremain retention: {shown}: {e}");
+                crate::say!(err, "foremain retention: {shown}: {e}");
                 failed = true;
             }
         }
@@ -194,6 +194,7 @@ fn audit(
     now: i64,
     items: &[Item],
     failed: bool,
+    err: &mut dyn Write,
 ) {
     let changed: Vec<&Item> = items.iter().filter(|i| i.action != "keep").collect();
     let line = serde_json::json!({
@@ -210,7 +211,7 @@ fn audit(
     if let Err(e) =
         crate::hook::state::append_log(&own_state.join("audit.jsonl"), &line.to_string())
     {
-        eprintln!("foremain retention: audit.jsonl: {e}");
+        crate::say!(err, "foremain retention: audit.jsonl: {e}");
     }
 }
 
@@ -245,8 +246,9 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
         Err(e) => return Some(format!("retention: {e}")),
     };
     let state = ctx.state.parent().unwrap_or(&ctx.state).to_path_buf();
-    let (items, failed) = sweep(&state, ctx.now - i64::from(days) * 86_400, true);
-    audit(&ctx.state, days, source, ctx.now, &items, failed);
+    let mut err = std::io::stderr();
+    let (items, failed) = sweep(&state, ctx.now - i64::from(days) * 86_400, true, &mut err);
+    audit(&ctx.state, days, source, ctx.now, &items, failed, &mut err);
     let changed = items.iter().filter(|i| i.action != "keep").count();
     let lines: usize = items.iter().map(|i| i.removed_lines).sum();
     Some(format!(
@@ -260,13 +262,16 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     ))
 }
 
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let paths = ctx.vars.paths();
     // Paths::state and ::config name foremAIn's own directories; the bus
     // lives beside foremAIn's state, under the same XDG_STATE_HOME.
     let (Ok(own_state), Ok(own_config)) = (paths.state(), paths.config()) else {
-        eprintln!("foremain retention: no state or config directory (HOME unset)");
-        return ExitCode::from(2);
+        crate::say!(
+            io.err,
+            "foremain retention: no state or config directory (HOME unset)"
+        );
+        return 2;
     };
     let state = own_state.parent().unwrap_or(&own_state).to_path_buf();
     let config_file = own_config.join("config.yaml");
@@ -275,33 +280,35 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     {
         Ok(Some(d)) => d,
         Ok(None) => {
-            println!(
+            crate::say!(
+                io.out,
                 "retention: no period set, nothing removed\n  set one: --days <N>, retention.days in {}, or retention.days in the team directory",
                 config_file.display()
             );
-            return ExitCode::SUCCESS;
+            return 0;
         }
         Err(e) => {
-            eprintln!("foremain retention: {e}");
-            return ExitCode::from(2);
+            crate::say!(io.err, "foremain retention: {e}");
+            return 2;
         }
     };
     let now = match now_of(m) {
         Ok(n) => n,
         Err(e) => {
-            eprintln!("foremain retention: {e}");
-            return ExitCode::from(2);
+            crate::say!(io.err, "foremain retention: {e}");
+            return 2;
         }
     };
     let cutoff = now - i64::from(days) * 86_400;
     let apply = m.get_flag("apply");
-    let (items, failed) = sweep(&state, cutoff, apply);
+    let (items, failed) = sweep(&state, cutoff, apply, io.err);
     if apply {
-        audit(&own_state, days, source, now, &items, failed);
+        audit(&own_state, days, source, now, &items, failed, io.err);
     }
     let cutoff_ts = foremain_core::time::Timestamp::from_unix(cutoff).to_string();
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::json!({
                 "schema_version": 1, "days": days, "source": source.as_str(), "cutoff": cutoff_ts,
@@ -310,25 +317,28 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
         );
     } else {
         let verb = if apply { "removed" } else { "would remove" };
-        println!(
+        crate::say!(
+            io.out,
             "retention: {days} days ({}); {verb} what is older than {cutoff_ts} under {}",
             source.as_str(),
             state.display()
         );
         for i in items.iter().filter(|i| i.action != "keep") {
-            println!("  {:7} {} ({} line(s))", i.action, i.path, i.removed_lines);
+            crate::say!(
+                io.out,
+                "  {:7} {} ({} line(s))",
+                i.action,
+                i.path,
+                i.removed_lines
+            );
         }
         let untimed: usize = items.iter().map(|i| i.untimed_lines).sum();
         if untimed > 0 {
-            println!("  kept {untimed} line(s) that carry no time");
+            crate::say!(io.out, "  kept {untimed} line(s) that carry no time");
         }
         if !apply {
-            println!("  dry run: add --apply to remove");
+            crate::say!(io.out, "  dry run: add --apply to remove");
         }
     }
-    if failed {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    u8::from(failed)
 }
