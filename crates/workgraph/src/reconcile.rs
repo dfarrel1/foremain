@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::actual::{Finding, PrFacts};
+use super::actual::{Finding, Order, PrFacts};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
@@ -122,6 +122,8 @@ pub struct Inputs {
     /// The pull request each node's predicate names, as read this pass
     /// (docs/drift.md). A node missing was not read.
     pub prs: BTreeMap<String, PrFacts>,
+    /// The latest order per node, from `claims.jsonl`.
+    pub orders: BTreeMap<String, Order>,
 }
 
 /// How a node stands.
@@ -370,6 +372,9 @@ pub struct NodeStatus {
     /// Its pull request as read this pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<PrFacts>,
+    /// The latest order given for it, and whether it was acknowledged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<OrderStatus>,
 }
 
 /// One kind of work in the status.
@@ -1375,10 +1380,16 @@ fn status(
                     now,
                     ready_base,
                     inp.prs.get(id),
+                    unacked(g, n, r, inp.orders.get(id), now),
                     matches!(&owner, Owner::Session(s)
                         if worker_named(&inp.workers, s).is_some_and(|w| w.state == WorkerState::Down)),
                 ),
                 pr: inp.prs.get(id).cloned(),
+                order: inp.orders.get(id).map(|o| OrderStatus {
+                    order: o.clone(),
+                    acked_at: acked_at(r, o),
+                    unacked: unacked(g, n, r, Some(o), now),
+                }),
             }
         })
         .collect::<Vec<NodeStatus>>();
@@ -1434,6 +1445,7 @@ fn node_surprise(
     now: i64,
     ready_base: Option<(i64, i64)>,
     pr: Option<&PrFacts>,
+    order_unacked: bool,
     owner_down: bool,
 ) -> Option<Surprise> {
     let fit = model.fit(n);
@@ -1507,12 +1519,44 @@ fn node_surprise(
             if owner_of(n, r) == Owner::Unassigned {
                 take(Surprise::open(Class::Unowned, reassign, false));
             }
+            if order_unacked {
+                take(Surprise::open(Class::OrderUnacked, wake, false));
+            }
             if owner_down {
                 take(Surprise::open(Class::OwnerDown, reassign, false));
             }
         }
     }
     best
+}
+
+/// An order and what followed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OrderStatus {
+    /// The order.
+    pub order: Order,
+    /// The first artifact for the node after delivery: the acknowledgement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acked_at: Option<i64>,
+    /// Delivered, `ack_within` has passed and no artifact followed.
+    pub unacked: bool,
+}
+
+/// When an order was acknowledged: the node's latest artifact, when it is
+/// later than the delivery.
+fn acked_at(r: &NodeRun, o: &Order) -> Option<i64> {
+    r.last.as_ref().map(|a| a.at).filter(|t| *t > o.at)
+}
+
+/// A delivered order to an open node, with no artifact for the node within
+/// `ack_within` of delivery.
+fn unacked(g: &WorkGraph, n: &Node, r: &NodeRun, o: Option<&Order>, now: i64) -> bool {
+    o.is_some_and(|o| {
+        o.delivered()
+            && !matches!(r.outcome, Outcome::Done | Outcome::Waiting)
+            && now - o.at > g.timing(n).ack_within
+            && acked_at(r, o).is_none()
+    })
 }
 
 /// The status as text: a summary line, silent nodes first, then the rest
@@ -2276,6 +2320,65 @@ mod tests {
         i.workers[0].state = WorkerState::Idle;
         let p = reconcile(&g, &State::default(), &i);
         assert!(row(&p, "a").surprise.is_none());
+    }
+
+    #[test]
+    fn a_delivered_order_with_no_artifact_within_ack_within_is_unacked() {
+        use crate::actual::Order;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ndefaults: {ack_within: 2m}\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let order = Order {
+            node: "a".into(),
+            claim: "order".into(),
+            to: "session:w1".into(),
+            at: T0,
+            by: "person:ana".into(),
+            text: "do a".into(),
+            delivery: "typed into w1".into(),
+        };
+        let mut inputs = at(T0 + M);
+        inputs.orders.insert("a".into(), order.clone());
+        // Within ack_within: waiting.
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let ord = row(&plan, "a").order.clone().unwrap();
+        assert!(!ord.unacked);
+        assert!(row(&plan, "a").surprise.is_none());
+        // Past it with nothing for the node: order_unacked at the wake bits.
+        inputs.now = T0 + 3 * M;
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let sur = row(&plan, "a").surprise.clone().unwrap();
+        assert_eq!(sur.class, Class::OrderUnacked);
+        assert!((sur.bits - surprise::bits(0.10)).abs() < 1e-12);
+        let text = surprise::explain(&plan.status, "a").unwrap();
+        assert!(text.contains("order:  to session:w1"), "{text}");
+        assert!(
+            text.contains("not acknowledged; remedy: re-deliver once"),
+            "{text}"
+        );
+        // An artifact for the node after delivery acknowledges it.
+        inputs.artifacts.insert(
+            "a".into(),
+            vec![Artifact {
+                at: T0 + 2 * M,
+                kind: ArtifactKind::Bus,
+                by: "w1".into(),
+                what: "on a".into(),
+                refs: vec![],
+            }],
+        );
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(
+            row(&plan, "a").order.clone().unwrap().acked_at,
+            Some(T0 + 2 * M)
+        );
+        assert!(row(&plan, "a").surprise.is_none());
+        // A failed delivery is not an unacknowledged order.
+        inputs.artifacts.clear();
+        inputs.orders.get_mut("a").unwrap().delivery = "failed: no such session".into();
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert!(row(&plan, "a").surprise.is_none());
     }
 
     #[test]

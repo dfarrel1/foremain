@@ -74,6 +74,9 @@ pub enum Class {
     /// Open, and the owner's session is stalled or stopped: `−log₂` of the
     /// reassign threshold.
     OwnerDown,
+    /// An order was delivered and nothing for the node followed within
+    /// `ack_within`: `−log₂` of the wake threshold.
+    OrderUnacked,
 }
 
 impl Class {
@@ -89,6 +92,7 @@ impl Class {
             Class::RedTwice => "red_twice",
             Class::RefreshUnprobed => "refresh_unprobed",
             Class::OwnerDown => "owner_down",
+            Class::OrderUnacked => "order_unacked",
         }
     }
 }
@@ -701,6 +705,22 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
         )),
         None => out.push_str("  surprise: not scored\n"),
     }
+    if let Some(o) = &n.order {
+        let ack = match o.acked_at {
+            Some(t) => format!("acknowledged {}", utc_seconds(t)),
+            None if o.unacked => "not acknowledged; remedy: re-deliver once and require the \
+                 ack, then a card to escalate_to"
+                .to_owned(),
+            None => "waiting for the acknowledgement".to_owned(),
+        };
+        out.push_str(&format!(
+            "  order:  to {} at {} by {}: {}; {ack}\n",
+            o.order.to,
+            utc_seconds(o.order.at),
+            o.order.by,
+            o.order.delivery,
+        ));
+    }
     for f in
         n.pr.as_ref()
             .map_or_default(crate::actual::PrFacts::findings)
@@ -734,6 +754,7 @@ pub fn in_words(s: &Surprise) -> String {
         Class::RedTwice => "red at two pushed heads in a row".to_owned(),
         Class::RefreshUnprobed => "a pin moved to a target its checks fail at".to_owned(),
         Class::OwnerDown => "its owner's session is stalled or stopped".to_owned(),
+        Class::OrderUnacked => "an order delivered and not acknowledged".to_owned(),
     }
 }
 
@@ -764,6 +785,7 @@ mod tests {
             probe: None,
             surprise: s,
             pr: None,
+            order: None,
         }
     }
 

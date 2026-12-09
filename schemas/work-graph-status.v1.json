@@ -170,6 +170,11 @@
           "description": "Open, and the owner's session is stalled or stopped: `−log₂` of the\nreassign threshold.",
           "type": "string",
           "const": "owner_down"
+        },
+        {
+          "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "order_unacked"
         }
       ]
     },
@@ -453,6 +458,17 @@
           ],
           "format": "int64"
         },
+        "order": {
+          "description": "The latest order given for it, and whether it was acknowledged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrderStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "outcome": {
           "description": "Outcome.",
           "$ref": "#/$defs/Outcome"
@@ -545,6 +561,76 @@
         "slack",
         "critical",
         "rung"
+      ]
+    },
+    "Order": {
+      "description": "An order to a node's owner, as `foremain dag order` recorded it in\n`claims.jsonl`. It is a claim: what was asked, never evidence.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was delivered (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who gave it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `order`.",
+          "type": "string"
+        },
+        "delivery": {
+          "description": "What delivery reported: the wake path's result, or `failed: <why>`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The text delivered.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Who it went to (`session:w1`, `lane:fixers`, `person:ana`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "to",
+        "at",
+        "by",
+        "text",
+        "delivery"
+      ]
+    },
+    "OrderStatus": {
+      "description": "An order and what followed it.",
+      "type": "object",
+      "properties": {
+        "acked_at": {
+          "description": "The first artifact for the node after delivery: the acknowledgement.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "order": {
+          "description": "The order.",
+          "$ref": "#/$defs/Order"
+        },
+        "unacked": {
+          "description": "Delivered, `ack_within` has passed and no artifact followed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "unacked"
       ]
     },
     "Outcome": {

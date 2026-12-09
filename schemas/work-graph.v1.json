@@ -173,6 +173,13 @@
       "description": "Defaults for every node.",
       "type": "object",
       "properties": {
+        "ack_within": {
+          "description": "Time an owner has to acknowledge a delivered order (`2m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "discover": {
           "description": "Add a node for a pull request an artifact names and no node does.",
           "type": "boolean",
