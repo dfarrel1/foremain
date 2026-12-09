@@ -81,6 +81,16 @@ impl std::fmt::Debug for Io<'_> {
     }
 }
 
+/// Run `f` with an [`Io`] on this process's standard output and error, for
+/// a caller that has no `Io` of its own.
+pub fn with_process_io<R>(f: impl FnOnce(&mut Io<'_>) -> R) -> R {
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    f(&mut Io {
+        out: &mut out,
+        err: &mut err,
+    })
+}
+
 /// Write a line to a stream; a closed stream is not an error worth stopping for.
 #[macro_export]
 macro_rules! say {

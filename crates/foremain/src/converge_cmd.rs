@@ -4,7 +4,6 @@
 //! and prints.
 
 use std::path::Path;
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_converge::{Options, Paths, Refusal};
@@ -87,34 +86,34 @@ pub fn command() -> Command {
         )
 }
 
-fn paths() -> Result<Paths, String> {
-    let p = foremain_sys::paths::Paths::from_process();
+fn paths(ctx: &crate::repo::Ctx) -> Result<Paths, String> {
+    let p = ctx.vars.paths();
     Ok(Paths {
         config: p.config().map_err(|e| e.to_string())?,
         state: p.state().map_err(|e| e.to_string())?,
     })
 }
 
-fn refused(r: &Refusal) -> ExitCode {
-    eprintln!("foremain converge: {r}");
-    ExitCode::from(foremain_core::refusal::Exit::Failed.code())
-}
-
-fn print_json<T: serde::Serialize>(v: &T) {
-    crate::output::emit_json(v);
+fn refused(err: &mut dyn std::io::Write, r: &Refusal) -> u8 {
+    crate::say!(err, "foremain converge: {r}");
+    foremain_core::refusal::Exit::Failed.code()
 }
 
 /// Run `foremain converge ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let p = match paths() {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let p = match paths(ctx) {
         Ok(p) => p,
         Err(e) => {
-            return refused(&Refusal {
-                code: foremain_core::refusal::Code::Other,
-                what: "no place for convergence files".into(),
-                why: e,
-                fix: "set HOME (or XDG_CONFIG_HOME and XDG_STATE_HOME) to absolute paths".into(),
-            });
+            return refused(
+                io.err,
+                &Refusal {
+                    code: foremain_core::refusal::Code::Other,
+                    what: "no place for convergence files".into(),
+                    why: e,
+                    fix: "set HOME (or XDG_CONFIG_HOME and XDG_STATE_HOME) to absolute paths"
+                        .into(),
+                },
+            );
         }
     };
     match m.subcommand() {
@@ -134,31 +133,32 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 crate::sessions::ctx::unix_now(),
             ) {
                 Ok(msg) => {
-                    println!("{msg}");
-                    ExitCode::SUCCESS
+                    crate::say!(io.out, "{msg}");
+                    0
                 }
-                Err(r) => refused(&r),
+                Err(r) => refused(io.err, &r),
             }
         }
         Some(("status", sm)) => {
             match foremain_converge::status(&p, crate::sessions::ctx::unix_now()) {
                 Ok(s) if sm.get_flag("json") => {
-                    print_json(&s);
-                    ExitCode::SUCCESS
+                    crate::output::write_json(io.out, &s);
+                    0
                 }
                 Ok(s) => {
-                    print!("{}", s.render());
-                    ExitCode::SUCCESS
+                    let _ = write!(io.out, "{}", s.render());
+                    0
                 }
-                Err(r) => refused(&r),
+                Err(r) => refused(io.err, &r),
             }
         }
         Some(("service", _)) => {
-            eprintln!(
+            crate::say!(
+                io.err,
                 "foremain converge service: {} (design section 22.3: the keeper is off until built; run `foremain converge` by hand or from your own scheduler)",
                 foremain_core::NOT_BUILT
             );
-            ExitCode::from(crate::EXIT_NOT_BUILT)
+            crate::EXIT_NOT_BUILT
         }
         _ => {
             let opts = Options {
@@ -170,14 +170,14 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             };
             match foremain_converge::converge(&p, &opts) {
                 Ok(r) if m.get_flag("json") => {
-                    print_json(&r);
-                    ExitCode::SUCCESS
+                    crate::output::write_json(io.out, &r);
+                    0
                 }
                 Ok(r) => {
-                    print!("{}", r.render(opts.now));
-                    ExitCode::SUCCESS
+                    let _ = write!(io.out, "{}", r.render(opts.now));
+                    0
                 }
-                Err(r) => refused(&r),
+                Err(r) => refused(io.err, &r),
             }
         }
     }

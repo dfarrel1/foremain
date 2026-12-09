@@ -11,7 +11,6 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -130,20 +129,20 @@ pub fn command() -> Command {
         )
 }
 
-fn fail(msg: &str) -> ExitCode {
-    eprintln!("foremain forge pr automerge: {msg}");
-    ExitCode::from(2)
+fn fail(err: &mut dyn std::io::Write, msg: &str) -> u8 {
+    crate::say!(err, "foremain forge pr automerge: {msg}");
+    2
 }
 
 /// Run `foremain forge pr automerge`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let d = match wait_cmd::detect(m, "forge pr automerge", &sys.vars) {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let d = match wait_cmd::detect_in(m, "forge pr automerge", sys, io.err) {
         Ok(d) => d,
         Err(c) => return c,
     };
     let pr = match crate::forge_cmd::find_pr(&d, s(m, "pr").unwrap_or_default()) {
         Ok(p) => p,
-        Err(e) => return fail(&e.to_string()),
+        Err(e) => return fail(io.err, &e.to_string()),
     };
     let mut why = String::new();
     if m.get_flag("on-review") {
@@ -151,7 +150,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             .and_then(foremain_core::inchworm_gate::parse_duration)
             .map(Duration::from_secs)
         else {
-            return fail("--timeout takes a duration such as 90s, 25m or 2h");
+            return fail(io.err, "--timeout takes a duration such as 90s, 25m or 2h");
         };
         let mut probe = review_probe(m, &d, pr.number);
         let every = Backoff {
@@ -160,28 +159,31 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         };
         match wait_cmd::poll(&mut probe, every, limit, &mut Real(Instant::now())) {
             End::Done(l) if l.ends_with("already merged") => {
-                println!("{l}");
-                return ExitCode::SUCCESS;
+                crate::say!(io.out, "{l}");
+                return 0;
             }
             End::Done(l) => why = format!(" ({})", l.split_once(": ").map_or(l.as_str(), |x| x.1)),
             End::Bad(l) => {
-                println!("{l}; auto-merge not turned on");
-                return ExitCode::from(1);
+                crate::say!(io.out, "{l}; auto-merge not turned on");
+                return 1;
             }
             End::TimedOut(l) => {
                 let after = s(m, "timeout").unwrap_or_default();
-                println!("timed out after {after}: {l}; auto-merge not turned on");
-                return ExitCode::from(3);
+                crate::say!(
+                    io.out,
+                    "timed out after {after}: {l}; auto-merge not turned on"
+                );
+                return 3;
             }
-            End::Failed(e) => return fail(&e),
+            End::Failed(e) => return fail(io.err, &e),
         }
     }
     match d.forge.pr_automerge(&pr, s(m, "method")) {
         Ok(()) => {
-            println!("pr #{}: auto-merge on{why}", pr.number);
-            ExitCode::SUCCESS
+            crate::say!(io.out, "pr #{}: auto-merge on{why}", pr.number);
+            0
         }
-        Err(e) => fail(&e.to_string()),
+        Err(e) => fail(io.err, &e.to_string()),
     }
 }
 
