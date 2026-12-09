@@ -138,7 +138,7 @@ fn handle(mut conn: TcpStream, site: &Site) -> Option<crate::model::Event> {
         if length > MAX_BODY {
             json(
                 "413 Content Too Large",
-                &serde_json::json!({"code": "LEAF-050", "message": "the event is over 8 KiB"}),
+                &serde_json::json!({"code": "LEAF-050", "message": format!("the post is over {} KiB", MAX_BODY / 1024)}),
             )
         } else if origin
             .as_deref()
