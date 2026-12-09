@@ -23,8 +23,8 @@
   fix: 'Correct the pointer, or add the value to the data and run `foremain leaf build <page.html> --rebind`.'
 - code: LEAF-011
   title: 'a value the bind''s format cannot show'
-  cause: 'data-leaf-format is not one of text, number, date, percent, list, or the value has the wrong type for it (an object, a list under text, a string under number or percent).'
-  fix: 'Bind a scalar, or a list of scalars with data-leaf-format="list".'
+  cause: 'data-leaf-format is not one of text, number, date, percent, list, or the value has the wrong type for it (an object or a list under text, a string under number or percent, a value that is not YYYY-MM-DD under date).'
+  fix: 'Choose the format the value fits: text for any scalar, number or percent for a number, date for YYYY-MM-DD or an ISO 8601 date-time, list for a list of scalars.'
 - code: LEAF-012
   title: 'bound text differs from data'
   cause: 'The text of an element with data-leaf-bind is not the formatted data value, so the page shows a fact the data does not hold.'

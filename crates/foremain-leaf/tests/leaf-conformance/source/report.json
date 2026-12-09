@@ -1,0 +1,1 @@
+{"title": "Nightly build", "summary": "2 of 3 jobs passed", "sections": [{"heading": "Passed", "items": ["linux", "macos"]}, {"heading": "Failed", "body": "windows: link error", "items": ["windows"]}]}
