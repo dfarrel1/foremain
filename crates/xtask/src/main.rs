@@ -192,6 +192,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<TeamDirectory>(),
         entry::<Completed>(),
         entry::<Track>(),
+        entry::<foremain_core::user_config::UserConfigFile>(),
     ]
     .into_iter()
     .collect()

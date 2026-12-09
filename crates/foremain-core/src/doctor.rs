@@ -363,6 +363,53 @@ pub const HOME_CLASSES: &[(&str, &[&str])] = &[
     ("ssh private key", &[".ssh/id_*"]),
 ];
 
+/// `config.user`: whether the user config at `path` parses, and which of its
+/// top-level keys no area reads. `parsed` is `None` when there is no file.
+pub fn check_user_config(
+    path: &str,
+    parsed: Option<&Result<crate::user_config::UserConfig, String>>,
+) -> Check {
+    const ID: &str = "config.user";
+    match parsed {
+        None => Check::ok(ID, format!("no {path}; every setting has its default")),
+        Some(Err(e)) => Check::problem(
+            ID,
+            Status::Fail,
+            format!("{path} does not parse: {e}"),
+            "commands that need a setting refuse, and hooks run with every default, so what you set there is not in force",
+            format!(
+                "fix the YAML in {path}; each top-level key is a section such as serve:, sessions: or fun:"
+            ),
+        ),
+        Some(Ok(c)) => {
+            let unknown = c.unknown();
+            if unknown.is_empty() {
+                Check::ok(
+                    ID,
+                    format!("{path} parses; every section is one foremAIn reads"),
+                )
+            } else {
+                Check::problem(
+                    ID,
+                    Status::Warn,
+                    format!(
+                        "{path} has keys no part of foremAIn reads: {}",
+                        unknown.join(", ")
+                    ),
+                    "a misspelt section is ignored, so its settings have no effect",
+                    format!(
+                        "rename or remove them; the sections are {}",
+                        crate::user_config::SECTIONS
+                            .iter()
+                            .map(|(n, _)| *n)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+            }
+        }
+    }
+}
 /// The `home.isolation` check: `found` is each class with the paths found
 /// for it (relative to the home). A warning by default; a failure when the
 /// person or team set `security.isolation: required`.

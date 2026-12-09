@@ -52,6 +52,7 @@ pub mod tools;
 pub mod track_cmd;
 pub mod track_start;
 pub mod usage;
+pub mod user_config;
 pub mod wait_cmd;
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use crate::{
     ask, bus, closeout, config_scan, continuity, converge, doctor, drive, lens, loops, map, marker,
     peripheral, personal, recover, session,
 };
-use crate::{fun, runtime_priors, session_view, team, track};
+use crate::{fun, runtime_priors, session_view, team, track, user_config};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -60,6 +60,7 @@ versioned! {
     team::TeamDirectory => "team-directory", team::DIRECTORY_SCHEMA_VERSION;
     track::Completed => "track-record-completed", 2;
     track::Track => "track-record", 2;
+    user_config::UserConfigFile => "user-config", 1;
 }
 
 /// Why a schema change breaks readers or writers of the same version.
