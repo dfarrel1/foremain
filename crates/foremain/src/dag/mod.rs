@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use foremain_workgraph::actual::{STAGES, StageClaim};
+use foremain_workgraph::actual::{STAGES, StageClaim, Take};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
 use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
 use serde::{Deserialize, Serialize};
@@ -336,6 +336,7 @@ pub fn pass(
             }
             c
         },
+        takes: read_takes(&dir).map_err(e1)?,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -516,6 +517,50 @@ pub fn read_claims(dir: &Path) -> Result<BTreeMap<String, StageClaim>, String> {
     Ok(latest(&claims_text(dir)?, "stage", |c: &StageClaim| {
         (&c.node, &c.claim, c.at)
     }))
+}
+
+/// The latest take per node in `claims.jsonl`.
+pub fn read_takes(dir: &Path) -> Result<BTreeMap<String, Take>, String> {
+    Ok(latest(&claims_text(dir)?, "take", |t: &Take| {
+        (&t.node, &t.claim, t.at)
+    }))
+}
+
+/// Record that a person takes a node over, in `claims.jsonl` and the audit
+/// log. From the next pass they are its owner and the automatic remedies
+/// stop for it.
+pub fn take(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    by: &str,
+    now: i64,
+) -> Result<Take, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    if g.node(node).is_none() {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
+    }
+    let t = Take {
+        node: node.to_owned(),
+        claim: "take".into(),
+        by: by.to_owned(),
+        at: now,
+    };
+    let dir = state_dir(state_root, &g.program);
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "take".into(),
+        detail: format!("{by} takes it over"),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&t)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(t)
 }
 
 /// Record a stage claim for a node in `claims.jsonl` and the audit log.
@@ -933,6 +978,12 @@ pub fn command() -> Command {
                 .arg(Arg::new("stage").required(true).value_parser(clap::builder::PossibleValuesParser::new(STAGES))),
         )
         .subcommand(
+            Command::new("take")
+                .about("Take a node over: you become its owner and the automatic remedies (wake, reassign, raise, orders) stop for it")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true)),
+        )
+        .subcommand(
             Command::new("approve")
                 .about("Record a manual node's approval by the person running this; refused unless they are its approver")
                 .arg(file_arg())
@@ -1048,6 +1099,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         }
         Some(("order", sm)) => order_cmd(sm, &file(sm), sys, io),
         Some(("claim", sm)) => claim_cmd(sm, &file(sm), sys, io),
+        Some(("take", sm)) => take_cmd(sm, &file(sm), sys, io),
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
@@ -1179,6 +1231,33 @@ fn claim_cmd(
     ) {
         Ok(c) => {
             crate::say!(io.out, "{}: claim stage {} recorded", c.node, c.stage);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
+}
+
+fn take_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = sys.cwd.clone();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match take(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(t) => {
+            crate::say!(io.out, "{}: taken over by {}", t.node, t.by);
             0
         }
         Err(p) => refused(io.err, &p),

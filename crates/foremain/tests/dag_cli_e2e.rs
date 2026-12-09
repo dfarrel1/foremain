@@ -444,3 +444,44 @@ fn an_order_left_for_a_node_dropped_from_the_graph_is_listed_as_untracked() {
     let text = h.ok(&["dag", "drift", &graph, "--node", "untracked:build"]);
     assert!(text.contains("rel has no node build"), "{text}");
 }
+
+#[test]
+fn a_node_taken_over_is_never_woken_or_raised() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    assert!(
+        !h.foremain(&["dag", "take", &graph, "nope"])
+            .status
+            .success()
+    );
+    let out = h.ok(&["dag", "take", &graph, "build"]);
+    assert!(out.contains("build: taken over by person:lead"), "{out}");
+
+    // Quiet 2 s, reassign and raise 2 s each: ten seconds of passes go past
+    // every rung, and nothing is posted or asked.
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) {
+        h.pass();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let silent = h
+        .outcomes()
+        .into_iter()
+        .any(|(id, o)| id == "build" && o == "silent");
+    assert!(silent, "{:?}", h.outcomes());
+    assert!(
+        h.dag_posts()
+            .iter()
+            .all(|m| m["to"] != serde_json::json!(["session:s1"])),
+        "{:?}",
+        h.dag_posts()
+    );
+    assert!(h.open_asks().is_empty(), "{:?}", h.open_asks());
+    assert!(
+        h.audit().contains("person:lead took it over"),
+        "{}",
+        h.audit()
+    );
+    let text = h.ok(&["dag", "drift", &graph, "--node", "build"]);
+    assert!(text.contains("taken:  by person:lead"), "{text}");
+}
