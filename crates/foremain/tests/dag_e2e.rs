@@ -436,7 +436,7 @@ nodes:
             .cloned()
             .unwrap()
     };
-    let to_w0 = |fx: &Recorder| fx.posts.iter().filter(|(to, _)| to == "w0").count();
+    let to_w0 = |fx: &Recorder| fx.posts.iter().filter(|(to, _)| to == "session:w0").count();
 
     // Ready, the probe has not passed: one wake naming it.
     let r = run(&mut gh, &mut fx, t0);
@@ -475,7 +475,7 @@ nodes:
     let texts: Vec<&str> = fx
         .posts
         .iter()
-        .filter(|(to, _)| to == "w0")
+        .filter(|(to, _)| to == "session:w0")
         .map(|(_, m)| m.as_str())
         .collect();
     assert_eq!(texts.len(), 3, "{texts:?}");
