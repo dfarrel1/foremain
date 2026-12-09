@@ -41,13 +41,27 @@ fn bin(name: &str) -> PathBuf {
     p
 }
 
-/// A port nothing listens on now.
+/// A port for a daemon to listen on, from 20000 to 29999, outside the
+/// kernel's ephemeral range (as in `team_e2e.rs`): a port the kernel handed
+/// out for `bind(0)` can be handed out again, or taken as the source port of
+/// an outgoing connection, before the daemon binds it. The port is written
+/// into the team directory at `join`, so the daemon cannot move to another.
+/// Each call takes the next number; the bind proves nothing holds it now.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let start = std::process::id().wrapping_mul(7919).wrapping_add(nanos);
+    for _ in 0..10_000 {
+        let n = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
+        let port = u16::try_from(20_000 + n).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free port from 20000 to 29999");
 }
 
 /// One person's computer: HOME, XDG directories, git identity and, for the
@@ -416,7 +430,11 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
     wait_until(
         "the removed teammate's daemon to drop the admin's post",
         Duration::from_secs(30),
-        || mate.log().contains("unknown signer"),
+        || {
+            mate.log()
+                .lines()
+                .any(|l| l.contains("dropped") && l.contains("unknown signer"))
+        },
         || both(&admin, &mate),
     );
     let (a, b) = (admin.team_space(), mate.team_space());
