@@ -91,7 +91,7 @@ impl Person {
             .env("HOME", &self.root)
             .env("XDG_STATE_HOME", r("state"))
             .env("XDG_CONFIG_HOME", r("config"))
-            .env("AGENT_OWNER", self.owner)
+            .env("FOREMAIN_OWNER", self.owner)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("PATH", std::env::var("PATH").unwrap_or_default());

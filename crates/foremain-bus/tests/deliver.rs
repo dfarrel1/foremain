@@ -1,5 +1,5 @@
 //! Today's delivery-hook tests (`agent-bus/cmd/abus/deliver_test.go`,
-//! `deliver_provider_test.go`, and the deliver case of `legacy_test.go`),
+//! `deliver_provider_test.go`),
 //! replayed against foremain-bus, plus the framing line and the Codex and pi
 //! wrappings.
 
@@ -127,47 +127,11 @@ fn only_declared_buses() {
         Some("flagbus"),
     );
     assert!(out.contains("bus \"flagbus\""), "{out}");
-    sb.env.set("AGENT_BUS", "envbus");
+    sb.env.set("FOREMAIN_BUS", "envbus");
     assert!(run(&sb.env, "s1", "SessionStart", &marker_only).contains("bus \"envbus\""));
-    sb.env.set("AGENT_BUS", "");
+    sb.env.set("FOREMAIN_BUS", "");
 
-    // Both files name the same bus and legacy mode is on: the version 1 hook
-    // delivers the internal file, so only the shared spaces are delivered.
-    sb.env.set("AGENT_BUS_LEGACY", "1");
-    let both = repo(
-        &sb.root,
-        "both",
-        &[
-            (".agent-bus.yaml", "bus: same\n"),
-            (".claude/agent-workflow.yaml", "bus: same\n"),
-        ],
-    );
-    let sbus = bus(&sb.env, "same");
-    add_line(
-        &sbus,
-        "internal",
-        "urgent",
-        "s2",
-        "internal on same",
-        0,
-        &[],
-    );
-    add_line(
-        &sbus,
-        "shared/joint",
-        "urgent",
-        "s2",
-        "shared on same",
-        0,
-        &[],
-    );
-    let out = run(&sb.env, "s1", "SessionStart", &both);
-    assert!(
-        !out.contains("internal on same") && out.contains("shared on same"),
-        "{out}"
-    );
-    // Legacy mode off (the default): the version 1 hook reads another file.
-    sb.env.set("AGENT_BUS_LEGACY", "");
+    // Both markers name the same bus: its internal file is delivered.
     let both2 = repo(
         &sb.root,
         "both2",
@@ -181,11 +145,11 @@ fn only_declared_buses() {
         "internal",
         "urgent",
         "s2",
-        "internal, legacy off",
+        "internal on same2",
         0,
         &[],
     );
-    assert!(run(&sb.env, "s9", "SessionStart", &both2).contains("internal, legacy off"));
+    assert!(run(&sb.env, "s9", "SessionStart", &both2).contains("internal on same2"));
 }
 
 /// Point 3: the untracked bus file in the main worktree is found from a
@@ -467,7 +431,7 @@ fn conflict_is_reported_once() {
         "c",
         &[
             (".agent-bus.yaml", "bus: nf\n"),
-            (".claude/agent-workflow.yaml", "version: 1\n"),
+            (".claude/agent-workflow.yaml", "version: 1\nbus: other\n"),
         ],
     );
     let d = deliver(
@@ -510,32 +474,31 @@ fn conflict_is_reported_once() {
 /// that posted.
 #[test]
 fn prefers_explicit_session_id() {
-    for var in ["AGENT_SESSION_ID", "FOREMAIN_SESSION_ID"] {
-        let sb = sandbox(&[(var, "agent-1"), ("AGENT_PROVIDER", "hermes")]);
-        let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: sid\n")]);
-        let b = bus(&sb.env, "sid");
-        let opts = PostOpts {
-            msg: "my own post".into(),
-            level: "warn".into(),
-            ..PostOpts::default()
-        };
-        ops::post(&b, &identity(&sb.env, &repo), &opts).unwrap();
-        add_line(
-            &b,
-            "internal",
-            "info",
-            "other",
-            "for you",
-            0,
-            &["session:agent-1"],
-        );
-        let out = run(&sb.env, "local-0123abcd", "SessionStart", &repo);
-        assert!(!out.contains("my own post"), "{var}: {out}");
-        assert!(
-            out.contains("(ADDRESSED TO THIS SESSION):\n  TO session agent-1: for you"),
-            "{var}: {out}"
-        );
-    }
+    let var = "FOREMAIN_SESSION_ID";
+    let sb = sandbox(&[(var, "agent-1"), ("FOREMAIN_HARNESS", "hermes")]);
+    let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: sid\n")]);
+    let b = bus(&sb.env, "sid");
+    let opts = PostOpts {
+        msg: "my own post".into(),
+        level: "warn".into(),
+        ..PostOpts::default()
+    };
+    ops::post(&b, &identity(&sb.env, &repo), &opts).unwrap();
+    add_line(
+        &b,
+        "internal",
+        "info",
+        "other",
+        "for you",
+        0,
+        &["session:agent-1"],
+    );
+    let out = run(&sb.env, "local-0123abcd", "SessionStart", &repo);
+    assert!(!out.contains("my own post"), "{var}: {out}");
+    assert!(
+        out.contains("(ADDRESSED TO THIS SESSION):\n  TO session agent-1: for you"),
+        "{var}: {out}"
+    );
 }
 
 /// Hermes reads standard output as JSON; `pre_llm_call` adds `context` to
@@ -627,87 +590,6 @@ fn codex_and_pi_read_plain_text() {
             "{h:?}: {out}"
         );
         assert!(out.contains("token-one") && out.contains(FRAMING));
-    }
-}
-
-/// In a clone that wires `session-bus-tail.sh` in its own settings,
-/// delivery skips the lines of that clone's own version 1 file, and still
-/// delivers them in every other clone and on every other computer.
-#[test]
-fn skips_own_legacy_lines() {
-    let sb = sandbox(&[]);
-    let settings = r#"{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "bash .claude/hooks/session-bus-tail.sh"}]}]}}"#;
-    let wired = repo(
-        &sb.root,
-        "wired",
-        &[
-            (".agent-bus.yaml", "bus: x\n"),
-            (".claude/settings.json", settings),
-        ],
-    );
-    let plain = repo(&sb.root, "plain", &[(".agent-bus.yaml", "bus: x\n")]);
-    assert!(location::wires_v1_hook(&wired) && !location::wires_v1_hook(&plain));
-    let wired_src = location::clone_legacy_file(&sb.env, &wired).unwrap();
-    let plain_src = location::clone_legacy_file(&sb.env, &plain).unwrap();
-    let v1 = |msg: &str| {
-        format!(
-            r#"{{"ts":"{}","level":"info","msg":"{msg}","owner":"o","host":"h","session_id":"old"}}"#,
-            foremain_core::bus::time::format_ts(now_ms() / 1000 - 60)
-        )
-    };
-    let from_wired = v1("posted in the wired clone");
-    let from_plain = v1("posted in the plain clone");
-    append_raw(&wired_src, &[&from_wired]);
-    append_raw(&plain_src, &[&from_plain]);
-    let b = bus(&sb.env, "x");
-    b.layout.prepare("internal").unwrap();
-    let bus_file = b.layout.real_file("internal").unwrap();
-    append_raw(&bus_file, &[&from_wired, &from_plain]);
-    add_line(
-        &b,
-        "internal",
-        "info",
-        "other",
-        "posted with foremain bus",
-        60,
-        &[],
-    );
-
-    let out = run(&sb.env, "s-wired", "SessionStart", &wired);
-    assert!(!out.contains("posted in the wired clone"), "{out}");
-    assert!(
-        out.contains("posted in the plain clone") && out.contains("posted with foremain bus"),
-        "{out}"
-    );
-    let more = v1("second post in the wired clone");
-    append_raw(&wired_src, &[&more]);
-    append_raw(&bus_file, &[&more]);
-    assert!(!run(&sb.env, "s-wired", "UserPromptSubmit", &wired).contains("second post"));
-    let out = run(&sb.env, "s-plain", "SessionStart", &plain);
-    for m in [
-        "posted in the wired clone",
-        "second post in the wired clone",
-        "posted in the plain clone",
-        "posted with foremain bus",
-    ] {
-        assert!(out.contains(m), "plain clone missed {m:?}:\n{out}");
-    }
-    // Another computer: same clone path, but its version 1 file there does
-    // not hold the lines that arrived from this computer.
-    let sb2 = sandbox(&[]);
-    let b2 = bus(&sb2.env, "x");
-    b2.layout.prepare("internal").unwrap();
-    append_raw(
-        &b2.layout.real_file("internal").unwrap(),
-        &[&from_wired, &from_plain, &more],
-    );
-    let out = run(&sb2.env, "s-remote", "SessionStart", &wired);
-    for m in [
-        "posted in the wired clone",
-        "second post in the wired clone",
-        "posted in the plain clone",
-    ] {
-        assert!(out.contains(m), "other computer missed {m:?}:\n{out}");
     }
 }
 

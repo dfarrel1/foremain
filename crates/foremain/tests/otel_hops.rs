@@ -183,12 +183,12 @@ fn a_message_post_delivery_and_ack_are_one_trace() {
     let a = [
         ("FOREMAIN_SESSION_ID", "sa"),
         ("FOREMAIN_HARNESS", "codex"),
-        ("AGENT_OWNER", "admin-a"),
+        ("FOREMAIN_OWNER", "admin-a"),
     ];
     let b = [
         ("FOREMAIN_SESSION_ID", "sb"),
         ("FOREMAIN_HARNESS", "claude-code"),
-        ("AGENT_OWNER", "teammate-b"),
+        ("FOREMAIN_OWNER", "teammate-b"),
     ];
     let id = sb
         .ok(

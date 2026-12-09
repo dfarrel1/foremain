@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use foremain::repo::{Ctx, Io};
+use foremain_core::marker::MARKER_V1;
 use foremain_core::time::Timestamp;
 use serde_json::Value;
 
@@ -141,21 +142,37 @@ fn replay(sc: &Value) -> Outcome {
         sc.get("env")
             .and_then(Value::as_object)
             .map_or_else(BTreeMap::new, |m| {
+                // `work` read its owner from WORK_OWNER; foremAIn reads
+                // FOREMAIN_OWNER.
                 m.iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+                    .map(|(k, v)| {
+                        let k = if k == "WORK_OWNER" {
+                            "FOREMAIN_OWNER"
+                        } else {
+                            k
+                        };
+                        (k.to_owned(), v.as_str().unwrap().to_owned())
+                    })
                     .collect()
             });
-    // Invoked as `work`, exactly as the switch-over symlink runs it.
+    // A repo with no marker of its own gets an empty version 1 marker, kept
+    // out of `git status`, so foremAIn uses `work`'s layout as `work` did.
+    if !repo.join(".foremain.yaml").exists() && !repo.join(MARKER_V1).exists() {
+        fs::create_dir_all(repo.join(".claude")).unwrap();
+        fs::write(repo.join(MARKER_V1), "").unwrap();
+        let exclude = repo.join(".git/info/exclude");
+        let mut text = fs::read_to_string(&exclude).unwrap_or_default();
+        text.push_str(&format!("/{MARKER_V1}\n"));
+        fs::write(&exclude, text).unwrap();
+    }
     let ctx = Ctx {
         cwd,
         now: Timestamp::parse(sc["now"].as_str().unwrap()).unwrap(),
         host: "host-a".into(),
         vars,
-        work_alias: true,
     };
-    let mut work_args: Vec<OsString> = vec!["work".into()];
-    work_args.extend(strings(sc, "cmd").into_iter().map(OsString::from));
-    let args = foremain::work_alias(work_args).expect("a work verb");
+    let mut args: Vec<OsString> = vec!["foremain".into(), "track".into()];
+    args.extend(strings(sc, "cmd").into_iter().map(OsString::from));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = {
         let mut io = Io {
@@ -358,69 +375,4 @@ fn refusals_name_the_files_and_the_fix() {
             o.stderr
         );
     }
-}
-
-/// `work --help` lists the `track` tree, so `work` answers every verb in it.
-#[test]
-fn work_answers_every_verb_track_help_lists() {
-    let root = foremain::command();
-    let track = root.find_subcommand("track").expect("track");
-    let verbs: Vec<&str> = track
-        .get_subcommands()
-        .filter(|c| !c.is_hide_set())
-        .map(clap::Command::get_name)
-        .collect();
-    for v in ["start", "status", "stop", "lint"] {
-        assert!(verbs.contains(&v), "track lists {verbs:?}");
-    }
-    for v in verbs {
-        let args = ["work", v, "x"].map(OsString::from).to_vec();
-        assert_eq!(
-            foremain::work_alias(args),
-            Ok(["foremain", "track", v, "x"].map(OsString::from).to_vec()),
-            "{v}"
-        );
-    }
-}
-
-/// The binary called as `work` runs `start`, `status`, `stop` and `lint` as
-/// `foremain track` does, with `work`'s record layout.
-#[cfg(unix)]
-#[test]
-fn work_start_status_stop_lint_run_as_track() {
-    let t = tempfile::tempdir().unwrap();
-    let work = t.path().join("work");
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_foremain"), &work).unwrap();
-    let repo = t.path().join("repo");
-    fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    let run = |bin: &Path, args: &[&str]| {
-        let o = Command::new(bin)
-            .args(args)
-            .current_dir(&repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("FOREMAIN_OWNER", "alice")
-            .output()
-            .unwrap();
-        (o.status.code(), o.stdout, o.stderr)
-    };
-    let foremain = Path::new(env!("CARGO_BIN_EXE_foremain"));
-    for v in ["start", "status", "stop", "lint"] {
-        let w = run(&work, &[v, "--help"]);
-        assert_eq!(
-            w.0,
-            Some(0),
-            "work {v} --help: {}",
-            String::from_utf8_lossy(&w.2)
-        );
-        assert_eq!(w, run(foremain, &["track", v, "--help"]), "{v}");
-    }
-    // As `work`, an unadopted repo keeps its records where `work` does.
-    let (code, out, err) = run(&work, &["lint"]);
-    assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&err));
-    assert_eq!(
-        String::from_utf8_lossy(&out),
-        "0 record(s) under docs/project/active-work, 0 problem(s)\n"
-    );
 }

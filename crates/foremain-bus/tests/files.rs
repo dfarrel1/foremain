@@ -44,23 +44,24 @@ fn resolve_bus_order_and_conflicts() {
         resolve_bus(&sb.env, &repo, None).is_err(),
         "conflicting names accepted"
     );
+    // A version 1 marker without a bus: key leaves the declared name alone.
+    write(&repo.join(".agent-bus.yaml"), "bus: team-x\n");
     write(&repo.join(".claude/agent-workflow.yaml"), "version: 1\n");
-    let err = resolve_bus(&sb.env, &repo, None).unwrap_err().to_string();
-    assert!(err.contains("delivery hook"), "{err}");
+    assert_eq!(
+        resolve_bus(&sb.env, &repo, None).unwrap(),
+        ("team-x".into(), Source::Declared)
+    );
 
-    sb.env.set("AGENT_BUS", "env-bus");
+    sb.env.set("FOREMAIN_BUS", "env-bus");
     assert_eq!(
         resolve_bus(&sb.env, &repo, None).unwrap(),
         ("env-bus".into(), Source::Explicit)
     );
-    sb.env.set("FOREMAIN_BUS", "fm-bus");
-    assert_eq!(resolve_bus(&sb.env, &repo, None).unwrap().0, "fm-bus");
     assert_eq!(
         resolve_bus(&sb.env, &repo, Some("flag-bus")).unwrap().0,
         "flag-bus"
     );
     assert!(resolve_bus(&sb.env, &repo, Some("a/b")).is_err());
-    sb.env.set("AGENT_BUS", "");
     sb.env.set("FOREMAIN_BUS", "");
     assert!(
         resolve_bus(&sb.env, &sb.root, None).is_err(),
@@ -128,17 +129,6 @@ fn untracked_bus_file_found_from_linked_worktree() {
     }
 }
 
-#[test]
-fn legacy_hook_bus() {
-    let sb = sandbox(&[]);
-    let repo = repo(&sb.root, "repo", &[]);
-    assert_eq!(location::legacy_hook_bus(&repo), None);
-    write(&repo.join(".claude/agent-workflow.yaml"), "version: 1\n");
-    assert_eq!(location::legacy_hook_bus(&repo), Some(path_hash(&repo)));
-    write(&repo.join(".claude/agent-workflow.yaml"), "bus: named\n");
-    assert_eq!(location::legacy_hook_bus(&repo).as_deref(), Some("named"));
-}
-
 fn post(b: &Bus, ns: &str, msg: &str) -> foremain_core::bus::Event {
     let id = Identity {
         owner: "o".into(),
@@ -153,29 +143,14 @@ fn post(b: &Bus, ns: &str, msg: &str) -> foremain_core::bus::Event {
     ev
 }
 
-fn legacy_env() -> Sandbox {
-    sandbox(&[("AGENT_BUS_LEGACY", "1")])
-}
-
 #[test]
-fn legacy_layout_and_read_back() {
-    let sb = legacy_env();
+fn a_version_1_line_reads_back_with_a_derived_id() {
+    let sb = sandbox(&[]);
     let b = bus(&sb.env, "lay");
     let ev = post(&b, INTERNAL, "one");
-    let legacy = sb.root.join(".claude/state/session-bus-lay.jsonl");
-    let link = sb.root.join("state/agent-bus/buses/lay/internal.jsonl");
-    assert!(
-        fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
-    assert_eq!(fs::read_link(&link).unwrap(), legacy);
-    assert!(fs::symlink_metadata(&legacy).unwrap().is_file());
-
-    // A version 1 line written straight to the file reads back with a derived id.
+    let file = sb.root.join("state/agent-bus/buses/lay/internal.jsonl");
     let v1 = r#"{"ts":"2026-11-11T14:02:07Z","level":"info","msg":"legacy","owner":"o","session_id":"p1"}"#;
-    append_raw(&legacy, &[v1]);
+    append_raw(&file, &[v1]);
     let (recs, end) = b.read(INTERNAL, 0).unwrap();
     assert_eq!(recs.len(), 2);
     assert_eq!(
@@ -188,26 +163,10 @@ fn legacy_layout_and_read_back() {
     assert_eq!(b.size(INTERNAL).unwrap(), end);
     assert_eq!(b.read(INTERNAL, end).unwrap().0.len(), 0);
     assert_eq!(b.read(INTERNAL, recs[1].offset).unwrap().0.len(), 1);
-
-    // A regular file at the new path while legacy mode is on is refused.
-    fs::remove_file(&link).unwrap();
-    write(&link, "");
-    let mut ev2 = b
-        .new_event(&Identity {
-            owner: "o".into(),
-            ..Identity::default()
-        })
-        .unwrap();
-    ev2.msg = "two".into();
-    let err = b.append(&ev2, false).unwrap_err().to_string();
-    assert!(
-        err.contains("regular file but legacy mode is on") && err.contains("fix:"),
-        "{err}"
-    );
 }
 
 #[test]
-fn default_layout_is_not_legacy() {
+fn default_layout() {
     let sb = sandbox(&[]);
     let b = bus(&sb.env, "new");
     post(&b, INTERNAL, "x");
@@ -226,7 +185,7 @@ fn default_layout_is_not_legacy() {
         );
     }
 
-    // A link left by the version 1 layout, with legacy mode off, is refused with the fix.
+    // A link left by the version 1 layout is refused with the fix.
     let sb = sandbox(&[]);
     let legacy = sb.root.join(".claude/state/session-bus-old.jsonl");
     append_raw(&legacy, &[]);
@@ -242,20 +201,24 @@ fn default_layout_is_not_legacy() {
         .unwrap();
     ev.msg = "x".into();
     let err = b.append(&ev, false).unwrap_err().to_string();
-    assert!(err.contains("legacy: true"), "{err}");
+    assert!(
+        err.contains("version 1 bus layout") && err.contains("fix:"),
+        "{err}"
+    );
 }
 
 #[test]
 fn namespaces_are_separate_files() {
-    let sb = legacy_env();
+    let sb = sandbox(&[]);
     let b = bus(&sb.env, "ns");
     post(&b, INTERNAL, "inside");
     let shared = post(&b, "shared/joint", "outside");
     let data =
         fs::read_to_string(sb.root.join("state/agent-bus/buses/ns/shared/joint.jsonl")).unwrap();
     assert!(!data.contains("inside") && data.contains("outside"));
-    let legacy = fs::read_to_string(sb.root.join(".claude/state/session-bus-ns.jsonl")).unwrap();
-    assert!(!legacy.contains("outside"));
+    let internal =
+        fs::read_to_string(sb.root.join("state/agent-bus/buses/ns/internal.jsonl")).unwrap();
+    assert!(internal.contains("inside") && !internal.contains("outside"));
     assert_eq!(b.namespaces().unwrap(), ["internal", "shared/joint"]);
     // Events leaving the party carry no host or working directory.
     let line = data.lines().next().unwrap();
@@ -268,7 +231,7 @@ fn namespaces_are_separate_files() {
 
 #[test]
 fn rate_limit() {
-    let sb = legacy_env();
+    let sb = sandbox(&[]);
     let mut b = bus(&sb.env, "rl");
     post(&b, INTERNAL, "same");
     let id = Identity {
@@ -291,15 +254,15 @@ fn rate_limit() {
 }
 
 #[test]
-fn rotation_keeps_link_working() {
-    let sb = legacy_env();
+fn rotation_moves_last_month_aside() {
+    let sb = sandbox(&[]);
     let b = bus(&sb.env, "rot");
     post(&b, INTERNAL, "last month");
-    let legacy = sb.root.join(".claude/state/session-bus-rot.jsonl");
+    let file = sb.root.join("state/agent-bus/buses/rot/internal.jsonl");
     let old = SystemTime::now() - Duration::from_hours(40 * 24);
     fs::File::options()
         .write(true)
-        .open(&legacy)
+        .open(&file)
         .unwrap()
         .set_modified(old)
         .unwrap();
@@ -315,11 +278,10 @@ fn rotation_keeps_link_working() {
     let month = &foremain_core::bus::time::format_ts(old_secs)[..7];
     assert!(
         sb.root
-            .join(format!(".claude/state/session-bus-rot.jsonl-{month}"))
+            .join(format!("state/agent-bus/buses/rot/internal.jsonl-{month}"))
             .exists()
     );
-    let data =
-        fs::read_to_string(sb.root.join("state/agent-bus/buses/rot/internal.jsonl")).unwrap();
+    let data = fs::read_to_string(&file).unwrap();
     assert!(!data.contains("last month") && data.contains("this month"));
     // A stored cursor past the end of the rotated file restarts at 0.
     let c = b.load_cursor(INTERNAL, "s9").unwrap();
@@ -330,7 +292,7 @@ fn rotation_keeps_link_working() {
 
 #[test]
 fn cursor_round_trip() {
-    let sb = legacy_env();
+    let sb = sandbox(&[]);
     let b = bus(&sb.env, "cur");
     assert_eq!(b.load_cursor("shared/joint", "a/b c").unwrap(), 0);
     b.store_cursor("shared/joint", "a/b c", 42).unwrap();
@@ -346,11 +308,11 @@ fn cursor_round_trip() {
 
 #[test]
 fn partial_last_line_is_not_consumed() {
-    let sb = legacy_env();
+    let sb = sandbox(&[]);
     let b = bus(&sb.env, "part");
     post(&b, INTERNAL, "whole");
-    let legacy = sb.root.join(".claude/state/session-bus-part.jsonl");
-    let mut f = fs::OpenOptions::new().append(true).open(&legacy).unwrap();
+    let file = sb.root.join("state/agent-bus/buses/part/internal.jsonl");
+    let mut f = fs::OpenOptions::new().append(true).open(&file).unwrap();
     std::io::Write::write_all(&mut f, br#"{"ts":"2026-11-11T00:00:00Z","level":"info""#).unwrap();
     let (recs, end) = b.read(INTERNAL, 0).unwrap();
     assert_eq!(recs.len(), 1);
@@ -361,20 +323,14 @@ fn partial_last_line_is_not_consumed() {
 fn config() {
     let mut sb = sandbox(&[]);
     let c = location::load_config(&sb.env).unwrap();
-    assert!(!c.legacy, "legacy mode must be off by default");
     assert_eq!(c.party, "");
     write(
         &sb.root.join("config/agent-bus/config.yaml"),
-        "party: acme\nmachine: box\nlegacy: true\n",
+        "party: acme\nmachine: box\n",
     );
     let c = location::load_config(&sb.env).unwrap();
-    assert_eq!(
-        (c.party.as_str(), c.machine.as_str(), c.legacy),
-        ("acme", "box", true)
-    );
-    sb.env.set("AGENT_BUS_LEGACY", "0");
-    assert!(!location::load_config(&sb.env).unwrap().legacy);
-    sb.env.set("AGENT_BUS_PARTY", "Bad Party");
+    assert_eq!((c.party.as_str(), c.machine.as_str()), ("acme", "box"));
+    sb.env.set("FOREMAIN_BUS_PARTY", "Bad Party");
     assert!(
         location::load_config(&sb.env).is_err(),
         "invalid party accepted"
@@ -386,7 +342,7 @@ fn config() {
 #[test]
 fn ops_refuses_shared_posts_without_approval() {
     use foremain_bus::ops::{self, PostOpts};
-    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let sb = sandbox(&[("FOREMAIN_BUS_PARTY", "acme")]);
     let b = bus(&sb.env, "rule");
     let id = Identity {
         owner: "o".into(),
@@ -421,7 +377,7 @@ fn ops_refuses_shared_posts_without_approval() {
 #[test]
 fn a_structured_message_with_recipients_keeps_its_text() {
     use foremain_bus::ops::{self, PostOpts};
-    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let sb = sandbox(&[("FOREMAIN_BUS_PARTY", "acme")]);
     let b = bus(&sb.env, "structured");
     let id = Identity {
         owner: "o".into(),

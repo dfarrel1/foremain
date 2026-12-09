@@ -54,7 +54,7 @@ pub fn bus_deliver(run: &Run, out: &mut Outcome) {
 /// Session temp space is on unless the person turned it off.
 fn scratch_on(run: &Run) -> bool {
     !run.env
-        .first(&["FOREMAIN_SCRATCH", "AGENT_SCRATCH_SWEEP"])
+        .first(&["FOREMAIN_SCRATCH"])
         .is_some_and(|v| v.eq_ignore_ascii_case("off"))
 }
 
@@ -89,16 +89,8 @@ pub fn scratch_watch(run: &Run, out: &mut Outcome) {
         return;
     };
     let lim = scratch::WatchLimits {
-        disk_min_gb: num(
-            run,
-            &["FOREMAIN_SCRATCH_DISK_MIN_GB", "AGENT_SCRATCH_DISK_MIN_GB"],
-            5.0,
-        ),
-        self_max_gb: num(
-            run,
-            &["FOREMAIN_SCRATCH_SELF_MAX_GB", "AGENT_SCRATCH_SELF_MAX_GB"],
-            2.0,
-        ),
+        disk_min_gb: num(run, &["FOREMAIN_SCRATCH_DISK_MIN_GB"], 5.0),
+        self_max_gb: num(run, &["FOREMAIN_SCRATCH_SELF_MAX_GB"], 2.0),
         ..scratch::WatchLimits::default()
     };
     if let Some(msg) = scratch::watch_for(&scratch::default_root(), &session, &project, lim) {
@@ -119,10 +111,7 @@ fn num(run: &Run, keys: &[&str], def: f64) -> f64 {
 pub fn scratch_remove_own(run: &Run) {
     let on = run
         .env
-        .first(&[
-            "FOREMAIN_SCRATCH_REMOVE_ON_END",
-            "AGENT_SCRATCH_REMOVE_ON_END",
-        ])
+        .first(&["FOREMAIN_SCRATCH_REMOVE_ON_END"])
         .is_some_and(|v| matches!(v, "1" | "on" | "true"));
     if !on || !scratch_on(run) {
         return;

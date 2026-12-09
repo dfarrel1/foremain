@@ -20,15 +20,12 @@ fn done(name: &str) -> String {
 const RECORD: &str = "name: demo\nowner: tester\npicked_up_at: 2026-05-21T13:00:00Z\nlast_activity_at: 2026-05-21T14:00:00Z\nstatus: active\n";
 
 #[test]
-fn without_a_marker_foremain_uses_its_own_layout_and_work_keeps_its_own() {
+fn without_a_marker_foremain_uses_its_own_layout() {
     let f = Fixture::new();
     let r = f.run(&["track", "pickup", "demo"]);
     assert_eq!(r.code, 0, "{}", r.err);
     assert!(f.exists(&active("demo")));
     assert_eq!(f.read(&format!("{TD}/_schema_version")), "2\n");
-    let r = f.work(&["pickup", "other"]);
-    assert_eq!(r.code, 0, "{}", r.err);
-    assert!(f.exists("docs/project/active-work/tracks/other.yaml"));
 }
 
 #[test]
@@ -372,35 +369,12 @@ fn a_leftover_worktree_gets_a_non_destructive_hint() {
 #[test]
 fn whoami_needs_no_repo_and_start_needs_one() {
     let dir = tempfile::tempdir().unwrap();
-    let r = inproc::run(dir.path(), &["track", "whoami"], false);
+    let r = inproc::run(dir.path(), &["track", "whoami"]);
     assert_eq!((r.code, r.out.as_str()), (0, "alice\n"));
     // `start` is built (tests/track_start.rs); outside a repo it refuses.
-    let r = inproc::run(dir.path(), &["track", "start", "x", "--no-launch"], false);
+    let r = inproc::run(dir.path(), &["track", "start", "x", "--no-launch"]);
     assert_eq!(r.code, 1);
     assert!(r.err.contains("not inside a git worktree"), "{}", r.err);
-}
-
-#[test]
-fn the_work_alias_takes_only_work_verbs() {
-    use std::ffi::OsString;
-    let to = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
-    assert_eq!(
-        foremain::work_alias(to(&["work", "pickup", "x", "--note", "y"])).unwrap(),
-        to(&["foremain", "track", "pickup", "x", "--note", "y"])
-    );
-    assert_eq!(
-        foremain::work_alias(to(&["work"])).unwrap(),
-        to(&["foremain", "track", "--help"])
-    );
-    for (verb, why) in [
-        ("bus", "is `foremain bus` now"),
-        ("cluster", "dropped"),
-        ("migrate", "dropped"),
-        ("nope", "not a `work` verb"),
-    ] {
-        let e = foremain::work_alias(to(&["work", verb])).unwrap_err();
-        assert!(e.contains(why), "{verb}: {e}");
-    }
 }
 
 #[test]

@@ -82,17 +82,12 @@ fn destructive_git_suite(harness: &'static str) {
         (
             "override on push -f",
             "allow",
-            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
+            "FOREMAIN_ALLOW=destructive-git git push -f origin x",
         ),
         (
             "override on reset --hard",
             "allow",
-            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard",
-        ),
-        (
-            "AGENT_ override on reset --hard",
-            "allow",
-            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard",
+            "FOREMAIN_ALLOW=destructive-git git reset --hard",
         ),
         ("empty command", "allow", ""),
         // == DENIED ==
@@ -184,7 +179,7 @@ fn destructive_git_suite(harness: &'static str) {
         f.bash(&f.plain, "git reset --hard", &plugin),
         "",
     );
-    t.finish("destructive-git", 47);
+    t.finish("destructive-git", 46);
 }
 
 fn master_worktree_git_suite(harness: &'static str) {
@@ -236,10 +231,9 @@ fn master_worktree_git_suite(harness: &'static str) {
         ("OBJC env-prefix + ansible", "allow", "OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES ansible-playbook -i inventory/hosts.ini foo.yml".into()),
         ("githook-named-file (no git invocation)", "allow", "cat .git/HEAD".into()),
         // == ALLOWED (override sentinel) ==
-        ("override on bare commit", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git commit -m fix".into()),
-        ("override on bare push", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git push origin main".into()),
-        ("override on add -A", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git add -A".into()),
-        ("AGENT_ override on bare commit", "allow", "AGENT_ALLOW_MASTER_GIT_MUTATE=1 git commit -m fix".into()),
+        ("override on bare commit", "allow", "FOREMAIN_ALLOW=main-checkout git commit -m fix".into()),
+        ("override on bare push", "allow", "FOREMAIN_ALLOW=main-checkout git push origin main".into()),
+        ("override on add -A", "allow", "FOREMAIN_ALLOW=main-checkout git add -A".into()),
         // == DENIED (bare mutating git, no -C) ==
         ("bare git add", "deny", "git add file.txt".into()),
         ("bare git add -A", "deny", "git add -A".into()),
@@ -623,7 +617,7 @@ fn master_worktree_git_suite(harness: &'static str) {
         };
         t.check(label, "allow", allowed, "");
     }
-    t.finish("master-worktree-git", 161);
+    t.finish("master-worktree-git", 160);
 }
 
 fn master_worktree_write_suite(harness: &'static str) {
@@ -722,17 +716,7 @@ fn master_worktree_write_suite(harness: &'static str) {
         edit(
             "Edit",
             &format!("{m}/CLAUDE.md"),
-            &Env::default().var("AGENT_ALLOW_MASTER_WRITE", "1"),
-        ),
-        "",
-    );
-    t.check(
-        "AGENT_ alias allows master write",
-        "allow",
-        edit(
-            "Edit",
-            &format!("{m}/CLAUDE.md"),
-            &Env::default().var("AGENT_ALLOW_MASTER_WRITE", "1"),
+            &Env::default().var("FOREMAIN_ALLOW", "main-checkout"),
         ),
         "",
     );
@@ -742,7 +726,7 @@ fn master_worktree_write_suite(harness: &'static str) {
         &e,
     );
     t.check("repo without the marker: guard off", "allow", plain, "");
-    t.finish("master-worktree-write", 15);
+    t.finish("master-worktree-write", 14);
 }
 
 fn docker_desktop_suite(harness: &'static str) {
@@ -755,22 +739,11 @@ fn docker_desktop_suite(harness: &'static str) {
     };
     let clean = mk("clean-home");
     let optout = mk("optout-home");
-    std::fs::create_dir_all(optout.join(".config/agent-workflow")).unwrap();
-    std::fs::write(
-        optout.join(".config/agent-workflow/docker-desktop-allowed"),
-        "",
-    )
-    .unwrap();
+    std::fs::create_dir_all(optout.join(".config/foremain")).unwrap();
+    std::fs::write(optout.join(".config/foremain/container-vm-allowed"), "").unwrap();
     let legacy = mk("legacy-home");
     std::fs::create_dir_all(legacy.join(".legacy/state")).unwrap();
     std::fs::write(legacy.join(".legacy/state/docker-desktop-allowed"), "").unwrap();
-    let optin = mk("optin-home");
-    std::fs::create_dir_all(optin.join(".config/agent-workflow")).unwrap();
-    std::fs::write(
-        optin.join(".config/agent-workflow/docker-desktop-guard"),
-        "",
-    )
-    .unwrap();
 
     // Mirrors the suite's knobs: TEST_HOME, TEST_GUARD, TEST_ENV_OK, TEST_SENTINELS.
     let env =
@@ -781,13 +754,13 @@ fn docker_desktop_suite(harness: &'static str) {
                 ..Env::default()
             };
             if let Some(g) = guard {
-                e = e.var("AGENT_DOCKER_DESKTOP_GUARD", g);
+                e = e.var("FOREMAIN_CONTAINER_VM_GUARD", g);
             }
             if let Some(k) = ok {
                 e = e.var(k, "1");
             }
             if let Some(s) = sentinels {
-                e = e.var("AGENT_DOCKER_DESKTOP_SENTINELS", s);
+                e = e.var("FOREMAIN_CONTAINER_VM_SENTINELS", s);
             }
             e
         };
@@ -824,12 +797,7 @@ fn docker_desktop_suite(harness: &'static str) {
         (
             "operator override",
             "allow",
-            "AGENT_ALLOW_DOCKER_DESKTOP=1 open -a Docker",
-        ),
-        (
-            "operator override (AGENT_ alias)",
-            "allow",
-            "AGENT_ALLOW_DOCKER_DESKTOP=1 open -a Docker",
+            "FOREMAIN_ALLOW=container-vm open -a Docker",
         ),
         ("open -a Docker", "deny", "open -a Docker"),
         (
@@ -878,13 +846,7 @@ fn docker_desktop_suite(harness: &'static str) {
             "env opt-out allows launch",
             "allow",
             d,
-            env(&clean, Some("on"), Some("AGENT_DOCKER_DESKTOP_OK"), None),
-        ),
-        (
-            "env opt-out (AGENT_ alias)",
-            "allow",
-            d,
-            env(&clean, Some("on"), Some("AGENT_DOCKER_DESKTOP_OK"), None),
+            env(&clean, Some("on"), Some("FOREMAIN_CONTAINER_VM_OK"), None),
         ),
         (
             "marker-file opt-out allows launch",
@@ -899,7 +861,7 @@ fn docker_desktop_suite(harness: &'static str) {
             env(&legacy, Some("on"), None, None),
         ),
         (
-            "legacy sentinel listed in AGENT_DOCKER_DESKTOP_SENTINELS",
+            "legacy sentinel listed in FOREMAIN_CONTAINER_VM_SENTINELS",
             "allow",
             d,
             env(
@@ -927,18 +889,6 @@ fn docker_desktop_suite(harness: &'static str) {
             "colima start",
             env(&clean, None, None, None),
         ),
-        (
-            "sentinel file turns it on",
-            "deny",
-            d,
-            env(&optin, None, None, None),
-        ),
-        (
-            "env off beats the sentinel file",
-            "allow",
-            d,
-            env(&optin, Some("off"), None, None),
-        ),
     ];
     for (label, want, cmd, e) in &runs {
         t.check(label, want, f.bash(&f.repo, cmd, e), cmd);
@@ -961,7 +911,7 @@ fn docker_desktop_suite(harness: &'static str) {
         "",
     );
     f.set_marker(V1_MARKER);
-    t.finish("docker-desktop", 35);
+    t.finish("docker-desktop", 31);
 }
 
 /// Public vendor domains the agent-reference guard refuses; named here
@@ -995,7 +945,7 @@ fn agent_reference_suite(harness: &'static str) {
     let (bad, good, tf) = (bad.display(), good.display(), trailer_file.display());
     let trailer_msg = format!("fix: z\n\n{TRAILER}");
     let mode = |m: Option<&str>| match m {
-        Some(v) => Env::default().var("AGENT_REFERENCE_GUARD", v),
+        Some(v) => Env::default().var("FOREMAIN_AGENT_REFS", v),
         None => Env::default(),
     };
     let on = mode(Some("on"));
@@ -1080,12 +1030,7 @@ fn agent_reference_suite(harness: &'static str) {
         (
             "override in the command",
             "allow",
-            format!("AGENT_ALLOW_AGENT_REFS=1 git commit -m \"docs: link {VENDOR}/sdk\""),
-        ),
-        (
-            "override (AGENT_ alias)",
-            "allow",
-            format!("AGENT_ALLOW_AGENT_REFS=1 git commit -m \"docs: link {VENDOR}/sdk\""),
+            format!("FOREMAIN_ALLOW=agent-refs git commit -m \"docs: link {VENDOR}/sdk\""),
         ),
     ];
     for (label, want, cmd) in &cases {
@@ -1150,7 +1095,7 @@ fn agent_reference_suite(harness: &'static str) {
         "",
     );
     f.set_marker(V1_MARKER);
-    t.finish("agent-reference", 27);
+    t.finish("agent-reference", 26);
 }
 
 // ---------------------------------------------------------------------------
@@ -1214,7 +1159,7 @@ fn deliberate_persisted_cd_into_a_linked_worktree_is_allowed(harness: &'static s
 /// reference elsewhere on the command line is not refused.
 fn deliberate_agent_refs_read_message_text_only(harness: &'static str) {
     let f = Fixture::for_harness(harness);
-    let on = Env::default().var("AGENT_REFERENCE_GUARD", "on");
+    let on = Env::default().var("FOREMAIN_AGENT_REFS", "on");
     let host = &LINK[8..17];
     assert_eq!(
         f.bash(
@@ -1253,7 +1198,7 @@ fn deliberate_agent_refs_read_message_text_only(harness: &'static str) {
 /// commands that write pull-request or merge-commit text.
 fn agent_refs_read_clusters_and_every_gh_pr_text(harness: &'static str) {
     let f = Fixture::for_harness(harness);
-    let on = Env::default().var("AGENT_REFERENCE_GUARD", "on");
+    let on = Env::default().var("FOREMAIN_AGENT_REFS", "on");
     for cmd in [
         format!("git commit -am \"see {LINK}\""),
         format!("git commit -sm \"see {LINK}\""),

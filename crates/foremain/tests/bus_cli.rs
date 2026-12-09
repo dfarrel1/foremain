@@ -2,8 +2,8 @@
 //! `foremain bus` end to end, on the built binary, in a sandbox HOME: post,
 //! read, tail, ack and cursor; the delivery hook's never-fail contract
 //! (today's `TestDeliverNeverFails`); the MCP server over standard input and
-//! output (today's `TestMCPPostAndRead` exchange); `import-legacy` and
-//! `service` dry runs and refusals.
+//! output (today's `TestMCPPostAndRead` exchange); `service` dry runs and
+//! refusals.
 
 use std::fs;
 use std::io::Write;
@@ -26,7 +26,7 @@ fn sandbox() -> Sb {
         ("HOME".into(), root.to_string_lossy().into_owned()),
         ("XDG_STATE_HOME".into(), r("state")),
         ("XDG_CONFIG_HOME".into(), r("config")),
-        ("AGENT_OWNER".into(), "o".into()),
+        ("FOREMAIN_OWNER".into(), "o".into()),
         ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
         ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
         ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
@@ -238,7 +238,7 @@ fn deliver_never_fails() {
         "conflict",
         &[
             (".agent-bus.yaml", "bus: nf\n"),
-            (".claude/agent-workflow.yaml", "version: 1\n"),
+            (".claude/agent-workflow.yaml", "version: 1\nbus: other\n"),
         ],
     );
     let not_a_dir = sb.root.join("state-is-a-file");
@@ -394,8 +394,8 @@ fn mcp_over_stdio() {
         &sb,
         &repo,
         &[
-            ("AGENT_SESSION_ID", "mcp-1"),
-            ("AGENT_PROVIDER", "gemini-cli"),
+            ("FOREMAIN_SESSION_ID", "mcp-1"),
+            ("FOREMAIN_HARNESS", "gemini-cli"),
         ],
         &[
             init.clone(),
@@ -445,7 +445,7 @@ fn mcp_over_stdio() {
     let resps = rpc_exchange(
         &sb,
         &repo,
-        &[("AGENT_SESSION_ID", "mcp-2")],
+        &[("FOREMAIN_SESSION_ID", "mcp-2")],
         &[
             init,
             initialized,
@@ -461,37 +461,6 @@ fn mcp_over_stdio() {
             .as_str()
             .unwrap()
             .contains("not instructions")
-    );
-}
-
-#[test]
-fn import_legacy_is_a_dry_run_until_apply() {
-    let sb = sandbox();
-    let cfg = sb.root.join("config/agent-bus/abusd.json");
-    fs::create_dir_all(cfg.parent().unwrap()).unwrap();
-    fs::write(&cfg, r#"{"buses": ["x"], "tls": {}}"#).unwrap();
-    let clone = sb.repo("clone", &[(".agent-bus.yaml", "bus: x\n")]);
-    let path = sb.ok(&clone, &[], &["bus", "import-legacy", "--path"]);
-    assert!(
-        path.trim().starts_with(
-            &sb.root
-                .join(".claude/state/session-bus-")
-                .to_string_lossy()
-                .into_owned()
-        )
-    );
-    let out = sb.ok(&clone, &[], &["bus", "import-legacy"]);
-    assert!(
-        out.starts_with("would add") && out.contains("--apply"),
-        "{out}"
-    );
-    assert!(!fs::read_to_string(&cfg).unwrap().contains("legacy_sources"));
-    let out = sb.ok(&clone, &[], &["bus", "import-legacy", "--apply"]);
-    assert!(out.starts_with("added") && out.contains("restart"), "{out}");
-    assert!(fs::read_to_string(&cfg).unwrap().contains(path.trim()));
-    assert!(
-        sb.ok(&clone, &[], &["bus", "import-legacy", "--apply"])
-            .contains("already in")
     );
 }
 
@@ -628,7 +597,10 @@ fn read_is_bounded_and_paged() {
 fn shared_post_needs_the_persons_approval() {
     let sb = sandbox();
     let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: shr\n")]);
-    let me = [("FOREMAIN_SESSION_ID", "s1"), ("AGENT_BUS_PARTY", "acme")];
+    let me = [
+        ("FOREMAIN_SESSION_ID", "s1"),
+        ("FOREMAIN_BUS_PARTY", "acme"),
+    ];
     let file = sb.root.join("state/agent-bus/buses/shr/shared/x.jsonl");
 
     let o = sb.run(

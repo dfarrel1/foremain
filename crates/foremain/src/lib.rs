@@ -194,15 +194,7 @@ pub const SURFACE: &[Group] = &[
         area: Area::Bus,
         about: "Post and read messages between sessions",
         verbs: &[
-            "post",
-            "read",
-            "tail",
-            "ack",
-            "cursor",
-            "mcp",
-            "import-legacy",
-            "service",
-            "watch",
+            "post", "read", "tail", "ack", "cursor", "mcp", "service", "watch",
         ],
     },
     Group {
@@ -768,58 +760,13 @@ fn not_built(path: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_BUILT)
 }
 
-/// `work` verbs the binary answers when invoked as `work` (design 8.1),
-/// each the same as `foremain track <verb>`.
-pub const WORK_ALIAS_VERBS: &[&str] = &[
-    "pickup",
-    "update",
-    "release",
-    "list",
-    "check-stale",
-    "whoami",
-    "commit",
-    "lint",
-    "start",
-    "status",
-    "stop",
-];
-
-/// Rewrite the arguments of an invocation as `work` into `foremain track`
-/// arguments; `Err` carries the message for a verb the alias does not take.
-pub fn work_alias(args: Vec<OsString>) -> Result<Vec<OsString>, String> {
-    let verb = args.get(1).and_then(|v| v.to_str()).unwrap_or("");
-    if WORK_ALIAS_VERBS.contains(&verb) {
-        let mut out = vec![OsString::from("foremain"), OsString::from("track")];
-        out.extend(args.into_iter().skip(1));
-        return Ok(out);
-    }
-    if matches!(verb, "" | "-h" | "--help" | "help") {
-        return Ok(vec![
-            OsString::from("foremain"),
-            OsString::from("track"),
-            OsString::from("--help"),
-        ]);
-    }
-    let why = match verb {
-        "bus" => "the bus is `foremain bus` now (post, read, tail, ack, cursor)",
-        "cluster" | "role" | "file" | "decisions" | "queued" | "migrate" => {
-            "it is not carried into foremAIn (design 8.1: dropped, nothing calls it)"
-        }
-        _ => "it is not a `work` verb",
-    };
-    Err(format!(
-        "work {verb}: not answered by foremAIn's `work` alias: {why}\n  verbs: {}",
-        WORK_ALIAS_VERBS.join(", ")
-    ))
-}
-
 /// Parse `args` and run the command.
 pub fn main_with<I, T>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     // Reached as `git` through the shim's link (design 4.4).
     if args
         .first()
@@ -831,25 +778,7 @@ where
     if let Some(code) = bus::deliver_early(&args) {
         return code;
     }
-    let invoked_as = args
-        .first()
-        .and_then(|a| {
-            std::path::Path::new(a)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-        })
-        .unwrap_or_default();
-    let mut ctx = repo::Ctx::from_process();
-    if invoked_as == "work" {
-        match work_alias(args) {
-            Ok(a) => args = a,
-            Err(msg) => {
-                eprintln!("{msg}");
-                return ExitCode::from(2);
-            }
-        }
-        ctx.work_alias = true;
-    }
+    let ctx = repo::Ctx::from_process();
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
     let mut io = repo::Io {
         out: &mut out,

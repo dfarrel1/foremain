@@ -17,7 +17,7 @@
 //!
 //! It acts only on a call whose harness can run it in the background
 //! ([`ShellCall`]); a background call passes. One command passes with
-//! `FOREMAIN_ALLOW=wait-in-turn` or `AGENT_ALLOW_WAIT=1` in front of it. The
+//! `FOREMAIN_ALLOW=wait-in-turn` in front of it. The
 //! caller handles the on and off switches.
 //!
 //! No I/O here: a script's text is read through [`Facts::read_text`].
@@ -60,10 +60,8 @@ static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:^|[\s;&|(])(?:(?:bash|sh)\s+)?([~./][^\s;&|)]*\.sh)").expect("static regex")
 });
 static OVERRIDE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?:^|[\s;&|(])(?:AGENT_ALLOW_WAIT=['"]?1\b|FOREMAIN_ALLOW=['"]?[A-Za-z0-9_.,-]*\bwait-in-turn\b)"#,
-    )
-    .expect("static regex")
+    Regex::new(r#"(?:^|[\s;&|(])FOREMAIN_ALLOW=['"]?[A-Za-z0-9_.,-]*\bwait-in-turn\b"#)
+        .expect("static regex")
 });
 
 /// True when `text` has a loop with a `sleep N` in it, or runs `watch -...`
@@ -306,7 +304,6 @@ mod tests {
             "allow"
         );
         for over in [
-            format!("AGENT_ALLOW_WAIT=1 {UNTIL}"),
             format!("FOREMAIN_ALLOW=wait-in-turn {UNTIL}"),
             format!("FOREMAIN_ALLOW=inchworm,wait-in-turn {UNTIL}"),
         ] {

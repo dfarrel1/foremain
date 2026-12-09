@@ -99,7 +99,7 @@
     <div class="hero-text">
       <p class="prompt">&gt;_ <code>foremain top</code><span class="cur" aria-hidden="true"></span></p>
       <p class="tagline">Run many coding agents across people and computers, with a person in charge and security built in.</p>
-      <ul class="facts"><li>Destructive git is refused before it runs <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/parity_guards.rs"><span data-measure="guard-cases">285</span> guard cases</a></li><li>Every link between machines requires mutual TLS <a href="https://github.com/dfarrel1/foremain/blob/main/crates/abusd/tests/tls.rs#L29">test</a></li><li>Every message is signed, and a forged or tampered one is refused <a href="https://github.com/dfarrel1/foremain/blob/main/crates/abusd/tests/tls.rs#L790">test</a></li><li>A fresh install turns nothing on <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/secure_defaults.rs#L31">test</a></li><li>A removed member is refused on every machine without a restart <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/team_e2e.rs#L860">test</a></li><li><a href="security/">Security evidence</a>: <span data-security-count>18 of 18</span> controls met, each with a passing test</li></ul>
+      <ul class="facts"><li>Destructive git is refused before it runs <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/parity_guards.rs"><span data-measure="guard-cases">277</span> guard cases</a></li><li>Every link between machines requires mutual TLS <a href="https://github.com/dfarrel1/foremain/blob/main/crates/abusd/tests/tls.rs#L29">test</a></li><li>Every message is signed, and a forged or tampered one is refused <a href="https://github.com/dfarrel1/foremain/blob/main/crates/abusd/tests/tls.rs#L790">test</a></li><li>A fresh install turns nothing on <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/secure_defaults.rs#L31">test</a></li><li>A removed member is refused on every machine without a restart <a href="https://github.com/dfarrel1/foremain/blob/main/crates/foremain/tests/team_e2e.rs#L860">test</a></li><li><a href="security/">Security evidence</a>: <span data-security-count>18 of 18</span> controls met, each with a passing test</li></ul>
       <p class="lede">foremAIn is a set of parts that work together: guards, tracks, a bus between computers, one view of every session, telemetry and an audit, skills, and adapters for six agent tools and for T3 Code, which hosts two of them. The <code>foremain</code> binary and the <code>abusd</code> daemon are how they install and run.</p>
       <div class="buttons">
         <a class="btn star" href="https://github.com/dfarrel1/foremain"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"/></svg>Star on GitHub</a>
@@ -118,7 +118,7 @@
   <div class="wrap wide">
     <div class="numbers">
       <div><span class="n" data-measure="adapters">8</span><span class="l">harness adapters</span><code>ADAPTERS in crates/foremain/src/adapter_cmd.rs</code></div>
-      <div><span class="n" data-measure="guard-cases">285</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
+      <div><span class="n" data-measure="guard-cases">277</span><span class="l">guard cases through every hook</span><code>t.finish minimums in tests/parity_guards.rs</code></div>
       <div><span class="n" data-measure="tests">1300+</span><span class="l">tests</span><code>#[test] under crates/, down to a multiple of 50</code></div>
       <div><span class="n" data-measure="skills">18</span><span class="l">skills</span><code>skills/*/SKILL.md</code></div>
     </div>
@@ -207,7 +207,7 @@
     <table class="rules">
       <thead><tr><th scope="col">Rule</th><th scope="col">What enforces it</th></tr></thead>
       <tbody>
-        <tr><td>Refuse the damage, do not clean up after it</td><td>Guards run before the tool call, in each harness's own hook. The same <span data-measure="guard-cases">285</span> cases replay through the Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes hook inputs in CI.</td></tr>
+        <tr><td>Refuse the damage, do not clean up after it</td><td>Guards run before the tool call, in each harness's own hook. The same <span data-measure="guard-cases">277</span> cases replay through the Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes hook inputs in CI.</td></tr>
         <tr><td>Every change goes through its own branch</td><td>Tracks put each piece of work on its own branch and worktree. The main checkout refuses writes and mutating git.</td></tr>
         <tr><td>Merged means proven</td><td><code>track release</code> and <code>worktree reap</code> act only on a branch whose merge they can prove: a merged pull request through <code>gh</code>, or a patch-id match against trunk. An unknown state holds.</td></tr>
         <tr><td>Nothing is deleted on a guess</td><td>A worktree with any change, tracked or not, is held and its files listed. Branches go with <code>git branch -d</code>. No cleanup command pushes or skips hooks.</td></tr>

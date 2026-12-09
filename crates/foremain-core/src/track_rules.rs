@@ -29,10 +29,9 @@ pub fn handle_from_email(v: &str) -> &str {
 }
 
 /// Who holds a track, in this order:
-/// 1. `FOREMAIN_OWNER`, then `WORK_OWNER` (read until 1.0);
+/// 1. `FOREMAIN_OWNER`;
 /// 2. the session: `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID` as
-///    `<harness>:<id>`, then `AGENT_PROVIDER` and `AGENT_SESSION_ID`
-///    (read until 1.0), then `CLAUDE_SESSION_ID` as `claude:<id>`;
+///    `<harness>:<id>`, then `CLAUDE_SESSION_ID` as `claude:<id>`;
 /// 3. the local part of git's `user.email`;
 /// 4. the host name; otherwise `unknown`.
 ///
@@ -43,16 +42,11 @@ pub fn owner(
     host: Option<&str>,
 ) -> String {
     let set = |k: &str| var(k).filter(|v| !v.is_empty());
-    if let Some(v) = set("FOREMAIN_OWNER").or_else(|| set("WORK_OWNER")) {
+    if let Some(v) = set("FOREMAIN_OWNER") {
         return v;
     }
-    for (harness, id) in [
-        ("FOREMAIN_HARNESS", "FOREMAIN_SESSION_ID"),
-        ("AGENT_PROVIDER", "AGENT_SESSION_ID"),
-    ] {
-        if let (Some(h), Some(i)) = (set(harness), set(id)) {
-            return format!("{h}:{i}");
-        }
+    if let (Some(h), Some(i)) = (set("FOREMAIN_HARNESS"), set("FOREMAIN_SESSION_ID")) {
+        return format!("{h}:{i}");
     }
     if let Some(id) = set("CLAUDE_SESSION_ID") {
         return format!("claude:{id}");
@@ -591,17 +585,17 @@ mod tests {
                     .map(|(_, v)| (*v).to_owned())
             }
         };
-        let e = env(&[("WORK_OWNER", "w"), ("FOREMAIN_OWNER", "f")]);
+        let e = env(&[("FOREMAIN_OWNER", "f"), ("CLAUDE_SESSION_ID", "s")]);
         assert_eq!(owner(&e, Some("x@example.com"), Some("h")), "f");
         let e = env(&[("WORK_OWNER", "w"), ("CLAUDE_SESSION_ID", "s")]);
-        assert_eq!(owner(&e, None, None), "w");
+        assert_eq!(owner(&e, None, None), "claude:s");
         let e = env(&[("FOREMAIN_HARNESS", "codex"), ("FOREMAIN_SESSION_ID", "9")]);
         assert_eq!(owner(&e, Some("x@example.com"), None), "codex:9");
         let e = env(&[("AGENT_PROVIDER", "pi"), ("AGENT_SESSION_ID", "3")]);
-        assert_eq!(owner(&e, None, None), "pi:3");
+        assert_eq!(owner(&e, None, None), "unknown");
         let e = env(&[("CLAUDE_SESSION_ID", "abc")]);
         assert_eq!(owner(&e, Some("x@example.com"), None), "claude:abc");
-        let e = env(&[("WORK_OWNER", "")]);
+        let e = env(&[("FOREMAIN_OWNER", "")]);
         assert_eq!(owner(&e, Some("ada@example.com"), Some("h")), "ada");
         assert_eq!(owner(&e, None, Some("host-a")), "host-a");
         assert_eq!(owner(&e, None, None), "unknown");

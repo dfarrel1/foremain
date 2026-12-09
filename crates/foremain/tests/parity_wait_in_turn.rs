@@ -147,13 +147,6 @@ fn wait_guard_suite(harness: &'static str) {
     let watch = scripts.join("watch.sh").display().to_string();
     let build = scripts.join("build.sh").display().to_string();
 
-    // A home whose config turns the guard on and whose earlier off file
-    // turns it off again.
-    let off_home = f.root.join("off-home");
-    turn_on(&off_home.join(".config"));
-    std::fs::create_dir_all(off_home.join(".config/agent-workflow")).unwrap();
-    std::fs::write(off_home.join(".config/agent-workflow/wait-guard-off"), "").unwrap();
-
     let mut background = case(
         "until-loop in the background",
         "allow",
@@ -161,14 +154,8 @@ fn wait_guard_suite(harness: &'static str) {
         Some(600_000),
     );
     background.background = true;
-    let mut guard_off = case("AGENT_WAIT_GUARD=off", "allow", UNTIL, Some(600_000));
-    guard_off.env = Env::default().var("AGENT_WAIT_GUARD", "off");
-    let mut off_file = case("wait-guard-off file", "allow", UNTIL, Some(600_000));
-    off_file.env = Env {
-        home: Some(off_home),
-        no_xdg_config: true,
-        ..Env::default()
-    };
+    let mut guard_off = case("FOREMAIN_WAIT_GUARD=off", "allow", UNTIL, Some(600_000));
+    guard_off.env = Env::default().var("FOREMAIN_WAIT_GUARD", "off");
     let mut default_raised = case("default timeout raised to 600 s", "deny", UNTIL, None);
     default_raised.env = Env::default().var("BASH_DEFAULT_TIMEOUT_MS", "600000");
 
@@ -209,7 +196,7 @@ fn wait_guard_suite(harness: &'static str) {
         case(
             "single-shot override",
             "allow",
-            &format!("AGENT_ALLOW_WAIT=1 {UNTIL}"),
+            &format!("FOREMAIN_ALLOW=wait-in-turn {UNTIL}"),
             Some(600_000),
         ),
         case(
@@ -219,7 +206,6 @@ fn wait_guard_suite(harness: &'static str) {
             Some(600_000),
         ),
         guard_off,
-        off_file,
         // Refused.
         case(
             "until-loop, 590 s tool timeout",
@@ -248,7 +234,7 @@ fn wait_guard_suite(harness: &'static str) {
         ),
         default_raised,
     ];
-    assert_eq!(cases.len(), 17);
+    assert_eq!(cases.len(), 16);
 
     let mut t = Tally::default();
     for c in &cases {
@@ -256,7 +242,7 @@ fn wait_guard_suite(harness: &'static str) {
         let got = f.decide(&f.plain, &input, &c.env);
         t.check(&c.label, expected(harness, c.want), got, &c.cmd);
     }
-    t.finish("wait-in-turn-guard", 17);
+    t.finish("wait-in-turn-guard", 16);
 }
 
 /// Off by default: with no config, every waiting call passes on every
@@ -266,14 +252,13 @@ fn off_by_default_and_switches(harness: &'static str) {
     let f = Fixture::for_harness(harness);
     let input = shell_input(harness, &f.plain, UNTIL, Some(600_000), false);
     assert_eq!(f.decide(&f.plain, &input, &Env::default()), "allow");
-    for var in ["FOREMAIN_WAIT_GUARD", "AGENT_WAIT_GUARD"] {
-        let on = Env::default().var(var, "on");
-        assert_eq!(
-            f.decide(&f.plain, &input, &on),
-            expected(harness, "deny"),
-            "{var}=on"
-        );
-    }
+    let var = "FOREMAIN_WAIT_GUARD";
+    let on = Env::default().var(var, "on");
+    assert_eq!(
+        f.decide(&f.plain, &input, &on),
+        expected(harness, "deny"),
+        "{var}=on"
+    );
     turn_on(&f.root.join("config"));
     assert_eq!(
         f.decide(&f.plain, &input, &Env::default()),

@@ -40,7 +40,7 @@ fn a_linked_worktree_finds_the_marker_in_the_main_worktree() {
     f.write(".foremain.yaml", "schema_version: 2\ntrunk: develop\n");
     let wt = f.root.parent().unwrap().join("wt");
     assert_eq!(
-        inproc::run(&wt, &["config", "get", "trunk"], false).out,
+        inproc::run(&wt, &["config", "get", "trunk"]).out,
         "develop\n"
     );
 }

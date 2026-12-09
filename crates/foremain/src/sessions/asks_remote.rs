@@ -72,7 +72,7 @@ pub fn fold_all(
         }
     };
     for name in buses {
-        let layout = match foremain_bus::file::Layout::new(env, &name, false) {
+        let layout = match foremain_bus::file::Layout::new(env, &name) {
             Ok(l) => l,
             Err(e) => {
                 skipped.push(format!("bus {name}: {e:#}"));

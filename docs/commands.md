@@ -5,7 +5,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 | Area | Commands |
 |---|---|
 | Guards and hooks | `foremain hook --harness <h> <event>` for Claude Code (plugin), Codex CLI, Gemini CLI, Antigravity, pi and Hermes; `foremain adapter install\|uninstall\|status <harness>` (also `t3code`: foremAIn's plugin for T3 Code's Claude instances); the git fallback (`foremain git-hook`, the `git` shim, `foremain run`) |
-| Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale`; the binary also answers as `work` for the track verbs |
+| Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale` |
 | Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
 | Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch\|handoff` |
 | Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |

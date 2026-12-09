@@ -75,7 +75,7 @@ fn paths_for(dir: &Path) -> Result<Paths, String> {
 }
 
 fn opted_out() -> bool {
-    ["FOREMAIN_COLDSTART", "AGENT_COLDSTART"]
+    ["FOREMAIN_COLDSTART"]
         .iter()
         .any(|v| std::env::var(v).is_ok_and(|x| x == "off"))
 }

@@ -239,7 +239,6 @@ fn commit_msg_checks(
     // Agent references: opt-in, from the environment or the marker.
     let mode = std::env::var("FOREMAIN_AGENT_REFS")
         .ok()
-        .or_else(|| std::env::var("AGENT_REFERENCE_GUARD").ok())
         .or_else(|| keys.and_then(|k| k.agent_refs.clone()))
         .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
     let allowed = guard::overrides_in(
@@ -360,7 +359,7 @@ fix: raise check_timeout in .foremain.yaml or fix the check; to skip it once: FO
     }
     // The secret scan hook point: a command named in git config, usually
     // set for a family of remotes with includeIf "hasconfig:remote.*.url:".
-    if env_off(&["FOREMAIN_PRE_PUSH_SCAN", "AGENT_PRE_PUSH_SCAN"]) {
+    if env_off(&["FOREMAIN_PRE_PUSH_SCAN"]) {
         return Verdict::Pass;
     }
     let scan = git_out(cwd, &["config", "--get", "foremain.prePushScan"])
@@ -450,7 +449,7 @@ pub fn run(name: &str, args: &[OsString]) -> ExitCode {
         return ExitCode::SUCCESS;
     };
     let repo_hook = w.repo_hook(name);
-    let own_on = !env_off(&["FOREMAIN_GIT_HOOKS", "AGENT_GIT_HOOKS"]);
+    let own_on = !env_off(&["FOREMAIN_GIT_HOOKS"]);
 
     // pre-push: git hands the refs on standard input once; keep them so the
     // scan and the repo's own hook both read the same list.

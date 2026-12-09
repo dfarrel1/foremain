@@ -328,13 +328,17 @@ pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
     base.replacen(
         &format!("cd {} || exit 1\n", recover::quote(&dir)),
         &format!(
-            "export FOREMAIN_COLDSTART=off AGENT_COLDSTART=off\nmkdir -p {d} && cd {d} || exit 1\necho $$ > {p}\n",
+            "export FOREMAIN_COLDSTART=off\nmkdir -p {d} && cd {d} || exit 1\necho $$ > {p}\n",
             d = recover::quote(&dir),
             p = recover::quote(&pid)
         ),
         1,
     )
-    .replacen("\nexec bash -l\n", &format!("\nrm -f {}\nexec bash -l\n", recover::quote(&pid)), 1)
+    .replacen(
+        "\nexec bash -l\n",
+        &format!("\nrm -f {}\nexec bash -l\n", recover::quote(&pid)),
+        1,
+    )
 }
 
 /// Overwatch's harness runs now.

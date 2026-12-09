@@ -15,7 +15,7 @@ use foremain_bus::deliver::{self, Harness};
 use foremain_bus::file::{Record, system_clock};
 use foremain_bus::ops::{self, FRAMING, PostOpts};
 use foremain_bus::service::{self, Manager};
-use foremain_bus::{Env, legacy, location, mcp};
+use foremain_bus::{Env, mcp};
 use foremain_core::bus::{INTERNAL, LEVELS, validate_ns};
 use foremain_sys::fsx;
 
@@ -23,7 +23,7 @@ fn bus_arg() -> Arg {
     Arg::new("bus")
         .long("bus")
         .value_name("NAME")
-        .help("Bus name [default: FOREMAIN_BUS, AGENT_BUS, then the repository's declaration]")
+        .help("Bus name [default: FOREMAIN_BUS, then the repository's declaration]")
 }
 
 fn ns_arg() -> Arg {
@@ -157,14 +157,6 @@ pub fn command() -> Command {
                 .arg(bus_arg()),
         )
         .subcommand(
-            Command::new("import-legacy")
-                .about("Add this clone's version 1 per-clone bus file to abusd's import list; dry run by default")
-                .arg(flag("path", "Only print the version 1 file of this clone"))
-                .arg(flag("apply", "Write the change to abusd.json"))
-                .arg(Arg::new("config").long("config").value_name("FILE").help("abusd.json [default: in the bus configuration directory]"))
-                .arg(bus_arg()),
-        )
-        .subcommand(
             Command::new("watch")
                 .about("Live read-only view of every message on the buses: who sent what to whom, requests, decisions, status and acks; open requests first")
                 .arg(Arg::new("bus").long("bus").value_name("NAME").action(ArgAction::Append).help("A bus to watch (repeat) [default: every bus with a file, per-clone buses only with --all]"))
@@ -231,7 +223,6 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         "ack" => ack(&env, vm),
         "cursor" => cursor(&env, vm),
         "mcp" => run_mcp(&env, vm),
-        "import-legacy" => import_legacy(&env, vm),
         "service" => service_cmd(&env, vm),
         _ => Err(anyhow!("unknown verb {verb}")),
     };
@@ -502,44 +493,6 @@ fn cursor(env: &Env, m: &ArgMatches) -> Result<()> {
 fn run_mcp(env: &Env, m: &ArgMatches) -> Result<()> {
     let o = ops::open(env, &cwd(), s(m, "bus"))?;
     mcp::Server::new(env.clone(), o.bus, o.config, o.dir).serve_stdio_blocking()
-}
-
-fn import_legacy(env: &Env, m: &ArgMatches) -> Result<()> {
-    let dir = cwd();
-    if m.get_flag("path") {
-        println!("{}", location::clone_legacy_file(env, &dir)?.display());
-        return Ok(());
-    }
-    let p = legacy::plan(env, &dir, s(m, "bus"), s(m, "config").map(Path::new))?;
-    if !p.change {
-        println!(
-            "{} is already in legacy_sources.{} in {}",
-            p.source.display(),
-            p.bus,
-            p.config.display()
-        );
-        return Ok(());
-    }
-    if !m.get_flag("apply") {
-        println!(
-            "would add {} to legacy_sources.{} in {}; run again with --apply to write it",
-            p.source.display(),
-            p.bus,
-            p.config.display()
-        );
-        return Ok(());
-    }
-    legacy::apply(&p)?;
-    println!(
-        "added {} to legacy_sources.{} in {}",
-        p.source.display(),
-        p.bus,
-        p.config.display()
-    );
-    println!(
-        "abusd reads abusd.json only at start; restart it: foremain bus service install --apply restarts the unit, or restart abusd by hand"
-    );
-    Ok(())
 }
 
 fn uid() -> Result<String> {

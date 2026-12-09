@@ -573,7 +573,6 @@ fn raise_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         .env
         .first(&[
             "FOREMAIN_SESSION_ID",
-            "AGENT_SESSION_ID",
             "CLAUDE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ID",
         ])

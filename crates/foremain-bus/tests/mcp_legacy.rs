@@ -1,6 +1,5 @@
-//! Today's `abus mcp` and `abus legacy-path`/`legacy-add` tests
-//! (`agent-bus/cmd/abus/mcp_test.go`, `legacy_test.go`), replayed against
-//! foremain-bus's MCP tools and `import-legacy` plan. The JSON-RPC exchange
+//! Today's `abus mcp` tests (`agent-bus/cmd/abus/mcp_test.go`), replayed
+//! against foremain-bus's MCP tools. The JSON-RPC exchange
 //! over standard input and output is tested on the binary in
 //! `crates/foremain/tests/bus_cli.rs`.
 
@@ -8,8 +7,6 @@ mod common;
 use common::*;
 
 use foremain_bus::Env;
-use foremain_bus::legacy;
-use foremain_bus::location::{self, path_hash};
 use foremain_bus::mcp::{SHARED_VAR, Server, tools};
 use serde_json::{Value, json};
 use std::fs;
@@ -38,9 +35,9 @@ fn tools_match_abus() {
 #[test]
 fn post_and_read() {
     let mut sb = sandbox(&[
-        ("AGENT_BUS_PARTY", "acme"),
-        ("AGENT_SESSION_ID", "mcp-1"),
-        ("AGENT_PROVIDER", "gemini-cli"),
+        ("FOREMAIN_BUS_PARTY", "acme"),
+        ("FOREMAIN_SESSION_ID", "mcp-1"),
+        ("FOREMAIN_HARNESS", "gemini-cli"),
     ]);
     let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: mcp\n")]);
 
@@ -71,7 +68,7 @@ fn post_and_read() {
     );
 
     // Another session reads both namespaces; the shared event is external.
-    sb.env.set("AGENT_SESSION_ID", "mcp-2");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-2");
     let out = server(&sb.env, &repo).read(json!({})).unwrap();
     let evs = out["events"].as_array().unwrap();
     assert_eq!(evs.len(), 2, "{out}");
@@ -97,7 +94,7 @@ fn post_and_read() {
     );
 
     // since reads again without moving the cursor; own events hidden unless asked.
-    sb.env.set("AGENT_SESSION_ID", "mcp-1");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-1");
     let s = server(&sb.env, &repo);
     assert_eq!(
         s.read(json!({"ns": "internal", "since": 0})).unwrap()["events"]
@@ -120,7 +117,7 @@ fn post_and_read() {
     );
 
     // Acknowledge through bus_post with topic ack and ref.
-    sb.env.set("AGENT_SESSION_ID", "mcp-2");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-2");
     let first: &Value = &evs[0];
     let reference = first["id"].as_str().unwrap();
     let ack = server(&sb.env, &repo)
@@ -130,101 +127,12 @@ fn post_and_read() {
     assert_eq!(ack["event"]["ref"], first["ts"]);
 }
 
-fn git_top(dir: &std::path::Path) -> std::path::PathBuf {
-    git(dir, &["rev-parse", "--show-toplevel"]).trim().into()
-}
-
-#[test]
-fn legacy_path_from_anywhere_in_the_clone() {
-    let sb = sandbox(&[]);
-    let repo = repo(&sb.root, "clone", &[]);
-    let want = sb.root.join(format!(
-        ".claude/state/session-bus-{}.jsonl",
-        path_hash(&git_top(&repo))
-    ));
-    assert_eq!(location::clone_legacy_file(&sb.env, &repo).unwrap(), want);
-    let sub = repo.join("a/b");
-    fs::create_dir_all(&sub).unwrap();
-    let wt = sb.root.join("clone-wt");
-    git(&repo, &["worktree", "add", "-q", wt.to_str().unwrap()]);
-    for d in [&sub, &wt] {
-        assert_eq!(
-            location::clone_legacy_file(&sb.env, d).unwrap(),
-            want,
-            "{}",
-            d.display()
-        );
-    }
-}
-
-#[test]
-fn import_legacy_plan_and_apply() {
-    let sb = sandbox(&[]);
-    let cfg = sb.root.join("config/agent-bus/abusd.json");
-    write(
-        &cfg,
-        r#"{"buses": ["x"], "listen": ["tls/127.0.0.1:7451"], "tls": {}, "poll_ms": 250}"#,
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&cfg, fs::Permissions::from_mode(0o640)).unwrap();
-    }
-    let clone = repo(&sb.root, "clone", &[(".agent-bus.yaml", "bus: x\n")]);
-    let src = sb.root.join(format!(
-        ".claude/state/session-bus-{}.jsonl",
-        path_hash(&git_top(&clone))
-    ));
-
-    let p = legacy::plan(&sb.env, &clone, None, None).unwrap();
-    assert!(p.change && p.source == src && p.bus == "x");
-    // Planning writes nothing.
-    assert!(!fs::read_to_string(&cfg).unwrap().contains("legacy_sources"));
-    legacy::apply(&p).unwrap();
-    assert!(
-        !legacy::plan(&sb.env, &clone, None, None).unwrap().change,
-        "twice is the same as once"
-    );
-    let doc: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
-    assert_eq!(doc["legacy_sources"], json!({"x": [src.to_string_lossy()]}));
-    assert_eq!(doc["listen"], json!(["tls/127.0.0.1:7451"]));
-    assert_eq!(doc["tls"], json!({}));
-    assert_eq!(doc["poll_ms"], json!(250));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&cfg).unwrap().permissions().mode() & 0o777,
-            0o640,
-            "mode changed"
-        );
-    }
-
-    // A second clone of the same bus adds a second source.
-    let clone2 = repo(&sb.root, "clone2", &[(".agent-bus.yaml", "bus: x\n")]);
-    legacy::apply(&legacy::plan(&sb.env, &clone2, None, None).unwrap()).unwrap();
-    let doc: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
-    assert_eq!(doc["legacy_sources"]["x"].as_array().unwrap().len(), 2);
-
-    // Refusals: a clone without a declared bus, and a bus abusd does not sync.
-    let undeclared = repo(&sb.root, "plain", &[]);
-    let err = legacy::plan(&sb.env, &undeclared, None, None)
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("has not declared a bus"), "{err}");
-    let other = repo(&sb.root, "other", &[(".agent-bus.yaml", "bus: y\n")]);
-    let err = legacy::plan(&sb.env, &other, None, None)
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("not in buses"), "{err}");
-}
-
 /// Regression: `bus_read` for a session with no cursor returned every event
 /// in every namespace (200 events gave a 163 KB reply). A first read now
 /// starts at the catch-up window, and every read is paged.
 #[test]
 fn bus_read_is_bounded_and_paged() {
-    let sb = sandbox(&[("AGENT_SESSION_ID", "reader")]);
+    let sb = sandbox(&[("FOREMAIN_SESSION_ID", "reader")]);
     let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: big\n")]);
     let b = bus(&sb.env, "big");
     add_line(&b, "internal", "info", "w", "two days old", 48 * 3600, &[]);

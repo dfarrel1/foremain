@@ -19,7 +19,6 @@ use foremain_sys::fsx::{Durability, Mode, ensure_private_dir, write_atomic};
 
 use crate::env::Env;
 use crate::identity::Identity;
-use crate::location::legacy_file;
 
 /// Window in which an identical (level, owner, msg) event is refused.
 pub const RATE_LIMIT_SECS: i64 = 60;
@@ -83,10 +82,6 @@ pub struct Layout {
     pub bus: String,
     /// `${XDG_STATE_HOME}/agent-bus`.
     pub state: PathBuf,
-    /// Version 1 file layout.
-    pub legacy: bool,
-    /// The version 1 file of this bus (used in legacy mode).
-    pub legacy_file: PathBuf,
 }
 
 fn ns_rel(ns: &str) -> Result<PathBuf> {
@@ -121,12 +116,10 @@ pub fn safe_name(s: &str) -> String {
 
 impl Layout {
     /// The layout of `bus` in this environment.
-    pub fn new(env: &Env, bus: &str, legacy: bool) -> Result<Layout> {
+    pub fn new(env: &Env, bus: &str) -> Result<Layout> {
         Ok(Layout {
             bus: bus.into(),
             state: env.state_dir()?,
-            legacy,
-            legacy_file: legacy_file(env, bus)?,
         })
     }
 
@@ -135,17 +128,6 @@ impl Layout {
         let mut p = self.state.join("buses").join(&self.bus).join(ns_rel(ns)?);
         p.set_extension("jsonl");
         Ok(p)
-    }
-
-    /// The regular file that holds a namespace's events: the version 1 file
-    /// for internal in legacy mode, else [`Layout::file`].
-    pub fn real_file(&self, ns: &str) -> Result<PathBuf> {
-        if self.legacy && ns == INTERNAL {
-            ns_rel(ns)?;
-            Ok(self.legacy_file.clone())
-        } else {
-            self.file(ns)
-        }
     }
 
     /// A session's cursor file for a namespace.
@@ -158,53 +140,22 @@ impl Layout {
             .join(safe_name(session)))
     }
 
-    /// Create directories and, in legacy mode, the link from the new
-    /// internal path to the version 1 file. Refuses a layout that would
-    /// split the bus across two files.
+    /// Create the namespace file's directory. Refuses a namespace file that
+    /// is a symbolic link: the version 1 layout linked the internal file to
+    /// `~/.claude/state/session-bus-<bus>.jsonl`, which foremAIn no longer
+    /// reads.
     pub fn prepare(&self, ns: &str) -> Result<()> {
-        let real = self.real_file(ns)?;
-        if let Some(d) = real.parent() {
+        let file = self.file(ns)?;
+        if let Some(d) = file.parent() {
             ensure_private_dir(d)?;
         }
-        let link = self.file(ns)?;
-        if link == real {
-            if fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
-                bail!(
-                    "{} is a symbolic link, which means this bus used the version 1 layout, but legacy mode is off\n  fix: add `legacy: true` to the bus config.yaml, or move the file it points to into its place",
-                    link.display()
-                );
-            }
-            return Ok(());
+        if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+            bail!(
+                "{} is a symbolic link left by the version 1 bus layout, which foremAIn no longer reads\n  fix: move the file it points to into its place",
+                file.display()
+            );
         }
-        if let Some(d) = link.parent() {
-            ensure_private_dir(d)?;
-        }
-        match fs::symlink_metadata(&link) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(&real, &link)?;
-                Ok(())
-            }
-            Err(e) => Err(e.into()),
-            Ok(m) if m.file_type().is_symlink() => {
-                let target = fs::read_link(&link)?;
-                if target != real {
-                    bail!(
-                        "{} points to {}, expected {}; remove the link and run again",
-                        link.display(),
-                        target.display(),
-                        real.display()
-                    );
-                }
-                Ok(())
-            }
-            Ok(_) => bail!(
-                "{} is a regular file but legacy mode is on, so events go to {}\n  fix: merge the two files and remove {}, or set legacy: false in the bus config.yaml",
-                link.display(),
-                real.display(),
-                link.display()
-            ),
-        }
+        Ok(())
     }
 }
 
@@ -281,7 +232,7 @@ impl Bus {
         }
         ev.validate().map_err(|e| anyhow!(e))?;
         self.layout.prepare(&ev.ns)?;
-        let path = self.layout.real_file(&ev.ns)?;
+        let path = self.layout.file(&ev.ns)?;
         if let Err(e) = rotate_if_needed(&path, self.now_ms()) {
             eprintln!("warning: bus rotation of {} failed: {e}", path.display());
         }
@@ -299,7 +250,7 @@ impl Bus {
 
     /// Size of a namespace file, 0 when absent.
     pub fn size(&self, ns: &str) -> Result<u64> {
-        match fs::metadata(self.layout.real_file(ns)?) {
+        match fs::metadata(self.layout.file(ns)?) {
             Ok(m) => Ok(m.len()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
             Err(e) => Err(e.into()),
@@ -312,7 +263,7 @@ impl Bus {
     /// for the next read; a `since` past the end means the file was rotated,
     /// and reading restarts at 0.
     pub fn read(&self, ns: &str, since: u64) -> Result<(Vec<Record>, u64)> {
-        let path = self.layout.real_file(ns)?;
+        let path = self.layout.file(ns)?;
         let mut f = match File::open(&path) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((vec![], 0)),
@@ -361,7 +312,7 @@ impl Bus {
             .rev()
             .find(|r| r.effective_id() == reference || r.event.ts == reference)
             .ok_or_else(|| {
-                let path = self.layout.real_file(ns).unwrap_or_default();
+                let path = self.layout.file(ns).unwrap_or_default();
                 anyhow!(
                     "no event with id or ts {reference:?} in {} (archived months are not searched); list ids with: foremain bus tail --ns {ns} --format text",
                     path.display()

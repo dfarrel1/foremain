@@ -11,7 +11,6 @@ pub mod env;
 pub mod file;
 pub mod hops;
 pub mod identity;
-pub mod legacy;
 pub mod location;
 pub mod mcp;
 pub mod ops;

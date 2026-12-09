@@ -70,7 +70,7 @@ impl Sb {
         c.env("HOME", &self.root)
             .env("XDG_STATE_HOME", r("state"))
             .env("XDG_CONFIG_HOME", r("config"))
-            .env("AGENT_OWNER", "o")
+            .env("FOREMAIN_OWNER", "o")
             .env("FOREMAIN_BUS", "w")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -119,7 +119,7 @@ fn a_ready_verdict_on_the_bus_turns_it_on_and_changes_requested_does_not() {
     let post = sb.cmd(
         &sb.repo(),
         &[
-            ("AGENT_NAME", "reviewer-1"),
+            ("FOREMAIN_AGENT_NAME", "reviewer-1"),
             ("FOREMAIN_SESSION_ID", "rev-sid"),
         ],
         &[

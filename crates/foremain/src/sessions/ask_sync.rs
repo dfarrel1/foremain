@@ -221,9 +221,7 @@ pub fn remote_open<'a>(
 /// when one is and it does not open.
 pub fn open(env: &Env, dir: &Path) -> Result<Option<Opened>, String> {
     // Outside a git repository, with no bus named, nothing declares one.
-    if env.first(&["FOREMAIN_BUS", "AGENT_BUS"]).is_none()
-        && foremain_bus::location::git_roots(dir).is_none()
-    {
+    if env.first(&["FOREMAIN_BUS"]).is_none() && foremain_bus::location::git_roots(dir).is_none() {
         return Ok(None);
     }
     let (_, source) =

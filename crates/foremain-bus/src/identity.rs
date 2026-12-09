@@ -32,24 +32,23 @@ pub struct Identity {
 }
 
 /// Variables that carry an explicit session ID, in the order read.
-pub const SESSION_VARS: [&str; 2] = ["FOREMAIN_SESSION_ID", "AGENT_SESSION_ID"];
+pub const SESSION_VARS: [&str; 1] = ["FOREMAIN_SESSION_ID"];
 
-/// `FOREMAIN_SESSION_ID`, `AGENT_SESSION_ID`, `CLAUDE_SESSION_ID`,
+/// `FOREMAIN_SESSION_ID`, `CLAUDE_SESSION_ID`,
 /// `CLAUDE_CODE_SESSION_ID`, then `p<parent process id>`.
 pub fn session_id(env: &Env) -> String {
     env.first(&[
         SESSION_VARS[0],
-        SESSION_VARS[1],
         "CLAUDE_SESSION_ID",
         "CLAUDE_CODE_SESSION_ID",
     ])
     .map_or_else(|| format!("p{}", env.ppid), String::from)
 }
 
-/// `FOREMAIN_HARNESS`, `AGENT_PROVIDER`, else `claude-code` when a Claude Code
+/// `FOREMAIN_HARNESS`, else `claude-code` when a Claude Code
 /// variable is set, else empty.
 pub fn provider(env: &Env) -> String {
-    if let Some(v) = env.first(&["FOREMAIN_HARNESS", "AGENT_PROVIDER"]) {
+    if let Some(v) = env.first(&["FOREMAIN_HARNESS"]) {
         return v.into();
     }
     if env
@@ -82,10 +81,10 @@ pub fn hostname(env: &Env) -> String {
     }
 }
 
-/// `AGENT_OWNER`, `WORK_OWNER`, the local part of git `user.email`, `$USER`,
+/// `FOREMAIN_OWNER`, the local part of git `user.email`, `$USER`,
 /// then the host name.
 pub fn owner(env: &Env, dir: &Path) -> String {
-    if let Some(v) = env.first(&["FOREMAIN_OWNER", "AGENT_OWNER", "WORK_OWNER"]) {
+    if let Some(v) = env.first(&["FOREMAIN_OWNER"]) {
         return v.into();
     }
     if let Some(e) = git_out(dir, &["config", "user.email"]).filter(|e| !e.is_empty()) {
@@ -107,7 +106,7 @@ pub fn reader(env: &Env, dir: &Path, cfg: &Config) -> Identity {
     let mut id = Identity {
         session_id: session_id(env),
         provider: provider(env),
-        agent: env.get("AGENT_NAME").unwrap_or_default().into(),
+        agent: env.get("FOREMAIN_AGENT_NAME").unwrap_or_default().into(),
         party: cfg.party.clone(),
         cwd: dir.to_string_lossy().into_owned(),
         ..Identity::default()
@@ -126,7 +125,7 @@ pub fn current(env: &Env, dir: &Path, cfg: &Config) -> Identity {
     let mut id = Identity {
         session_id: session_id(env),
         provider: provider(env),
-        agent: env.get("AGENT_NAME").unwrap_or_default().into(),
+        agent: env.get("FOREMAIN_AGENT_NAME").unwrap_or_default().into(),
         owner: owner(env, dir),
         party: cfg.party.clone(),
         host: cfg.machine.clone(),
@@ -170,12 +169,6 @@ mod tests {
         );
         env.set("CLAUDE_SESSION_ID", "c");
         assert_eq!(session_id(&env), "c");
-        env.set("AGENT_SESSION_ID", "neutral");
-        env.set("AGENT_PROVIDER", "codex");
-        assert_eq!(
-            (session_id(&env), provider(&env)),
-            ("neutral".into(), "codex".into())
-        );
         env.set("FOREMAIN_SESSION_ID", "fm");
         env.set("FOREMAIN_HARNESS", "pi");
         assert_eq!(
@@ -188,9 +181,7 @@ mod tests {
             ("p1".into(), String::new())
         );
         let d = tempfile::tempdir().unwrap();
-        let mut env = Env::from_pairs([("WORK_OWNER", "w")]);
-        assert_eq!(owner(&env, d.path()), "w");
-        env.set("AGENT_OWNER", "a");
-        assert_eq!(owner(&env, d.path()), "a");
+        let env = Env::from_pairs([("FOREMAIN_OWNER", "f")]);
+        assert_eq!(owner(&env, d.path()), "f");
     }
 }

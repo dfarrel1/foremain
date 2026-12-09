@@ -10,8 +10,7 @@
 //! ```
 //!
 //! or `FOREMAIN_WAIT_GUARD=on` in the session's environment. Off again, ahead
-//! of the config: `FOREMAIN_WAIT_GUARD=off`, or the earlier guard's
-//! `AGENT_WAIT_GUARD=off` or file `${XDG_CONFIG_HOME}/agent-workflow/wait-guard-off`.
+//! of the config: `FOREMAIN_WAIT_GUARD=off`.
 //! A call with no time limit of its own gets `BASH_DEFAULT_TIMEOUT_MS`, else
 //! Claude Code's 120 s.
 
@@ -49,19 +48,10 @@ fn configured(env: &HookEnv) -> bool {
 
 /// The guard is on for this hook run.
 pub(super) fn on(env: &HookEnv) -> bool {
-    let set = env
-        .first(&["FOREMAIN_WAIT_GUARD", "AGENT_WAIT_GUARD"])
-        .and_then(switch);
-    if set == Some(false) {
-        return false;
+    match env.first(&["FOREMAIN_WAIT_GUARD"]).and_then(switch) {
+        Some(set) => set,
+        None => configured(env),
     }
-    if env
-        .config_dir()
-        .is_some_and(|c| c.join("agent-workflow/wait-guard-off").is_file())
-    {
-        return false;
-    }
-    set == Some(true) || configured(env)
 }
 
 /// Decide a shell call. `None` allows, including when the guard is off and

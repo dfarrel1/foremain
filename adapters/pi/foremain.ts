@@ -13,9 +13,9 @@
  * | session_before_compact           | context.compact  |
  * | session_shutdown                 | session.end      |
  *
- * It sets FOREMAIN_HARNESS=pi and FOREMAIN_SESSION_ID=<pi session id> (and the
- * AGENT_* names today's bus tools read) in pi's environment, so `foremain`
- * commands run from pi's bash tool post, read and raise asks as this session.
+ * It sets FOREMAIN_HARNESS=pi and FOREMAIN_SESSION_ID=<pi session id> in pi's
+ * environment, so `foremain` commands run from pi's bash tool post, read and
+ * raise asks as this session.
  *
  * Installed by `foremain adapter install pi --apply`; removed by
  * `foremain adapter uninstall pi --apply`. Do not edit: install replaces this
@@ -122,8 +122,6 @@ export default function (pi: ExtensionAPI) {
 		const id = ctx.sessionManager.getSessionId();
 		process.env.FOREMAIN_HARNESS = "pi";
 		process.env.FOREMAIN_SESSION_ID = id;
-		process.env.AGENT_PROVIDER = "pi";
-		process.env.AGENT_SESSION_ID = id;
 	});
 
 	pi.on("before_agent_start", async (event, ctx) => {

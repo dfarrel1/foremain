@@ -23,7 +23,7 @@ fn foremain(f: &Fixture, dir: &Path, args: &[&str]) -> Output {
         .env("GIT_AUTHOR_EMAIL", "t@example.com")
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .env("AGENT_OWNER", "alice")
+        .env("FOREMAIN_OWNER", "alice")
         .stdin(Stdio::null())
         .output()
         .unwrap()

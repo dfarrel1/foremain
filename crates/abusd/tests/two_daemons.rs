@@ -12,11 +12,9 @@ use std::time::Duration;
 #[test]
 fn internal_sync_between_two_daemons() {
     let pa = free_port();
-    // Version 1 layout on: the internal file is the version 1 file, linked
-    // from the new path (legacy: true in config.yaml).
-    let mut a = Node::new_legacy("a", "p1", "alpha");
-    let mut b = Node::new_legacy("b", "p1", "beta");
-    let mut c = Node::new_legacy("c", "p1", "gamma");
+    let mut a = Node::new("a", "p1", "alpha");
+    let mut b = Node::new("b", "p1", "beta");
+    let mut c = Node::new("c", "p1", "gamma");
     a.set_trust(&[&a, &b]);
     b.set_trust(&[&a, &b]);
     c.set_trust(&[&a, &b, &c]);
@@ -122,14 +120,6 @@ fn internal_sync_between_two_daemons() {
     sa.sort_unstable();
     sb.sort_unstable();
     assert_eq!(sa, sb, "A and B hold different sets");
-
-    // The new path links to the version 1 file.
-    let link = a
-        .home
-        .join("state/agent-bus/buses")
-        .join(BUS)
-        .join("internal.jsonl");
-    assert_eq!(fs::read_link(&link).unwrap(), a.file("internal"));
 }
 
 /// Two parties linked for one shared space: shared events cross, internal

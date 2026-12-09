@@ -24,8 +24,6 @@ cargo install --path crates/foremain --locked
 cargo install --path crates/abusd --locked
 ```
 
-The binary answers as `work` for the track verbs when it is called by that name: `ln -s foremain ~/.cargo/bin/work` (or `~/.local/bin/work`).
-
 **2. Put the install directory on your PATH** if it is not already: `~/.local/bin` for the script (it says when it is missing), `~/.cargo/bin` from source. Add the line to your shell's startup file and open a new shell:
 
 ```sh
