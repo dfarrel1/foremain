@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::actual::{Finding, Order, PrFacts, StageClaim};
+use super::actual::{Finding, Order, PrFacts, StageClaim, Take};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
@@ -126,6 +126,8 @@ pub struct Inputs {
     pub orders: BTreeMap<String, Order>,
     /// The latest stage claim per node, from `claims.jsonl`.
     pub claims: BTreeMap<String, StageClaim>,
+    /// The latest take per node, from `claims.jsonl`.
+    pub takes: BTreeMap<String, Take>,
 }
 
 /// How a node stands.
@@ -404,6 +406,9 @@ pub struct NodeStatus {
     /// it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<ClaimStatus>,
+    /// Who took it over, and when: the automatic remedies are stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<Take>,
 }
 
 /// One kind of work in the status.
@@ -531,6 +536,11 @@ fn untracked(g: &WorkGraph, st: &State, inp: &Inputs, wake: f64) -> Vec<Untracke
             inp.claims
                 .values()
                 .map(|c| (c.node.as_str(), "claim", c.by.as_str(), c.at)),
+        )
+        .chain(
+            inp.takes
+                .values()
+                .map(|t| (t.node.as_str(), "take", t.by.as_str(), t.at)),
         );
     for (node, what, by, at) in lines.filter(|l| !known(l.0)) {
         if out.get(node).is_none_or(|u| u.at <= at) {
@@ -778,6 +788,18 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         .collect();
     let pl = plan_with(g, &done, &ready, now, &remaining_of);
 
+    // A node a person took over is theirs.
+    for (id, t) in &inp.takes {
+        if let Some(r) = st.nodes.get_mut(id)
+            && r.owner.as_deref() != Some(t.by.as_str())
+        {
+            r.owner = Some(t.by.clone());
+            r.rung = 0;
+            r.rung_at = None;
+            log(id, "take", format!("{} took it over", t.by));
+        }
+    }
+
     // Nodes held by an owner this pass, for the claim rule.
     let mut holding: BTreeSet<String> = BTreeSet::new();
     for n in &g.nodes {
@@ -819,8 +841,12 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         };
         let owner = owner_of(n, run);
         let expected = run.expected.unwrap_or_else(|| WorkGraph::expected_kind(n));
-        probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
-        remedy_step(g, n, run, &owner, inp, &mut actions, &mut log);
+        // No automatic remedy for a node a person took over.
+        let taken = inp.takes.contains_key(&n.id);
+        if !taken {
+            probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
+            remedy_step(g, n, run, &owner, inp, &mut actions, &mut log);
+        }
 
         // New artifacts: newer than the newest seen.
         let seen = run.last.as_ref().map_or(i64::MIN, |a| a.at);
@@ -907,6 +933,8 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
                 if !matches!(run.outcome, Outcome::OnTrack | Outcome::Diverged) {
                     run.outcome = Outcome::OnTrack;
                 }
+            } else if taken {
+                run.outcome = Outcome::Silent;
             } else {
                 run.outcome = Outcome::Silent;
                 ladder(
@@ -1675,6 +1703,7 @@ fn status(
                     acked_at: acked_at(r, o),
                     unacked: unacked(g, n, r, Some(o), now),
                 }),
+                taken: inp.takes.get(id).cloned(),
                 claim: inp.claims.get(id).map(|c| ClaimStatus {
                     claim: c.clone(),
                     verified: c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
@@ -2195,6 +2224,55 @@ mod tests {
         let p5 = reconcile(&g, &p4.state, &i);
         assert_eq!(p5.state.nodes["fix"].rung, 0);
         assert_eq!(p5.state.nodes["fix"].outcome, Outcome::OnTrack);
+    }
+
+    #[test]
+    fn a_node_taken_over_by_a_person_gets_no_automatic_remedy() {
+        use crate::actual::Take;
+        let g = graph("");
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let take = |i: &mut Inputs| {
+            i.takes.insert(
+                "fix".into(),
+                Take {
+                    node: "fix".into(),
+                    claim: "take".into(),
+                    by: "person:bo".into(),
+                    at: T0 + M,
+                },
+            );
+        };
+        let mut i = at(T0 + 31 * M);
+        take(&mut i);
+        let p1 = reconcile(&g, &p0.state, &i);
+        // Silent, as without the take, but nothing is done about it.
+        assert_eq!(p1.state.nodes["fix"].outcome, Outcome::Silent);
+        assert_eq!(p1.state.nodes["fix"].owner.as_deref(), Some("person:bo"));
+        assert!(
+            kinds(&p1).iter().all(|k| *k == "suggest"),
+            "{:?}",
+            p1.actions
+        );
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.what == "take" && a.detail == "person:bo took it over")
+        );
+        let row = p1.status.nodes.iter().find(|n| n.id == "fix").unwrap();
+        assert_eq!(row.owner, "person:bo");
+        assert_eq!(row.taken.as_ref().unwrap().by, "person:bo");
+        let text = surprise::explain(&p1.status, "fix").unwrap();
+        assert!(text.contains("taken:  by person:bo"), "{text}");
+        // Past every rung: still nothing, and the take is logged once.
+        let mut i = at(T0 + 120 * M);
+        take(&mut i);
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert!(
+            kinds(&p2).iter().all(|k| *k == "suggest"),
+            "{:?}",
+            p2.actions
+        );
+        assert!(!p2.audit.iter().any(|a| a.what == "take"));
     }
 
     #[test]
