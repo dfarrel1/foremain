@@ -121,23 +121,19 @@ pub(crate) struct Conf {
     include_text: bool,
 }
 
-pub(crate) fn conf(paths: &foremain_sys::paths::Paths) -> Result<Conf, String> {
-    let Ok(dir) = paths.config() else {
-        return Ok(Conf::default());
-    };
-    let p = dir.join("config.yaml");
-    let text = match std::fs::read_to_string(&p) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Conf::default()),
-        Err(e) => return Err(format!("{}: {e}", p.display())),
-    };
-    parse_conf(&text).map_err(|e| format!("{}: {e}", p.display()))
+pub(crate) fn conf(user_config: &crate::user_config::Loaded) -> Result<Conf, String> {
+    Ok(conf_of(&user_config.required()?))
 }
 
+#[cfg(test)]
 fn parse_conf(text: &str) -> Result<Conf, String> {
-    let v: serde_norway::Value = serde_norway::from_str(text).map_err(|e| e.to_string())?;
+    foremain_core::user_config::UserConfig::parse(text).map(|c| conf_of(&c))
+}
+
+fn conf_of(user: &foremain_core::user_config::UserConfig) -> Conf {
+    let v = user.doc();
     let Some(s) = v.get("serve") else {
-        return Ok(Conf::default());
+        return Conf::default();
     };
     let get = |k: &str| s.get(k).and_then(|x| x.as_str()).map(str::to_owned);
     let push = s.get("push");
@@ -145,7 +141,7 @@ fn parse_conf(text: &str) -> Result<Conf, String> {
         o.and_then(|p| p.get("include_text"))
             .and_then(serde_norway::Value::as_bool)
     };
-    Ok(Conf {
+    Conf {
         listen: get("listen"),
         origin: get("origin"),
         tls: s.get("tls").is_some_and(|t| !t.is_null()),
@@ -169,7 +165,7 @@ fn parse_conf(text: &str) -> Result<Conf, String> {
                     .filter_map(|x| x.as_str().map(str::to_owned))
                     .collect()
             }),
-    })
+    }
 }
 
 fn fail(cmd: &str, e: &str) -> ExitCode {
@@ -198,9 +194,9 @@ fn origin(m: &ArgMatches, c: &Conf) -> Result<String, String> {
 }
 
 /// Run `foremain serve ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let paths = foremain_sys::paths::Paths::from_process();
-    let c = match conf(&paths) {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+    let paths = ctx.vars.paths();
+    let c = match conf(ctx.user_config()) {
         Ok(c) => c,
         Err(e) => return fail("", &e),
     };

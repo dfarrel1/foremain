@@ -30,11 +30,6 @@ fn readers(root: &Path) -> String {
         ("HOME", home_s.as_str()),
         ("XDG_CONFIG_HOME", cfg_s.as_str()),
     ]);
-    let paths = foremain_sys::paths::Paths::from_lookup(|k| match k {
-        "HOME" => Some(home_s.clone()),
-        "XDG_CONFIG_HOME" => Some(cfg_s.clone()),
-        _ => None,
-    });
     let loaded = crate::user_config::load(&foremain_sys::ctx::Vars::from_pairs([
         ("HOME", home_s.as_str()),
         ("XDG_CONFIG_HOME", cfg_s.as_str()),
@@ -95,12 +90,12 @@ fn readers(root: &Path) -> String {
     row(
         "serve, notify.include_text",
         "serve_cmd::conf",
-        format!("{:#?}", crate::serve_cmd::conf(&paths)),
+        format!("{:#?}", crate::serve_cmd::conf(&loaded)),
     );
     row(
         "retention.days",
         "retention_cmd::period",
-        format!("{:#?}", crate::retention_cmd::period(None, &fm)),
+        format!("{:#?}", crate::retention_cmd::period(None, &loaded, &fm)),
     );
     row(
         "review.inchworm",

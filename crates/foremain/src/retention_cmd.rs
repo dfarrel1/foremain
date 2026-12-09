@@ -96,17 +96,15 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, want: &dyn Fn(&str) -> bool) {
 /// `config` (`${XDG_CONFIG_HOME}/foremain`).
 pub(crate) fn period(
     flag: Option<u32>,
+    user_config: &crate::user_config::Loaded,
     config: &Path,
 ) -> Result<Option<(u32, retention::Source)>, String> {
     if let Some(d) = flag {
         return Ok(Some((d, retention::Source::Flag)));
     }
     let file = config.join("config.yaml");
-    let user = match fs::read_to_string(&file) {
-        Ok(t) => retention::user_days(&t).map_err(|e| format!("{}: {e}", file.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("{}: {e}", file.display())),
-    };
+    let user = retention::user_days_in(&user_config.required()?)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     let team = fs::read_to_string(config.join("converged/team/directory.json"))
         .ok()
         .and_then(|t| retention::team_days(&t));
@@ -226,7 +224,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
         .filter(|s| s.starts_with('/'))
         .map_or_else(|| ctx.home.join(".config"), PathBuf::from)
         .join("foremain");
-    let found = period(None, &config);
+    let found = period(None, &crate::user_config::load(ctx.env.vars()), &config);
     if matches!(found, Ok(None)) {
         return None;
     }
@@ -262,8 +260,8 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     ))
 }
 
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let paths = foremain_sys::paths::Paths::from_process();
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+    let paths = ctx.vars.paths();
     // Paths::state and ::config name foremAIn's own directories; the bus
     // lives beside foremAIn's state, under the same XDG_STATE_HOME.
     let (Ok(own_state), Ok(own_config)) = (paths.state(), paths.config()) else {
@@ -272,7 +270,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     let state = own_state.parent().unwrap_or(&own_state).to_path_buf();
     let config_file = own_config.join("config.yaml");
-    let (days, source) = match period(m.get_one::<u32>("days").copied(), &own_config) {
+    let user_config = crate::user_config::load(&ctx.vars);
+    let (days, source) = match period(m.get_one::<u32>("days").copied(), &user_config, &own_config)
+    {
         Ok(Some(d)) => d,
         Ok(None) => {
             println!(
