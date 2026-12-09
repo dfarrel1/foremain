@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use foremain_workgraph::ArtifactKind;
-use foremain_workgraph::actual::{HeadRun, PinMove, Verdict, Word, parse_verdict};
+use foremain_workgraph::actual::{HeadRun, PinMove, QueueEntry, Verdict, Word, parse_verdict};
 use foremain_workgraph::reconcile::Artifact;
 use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,9 @@ pub struct PrView {
     /// Why the checks at the head could not be read.
     pub checks_error: String,
 }
+
+/// The GraphQL query for a pull request's merge-queue entry.
+pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){mergeQueueEntry{position state enqueuedAt}}}}";
 
 /// The fields `pr` asks `gh pr view` for.
 pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
@@ -418,6 +421,39 @@ impl<'a> Gh<'a> {
         }
         out.reverse();
         Ok(out)
+    }
+
+    /// A pull request's entry in its base branch's merge queue; `None` when
+    /// it is not queued or the repository has no merge queue.
+    pub fn queue(&mut self, pr: &PrRef) -> Result<Option<QueueEntry>, String> {
+        let (owner, name) = pr.repo.split_once('/').unwrap_or((&pr.repo, ""));
+        let args: Vec<String> = vec![
+            "api".into(),
+            "graphql".into(),
+            "-f".into(),
+            format!("query={QUEUE_QUERY}"),
+            "-F".into(),
+            format!("owner={owner}"),
+            "-F".into(),
+            format!("name={name}"),
+            "-F".into(),
+            format!("n={}", pr.number),
+        ];
+        let Some(body) = self.get(&args, |_| false)? else {
+            return Ok(None);
+        };
+        let v: Value = serde_json::from_str(&body).map_err(|e| format!("merge queue {pr}: {e}"))?;
+        if let Some(e) = v.get("errors").and_then(|e| e.get(0)) {
+            return Err(format!("merge queue {pr}: {}", s(e, "message")));
+        }
+        let e = v
+            .pointer("/data/repository/pullRequest/mergeQueueEntry")
+            .filter(|e| !e.is_null());
+        Ok(e.map(|e| QueueEntry {
+            position: e.get("position").and_then(Value::as_i64).unwrap_or(0),
+            state: s(e, "state"),
+            at: e.get("enqueuedAt").and_then(ts).unwrap_or(0),
+        }))
     }
 
     /// The pin files a pull request changes (names ending `.ref`), and the
@@ -818,6 +854,41 @@ mod tests {
         assert_eq!(p.artifacts[0].by, "w0");
         assert_eq!(p.artifacts[0].refs, ["acme/lib#4"]);
         assert_eq!(p.artifacts[1].refs, ["acme/app#9"]);
+    }
+
+    #[test]
+    fn a_merge_queue_entry_is_read_and_its_absence_is_none() {
+        let r = PrRef::parse("acme/app#7").unwrap();
+        let k = format!("api graphql -f query={QUEUE_QUERY} -F owner=acme -F name=app -F n=7");
+        let mut api = Canned::default();
+        api.answers.insert(
+            k.clone(),
+            Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":{"position":2,"state":"AWAITING_CHECKS","enqueuedAt":"2026-12-05T20:00:00Z"}}}}}"#.into()),
+        );
+        let mut cache = Cache::default();
+        let e = Gh::new(&mut api, &mut cache, 0, 300, 5)
+            .queue(&r)
+            .unwrap()
+            .unwrap();
+        assert_eq!((e.position, e.state.as_str()), (2, "AWAITING_CHECKS"));
+        assert!(e.at > 0);
+        let mut api = Canned::default();
+        api.answers.insert(
+            k.clone(),
+            Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":null}}}}"#.into()),
+        );
+        let mut cache = Cache::default();
+        assert_eq!(Gh::new(&mut api, &mut cache, 0, 300, 5).queue(&r), Ok(None));
+        let mut api = Canned::default();
+        api.answers.insert(
+            k,
+            Some(r#"{"errors":[{"message":"Could not resolve to a PullRequest"}]}"#.into()),
+        );
+        let mut cache = Cache::default();
+        let err = Gh::new(&mut api, &mut cache, 0, 300, 5)
+            .queue(&r)
+            .unwrap_err();
+        assert!(err.contains("Could not resolve"), "{err}");
     }
 
     #[test]
