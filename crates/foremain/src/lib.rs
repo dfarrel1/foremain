@@ -432,7 +432,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Pull this machine's desired state from a signed git repo and converge",
         verbs: &["init", "status", "service"],
         command: |_| converge_cmd::command(),
-        run: |m, _, _| Code::Process(converge_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(converge_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "team",
@@ -448,7 +448,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
         verbs: &["status", "pr", "note"],
         command: |_| forge_cmd::command(),
-        run: |m, ctx, _| Code::Process(forge_cmd::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(forge_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "drive",
