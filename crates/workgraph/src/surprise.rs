@@ -766,6 +766,23 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
         )),
         None => out.push_str("  surprise: not scored\n"),
     }
+    out.push_str(&explain_claims(n));
+    for f in
+        n.pr.as_ref()
+            .map_or_default(crate::actual::PrFacts::findings)
+    {
+        out.push_str(&format!(
+            "  differs: {}\n  remedy: {}\n",
+            f.text(),
+            f.remedy()
+        ));
+    }
+    Some(out)
+}
+
+/// A node's order, stage claim and merge-queue entry, one line each.
+fn explain_claims(n: &NodeStatus) -> String {
+    let mut out = String::new();
     if let Some(o) = &n.order {
         let ack = match o.acked_at {
             Some(t) => format!("acknowledged {}", utc_seconds(t)),
@@ -795,17 +812,20 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
             c.claim.by,
         ));
     }
-    for f in
-        n.pr.as_ref()
-            .map_or_default(crate::actual::PrFacts::findings)
-    {
-        out.push_str(&format!(
-            "  differs: {}\n  remedy: {}\n",
-            f.text(),
-            f.remedy()
-        ));
+    if let Some(p) = &n.pr {
+        if let Some(q) = &p.queue {
+            out.push_str(&format!(
+                "  queue:  {} at position {} ({}) since {}\n",
+                p.pr,
+                q.position,
+                q.state,
+                utc_seconds(q.at)
+            ));
+        } else if !p.queue_error.is_empty() {
+            out.push_str(&format!("  queue:  unknown: {}\n", p.queue_error));
+        }
     }
-    Some(out)
+    out
 }
 
 fn explain_lead(s: &Status, l: &LeadStatus) -> String {
