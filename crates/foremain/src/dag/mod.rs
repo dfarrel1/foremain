@@ -17,6 +17,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_workgraph::actual::{STAGES, StageClaim};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
 use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub const BUILT: &[&str] = &[
     "drift",
     "reconcile",
     "order",
+    "claim",
     "approve",
 ];
 
@@ -325,6 +327,7 @@ pub fn pass(
         probes,
         prs,
         orders: read_orders(&dir).map_err(e1)?,
+        claims: read_claims(&dir).map_err(e1)?,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -455,28 +458,101 @@ pub fn read_drift_lines(dir: &Path) -> Result<Vec<surprise::DriftLine>, String> 
     }
 }
 
-/// The latest order per node in `claims.jsonl`; lines that are not orders
-/// are kept for the claims that follow and passed over here.
+/// `claims.jsonl` of a program, empty when there is none.
+fn claims_text(dir: &Path) -> Result<String, String> {
+    let p = dir.join("claims.jsonl");
+    match std::fs::read_to_string(&p) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+/// The latest line per node of one claim kind, keyed by node; lines of
+/// other kinds are passed over.
+fn latest<T: serde::de::DeserializeOwned>(
+    text: &str,
+    kind: &str,
+    key: impl Fn(&T) -> (&str, &str, i64),
+) -> BTreeMap<String, T> {
+    let mut out: BTreeMap<String, T> = BTreeMap::new();
+    for c in text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<T>(l).ok())
+    {
+        let (node, claim, at) = key(&c);
+        if claim != kind {
+            continue;
+        }
+        if out.get(node).is_none_or(|e| key(e).2 <= at) {
+            out.insert(node.to_owned(), c);
+        }
+    }
+    out
+}
+
+/// The latest order per node in `claims.jsonl`.
 pub fn read_orders(
     dir: &Path,
 ) -> Result<BTreeMap<String, foremain_workgraph::actual::Order>, String> {
-    let p = dir.join("claims.jsonl");
-    let text = match std::fs::read_to_string(&p) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(e) => return Err(format!("{}: {e}", p.display())),
-    };
-    let mut out: BTreeMap<String, foremain_workgraph::actual::Order> = BTreeMap::new();
-    for o in text
-        .lines()
-        .filter_map(|l| serde_json::from_str::<foremain_workgraph::actual::Order>(l).ok())
-        .filter(|o| o.claim == "order")
-    {
-        if out.get(&o.node).is_none_or(|e| e.at <= o.at) {
-            out.insert(o.node.clone(), o);
-        }
+    Ok(latest(
+        &claims_text(dir)?,
+        "order",
+        |o: &foremain_workgraph::actual::Order| (&o.node, &o.claim, o.at),
+    ))
+}
+
+/// The latest stage claim per node in `claims.jsonl`.
+pub fn read_claims(dir: &Path) -> Result<BTreeMap<String, StageClaim>, String> {
+    Ok(latest(&claims_text(dir)?, "stage", |c: &StageClaim| {
+        (&c.node, &c.claim, c.at)
+    }))
+}
+
+/// Record a stage claim for a node in `claims.jsonl` and the audit log.
+/// The next pass checks it against the artifacts: a `done` or `merged`
+/// claim they do not bear out counts as `claimed_not_verified`.
+pub fn claim(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    stage: &str,
+    by: &str,
+    now: i64,
+) -> Result<StageClaim, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    if g.node(node).is_none() {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
     }
-    Ok(out)
+    if !STAGES.contains(&stage) {
+        return Err(vec![format!(
+            "{stage} is not a stage: one of {}",
+            STAGES.join(", ")
+        )]);
+    }
+    let c = StageClaim {
+        node: node.to_owned(),
+        claim: "stage".into(),
+        stage: stage.to_owned(),
+        at: now,
+        by: by.to_owned(),
+        read: "foremain dag claim".into(),
+    };
+    let dir = state_dir(state_root, &g.program);
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "claim".into(),
+        detail: format!("stage {stage}"),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&c)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(c)
 }
 
 /// Give a node's owner an order (docs/drift.md, claims and orders): deliver
@@ -843,6 +919,13 @@ pub fn command() -> Command {
                 .arg(Arg::new("text").long("text").value_name("TEXT").help("The order; default names the node and asks for the acknowledgement")),
         )
         .subcommand(
+            Command::new("claim")
+                .about("Record that a node reached a stage; a pass counts a done or merged claim the artifacts do not bear out as claimed_not_verified")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true))
+                .arg(Arg::new("stage").required(true).value_parser(clap::builder::PossibleValuesParser::new(STAGES))),
+        )
+        .subcommand(
             Command::new("approve")
                 .about("Record a manual node's approval by the person running this; refused unless they are its approver")
                 .arg(file_arg())
@@ -955,6 +1038,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             }
         }
         Some(("order", sm)) => order_cmd(sm, &file(sm)),
+        Some(("claim", sm)) => claim_cmd(sm, &file(sm)),
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
@@ -1046,6 +1130,29 @@ fn order_cmd(sm: &ArgMatches, file: &Path) -> ExitCode {
     ) {
         Ok(o) => {
             println!("{}: order to {}: {}", o.node, o.to, o.delivery);
+            ExitCode::SUCCESS
+        }
+        Err(p) => refused(&p),
+    }
+}
+
+fn claim_cmd(sm: &ArgMatches, file: &Path) -> ExitCode {
+    let (ctx, _) = match ctx_or_exit() {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = std::env::current_dir().unwrap_or_else(|_| ctx.home.clone());
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match claim(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        sm.get_one::<String>("stage").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(c) => {
+            println!("{}: claim stage {} recorded", c.node, c.stage);
             ExitCode::SUCCESS
         }
         Err(p) => refused(&p),
