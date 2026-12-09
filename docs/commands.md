@@ -15,6 +15,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 | Forge and convergence | `foremain forge status\|pr\|note`, `foremain converge`, `converge init\|status` |
 | Account-holding drive (written) | `foremain drive grant\|revoke\|list\|tick\|approve` on the computer that holds the accounts; `drive start\|send\|stop\|follow` from another computer of the same party ([design 42](design.md)) |
 | Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
+| Pages people answer | `foremain leaf build\|check\|get\|open\|wait\|events\|answer\|explain`: an agent makes a page from JSON, a person answers it in a browser or on a phone (`open --phone`), the agent reads the answer as a `leaf.event.v1` line; refusals are `LEAF-` codes ([foreleaf.md](foreleaf.md), [leaf-errors.md](leaf-errors.md)) |
 | Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
 | Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
 
