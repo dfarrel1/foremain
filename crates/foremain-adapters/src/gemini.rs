@@ -30,6 +30,20 @@ use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Gemini.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::Gemini,
+    program: "gemini",
+    target_version: Some(TARGET_VERSION),
+    pre_tool_matcher: Some(PRE_TOOL_MATCHER),
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: None,
+    skills_dir: Some(".agents/skills"),
+    scratch_root: None,
+};
+
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)
 /// and tool names this adapter follows.
 pub const TARGET_VERSION: &str = "0.68";

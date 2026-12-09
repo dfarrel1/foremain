@@ -43,6 +43,20 @@ use crate::common::{self, str_field};
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Hermes.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::Hermes,
+    program: "hermes",
+    target_version: Some(TARGET_VERSION),
+    pre_tool_matcher: Some(TOOL_MATCHER),
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: None,
+    skills_dir: None,
+    scratch_root: None,
+};
+
 /// The Hermes Agent version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.22.5";
 

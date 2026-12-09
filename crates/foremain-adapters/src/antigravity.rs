@@ -43,6 +43,20 @@ use crate::common::{self, first_bool, first_str, str_field};
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Antigravity.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::Antigravity,
+    program: "agy",
+    target_version: Some(TARGET_VERSION),
+    pre_tool_matcher: Some(PRE_TOOL_MATCHER),
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: None,
+    skills_dir: Some(".gemini/config/skills"),
+    scratch_root: None,
+};
+
 /// The agy version whose hook reference and tool names this adapter follows.
 pub const TARGET_VERSION: &str = "1.5.21";
 
