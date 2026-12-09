@@ -347,12 +347,13 @@ pub fn matching_end(toks: &[Tok], at: usize) -> Option<usize> {
 }
 
 /// The visible text between two byte offsets: tags removed, references
-/// decoded, whitespace collapsed and trimmed.
+/// decoded, whitespace collapsed and trimmed. `toks` are in page order, so
+/// only the tokens inside the range are read.
 pub fn text_between(s: &str, toks: &[Tok], from: usize, to: usize) -> String {
     let mut out = String::new();
-    for t in toks {
+    let first = toks.partition_point(|t| t.span().0 < from);
+    for t in toks[first..].iter().take_while(|t| t.span().0 < to) {
         if let Tok::Text { start, end, .. } = t
-            && *start >= from
             && *end <= to
             && !s[*start..*end].starts_with("<!")
         {
@@ -366,6 +367,26 @@ pub fn text_between(s: &str, toks: &[Tok], from: usize, to: usize) -> String {
 /// Collapse runs of whitespace to one space and trim.
 pub fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where each line of a text starts, to find the line of many offsets.
+#[derive(Debug)]
+pub struct Lines(Vec<usize>);
+
+impl Lines {
+    /// The line starts of `s`.
+    pub fn new(s: &str) -> Lines {
+        Lines(
+            std::iter::once(0)
+                .chain(s.match_indices('\n').map(|(i, _)| i + 1))
+                .collect(),
+        )
+    }
+
+    /// The 1-based line of byte offset `at`.
+    pub fn of(&self, at: usize) -> usize {
+        self.0.partition_point(|&p| p <= at)
+    }
 }
 
 /// The 1-based line of byte offset `at`.
