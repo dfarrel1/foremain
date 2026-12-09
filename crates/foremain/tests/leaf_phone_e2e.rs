@@ -265,7 +265,11 @@ fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
     let (code, _) = wait_exit(&mut open, Duration::from_secs(30))
         .expect("leaf open did not exit within 30 s of the send");
     let got: Vec<(u128, String)> = out_rx.iter().collect();
-    let printed: String = got.iter().map(|(_, l)| format!("{l}\n")).collect();
+    let printed: String = got
+        .iter()
+        .map(|(_, l)| l.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(code, 0, "leaf open exited {code}; stdout: {printed}");
     let printed_ms = got
         .iter()
