@@ -235,6 +235,18 @@ pub fn pass(
             state: r.state,
         })
         .collect();
+    // Stage claims the owners posted on the bus since the last pass; each
+    // message is read once, so each is recorded once.
+    let posted = read::bus_claims(
+        &g,
+        &|n| {
+            st.nodes
+                .get(&n.id)
+                .and_then(|r| r.owner.clone())
+                .unwrap_or_else(|| n.owner.clone())
+        },
+        &w.bus,
+    );
     let (checks, artifacts, probes, history, prs) = {
         let mut src = Sources {
             gh: Gh::new(w.api, &mut cache, o.now, o.ttl, o.budget),
@@ -315,7 +327,15 @@ pub fn pass(
         probes,
         prs,
         orders: read_orders(&dir).map_err(e1)?,
-        claims: read_claims(&dir).map_err(e1)?,
+        claims: {
+            let mut c = read_claims(&dir).map_err(e1)?;
+            for p in &posted {
+                if c.get(&p.node).is_none_or(|e| e.at <= p.at) {
+                    c.insert(p.node.clone(), p.clone());
+                }
+            }
+            c
+        },
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -390,6 +410,7 @@ pub fn pass(
         write_json(&dir.join("cache.json"), &cache).map_err(e1)?;
         append_audit(&dir.join("audit.jsonl"), &audit).map_err(e1)?;
         append_jsonl(&dir.join("claims.jsonl"), &orders).map_err(e1)?;
+        append_jsonl(&dir.join("claims.jsonl"), &posted).map_err(e1)?;
         if let Some(d) = &p.status.drift {
             append_jsonl(
                 &dir.join("drift.jsonl"),
@@ -525,6 +546,7 @@ pub fn claim(
         at: now,
         by: by.to_owned(),
         read: "foremain dag claim".into(),
+        head: String::new(),
     };
     let dir = state_dir(state_root, &g.program);
     let line = AuditLine {
