@@ -653,6 +653,13 @@
           "description": "The node.",
           "type": "string"
         },
+        "remedy": {
+          "description": "For an order the pass gave as a class's remedy: the classes and the\nred head it answers, `red_twice+refresh_unprobed@<sha>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "text": {
           "description": "The text delivered.",
           "type": "string"

@@ -152,6 +152,16 @@ pub fn execute(
         } => fx
             .raise(node, route, title, why, options)
             .map(|id| format!("raised {id} to {route}")),
+        Action::Order { node, to, text, .. } => execute(
+            fx,
+            reach,
+            lanes,
+            &Action::Wake {
+                node: node.clone(),
+                to: to.clone(),
+                text: text.clone(),
+            },
+        ),
         Action::Suggest { text, .. } => Ok(format!("suggested: {text}")),
     }
 }
