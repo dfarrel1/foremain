@@ -485,8 +485,13 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         .get_one::<String>("repo")
         .cloned()
         .or_else(|| sys.vars.get("GH_REPO").map(str::to_owned));
-    let detected =
-        crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, repo_override.as_deref());
+    let detected = crate::forge_cmd::detect_with(
+        &repo.main,
+        &remote,
+        &repo.config,
+        repo_override.as_deref(),
+        &sys.vars,
+    );
     let forge: Result<&dyn Forge, &ForgeError> = match &detected {
         Ok(d) => Ok(d.forge.as_ref()),
         Err(e) => Err(e),

@@ -355,7 +355,7 @@ pub(crate) fn usage_error(verb: &str, msg: &str) -> ExitCode {
 }
 
 /// Run `foremain wait ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let Some((verb, vm)) = m.subcommand() else {
         return ExitCode::from(2);
     };
@@ -370,7 +370,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         cap: Duration::from_secs(30),
     };
     let (mut probe, every): (Box<dyn FnMut() -> Result<Seen, String>>, Backoff) = match verb {
-        "pr" => match pr_probe(vm) {
+        "pr" => match pr_probe(vm, &sys.vars) {
             Ok(p) => (
                 p,
                 Backoff {
@@ -423,7 +423,11 @@ pub(crate) type Probe = Box<dyn FnMut() -> Result<Seen, String>>;
 
 /// The forge for `--remote` (else the first remote), or the GitHub
 /// repository `--repo` or `GH_REPO` names, as in `closeout check`.
-pub(crate) fn detect(m: &ArgMatches, verb: &str) -> Result<Detected, ExitCode> {
+pub(crate) fn detect(
+    m: &ArgMatches,
+    verb: &str,
+    vars: &foremain_sys::ctx::Vars,
+) -> Result<Detected, ExitCode> {
     let repo = crate::tools::common::Repo::here(verb)?;
     let remote = match s(m, "remote") {
         Some(r) => r.to_owned(),
@@ -435,8 +439,8 @@ pub(crate) fn detect(m: &ArgMatches, verb: &str) -> Result<Detected, ExitCode> {
     // --repo and GH_REPO name a GitHub repository, as in `closeout check`.
     let named = s(m, "repo")
         .map(str::to_owned)
-        .or_else(|| std::env::var("GH_REPO").ok().filter(|r| !r.is_empty()));
-    crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, named.as_deref())
+        .or_else(|| vars.get("GH_REPO").map(str::to_owned));
+    crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, named.as_deref(), vars)
         .map_err(|e| say(verb, &e.to_string()))
 }
 
@@ -445,8 +449,8 @@ fn say(verb: &str, msg: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn pr_probe(m: &ArgMatches) -> Result<Probe, ExitCode> {
-    let d = detect(m, "wait pr")?;
+fn pr_probe(m: &ArgMatches, vars: &foremain_sys::ctx::Vars) -> Result<Probe, ExitCode> {
+    let d = detect(m, "wait pr", vars)?;
     let which = s(m, "pr").unwrap_or_default().to_owned();
     let checks = s(m, "until") == Some("checks");
     let protected = d.forge.support(Op::ProtectionGet) == Support::Full;
