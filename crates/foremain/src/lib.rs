@@ -286,7 +286,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Remove worktrees whose branch is proven merged",
         verbs: &["reap"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("worktree", m, ctx),
+        run: |m, ctx, io| tools_run("worktree", m, ctx, io),
     },
     CommandSpec {
         name: "coldstart",
@@ -294,7 +294,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Leave, run, view or remove this repo's cold-start marker",
         verbs: &["leave", "check", "show", "clear"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("coldstart", m, ctx),
+        run: |m, ctx, io| tools_run("coldstart", m, ctx, io),
     },
     CommandSpec {
         name: "closeout",
@@ -302,7 +302,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "The cleanliness checks, each result, and the verdict",
         verbs: &["check"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("closeout", m, ctx),
+        run: |m, ctx, io| tools_run("closeout", m, ctx, io),
     },
     CommandSpec {
         name: "check",
@@ -321,7 +321,7 @@ pub const COMMANDS: &[CommandSpec] = &[
             tools::single_command(s.name)
                 .map_or_else(|| stub(s.name).about(s.about), |c| c.about(s.about))
         },
-        run: |m, ctx, _| tools_run("next-id", m, ctx),
+        run: |m, ctx, io| tools_run("next-id", m, ctx, io),
     },
     CommandSpec {
         name: "config",
@@ -353,7 +353,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Copy missing memory seeds; report the memory index size",
         verbs: &["seed", "budget"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("memory", m, ctx),
+        run: |m, ctx, io| tools_run("memory", m, ctx, io),
     },
     CommandSpec {
         name: "scratch",
@@ -361,7 +361,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Report and clean session temp space",
         verbs: &["sweep", "watch", "report"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("scratch", m, ctx),
+        run: |m, ctx, io| tools_run("scratch", m, ctx, io),
     },
     CommandSpec {
         name: "pr",
@@ -369,7 +369,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Predict which open PRs conflict",
         verbs: &["overlap"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("pr", m, ctx),
+        run: |m, ctx, io| tools_run("pr", m, ctx, io),
     },
     CommandSpec {
         name: "prose",
@@ -377,7 +377,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Advisory scan of a draft for phrases and references a cold reader cannot use",
         verbs: &["scan"],
         command: verbs_command,
-        run: |m, ctx, _| tools_run("prose", m, ctx),
+        run: |m, ctx, io| tools_run("prose", m, ctx, io),
     },
     CommandSpec {
         name: "ci",
@@ -919,10 +919,11 @@ fn sessions_run(group: &str, m: &ArgMatches) -> Code {
 }
 
 /// Run a group the tools module builds.
-fn tools_run(group: &str, m: &ArgMatches, ctx: &repo::Ctx) -> Code {
-    Code::Process(
-        tools::dispatch(group, m.subcommand(), m, ctx).unwrap_or_else(|| unbuilt(group, m)),
-    )
+fn tools_run(group: &str, m: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
+    match tools::dispatch(group, m.subcommand(), m, ctx, io) {
+        Some(c) => Code::Injected(c),
+        None => Code::Process(unbuilt(group, m)),
+    }
 }
 
 fn hook_run(gm: &ArgMatches) -> ExitCode {
@@ -956,8 +957,8 @@ fn ci_run(gm: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
             }
         });
     }
-    if let Some(code) = tools::dispatch("ci", gm.subcommand(), gm, ctx) {
-        return Code::Process(code);
+    if let Some(code) = tools::dispatch("ci", gm.subcommand(), gm, ctx, io) {
+        return Code::Injected(code);
     }
     match gm.subcommand() {
         Some(("ascii-art", am)) => {

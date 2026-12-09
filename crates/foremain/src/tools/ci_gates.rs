@@ -2,12 +2,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::gates;
 
-use super::common::{Repo, git, refuse};
+use super::common::{Repo, git, refuse_to};
 
 /// Allow-list files for the agent-refs gate, at the repository root.
 const AGENT_REFS_ALLOW: &[&str] = &[".foremain/agent-refs-allow", ".agent-references-allow"];
@@ -28,7 +27,7 @@ pub fn command(verb: &str) -> Command {
     }
 }
 
-fn instructions_size(m: &ArgMatches) -> ExitCode {
+fn instructions_size(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let trip = m
         .get_one::<usize>("trip")
         .copied()
@@ -49,15 +48,16 @@ fn instructions_size(m: &ArgMatches) -> ExitCode {
             .collect()
     };
     if files.is_empty() {
-        println!("ok: no instruction files to check");
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "ok: no instruction files to check");
+        return 0;
     }
     let mut ok = true;
     for f in &files {
         let text = match fs::read_to_string(f) {
             Ok(t) => t,
             Err(e) => {
-                return refuse(
+                return refuse_to(
+                    io.err,
                     "ci instructions-size",
                     &format!("cannot read {}", f.display()),
                     &e.to_string(),
@@ -67,17 +67,13 @@ fn instructions_size(m: &ArgMatches) -> ExitCode {
         };
         let v = gates::instructions_size(&f.display().to_string(), &text, trip, target);
         if v.ok {
-            println!("{}", v.message);
+            crate::say!(io.out, "{}", v.message);
         } else {
-            eprint!("{}", v.message);
+            let _ = write!(io.err, "{}", v.message);
             ok = false;
         }
     }
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!ok)
 }
 
 fn allow_globs(root: &Path) -> Vec<String> {
@@ -140,9 +136,9 @@ fn scan_files(top: &Path, staged: bool, hits: &mut Vec<String>) -> Result<(), St
     Ok(())
 }
 
-fn agent_refs(m: &ArgMatches) -> ExitCode {
+fn agent_refs(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let cmd = "ci agent-refs";
-    let repo = match Repo::here(cmd) {
+    let repo = match Repo::here_in(cmd, &ctx.cwd, io.err) {
         Ok(r) => r,
         Err(code) => return code,
     };
@@ -152,7 +148,8 @@ fn agent_refs(m: &ArgMatches) -> ExitCode {
         let log = match git(&repo.top, &["log", "--format=%H%x00%B%x1e", range]) {
             Ok(l) => l,
             Err(e) => {
-                return refuse(
+                return refuse_to(
+                    io.err,
                     cmd,
                     &format!("cannot read the commits of {range}"),
                     &e,
@@ -171,7 +168,8 @@ fn agent_refs(m: &ArgMatches) -> ExitCode {
             }
         }
     } else if let Err(e) = scan_files(&repo.top, m.get_flag("staged"), &mut hits) {
-        return refuse(
+        return refuse_to(
+            io.err,
             cmd,
             "cannot list files",
             &e,
@@ -179,28 +177,32 @@ fn agent_refs(m: &ArgMatches) -> ExitCode {
         );
     }
     for h in &hits {
-        println!("  {}  {h}", if census { "seen" } else { "REFUSED" });
+        crate::say!(io.out, "  {}  {h}", if census { "seen" } else { "REFUSED" });
     }
     if census {
-        println!("census: {} reference(s)", hits.len());
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "census: {} reference(s)", hits.len());
+        return 0;
     }
     if hits.is_empty() {
-        println!("ok: no agent-tooling references outside the allowed paths");
-        return ExitCode::SUCCESS;
+        crate::say!(
+            io.out,
+            "ok: no agent-tooling references outside the allowed paths"
+        );
+        return 0;
     }
-    eprintln!(
+    crate::say!(
+        io.err,
         "refused: {} agent-tooling reference(s).\n  why: links into an agent vendor's site, session trailers and local memory paths mean nothing to a reader of the repository.\n  fix: remove them, or list the path in .foremain/agent-refs-allow if the file exists for the tooling.",
         hits.len()
     );
-    ExitCode::FAILURE
+    1
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches) -> ExitCode {
+pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     if verb == "instructions-size" {
-        instructions_size(m)
+        instructions_size(m, io)
     } else {
-        agent_refs(m)
+        agent_refs(m, ctx, io)
     }
 }
