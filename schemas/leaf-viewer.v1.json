@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "leaf.viewer.v1",
+  "description": "A `leaf.viewer.v1` message between a page and the viewer that frames it,\nsent by `postMessage` (docs/foreleaf.md 2.4). Any program that sends and\nanswers these can show a page and collect its answers.",
+  "oneOf": [
+    {
+      "description": "Viewer to page, once the page has loaded.",
+      "type": "object",
+      "properties": {
+        "leaf": {
+          "type": "string",
+          "const": "ready"
+        },
+        "viewer": {
+          "description": "The viewer id the page's events carry, `v:<id>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "leaf",
+        "viewer"
+      ]
+    },
+    {
+      "description": "Page to viewer: one answer for the viewer to deliver.",
+      "type": "object",
+      "properties": {
+        "event": {
+          "description": "The answer, before the receiver stamps it.",
+          "$ref": "#/$defs/Incoming"
+        },
+        "leaf": {
+          "type": "string",
+          "const": "event"
+        }
+      },
+      "required": [
+        "leaf",
+        "event"
+      ]
+    },
+    {
+      "description": "Viewer to page: what became of the event `id`.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "Why it was refused, when it was.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The event's id.",
+          "type": "string"
+        },
+        "leaf": {
+          "type": "string",
+          "const": "result"
+        },
+        "retrying": {
+          "description": "True while the viewer retries a delivery that failed.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "seq": {
+          "description": "Its seq, when stored.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "stored": {
+          "description": "True once the receiver stored it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "leaf",
+        "id",
+        "stored"
+      ]
+    }
+  ],
+  "$defs": {
+    "Incoming": {
+      "description": "An answer as a viewer or the terminal sends it, before the receiver\nstamps it.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The sender's clock.",
+          "type": "string"
+        },
+        "control": {
+          "description": "The control's id.",
+          "type": "string"
+        },
+        "id": {
+          "description": "A UUID.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The control's kind, when the sender names it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Kind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "description": "The value."
+        },
+        "viewer": {
+          "description": "`v:<id>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control",
+        "value",
+        "viewer",
+        "id",
+        "at"
+      ]
+    },
+    "Kind": {
+      "description": "What a control is.",
+      "oneOf": [
+        {
+          "description": "Pressed: `true`.",
+          "type": "string",
+          "const": "button"
+        },
+        {
+          "description": "On or off.",
+          "type": "string",
+          "const": "toggle"
+        },
+        {
+          "description": "One of `options`.",
+          "type": "string",
+          "const": "choice"
+        },
+        {
+          "description": "Several of `options`.",
+          "type": "string",
+          "const": "multi"
+        },
+        {
+          "description": "Every option, in order.",
+          "type": "string",
+          "const": "rank"
+        },
+        {
+          "description": "A string up to `max_length`.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "A number.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "An ISO 8601 date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "A number between `min` and `max`.",
+          "type": "string",
+          "const": "range"
+        },
+        {
+          "description": "Shows only matching rows; sends no event.",
+          "type": "string",
+          "const": "filter"
+        },
+        {
+          "description": "The listed controls' values as one object.",
+          "type": "string",
+          "const": "submit"
+        }
+      ]
+    }
+  }
+}

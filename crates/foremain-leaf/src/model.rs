@@ -1,6 +1,6 @@
-//! The two stable contracts (docs/foreleaf.md 2.6): the page manifest,
-//! `leaf.manifest.v1`, and the event, `leaf.event.v1`. Readers ignore fields
-//! they do not know.
+//! The two stable contracts (docs/foreleaf.md 2.6), the page manifest,
+//! `leaf.manifest.v1`, and the event, `leaf.event.v1`; and the viewer
+//! protocol, `leaf.viewer.v1` (2.4). Readers ignore fields they do not know.
 
 use std::collections::BTreeMap;
 
@@ -157,5 +157,45 @@ impl foremain_core::schema::Versioned for Manifest {
 
 impl foremain_core::schema::Versioned for Event {
     const SCHEMA: &'static str = "leaf-event";
+    const VERSION: u32 = 1;
+}
+
+/// A `leaf.viewer.v1` message between a page and the viewer that frames it,
+/// sent by `postMessage` (docs/foreleaf.md 2.4). Any program that sends and
+/// answers these can show a page and collect its answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "leaf", rename_all = "lowercase")]
+#[schemars(title = "leaf.viewer.v1")]
+pub enum ViewerMessage {
+    /// Viewer to page, once the page has loaded.
+    Ready {
+        /// The viewer id the page's events carry, `v:<id>`.
+        viewer: String,
+    },
+    /// Page to viewer: one answer for the viewer to deliver.
+    Event {
+        /// The answer, before the receiver stamps it.
+        event: crate::inbox::Incoming,
+    },
+    /// Viewer to page: what became of the event `id`.
+    Result {
+        /// The event's id.
+        id: String,
+        /// True once the receiver stored it.
+        stored: bool,
+        /// Its seq, when stored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seq: Option<u64>,
+        /// Why it was refused, when it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        /// True while the viewer retries a delivery that failed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retrying: Option<bool>,
+    },
+}
+
+impl foremain_core::schema::Versioned for ViewerMessage {
+    const SCHEMA: &'static str = "leaf-viewer";
     const VERSION: u32 = 1;
 }
