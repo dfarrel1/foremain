@@ -34,8 +34,9 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `refresh_unprobed` carry, given by the pass once per red head;
 `foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
 `merged` claims; the merge-queue entry of each open pull request;
-`untracked_order`; claims read from the bus; `foremain dag take`. Designed,
-not built: a missing owner, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
+`untracked_order`; claims read from the bus; `foremain dag take`;
+root-cause items. Designed, not built: a missing owner, `released` and
+`deployed` claims, the remedies beyond the ladder and the other
 numbers. The build
 order is at the end of this page.
 
@@ -290,14 +291,20 @@ the node's owner is the taker, the probe, the remedy orders and the ladder
 (wake, reassign, raise) skip it, and its surprise is still measured. The
 status carries `taken`, and `dag drift --node` prints it.
 
-**Root-cause items.** When one class has opened 3 or more differences in 7
-days, and no open root-cause item exists for it, the reconciler files one in
-`rootcause.json` and raises it once to `escalate_to`: the class, the nodes
-that triggered it, and the class's daily drift over the 7 days before (its
-baseline). It asks for a durable fix to the mechanism, not to the instances.
-`foremain dag rootcause close <file> <class> --fix <ref>` closes it; from then
-on the item shows the class's daily drift against its baseline and limits. It
-reopens when the class again opens 3 differences in 7 days.
+**Root-cause items** (written). A difference opens when an id is listed
+under a class it was not listed under the pass before. When one class has
+opened 3 or more differences in 7 days, and no open root-cause item exists
+for it, the reconciler files one in `state.json` (`rootcause`, one per
+class) and raises it once to `escalate_to` (a suggestion on every pass
+without the raise grant): the class and the ids that opened it. It asks for
+a durable fix to the mechanism, not to the instances.
+`foremain dag rootcause close <file> <class> --fix <ref>` records the fix as
+a line in `claims.jsonl`, and the next pass closes the item. `foremain dag
+drift` shows each item with its baseline, the class's daily share of drift
+(`excess / counted`) over the 7 days before it was filed, with its limits;
+once closed, the class's daily drift since the fix, and whether it worked:
+every day since the fix below the baseline's lower limit. It reopens when
+the class opens 3 differences in 7 days after the fix.
 
 ## The other numbers
 
@@ -314,9 +321,8 @@ Under `${XDG_STATE_HOME}/foremain/dag/<program>/`, beside `state.json`:
 
 | File | Holds |
 |---|---|
-| `claims.jsonl` | claims and orders |
+| `claims.jsonl` | claims, orders, takes and root-cause fixes |
 | `drift.jsonl` | one line per refresh |
-| `rootcause.json` | root-cause items |
 
 `work-graph-status.v1` gains, all optional: per node `surprise {bits,
 excess, class, provisional}` and `pr {pr, state, opened_at, head, base,
@@ -332,7 +338,7 @@ provisional, ledger, window, listed_from, table_version}`.
 | `foremain dag order <file> <node> [--to <owner>] [--text <text>]` | deliver an order by the wake path and record it with what delivery reported; `--to` defaults to the node's current owner; exit 1 when delivery failed (written) |
 | `foremain dag claim <file> <node> <stage>` | record a stage claim by the person running it in `claims.jsonl` and the audit log; refused for a node the graph lacks or a word that is not a stage (written) |
 | `foremain dag take <file> <node>` | the person running it takes a node over; refused for a node the graph lacks (written) |
-| `foremain dag rootcause close <file> <class> --fix <ref>` | close a root-cause item |
+| `foremain dag rootcause close <file> <class> --fix <ref>` | close a class's open root-cause item with its fix; refused when the class has none (written) |
 
 The graph file gains two optional node predicates, `release` and `deploy`, and
 optional `ack_within` and `window` under `defaults`. Older graphs stay valid.
@@ -353,5 +359,5 @@ repositories:
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
    stopped session, `dag order` and `order_unacked`, `lead_down`, `dag claim`
    and `claimed_not_verified`, claims read from the bus (written).
-5. Remedies, `dag take` (written) and root-cause items.
+5. Remedies, `dag take` and root-cause items (written).
 6. The other numbers.
