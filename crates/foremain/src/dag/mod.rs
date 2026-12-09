@@ -238,7 +238,7 @@ pub fn pass(
             state: r.state,
         })
         .collect();
-    let (checks, artifacts, probes, history) = {
+    let (checks, artifacts, probes, history, prs) = {
         let mut src = Sources {
             gh: Gh::new(w.api, &mut cache, o.now, o.ttl, o.budget),
             relay_root: w.relay_root.clone(),
@@ -292,6 +292,10 @@ pub fn pass(
             let name = Owner::parse(&owner).map_or_default(|o| o.name().to_owned());
             artifacts.insert(n.id.clone(), read::artifacts(&mut src, &g, n, &name));
         }
+        // The actual layer's pull requests (docs/drift.md): every node
+        // whose predicate names one. Merged ones are cached for good, and
+        // open ones were read for the predicate this pass.
+        let prs = read::pr_facts(&mut src, &g);
         // History last, so predicates and artifacts come first in the
         // GitHub budget.
         let history: BTreeMap<String, Vec<f64>> = g
@@ -299,7 +303,7 @@ pub fn pass(
             .iter()
             .map(|(name, k)| (name.clone(), read::history(&mut src, k)))
             .collect();
-        (checks, artifacts, probes, history)
+        (checks, artifacts, probes, history, prs)
     };
     let inputs = Inputs {
         now: o.now,
@@ -312,6 +316,7 @@ pub fn pass(
             .collect(),
         history,
         probes,
+        prs,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
