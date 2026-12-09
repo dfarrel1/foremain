@@ -8,7 +8,6 @@
 //! directories as shared project files. Exit 1 on any finding, for CI.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgMatches, Command};
 use std::collections::BTreeMap;
@@ -232,26 +231,28 @@ fn targets(paths: &[String]) -> Vec<Target> {
 }
 
 /// Run `foremain scan`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let paths: Vec<String> = m
         .get_many::<String>("paths")
         .map_or_else(Vec::new, |v| v.cloned().collect());
     for p in &paths {
         if !Path::new(p).exists() {
-            eprintln!(
+            crate::say!(
+                io.err,
                 "foremain scan: {p} does not exist\nwhy: a path that is not there cannot be checked, and passing silently would hide that\nfix: name files or directories that exist"
             );
-            return ExitCode::from(2);
+            return 2;
         }
     }
     let pins = if paths.is_empty() {
         match load_pins() {
             Ok(p) => Some(p),
             Err(e) => {
-                eprintln!(
+                crate::say!(
+                    io.err,
                     "foremain scan: {e}\nwhy: a pins file that cannot be read would pass every installed skill unchecked\nfix: correct the file (one key per skill name, each a list of hashes) or remove it"
                 );
-                return ExitCode::from(2);
+                return 2;
             }
         }
     } else {
@@ -279,25 +280,22 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     }
     if m.get_flag("json") {
         match serde_json::to_string_pretty(&findings) {
-            Ok(t) => println!("{t}"),
+            Ok(t) => crate::say!(io.out, "{t}"),
             Err(e) => {
-                eprintln!("foremain scan: {e}");
-                return ExitCode::from(2);
+                crate::say!(io.err, "foremain scan: {e}");
+                return 2;
             }
         }
     } else {
         for f in &findings {
-            println!("{f}");
+            crate::say!(io.out, "{f}");
         }
-        println!(
+        crate::say!(
+            io.out,
             "scan: {read} files read, {} finding{}",
             findings.len(),
             if findings.len() == 1 { "" } else { "s" }
         );
     }
-    if findings.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!findings.is_empty())
 }

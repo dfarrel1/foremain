@@ -2,7 +2,6 @@
 //! `foremain-core`, print `file:line` findings.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use foremain_core::personal::{Finding, Kind, parse_needles, scan_text};
@@ -148,8 +147,14 @@ pub fn scan(root: &Path, needles_text: Option<&str>) -> std::io::Result<Report> 
 }
 
 /// `foremain ci no-personal`. Exit 0 clean, 1 on findings, 2 on an error.
-pub fn run_cli(root: &str, needles: Option<&str>, json: bool) -> ExitCode {
-    let env = |k: &str| std::env::var(k).ok();
+pub fn run_cli(
+    root: &str,
+    needles: Option<&str>,
+    json: bool,
+    ctx: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let env = |k: &str| ctx.var(k);
     let needles_path = needles
         .map(PathBuf::from)
         .or_else(|| default_needles_path(&env).filter(|p| p.is_file()));
@@ -157,11 +162,12 @@ pub fn run_cli(root: &str, needles: Option<&str>, json: bool) -> ExitCode {
         Some(p) => match std::fs::read_to_string(p) {
             Ok(t) => Some(t),
             Err(e) => {
-                eprintln!(
+                crate::say!(
+                    io.err,
                     "foremain ci no-personal: cannot read needles file {}: {e}",
                     p.display()
                 );
-                return ExitCode::from(2);
+                return 2;
             }
         },
         None => None,
@@ -169,8 +175,8 @@ pub fn run_cli(root: &str, needles: Option<&str>, json: bool) -> ExitCode {
     let report = match scan(Path::new(root), needles_text.as_deref()) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("foremain ci no-personal: cannot scan {root}: {e}");
-            return ExitCode::from(2);
+            crate::say!(io.err, "foremain ci no-personal: cannot scan {root}: {e}");
+            return 2;
         }
     };
     if json {
@@ -178,20 +184,16 @@ pub fn run_cli(root: &str, needles: Option<&str>, json: bool) -> ExitCode {
             foremain_core::schema::Output::NoPersonal,
             &report,
         )) {
-            Ok(t) => println!("{t}"),
+            Ok(t) => crate::say!(io.out, "{t}"),
             Err(e) => {
-                eprintln!("foremain ci no-personal: {e}");
-                return ExitCode::from(2);
+                crate::say!(io.err, "foremain ci no-personal: {e}");
+                return 2;
             }
         }
     } else {
-        print!("{}", render(&report, needles_path.is_some()));
+        let _ = write!(io.out, "{}", render(&report, needles_path.is_some()));
     }
-    if report.findings.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!report.findings.is_empty())
 }
 
 /// Render findings for a terminal: one `file:line` per finding, then why and

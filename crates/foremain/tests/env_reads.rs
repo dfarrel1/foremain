@@ -18,7 +18,6 @@ const ALLOWED: &[(&str, usize)] = &[
     ("dag/read.rs", 2),
     ("doctor.rs", 1),
     ("hook/state.rs", 1),
-    ("no_personal.rs", 1),
     ("review/collect.rs", 1),
     ("scan_cmd.rs", 4),
     ("skills_install.rs", 2),
