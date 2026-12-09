@@ -28,7 +28,7 @@ impl GhApi for FakeGh {
     }
 }
 
-const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews";
+const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName";
 
 fn pr(state: &str, merged_at: &str) -> String {
     format!(
@@ -556,4 +556,90 @@ fn every_example_graph_validates() {
         }
     }
     assert!(n > 0, "no example graphs in {}", dir.display());
+}
+
+#[test]
+fn a_pass_on_a_stale_head_is_ready_but_red_and_a_merge_without_a_pass_is_recorded() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+    let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let view = |state: &str, merged_at: &str| {
+        format!(
+            r#"{{"state":"{state}","mergedAt":{merged_at},"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{h2}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"FAILURE"}},{{"name":"lint","conclusion":"SUCCESS"}}],
+              "commits":[],"reviews":[],
+              "comments":[{{"author":{{"login":"lead"}},"createdAt":"2027-01-15T01:00:00Z","body":"fm-rev: PASS at {h1}. Reviewed."}}]}}"#
+        )
+    };
+    let mut gh = FakeGh::default();
+    gh.answers.insert(PR_KEY.into(), Some(view("OPEN", "null")));
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut run = |gh: &mut FakeGh, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+    let r = run(&mut gh, t0);
+    let fix = &r.status.nodes[0];
+    let pr = fix.pr.as_ref().expect("the pull request's facts");
+    assert_eq!(pr.required.as_deref(), Some(&["ci".to_owned()][..]));
+    assert_eq!(pr.failed, ["ci"]);
+    assert_eq!(pr.head, h2);
+    let s = fix.surprise.as_ref().unwrap();
+    assert_eq!(s.class, foremain_workgraph::surprise::Class::ReadyButRed);
+    let d = r.status.drift.as_ref().unwrap();
+    assert_eq!(d.top, ["fix"]);
+
+    // Merged at h2, the only PASS names h1.
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(view("MERGED", "\"2027-01-15T02:00:00Z\"")),
+    );
+    let r = run(&mut gh, t0 + 600);
+    let fix = &r.status.nodes[0];
+    assert_eq!(fix.outcome, Outcome::Done);
+    assert_eq!(
+        fix.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::MergedOverBlock
+    );
+    let lines = std::fs::read_to_string(state_dir(&state, "rel").join("drift.jsonl")).unwrap();
+    assert_eq!(lines.lines().count(), 2, "{lines}");
 }
