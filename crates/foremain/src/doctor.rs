@@ -163,17 +163,11 @@ pub fn home_findings(home: &Path) -> Vec<(&'static str, Vec<String>)> {
 }
 
 /// `security.isolation: required` in `${XDG_CONFIG_HOME}/foremain/config.yaml`.
-pub(crate) fn isolation_required(config: &Path) -> bool {
-    std::fs::read_to_string(config)
-        .ok()
-        .and_then(|t| serde_norway::from_str::<serde_norway::Value>(&t).ok())
-        .and_then(|v| {
-            v.get("security")
-                .and_then(|s| s.get("isolation"))
-                .and_then(serde_norway::Value::as_str)
-                .map(|s| s == "required")
-        })
-        .unwrap_or(false)
+pub(crate) fn isolation_required(user: &foremain_core::user_config::UserConfig) -> bool {
+    user.section("security")
+        .and_then(|s| s.get("isolation"))
+        .and_then(serde_norway::Value::as_str)
+        .is_some_and(|s| s == "required")
 }
 
 /// When `security.isolation: required` is set and this home holds personal
@@ -197,15 +191,12 @@ fn home_isolation(env: &dyn Fn(&str) -> Option<String>) -> Check {
     let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
         return foremain_core::doctor::check_home_isolation(&[], false);
     };
+    let mut vars = foremain_sys::ctx::Vars::from_pairs([("HOME", home.as_str())]);
+    if let Some(x) = env(Base::Config.var()) {
+        vars.set(Base::Config.var(), &x);
+    }
+    let required = isolation_required(&crate::user_config::load(&vars).or_default());
     let home = PathBuf::from(home);
-    let config = paths::resolve(
-        Base::Config,
-        env(Base::Config.var()).as_deref(),
-        home.to_str(),
-    )
-    .path
-    .map(|p| p.join("foremain/config.yaml"));
-    let required = config.as_deref().is_some_and(isolation_required);
     foremain_core::doctor::check_home_isolation(&home_findings(&home), required)
 }
 
