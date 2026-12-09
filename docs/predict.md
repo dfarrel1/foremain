@@ -2,7 +2,7 @@
 
 The work graph (design section 43, [workgraph.md](workgraph.md)) predicts how long each kind of work takes with one fitted model. The prediction seam is the place where a different model, or several combined, can answer the same question without any other code changing: one request shape, one response shape, one scorer. foremAIn builds the receiving side only. It trains nothing, serves nothing and stores no model.
 
-**Status:** written: the request, response, snapshot and report formats, the fitted priors and the history's own quantiles as in-process predictors, the fallback rule, the bake-off and its stop rule (`crates/workgraph/src/predict.rs`, no I/O), with unit tests and a test on a frozen snapshot of this repository's own history (`crates/workgraph/tests/bake_off.rs`). Designed, not built: the `foremain predict` commands, predictors that run as a command, ensembles, and the forecast reading the selected predictor.
+**Status:** written: the request, response, snapshot and report formats, the fitted priors, the history's own quantiles and the recency-weighted priors as in-process predictors, the fallback rule, the bake-off and its stop rule (`crates/workgraph/src/predict.rs`, no I/O), with unit tests and a test on a frozen snapshot of this repository's own history (`crates/workgraph/tests/bake_off.rs`). Designed, not built: the `foremain predict` commands, predictors that run as a command, ensembles, and the forecast reading the selected predictor.
 
 ## 1. Scope
 
@@ -67,6 +67,7 @@ The four formats are published as `schemas/predict-request.v1.json`, `predict-re
 |---|---|---|
 | `priors` | in process: the kind's prior updated by the request's history, the fit of [workgraph.md](workgraph.md) | written |
 | `empirical` | in process: the history's own quantiles; with fewer than 10 samples, the priors' answer | written |
+| `recent` | in process: the priors' fit with each sample weighed by its recency: the newest counts as one observation, and the weight halves every 10 samples back (`Recent::half_life`) | written |
 | a command | its own process, any language | designed |
 | an ensemble | in process, over other predictors | designed |
 
@@ -127,22 +128,27 @@ snapshot e038abf3e2e0
 kind         predictor     rows      loss   P10-P90   overrun fallbacks
 all          priors          92    0.3228       33%    0.0960         0
 all          empirical       92    0.3329       28%    0.0960         0
+all          recent          92    0.1894       82%    0.1036         0
 ci           priors          60    0.2749       13%    0.0818         0
 ci           empirical       60    0.2711       13%    0.0818         0
+ci           recent          60    0.1043       80%    0.0935         0
 pr-merge     priors          32    0.4128       69%    0.1226         0
 pr-merge     empirical       32    0.4488       56%    0.1226         0
+pr-merge     recent          32    0.3488       84%    0.1226         0
 
 calibration: share of outcomes at or below each quantile
 level         0.01  0.05  0.10  0.25  0.50  0.75  0.90  0.95  0.99
 priors        0.00  0.00  0.00  0.00  0.00  0.21  0.33  0.36  0.65
 empirical     0.00  0.00  0.00  0.00  0.00  0.21  0.28  0.41  0.78
+recent        0.00  0.02  0.02  0.05  0.20  0.59  0.84  0.87  0.91
 
-lowest loss by kind: ci empirical; pr-merge priors
+lowest loss by kind: ci recent; pr-merge recent
 empirical: quantile loss +3.1% against the priors; not used: 10% needed
+recent: quantile loss -41.3% against the priors; not used: its overrun score is worse than the priors'
 use: priors
 ```
 
-Measured: this report is the committed test's output on `crates/workgraph/tests/fixtures/predict-snapshot.json`, 114 merged pull requests and 190 successful CI runs of this repository from three and a half days, with the priors of the example in [workgraph.md](workgraph.md). The scored rows ran about three times as long as the earlier ones (the median CI run went from 590 to 1,692 seconds), and both predictors weigh all history equally, so no outcome fell below either predictor's median and the priors' P10 to P90 held 33% of outcomes where 80% is calibrated. A predictor that weighs recent history more is the first candidate this result names.
+Measured: this report is the committed test's output on `crates/workgraph/tests/fixtures/predict-snapshot.json`, 114 merged pull requests and 190 successful CI runs of this repository from three and a half days, with the priors of the example in [workgraph.md](workgraph.md). The scored rows ran about three times as long as the earlier ones (the median CI run went from 590 to 1,692 seconds). The priors and `empirical` weigh all history equally, so no outcome fell below either one's median and the priors' P10 to P90 held 33% of outcomes where 80% is calibrated. `recent` follows the move: 82% inside its P10 to P90 and a quantile loss 41% below the priors'. It is not used because its overrun score, 0.1036 against the priors' 0.0960, fails rule 4. Its half-life of 10 samples is a setting, not a value fitted to this history.
 
 ## 6. The stop rule
 
