@@ -7,6 +7,7 @@
 //! `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID` in the agent's environment; and exits with the agent's exit code. A red check prints one
 //! line and does not change the exit code. It sees no mid-session events.
 
+use foremain_sys::ctx::{Ctx, Vars};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -73,21 +74,18 @@ fn state_dir() -> Option<PathBuf> {
 /// profile's id, which its hooks and MCP server use too (one Hermes profile
 /// shares one gateway environment, so the profile is the session); else a
 /// new one.
-fn session_id(harness: &str) -> String {
+fn session_id(vars: &Vars, harness: &str) -> String {
     let hermes = || {
         (harness == foremain_adapters::hermes::HARNESS)
             .then(|| {
-                foremain_adapters::hermes::profile_dir(
-                    std::env::var("HERMES_HOME").ok().as_deref(),
-                    std::env::var("HOME").ok().as_deref(),
-                )
+                foremain_adapters::hermes::profile_dir(vars.raw("HERMES_HOME"), vars.raw("HOME"))
             })
             .flatten()
             .map(|d| foremain_adapters::hermes::profile_session_id(&d))
     };
-    std::env::var("FOREMAIN_SESSION_ID")
-        .ok()
+    vars.raw("FOREMAIN_SESSION_ID")
         .filter(|s| foremain_core::session::file_name("x", s).is_some())
+        .map(str::to_owned)
         .or_else(hermes)
         .unwrap_or_else(|| {
             let nanos = std::time::SystemTime::now()
@@ -129,10 +127,8 @@ fn post_check(dir: &Path, check: &str, timeout: Duration) -> Option<Result<(), S
 }
 
 /// Who the session belongs to, as the hook records it at session start.
-fn identity(cwd: &Path) -> foremain_core::team::Attribution {
-    let vars: Vec<(String, String)> = std::env::vars().collect();
-    let env =
-        foremain_bus::env::Env::from_pairs(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+fn identity(vars: &Vars, cwd: &Path) -> foremain_core::team::Attribution {
+    let env = foremain_bus::env::Env::from_vars(vars);
     let owner = foremain_bus::identity::owner(&env, cwd);
     let party =
         foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party);
@@ -168,6 +164,8 @@ fn exit_code(s: std::process::ExitStatus) -> u8 {
 
 /// Run `foremain run`.
 pub fn run(m: &ArgMatches) -> ExitCode {
+    let ctx = Ctx::from_process();
+    let vars = &ctx.vars;
     let harness = m.get_one::<String>("harness").map_or("", String::as_str);
     let program = match (m.get_one::<String>("program"), program_for(harness)) {
         (Some(p), _) => p.clone(),
@@ -189,12 +187,12 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let args: Vec<String> = m
         .get_many::<String>("args")
         .map_or_else(Vec::new, |v| v.cloned().collect());
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = ctx.cwd.clone();
     let tree = facts::tree_of(&cwd);
     let keys = tree
         .as_ref()
         .and_then(|t| facts::find_marker(&[&t.toplevel, &t.main]).map(|(_, _, k)| k));
-    let id = session_id(harness);
+    let id = session_id(vars, harness);
     let beat = |kind: EventKind| {
         let Some(dir) = state_dir() else { return };
         let track = tree
@@ -210,7 +208,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             tree.as_ref().map(|t| t.main.display().to_string()),
             tree.as_ref().map(|t| t.toplevel.display().to_string()),
             track,
-            (kind == EventKind::SessionStart).then(|| identity(&cwd)),
+            (kind == EventKind::SessionStart).then(|| identity(vars, &cwd)),
         );
     };
     beat(EventKind::SessionStart);
@@ -241,7 +239,9 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         }
     };
     if let (Some(t), Some(k)) = (&tree, &keys)
-        && std::env::var("FOREMAIN_RUN_CHECK").map_or(true, |v| !v.eq_ignore_ascii_case("off"))
+        && vars
+            .raw("FOREMAIN_RUN_CHECK")
+            .is_none_or(|v| !v.eq_ignore_ascii_case("off"))
     {
         let secs = foremain_core::track_rules::parse_duration(&k.check_timeout)
             .filter(|s| *s > 0)
