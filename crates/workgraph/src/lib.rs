@@ -43,6 +43,8 @@ pub const DEFAULT_QUIET: &str = "45m";
 pub const DEFAULT_REASSIGN_AFTER: &str = "30m";
 /// Default wait after the previous rung before raising.
 pub const DEFAULT_RAISE_AFTER: &str = "30m";
+/// Default time an owner has to acknowledge a delivered order.
+pub const DEFAULT_ACK_WITHIN: &str = "2m";
 /// Default observations a kind's prior counts as.
 pub const DEFAULT_PRIOR_WEIGHT: f64 = 2.0;
 /// Default staleness probabilities for wake, reassign and raise.
@@ -240,6 +242,9 @@ pub struct Defaults {
     /// Add a node for a pull request an artifact names and no node does.
     #[serde(default)]
     pub discover: bool,
+    /// Time an owner has to acknowledge a delivered order (`2m`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ack_within: Option<String>,
 }
 
 /// One piece of work.
@@ -600,6 +605,8 @@ pub struct Timing {
     pub reassign_after: i64,
     /// Wait after the previous rung before raising, seconds.
     pub raise_after: i64,
+    /// Time an owner has to acknowledge a delivered order, seconds.
+    pub ack_within: i64,
 }
 
 impl WorkGraph {
@@ -633,6 +640,7 @@ impl WorkGraph {
             quiet: pick(n.quiet.as_ref(), d.quiet.as_ref(), DEFAULT_QUIET),
             reassign_after: pick(None, d.reassign_after.as_ref(), DEFAULT_REASSIGN_AFTER),
             raise_after: pick(None, d.raise_after.as_ref(), DEFAULT_RAISE_AFTER),
+            ack_within: pick(None, d.ack_within.as_ref(), DEFAULT_ACK_WITHIN),
         }
     }
 
