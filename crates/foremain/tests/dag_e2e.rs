@@ -1191,3 +1191,86 @@ fn a_ready_for_review_post_at_a_red_head_is_recorded_once_and_ready_but_red() {
         assert_eq!(lines.lines().count(), 1, "{lines}");
     }
 }
+
+#[test]
+fn an_unacked_order_is_typed_again_once_then_raised_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("ord.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: ord\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {ack_within: 2m, quiet: 3h}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w1\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    foremain::dag::order(
+        &graph,
+        &state,
+        "fix",
+        None,
+        None,
+        "person:ana",
+        t0,
+        &sessions(),
+        &mut fx,
+    )
+    .unwrap();
+    let run = |fx: &mut Recorder, now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, fx, &opts).unwrap()
+    };
+    let claims = state_dir(&state, "ord").join("claims.jsonl");
+    let typed_again = |fx: &Recorder| {
+        fx.typed
+            .iter()
+            .filter(|(pane, text)| pane == "work:2" && text.contains("delivered again"))
+            .count()
+    };
+
+    run(&mut fx, t0 + 60);
+    assert_eq!(typed_again(&fx), 0);
+    // Past ack_within: typed again once, and recorded as a re-delivery.
+    run(&mut fx, t0 + 180);
+    run(&mut fx, t0 + 200);
+    assert_eq!(typed_again(&fx), 1, "{:?}", fx.typed);
+    let lines = std::fs::read_to_string(&claims).unwrap();
+    assert_eq!(lines.lines().count(), 2, "{lines}");
+    assert!(
+        lines
+            .lines()
+            .nth(1)
+            .unwrap()
+            .contains(&format!("\"remedy\":\"redeliver@{t0}\"")),
+        "{lines}"
+    );
+    // The re-delivery goes unacknowledged too: one ask, nothing typed.
+    run(&mut fx, t0 + 400);
+    run(&mut fx, t0 + 500);
+    assert_eq!(typed_again(&fx), 1);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+}
