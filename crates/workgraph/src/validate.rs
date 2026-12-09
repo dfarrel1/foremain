@@ -35,6 +35,11 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
     durations(g, &mut out);
     kinds(g, &mut out);
     route(&g.escalate_to, &mut out);
+    if let Some(l) = &g.lead
+        && !matches!(Owner::parse(l), Ok(Owner::Session(_)))
+    {
+        out.push(format!("lead {l:?} is not session:<name>"));
+    }
     for (lane, members) in &g.lanes {
         for m in members {
             if !matches!(Owner::parse(m), Ok(Owner::Session(_))) {
