@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::actual::{Finding, Order, PrFacts, StageClaim, Take};
+use super::actual::{Finding, Fix, Order, PrFacts, StageClaim, Take};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
@@ -128,6 +128,8 @@ pub struct Inputs {
     pub claims: BTreeMap<String, StageClaim>,
     /// The latest take per node, from `claims.jsonl`.
     pub takes: BTreeMap<String, Take>,
+    /// The latest fix per class word, from `claims.jsonl`.
+    pub fixes: BTreeMap<String, Fix>,
 }
 
 /// How a node stands.
@@ -249,7 +251,58 @@ pub struct State {
     /// A card was raised for this time the lead is down.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lead_raised: bool,
+    /// The class of each difference listed last pass, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub listed: BTreeMap<String, Class>,
+    /// Differences opened in the last [`ROOT_CAUSE_WINDOW`] seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opened: Vec<Opened>,
+    /// Root-cause items, one per class.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rootcause: BTreeMap<Class, RootCause>,
 }
+
+/// A difference that opened: an id listed under a class it was not listed
+/// under the pass before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Opened {
+    /// The class.
+    pub class: Class,
+    /// The node, `lead:<name>` or `untracked:<id>`.
+    pub id: String,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
+/// A root-cause item (docs/drift.md): a class that keeps opening
+/// differences, for a durable fix to the mechanism.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RootCause {
+    /// The class.
+    pub class: Class,
+    /// The ids whose differences filed it, oldest first.
+    pub nodes: Vec<String>,
+    /// When it was filed or last reopened (Unix seconds).
+    pub opened_at: i64,
+    /// It was raised to `escalate_to`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
+    /// The fix it was closed with; absent while open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
+}
+
+impl RootCause {
+    /// Its id in actions and the audit log: `rootcause:<class>`.
+    pub fn id(&self) -> String {
+        format!("rootcause:{}", self.class.word())
+    }
+}
+
+/// The window root-cause items count openings over: 7 days.
+pub const ROOT_CAUSE_WINDOW: i64 = 7 * 86_400;
+/// Openings in the window that file a root-cause item.
+pub const ROOT_CAUSE_OPENINGS: usize = 3;
 
 /// What the reconciler does, or suggests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -466,6 +519,9 @@ pub struct Status {
     /// does not have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked: Vec<UntrackedStatus>,
+    /// Root-cause items, open and closed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rootcause: Vec<RootCause>,
 }
 
 /// The lead session as the session view shows it.
@@ -1008,13 +1064,141 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
     suggestions.sort_by(|a, b| (a.0, a.1, a.2.node()).cmp(&(b.0, b.1, b.2.node())));
     actions.extend(suggestions.into_iter().map(|s| s.2));
 
-    let status = status(g, &st, &pl, inp, &actions, &model);
+    let mut status = status(g, &st, &pl, inp, &actions, &model);
+    rootcause_step(g, &mut st, &mut status, inp, &mut actions, &mut log);
     Pass {
         state: st,
         actions,
         audit,
         status,
         plan: pl,
+    }
+}
+
+/// Root-cause items (docs/drift.md): record the differences that opened
+/// this pass, file an item for a class that opened
+/// [`ROOT_CAUSE_OPENINGS`] in [`ROOT_CAUSE_WINDOW`] (counting only those
+/// after its fix when it was closed), raise it once to `escalate_to`, and
+/// close it on a fix recorded after it was filed.
+fn rootcause_step(
+    g: &WorkGraph,
+    st: &mut State,
+    status: &mut Status,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let now = inp.now;
+    let listed: BTreeMap<String, Class> = status.drift.as_ref().map_or_default(|d| {
+        surprise::differences(status, d)
+            .into_iter()
+            .map(|x| (x.id, x.surprise.class))
+            .collect()
+    });
+    for (id, c) in &listed {
+        if st.listed.get(id) != Some(c) {
+            st.opened.push(Opened {
+                class: *c,
+                id: id.clone(),
+                at: now,
+            });
+        }
+    }
+    st.listed = listed;
+    st.opened.retain(|o| now - o.at < ROOT_CAUSE_WINDOW);
+
+    for item in st.rootcause.values_mut() {
+        if item.fix.is_none()
+            && let Some(f) = inp.fixes.get(item.class.word())
+            && f.at >= item.opened_at
+        {
+            log(
+                &item.id(),
+                "rootcause",
+                format!("closed by {}: {}", f.by, f.fix),
+            );
+            item.fix = Some(f.clone());
+        }
+    }
+    for class in Class::ALL {
+        let item = st.rootcause.get(&class);
+        if item.is_some_and(|i| i.fix.is_none()) {
+            continue;
+        }
+        let after = item.and_then(|i| i.fix.as_ref()).map_or(i64::MIN, |f| f.at);
+        let ids: Vec<String> = st
+            .opened
+            .iter()
+            .filter(|o| o.class == class && o.at > after)
+            .map(|o| o.id.clone())
+            .collect();
+        if ids.len() < ROOT_CAUSE_OPENINGS {
+            continue;
+        }
+        let reopen = item.is_some();
+        let new = RootCause {
+            class,
+            nodes: ids,
+            opened_at: now,
+            raised: false,
+            fix: None,
+        };
+        log(
+            &new.id(),
+            "rootcause",
+            format!(
+                "{} {}: {} opened {} in 7 days ({})",
+                if reopen { "reopened" } else { "filed" },
+                class.word(),
+                class.word(),
+                new.nodes.len(),
+                new.nodes.join(", ")
+            ),
+        );
+        st.rootcause.insert(class, new);
+    }
+    rootcause_raise(g, st, status, actions);
+    status.rootcause = st.rootcause.values().cloned().collect();
+}
+
+/// Raise each open root-cause item once to `escalate_to`; without the
+/// raise grant, suggest it on every pass.
+fn rootcause_raise(g: &WorkGraph, st: &mut State, status: &mut Status, actions: &mut Vec<Action>) {
+    for item in st.rootcause.values_mut().filter(|i| i.fix.is_none()) {
+        let why = format!(
+            "{} opened {} differences in 7 days ({}). Fix the mechanism, not the instances; close it with `foremain dag rootcause close <file> {} --fix <ref>`.",
+            item.class.word(),
+            item.nodes.len(),
+            item.nodes.join(", "),
+            item.class.word()
+        );
+        if item.raised {
+            continue;
+        }
+        if g.granted(Grant::Raise) {
+            actions.push(Action::Raise {
+                node: item.id(),
+                route: if g.escalate_to.is_empty() {
+                    "self".to_owned()
+                } else {
+                    g.escalate_to.clone()
+                },
+                title: format!("{}: root cause of {}", g.program, item.class.word()),
+                why,
+                options: vec![
+                    "*I will fix the mechanism".into(),
+                    "Someone else owns it".into(),
+                ],
+            });
+            item.raised = true;
+        } else {
+            let text = format!("{why} Raising it needs the raise grant.");
+            status.suggestions.push(format!("{}: {text}", item.id()));
+            actions.push(Action::Suggest {
+                node: item.id(),
+                text,
+            });
+        }
     }
 }
 
@@ -1771,6 +1955,7 @@ fn status(
         drift: Some(drift),
         lead,
         untracked,
+        rootcause: Vec::new(),
     }
 }
 
@@ -2273,6 +2458,128 @@ mod tests {
             p2.actions
         );
         assert!(!p2.audit.iter().any(|a| a.what == "take"));
+    }
+
+    #[test]
+    fn three_differences_of_one_class_file_a_root_cause_item_raised_once() {
+        use crate::actual::Fix;
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {quiet: 30m}\nnodes:\n  - {id: a, owner: \"session:w0\", done: {kind: manual, approver: \"person:p\"}}\n  - {id: b, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n  - {id: c, owner: \"session:w2\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        assert!(p0.state.rootcause.is_empty());
+        // All three go silent: three openings of `silent`, one item.
+        let p1 = reconcile(&g, &p0.state, &at(T0 + 31 * M));
+        let item = &p1.state.rootcause[&Class::Silent];
+        assert_eq!(item.nodes, ["a", "b", "c"]);
+        assert!(item.raised && item.fix.is_none());
+        let raises: Vec<&Action> = p1
+            .actions
+            .iter()
+            .filter(|a| matches!(a, Action::Raise { node, .. } if node == "rootcause:silent"))
+            .collect();
+        assert_eq!(raises.len(), 1, "{:?}", p1.actions);
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.what == "rootcause" && a.detail.starts_with("filed silent"))
+        );
+        assert_eq!(p1.status.rootcause.len(), 1);
+        // Still silent: no new opening, no second raise.
+        let p2 = reconcile(&g, &p1.state, &at(T0 + 35 * M));
+        assert!(!p2.actions.iter().any(|a| a.node() == "rootcause:silent"));
+        // A fix closes it.
+        let mut i = at(T0 + 40 * M);
+        i.fixes.insert(
+            "silent".into(),
+            Fix {
+                claim: "fix".into(),
+                class: "silent".into(),
+                fix: "acme/app#9".into(),
+                by: "person:ana".into(),
+                at: T0 + 39 * M,
+            },
+        );
+        let p3 = reconcile(&g, &p2.state, &i);
+        let item = &p3.state.rootcause[&Class::Silent];
+        assert_eq!(item.fix.as_ref().unwrap().fix, "acme/app#9");
+        // Openings before the fix do not reopen it; three after it do.
+        let p4 = reconcile(&g, &p3.state, &i);
+        assert!(p4.state.rootcause[&Class::Silent].fix.is_some());
+        let mut again = p4.state.clone();
+        again.listed.clear();
+        i.now = T0 + 50 * M;
+        let p5 = reconcile(&g, &again, &i);
+        let item = &p5.state.rootcause[&Class::Silent];
+        assert!(item.fix.is_none() && item.raised, "{item:?}");
+        assert!(
+            p5.audit
+                .iter()
+                .any(|a| a.detail.starts_with("reopened silent"))
+        );
+        // Without the raise grant: a suggestion, not raised.
+        let g = WorkGraph {
+            grants: vec![Grant::Wake],
+            ..g
+        };
+        let q = reconcile(&g, &p0.state, &at(T0 + 31 * M));
+        assert!(!q.state.rootcause[&Class::Silent].raised);
+        assert!(
+            q.status
+                .suggestions
+                .iter()
+                .any(|s| s.starts_with("rootcause:silent: silent opened 3")),
+            "{:?}",
+            q.status.suggestions
+        );
+    }
+
+    #[test]
+    fn a_root_cause_fix_worked_when_its_class_stays_below_the_old_lower_limit() {
+        use crate::actual::Fix;
+        use crate::surprise::{DriftLine, Part, RootCauseView, TABLE_VERSION};
+        const D: i64 = 86_400;
+        let line = |at: i64, excess: f64| DriftLine {
+            at,
+            bits: excess,
+            by_class: [(Class::Silent, Part { n: 1, excess })].into(),
+            counted: 1,
+            not_verified: 0,
+            provisional: 0,
+            table_version: TABLE_VERSION,
+        };
+        let filed = 20 * D;
+        // Baseline days 13..19: 3, 4, 3, 4, 3, 4, 3.
+        let mut lines: Vec<DriftLine> = (13..20)
+            .map(|d| line(d * D + 3600, if d % 2 == 0 { 4.0 } else { 3.0 }))
+            .collect();
+        // After the fix at day 21: 0.5 a day.
+        lines.extend((21..25).map(|d| line(d * D + 3600, 0.5)));
+        let mut item = RootCause {
+            class: Class::Silent,
+            nodes: vec!["a".into(), "b".into(), "c".into()],
+            opened_at: filed,
+            raised: true,
+            fix: None,
+        };
+        let open = RootCauseView::of(&item, &lines, 25 * D);
+        assert_eq!(open.baseline.days.len(), 7);
+        assert!(open.since_fix.is_none() && open.worked.is_none());
+        item.fix = Some(Fix {
+            claim: "fix".into(),
+            class: "silent".into(),
+            fix: "acme/app#9".into(),
+            by: "person:ana".into(),
+            at: 21 * D,
+        });
+        let v = RootCauseView::of(&item, &lines, 25 * D);
+        assert_eq!(v.since_fix.as_ref().unwrap().days.len(), 4);
+        assert_eq!(v.worked, Some(true), "{v:?}");
+        // A day back at the old level: not worked.
+        lines.push(line(25 * D + 3600, 4.0));
+        let v = RootCauseView::of(&item, &lines, 26 * D);
+        assert_eq!(v.worked, Some(false));
     }
 
     #[test]

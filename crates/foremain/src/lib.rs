@@ -568,6 +568,7 @@ pub const COMMANDS: &[CommandSpec] = &[
             "order",
             "claim",
             "take",
+            "rootcause",
             "approve",
         ],
         command: |_| dag::command(),
