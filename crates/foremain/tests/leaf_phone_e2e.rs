@@ -183,7 +183,14 @@ fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut stdout = open.stdout.take().unwrap();
+    // Each line `open` prints, with the moment it was printed.
+    let stdout = open.stdout.take().unwrap();
+    let (out_tx, out_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = out_tx.send((now_ms(), line));
+        }
+    });
     let stderr = open.stderr.take().unwrap();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -253,14 +260,20 @@ fn a_phone_answer_reaches_the_agent_as_a_typed_event() {
         p["viewport"]
     );
 
-    // The agent has the typed answer within 2 s of the tap (2.7).
-    let (code, exited_ms) = wait_exit(&mut open, Duration::from_secs(30))
+    // The agent has the typed answer within 2 s of the tap (2.7): timed
+    // when `open` printed it, not when this test looked.
+    let (code, _) = wait_exit(&mut open, Duration::from_secs(30))
         .expect("leaf open did not exit within 30 s of the send");
-    let mut printed = String::new();
-    std::io::Read::read_to_string(&mut stdout, &mut printed).unwrap();
+    let got: Vec<(u128, String)> = out_rx.iter().collect();
+    let printed: String = got.iter().map(|(_, l)| format!("{l}\n")).collect();
     assert_eq!(code, 0, "leaf open exited {code}; stdout: {printed}");
+    let printed_ms = got
+        .iter()
+        .find(|(_, l)| !l.trim().is_empty())
+        .map(|(t, _)| *t)
+        .expect("leaf open printed nothing");
     let tapped = u128::from(p["tapped_at_ms"].as_u64().unwrap());
-    let took = exited_ms.saturating_sub(tapped);
+    let took = printed_ms.saturating_sub(tapped);
     assert!(
         took <= 2_000,
         "the answer took {took} ms from the tap to the agent"
