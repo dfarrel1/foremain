@@ -263,48 +263,15 @@ pub fn unix_now() -> i64 {
     foremain_sys::clock::unix_secs()
 }
 
-/// Load the user config, then fill gaps from today's lens config
-/// (`~/.claude/lens/config.json`: `machines`, `remote_cmd`, `routes`, `bus`,
-/// `accounts`).
-pub fn load_config(config_dir: &Path, home: &Path) -> Result<SessionsConfig, String> {
+/// Load the `sessions` section of the user config.
+pub fn load_config(config_dir: &Path) -> Result<SessionsConfig, String> {
     let p = config_dir.join("foremain/config.yaml");
-    let mut c = match std::fs::read_to_string(&p) {
-        Ok(t) => {
-            serde_norway::from_str::<UserConfig>(&t)
-                .map_err(|e| format!("{}: {e}", p.display()))?
-                .sessions
-        }
-        Err(_) => SessionsConfig::default(),
-    };
-    if let Ok(t) = std::fs::read_to_string(home.join(".claude/lens/config.json"))
-        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
-    {
-        if c.machines.is_empty()
-            && let Some(m) = v.get("machines").and_then(|m| m.as_array())
-        {
-            c.machines = m
-                .iter()
-                .filter_map(|x| x.as_str().map(str::to_owned))
-                .collect();
-        }
-        if c.remote_cmd.is_none() {
-            c.remote_cmd = v
-                .get("remote_cmd")
-                .and_then(|x| serde_json::from_value::<RemoteCmd>(x.clone()).ok());
-        }
-        if c.routes.is_empty()
-            && let Some(r) = v.get("routes")
-        {
-            c.routes = serde_json::from_value(r.clone()).unwrap_or_default();
-        }
-        if c.accounts.is_none() {
-            c.accounts = v.get("accounts").and_then(serde_json::Value::as_bool);
-        }
-        if c.bus.is_none() {
-            c.bus = v.get("bus").and_then(|x| x.as_str()).map(str::to_owned);
-        }
+    match std::fs::read_to_string(&p) {
+        Ok(t) => serde_norway::from_str::<UserConfig>(&t)
+            .map(|u| u.sessions)
+            .map_err(|e| format!("{}: {e}", p.display())),
+        Err(_) => Ok(SessionsConfig::default()),
     }
-    Ok(c)
 }
 
 impl Ctx {
@@ -318,7 +285,7 @@ impl Ctx {
             .get("XDG_CONFIG_HOME")
             .filter(|s| s.starts_with('/'))
             .map_or_else(|| home.join(".config"), PathBuf::from);
-        let config = load_config(&config_dir, &home)?;
+        let config = load_config(&config_dir)?;
         let machine = machine_name(&env);
         Ok(Ctx {
             home,
