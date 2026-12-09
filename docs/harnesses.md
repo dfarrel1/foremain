@@ -8,9 +8,9 @@ Which harness versions each adapter is written against, how each harness's event
 
 | Harness | Version targeted | Hook mechanism | Status |
 |---|---|---|---|
-| Claude Code | 2.1.333 (recorded payloads) | Plugin `hooks/hooks.json` | Golden tests; payloads recorded from the real harness; in daily use |
-| Codex CLI | 0.172 | `~/.codex/hooks.json` (`--user`, `$CODEX_HOME` honoured) or a trusted project's `.codex/hooks.json` | Golden tests; payloads recorded from the real harness for every wired event (`crates/foremain-adapters/tests/fixtures/codex/0.172.0/`) |
-| pi | 1.4 | Extension `adapters/pi/foremain.ts` in `~/.pi/agent/extensions/` | Golden tests; real-harness check not yet run |
+| Claude Code | 2.1.333 (recorded payloads) | Plugin `hooks/hooks.json` | Golden tests; payloads recorded from the real harness; in daily use; real-harness check passes (`cargo xtask harness-check claude-code`, 11 of 11, Claude Code 2.1.339) |
+| Codex CLI | 0.172 | `~/.codex/hooks.json` (`--user`, `$CODEX_HOME` honoured) or a trusted project's `.codex/hooks.json` | Golden tests; payloads recorded from the real harness for every wired event (`crates/foremain-adapters/tests/fixtures/codex/0.172.0/`); real-harness check passes 9 of 10 (`cargo xtask harness-check codex`, Codex CLI 0.172.0; `asks raise` under Codex fails, #156) |
+| pi | 1.4 | Extension `adapters/pi/foremain.ts` in `~/.pi/agent/extensions/` | Golden tests; real-harness check passes (`cargo xtask harness-check pi`, pi 1.4.0, local model) |
 | Hermes Agent | 0.22.5 | Shell hooks in the profile's `config.yaml` | Golden tests; real-harness check not yet run |
 | Gemini CLI | 0.68 | `hooks` in `.gemini/settings.json` (or `~/.gemini/settings.json` with `--user`) | Golden tests; not yet run against the real harness |
 | Antigravity (`agy`) | 1.5.21 | Named `foremain` entry in `.agents/hooks.json` (or `~/.gemini/config/hooks.json` with `--user`) | Golden tests; payloads recorded from the real harness (`crates/foremain-adapters/tests/fixtures/antigravity/1.5.21/`); registry and activity seen live |
