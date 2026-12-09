@@ -6,17 +6,18 @@
 //! | `foremain leaf build --data <json\|-> --template <name\|file> [-o page.html]`; `build <page.html> [--rebind]` | 0; 1 refused |
 //! | `foremain leaf check <page.html>` | 0 clean; 1 refused |
 //! | `foremain leaf get <page.html> [--data\|--manifest\|--digest]` | 0; 2 not a page |
+//! | `foremain leaf open <page.html> [--phone] [--timeout 30m] [--port 4174]` | 0 answered; 4 timed out |
 //! | `foremain leaf wait <page.html\|digest> [--timeout 30m] [--since n] [--any]` | 0 answered; 4 timed out |
 //! | `foremain leaf events <page.html\|digest> [--since n] [--follow] [--state] [--match expr]` | 0 |
 //! | `foremain leaf answer <page.html> <control>[=<value>]... \| -` | 0; 1 refused |
 //! | `foremain leaf explain <code>` | 0; 2 unknown code |
 //!
 //! Every command reads stdin for `-`, writes results to stdout and messages
-//! to stderr, takes `--json`, and prompts for nothing. The format, check
-//! and inbox are `foremain_leaf`'s. `open`, which serves a page to a
-//! browser, is the next step of stage L1.
+//! to stderr, takes `--json`, and prompts for nothing. The format, check,
+//! inbox and listener are `foremain_leaf`'s.
 
 use std::io::Write as _;
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -30,8 +31,11 @@ use serde_json::{Value, json};
 
 /// The verbs that run.
 pub const BUILT: &[&str] = &[
-    "build", "check", "get", "wait", "events", "answer", "explain",
+    "build", "check", "get", "open", "wait", "events", "answer", "explain",
 ];
+
+/// `open`'s port unless `--port` says otherwise.
+pub const PORT: u16 = 4174;
 
 const EXIT_REFUSED: u8 = 1;
 const EXIT_NOT_PAGE: u8 = 2;
@@ -95,6 +99,16 @@ pub fn command() -> Command {
                 .arg(Arg::new("data").long("data").action(ArgAction::SetTrue).help("Only the data block"))
                 .arg(Arg::new("manifest").long("manifest").action(ArgAction::SetTrue).help("Only the manifest"))
                 .arg(Arg::new("digest").long("digest").action(ArgAction::SetTrue).help("Only the digest, sha256:<hex>"))
+                .arg(json_flag()),
+        )
+        .subcommand(
+            Command::new("open")
+                .about("Serve the page on loopback, collect answers in its inbox, print the submitted answer and exit")
+                .arg(page_arg("The page"))
+                .arg(Arg::new("phone").long("phone").action(ArgAction::SetTrue).help("Print the address under serve.origin, with a QR code, for a phone on the private network"))
+                .arg(timeout_arg())
+                .arg(Arg::new("port").long("port").value_name("PORT").value_parser(clap::value_parser!(u16)).help("Loopback port (default 4174; 0 picks a free one)"))
+                .arg(since_arg().help("Return a submit after this seq (default: the inbox's last, so only a new answer)"))
                 .arg(json_flag()),
         )
         .subcommand(
@@ -162,6 +176,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Some(("build", sm)) => build_cmd(sm),
         Some(("check", sm)) => check_cmd(sm),
         Some(("get", sm)) => get_cmd(sm),
+        Some(("open", sm)) => open_cmd(sm),
         Some(("wait", sm)) => wait_cmd(sm),
         Some(("events", sm)) => events_cmd(sm),
         Some(("answer", sm)) => answer_cmd(sm),
@@ -351,6 +366,115 @@ fn wait_cmd(m: &ArgMatches) -> ExitCode {
         m.get_one::<String>("timeout").map_or("", String::as_str)
     );
     ExitCode::from(EXIT_TIMED_OUT)
+}
+
+/// `serve.origin` (or `serve.proxy`) from the user config.
+fn phone_origin() -> Result<String, String> {
+    let fix = "fix: put `serve:\n  origin: https://<this computer's tailnet name>` in config.yaml; its HTTPS front end forwards /leaf/ to this port";
+    let dir = foremain_sys::paths::Paths::from_process()
+        .config()
+        .map_err(|e| e.to_string())?;
+    let p = dir.join("config.yaml");
+    let text = std::fs::read_to_string(&p).map_err(|_| format!("no serve.origin\n{fix}"))?;
+    let v: serde_norway::Value =
+        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let s = v.get("serve");
+    let origin = s
+        .and_then(|s| s.get("origin").or_else(|| s.get("proxy")))
+        .and_then(|o| o.as_str())
+        .ok_or_else(|| format!("no serve.origin\n{fix}"))?;
+    let o = foremain_serve::listen::check_origin(origin)?;
+    if !o.starts_with("https://") {
+        return Err(format!(
+            "serve.origin {o} is not HTTPS; plain HTTP is never offered to another device\n{fix}"
+        ));
+    }
+    Ok(o)
+}
+
+fn open_cmd(m: &ArgMatches) -> ExitCode {
+    let file = m.get_one::<String>("page").map_or("-", String::as_str);
+    let limit = match timeout(m) {
+        Ok(d) => d,
+        Err(e) => return fail(&e),
+    };
+    let src = match text_of(file) {
+        Ok(s) => s,
+        Err(e) => return fail(&e),
+    };
+    let report = page::check(&src);
+    if !report.ok {
+        for r in &report.refusals {
+            eprint!("{}", r.render(file));
+        }
+        return ExitCode::from(EXIT_REFUSED);
+    }
+    let phone = m.get_flag("phone");
+    let origin = if phone {
+        match phone_origin() {
+            Ok(o) => Some(o),
+            Err(e) => return fail(&e),
+        }
+    } else {
+        None
+    };
+    let (ib, bytes) = match inbox(file) {
+        Ok(x) => x,
+        Err(r) => return refuse(file, &r, EXIT_NOT_PAGE),
+    };
+    let port = m.get_one::<u16>("port").copied().unwrap_or(PORT);
+    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            return fail(&format!(
+                "127.0.0.1:{port}: {e}\nfix: pass --port <free port>, or --port 0 for any"
+            ));
+        }
+    };
+    let port = listener.local_addr().map_or(port, |a| a.port());
+    let token = foremain_leaf::token();
+    let since = m
+        .get_one::<u64>("since")
+        .copied()
+        .unwrap_or_else(|| ib.last_seq());
+    let url = match &origin {
+        Some(o) => format!("{o}/leaf/{token}"),
+        None => format!("http://127.0.0.1:{port}/leaf/{token}"),
+    };
+    let site = foremain_leaf::serve::Site {
+        token,
+        page: bytes,
+        inbox: ib.clone(),
+        origins: origin.clone().into_iter().collect(),
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || foremain_leaf::serve::run(&listener, site, &tx));
+    let wait_for = m.get_one::<String>("timeout").map_or("30m", String::as_str);
+    if phone {
+        if let Ok(q) = foremain_serve::qr(&url) {
+            eprintln!("{q}");
+        }
+        eprintln!("open: {url}  (QR code above; waiting up to {wait_for})");
+        eprintln!(
+            "      the private network's HTTPS front end forwards /leaf/ to 127.0.0.1:{port}"
+        );
+    } else {
+        eprintln!("open: {url}  (waiting up to {wait_for})");
+    }
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(e) = ib.wait(since, false, Duration::ZERO) {
+            // Let the listener finish answering the viewer that sent it.
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+            print_event(&e);
+            return ExitCode::SUCCESS;
+        }
+        if start.elapsed() >= limit {
+            eprintln!("foremain leaf open: no answer within {wait_for}; answers stay in the inbox");
+            return ExitCode::from(EXIT_TIMED_OUT);
+        }
+        let _ = rx.recv_timeout(Duration::from_millis(50));
+    }
 }
 
 fn events_cmd(m: &ArgMatches) -> ExitCode {

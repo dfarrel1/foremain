@@ -1,8 +1,8 @@
-//! foreleaf's kernel with no browser and no person (docs/foreleaf.md 2.7):
-//! `build`, `check`, `wait` in the background, then `answer plan.html
-//! approve=yes send`, after which `wait` prints the event and exits 0. A
-//! second build gives the same digest. Then each command's refusal and exit
-//! code.
+//! foreleaf stage L1's exit test (docs/foreleaf.md 2.7), with no browser
+//! and no person: `build`, `check`, `open` in the background, then `answer
+//! plan.html approve=yes send`, after which `open` prints the event and
+//! exits 0. A second build gives the same digest. Then each command's
+//! refusal and exit code.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -89,15 +89,23 @@ fn the_scripted_loop_answers_within_ten_seconds() {
     let checked = h.ok(&["leaf", "check", "plan.html"]);
     assert!(checked.contains("3 of 3 data values bound"), "{checked}");
 
-    let waiting = h
-        .cmd(&["leaf", "wait", "plan.html", "--timeout", "20s"])
+    let open = h
+        .cmd(&[
+            "leaf",
+            "open",
+            "plan.html",
+            "--port",
+            "0",
+            "--timeout",
+            "20s",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     std::thread::sleep(Duration::from_millis(300));
     h.ok(&["leaf", "answer", "plan.html", "approve=yes", "send"]);
-    let out = waiting.wait_with_output().unwrap();
+    let out = open.wait_with_output().unwrap();
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -111,6 +119,8 @@ fn the_scripted_loop_answers_within_ten_seconds() {
     assert_eq!(e["control"], "send");
     assert_eq!(e["kind"], "submit");
     assert_eq!(e["value"], serde_json::json!({"approve": "yes"}));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("open: http://127.0.0.1:"), "{err}");
 
     // The same input gives the same bytes.
     h.build("again.html");
