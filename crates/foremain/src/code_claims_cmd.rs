@@ -4,7 +4,6 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgMatches, Command};
@@ -12,6 +11,8 @@ use foremain_core::code_claims::{self, Claim, Counts};
 use foremain_sys::proc::Outcome;
 
 use crate::hook::{facts, state};
+use crate::repo::{Ctx, Io};
+use crate::say;
 
 /// Exit code when a claim failed for the second time: re-plan, do not retry.
 pub const EXIT_REPLAN: u8 = 3;
@@ -77,7 +78,7 @@ fn file_at(dir: &Path, rev: &str, path: &str) -> Option<String> {
     }
 }
 
-fn read_input(file: Option<&str>) -> Result<String, String> {
+fn read_input(ctx: &Ctx, file: Option<&str>) -> Result<String, String> {
     match file {
         None | Some("-") => {
             let mut s = String::new();
@@ -86,31 +87,67 @@ fn read_input(file: Option<&str>) -> Result<String, String> {
                 .map(|_| s)
                 .map_err(|e| format!("reading standard input: {e}"))
         }
-        Some(f) => std::fs::read_to_string(f).map_err(|e| format!("reading {f}: {e}")),
+        Some(f) => std::fs::read_to_string(crate::repo::resolve(&ctx.cwd, f))
+            .map_err(|e| format!("reading {f}: {e}")),
+    }
+}
+
+/// The text form of a check: each claim, each malformed line, or a note
+/// that there were none.
+fn say_results(
+    io: &mut Io<'_>,
+    results: &[(&Claim, Option<String>)],
+    malformed: &[code_claims::Malformed],
+) {
+    for (c, why) in results {
+        match why {
+            None => say!(io.out, "stands: {}", c.text),
+            Some(w) => say!(
+                io.out,
+                "fails: {}\n  what: {w}\n  why: a claim stands only while the cited lines say what it quotes\n  fix: re-read {} and correct the citation or the claim, then run foremain code-claims check again",
+                c.text,
+                c.path
+            ),
+        }
+    }
+    for b in malformed {
+        say!(
+            io.out,
+            "malformed: {}\n  what: {}\n  fix: write it as code: <path>:<line> `<the code>` <what it does>",
+            b.text,
+            b.why
+        );
+    }
+    if results.is_empty() && malformed.is_empty() {
+        say!(
+            io.out,
+            "no code claims found (lines starting `code: path:line`)"
+        );
     }
 }
 
 /// Run `foremain code-claims <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let Some(("check", cm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
-    let text = match read_input(cm.get_one::<String>("file").map(String::as_str)) {
+    let text = match read_input(ctx, cm.get_one::<String>("file").map(String::as_str)) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!(
+            say!(
+                io.err,
                 "foremain code-claims check: {e}\nwhy: the claims are read from that text\nfix: name a readable file, or pipe the text in"
             );
-            return ExitCode::from(1);
+            return 1;
         }
     };
     let rev = cm.get_one::<String>("rev").map_or("HEAD", String::as_str);
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let Some(tree) = facts::tree_of(&cwd) else {
-        eprintln!(
+    let Some(tree) = facts::tree_of(&ctx.cwd) else {
+        say!(
+            io.err,
             "foremain code-claims check: this directory is not in a git work tree\nwhy: cited paths are read from the repository at {rev}\nfix: cd into the repository the claims cite"
         );
-        return ExitCode::from(1);
+        return 1;
     };
     let (found, malformed) = code_claims::parse(&text);
     let results: Vec<(&Claim, Option<String>)> = found
@@ -122,7 +159,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             )
         })
         .collect();
-    let path = state::state_dir().ok().map(|d| counts_path(&d, &tree.main));
+    let path = state::state_dir_in(|k| ctx.var(k)).map(|d| counts_path(&d, &tree.main));
     let mut counts = path.as_deref().map_or_default(load_counts);
     let flags: Vec<(&Claim, bool)> = results.iter().map(|(c, why)| (*c, why.is_none())).collect();
     counts.record(&flags);
@@ -131,7 +168,8 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             .map_err(std::io::Error::other)
             .and_then(|b| state::write_private(p, &b));
         if let Err(e) = saved {
-            eprintln!(
+            say!(
+                io.err,
                 "foremain code-claims check: could not save failure counts to {}: {e}",
                 p.display()
             );
@@ -148,44 +186,29 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             "malformed": malformed.iter().map(|b| serde_json::json!({"line": b.text, "why": b.why})).collect::<Vec<_>>(),
             "replan": counts.held(),
         });
-        println!(
+        say!(
+            io.out,
             "{}",
             crate::output::stamped(foremain_core::schema::Output::CodeClaims, &v)
         );
     } else {
-        for (c, why) in &results {
-            match why {
-                None => println!("stands: {}", c.text),
-                Some(w) => println!(
-                    "fails: {}\n  what: {w}\n  why: a claim stands only while the cited lines say what it quotes\n  fix: re-read {} and correct the citation or the claim, then run foremain code-claims check again",
-                    c.text, c.path
-                ),
-            }
-        }
-        for b in &malformed {
-            println!(
-                "malformed: {}\n  what: {}\n  fix: write it as code: <path>:<line> `<the code>` <what it does>",
-                b.text, b.why
-            );
-        }
-        if found.is_empty() && malformed.is_empty() {
-            println!("no code claims found (lines starting `code: path:line`)");
-        }
+        say_results(io, &results, &malformed);
     }
     // A run in which every claim stands clears the counts, so a hold left
     // here always comes with a failure in this run.
     let held = counts.held();
     if !held.is_empty() {
         for c in held {
-            eprintln!(
+            say!(
+                io.err,
                 "foremain code-claims check: {}",
                 code_claims::replan_text(c)
             );
         }
-        return ExitCode::from(EXIT_REPLAN);
+        return EXIT_REPLAN;
     }
     if results.iter().any(|(_, w)| w.is_some()) || !malformed.is_empty() {
-        return ExitCode::from(1);
+        return 1;
     }
-    ExitCode::SUCCESS
+    0
 }

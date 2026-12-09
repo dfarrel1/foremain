@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use foremain_core::doctor::{
@@ -286,7 +285,7 @@ pub fn render(report: &DoctorReport) -> String {
 }
 
 /// `foremain doctor [--json]`. Exit 1 when any check fails.
-pub fn run(json: bool, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(json: bool, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let path_var = std::ffi::OsString::from(ctx.vars.raw("PATH").unwrap_or_default());
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("foremain"));
     let env = |k: &str| ctx.var(k);
@@ -312,20 +311,16 @@ pub fn run(json: bool, ctx: &crate::repo::Ctx) -> ExitCode {
     let report = DoctorReport::new(all);
     if json {
         match serde_json::to_string_pretty(&report) {
-            Ok(text) => println!("{text}"),
+            Ok(text) => crate::say!(io.out, "{text}"),
             Err(e) => {
-                eprintln!("foremain doctor: could not encode the report: {e}");
-                return ExitCode::FAILURE;
+                crate::say!(io.err, "foremain doctor: could not encode the report: {e}");
+                return 1;
             }
         }
     } else {
-        print!("{}", render(&report));
+        let _ = write!(io.out, "{}", render(&report));
     }
-    if report.ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!report.ok)
 }
 
 #[cfg(test)]

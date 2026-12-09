@@ -868,15 +868,15 @@ fn walk(p: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Resu
 /// diagram in the files (a directory: its `.md` files), `-` for stdin. Prints
 /// `path:line:col: rule: detail` per finding; exit 1 on any finding, 2 when a
 /// file cannot be read.
-pub fn run_cli(paths: &[String], mode: Option<Mode>) -> std::process::ExitCode {
+pub fn run_cli(paths: &[String], mode: Option<Mode>, io: &mut crate::repo::Io<'_>) -> u8 {
     use std::io::Read;
     let mut files = Vec::new();
     for p in paths {
         if p == "-" {
             files.push(std::path::PathBuf::from("-"));
         } else if let Err(e) = walk(std::path::Path::new(p), &mut files) {
-            eprintln!("foremain ci ascii-art: {p}: {e}");
-            return std::process::ExitCode::from(2);
+            crate::say!(io.err, "foremain ci ascii-art: {p}: {e}");
+            return 2;
         }
     }
     let (mut pictures, mut bad) = (0, 0);
@@ -884,16 +884,16 @@ pub fn run_cli(paths: &[String], mode: Option<Mode>) -> std::process::ExitCode {
         let text = if f.as_os_str() == "-" {
             let mut s = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut s) {
-                eprintln!("foremain ci ascii-art: stdin: {e}");
-                return std::process::ExitCode::from(2);
+                crate::say!(io.err, "foremain ci ascii-art: stdin: {e}");
+                return 2;
             }
             s
         } else {
             match std::fs::read_to_string(f) {
                 Ok(t) => t,
                 Err(e) => {
-                    eprintln!("foremain ci ascii-art: {}: {e}", f.display());
-                    return std::process::ExitCode::from(2);
+                    crate::say!(io.err, "foremain ci ascii-art: {}: {e}", f.display());
+                    return 2;
                 }
             }
         };
@@ -909,7 +909,8 @@ pub fn run_cli(paths: &[String], mode: Option<Mode>) -> std::process::ExitCode {
         };
         for x in check_text(&text, m) {
             bad += 1;
-            println!(
+            crate::say!(
+                io.out,
                 "{}:{}:{}: {}: {}",
                 f.display(),
                 x.line,
@@ -920,14 +921,18 @@ pub fn run_cli(paths: &[String], mode: Option<Mode>) -> std::process::ExitCode {
         }
     }
     if bad == 0 {
-        println!(
+        crate::say!(
+            io.out,
             "ascii-art: {pictures} picture(s) in {} file(s), no findings",
             files.len()
         );
-        std::process::ExitCode::SUCCESS
+        0
     } else {
-        println!("ascii-art: FAILED, {bad} finding(s) in {pictures} picture(s)");
-        std::process::ExitCode::FAILURE
+        crate::say!(
+            io.out,
+            "ascii-art: FAILED, {bad} finding(s) in {pictures} picture(s)"
+        );
+        1
     }
 }
 
