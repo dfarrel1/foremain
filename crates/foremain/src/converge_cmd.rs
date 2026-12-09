@@ -104,7 +104,7 @@ fn paths() -> Result<Paths, String> {
 
 fn refused(r: &Refusal) -> ExitCode {
     eprintln!("foremain converge: {r}");
-    ExitCode::from(2)
+    ExitCode::from(foremain_core::refusal::Exit::Failed.code())
 }
 
 fn print_json<T: serde::Serialize>(v: &T) {

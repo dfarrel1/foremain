@@ -142,6 +142,6 @@ fn pr_overlap_without_gh_refuses() {
     fx.forge_is_github();
     let r = fx.newrepo("ov");
     let out = fx.run(&r, &["pr", "overlap"]);
-    assert_eq!(out.code, Some(2));
+    assert_eq!(out.code, Some(1));
     assert!(out.err.contains("gh not found on PATH"));
 }

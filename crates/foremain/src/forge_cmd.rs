@@ -201,7 +201,7 @@ pub fn command() -> Command {
 
 fn fail(cmd: &str, e: &ForgeError) -> ExitCode {
     eprintln!("foremain forge {cmd}: {e}");
-    ExitCode::from(2)
+    ExitCode::from(foremain_core::refusal::Exit::Failed.code())
 }
 
 fn pick_remote(repo: &Repo, m: &ArgMatches) -> Result<String, ForgeError> {

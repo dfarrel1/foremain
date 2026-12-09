@@ -67,11 +67,11 @@ pub fn now_secs() -> u64 {
     foremain_sys::clock::since_epoch().as_secs()
 }
 
-/// Print a refusal or error as what, why and the fix; exit 2.
+/// Print a refusal or error as what, why and the fix; exit 1.
 pub fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
     let r = Refusal::new(Code::Other, what, why, fix);
     eprintln!("{}", r.render(cmd));
-    ExitCode::from(2)
+    ExitCode::from(r.exit().code())
 }
 
 /// Why a repository could not be used.
