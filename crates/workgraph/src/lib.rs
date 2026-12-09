@@ -11,7 +11,9 @@
 //! [`dist`] is the duration model of a kind of work and [`forecast`] the
 //! Monte Carlo forecast (docs/workgraph.md). [`predict`] is the contract a
 //! duration model answers and the bake-off that scores models on a frozen
-//! snapshot of history (docs/predict.md).
+//! snapshot of history (docs/predict.md). [`surprise`] scores each node's
+//! state in bits under that forecast and sums them into drift
+//! (docs/drift.md).
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
@@ -21,6 +23,7 @@ pub mod forecast;
 pub mod plan;
 pub mod predict;
 pub mod reconcile;
+pub mod surprise;
 pub mod validate;
 
 use std::collections::BTreeMap;

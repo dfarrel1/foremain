@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
+use super::surprise::{self, Calibration, Class, Drift, Surprise};
 use super::{ArtifactKind, Grant, Node, Owner, Predicate, WorkGraph};
 use foremain_core::time::utc_seconds;
 
@@ -359,6 +360,9 @@ pub struct NodeStatus {
     /// The probe: `none`, `needed` or `passed <time>` (nodes with a kind).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<String>,
+    /// How unlikely its state is under the forecast (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surprise: Option<Surprise>,
 }
 
 /// One kind of work in the status.
@@ -372,6 +376,9 @@ pub struct KindStatus {
     pub p50: i64,
     /// Predictive 90th percentile, seconds.
     pub p90: i64,
+    /// How well the kind's forecasts held on its own samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<Calibration>,
 }
 
 /// `work-graph-status.v1`: one pass's status of a program.
@@ -403,6 +410,9 @@ pub struct Status {
     /// Each kind of work's fitted durations.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kinds: BTreeMap<String, KindStatus>,
+    /// Mean surprise above what calibrated forecasts give (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<Drift>,
 }
 
 /// The result of one pass.
@@ -424,6 +434,8 @@ pub struct Pass {
 #[derive(Debug, Clone)]
 struct Model {
     fits: BTreeMap<String, Fit>,
+    /// Each kind's calibration on its own samples.
+    calib: BTreeMap<String, Calibration>,
     /// `[wake, reassign, raise]`.
     odds: [f64; 3],
     long_after: i64,
@@ -449,6 +461,7 @@ impl Model {
     /// graph was first seen is left out, its true start being unknown).
     fn new(g: &WorkGraph, st: &State, history: &BTreeMap<String, Vec<f64>>) -> Model {
         let mut fits = BTreeMap::new();
+        let mut calib = BTreeMap::new();
         for (name, k) in &g.kinds {
             let Some(prior) = WorkGraph::prior_fit(k) else {
                 continue;
@@ -464,9 +477,11 @@ impl Model {
                 }
             }
             fits.insert(name.clone(), prior.update(&xs));
+            calib.insert(name.clone(), surprise::calibrate(&prior, &xs));
         }
         Model {
             fits,
+            calib,
             odds: g.staleness(),
             long_after: g.long_after(),
         }
@@ -1345,9 +1360,11 @@ fn status(
                 forecast: node_fc.map(|f| f.finish),
                 p_critical: node_fc.map(|f| f.p_critical),
                 probe: fit.map(|_| probe_word(g, n, r, model)),
+                surprise: node_surprise(st, n, r, model, now, ready_base),
             }
         })
-        .collect();
+        .collect::<Vec<NodeStatus>>();
+    let drift = surprise::drift(&nodes, surprise::WINDOW_SECS, model.odds[0]);
     Status {
         schema_version: STATE_SCHEMA_VERSION,
         program: g.program.clone(),
@@ -1376,10 +1393,70 @@ fn status(
                         p10: secs_of(f.quantile(0.1)),
                         p50: secs_of(f.quantile(0.5)),
                         p90: secs_of(f.quantile(0.9)),
+                        calibration: model.calib.get(k).cloned(),
                     },
                 )
             })
             .collect(),
+        drift: Some(drift),
+    }
+}
+
+/// A node's surprise: a finished node's duration, or an open node's age,
+/// silence or missing owner, whichever is least likely under the plan.
+fn node_surprise(
+    st: &State,
+    n: &Node,
+    r: &NodeRun,
+    model: &Model,
+    now: i64,
+    ready_base: Option<(i64, i64)>,
+) -> Option<Surprise> {
+    let fit = model.fit(n);
+    let provisional = n
+        .kind
+        .as_ref()
+        .is_none_or(|k| model.calib.get(k).is_none_or(|c| !c.calibrated));
+    let [wake, reassign, raise] = model.odds;
+    match r.outcome {
+        Outcome::Waiting => None,
+        Outcome::Done => {
+            let (fit, done, since) = (fit?, r.done_at?, r.ready_since?);
+            (since > st.started && done > since)
+                .then(|| Surprise::finished(fit.survival(fl(done - since)), provisional))
+        }
+        Outcome::OnTrack | Outcome::Diverged | Outcome::Silent => {
+            let mut best: Option<Surprise> = None;
+            let mut take = |s: Surprise| {
+                best = Some(match best.take() {
+                    Some(b) => b.max(s),
+                    None => s,
+                });
+            };
+            match (fit, ready_base) {
+                (Some(fit), Some((since, base))) => {
+                    take(Surprise::open(
+                        Class::Overdue,
+                        fit.survival(fl((now - since).max(0))),
+                        provisional,
+                    ));
+                    take(Surprise::open(
+                        Class::Silent,
+                        p_silent(fit, since, base, now),
+                        provisional,
+                    ));
+                }
+                _ if r.rung > 0 => {
+                    let p = [wake, reassign, raise][usize::from(r.rung.min(3)) - 1];
+                    take(Surprise::open(Class::Silent, p, false));
+                }
+                _ => {}
+            }
+            if owner_of(n, r) == Owner::Unassigned {
+                take(Surprise::open(Class::Unowned, reassign, false));
+            }
+            best
+        }
     }
 }
 
@@ -1400,6 +1477,9 @@ pub fn render(s: &Status) -> String {
     );
     if let Some(f) = &s.forecast {
         out.push_str(&format!("forecast: finish {}\n", span(f)));
+    }
+    if let Some(d) = &s.drift {
+        out.push_str(&drift_lines(s, d));
     }
     let mut rows: Vec<&NodeStatus> = s.nodes.iter().collect();
     rows.sort_by_key(|n| (n.outcome != Outcome::Silent, n.outcome == Outcome::Done));
@@ -1464,6 +1544,58 @@ pub fn render(s: &Status) -> String {
     }
     for x in &s.suggestions {
         out.push_str(&format!("suggest: {x}\n"));
+    }
+    out
+}
+
+/// Drift and its parts, then the differences worst first: every counted
+/// node at or above the wake threshold's bits (3.3 by default).
+fn drift_lines(s: &Status, d: &Drift) -> String {
+    let l = &d.ledger;
+    let head = if l.counted == 0 {
+        "drift: nothing to count".to_owned()
+    } else {
+        format!(
+            "drift: {:+.2} bits per node over {} counted ({} provisional)",
+            d.bits + 0.0,
+            l.counted,
+            d.provisional
+        )
+    };
+    let mut out = format!(
+        "{head}; {} waiting, {} not verified, {} unscored, {} finished before the window\n",
+        l.waiting, l.not_verified, l.unscored, l.done_before_window,
+    );
+    let parts: Vec<String> = d
+        .by_class
+        .iter()
+        .map(|(c, p)| format!("{} {:+.1} ({})", c.word(), p.excess, p.n))
+        .collect();
+    if !parts.is_empty() {
+        out.push_str(&format!("  by class: {}\n", parts.join(", ")));
+    }
+    let floor = d.listed_from;
+    let mut worst: Vec<(&NodeStatus, &Surprise)> = s
+        .nodes
+        .iter()
+        .filter(|n| n.outcome != Outcome::Waiting && !n.unchecked)
+        .filter_map(|n| n.surprise.as_ref().map(|x| (n, x)))
+        .filter(|(n, x)| x.bits >= floor && (n.outcome != Outcome::Done || n.age <= d.window))
+        .collect();
+    worst.sort_by(|a, b| {
+        b.1.bits
+            .total_cmp(&a.1.bits)
+            .then_with(|| a.0.id.cmp(&b.0.id))
+    });
+    for (n, x) in worst {
+        out.push_str(&format!(
+            "  {:>5.1} bits {:<8} {:<24} {}{}\n",
+            x.bits,
+            x.class.word(),
+            n.id,
+            surprise::in_words(x),
+            if x.provisional { " [provisional]" } else { "" },
+        ));
     }
     out
 }
@@ -1824,8 +1956,12 @@ mod tests {
             lines[0].starts_with("rel (") && lines[0].contains("1 silent, 2 waiting"),
             "{text}"
         );
-        assert!(lines[1].starts_with("* silent    fix"), "{text}");
-        assert!(lines[1].contains("(working) rung woken"), "{text}");
+        assert!(
+            lines[1].starts_with("drift: nothing to count; 2 waiting, 1 not verified"),
+            "{text}"
+        );
+        assert!(lines[2].starts_with("* silent    fix"), "{text}");
+        assert!(lines[2].contains("(working) rung woken"), "{text}");
         assert!(
             text.contains("critical path: fix -> soak -> ship"),
             "{text}"
@@ -2036,6 +2172,77 @@ mod tests {
         let mut i = at(T0 + 302 * M);
         i.history.insert("w".into(), vec![3600.0; 5]);
         assert_eq!(reconcile(&g, &st, &i).status.kinds["w"].n, 6);
+    }
+
+    #[test]
+    fn an_open_node_grows_surprise_and_a_finished_one_is_scored_by_its_duration() {
+        // Manual predicates are always read, so the node counts.
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nkinds:\n  w: {prior: {median: 1h, p90: 2h}}\nnodes:\n  - {id: a, owner: \"person:p\", kind: w, done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let st = reconcile(&g, &State::default(), &at(T0)).state;
+        let early = reconcile(&g, &st, &at(T0 + 10 * M));
+        let late = reconcile(&g, &st, &at(T0 + 600 * M));
+        let (soon, long) = (
+            row(&early, "a").surprise.clone().unwrap(),
+            row(&late, "a").surprise.clone().unwrap(),
+        );
+        assert!(soon.bits < 1.0 && long.bits > 6.0, "{soon:?} {long:?}");
+        // No samples yet: the kind is not calibrated.
+        assert!(long.provisional);
+        let d = late.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.counted, 1);
+        assert!(d.ledger.balances());
+        assert!((d.bits - long.bits).abs() < 1e-9);
+        assert_eq!(d.top, vec!["a"]);
+        let text = render(&late.status);
+        assert!(
+            text.contains("bits per node over 1 counted (1 provisional)"),
+            "{text}"
+        );
+        assert!(text.contains(" a "), "{text}");
+        assert!(text.contains("[provisional]"), "{text}");
+        assert!(!render(&early.status).contains("[provisional]"));
+
+        // Finished well past its P90: scored by the duration, less the
+        // calibrated expectation.
+        let mut done = late.state.clone();
+        let run = done.nodes.get_mut("a").unwrap();
+        run.ready_since = Some(T0 + M);
+        run.done_at = Some(T0 + 301 * M);
+        run.outcome = Outcome::Done;
+        let fin = reconcile(&g, &done, &at(T0 + 302 * M));
+        let slow = row(&fin, "a").surprise.clone().unwrap();
+        assert_eq!(slow.class, Class::Slow);
+        assert!((slow.excess - (slow.bits - surprise::calibrated_bits())).abs() < 1e-12);
+        // Past the window it is no longer counted.
+        let gone = reconcile(&g, &done, &at(T0 + 301 * M + surprise::WINDOW_SECS + 1));
+        let d = gone.status.drift.unwrap();
+        assert_eq!((d.ledger.counted, d.ledger.done_before_window), (0, 1));
+    }
+
+    #[test]
+    fn an_unowned_open_node_scores_the_reassign_threshold() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nnodes:\n  - {id: a, owner: unassigned, done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let p = reconcile(&g, &State::default(), &at(T0));
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::Unowned);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+        assert!(!s.provisional);
+    }
+
+    #[test]
+    fn calibration_is_reported_per_kind() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.history.insert("w".into(), vec![3600.0; 12]);
+        let p = reconcile(&g, &State::default(), &i);
+        let c = p.status.kinds["w"].calibration.clone().unwrap();
+        assert!(c.coverage.is_some() && c.sharpness >= 1.0);
     }
 
     #[test]
