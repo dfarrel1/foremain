@@ -32,8 +32,9 @@ and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
 session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `lead_down` for the graph's `lead` session; the order `red_twice` and
 `refresh_unprobed` carry, given by the pass once per red head;
-`foremain dag claim` and `claimed_not_verified` for `done` and `merged`
-claims. Designed, not built: the merge queue, a missing owner, claims read
+`foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
+`merged` claims; the merge-queue entry of each open pull request. Designed,
+not built: a missing owner, claims read
 from the bus, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
 order is at the end of this page.
@@ -57,7 +58,11 @@ CI at a pushed head comes from the workflow runs of the pull request's branch
 names of the jobs that failed. A head counts once a job failed, or once every
 run completed and one succeeded; a head whose runs were all cancelled says
 nothing. The reader asks only when the head's own checks are not all green.
-A pin file is a file whose name ends `.ref`; the ref it moves to is the first
+The merge-queue entry (position, GitHub's state of the entry, when it was
+queued) is read for every open pull request from GraphQL
+(`pullRequest.mergeQueueEntry`); a pull request can be queued with a
+required check failed at its head. A repository without a merge queue has
+no entry. A pin file is a file whose name ends `.ref`; the ref it moves to is the first
 added line of its diff that is a hex sha. A token that can read a pull request
 but not its checks fails the whole `gh pr view` query; the reader then reads
 the rest without the checks, records why, and takes the head's failures from
@@ -121,9 +126,10 @@ Claims are kept in `claims.jsonl` in the program's state folder, one line each
 with the node, the claim, who made it, when, and where it was read. Each
 node in the status carries its latest stage claim and `verified`: `true` or
 `false` as the artifacts show, absent for a stage the pass does not check.
-A `done` claim is checked against the done-predicate and a `merged` claim
-against the pull request's state (written); the other stages are recorded
-and shown.
+A `done` claim is checked against the done-predicate, a `queued` claim
+against the merge-queue entry (or the merge), and a `merged` claim against
+the pull request's state (written); the other stages are recorded and
+shown.
 
 An order is delivered by the wake path of 43.6: typed into a live session's
 pane or posted to it, posted for a lane, or raised as an ask to a person. Its
@@ -183,7 +189,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
-| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, or `merged` while the pull request is not merged (written); a `released` or `deployed` claim whose predicate does not hold (designed) | reassign (5.6) | card to the claimant |
+| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged (written); a `released` or `deployed` claim whose predicate does not hold (designed) | reassign (5.6) | card to the claimant |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
@@ -338,8 +344,8 @@ repositories:
    the trend (written).
 3. The actual layer for pull requests: opening time, required checks,
    verdicts; `ready_but_red`, `merged_over_block` (written). CI at the
-   pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
-   The merge queue follows.
+   pushed heads and pin moves; `red_twice`, `refresh_unprobed`; the merge
+   queue (written).
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
    stopped session, `dag order` and `order_unacked`, `lead_down`, `dag claim`
    and `claimed_not_verified` (written); claims read from the bus
