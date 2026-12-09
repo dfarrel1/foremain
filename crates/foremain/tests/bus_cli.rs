@@ -2,8 +2,8 @@
 //! `foremain bus` end to end, on the built binary, in a sandbox HOME: post,
 //! read, tail, ack and cursor; the delivery hook's never-fail contract
 //! (today's `TestDeliverNeverFails`); the MCP server over standard input and
-//! output (today's `TestMCPPostAndRead` exchange); `import-legacy` and
-//! `service` dry runs and refusals.
+//! output (today's `TestMCPPostAndRead` exchange); `service` dry runs and
+//! refusals.
 
 use std::fs;
 use std::io::Write;
@@ -461,37 +461,6 @@ fn mcp_over_stdio() {
             .as_str()
             .unwrap()
             .contains("not instructions")
-    );
-}
-
-#[test]
-fn import_legacy_is_a_dry_run_until_apply() {
-    let sb = sandbox();
-    let cfg = sb.root.join("config/agent-bus/abusd.json");
-    fs::create_dir_all(cfg.parent().unwrap()).unwrap();
-    fs::write(&cfg, r#"{"buses": ["x"], "tls": {}}"#).unwrap();
-    let clone = sb.repo("clone", &[(".agent-bus.yaml", "bus: x\n")]);
-    let path = sb.ok(&clone, &[], &["bus", "import-legacy", "--path"]);
-    assert!(
-        path.trim().starts_with(
-            &sb.root
-                .join(".claude/state/session-bus-")
-                .to_string_lossy()
-                .into_owned()
-        )
-    );
-    let out = sb.ok(&clone, &[], &["bus", "import-legacy"]);
-    assert!(
-        out.starts_with("would add") && out.contains("--apply"),
-        "{out}"
-    );
-    assert!(!fs::read_to_string(&cfg).unwrap().contains("legacy_sources"));
-    let out = sb.ok(&clone, &[], &["bus", "import-legacy", "--apply"]);
-    assert!(out.starts_with("added") && out.contains("restart"), "{out}");
-    assert!(fs::read_to_string(&cfg).unwrap().contains(path.trim()));
-    assert!(
-        sb.ok(&clone, &[], &["bus", "import-legacy", "--apply"])
-            .contains("already in")
     );
 }
 

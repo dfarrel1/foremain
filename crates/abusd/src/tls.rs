@@ -1076,16 +1076,6 @@ pub fn check(cfg: &DaemonConfig, m: &Machine, trust: &Trust) -> Result<usize> {
             }
         }
     }
-    for (bus, paths) in &cfg.legacy_sources {
-        for p in paths {
-            let state = if Path::new(p).exists() {
-                "present"
-            } else {
-                "absent; imported once it appears"
-            };
-            println!("legacy source {p} -> bus {bus} internal ({state})");
-        }
-    }
     println!(
         "abusd check: {}",
         if problems == 0 {

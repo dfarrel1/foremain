@@ -14,11 +14,11 @@ mod stall;
 mod tls;
 
 use crate::core::{
-    DaemonConfig, DigestReply, Envelope, FallbackSsh, INTERNAL, KEY_ROOT, Lane, LegacySource,
-    LogQuery, Machine, Page, Policy, RetentionFiles, SHARED_PREFIX, Trust,
-    check_not_writable_by_others, check_wire_line, config_dir, format_ts, line_topic,
-    load_daemon_config, load_machine, load_or_create_key, load_team_directory, load_trust, lock,
-    merged_trust, not_before, now_secs, page_key, parse_line, parse_ts, trust_entry, verify,
+    DaemonConfig, DigestReply, Envelope, FallbackSsh, INTERNAL, KEY_ROOT, Lane, LogQuery, Machine,
+    Page, Policy, RetentionFiles, SHARED_PREFIX, Trust, check_not_writable_by_others,
+    check_wire_line, config_dir, format_ts, line_topic, load_daemon_config, load_machine,
+    load_or_create_key, load_team_directory, load_trust, lock, merged_trust, not_before, now_secs,
+    page_key, parse_line, parse_ts, trust_entry, verify,
 };
 use crate::net::{Transport, ZenohTransport};
 use anyhow::{Context, Result, bail};
@@ -160,8 +160,6 @@ fn keygen() -> Result<()> {
 /// One namespace of one bus, and the transports that carry it.
 struct LaneCtx<T: Transport> {
     lane: Mutex<Lane>,
-    /// Version 1 per-clone files imported into this lane (internal only).
-    sources: Mutex<Vec<LegacySource>>,
     /// Key prefix up to and including the bus: agentbus/v1/<party>/internal/<bus>
     /// or agentbus/v1/shared/<space>/<bus>.
     base: String,
@@ -517,25 +515,9 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
 
     let mut lanes: Vec<Arc<LaneCtx<ZenohTransport>>> = vec![];
     for bus in &cfg.buses {
-        let lane = Lane::open(&Layout::new(&env, bus, machine.legacy)?, INTERNAL)?;
-        let mut sources = vec![];
-        for p in cfg.legacy_sources.get(bus).into_iter().flatten() {
-            let p = std::path::PathBuf::from(p);
-            if p == lane.file || fs_same(&p, &lane.file) {
-                bail!(
-                    "legacy source {} is bus {bus}'s own internal file",
-                    p.display()
-                );
-            }
-            eprintln!(
-                "abusd: importing legacy source {} into bus {bus}",
-                p.display()
-            );
-            sources.push(LegacySource::new(p));
-        }
+        let lane = Lane::open(&Layout::new(&env, bus)?, INTERNAL)?;
         lanes.push(Arc::new(LaneCtx {
             lane: Mutex::new(lane),
-            sources: Mutex::new(sources),
             base: format!("{KEY_ROOT}/{}/internal/{bus}", machine.party),
             ns: INTERNAL.into(),
             bus: bus.clone(),
@@ -564,8 +546,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                     .map(|(_, t)| t.clone()),
             );
             lanes.push(Arc::new(LaneCtx {
-                lane: Mutex::new(Lane::open(&Layout::new(&env, bus, machine.legacy)?, &ns)?),
-                sources: Mutex::new(vec![]),
+                lane: Mutex::new(Lane::open(&Layout::new(&env, bus)?, &ns)?),
                 base: format!("{KEY_ROOT}/shared/{space}/{bus}"),
                 ns: ns.clone(),
                 bus: bus.clone(),
@@ -584,8 +565,7 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
         let ns = format!("{SHARED_PREFIX}{space}");
         for bus in &tc.buses {
             let lc = Arc::new(LaneCtx {
-                lane: Mutex::new(Lane::open(&Layout::new(&env, bus, machine.legacy)?, &ns)?),
-                sources: Mutex::new(vec![]),
+                lane: Mutex::new(Lane::open(&Layout::new(&env, bus)?, &ns)?),
                 base: format!("{KEY_ROOT}/shared/{space}/{bus}"),
                 ns: ns.clone(),
                 bus: bus.clone(),
@@ -652,9 +632,6 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
                     for env in new {
                         publish_all(lc, &env, None).await;
                     }
-                    // Import after scanning, so every line already in the
-                    // file is held before an imported copy is compared to it.
-                    import_sources(lc);
                 }
                 tokio::time::sleep(poll).await;
             }
@@ -723,8 +700,8 @@ async fn run(config_path: &std::path::Path) -> Result<()> {
             .buses
             .iter()
             .filter_map(|b| {
-                Layout::new(&env, b, shared.machine.legacy)
-                    .and_then(|l| l.real_file(INTERNAL))
+                Layout::new(&env, b)
+                    .and_then(|l| l.file(INTERNAL))
                     .ok()
                     .map(|f| (b.clone(), f))
             })
@@ -890,7 +867,7 @@ impl Ladder {
         {
             self.fallback_at.insert(key.clone(), now);
             let first = lock(&lc.health).fallback.is_none();
-            let f = sync_over_ssh(fb, shared, &lc.bus).await;
+            let f = sync_over_ssh(fb, &lc.bus).await;
             if first || f.error.is_some() {
                 let what = match &f.error {
                     None => format!(
@@ -996,19 +973,13 @@ async fn send_canary<T: Transport>(lc: &LaneCtx<T>, shared: &Shared) -> Option<S
 /// The degraded path: copy one internal bus's missing lines both ways over
 /// ssh, and log what it did. Lines copied in are signed and published by the
 /// next scan; the other computer's daemon does the same with what was pushed.
-async fn sync_over_ssh(
-    fb: &FallbackSsh,
-    shared: &Shared,
-    bus: &str,
-) -> foremain_core::bus::health::Fallback {
+async fn sync_over_ssh(fb: &FallbackSsh, bus: &str) -> foremain_core::bus::health::Fallback {
     let mut out = foremain_core::bus::health::Fallback {
         host: fb.host.clone(),
         at: now_secs(),
         ..Default::default()
     };
-    let local = match Layout::new(&core::env(), bus, shared.machine.legacy)
-        .and_then(|l| l.real_file(INTERNAL))
-    {
+    let local = match Layout::new(&core::env(), bus).and_then(|l| l.file(INTERNAL)) {
         Ok(p) => p,
         Err(e) => {
             out.error = Some(format!("{e:#}"));
@@ -1043,44 +1014,6 @@ async fn sync_over_ssh(
         eprintln!("abusd: fallback: sync-ssh {bus} {} failed: {e}", fb.host);
     }
     out
-}
-
-/// Appends new lines of the lane's legacy sources to its file, once each.
-fn import_sources<T: Transport>(lc: &LaneCtx<T>) {
-    let mut sources = lock(&lc.sources);
-    for src in sources.iter_mut() {
-        let lines = match src.poll() {
-            Ok(l) => l,
-            Err(e) => {
-                eprintln!("abusd: legacy source {}: {e:#}", src.path.display());
-                continue;
-            }
-        };
-        let mut lane = lock(&lc.lane);
-        let mut n = 0;
-        for l in lines {
-            match lane.import(&l) {
-                Ok(true) => n += 1,
-                Ok(false) => {}
-                Err(e) => eprintln!("abusd: import into {}: {e:#}", lc.bus),
-            }
-        }
-        if n > 0 {
-            eprintln!(
-                "abusd: imported {n} line(s) from {} into bus {}",
-                src.path.display(),
-                lc.bus
-            );
-        }
-    }
-}
-
-/// Whether two paths name the same existing file.
-fn fs_same(a: &std::path::Path, b: &std::path::Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => false,
-    }
 }
 
 /// Spawns one of a carrier's tasks: supervised (its end stops the daemon)

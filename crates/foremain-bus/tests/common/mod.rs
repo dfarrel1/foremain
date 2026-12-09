@@ -90,8 +90,7 @@ pub fn repo(parent: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 pub fn bus(env: &Env, name: &str) -> Bus {
-    let cfg = foremain_bus::location::load_config(env).unwrap();
-    Bus::new(Layout::new(env, name, cfg.legacy).unwrap())
+    Bus::new(Layout::new(env, name).unwrap())
 }
 
 pub fn now_ms() -> i64 {
@@ -134,7 +133,7 @@ pub fn add_line(
         session_id: session.into(),
         ..Event::default()
     };
-    append_raw(&b.layout.real_file(ns).unwrap(), &[&ev.to_line()]);
+    append_raw(&b.layout.file(ns).unwrap(), &[&ev.to_line()]);
 }
 
 pub fn append_raw(p: &Path, lines: &[&str]) {

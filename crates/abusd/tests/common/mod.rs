@@ -51,7 +51,8 @@ pub fn tmpdir(tag: &str) -> PathBuf {
 
 pub struct Node {
     pub home: PathBuf,
-    /// Version 1 file layout: the internal file is ~/.claude/state/session-bus-<bus>.jsonl.
+    /// The agent-bus daemon's own file layout: its internal file is
+    /// ~/.claude/state/session-bus-<bus>.jsonl.
     pub legacy: bool,
     child: Option<Child>,
     log: PathBuf,
@@ -62,24 +63,13 @@ pub struct Node {
 }
 
 impl Node {
-    /// A node with the default layout (version 1 layout off).
+    /// A node running this abusd.
     pub fn new(tag: &str, party: &str, machine: &str) -> Node {
         Node::make(
             tag,
             party,
             machine,
             false,
-            env!("CARGO_BIN_EXE_abusd").into(),
-        )
-    }
-
-    /// A node with `legacy: true` in config.yaml.
-    pub fn new_legacy(tag: &str, party: &str, machine: &str) -> Node {
-        Node::make(
-            tag,
-            party,
-            machine,
-            true,
             env!("CARGO_BIN_EXE_abusd").into(),
         )
     }

@@ -74,7 +74,7 @@ impl Reader {
     pub fn new(env: &Env, names: &[String]) -> Result<Reader> {
         let mut buses = Vec::new();
         for n in names {
-            buses.push((n.clone(), Bus::new(Layout::new(env, n, false)?)));
+            buses.push((n.clone(), Bus::new(Layout::new(env, n)?)));
         }
         Ok(Reader {
             buses,

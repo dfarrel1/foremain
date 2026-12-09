@@ -63,7 +63,7 @@ pub struct Opened {
 pub fn open(env: &Env, dir: &Path, explicit: Option<&str>) -> Result<Opened> {
     let config = location::load_config(env)?;
     let (name, source) = location::resolve_bus(env, dir, explicit)?;
-    let layout = Layout::new(env, &name, config.legacy)?;
+    let layout = Layout::new(env, &name)?;
     Ok(Opened {
         bus: Bus::new(layout),
         identity: identity::current(env, dir, &config),

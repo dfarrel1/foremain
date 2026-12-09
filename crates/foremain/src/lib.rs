@@ -194,15 +194,7 @@ pub const SURFACE: &[Group] = &[
         area: Area::Bus,
         about: "Post and read messages between sessions",
         verbs: &[
-            "post",
-            "read",
-            "tail",
-            "ack",
-            "cursor",
-            "mcp",
-            "import-legacy",
-            "service",
-            "watch",
+            "post", "read", "tail", "ack", "cursor", "mcp", "service", "watch",
         ],
     },
     Group {

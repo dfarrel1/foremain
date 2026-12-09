@@ -10,7 +10,6 @@
 //! and never writes to standard error: a failing hook must not block a
 //! prompt. The caller logs the errors returned here.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use foremain_core::bus::INTERNAL;
@@ -220,7 +219,7 @@ fn deliver_text(
             return String::new();
         }
     };
-    let layout = match Layout::new(env, &name, cfg.legacy) {
+    let layout = match Layout::new(env, &name) {
         Ok(l) => l,
         Err(e) => {
             errs.push(e.to_string());
@@ -244,27 +243,13 @@ fn deliver_text(
             "agent-bus: acknowledge a message with: foremain bus ack <id>. Read everything with: foremain bus tail --format text\n",
         );
     }
-    let mut nss = match bus.namespaces() {
+    let nss = match bus.namespaces() {
         Ok(n) => n,
         Err(e) => {
             errs.push(e.to_string());
             return out;
         }
     };
-    // The version 1 hook already delivers the internal file of the bus it
-    // reads; delivering it here too would show every event twice.
-    if cfg.legacy && location::legacy_hook_bus(dir).as_deref() == Some(name.as_str()) {
-        nss.remove(0);
-    }
-    // A clone that wires the version 1 hook in its own settings gets its own
-    // version 1 file delivered by that hook; skip those lines here.
-    let mut own = HashSet::new();
-    if nss.first().map(String::as_str) == Some(INTERNAL) && location::wires_v1_hook(dir) {
-        match location::clone_legacy_file(env, dir).and_then(|p| location::legacy_lines(&p)) {
-            Ok(s) => own = s,
-            Err(e) => errs.push(e.to_string()),
-        }
-    }
     let mut blocks = vec![];
     let mut delivered = vec![];
     // A session that has read this bus before: it has an internal cursor
@@ -275,18 +260,12 @@ fn deliver_text(
         .filter(|b| *b > 0)
         .unwrap_or(usize::MAX);
     for ns in &nss {
-        let skip = if ns == INTERNAL {
-            &own
-        } else {
-            &HashSet::new()
-        };
         match deliver_ns(
             &bus,
             ns,
             &id,
             session_start,
             pol,
-            skip,
             &mut budget,
             known,
             &mut delivered,
@@ -353,7 +332,6 @@ fn deliver_ns(
     id: &identity::Identity,
     session_start: bool,
     pol: Policy,
-    skip: &HashSet<String>,
     budget: &mut usize,
     known: bool,
     delivered: &mut Vec<foremain_core::bus::Event>,
@@ -383,7 +361,6 @@ fn deliver_ns(
     for r in &recs {
         let e = &r.event;
         if (!e.session_id.is_empty() && e.session_id == id.session_id)
-            || skip.contains(r.line.trim_end_matches('\r'))
             || cutoff.as_ref().is_some_and(|c| e.ts.as_str() < c.as_str())
         {
             continue;

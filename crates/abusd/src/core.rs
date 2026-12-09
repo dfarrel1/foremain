@@ -28,7 +28,7 @@ use foremain_sys::fsx::ensure_private_dir;
 //
 // Paths, `config.yaml` and the host name come from `foremain_bus`, the
 // code `foremain bus` uses, so the CLI and the daemon always agree on the
-// bus directories, the party, the legacy layout and the machine name.
+// bus directories, the party and the machine name.
 
 /// The environment of this process, as `foremain_bus` reads it.
 pub fn env() -> Env {
@@ -59,7 +59,6 @@ pub fn env_store(state: &Path, bus: &str, ns: &str) -> PathBuf {
 pub struct Machine {
     pub party: String,
     pub machine: String,
-    pub legacy: bool,
 }
 
 /// The machine name as it goes into a certificate common name: lower case,
@@ -102,7 +101,6 @@ pub fn load_machine(env: &Env) -> Result<Machine> {
     Ok(Machine {
         party: cfg.party,
         machine: cert_name(&machine),
-        legacy: cfg.legacy,
     })
 }
 
@@ -135,10 +133,6 @@ pub struct DaemonConfig {
     /// refuses to run; `"tls": false` turns it off explicitly.
     #[serde(default)]
     pub tls: crate::tls::TlsSetting,
-    /// Version 1 per-clone bus files imported into a bus's internal file:
-    /// bus -> absolute paths (docs/design.md section 12).
-    #[serde(default)]
-    pub legacy_sources: BTreeMap<String, Vec<String>>,
     #[serde(default = "default_poll_ms")]
     pub poll_ms: u64,
     #[serde(default = "default_repair_seconds")]
@@ -323,16 +317,6 @@ pub fn load_daemon_config(path: &Path) -> Result<DaemonConfig> {
         }
         if s.buses.iter().any(|b| !valid_bus(b)) || s.parties.iter().any(|p| !valid_name(p)) {
             bail!("space {name}: invalid bus or party name");
-        }
-    }
-    for (bus, paths) in &c.legacy_sources {
-        if !c.buses.contains(bus) {
-            bail!("legacy_sources names bus {bus}, which is not in buses");
-        }
-        for p in paths {
-            if !Path::new(p).is_absolute() {
-                bail!("legacy source {p:?} of bus {bus} must be an absolute path");
-            }
         }
     }
     if let Some(t) = &c.team {
@@ -601,7 +585,7 @@ pub struct Lane {
     pub file: PathBuf,
     env_path: PathBuf,
     ids: HashSet<String>,
-    /// IDs of lines imported from a legacy source and not yet scanned.
+    /// IDs of lines appended by [`Lane::import`] and not yet scanned.
     imported: HashSet<String>,
     held: Vec<Held>,
     offset: u64,
@@ -612,7 +596,7 @@ impl Lane {
     /// and checked by [`Layout::prepare`]) and the daemon's envelope store.
     pub fn open(layout: &Layout, ns: &str) -> Result<Lane> {
         layout.prepare(ns)?;
-        let file = layout.real_file(ns)?;
+        let file = layout.file(ns)?;
         let bus = layout.bus.as_str();
         let env_path = env_store(&layout.state, bus, ns);
         if let Some(d) = env_path.parent() {
@@ -747,9 +731,10 @@ impl Lane {
         Ok(true)
     }
 
-    /// Appends a line from a legacy source, byte for byte, unless a line
-    /// with its ID is already held or already imported. Returns whether it
-    /// was appended. The next scan signs and publishes it as a local line.
+    /// Appends a line the daemon writes itself (a link status line), byte
+    /// for byte, unless a line with its ID is already held or already
+    /// appended. Returns whether it was appended. The next scan signs and
+    /// publishes it as a local line.
     pub fn import(&mut self, line: &str) -> Result<bool> {
         let Some(view) = parse_line(line) else {
             return Ok(false);
@@ -839,87 +824,6 @@ impl Lane {
                 })
                 .collect(),
         }
-    }
-}
-
-// ---------- legacy sources ----------
-
-/// Tails one version 1 per-clone bus file. It reads complete lines only,
-/// waits for a missing file, restarts at 0 when the file shrinks, and when
-/// the file is renamed (version 1 rotation) it finishes the old file through
-/// the open handle before opening the new one. It never writes to the file.
-pub struct LegacySource {
-    pub path: PathBuf,
-    file: Option<File>,
-    ino: u64,
-    offset: u64,
-}
-
-fn ino_of(m: &fs::Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    m.ino()
-}
-
-fn read_complete(f: &mut File, offset: &mut u64) -> Result<Vec<String>> {
-    let size = f.metadata()?.len();
-    if size < *offset {
-        *offset = 0;
-    }
-    if size == *offset {
-        return Ok(vec![]);
-    }
-    f.seek(SeekFrom::Start(*offset))?;
-    let mut buf = Vec::with_capacity(usize::try_from(size - *offset).unwrap_or(0));
-    f.take(size - *offset).read_to_end(&mut buf)?;
-    let Some(end) = buf.iter().rposition(|&c| c == b'\n') else {
-        return Ok(vec![]);
-    };
-    *offset += end as u64 + 1;
-    Ok(buf[..end]
-        .split(|&c| c == b'\n')
-        .filter_map(|l| std::str::from_utf8(l).ok())
-        .map(|l| l.trim_end_matches('\r').to_string())
-        .filter(|l| !l.is_empty())
-        .collect())
-}
-
-impl LegacySource {
-    pub fn new(path: PathBuf) -> LegacySource {
-        LegacySource {
-            path,
-            file: None,
-            ino: 0,
-            offset: 0,
-        }
-    }
-
-    /// Returns the complete lines added since the last poll.
-    pub fn poll(&mut self) -> Result<Vec<String>> {
-        let mut out = vec![];
-        let now = fs::metadata(&self.path).ok();
-        if let Some(f) = self.file.as_mut()
-            && now.as_ref().is_none_or(|m| ino_of(m) != self.ino)
-        {
-            // Rotated or removed: drain what the old file still holds.
-            out.extend(read_complete(f, &mut self.offset)?);
-            self.file = None;
-        }
-        if self.file.is_none() {
-            let Some(m) = now else { return Ok(out) };
-            match File::open(&self.path) {
-                Ok(f) => {
-                    self.file = Some(f);
-                    self.ino = ino_of(&m);
-                    self.offset = 0;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
-                Err(e) => return Err(e.into()),
-            }
-        }
-        if let Some(f) = self.file.as_mut() {
-            out.extend(read_complete(f, &mut self.offset)?);
-        }
-        Ok(out)
     }
 }
 
@@ -1069,15 +973,14 @@ mod tests {
                 d.path().join("config").to_string_lossy().into_owned(),
             ),
             ("FOREMAIN_BUS_PARTY", "other".into()),
-            ("FOREMAIN_BUS_LEGACY", "1".into()),
         ]);
         let m = load_machine(&env).unwrap();
         assert_eq!(
-            (m.party.as_str(), m.machine.as_str(), m.legacy),
-            ("other", "work-horse", true)
+            (m.party.as_str(), m.machine.as_str()),
+            ("other", "work-horse")
         );
         let cli = location::load_config(&env).unwrap();
-        assert_eq!((cli.party.as_str(), cli.legacy), ("other", true));
+        assert_eq!(cli.party.as_str(), "other");
 
         // No machine: the host name from the system, never the literal
         // fallback when the system has one.
@@ -1163,7 +1066,7 @@ mod tests {
                 d.join("state").to_string_lossy().into_owned(),
             ),
         ]);
-        Lane::open(&Layout::new(&env, "b", false).unwrap(), INTERNAL).unwrap()
+        Lane::open(&Layout::new(&env, "b").unwrap(), INTERNAL).unwrap()
     }
 
     fn held_env(id: &str, ts: &str) -> Envelope {
@@ -1272,9 +1175,8 @@ mod tests {
         assert_eq!(*lock(&m), 2);
     }
 
-    /// Regression: a local line or a legacy-source line with a bad `ts`, an
-    /// unknown level or an oversized body was signed and sent to every
-    /// peer, and an imported one was appended to the bus.
+    /// A local line or an imported line with a bad `ts`, an unknown level or
+    /// an oversized body is neither signed and sent to a peer nor appended.
     #[test]
     fn bad_lines_are_neither_published_nor_imported() {
         let d = tempfile::tempdir().unwrap();

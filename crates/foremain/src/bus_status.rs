@@ -833,9 +833,8 @@ fn repair(env: &Env, m: &ArgMatches) -> Result<bool> {
             .map(|h| h.bus)
             .collect();
         for bus in local_buses {
-            let legacy = foremain_bus::location::load_config(env).is_ok_and(|c| c.legacy);
-            let r = foremain_bus::file::Layout::new(env, &bus, legacy)
-                .and_then(|l| l.real_file("internal"))
+            let r = foremain_bus::file::Layout::new(env, &bus)
+                .and_then(|l| l.file("internal"))
                 .and_then(|local| {
                     foremain_bus::syncssh::sync_ssh(
                         &foremain_bus::syncssh::ssh_program(),
