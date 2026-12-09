@@ -192,6 +192,7 @@ foremain dag drift  json:json  <file> --json --node= --days= --offline
 foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
 foremain dag order  json:-  <file> <node> --to= --text=
 foremain dag claim  json:-  <file> <node> <stage>
+foremain dag take  json:-  <file> <node>
 foremain dag approve  json:-  <file> <node>
 foremain canary  json:-
 foremain canary list  json:-  --catalog= --entries
