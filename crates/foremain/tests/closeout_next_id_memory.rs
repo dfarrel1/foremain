@@ -260,7 +260,7 @@ fn next_id_unknown_kind_refuses_with_the_fix() {
     let fx = Fx::new();
     let r = fx.newrepo("ids");
     let out = fx.run(&r, &["next-id", "measurement"]);
-    assert_eq!(out.code, Some(2));
+    assert_eq!(out.code, Some(1));
     assert!(out.err.contains("fix: foremain next-id adr"));
 }
 

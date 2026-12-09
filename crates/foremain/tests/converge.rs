@@ -236,7 +236,7 @@ fn an_unsigned_commit_refuses_the_whole_update() {
     w.commit(Some(&w.alice), &[("policies/b.yaml", "b: 1\n")], "signed");
     let bad = w.commit(None, &[("policies/c.yaml", "c: 1\n")], "unsigned");
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&bad)), "{}", r.err);
     assert!(r.err.contains("not signed"), "{}", r.err);
     assert!(r.err.contains("fix:"), "{}", r.err);
@@ -262,7 +262,7 @@ fn a_commit_by_an_unlisted_key_is_refused() {
         "wrong signer",
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&bad)), "{}", r.err);
     assert!(r.err.contains("not in the allowed signers"), "{}", r.err);
     assert_eq!(w.read("policies/a.yaml"), None, "nothing applied");
@@ -283,7 +283,7 @@ fn the_first_commit_must_verify_against_the_out_of_band_trust_root() {
     );
     w.init();
     let r = w.run(&["converge"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains("not in the allowed signers"), "{}", r.err);
 }
 
@@ -317,7 +317,7 @@ fn allowed_signers_change_only_by_a_listed_signer() {
         "mallory's change",
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&bad)), "{}", r.err);
     assert_eq!(w.read("policies/m.yaml"), None);
     assert_eq!(w.applied(), c3);
@@ -347,7 +347,7 @@ fn removing_a_signer_takes_effect_for_later_commits() {
         "bob after leaving",
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&bad)), "{}", r.err);
 }
 
@@ -369,7 +369,7 @@ fn merge_commits_and_their_side_branches_are_verified() {
         &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&unsigned)), "{}", r.err);
     assert_eq!(w.read("policies/side.yaml"), None);
 
@@ -486,7 +486,7 @@ fn the_team_directory_is_applied_only_when_valid() {
         "broken",
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(
         r.err.contains("admin nobody is not one of the people"),
         "{}",
@@ -543,7 +543,7 @@ fn to_holds_an_older_commit_and_head_releases_it() {
         "--to",
         "0123456789abcdef0123456789abcdef01234567",
     ]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
 }
 
 #[test]
@@ -560,7 +560,7 @@ fn rewritten_history_is_refused() {
         "two again",
     );
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains("rewritten"), "{}", r.err);
     assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 2\n"));
 }
@@ -605,10 +605,10 @@ fn init_refuses_what_it_cannot_trust() {
         "--signers",
         bad.to_str().unwrap(),
     ]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains("not an allowed-signers file"), "{}", r.err);
     let r = w.run(&["converge"]);
-    assert_eq!(r.code, Some(2));
+    assert_eq!(r.code, Some(1));
     assert!(r.err.contains("foremain converge init"), "{}", r.err);
     w.init();
     let r = w.run(&[
@@ -618,7 +618,7 @@ fn init_refuses_what_it_cannot_trust() {
         "--signers",
         w.fx.p("trust-root").to_str().unwrap(),
     ]);
-    assert_eq!(r.code, Some(2), "re-init needs --replace: {}", r.all());
+    assert_eq!(r.code, Some(1), "re-init needs --replace: {}", r.all());
     assert!(r.err.contains("--replace"), "{}", r.err);
 }
 
@@ -628,7 +628,7 @@ fn a_commit_that_is_not_a_desired_state_repo_is_refused() {
     w.commit(Some(&w.alice), &[("README.md", "hi\n")], "no state file");
     w.init();
     let r = w.run(&["converge"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(
         r.err.contains("foremain.state.yaml is missing"),
         "{}",
@@ -734,7 +734,7 @@ fn an_openpgp_signature_from_the_keyring_is_refused() {
         .env("GNUPGHOME", &ours)
         .args(["--kill", "gpg-agent"])
         .status();
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains(short(&bad)), "{}", r.err);
     assert!(r.err.contains("only SSH signatures"), "{}", r.err);
     assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 1\n"));
@@ -760,7 +760,7 @@ fn a_failed_apply_records_what_it_wrote() {
     let blocker = w.managed("scan-rules");
     fs::write(&blocker, "not a directory\n").unwrap();
     let r = w.run(&["converge", "--apply"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert_eq!(w.read("policies/a.yaml").as_deref(), Some("a: 2\n"));
     fs::remove_file(&blocker).unwrap();
     let r = w.ok(&["converge", "--apply"]);
@@ -785,7 +785,7 @@ fn a_lock_left_by_a_dead_run_does_not_block_and_a_live_one_does() {
     let held = fs::OpenOptions::new().write(true).open(&lock).unwrap();
     held.try_lock().unwrap();
     let r = w.run(&["converge"]);
-    assert_eq!(r.code, Some(2), "{}", r.all());
+    assert_eq!(r.code, Some(1), "{}", r.all());
     assert!(r.err.contains("in progress"), "{}", r.err);
     drop(held);
     w.ok(&["converge"]);

@@ -43,7 +43,7 @@ fn coldstart_leave_check_fires_once_and_opt_out() {
     );
 
     let out = fx.run_stdin(&r, &["coldstart", "leave"], "## Run\ntrue\n");
-    assert_eq!(out.code, Some(2), "{}", out.all());
+    assert_eq!(out.code, Some(1), "{}", out.all());
     assert!(out.err.contains("'## Then'"));
 
     let ran = fx.p("ran");
