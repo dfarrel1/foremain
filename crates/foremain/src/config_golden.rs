@@ -36,6 +36,11 @@ fn readers(root: &Path) -> String {
         _ => None,
     });
     let text = fs::read_to_string(&file).unwrap_or_default();
+    let loaded = crate::user_config::load(&foremain_sys::ctx::Vars::from_pairs([
+        ("HOME", home_s.as_str()),
+        ("XDG_CONFIG_HOME", cfg_s.as_str()),
+    ]));
+    let user = loaded.or_default();
     let mut out = String::new();
     let mut row = |key: &str, reader: &str, seen: String| {
         let _ = writeln!(out, "{key}  ({reader})\n{seen}");
@@ -43,7 +48,7 @@ fn readers(root: &Path) -> String {
     row(
         "capacity.policy",
         "sessions::limits::policy_words",
-        format!("{:#?}", crate::sessions::limits::policy_words(&cfg)),
+        format!("{:#?}", crate::sessions::limits::policy_words(&user)),
     );
     row(
         "context",
@@ -73,17 +78,17 @@ fn readers(root: &Path) -> String {
     row(
         "peripheral.exec",
         "peripheral::exec_targets",
-        format!("{:#?}", crate::peripheral::exec_targets(&cfg)),
+        format!("{:#?}", crate::peripheral::exec_targets(&user)),
     );
     row(
         "team.membership_check",
         "team_cmd::membership_check_on",
-        format!("{:#?}", crate::team_cmd::membership_check_on(&cfg)),
+        format!("{:#?}", crate::team_cmd::membership_check_on(&user)),
     );
     row(
         "fun.max_tier",
         "fun_cmd::max_tier",
-        format!("{:#?}", crate::fun_cmd::max_tier(&file)),
+        format!("{:#?}", crate::fun_cmd::max_tier(&loaded)),
     );
     row(
         "serve, notify.include_text",

@@ -797,14 +797,8 @@ fn membership(
 }
 
 /// Whether `team.membership_check` is on in the user config.
-pub(crate) fn membership_check_on(config_dir: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(config_dir.join("foremain/config.yaml")) else {
-        return false;
-    };
-    let Ok(v) = serde_norway::from_str::<serde_norway::Value>(&text) else {
-        return false;
-    };
-    match v.get("team").and_then(|t| t.get("membership_check")) {
+pub(crate) fn membership_check_on(c: &foremain_core::user_config::UserConfig) -> bool {
+    match c.section("team").and_then(|t| t.get("membership_check")) {
         Some(serde_norway::Value::Bool(b)) => *b,
         Some(serde_norway::Value::String(s)) => matches!(s.as_str(), "on" | "true"),
         _ => false,
@@ -859,7 +853,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
         .get("XDG_CONFIG_HOME")
         .filter(|s| s.starts_with('/'))
         .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-    if !membership_check_on(&config_dir) {
+    if !membership_check_on(&crate::user_config::load(ctx.env.vars()).or_default()) {
         return Vec::new();
     }
     let mark = ctx.keeper_dir().join("team-members.last");
