@@ -66,6 +66,17 @@ nothing raises the confidence in the run at no cost to its clock.
 The probes must not touch what the run uses (its hosts, home directory, state
 or locks): run them on a copy, a second box, or read-only.
 
+## CI is a slow run too
+
+Pushing a pull request to learn whether it passes is asking a question of a
+slow run. Before the push, run every gate that can fail locally against the
+exact target (assemble, render, the security and unit checks the pull
+request's CI runs), together, in minutes. A pull request that goes red twice
+in a row at consecutive heads is the repeated-slow-run tell: stop pushing,
+reproduce all remaining failures locally at once, and push only when they all
+pass. Before moving to a new base or pinned version, probe that version first:
+a target that cannot pass on its own wastes every patch built on it.
+
 ## Fast moves that are usually available
 
 | Instead of | Ask the narrow question directly |
