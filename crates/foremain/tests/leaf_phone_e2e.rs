@@ -5,9 +5,10 @@
 //! phone.mjs`, a Pixel 7 viewport with touch) that opens the address
 //! `foremain leaf open --phone` prints.
 //!
-//! It needs a browser, so it is ignored in CI. Run it with
-//! `FOREMAIN_PLAYWRIGHT=<dir with node_modules/playwright> cargo test -p
-//! foremain --test leaf_phone_e2e -- --ignored`.
+//! It needs a browser, so `cargo test` skips it; the CI job `leaf-phone`
+//! runs it. Run it with `FOREMAIN_PLAYWRIGHT=<dir with
+//! node_modules/playwright> cargo test -p foremain --test leaf_phone_e2e --
+//! --ignored`.
 
 use std::fs;
 use std::io::{BufRead, BufReader};
