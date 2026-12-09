@@ -155,6 +155,16 @@
           "description": "Merged over a `BLOCK`, or with no `PASS` at the merged head on a\npull request that has verdicts: `−log₂` of the raise threshold.",
           "type": "string",
           "const": "merged_over_block"
+        },
+        {
+          "description": "The last two pushed heads each failed a required check: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "red_twice"
+        },
+        {
+          "description": "The pull request moves a pin and its latest head failed a required\ncheck: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "refresh_unprobed"
         }
       ]
     },
@@ -257,6 +267,32 @@
         "window",
         "listed_from",
         "table_version"
+      ]
+    },
+    "HeadRun": {
+      "description": "CI at one pushed head: what the workflow runs for that sha show.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When its first run started (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "failed": {
+          "description": "Jobs that failed at this head, required or not.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha": {
+          "description": "The head sha.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "at"
       ]
     },
     "KindStatus": {
@@ -557,12 +593,33 @@
         "excess"
       ]
     },
+    "PinMove": {
+      "description": "A pin file the pull request changes (a file whose name ends `.ref`).",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The ref it moves to, as the diff writes it; empty when the diff\ndoes not show one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
     "PrFacts": {
       "description": "A node's pull request as the artifacts show it.",
       "type": "object",
       "properties": {
         "base": {
           "description": "The base branch.",
+          "type": "string"
+        },
+        "checks_error": {
+          "description": "Why the checks at the head could not be read from the pull request;\n`failed` then comes from the workflow runs at the head, and\n`pending` is empty.",
           "type": "string"
         },
         "failed": {
@@ -576,6 +633,17 @@
           "description": "The head sha: the merged head once merged.",
           "type": "string"
         },
+        "heads": {
+          "description": "CI at the last pushed heads that have a result, oldest first; read\nfor open pull requests only.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HeadRun"
+          }
+        },
+        "heads_error": {
+          "description": "Why the pushed heads could not be read.",
+          "type": "string"
+        },
         "opened_at": {
           "description": "When it was opened (Unix seconds).",
           "type": "integer",
@@ -586,6 +654,13 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "pins": {
+          "description": "Pin files the pull request changes, and the ref each moves to.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinMove"
           }
         },
         "pr": {
