@@ -78,6 +78,8 @@ pub struct Opts {
     pub offset: i64,
     /// Show a progress line on standard error.
     pub progress: bool,
+    /// `XDG_STATE_HOME`, when set.
+    pub state_home: Option<PathBuf>,
 }
 
 fn parse_since(s: &str, now: i64) -> Option<i64> {
@@ -202,11 +204,14 @@ fn subscription(h: &Homes) -> bool {
         || has(h.codex.join("auth.json"), "\"tokens\"")
 }
 
-fn history_path(home: &Path) -> PathBuf {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| home.join(".local/state"), PathBuf::from);
-    state.join("foremain/audit/history.jsonl")
+fn state_dir(o: &Opts) -> PathBuf {
+    o.state_home
+        .clone()
+        .unwrap_or_else(|| o.homes.home.join(".local/state"))
+}
+
+fn history_path(o: &Opts) -> PathBuf {
+    state_dir(o).join("foremain/audit/history.jsonl")
 }
 
 fn from_history(path: &Path, before: i64) -> Option<(Totals, Option<f64>)> {
@@ -282,9 +287,7 @@ pub fn audit(o: &Opts) -> Receipt {
     let (sessions, counts) = gather(&stores, o.since - len - rules::IDLE_MAX, o.progress);
     let current = clipped(&sessions, o.since, o.now);
     let m = rules::measure(&current, o.offset);
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| o.homes.home.join(".local/state"), PathBuf::from);
+    let state = state_dir(o);
     let over_budget_by_role = crate::sessions::budget::by_role(
         &current,
         &crate::sessions::budget::recorded_roles_in(&state),
@@ -305,7 +308,7 @@ pub fn audit(o: &Opts) -> Receipt {
             work_share: (sp.weighted > 0.0).then_some(sp.work),
         })
     } else {
-        from_history(&history_path(&o.homes.home), o.since + 3600).map(|(t, w)| Previous {
+        from_history(&history_path(o), o.since + 3600).map(|(t, w)| Previous {
             totals: t,
             from: "history",
             work_share: w,
@@ -440,9 +443,8 @@ pub fn explain() -> String {
     o
 }
 
-fn terminal_width() -> usize {
-    std::env::var("COLUMNS")
-        .ok()
+fn terminal_width(vars: &foremain_sys::ctx::Vars) -> usize {
+    vars.raw("COLUMNS")
         .and_then(|c| c.parse().ok())
         .or_else(|| {
             ratatui::crossterm::terminal::size()
@@ -453,7 +455,7 @@ fn terminal_width() -> usize {
 }
 
 /// Run `foremain audit`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     if m.get_flag("explain") {
         print!("{}", explain());
         return ExitCode::SUCCESS;
@@ -466,9 +468,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             };
             t.unix
         }
-        None => std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64),
+        None => ctx.now.unix,
     };
     let since_s = m.get_one::<String>("since").map_or("7d", String::as_str);
     let Some(since) = parse_since(since_s, now) else {
@@ -480,7 +480,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let Some(homes) = m
         .get_one::<String>("home")
         .map(|h| Homes::at(Path::new(h)))
-        .or_else(Homes::from_env)
+        .or_else(|| Homes::from_vars(&ctx.vars))
     else {
         eprintln!("foremain audit: HOME is not set");
         return ExitCode::from(2);
@@ -496,17 +496,18 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         since,
         offset,
         progress,
+        state_home: ctx.vars.get("XDG_STATE_HOME").map(PathBuf::from),
     };
     let r = audit(&o);
     if m.get_flag("json") {
         println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
     } else {
         let tty = std::io::stdout().is_terminal();
-        let color = tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+        let color = tty && ctx.vars.get("NO_COLOR").is_none();
         let width = m
             .get_one::<String>("width")
             .and_then(|w| w.parse().ok())
-            .unwrap_or_else(terminal_width);
+            .unwrap_or_else(|| terminal_width(&ctx.vars));
         print!("{}", render::terminal(&r, width, Style::new(color)));
     }
     let size_s = m
@@ -549,7 +550,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !m.get_flag("no-save")
-        && let Err(e) = save_history(&history_path(&o.homes.home), &r, now)
+        && let Err(e) = save_history(&history_path(&o), &r, now)
     {
         eprintln!("foremain audit: could not save the history line: {e}");
     }
