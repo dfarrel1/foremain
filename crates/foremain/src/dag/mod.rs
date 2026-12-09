@@ -238,7 +238,7 @@ pub fn pass(
             state: r.state,
         })
         .collect();
-    let (checks, artifacts) = {
+    let (checks, artifacts, probes, history) = {
         let mut src = Sources {
             gh: Gh::new(w.api, &mut cache, o.now, o.ttl, o.budget),
             relay_root: w.relay_root.clone(),
@@ -274,9 +274,15 @@ pub fn pass(
                     ))
         };
         let mut artifacts = BTreeMap::new();
+        let mut probes = BTreeMap::new();
         for n in &g.nodes {
             if done_now(&n.id) || !n.depends_on.iter().all(|d| done_now(d)) {
                 continue;
+            }
+            if n.probe.is_some()
+                && let Some(p) = read::probe(&mut src, n, o.now)
+            {
+                probes.insert(n.id.clone(), p);
             }
             let owner = st
                 .nodes
@@ -286,7 +292,14 @@ pub fn pass(
             let name = Owner::parse(&owner).map_or_default(|o| o.name().to_owned());
             artifacts.insert(n.id.clone(), read::artifacts(&mut src, &g, n, &name));
         }
-        (checks, artifacts)
+        // History last, so predicates and artifacts come first in the
+        // GitHub budget.
+        let history: BTreeMap<String, Vec<f64>> = g
+            .kinds
+            .iter()
+            .map(|(name, k)| (name.clone(), read::history(&mut src, k)))
+            .collect();
+        (checks, artifacts, probes, history)
     };
     let inputs = Inputs {
         now: o.now,
@@ -297,6 +310,8 @@ pub fn pass(
             .iter()
             .map(|(k, a)| (k.clone(), (a.by.clone(), a.at)))
             .collect(),
+        history,
+        probes,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());

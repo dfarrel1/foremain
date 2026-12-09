@@ -33,6 +33,7 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
         out.push("the graph has no nodes".into());
     }
     durations(g, &mut out);
+    kinds(g, &mut out);
     route(&g.escalate_to, &mut out);
     for (lane, members) in &g.lanes {
         for m in members {
@@ -83,6 +84,7 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
             None => out.push(format!("node {id}: no done-predicate")),
             Some(p) => predicate(id, p, &mut out),
         }
+        probe(g, n, &mut out);
         for p in &n.watch.prs {
             if PrRef::parse(p).is_none() {
                 out.push(format!("node {id}: watch pr {p:?} is not owner/repo#n"));
@@ -146,6 +148,111 @@ fn durations(g: &WorkGraph, out: &mut Vec<String>) {
                 ));
             }
         }
+    }
+}
+
+fn kinds(g: &WorkGraph, out: &mut Vec<String>) {
+    for (name, k) in &g.kinds {
+        let mut bad = |m: String| out.push(format!("kind {name}: {m}"));
+        let median = secs(&k.prior.median);
+        let p90 = secs(&k.prior.p90);
+        for (what, v, s) in [
+            ("median", median, &k.prior.median),
+            ("p90", p90, &k.prior.p90),
+        ] {
+            if v.is_none() {
+                bad(format!(
+                    "prior {what} {s:?} is not a duration (90s, 45m, 2h, 2d)"
+                ));
+            }
+        }
+        if let (Some(m), Some(p)) = (median, p90)
+            && p <= m
+        {
+            bad("prior p90 must be longer than the median".into());
+        }
+        if let Some(w) = k.prior.weight
+            && !(w.is_finite() && w > 0.0)
+        {
+            bad(format!("prior weight {w} must be above 0"));
+        }
+        if k.history
+            .relay
+            .as_deref()
+            .is_some_and(|r| r.trim().is_empty())
+        {
+            bad("history relay is an empty glob".into());
+        }
+        if let Some(p) = &k.history.prs
+            && !valid_repo(&p.repo)
+        {
+            bad(format!("history prs repo {:?} is not owner/repo", p.repo));
+        }
+        if let Some(c) = &k.history.ci {
+            if !valid_repo(&c.repo) {
+                bad(format!("history ci repo {:?} is not owner/repo", c.repo));
+            }
+            if c.workflow.trim().is_empty() {
+                bad("history ci has no workflow".into());
+            }
+        }
+    }
+    if let Some(s) = &g.staleness {
+        let [w, re, ra] = g.staleness();
+        for (what, v) in [
+            ("wake", s.wake),
+            ("reassign", s.reassign),
+            ("raise", s.raise),
+        ] {
+            if let Some(v) = v
+                && !(v > 0.0 && v < 1.0)
+            {
+                out.push(format!("staleness.{what} {v} must be between 0 and 1"));
+            }
+        }
+        if !(w > re && re > ra) {
+            out.push(format!(
+                "staleness must be wake > reassign > raise; it is {w} > {re} > {ra}"
+            ));
+        }
+    }
+    if let Some(s) = g.inchworm.as_ref().and_then(|i| i.long_after.as_ref())
+        && secs(s).is_none()
+    {
+        out.push(format!("inchworm.long_after {s:?} is not a duration"));
+    }
+    if g.forecast.as_ref().and_then(|f| f.samples) == Some(0) {
+        out.push("forecast.samples must be at least 1".into());
+    }
+}
+
+/// A node's kind exists; its probe is a machine-checkable predicate; a node
+/// of a long run kind (judged on the prior median) names one.
+fn probe(g: &WorkGraph, n: &super::Node, out: &mut Vec<String>) {
+    let id = &n.id;
+    if let Some(p) = &n.probe {
+        if matches!(p, Predicate::Manual { .. }) {
+            out.push(format!(
+                "node {id}: a probe must be machine-checkable, not manual"
+            ));
+        } else {
+            predicate(&format!("{id} probe"), p, out);
+        }
+    }
+    let Some(kind) = &n.kind else {
+        return;
+    };
+    let Some(k) = g.kinds.get(kind) else {
+        out.push(format!("node {id}: kind {kind} is not in kinds"));
+        return;
+    };
+    if n.probe.is_none() && k.is_run() && secs(&k.prior.median).is_some_and(|m| m >= g.long_after())
+    {
+        out.push(format!(
+            "node {id}: kind {kind} is a long run (prior median {} >= {}s); name the seconds-long probe that must pass before it starts (`probe:`)",
+            k.prior.median,
+            g.long_after()
+        ));
     }
 }
 
@@ -426,6 +533,54 @@ mod tests {
         let p = check(&y);
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(p[0].contains("a GitHub token") && !p[0].contains(&tok));
+    }
+
+    const KINDS: &str = "kinds:\n  hw: {prior: {median: 3h, p90: 6h}, history: {relay: \"hw-*\"}}\n  review: {prior: {median: 8h, p90: 2d}, history: {prs: {repo: acme/app}}}\n  quick: {prior: {median: 10m, p90: 20m}, run: true}\n";
+
+    #[test]
+    fn a_long_run_kind_needs_a_probe_and_a_long_wait_does_not() {
+        let node = |extra: &str| {
+            format!(
+                "{HEAD}{KINDS}nodes:\n  - {{id: a, owner: unassigned, {extra}done: {{kind: relay_job_exit0, job: \"hw-1\"}}}}\n"
+            )
+        };
+        let p = check(&node("kind: hw, "));
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].starts_with("node a: kind hw is a long run"), "{p:?}");
+        assert_eq!(
+            check(&node(
+                "kind: hw, probe: {kind: relay_job_exit0, job: \"hw-probe-*\"}, "
+            )),
+            Vec::<String>::new()
+        );
+        // A merge wait with a long median is not a run: no probe needed.
+        assert_eq!(check(&node("kind: review, ")), Vec::<String>::new());
+        // A short run needs none either.
+        assert_eq!(check(&node("kind: quick, ")), Vec::<String>::new());
+        let p = check(&node("kind: nope, "));
+        assert_eq!(p, ["node a: kind nope is not in kinds"]);
+        let p = check(&node(
+            "kind: hw, probe: {kind: manual, approver: \"person:x\"}, ",
+        ));
+        assert!(p[0].contains("machine-checkable"), "{p:?}");
+    }
+
+    #[test]
+    fn bad_kinds_and_thresholds_are_refused() {
+        let y = format!(
+            "{HEAD}kinds:\n  k: {{prior: {{median: 2h, p90: 1h, weight: 0}}, history: {{prs: {{repo: nope}}}}}}\nstaleness: {{wake: 0.01, reassign: 0.02}}\ninchworm: {{long_after: soon}}\nforecast: {{samples: 0}}\nnodes:\n  - {{id: a, owner: unassigned, done: {{kind: manual, approver: \"person:x\"}}}}\n"
+        );
+        let p = check(&y);
+        for want in [
+            "kind k: prior p90 must be longer",
+            "kind k: prior weight 0",
+            "kind k: history prs repo",
+            "staleness must be wake > reassign > raise",
+            "inchworm.long_after",
+            "forecast.samples",
+        ] {
+            assert!(p.iter().any(|l| l.starts_with(want)), "{want}: {p:?}");
+        }
     }
 
     #[test]

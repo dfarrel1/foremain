@@ -340,6 +340,167 @@ nodes:
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
+fn a_long_run_is_probed_first_and_goes_stale_by_probability() {
+    let t = tempfile::tempdir().unwrap();
+    let relay = t.path().join("relay");
+    let state = t.path().join("state");
+    std::fs::create_dir_all(&relay).unwrap();
+    let t0: i64 = 1_800_000_000;
+    let line = |at: i64, name: &str, exit: u8, secs: &str| {
+        format!(
+            "{}\t{name}\thw\tk\tc\t{exit}\t{secs}\n",
+            foremain_core::time::utc_seconds(at)
+        )
+    };
+    // History: five passing runs of about two hours, one failure and one
+    // without seconds, which do not count.
+    let mut history = String::new();
+    for (i, secs) in ["7000", "7400", "7200", "6800", "7600"].iter().enumerate() {
+        let i = i64::try_from(i).unwrap();
+        history.push_str(&line(
+            t0 - 86_400 + i * 9000,
+            &format!("hw-run-{i}"),
+            0,
+            secs,
+        ));
+    }
+    history.push_str(&line(t0 - 3600, "hw-run-8", 1, "60"));
+    history.push_str(&line(t0 - 1800, "hw-run-9", 0, "-"));
+    std::fs::write(relay.join("runs.tsv"), &history).unwrap();
+
+    let graph = t.path().join("hw.yaml");
+    std::fs::write(
+        &graph,
+        r#"schema_version: 1
+program: hw
+goal: ship
+grants: [wake, raise]
+kinds:
+  hw-run:
+    prior: {median: 3h, p90: 6h}
+    history:
+      relay: "hw-run-*"
+nodes:
+  - id: run
+    title: the hardware run
+    owner: session:w0
+    kind: hw-run
+    probe: {kind: relay_job_exit0, job: "hw-probe-*"}
+    done: {kind: relay_job_exit0, job: "j22-run-*"}
+  - id: ship
+    owner: person:ana
+    depends_on: [run]
+    done: {kind: manual, approver: "person:ana"}
+"#,
+    )
+    .unwrap();
+
+    let mut gh = FakeGh::default();
+    let mut fx = Recorder {
+        asks: t.path().join("asks"),
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let run = |gh: &mut FakeGh, fx: &mut Recorder, now: i64| {
+        fx.now = now;
+        let w = World {
+            api: gh,
+            relay_root: Some(relay.clone()),
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, fx, &o).unwrap()
+    };
+    let row = |r: &foremain::dag::Report| {
+        r.status
+            .nodes
+            .iter()
+            .find(|n| n.id == "run")
+            .cloned()
+            .unwrap()
+    };
+    let to_w0 = |fx: &Recorder| fx.posts.iter().filter(|(to, _)| to == "w0").count();
+
+    // Ready, the probe has not passed: one wake naming it.
+    let r = run(&mut gh, &mut fx, t0);
+    assert_eq!(row(&r).probe.as_deref(), Some("needed"));
+    assert_eq!(to_w0(&fx), 1);
+    assert!(
+        fx.posts[0]
+            .1
+            .contains("a relay run of hw-probe-* that exits 0"),
+        "{:?}",
+        fx.posts
+    );
+    assert_eq!(r.status.kinds["hw-run"].n, 5);
+
+    // The probe passes on the relay.
+    history.push_str(&line(t0 + 300, "hw-probe-1", 0, "20"));
+    std::fs::write(relay.join("runs.tsv"), &history).unwrap();
+    let r = run(&mut gh, &mut fx, t0 + 600);
+    let passed = format!("passed {}", foremain_core::time::utc_seconds(t0 + 300));
+    assert_eq!(row(&r).probe.as_deref(), Some(passed.as_str()));
+    assert_eq!(to_w0(&fx), 1);
+
+    // An hour of silence would trip the fixed 45m timer; for a two-hour
+    // kind it is not stale.
+    let r = run(&mut gh, &mut fx, t0 + 3600);
+    assert_eq!(row(&r).outcome, Outcome::OnTrack);
+    assert!(row(&r).p_silent.unwrap() > 0.5, "{:?}", row(&r).p_silent);
+    assert_eq!(to_w0(&fx), 1);
+
+    // Eight hours: stale by probability, woken; it has also overrun, so
+    // the probe is asked for again.
+    let r = run(&mut gh, &mut fx, t0 + 8 * 3600);
+    assert_eq!(row(&r).outcome, Outcome::Silent);
+    assert!(row(&r).p_silent.unwrap() < 0.1);
+    assert_eq!(row(&r).probe.as_deref(), Some("needed"));
+    let texts: Vec<&str> = fx
+        .posts
+        .iter()
+        .filter(|(to, _)| to == "w0")
+        .map(|(_, m)| m.as_str())
+        .collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(
+        texts.iter().any(|m| m.contains("has produced nothing")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|m| m.contains("probe again")), "{texts:?}");
+
+    // status --json carries the forecasts.
+    let v = serde_json::to_value(&r.status).unwrap();
+    let node = v["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "run")
+        .unwrap();
+    assert!(node["forecast"]["p50"].as_i64().unwrap() > t0 + 8 * 3600);
+    assert!(node["p_critical"].as_f64().unwrap() > 0.99);
+    assert!(node["p_silent"].is_number());
+    assert_eq!(node["kind"], "hw-run");
+    let p = &v["forecast"];
+    assert!(p["p10"].as_i64() <= p["p50"].as_i64() && p["p50"].as_i64() <= p["p90"].as_i64());
+    assert_eq!(v["kinds"]["hw-run"]["n"], 5);
+    let text = foremain_workgraph::reconcile::render(&r.status);
+    assert!(text.contains("forecast: finish "), "{text}");
+}
+
+#[test]
 fn a_refused_graph_changes_nothing() {
     let t = tempfile::tempdir().unwrap();
     let graph = t.path().join("bad.yaml");

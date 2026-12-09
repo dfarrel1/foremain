@@ -287,6 +287,69 @@ impl<'a> Gh<'a> {
         }))
     }
 
+    /// Opened-to-merged seconds of the last 100 merged pull requests.
+    pub fn merged_pr_durations(&mut self, repo: &str) -> Result<Vec<f64>, String> {
+        let args: Vec<String> = [
+            "pr",
+            "list",
+            "--state",
+            "merged",
+            "--limit",
+            "100",
+            "--json",
+            "createdAt,mergedAt",
+            "-R",
+            repo,
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        self.spans(&args, "createdAt", "mergedAt")
+    }
+
+    /// Created-to-updated seconds of the last 100 successful runs of a
+    /// workflow.
+    pub fn success_run_durations(
+        &mut self,
+        repo: &str,
+        workflow: &str,
+    ) -> Result<Vec<f64>, String> {
+        let args: Vec<String> = [
+            "run",
+            "list",
+            "-R",
+            repo,
+            "--workflow",
+            workflow,
+            "--status",
+            "success",
+            "--limit",
+            "100",
+            "--json",
+            "createdAt,updatedAt",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        self.spans(&args, "createdAt", "updatedAt")
+    }
+
+    /// Seconds from `from` to `to` of each object of a JSON array answer.
+    fn spans(&mut self, args: &[String], from: &str, to: &str) -> Result<Vec<f64>, String> {
+        let body = self.get(args, |_| false)?.unwrap_or_else(|| "[]".into());
+        let v: Value =
+            serde_json::from_str(&body).map_err(|e| format!("gh {}: {e}", args[..2].join(" ")))?;
+        Ok(v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|x| {
+                    let d = x.get(to).and_then(ts)? - x.get(from).and_then(ts)?;
+                    #[allow(clippy::cast_precision_loss)]
+                    (d > 0).then_some(d as f64)
+                })
+                .collect()
+        }))
+    }
+
     /// A file's text at a ref; `None` when it does not exist.
     pub fn file(
         &mut self,
@@ -527,6 +590,29 @@ mod tests {
         gh.pr(&r1).unwrap();
         gh.pr(&r2).unwrap();
         assert_eq!(gh.used, 1);
+    }
+
+    #[test]
+    fn merged_prs_and_successful_runs_give_duration_samples() {
+        let mut api = Canned::default();
+        api.answers.insert(
+            "pr list --state merged --limit 100 --json createdAt,mergedAt -R acme/app".into(),
+            Some(r#"[{"createdAt":"2026-12-05T10:00:00Z","mergedAt":"2026-12-05T16:00:00Z"},{"createdAt":"2026-12-05T10:00:00Z","mergedAt":null}]"#.into()),
+        );
+        api.answers.insert(
+            "run list -R acme/app --workflow ci --status success --limit 100 --json createdAt,updatedAt".into(),
+            Some(r#"[{"createdAt":"2026-12-05T10:00:00Z","updatedAt":"2026-12-05T10:25:00Z"}]"#.into()),
+        );
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 0, 300, 5);
+        assert_eq!(gh.merged_pr_durations("acme/app").unwrap(), [21_600.0]);
+        assert_eq!(
+            gh.success_run_durations("acme/app", "ci").unwrap(),
+            [1500.0]
+        );
+        // Cached: no second call.
+        gh.merged_pr_durations("acme/app").unwrap();
+        assert_eq!(gh.used, 2);
     }
 
     #[test]

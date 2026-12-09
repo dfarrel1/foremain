@@ -28,6 +28,24 @@
       "type": "integer",
       "format": "int64"
     },
+    "forecast": {
+      "description": "Forecast finish of the goal, or of the latest sink (Unix seconds).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Range"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kinds": {
+      "description": "Each kind of work's fitted durations.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/KindStatus"
+      }
+    },
     "nodes": {
       "description": "Every node in topological order.",
       "type": "array",
@@ -101,6 +119,39 @@
         "at"
       ]
     },
+    "KindStatus": {
+      "description": "One kind of work in the status.",
+      "type": "object",
+      "properties": {
+        "n": {
+          "description": "Duration samples behind the fit.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "p10": {
+          "description": "Predictive 10th percentile, seconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "p50": {
+          "description": "Predictive median, seconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "p90": {
+          "description": "Predictive 90th percentile, seconds.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "n",
+        "p10",
+        "p50",
+        "p90"
+      ]
+    },
     "NodeStatus": {
       "description": "One node in the status.",
       "type": "object",
@@ -123,9 +174,27 @@
           "type": "integer",
           "format": "int64"
         },
+        "forecast": {
+          "description": "Forecast finish (Unix seconds).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Range"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "description": "Node id.",
           "type": "string"
+        },
+        "kind": {
+          "description": "The node's kind of work.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "last": {
           "description": "The newest artifact, in words.",
@@ -152,6 +221,29 @@
         },
         "owner_state": {
           "description": "The owner session's state, when the owner is a session that is live.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_critical": {
+          "description": "Share of forecast passes in which it was on the critical path.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "p_silent": {
+          "description": "The probability that healthy work of its kind is still not done\nafter this much silence (ready nodes with a kind).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "probe": {
+          "description": "The probe: `none`, `needed` or `passed <time>` (nodes with a kind).",
           "type": [
             "string",
             "null"
@@ -219,6 +311,32 @@
           "type": "string",
           "const": "done"
         }
+      ]
+    },
+    "Range": {
+      "description": "P10, P50 and P90 of a finish time (Unix seconds).",
+      "type": "object",
+      "properties": {
+        "p10": {
+          "description": "10th percentile.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "p50": {
+          "description": "Median.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "p90": {
+          "description": "90th percentile.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "p10",
+        "p50",
+        "p90"
       ]
     }
   }
