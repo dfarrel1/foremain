@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use foremain_core::guard::{self, AgentRefsMode};
 use foremain_core::marker_keys::MarkerKeys;
+use foremain_sys::ctx::{Ctx, Vars};
 
 use crate::hook::facts;
 
@@ -63,9 +64,9 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default time limit of the pre-push check.
 const DEFAULT_CHECK_TIMEOUT_SECS: i64 = 600;
 
-fn env_off(keys: &[&str]) -> bool {
+fn env_off(vars: &Vars, keys: &[&str]) -> bool {
     keys.iter()
-        .any(|k| std::env::var(k).is_ok_and(|v| v.eq_ignore_ascii_case("off")))
+        .any(|k| vars.raw(k).is_some_and(|v| v.eq_ignore_ascii_case("off")))
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
@@ -160,6 +161,7 @@ enum Verdict {
 }
 
 fn main_checkout_checks(
+    vars: &Vars,
     name: &str,
     args: &[OsString],
     w: &Where,
@@ -193,14 +195,7 @@ fn main_checkout_checks(
             Verdict::Pass
         }
         "pre-commit" if !on_trunk => {
-            if guard::overrides_in(
-                std::env::vars()
-                    .collect::<Vec<_>>()
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v.as_str())),
-            )
-            .contains(&guard::GuardId::MainCheckout)
-            {
+            if guard::overrides_in(vars.iter()).contains(&guard::GuardId::MainCheckout) {
                 return Verdict::Pass;
             }
             eprintln!(
@@ -224,6 +219,7 @@ fn message_text(raw: &str) -> String {
 }
 
 fn commit_msg_checks(
+    vars: &Vars,
     args: &[OsString],
     w: &Where,
     keys: Option<&MarkerKeys>,
@@ -237,17 +233,12 @@ fn commit_msg_checks(
     };
     let text = message_text(&raw);
     // Agent references: opt-in, from the environment or the marker.
-    let mode = std::env::var("FOREMAIN_AGENT_REFS")
-        .ok()
+    let mode = vars
+        .raw("FOREMAIN_AGENT_REFS")
+        .map(str::to_owned)
         .or_else(|| keys.and_then(|k| k.agent_refs.clone()))
         .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
-    let allowed = guard::overrides_in(
-        std::env::vars()
-            .collect::<Vec<_>>()
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str())),
-    )
-    .contains(&guard::GuardId::AgentRefs);
+    let allowed = guard::overrides_in(vars.iter()).contains(&guard::GuardId::AgentRefs);
     if !allowed && let Some(r) = guard::check_message(&text, "the commit message", mode) {
         eprintln!("{}", r.text);
         return Verdict::Refuse;
@@ -327,12 +318,12 @@ fn run_shell(
     }
 }
 
-fn pre_push_checks(args: &[OsString], refs: &[u8], w: &Where, cwd: &Path) -> Verdict {
+fn pre_push_checks(vars: &Vars, args: &[OsString], refs: &[u8], w: &Where, cwd: &Path) -> Verdict {
     let dir = w.toplevel.clone().unwrap_or_else(|| cwd.to_path_buf());
     // The repo's check (design 4.4, 15.1).
     if let Some(k) = &w.keys
         && !k.check.trim().is_empty()
-        && !env_off(&["FOREMAIN_PRE_PUSH_CHECK"])
+        && !env_off(vars, &["FOREMAIN_PRE_PUSH_CHECK"])
     {
         let t = Duration::from_secs(timeout_secs(k));
         match run_shell(&k.check, &dir, None, t, &[]) {
@@ -359,7 +350,7 @@ fix: raise check_timeout in .foremain.yaml or fix the check; to skip it once: FO
     }
     // The secret scan hook point: a command named in git config, usually
     // set for a family of remotes with includeIf "hasconfig:remote.*.url:".
-    if env_off(&["FOREMAIN_PRE_PUSH_SCAN"]) {
+    if env_off(vars, &["FOREMAIN_PRE_PUSH_SCAN"]) {
         return Verdict::Pass;
     }
     let scan = git_out(cwd, &["config", "--get", "foremain.prePushScan"])
@@ -368,8 +359,8 @@ fix: raise check_timeout in .foremain.yaml or fix the check; to skip it once: FO
     let Some(scan) = scan else {
         return Verdict::Pass;
     };
-    let scan = match (scan.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(h)) => format!("{h}/{rest}"),
+    let scan = match (scan.strip_prefix("~/"), vars.raw("HOME")) {
+        (Some(rest), Some(h)) => format!("{h}/{rest}"),
         _ => scan,
     };
     if !Path::new(&scan).is_file() {
@@ -440,16 +431,22 @@ fn chain(hook: &Path, name: &str, args: &[OsString], stdin_data: Option<&[u8]>) 
 
 /// Run the dispatcher for hook `name`.
 pub fn run(name: &str, args: &[OsString]) -> ExitCode {
-    if std::env::var(DISPATCHED).is_ok_and(|v| v == name) {
+    run_in(&Ctx::from_process(), name, args)
+}
+
+/// Run the dispatcher for hook `name` in these surroundings.
+pub fn run_in(ctx: &Ctx, name: &str, args: &[OsString]) -> ExitCode {
+    let vars = &ctx.vars;
+    if vars.raw(DISPATCHED).is_some_and(|v| v == name) {
         // A repo hook that links back here.
         return ExitCode::SUCCESS;
     }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = ctx.cwd.clone();
     let Some(w) = Where::find(&cwd) else {
         return ExitCode::SUCCESS;
     };
     let repo_hook = w.repo_hook(name);
-    let own_on = !env_off(&["FOREMAIN_GIT_HOOKS"]);
+    let own_on = !env_off(vars, &["FOREMAIN_GIT_HOOKS"]);
 
     // pre-push: git hands the refs on standard input once; keep them so the
     // scan and the repo's own hook both read the same list.
@@ -466,11 +463,13 @@ pub fn run(name: &str, args: &[OsString]) -> ExitCode {
         let guarded = w.keys.as_ref().filter(|k| k.master_readonly);
         verdict = match name {
             "post-checkout" | "pre-commit" => match guarded {
-                Some(k) if !legacy => main_checkout_checks(name, args, &w, k, &cwd),
+                Some(k) if !legacy => main_checkout_checks(vars, name, args, &w, k, &cwd),
                 _ => Verdict::Pass,
             },
-            "commit-msg" if !legacy => commit_msg_checks(args, &w, w.keys.as_ref(), &cwd),
-            "pre-push" => pre_push_checks(args, refs.as_deref().unwrap_or_default(), &w, &cwd),
+            "commit-msg" if !legacy => commit_msg_checks(vars, args, &w, w.keys.as_ref(), &cwd),
+            "pre-push" => {
+                pre_push_checks(vars, args, refs.as_deref().unwrap_or_default(), &w, &cwd)
+            }
             _ => Verdict::Pass,
         };
     }
