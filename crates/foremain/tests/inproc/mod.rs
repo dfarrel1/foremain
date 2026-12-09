@@ -78,7 +78,14 @@ pub struct Run {
 }
 
 pub fn run(cwd: &Path, args: &[&str]) -> Run {
-    let vars = foremain_sys::ctx::Vars::from_pairs([("FOREMAIN_OWNER", "alice")]);
+    run_env(cwd, &[], args)
+}
+
+/// [`run`] with these variables beside `FOREMAIN_OWNER`.
+pub fn run_env(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> Run {
+    let vars = foremain_sys::ctx::Vars::from_pairs(
+        std::iter::once(("FOREMAIN_OWNER", "alice")).chain(env.iter().copied()),
+    );
     let ctx = Ctx {
         cwd: cwd.to_path_buf(),
         now: Timestamp::parse(NOW).unwrap(),

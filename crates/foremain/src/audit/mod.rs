@@ -22,7 +22,6 @@ pub mod share;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde_json::{Value, json};
@@ -454,17 +453,67 @@ fn terminal_width(vars: &foremain_sys::ctx::Vars) -> usize {
         .unwrap_or(80)
 }
 
+/// `--image` and `--share`: write the receipt as a picture, and open a post.
+fn image_and_share(m: &ArgMatches, r: &Receipt, io: &mut crate::repo::Io<'_>) -> Result<(), u8> {
+    let size_s = m
+        .get_one::<String>("size")
+        .map_or("landscape", String::as_str);
+    let Some(size) = image::Size::parse(size_s) else {
+        crate::say!(
+            io.err,
+            "foremain audit: --size {size_s}: give landscape or portrait"
+        );
+        return Err(2);
+    };
+    let character = m
+        .get_one::<String>("character")
+        .map_or("sunny", String::as_str);
+    // An old name, kept as an alias for one release, draws the renamed character.
+    let character = image::OLD_NAMES
+        .iter()
+        .find(|(old, _)| *old == character)
+        .map_or(character, |(_, new)| *new);
+    if let Some(file) = m.get_one::<String>("image") {
+        let svg = image::svg(r, size, character);
+        let bytes = if Path::new(file)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        {
+            Ok(svg.into_bytes())
+        } else {
+            image::png(&svg)
+        };
+        match bytes.and_then(|b| std::fs::write(file, b).map_err(|e| e.to_string())) {
+            Ok(()) => crate::say!(io.err, "  Image written: {file}"),
+            Err(e) => {
+                crate::say!(
+                    io.err,
+                    "foremain audit: could not write the image to {file}: {e}"
+                );
+                return Err(1);
+            }
+        }
+    }
+    if m.get_flag("share")
+        && let Err(e) = share::share(r, size, character, io.err)
+    {
+        crate::say!(io.err, "foremain audit: --share: {e}");
+        return Err(1);
+    }
+    Ok(())
+}
+
 /// Run `foremain audit`.
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     if m.get_flag("explain") {
-        print!("{}", explain());
-        return ExitCode::SUCCESS;
+        let _ = write!(io.out, "{}", explain());
+        return 0;
     }
     let now = match m.get_one::<String>("now") {
         Some(s) => {
             let Some(t) = foremain_core::time::Timestamp::parse(s) else {
-                eprintln!("foremain audit: --now {s} is not an RFC 3339 time");
-                return ExitCode::from(2);
+                crate::say!(io.err, "foremain audit: --now {s} is not an RFC 3339 time");
+                return 2;
             };
             t.unix
         }
@@ -472,18 +521,19 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     };
     let since_s = m.get_one::<String>("since").map_or("7d", String::as_str);
     let Some(since) = parse_since(since_s, now) else {
-        eprintln!(
+        crate::say!(
+            io.err,
             "foremain audit: --since {since_s}: give a number of days (7d, 30d) up to 366, or a past date (2026-11-01)"
         );
-        return ExitCode::from(2);
+        return 2;
     };
     let Some(homes) = m
         .get_one::<String>("home")
         .map(|h| Homes::at(Path::new(h)))
         .or_else(|| Homes::from_vars(&ctx.vars))
     else {
-        eprintln!("foremain audit: HOME is not set");
-        return ExitCode::from(2);
+        crate::say!(io.err, "foremain audit: HOME is not set");
+        return 2;
     };
     let offset = m
         .get_one::<String>("tz-offset")
@@ -500,7 +550,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     };
     let r = audit(&o);
     if m.get_flag("json") {
-        crate::output::emit_json(&r);
+        crate::output::write_json(io.out, &r);
     } else {
         let tty = std::io::stdout().is_terminal();
         let color = tty && ctx.vars.get("NO_COLOR").is_none();
@@ -508,53 +558,20 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
             .get_one::<String>("width")
             .and_then(|w| w.parse().ok())
             .unwrap_or_else(|| terminal_width(&ctx.vars));
-        print!("{}", render::terminal(&r, width, Style::new(color)));
+        let _ = write!(io.out, "{}", render::terminal(&r, width, Style::new(color)));
     }
-    let size_s = m
-        .get_one::<String>("size")
-        .map_or("landscape", String::as_str);
-    let Some(size) = image::Size::parse(size_s) else {
-        eprintln!("foremain audit: --size {size_s}: give landscape or portrait");
-        return ExitCode::from(2);
-    };
-    let character = m
-        .get_one::<String>("character")
-        .map_or("sunny", String::as_str);
-    // An old name, kept as an alias for one release, draws the renamed character.
-    let character = image::OLD_NAMES
-        .iter()
-        .find(|(old, _)| *old == character)
-        .map_or(character, |(_, new)| *new);
-    if let Some(file) = m.get_one::<String>("image") {
-        let svg = image::svg(&r, size, character);
-        let bytes = if Path::new(file)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
-        {
-            Ok(svg.into_bytes())
-        } else {
-            image::png(&svg)
-        };
-        match bytes.and_then(|b| std::fs::write(file, b).map_err(|e| e.to_string())) {
-            Ok(()) => eprintln!("  Image written: {file}"),
-            Err(e) => {
-                eprintln!("foremain audit: could not write the image to {file}: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    if m.get_flag("share")
-        && let Err(e) = share::share(&r, size, character)
-    {
-        eprintln!("foremain audit: --share: {e}");
-        return ExitCode::FAILURE;
+    if let Err(code) = image_and_share(m, &r, io) {
+        return code;
     }
     if !m.get_flag("no-save")
         && let Err(e) = save_history(&history_path(&o), &r, now)
     {
-        eprintln!("foremain audit: could not save the history line: {e}");
+        crate::say!(
+            io.err,
+            "foremain audit: could not save the history line: {e}"
+        );
     }
-    ExitCode::SUCCESS
+    0
 }
 
 #[cfg(test)]
