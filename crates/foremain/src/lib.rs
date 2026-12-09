@@ -539,7 +539,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "dag",
         area: Area::Tracks,
         about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
-        verbs: &["validate", "status", "reconcile", "approve"],
+        verbs: &["validate", "status", "drift", "reconcile", "approve"],
         command: |_| dag::command(),
         run: |m, ctx, io| Code::Injected(dag::run(m, ctx, io)),
     },

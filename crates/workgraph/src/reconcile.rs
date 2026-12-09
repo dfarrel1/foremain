@@ -1548,53 +1548,21 @@ pub fn render(s: &Status) -> String {
     out
 }
 
-/// Drift and its parts, then the differences worst first: every counted
-/// node at or above the wake threshold's bits (3.3 by default).
+/// Drift and its parts, then the differences worst first.
 fn drift_lines(s: &Status, d: &Drift) -> String {
-    let l = &d.ledger;
-    let head = if l.counted == 0 {
-        "drift: nothing to count".to_owned()
-    } else {
-        format!(
-            "drift: {:+.2} bits per node over {} counted ({} provisional)",
-            d.bits + 0.0,
-            l.counted,
-            d.provisional
-        )
-    };
-    let mut out = format!(
-        "{head}; {} waiting, {} not verified, {} unscored, {} finished before the window\n",
-        l.waiting, l.not_verified, l.unscored, l.done_before_window,
-    );
-    let parts: Vec<String> = d
-        .by_class
-        .iter()
-        .map(|(c, p)| format!("{} {:+.1} ({})", c.word(), p.excess, p.n))
-        .collect();
-    if !parts.is_empty() {
-        out.push_str(&format!("  by class: {}\n", parts.join(", ")));
-    }
-    let floor = d.listed_from;
-    let mut worst: Vec<(&NodeStatus, &Surprise)> = s
-        .nodes
-        .iter()
-        .filter(|n| n.outcome != Outcome::Waiting && !n.unchecked)
-        .filter_map(|n| n.surprise.as_ref().map(|x| (n, x)))
-        .filter(|(n, x)| x.bits >= floor && (n.outcome != Outcome::Done || n.age <= d.window))
-        .collect();
-    worst.sort_by(|a, b| {
-        b.1.bits
-            .total_cmp(&a.1.bits)
-            .then_with(|| a.0.id.cmp(&b.0.id))
-    });
-    for (n, x) in worst {
+    let mut out = surprise::headline(d);
+    for x in surprise::differences(s, d) {
         out.push_str(&format!(
             "  {:>5.1} bits {:<8} {:<24} {}{}\n",
-            x.bits,
-            x.class.word(),
-            n.id,
-            surprise::in_words(x),
-            if x.provisional { " [provisional]" } else { "" },
+            x.surprise.bits,
+            x.surprise.class.word(),
+            x.id,
+            x.in_words,
+            if x.surprise.provisional {
+                " [provisional]"
+            } else {
+                ""
+            },
         ));
     }
     out
