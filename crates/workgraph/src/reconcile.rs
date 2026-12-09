@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::actual::{Finding, Order, PrFacts};
+use super::actual::{Finding, Order, PrFacts, StageClaim};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
@@ -124,6 +124,8 @@ pub struct Inputs {
     pub prs: BTreeMap<String, PrFacts>,
     /// The latest order per node, from `claims.jsonl`.
     pub orders: BTreeMap<String, Order>,
+    /// The latest stage claim per node, from `claims.jsonl`.
+    pub claims: BTreeMap<String, StageClaim>,
 }
 
 /// How a node stands.
@@ -398,6 +400,10 @@ pub struct NodeStatus {
     /// The latest order given for it, and whether it was acknowledged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<OrderStatus>,
+    /// The latest stage claim made for it, and whether the artifacts bear
+    /// it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<ClaimStatus>,
 }
 
 /// One kind of work in the status.
@@ -1586,6 +1592,7 @@ fn status(
                     ready_base,
                     inp.prs.get(id),
                     unacked(g, n, r, inp.orders.get(id), now),
+                    claim_false(r, inp.claims.get(id), inp.prs.get(id)),
                     matches!(&owner, Owner::Session(s)
                         if worker_named(&inp.workers, s).is_some_and(|w| w.state == WorkerState::Down)),
                 ),
@@ -1594,6 +1601,10 @@ fn status(
                     order: o.clone(),
                     acked_at: acked_at(r, o),
                     unacked: unacked(g, n, r, Some(o), now),
+                }),
+                claim: inp.claims.get(id).map(|c| ClaimStatus {
+                    claim: c.clone(),
+                    verified: c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
                 }),
             }
         })
@@ -1671,6 +1682,7 @@ fn node_surprise(
     ready_base: Option<(i64, i64)>,
     pr: Option<&PrFacts>,
     order_unacked: bool,
+    claim_false: bool,
     owner_down: bool,
 ) -> Option<Surprise> {
     let fit = model.fit(n);
@@ -1747,6 +1759,9 @@ fn node_surprise(
             if order_unacked {
                 take(Surprise::open(Class::OrderUnacked, wake, false));
             }
+            if claim_false {
+                take(Surprise::open(Class::ClaimedNotVerified, reassign, false));
+            }
             if owner_down {
                 take(Surprise::open(Class::OwnerDown, reassign, false));
             }
@@ -1765,6 +1780,22 @@ pub struct OrderStatus {
     pub acked_at: Option<i64>,
     /// Delivered, `ack_within` has passed and no artifact followed.
     pub unacked: bool,
+}
+
+/// A stage claim and whether the artifacts bear it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClaimStatus {
+    /// The claim.
+    pub claim: StageClaim,
+    /// `true` or `false` as the artifacts show; absent for a stage the pass
+    /// does not check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+}
+
+/// A stage claim the artifacts read this pass contradict.
+fn claim_false(r: &NodeRun, c: Option<&StageClaim>, pr: Option<&PrFacts>) -> bool {
+    c.and_then(|c| c.verified(r.outcome == Outcome::Done, pr)) == Some(false)
 }
 
 /// When an order was acknowledged: the node's latest artifact, when it is
@@ -2695,6 +2726,70 @@ mod tests {
             "{:?}",
             p3.status.suggestions
         );
+    }
+
+    #[test]
+    fn a_done_claim_the_predicate_does_not_bear_out_is_claimed_not_verified() {
+        use crate::actual::StageClaim;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let claim = |stage: &str| StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: stage.into(),
+            at: T0,
+            by: "session:w1".into(),
+            read: "foremain dag claim".into(),
+        };
+        let mut inputs = at(T0 + M);
+        // A stage the pass does not check: shown, not scored.
+        inputs.claims.insert("a".into(), claim("review"));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, None);
+        assert!(row(&plan, "a").surprise.is_none());
+        // `done` while the predicate does not hold: the reassign bits.
+        inputs.claims.insert("a".into(), claim("done"));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+        let sur = row(&plan, "a").surprise.clone().unwrap();
+        assert_eq!(sur.class, Class::ClaimedNotVerified);
+        assert!((sur.bits - surprise::bits(0.02)).abs() < 1e-12);
+        let text = surprise::explain(&plan.status, "a").unwrap();
+        assert!(
+            text.contains("claim:  stage done") && text.contains("card to the claimant"),
+            "{text}"
+        );
+        // Once the predicate holds the claim is borne out and nothing is
+        // counted.
+        inputs.approvals.insert("a".into(), ("person:p".into(), T0));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+        assert!(
+            row(&plan, "a")
+                .surprise
+                .as_ref()
+                .is_none_or(|s| s.class != Class::ClaimedNotVerified)
+        );
+    }
+
+    #[test]
+    fn a_merged_claim_is_checked_against_the_pull_request() {
+        use crate::actual::{PrFacts, StageClaim};
+        let c = StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: "merged".into(),
+            ..StageClaim::default()
+        };
+        let pr = |state: &str| PrFacts {
+            state: state.into(),
+            ..PrFacts::default()
+        };
+        assert_eq!(c.verified(false, Some(&pr("OPEN"))), Some(false));
+        assert_eq!(c.verified(false, Some(&pr("MERGED"))), Some(true));
+        assert_eq!(c.verified(true, None), None);
     }
 
     #[test]

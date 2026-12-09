@@ -134,6 +134,26 @@
         "calibrated"
       ]
     },
+    "ClaimStatus": {
+      "description": "A stage claim and whether the artifacts bear it out.",
+      "type": "object",
+      "properties": {
+        "claim": {
+          "description": "The claim.",
+          "$ref": "#/$defs/StageClaim"
+        },
+        "verified": {
+          "description": "`true` or `false` as the artifacts show; absent for a stage the pass\ndoes not check.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "claim"
+      ]
+    },
     "Class": {
       "description": "What kind of difference a node's surprise measures.",
       "oneOf": [
@@ -186,6 +206,11 @@
           "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
           "type": "string",
           "const": "order_unacked"
+        },
+        {
+          "description": "A `done` or `merged` claim the artifacts do not bear out: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "claimed_not_verified"
         },
         {
           "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
@@ -472,6 +497,17 @@
           "description": "Seconds since the outcome's reference time: done time, ready time or\nlast artifact.",
           "type": "integer",
           "format": "int64"
+        },
+        "claim": {
+          "description": "The latest stage claim made for it, and whether the artifacts bear\nit out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClaimStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "critical": {
           "description": "On the critical path.",
@@ -888,6 +924,45 @@
         "p10",
         "p50",
         "p90"
+      ]
+    },
+    "StageClaim": {
+      "description": "A stage claim, as `foremain dag claim` recorded it in `claims.jsonl`:\nwhat someone said a node reached, checked against the artifacts.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was made (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who made it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `stage`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        },
+        "read": {
+          "description": "Where it was read: `foremain dag claim`, or the bus message.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "The stage claimed, one of [`STAGES`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "stage",
+        "at",
+        "by",
+        "read"
       ]
     },
     "Surprise": {
