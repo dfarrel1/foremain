@@ -148,7 +148,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             "malformed": malformed.iter().map(|b| serde_json::json!({"line": b.text, "why": b.why})).collect::<Vec<_>>(),
             "replan": counts.held(),
         });
-        println!("{v}");
+        println!(
+            "{}",
+            crate::output::stamped(foremain_core::schema::Output::CodeClaims, &v)
+        );
     } else {
         for (c, why) in &results {
             match why {

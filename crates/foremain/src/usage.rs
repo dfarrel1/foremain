@@ -962,7 +962,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         if sm.get_flag("json") {
             println!(
                 "{}",
-                serde_json::json!({"records": files, "calls_added": calls, "errors": errors})
+                crate::output::stamped(
+                    foremain_core::schema::Output::UsageScan,
+                    &serde_json::json!({"records": files, "calls_added": calls, "errors": errors})
+                )
             );
         } else {
             println!("read {files} Claude Code record(s); {calls} call(s) added");
@@ -977,7 +980,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let by = m.get_one::<String>("by").map_or("harness", String::as_str);
     let s = summary(&calls, now, by);
     if m.get_flag("json") {
-        println!("{s}");
+        println!(
+            "{}",
+            crate::output::stamped(foremain_core::schema::Output::Usage, &s)
+        );
     } else {
         print!("{}", render(&s));
     }

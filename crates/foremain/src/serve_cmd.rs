@@ -424,7 +424,10 @@ fn status(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitC
     if m.get_flag("json") {
         println!(
             "{}",
-            json!({"listen": listen, "origin": c.origin, "devices": devices, "push": push_text(c)})
+            crate::output::stamped(
+                foremain_core::schema::Output::ServeStatus,
+                &json!({"listen": listen, "origin": c.origin, "devices": devices, "push": push_text(c)})
+            )
         );
         return ExitCode::SUCCESS;
     }

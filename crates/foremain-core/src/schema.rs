@@ -29,6 +29,9 @@ macro_rules! versioned {
             const SCHEMA: &'static str = $name;
             const VERSION: u32 = $v;
         })*
+
+        /// The name of every [`Versioned`] format.
+        pub const SCHEMAS: &[&str] = &[$($name),*];
     };
 }
 
@@ -61,6 +64,108 @@ versioned! {
     track::Completed => "track-record-completed", 2;
     track::Track => "track-record", 2;
     user_config::UserConfigFile => "user-config", 1;
+}
+
+/// A command's `--json` result that has no schema model yet. Its name and
+/// version are named once here, as [`Versioned`] formats are, and
+/// [`Output::stamp`] writes them into the result as `schema_version`. A
+/// breaking change to one moves its version, as for a [`Versioned`] format.
+/// Results that are a JSON array are not listed: a field would change their
+/// shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// `foremain bus status --json`.
+    BusStatus,
+    /// `foremain code-claims check --json`.
+    CodeClaims,
+    /// `foremain lens --json`.
+    Lens,
+    /// `foremain next-id --json`.
+    NextId,
+    /// `foremain ci no-personal --json`.
+    NoPersonal,
+    /// `foremain peripheral fleet --json`.
+    PeripheralFleet,
+    /// `foremain scratch report --json`.
+    ScratchReport,
+    /// `foremain scratch sweep --json`.
+    ScratchSweep,
+    /// `foremain serve status --json`.
+    ServeStatus,
+    /// `foremain status --json`.
+    Status,
+    /// `foremain track status --json`.
+    TrackStatus,
+    /// `foremain usage --json`.
+    Usage,
+    /// `foremain usage scan --json`.
+    UsageScan,
+}
+
+impl Output {
+    /// Every listed output.
+    pub const ALL: [Self; 13] = [
+        Self::BusStatus,
+        Self::CodeClaims,
+        Self::Lens,
+        Self::NextId,
+        Self::NoPersonal,
+        Self::PeripheralFleet,
+        Self::ScratchReport,
+        Self::ScratchSweep,
+        Self::ServeStatus,
+        Self::Status,
+        Self::TrackStatus,
+        Self::Usage,
+        Self::UsageScan,
+    ];
+
+    /// The format's name, unique among outputs and [`Versioned`] schemas.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BusStatus => "bus-status",
+            Self::CodeClaims => "code-claims",
+            Self::Lens => "lens",
+            Self::NextId => "next-id",
+            Self::NoPersonal => "no-personal-report",
+            Self::PeripheralFleet => "peripheral-fleet",
+            Self::ScratchReport => "scratch-report",
+            Self::ScratchSweep => "scratch-sweep",
+            Self::ServeStatus => "serve-status",
+            Self::Status => "status",
+            Self::TrackStatus => "track-status",
+            Self::Usage => "usage",
+            Self::UsageScan => "usage-scan",
+        }
+    }
+
+    /// Its version. A breaking change moves to the next one.
+    pub const fn version(self) -> u32 {
+        match self {
+            Self::BusStatus
+            | Self::CodeClaims
+            | Self::Lens
+            | Self::NextId
+            | Self::NoPersonal
+            | Self::PeripheralFleet
+            | Self::ScratchReport
+            | Self::ScratchSweep
+            | Self::ServeStatus
+            | Self::Status
+            | Self::TrackStatus
+            | Self::Usage
+            | Self::UsageScan => 1,
+        }
+    }
+
+    /// `v` with `schema_version` set to [`Output::version`]. A value that is
+    /// not an object is returned unchanged.
+    pub fn stamp(self, mut v: serde_json::Value) -> serde_json::Value {
+        if let Some(o) = v.as_object_mut() {
+            o.insert("schema_version".into(), self.version().into());
+        }
+        v
+    }
 }
 
 /// Why a schema change breaks readers or writers of the same version.
@@ -165,6 +270,19 @@ fn compare(old: &serde_json::Value, new: &serde_json::Value, at: &str, out: &mut
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn output_names_are_unique_and_stamped() {
+        let mut names: Vec<&str> = SCHEMAS.to_vec();
+        names.extend(Output::ALL.iter().map(|o| o.name()));
+        let n = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), n, "a format name is used twice");
+        let v = Output::Status.stamp(json!({"lines": []}));
+        assert_eq!(v["schema_version"], 1);
+        assert_eq!(Output::Status.stamp(json!([1])), json!([1]));
+    }
 
     #[test]
     fn file_names_come_from_the_model() {

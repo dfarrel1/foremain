@@ -142,7 +142,11 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     if m.get_flag("json") {
         println!(
             "{}",
-            serde_json::to_string_pretty(&report).unwrap_or_default()
+            serde_json::to_string_pretty(&crate::output::stamped(
+                foremain_core::schema::Output::NextId,
+                &report
+            ))
+            .unwrap_or_default()
         );
     } else if m.get_flag("collisions") {
         let c = records::render_collisions(&report);
