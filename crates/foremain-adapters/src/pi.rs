@@ -34,6 +34,20 @@ use crate::common::{self, first_bool, first_str, str_field};
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Pi.name();
 
+/// What foremAIn knows about this harness ([`crate::HarnessSpec`]).
+pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
+    harness: foremain_core::harness::Harness::Pi,
+    program: "pi",
+    target_version: Some(TARGET_VERSION),
+    pre_tool_matcher: None,
+    parse_input,
+    render,
+    parsed_tools,
+    transcript: Some(crate::TranscriptKind::Pi),
+    skills_dir: Some(".agents/skills"),
+    scratch_root: None,
+};
+
 /// The pi version whose extension API this adapter targets.
 pub const TARGET_VERSION: &str = "1.4";
 

@@ -1,6 +1,7 @@
-//! What foremAIn knows about each [`Harness`], through [`HarnessExt`], so
-//! callers match exhaustively instead of comparing strings with a default
-//! arm. The harness list itself is `foremain_core::harness::Harness`.
+//! What foremAIn knows about each [`Harness`]: one [`HarnessSpec`] per
+//! adapter module, read through [`HarnessExt`], so callers ask the spec
+//! instead of comparing strings with a default arm. The harness list itself
+//! is `foremain_core::harness::Harness`.
 //!
 //! A `Harness` value is always a built adapter. Harnesses that `foremain
 //! run` can start but that have no adapter yet are in [`PLANNED`].
@@ -20,6 +21,54 @@ pub const PLANNED: &[(&str, &str)] = &[
     ("opencode", "opencode"),
     ("aider", "aider"),
 ];
+
+/// A harness's per-session temp root from a variable lookup and the user id.
+pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
+
+/// Everything foremAIn knows about one harness's adapter: each adapter
+/// module has one, `SPEC`, and [`spec`] finds it. Adding a harness is one
+/// module with its `SPEC` and one arm in [`spec`].
+#[derive(Debug)]
+pub struct HarnessSpec {
+    /// The harness.
+    pub harness: Harness,
+    /// The program `foremain run <harness>` starts by default.
+    pub program: &'static str,
+    /// The harness version whose hook format the adapter targets, where the
+    /// adapter names one.
+    pub target_version: Option<&'static str>,
+    /// The pre-tool matcher the harness's wiring carries; `None` when its
+    /// extension forwards every tool call.
+    pub pre_tool_matcher: Option<&'static str>,
+    /// The harness's hook input for a kind of event as a core event.
+    pub parse_input: fn(EventKind, &str) -> Result<foremain_core::event::Event, String>,
+    /// An outcome in the harness's output format for a kind of event.
+    pub render: fn(EventKind, &Outcome) -> Rendered,
+    /// The tool names the adapter turns into a shell command or a file
+    /// write.
+    pub parsed_tools: fn() -> Vec<&'static str>,
+    /// The reader for the harness's own session files; `None` where
+    /// foremAIn has no reader yet (design 4.5).
+    pub transcript: Option<TranscriptKind>,
+    /// The user skills directory foremAIn copies its skills into, under the
+    /// home directory; `None` when the harness loads them another way.
+    pub skills_dir: Option<&'static str>,
+    /// The harness's per-session temp root, where it has one, from a
+    /// variable lookup and the user id.
+    pub scratch_root: Option<ScratchRoot>,
+}
+
+/// The spec of `h`'s adapter.
+pub fn spec(h: Harness) -> &'static HarnessSpec {
+    match h {
+        Harness::ClaudeCode => &claude_code::SPEC,
+        Harness::Codex => &codex::SPEC,
+        Harness::Gemini => &gemini::SPEC,
+        Harness::Antigravity => &antigravity::SPEC,
+        Harness::Pi => &pi::SPEC,
+        Harness::Hermes => &hermes::SPEC,
+    }
+}
 
 /// Which reader understands a harness's own session files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,25 +115,11 @@ pub trait HarnessExt: Copy {
 
 impl HarnessExt for Harness {
     fn program(self) -> &'static str {
-        match self {
-            Harness::ClaudeCode => "claude",
-            Harness::Codex => "codex",
-            Harness::Gemini => "gemini",
-            Harness::Antigravity => "agy",
-            Harness::Pi => "pi",
-            Harness::Hermes => "hermes",
-        }
+        spec(self).program
     }
 
     fn target_version(self) -> Option<&'static str> {
-        match self {
-            Harness::ClaudeCode => None,
-            Harness::Codex => Some(codex::TARGET_VERSION),
-            Harness::Gemini => Some(gemini::TARGET_VERSION),
-            Harness::Antigravity => Some(antigravity::TARGET_VERSION),
-            Harness::Pi => Some(pi::TARGET_VERSION),
-            Harness::Hermes => Some(hermes::TARGET_VERSION),
-        }
+        spec(self).target_version
     }
 
     fn parse_input(
@@ -92,80 +127,31 @@ impl HarnessExt for Harness {
         kind: EventKind,
         input: &str,
     ) -> Result<foremain_core::event::Event, String> {
-        match self {
-            Harness::ClaudeCode => claude_code::parse_input(kind, input),
-            Harness::Codex => codex::parse_input(kind, input),
-            Harness::Gemini => gemini::parse_input(kind, input),
-            Harness::Antigravity => antigravity::parse_input(kind, input),
-            Harness::Pi => pi::parse_input(kind, input),
-            Harness::Hermes => hermes::parse_input(kind, input),
-        }
+        (spec(self).parse_input)(kind, input)
     }
 
     fn render(self, kind: EventKind, outcome: &Outcome) -> Rendered {
-        match self {
-            Harness::ClaudeCode => claude_code::render(kind, outcome),
-            Harness::Codex => codex::render(kind, outcome),
-            Harness::Gemini => gemini::render(kind, outcome),
-            Harness::Antigravity => antigravity::render(kind, outcome),
-            Harness::Pi => pi::render(kind, outcome),
-            Harness::Hermes => hermes::render(kind, outcome),
-        }
+        (spec(self).render)(kind, outcome)
     }
 
     fn pre_tool_matcher(self) -> Option<&'static str> {
-        match self {
-            Harness::ClaudeCode => Some(claude_code::PRE_TOOL_MATCHER),
-            Harness::Codex => Some(codex::PRE_TOOL_MATCHER),
-            Harness::Gemini => Some(gemini::PRE_TOOL_MATCHER),
-            Harness::Antigravity => Some(antigravity::PRE_TOOL_MATCHER),
-            Harness::Pi => None,
-            Harness::Hermes => Some(hermes::TOOL_MATCHER),
-        }
+        spec(self).pre_tool_matcher
     }
 
     fn parsed_tools(self) -> Vec<&'static str> {
-        match self {
-            Harness::ClaudeCode => claude_code::parsed_tools(),
-            Harness::Codex => codex::parsed_tools(),
-            Harness::Gemini => gemini::parsed_tools(),
-            Harness::Antigravity => antigravity::parsed_tools(),
-            Harness::Pi => pi::parsed_tools(),
-            Harness::Hermes => hermes::parsed_tools(),
-        }
+        (spec(self).parsed_tools)()
     }
 
     fn transcript(self) -> Option<TranscriptKind> {
-        match self {
-            Harness::ClaudeCode => Some(TranscriptKind::Claude),
-            Harness::Codex => Some(TranscriptKind::Codex),
-            Harness::Pi => Some(TranscriptKind::Pi),
-            Harness::Gemini | Harness::Antigravity | Harness::Hermes => None,
-        }
+        spec(self).transcript
     }
 
     fn skills_dir(self, home: &Path) -> Option<PathBuf> {
-        match self {
-            Harness::Antigravity => Some(home.join(".gemini/config/skills")),
-            Harness::Codex | Harness::Gemini | Harness::Pi => Some(home.join(".agents/skills")),
-            Harness::ClaudeCode | Harness::Hermes => None,
-        }
+        spec(self).skills_dir.map(|d| home.join(d))
     }
 
     fn scratch_root(self, env: &dyn Fn(&str) -> Option<String>, uid: u32) -> Option<PathBuf> {
-        match self {
-            Harness::ClaudeCode => {
-                let base = env("CLAUDE_CODE_TMPDIR")
-                    .filter(|v| !v.is_empty())
-                    .unwrap_or_else(|| "/tmp".into());
-                Some(Path::new(&base).join(format!("claude-{uid}")))
-            }
-            Harness::Codex
-            | Harness::Gemini
-            | Harness::Antigravity
-            | Harness::Pi
-            | Harness::Hermes => None,
-        }
+        spec(self).scratch_root.map(|f| f(env, uid))
     }
 }
 
@@ -188,6 +174,13 @@ pub fn parse_named(s: &str) -> Result<Harness, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_spec_belongs_to_its_harness() {
+        for h in Harness::ALL {
+            assert_eq!(spec(h).harness, h);
+        }
+    }
 
     #[test]
     fn names_round_trip_and_planned_ones_are_not_harnesses() {
