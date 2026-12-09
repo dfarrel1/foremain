@@ -1,0 +1,290 @@
+//! The work graph end to end with the built binary (design 43): `foremain
+//! dag validate`, `reconcile --once`, `approve` and `status --json` on a
+//! real repository, a real bus and the real asks folder, on the real clock
+//! (durations of a few seconds). A node owned by a session that never acts
+//! goes silent: the session is woken on the bus (addressed
+//! `session:<id>`), then an ask is raised to the person and listed by
+//! `foremain asks list`. The tag the node waits for then lands, the person
+//! approves the manual node, and both nodes are done, each step in the
+//! audit log.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+/// The caller's PATH without any directory that holds a `foremain`.
+fn system_path() -> String {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty() && !Path::new(d).join("foremain").exists())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+struct Home {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    repo: PathBuf,
+    graph: PathBuf,
+}
+
+impl Home {
+    fn new() -> Home {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let repo = root.join("app");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("config/agent-bus")).unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_foremain"), root.join("bin/foremain"))
+            .unwrap();
+        fs::write(
+            root.join("config/agent-bus/config.yaml"),
+            "party: p1\nmachine: m1\n",
+        )
+        .unwrap();
+        fs::write(repo.join(".agent-bus.yaml"), "bus: b\n").unwrap();
+        let graph = root.join("graph.yaml");
+        fs::write(
+            &graph,
+            format!(
+                "schema_version: 1
+program: rel
+title: the build tagged and the release approved
+goal: ship
+escalate_to: self
+grants: [wake, raise]
+defaults:
+  expect: 6s
+  quiet: 2s
+  reassign_after: 2s
+  raise_after: 2s
+nodes:
+  - id: build
+    title: the build is tagged
+    owner: session:s1
+    step: tag v1
+    done: {{kind: tag_exists, repo: {repo}, tag: v1}}
+  - id: ship
+    title: the release is approved
+    owner: person:lead
+    depends_on: [build]
+    done: {{kind: manual, approver: person:lead}}
+",
+                repo = repo.display()
+            ),
+        )
+        .unwrap();
+        let h = Home {
+            _dir: dir,
+            root,
+            repo,
+            graph,
+        };
+        h.git(&["init", "-q", "-b", "main"]);
+        h.git(&[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "-m",
+            "init",
+        ]);
+        h
+    }
+
+    fn cmd(&self, program: &Path) -> Command {
+        let mut c = Command::new(program);
+        c.env_clear()
+            .env("HOME", &self.root)
+            .env("XDG_STATE_HOME", self.root.join("state"))
+            .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env("TMUX_TMPDIR", &self.root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .env("FOREMAIN_OWNER", "lead")
+            .env(
+                "PATH",
+                format!("{}:{}", self.root.join("bin").display(), system_path()),
+            )
+            .current_dir(&self.repo)
+            .stdin(Stdio::null());
+        c
+    }
+
+    fn git(&self, args: &[&str]) {
+        let o = self.cmd(Path::new("git")).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {o:?}");
+    }
+
+    fn foremain(&self, args: &[&str]) -> Output {
+        self.cmd(&self.root.join("bin/foremain"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let o = self.foremain(args);
+        assert!(
+            o.status.success(),
+            "foremain {args:?}: {}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    /// One reconcile pass; its printed status.
+    fn pass(&self) -> String {
+        self.ok(&["dag", "reconcile", "--once", self.graph.to_str().unwrap()])
+    }
+
+    /// Each node's outcome, from `dag status --json`.
+    fn outcomes(&self) -> Vec<(String, String)> {
+        let v: Value = serde_json::from_str(&self.ok(&[
+            "dag",
+            "status",
+            "--json",
+            self.graph.to_str().unwrap(),
+        ]))
+        .unwrap();
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| {
+                (
+                    n["id"].as_str().unwrap().to_owned(),
+                    n["outcome"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The bus messages with topic `dag`: wakes addressed to a session, and
+    /// the reconciler's summaries of outcome changes, addressed to no one.
+    fn dag_posts(&self) -> Vec<Value> {
+        self.ok(&["bus", "tail", "--bus", "b", "--format", "json"])
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|m| m["topic"] == "dag")
+            .collect()
+    }
+
+    fn open_asks(&self) -> Vec<Value> {
+        serde_json::from_str::<Vec<Value>>(&self.ok(&["asks", "list", "--json"]))
+            .unwrap()
+            .into_iter()
+            .filter(|a| a["status"] == "open")
+            .collect()
+    }
+
+    fn audit(&self) -> String {
+        fs::read_to_string(self.root.join("state/foremain/dag/rel/audit.jsonl")).unwrap_or_default()
+    }
+}
+
+/// Run passes until `done` holds, at most 40 seconds.
+fn passes_until(h: &Home, what: &str, mut done: impl FnMut(&Home) -> bool) -> String {
+    let t = Instant::now();
+    let mut said = String::new();
+    while t.elapsed() < Duration::from_secs(40) {
+        said.push_str(&h.pass());
+        if done(h) {
+            return said;
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    panic!(
+        "no pass reached {what} in 40 s:\n{said}\naudit:\n{}",
+        h.audit()
+    );
+}
+
+#[test]
+fn a_silent_node_is_woken_then_raised_and_the_program_finishes() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    assert!(
+        h.ok(&["dag", "validate", &graph])
+            .contains("valid, 2 nodes")
+    );
+
+    // The owner never acts: it is woken on the bus, addressed as a session.
+    let to_s1 = |h: &Home| {
+        h.dag_posts()
+            .into_iter()
+            .find(|m| m["to"] == serde_json::json!(["session:s1"]))
+    };
+    let said = passes_until(&h, "a wake to session:s1 on the bus", |h| {
+        to_s1(h).is_some()
+    });
+    let wake = to_s1(&h).unwrap();
+    assert!(
+        wake["msg"].as_str().unwrap().contains("tag v1"),
+        "the wake names the next step: {wake}"
+    );
+    assert!(said.contains("did: build: posted to s1"), "{said}");
+
+    // Still silent: the person is asked, in the queue `asks list` reads.
+    let said = passes_until(&h, "an open ask", |h| !h.open_asks().is_empty());
+    let asks = h.open_asks();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(
+        asks[0]["title"]
+            .as_str()
+            .unwrap()
+            .contains("build is silent"),
+        "{asks:?}"
+    );
+    assert!(said.contains("raised"), "{said}");
+
+    // The tag lands: build is done; ship waits on its approver.
+    h.git(&["tag", "v1"]);
+    h.pass();
+    let o = h.outcomes();
+    assert!(o.contains(&("build".into(), "done".into())), "{o:?}");
+    assert!(!o.contains(&("ship".into(), "done".into())), "{o:?}");
+
+    // Someone who is not the approver is refused; the approver is not.
+    let refused = h
+        .cmd(&h.root.join("bin/foremain"))
+        .env("FOREMAIN_OWNER", "someone-else")
+        .args(["dag", "approve", &graph, "ship"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success(), "{refused:?}");
+    h.ok(&["dag", "approve", &graph, "ship"]);
+    h.pass();
+    let o = h.outcomes();
+    assert_eq!(
+        o,
+        vec![
+            ("build".to_owned(), "done".to_owned()),
+            ("ship".to_owned(), "done".to_owned())
+        ]
+    );
+
+    // Each step is in the audit log.
+    let audit = h.audit();
+    for what in [
+        "\"what\":\"outcome\"",
+        "posted to s1",
+        "raised",
+        "approved by lead",
+    ] {
+        assert!(
+            audit.contains(what),
+            "{what} not in the audit log:\n{audit}"
+        );
+    }
+}

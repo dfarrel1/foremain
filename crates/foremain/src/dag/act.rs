@@ -62,7 +62,7 @@ fn wake_session(
     name: &str,
     text: &str,
 ) -> Result<String, String> {
-    fx.post(name, text)?;
+    fx.post(&format!("session:{name}"), text)?;
     let Some(r) = find(reach, name) else {
         return Ok(format!(
             "posted to {name} (not live: delivered at its next prompt)"
@@ -134,7 +134,7 @@ pub fn execute(
             let got = wake_session(fx, reach, name, text)?;
             if let Some(old) = from.strip_prefix("session:") {
                 fx.post(
-                    old,
+                    &format!("session:{old}"),
                     &format!(
                         "{} Handed to {to}; stop work on it.",
                         text.split(". Next step").next().unwrap_or(text)
@@ -296,6 +296,10 @@ mod tests {
 
     impl Effects for Fake {
         fn post(&mut self, to: &str, _: &str) -> Result<(), String> {
+            // The bus refuses a recipient without a kind.
+            if !to.is_empty() && !to.contains(':') {
+                return Err(format!("recipient must be <kind>:<value>, got {to:?}"));
+            }
             self.posts.push(to.to_owned());
             Ok(())
         }
@@ -342,7 +346,7 @@ mod tests {
                 ..Fake::default()
             };
             let done = wake_session(&mut fx, &idle(), "w1", "wake").unwrap();
-            assert_eq!(fx.posts, vec!["w1".to_owned()], "{fg:?}");
+            assert_eq!(fx.posts, vec!["session:w1".to_owned()], "{fg:?}");
             assert_eq!(!fx.typed.is_empty(), typed, "{fg:?}: {done}");
             assert!(done.contains(says), "{fg:?}: {done}");
         }
