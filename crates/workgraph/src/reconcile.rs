@@ -457,6 +457,10 @@ pub struct Status {
     /// The graph's lead session, when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<LeadStatus>,
+    /// Orders and claims in `claims.jsonl` that name a node id the graph
+    /// does not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untracked: Vec<UntrackedStatus>,
 }
 
 /// The lead session as the session view shows it.
@@ -489,6 +493,60 @@ impl LeadStatus {
                 .unwrap_or(&self.session)
         )
     }
+}
+
+/// An order or claim naming a node id the graph does not have.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UntrackedStatus {
+    /// The node id it names.
+    pub node: String,
+    /// `order` or `claim`: the latest line for the id.
+    pub what: String,
+    /// Who gave or made it.
+    pub by: String,
+    /// When (Unix seconds).
+    pub at: i64,
+    /// `untracked_order` at the wake threshold.
+    pub surprise: Surprise,
+}
+
+impl UntrackedStatus {
+    /// Its id in the differences: `untracked:<node>`, which no node id can
+    /// be.
+    pub fn id(&self) -> String {
+        format!("untracked:{}", self.node)
+    }
+}
+
+/// The orders and claims whose node id is neither in the graph nor
+/// discovered, the latest line per id.
+fn untracked(g: &WorkGraph, st: &State, inp: &Inputs, wake: f64) -> Vec<UntrackedStatus> {
+    let known = |id: &str| g.node(id).is_some() || st.discovered.iter().any(|d| d.id == id);
+    let mut out: BTreeMap<String, UntrackedStatus> = BTreeMap::new();
+    let lines = inp
+        .orders
+        .values()
+        .map(|o| (o.node.as_str(), "order", o.by.as_str(), o.at))
+        .chain(
+            inp.claims
+                .values()
+                .map(|c| (c.node.as_str(), "claim", c.by.as_str(), c.at)),
+        );
+    for (node, what, by, at) in lines.filter(|l| !known(l.0)) {
+        if out.get(node).is_none_or(|u| u.at <= at) {
+            out.insert(
+                node.to_owned(),
+                UntrackedStatus {
+                    node: node.to_owned(),
+                    what: what.to_owned(),
+                    by: by.to_owned(),
+                    at,
+                    surprise: Surprise::open(Class::UntrackedOrder, wake, false),
+                },
+            );
+        }
+    }
+    out.into_values().collect()
 }
 
 /// The result of one pass.
@@ -876,6 +934,15 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
     }
     st.discovered.extend(found);
     lead_step(g, &mut st, inp, &mut actions, &mut log);
+    for u in untracked(g, &st, inp, g.staleness()[0]) {
+        actions.push(Action::Suggest {
+            node: u.id(),
+            text: format!(
+                "the {} from {} names {}, which {} does not have: add the node with an owner and a done-test, or drop the {}",
+                u.what, u.by, u.node, g.program, u.what
+            ),
+        });
+    }
 
     // Suggestions from the critical path.
     let mut suggestions: Vec<(i64, i64, Action)> = Vec::new();
@@ -1629,6 +1696,10 @@ fn status(
         }
         l
     });
+    let untracked = untracked(g, st, inp, model.odds[0]);
+    for u in &untracked {
+        drift.count_untracked(&u.id(), &u.surprise);
+    }
     Status {
         schema_version: STATE_SCHEMA_VERSION,
         program: g.program.clone(),
@@ -1664,6 +1735,7 @@ fn status(
             .collect(),
         drift: Some(drift),
         lead,
+        untracked,
     }
 }
 
@@ -2805,6 +2877,73 @@ mod tests {
         };
         assert_eq!(q.verified(false, Some(&queued)), Some(true));
         assert_eq!(q.verified(true, Some(&pr("MERGED"))), Some(true));
+    }
+
+    #[test]
+    fn an_order_or_claim_for_a_node_the_graph_lacks_is_untracked_once() {
+        use crate::actual::{Order, StageClaim};
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut inputs = at(T0 + M);
+        inputs.orders.insert(
+            "gone".into(),
+            Order {
+                node: "gone".into(),
+                claim: "order".into(),
+                to: "session:w1".into(),
+                at: T0,
+                by: "person:ana".into(),
+                text: "do gone".into(),
+                delivery: "typed into w1".into(),
+                remedy: None,
+            },
+        );
+        inputs.claims.insert(
+            "gone".into(),
+            StageClaim {
+                node: "gone".into(),
+                claim: "stage".into(),
+                stage: "done".into(),
+                at: T0 + 1,
+                by: "session:w1".into(),
+                read: "foremain dag claim".into(),
+            },
+        );
+        // A claim for a node the graph has is not untracked.
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "review".into(),
+                ..StageClaim::default()
+            },
+        );
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let u = &plan.status.untracked;
+        assert_eq!(u.len(), 1, "{u:?}");
+        assert_eq!((u[0].node.as_str(), u[0].what.as_str()), ("gone", "claim"));
+        assert_eq!(u[0].surprise.class, Class::UntrackedOrder);
+        assert!((u[0].surprise.bits - surprise::bits(0.10)).abs() < 1e-12);
+        let d = plan.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.untracked, 1);
+        assert!(d.ledger.balances(), "{:?}", d.ledger);
+        assert_eq!(d.by_class[&Class::UntrackedOrder].n, 1);
+        assert!(d.top.contains(&"untracked:gone".to_owned()), "{:?}", d.top);
+        let diffs = surprise::differences(&plan.status, &d);
+        assert!(diffs.iter().any(|x| x.id == "untracked:gone"), "{diffs:?}");
+        let text = surprise::explain(&plan.status, "untracked:gone").unwrap();
+        assert!(text.contains("k has no node gone"), "{text}");
+        assert!(
+            plan.status
+                .suggestions
+                .iter()
+                .any(|s| s.starts_with("untracked:gone: the claim from session:w1")),
+            "{:?}",
+            plan.status.suggestions
+        );
     }
 
     #[test]
