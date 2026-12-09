@@ -121,6 +121,10 @@ pub struct Order {
     pub text: String,
     /// What delivery reported: the wake path's result, or `failed: <why>`.
     pub delivery: String,
+    /// For an order the pass gave as a class's remedy: the classes and the
+    /// red head it answers, `red_twice+refresh_unprobed@<sha>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remedy: Option<String>,
 }
 
 impl Order {

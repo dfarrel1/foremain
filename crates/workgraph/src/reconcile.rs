@@ -200,6 +200,10 @@ pub struct NodeRun {
     /// The owner was asked to run the probe again after the overrun.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overrun_asked: bool,
+    /// The last remedy order given, `<classes>@<red head sha>`: one order
+    /// per red head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remedy: Option<String>,
 }
 
 /// A node added because an artifact named a pull request no node names.
@@ -280,6 +284,18 @@ pub enum Action {
         /// Offered answers.
         options: Vec<String>,
     },
+    /// Give the owner an order, by the wake path, and record it in
+    /// `claims.jsonl` so its acknowledgement is measured.
+    Order {
+        /// Node.
+        node: String,
+        /// The owner: `session:<name>`, `lane:<name>` or `person:<handle>`.
+        to: String,
+        /// The order.
+        text: String,
+        /// The classes and red head it answers.
+        remedy: String,
+    },
     /// Shown, never executed.
     Suggest {
         /// Node.
@@ -296,6 +312,7 @@ impl Action {
             Action::Wake { node, .. }
             | Action::Reassign { node, .. }
             | Action::Raise { node, .. }
+            | Action::Order { node, .. }
             | Action::Suggest { node, .. } => node,
         }
     }
@@ -739,6 +756,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         let owner = owner_of(n, run);
         let expected = run.expected.unwrap_or_else(|| WorkGraph::expected_kind(n));
         probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
+        remedy_step(g, n, run, &owner, inp, &mut actions, &mut log);
 
         // New artifacts: newer than the newest seen.
         let seen = run.last.as_ref().map_or(i64::MIN, |a| a.at);
@@ -896,6 +914,79 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         audit,
         status,
         plan: pl,
+    }
+}
+
+/// The order `red_twice` and `refresh_unprobed` carry as their remedy
+/// (docs/drift.md): given to the owner once per latest red head, by the wake
+/// path, and recorded as an order so `order_unacked` measures the
+/// acknowledgement. Without the wake grant it is a suggestion.
+fn remedy_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    owner: &Owner,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(p) = inp.prs.get(&n.id) else {
+        return;
+    };
+    let found: Vec<Finding> = p
+        .findings()
+        .into_iter()
+        .filter(|f| matches!(f, Finding::RedTwice(_) | Finding::RefreshUnprobed(_)))
+        .collect();
+    let (Some(red), false, false) = (
+        p.heads.last(),
+        found.is_empty(),
+        *owner == Owner::Unassigned,
+    ) else {
+        return;
+    };
+    let classes: Vec<&str> = found
+        .iter()
+        .map(|f| match f {
+            Finding::RedTwice(_) => "red_twice",
+            _ => "refresh_unprobed",
+        })
+        .collect();
+    let key = format!("{}@{}", classes.join("+"), red.sha);
+    if run.remedy.as_deref() == Some(key.as_str()) {
+        return;
+    }
+    let to = owner_word(owner);
+    let mut text = format!("[dag {}] Order for {} ({}):", g.program, n.id, p.pr);
+    for f in &found {
+        match f {
+            Finding::RedTwice(t) => text.push_str(&format!(
+                " it is {t}. No push until every required check has run locally, together, \
+                 on a merge with {}.",
+                p.base
+            )),
+            _ => text.push_str(&format!(
+                " it {}. Before the next commit, assemble, render and run the security checks \
+                 at the target ref.",
+                f.text()
+            )),
+        }
+    }
+    text.push_str(&format!(" Acknowledge by naming {} on the bus.", n.id));
+    if g.granted(Grant::Wake) {
+        run.remedy = Some(key.clone());
+        log(&n.id, "order", format!("{key} to {to}"));
+        actions.push(Action::Order {
+            node: n.id.clone(),
+            to,
+            text,
+            remedy: key,
+        });
+    } else {
+        actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!("order {to} ({key}): needs the wake grant"),
+        });
     }
 }
 
@@ -1112,6 +1203,7 @@ fn ladder(
             Action::Wake { to, .. } => ("wake", format!("wake {to}")),
             Action::Reassign { from, to, .. } => ("reassign", format!("reassign {from} -> {to}")),
             Action::Raise { route, .. } => ("raise", format!("raise an ask to {route}")),
+            Action::Order { to, .. } => ("order", format!("order {to}")),
             Action::Suggest { text, .. } => ("suggest", text.clone()),
         };
         if g.granted(grant) {
@@ -1899,6 +1991,7 @@ mod tests {
                 Action::Wake { .. } => "wake",
                 Action::Reassign { .. } => "reassign",
                 Action::Raise { .. } => "raise",
+                Action::Order { .. } => "order",
                 Action::Suggest { .. } => "suggest",
             })
             .collect()
@@ -2514,6 +2607,97 @@ mod tests {
     }
 
     #[test]
+    fn red_twice_and_an_unprobed_pin_order_the_owner_once_per_red_head() {
+        use crate::actual::{HeadRun, PinMove};
+        let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+        let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+        let h3 = "c633d1f68d5fc5bdd42168afb61453fb9fddeb9f";
+        let hr = |sha: &str| HeadRun {
+            sha: sha.into(),
+            at: 0,
+            failed: vec!["ci".into()],
+        };
+        let orders = |p: &Pass| -> Vec<(String, String, String)> {
+            p.actions
+                .iter()
+                .filter_map(|a| match a {
+                    Action::Order {
+                        to, text, remedy, ..
+                    } => Some((to.clone(), text.clone(), remedy.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        let g = kgraph("done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                head: h2.into(),
+                base: "main".into(),
+                heads: vec![hr(h1), hr(h2)],
+                pins: vec![PinMove {
+                    path: "goatcore.ref".into(),
+                    to: h1.into(),
+                }],
+                ..PrFacts::default()
+            },
+        );
+        let p0 = reconcile(&g, &State::default(), &i);
+        let o = orders(&p0);
+        assert_eq!(o.len(), 1, "{:?}", p0.actions);
+        assert_eq!(o[0].0, "session:w0");
+        assert_eq!(o[0].2, format!("red_twice+refresh_unprobed@{h2}"));
+        assert!(
+            o[0].1.contains(
+                "No push until every required check has run locally, together, on a merge with main"
+            ),
+            "{}",
+            o[0].1
+        );
+        assert!(
+            o[0].1.contains("security checks at the target ref"),
+            "{}",
+            o[0].1
+        );
+        // The same red head: no second order.
+        i.now = T0 + M;
+        let p1 = reconcile(&g, &p0.state, &i);
+        assert!(orders(&p1).is_empty(), "{:?}", p1.actions);
+        // A new red head: a new order.
+        let pr = i.prs.get_mut("a").unwrap();
+        pr.heads.push(hr(h3));
+        pr.head = h3.into();
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert_eq!(orders(&p2)[0].2, format!("red_twice+refresh_unprobed@{h3}"));
+        // Without the wake grant: a suggestion, and nothing remembered.
+        let g = WorkGraph {
+            grants: vec![],
+            ..g
+        };
+        let p3 = reconcile(&g, &State::default(), &i);
+        assert!(orders(&p3).is_empty(), "{:?}", p3.actions);
+        assert!(p3.state.nodes["a"].remedy.is_none());
+        assert!(
+            p3.status
+                .suggestions
+                .iter()
+                .any(|s| s.contains("needs the wake grant")),
+            "{:?}",
+            p3.status.suggestions
+        );
+    }
+
+    #[test]
     fn a_lead_that_is_not_a_session_is_refused() {
         let g = WorkGraph::parse(
             "schema_version: 1\nprogram: k\nlead: \"person:ana\"\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
@@ -2538,6 +2722,7 @@ mod tests {
             by: "person:ana".into(),
             text: "do a".into(),
             delivery: "typed into w1".into(),
+            remedy: None,
         };
         let mut inputs = at(T0 + M);
         inputs.orders.insert("a".into(), order.clone());
