@@ -866,3 +866,73 @@ fn an_order_is_delivered_recorded_and_unacked_until_an_artifact_follows() {
     );
     assert_eq!(late.status.drift.as_ref().unwrap().top, ["fix"]);
 }
+
+#[test]
+fn a_down_lead_raises_one_card_and_nothing_is_typed_into_its_pane() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("lead.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: lead\nescalate_to: person:ana\nlead: \"session:boss\"\ngrants: [wake, reassign, raise]\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w0\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut reach = sessions();
+    reach.push(Reach {
+        names: vec!["boss".into()],
+        state: WorkerState::Down,
+        pane: Some("work:9".into()),
+    });
+    let run = |now: i64, reach: Vec<Reach>, fx: &mut Recorder| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach,
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, fx, &opts).unwrap()
+    };
+    let first = run(t0, reach.clone(), &mut fx);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+    assert!(
+        fx.typed.iter().all(|(pane, _)| pane != "work:9"),
+        "{:?}",
+        fx.typed
+    );
+    let d = first.status.drift.as_ref().unwrap();
+    assert_eq!(d.ledger.lead, 1);
+    assert_eq!(d.top[0], "lead:boss");
+    let text = foremain_workgraph::surprise::explain(&first.status, "lead:boss").unwrap();
+    assert!(text.contains("lead_down"), "{text}");
+    // A second pass while it stays down raises nothing more.
+    let _ = run(t0 + 600, reach.clone(), &mut fx);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+    // Live again: nothing counted, and a later fall raises a new card.
+    reach.last_mut().unwrap().state = WorkerState::Working;
+    let up = run(t0 + 1200, reach.clone(), &mut fx);
+    assert_eq!(up.status.drift.as_ref().unwrap().ledger.lead, 0);
+    reach.last_mut().unwrap().state = WorkerState::Down;
+    let _ = run(t0 + 1800, reach, &mut fx);
+    assert_eq!(fx.raised.len(), 2, "{:?}", fx.raised);
+}
