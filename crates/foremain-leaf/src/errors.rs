@@ -19,9 +19,13 @@ pub struct Entry {
     pub fix: String,
 }
 
+/// The catalogue, parsed once.
+static ENTRIES: std::sync::LazyLock<Vec<Entry>> =
+    std::sync::LazyLock::new(|| serde_norway::from_str(CATALOGUE).expect("errors.yaml parses"));
+
 /// Every entry, in catalogue order.
-pub fn catalogue() -> Vec<Entry> {
-    serde_norway::from_str(CATALOGUE).expect("errors.yaml parses")
+pub fn catalogue() -> &'static [Entry] {
+    &ENTRIES
 }
 
 /// The entry for `code` (`LEAF-012`, `leaf-012` or `012`).
@@ -32,7 +36,7 @@ pub fn explain(code: &str) -> Option<Entry> {
     } else {
         format!("LEAF-{c}")
     };
-    catalogue().into_iter().find(|e| e.code == c)
+    catalogue().iter().find(|e| e.code == c).cloned()
 }
 
 /// The catalogue as Markdown: docs/leaf-errors.md.
@@ -73,7 +77,10 @@ pub struct Refusal {
 impl Refusal {
     /// A refusal with the catalogue's fix.
     pub fn new(code: &'static str, line: Option<usize>, message: impl Into<String>) -> Refusal {
-        let fix = explain(code).map_or_else(String::new, |e| e.fix);
+        let fix = catalogue()
+            .iter()
+            .find(|e| e.code == code)
+            .map_or_else(String::new, |e| e.fix.clone());
         Refusal {
             code,
             line,
@@ -122,7 +129,7 @@ mod tests {
 
     #[test]
     fn every_code_in_the_source_is_in_the_catalogue() {
-        let codes: Vec<String> = catalogue().into_iter().map(|e| e.code).collect();
+        let codes: Vec<String> = catalogue().iter().map(|e| e.code.clone()).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for f in std::fs::read_dir(dir).unwrap().flatten() {
             let text = std::fs::read_to_string(f.path()).unwrap();

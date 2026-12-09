@@ -101,8 +101,8 @@ fn refused_pages_give_exactly_the_code_in_their_name() {
     // Every code `check` gives has a page, except LEAF-040 (a page over
     // 2 MiB), which the next test makes in memory.
     let page_codes: BTreeSet<String> = errors::catalogue()
-        .into_iter()
-        .map(|e| e.code)
+        .iter()
+        .map(|e| e.code.clone())
         .filter(|c| c.as_str() < "LEAF-040")
         .collect();
     assert_eq!(seen, page_codes);
@@ -143,6 +143,22 @@ fn a_one_mib_page_builds_and_checks_in_under_a_second() {
         built.as_secs_f64() < 1.0 && checked.as_secs_f64() < 1.0,
         "build {built:?}, check {checked:?}"
     );
+}
+
+/// Each refusal used to parse the whole catalogue again, so a page of many
+/// refusals took seconds.
+#[test]
+fn a_page_of_many_refusals_checks_in_under_a_second() {
+    let page = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/leaf-conformance/pass/approve.html"),
+    )
+    .unwrap()
+    .replace("</body>", &format!("{}</body>", "<b onx>".repeat(50_000)));
+    let t = std::time::Instant::now();
+    let report = page::check(&page);
+    let checked = t.elapsed();
+    assert!(report.refusals.len() >= 50_000);
+    assert!(checked.as_secs_f64() < 1.0, "check {checked:?}");
 }
 
 /// Found by `fuzz/fuzz_targets/leaf_check.rs`: a hand-written page with no
