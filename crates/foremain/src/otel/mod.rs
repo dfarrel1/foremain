@@ -272,19 +272,18 @@ fn party() -> String {
 }
 
 /// Run `foremain otel ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     match m.subcommand() {
-        Some(("export", em)) => export(em),
-        Some(("report", rm)) => report_cmd(rm),
-        Some(("flush", _)) => flush_cmd(),
+        Some(("export", em)) => export(em, ctx),
+        Some(("report", rm)) => report_cmd(rm, ctx),
+        Some(("flush", _)) => flush_cmd(ctx),
         _ => ExitCode::from(2),
     }
 }
 
-fn flush_cmd() -> ExitCode {
-    let paths = foremain_sys::paths::Paths::from_process();
-    let Some(base) = send::endpoint(|k| std::env::var(k).ok(), paths.config().ok().as_deref())
-    else {
+fn flush_cmd(ctx: &crate::repo::Ctx) -> ExitCode {
+    let paths = ctx.vars.paths();
+    let Some(base) = send::endpoint(|k| ctx.var(k), paths.config().ok().as_deref()) else {
         return ExitCode::SUCCESS;
     };
     let Ok(state) = paths.state() else {
@@ -303,13 +302,13 @@ fn flush_cmd() -> ExitCode {
     }
 }
 
-fn report_cmd(m: &ArgMatches) -> ExitCode {
+fn report_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     let days = m.get_one::<u32>("days").copied().unwrap_or(30);
     let only = m.get_one::<String>("query");
     let format = m
         .get_one::<String>("format")
         .map_or("PrettyCompactMonoBlock", String::as_str);
-    let base = report::url(|k| std::env::var(k).ok());
+    let base = report::url(|k| ctx.var(k));
     let mut failed = false;
     for (name, about, sql) in report::QUERIES {
         if only.is_some_and(|o| o != name) {
@@ -334,7 +333,7 @@ fn report_cmd(m: &ArgMatches) -> ExitCode {
     }
 }
 
-fn export(m: &ArgMatches) -> ExitCode {
+fn export(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     let since_arg = m.get_one::<String>("since").map_or("30d", String::as_str);
     let Some(age) = parse_age(since_arg) else {
         eprintln!(
@@ -343,8 +342,8 @@ fn export(m: &ArgMatches) -> ExitCode {
         return ExitCode::from(2);
     };
     let out = m.get_one::<String>("out");
-    let paths = foremain_sys::paths::Paths::from_process();
-    let base = send::endpoint(|k| std::env::var(k).ok(), paths.config().ok().as_deref());
+    let paths = ctx.vars.paths();
+    let base = send::endpoint(|k| ctx.var(k), paths.config().ok().as_deref());
     if out.is_none() && base.is_none() {
         eprintln!(
             "foremain otel export: no endpoint\nwhy: export sends to OTEL_EXPORTER_OTLP_ENDPOINT, else `endpoint` in $XDG_CONFIG_HOME/foremain/otel.json\nfix: set one of them, or pass --out <file>"

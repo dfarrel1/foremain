@@ -295,12 +295,12 @@ pub fn render(report: &DoctorReport) -> String {
 }
 
 /// `foremain doctor [--json]`. Exit 1 when any check fails.
-pub fn run(json: bool) -> ExitCode {
-    let path_var = std::env::var_os("PATH").unwrap_or_default();
+pub fn run(json: bool, ctx: &crate::repo::Ctx) -> ExitCode {
+    let path_var = std::ffi::OsString::from(ctx.vars.raw("PATH").unwrap_or_default());
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("foremain"));
-    let env = |k: &str| std::env::var(k).ok();
+    let env = |k: &str| ctx.var(k);
     let mut all = checks(&path_var, &exe, &env);
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = ctx.cwd.clone();
     all.extend(crate::doctor_codex::checks(&crate::doctor_codex::facts(
         &env, &cwd,
     )));
