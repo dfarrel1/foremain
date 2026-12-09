@@ -6,8 +6,8 @@
 //! mutual TLS. After `team remove` and convergence, with no restart, the
 //! two no longer exchange posts and each keeps its own.
 //!
-//! team_join.rs stops at the directory, and abusd's team.rs starts from a
-//! directory written by hand; this test joins the two.
+//! `team_join.rs` stops at the directory, and abusd's `team.rs` starts from
+//! a directory written by hand; this test joins the two.
 
 use std::fs;
 use std::net::TcpListener;
@@ -201,7 +201,12 @@ impl Drop for Pc {
     }
 }
 
-fn wait_until(what: &str, limit: Duration, mut ok: impl FnMut() -> bool, diag: impl Fn() -> String) {
+fn wait_until(
+    what: &str,
+    limit: Duration,
+    mut ok: impl FnMut() -> bool,
+    diag: impl Fn() -> String,
+) {
     let start = Instant::now();
     while !ok() {
         assert!(
@@ -214,14 +219,8 @@ fn wait_until(what: &str, limit: Duration, mut ok: impl FnMut() -> bool, diag: i
     }
 }
 
-#[test]
-fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
-    if which("ssh-keygen").is_none() {
-        eprintln!("SKIP: ssh-keygen not on PATH; signed state commits need it");
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let base = fs::canonicalize(dir.path()).unwrap();
+/// The admin's SSH signing key under `base`, and its `allowed_signers` line.
+fn signing_key(base: &Path) -> (PathBuf, String) {
     let key = base.join("admin-key");
     assert!(
         Command::new("ssh-keygen")
@@ -238,35 +237,67 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
         parts.next().unwrap(),
         parts.next().unwrap()
     );
-    let signers = base.join("allowed_signers");
-    fs::write(&signers, &signers_text).unwrap();
-    let mut admin = Pc::new(&base, "admin-a", "party-a", Some(&key));
-    let mut mate = Pc::new(&base, "teammate-b", "party-b", None);
-    let (port_a, port_b) = (free_port(), free_port());
+    (key, signers_text)
+}
 
-    // The team's desired-state repo, as a forge would hold it.
+/// The team's desired-state repo, as a forge would hold it, and the admin's
+/// checkout of it with one signed commit.
+fn state_repo(admin: &Pc, base: &Path, signers_text: &str) -> (PathBuf, PathBuf) {
     let remote = base.join("state.git");
     let remote_s = remote.to_str().unwrap();
-    admin.git(&base, &["init", "-q", "--bare", "-b", "main", remote_s]);
+    admin.git(base, &["init", "-q", "--bare", "-b", "main", remote_s]);
     let state = base.join("admin-state");
     let st = state.to_str().unwrap();
-    admin.git(&base, &["clone", "-q", remote_s, st]);
+    admin.git(base, &["clone", "-q", remote_s, st]);
     admin.git(&state, &["checkout", "-q", "-b", "main"]);
     fs::write(
         state.join("foremain.state.yaml"),
         "schema_version: 1\nscope: team\n",
     )
     .unwrap();
-    fs::write(state.join("allowed_signers"), &signers_text).unwrap();
+    fs::write(state.join("allowed_signers"), signers_text).unwrap();
     admin.git(&state, &["add", "-A"]);
     admin.git(&state, &["commit", "-q", "-S", "-m", "state repo"]);
+    (remote, state)
+}
+
+/// The admin creates team acme with the state repo under `base` and invites
+/// the teammate, who joins; the admin admits them; both computers converge
+/// to the directory and get `abusd.json` with the team block `join` prints.
+/// Returns the admin, the teammate and the admin's state checkout.
+fn form_team(base: &Path) -> (Pc, Pc, PathBuf) {
+    let (key, signers_text) = signing_key(base);
+    let signers = base.join("allowed_signers");
+    fs::write(&signers, &signers_text).unwrap();
+    let admin = Pc::new(base, "admin-a", "party-a", Some(&key));
+    let mate = Pc::new(base, "teammate-b", "party-b", None);
+    let (port_a, port_b) = (free_port(), free_port());
+
+    let (remote, state) = state_repo(&admin, base, &signers_text);
+    let (remote_s, st) = (remote.to_str().unwrap(), state.to_str().unwrap());
 
     let endpoint_a = format!("tls/127.0.0.1:{port_a}");
     let endpoint_b = format!("tls/127.0.0.1:{port_b}");
-    admin.ok(&["team", "create", "acme", "--state", st, "--endpoint", &endpoint_a]);
+    admin.ok(&[
+        "team",
+        "create",
+        "acme",
+        "--state",
+        st,
+        "--endpoint",
+        &endpoint_a,
+    ]);
     admin.git(&state, &["push", "-q", "origin", "main"]);
     let invite = base.join("invite.json");
-    admin.ok(&["team", "invite", "teammate-b", "--state", st, "--out", invite.to_str().unwrap()]);
+    admin.ok(&[
+        "team",
+        "invite",
+        "teammate-b",
+        "--state",
+        st,
+        "--out",
+        invite.to_str().unwrap(),
+    ]);
 
     // The teammate joins and is told the team block for abusd.json.
     let request = base.join("request.json");
@@ -283,17 +314,30 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
         "\"team\": {{\"name\": \"acme\", \"directory\": \"{}\"",
         mate.directory().display()
     );
-    assert!(out.contains(&block), "join names no abusd team block: {out}");
+    assert!(
+        out.contains(&block),
+        "join names no abusd team block: {out}"
+    );
     assert!(out.contains(&endpoint_b), "{out}");
 
     admin.ok(&["team", "admit", request.to_str().unwrap(), "--state", st]);
     admin.git(&state, &["push", "-q", "origin", "main"]);
 
     // Both computers follow the state repo and converge to the directory.
-    admin.ok(&["converge", "init", remote_s, "--signers", signers.to_str().unwrap()]);
+    admin.ok(&[
+        "converge",
+        "init",
+        remote_s,
+        "--signers",
+        signers.to_str().unwrap(),
+    ]);
     for pc in [&admin, &mate] {
         pc.ok(&["converge", "--apply"]);
-        assert!(pc.directory().exists(), "{}: no directory applied", pc.handle);
+        assert!(
+            pc.directory().exists(),
+            "{}: no directory applied",
+            pc.handle
+        );
     }
     admin.write_abusd_config(port_a);
     mate.write_abusd_config(port_b);
@@ -305,6 +349,19 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
     );
     assert!(check.contains("members party-a party-b"), "{check}");
     assert!(check.contains("party-a.admin-a-host"), "{check}");
+    (admin, mate, state)
+}
+
+#[test]
+fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
+    if which("ssh-keygen").is_none() {
+        eprintln!("SKIP: ssh-keygen not on PATH; signed state commits need it");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let (mut admin, mut mate, state) = form_team(&base);
+    let st = state.to_str().unwrap();
 
     admin.start_daemon();
     mate.start_daemon();
@@ -312,8 +369,12 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
     wait_until(
         "each daemon to see the other party",
         Duration::from_secs(30),
-        || admin.log().contains("peer party-b.teammate-b-host appeared")
-            && mate.log().contains("peer party-a.admin-a-host appeared"),
+        || {
+            admin
+                .log()
+                .contains("peer party-b.teammate-b-host appeared")
+                && mate.log().contains("peer party-a.admin-a-host appeared")
+        },
         || both(&admin, &mate),
     );
 
@@ -323,10 +384,12 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
     wait_until(
         "both posts on both computers",
         Duration::from_secs(30),
-        || [&admin, &mate].iter().all(|pc| {
-            let t = pc.team_space();
-            t.contains("pairing-e2e one") && t.contains("pairing-e2e two")
-        }),
+        || {
+            [&admin, &mate].iter().all(|pc| {
+                let t = pc.team_space();
+                t.contains("pairing-e2e one") && t.contains("pairing-e2e two")
+            })
+        },
         || both(&admin, &mate),
     );
 
@@ -339,8 +402,10 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
     wait_until(
         "both daemons to apply the removal",
         Duration::from_secs(30),
-        || admin.log().contains("removed party-b")
-            && mate.log().contains("this party is not a member"),
+        || {
+            admin.log().contains("removed party-b")
+                && mate.log().contains("this party is not a member")
+        },
         || both(&admin, &mate),
     );
     // The removed teammate posts first; the admin's later post reaching the
@@ -355,9 +420,18 @@ fn a_joined_teammate_and_the_admin_share_the_team_space_until_removal() {
         || both(&admin, &mate),
     );
     let (a, b) = (admin.team_space(), mate.team_space());
-    assert!(a.contains("pairing-e2e three"), "the admin lost its own post: {a}");
-    assert!(!a.contains("pairing-e2e four"), "a removed party's post reached the admin: {a}");
-    assert!(!b.contains("pairing-e2e three"), "a post reached the removed party: {b}");
+    assert!(
+        a.contains("pairing-e2e three"),
+        "the admin lost its own post: {a}"
+    );
+    assert!(
+        !a.contains("pairing-e2e four"),
+        "a removed party's post reached the admin: {a}"
+    );
+    assert!(
+        !b.contains("pairing-e2e three"),
+        "a post reached the removed party: {b}"
+    );
     for pc in [&mut admin, &mut mate] {
         assert!(
             pc.daemon.as_mut().unwrap().try_wait().unwrap().is_none(),
