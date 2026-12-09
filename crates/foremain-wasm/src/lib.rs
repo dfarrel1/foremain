@@ -6,9 +6,8 @@
 //! little-endian length followed by that many bytes of JSON; the caller frees
 //! it with `free(ptr, 4 + length)`.
 //!
-//! Operations: `0` = version; `1`-`99` = lens and `foremain fun` (the
-//! [`lens`] module); `100`-`199` are reserved for the phone page. A failed
-//! request returns `{"error": "<what failed, why>"}`.
+//! Operations: `0` = version; `1`-`99` = lens (the [`lens`] module);
+//! `100`-`199` are reserved for the phone page. A failed request returns `{"error": "<what failed, why>"}`.
 
 pub mod lens;
 
@@ -142,8 +141,8 @@ mod tests {
             "request is not JSON"
         );
         assert_eq!(
-            parse(&call(lens::OP_CARD_CODE, b"{}"))["error"],
-            "op 6: request has no \"id\""
+            parse(&call(lens::OP_DUR, b"{}"))["error"],
+            "op 22: request has no \"ms\""
         );
     }
 

@@ -5,7 +5,7 @@ import type { Art, Card, Mode, Step } from '../types'
 
 // foremain-lens: a timed step log and the fun card rotation for a Claude Code session. Every rule
 // (labels, durations, card faces, the deal and the odds, flashcard withholding) runs in
-// foremain.wasm, the same code `foremain fun` and the phone page use; this file only moves
+// foremain.wasm, the same code `foremain fun` uses; this file only moves
 // events and files in and out. It makes no model calls.
 //   watch (default): a ✓/✗ row per tool call with its time, and a live timer for long steps.
 //   off: nothing.

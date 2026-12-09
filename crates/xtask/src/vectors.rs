@@ -10,9 +10,11 @@
 //! and leave the tree with them. `register.tsx` is copied and bundled with
 //! esbuild (run through `npx`) with an export line appended to the copy; the
 //! original is never written. The drivers build their inputs from fixed
-//! seeds, so a capture is repeatable; the captured files are committed under
-//! `crates/foremain-wasm/tests/vectors/` and CI compares `foremain.wasm`
-//! with them.
+//! seeds, so a capture is repeatable. The lens cases, kept to the operations
+//! `foremain.wasm` serves, go to `crates/foremain-wasm/tests/vectors/` and CI
+//! compares `foremain.wasm` with them; the `fun` cases go to
+//! `crates/foremain-core/tests/fixtures/fun.json` and CI compares
+//! `foremain fun`'s core with them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -133,7 +135,9 @@ function fake(o = {}) {
 }
 
 const cases = []
-const add = (name, op, request, response) => cases.push({ name, op, request, response: response === undefined ? null : rename(response) })
+// Only the operations foremain.wasm serves: break card, label, dur, cut, clip.
+const KEEP = [11, 20, 22, 24, 25]
+const add = (name, op, request, response) => KEEP.includes(op) && cases.push({ name, op, request, response: response === undefined ? null : rename(response) })
 
 // 1 parseJson
 const JSONS = ['no braces here', '{"a":1}', 'prefix {"headline":"x","n":[1,2.5,-3e-7,1e21]} suffix', '{"a":1} and {"b":2}', '{bad json}', '}{', '{"nested":{"k":"v"}} trailing } brace',
@@ -536,8 +540,9 @@ fn write(out: &Path, source_bytes: &[u8], from: &str, captured: &[u8]) -> Result
     Ok(n)
 }
 
-/// Capture both vector files into `out_dir`.
-pub fn capture(lens: &Path, fun: &Path, deck: &str, out_dir: &Path) -> Result<String, String> {
+/// Capture both vector files: `lens.json` for `foremain.wasm` and `fun.json`
+/// for `foremain fun`'s core, under the repository `root`.
+pub fn capture(lens: &Path, fun: &Path, deck: &str, root: &Path) -> Result<String, String> {
     if deck.is_empty() || !deck.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err(format!(
             "vectors: --deck {deck:?}: give the private deck's name, letters, digits and _ only"
@@ -545,7 +550,7 @@ pub fn capture(lens: &Path, fun: &Path, deck: &str, out_dir: &Path) -> Result<St
     }
     let tmp = std::env::temp_dir().join(format!("foremain-vectors-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let result = capture_in(&tmp, lens, fun, deck, out_dir);
+    let result = capture_in(&tmp, lens, fun, deck, root);
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
@@ -555,7 +560,7 @@ fn capture_in(
     lens: &Path,
     fun: &Path,
     deck: &str,
-    out_dir: &Path,
+    root: &Path,
 ) -> Result<String, String> {
     let tsx = std::fs::read(lens).map_err(|e| format!("vectors: {}: {e}", lens.display()))?;
     let mut copy = tsx.clone();
@@ -594,20 +599,20 @@ fn capture_in(
         "python3 driver.py",
     )?;
     let n_lens = write(
-        &out_dir.join("lens.json"),
+        &root.join("crates/foremain-wasm/tests/vectors/lens.json"),
         &tsx,
         "today's lens hooks/register.tsx",
         &lens_out,
     )?;
     let n_fun = write(
-        &out_dir.join("fun.json"),
+        &root.join("crates/foremain-core/tests/fixtures/fun.json"),
         &fun_bytes,
         "today's fun",
         &fun_out,
     )?;
     Ok(format!(
-        "vectors: {n_lens} lens cases and {n_fun} fun cases written to {}",
-        out_dir.display()
+        "vectors: {n_lens} lens cases and {n_fun} fun cases written under {}",
+        root.display()
     ))
 }
 
