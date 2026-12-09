@@ -100,10 +100,10 @@ pub fn command() -> Command {
 }
 
 /// Run `foremain lab ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     let r = match m.subcommand() {
         Some(("plan", pm)) => plan_cmd(pm),
-        Some(("run", rm)) => run_cmd(rm),
+        Some(("run", rm)) => run_cmd(rm, ctx),
         Some(("report", rm)) => report_cmd(rm),
         _ => return ExitCode::from(2),
     };
@@ -258,7 +258,7 @@ fn git_commit_of(dir: &Path, file: &str) -> String {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run_cmd(m: &ArgMatches) -> Result<(), String> {
+fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
     let path = PathBuf::from(m.get_one::<String>("experiment").expect("required"));
     let l = Arc::new(load(&path)?);
     let out_dir = PathBuf::from(m.get_one::<String>("out").expect("required")).join(&l.exp.name);
@@ -301,11 +301,11 @@ fn run_cmd(m: &ArgMatches) -> Result<(), String> {
     let endpoint = if m.get_flag("no-export") {
         None
     } else {
-        let paths = foremain_sys::paths::Paths::from_process();
-        crate::otel::send::endpoint(|k| std::env::var(k).ok(), paths.config().ok().as_deref())
+        let paths = ctx.vars.paths();
+        crate::otel::send::endpoint(|k| ctx.var(k), paths.config().ok().as_deref())
     };
-    let machine = gethostname::gethostname().to_string_lossy().into_owned();
-    let chops_env = std::env::var(foremain_core::lab::chopsbuster::ENV_OFF).ok();
+    let machine = ctx.host.clone();
+    let chops_env = ctx.var(foremain_core::lab::chopsbuster::ENV_OFF);
     let prereg_commit = git_commit_of(&l.dir, &l.exp.preregistration);
     let started = now_ns();
     let queue = Arc::new(Mutex::new(plan.iter().cloned().collect::<VecDeque<_>>()));
