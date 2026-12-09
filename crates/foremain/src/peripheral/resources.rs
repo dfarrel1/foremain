@@ -445,13 +445,8 @@ pub fn reading(r: &Resources) -> crate::hook::placement::Reading {
 /// (its `top --json`, over SSH as `top` does) into the cache
 /// `guard.build-placement` ranks them by. Returns a line for the log.
 pub fn refresh_cache(ctx: &Ctx) -> Option<String> {
-    let dir = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-    let text = std::fs::read_to_string(dir.join("foremain/config.yaml")).ok()?;
-    let (c, _) = crate::hook::placement::config(&text);
+    let (c, _) =
+        crate::hook::placement::config(&crate::user_config::load(ctx.env.vars()).or_default());
     if !c
         .roles
         .iter()

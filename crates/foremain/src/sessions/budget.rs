@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use foremain_core::continuity::Role;
 use serde::Serialize;
@@ -204,9 +204,12 @@ impl Default for Ceilings {
 impl Ceilings {
     /// Parse the user config's text.
     pub fn parse(text: &str) -> Self {
-        let v: serde_norway::Value =
-            serde_norway::from_str(text).unwrap_or(serde_norway::Value::Null);
-        let c = v.get("context");
+        Self::from_config(&foremain_core::user_config::UserConfig::parse(text).unwrap_or_default())
+    }
+
+    /// The `context` section of the user config.
+    pub fn from_config(config: &foremain_core::user_config::UserConfig) -> Self {
+        let c = config.section("context");
         let mut out = Self::default();
         if let Some(n) = c
             .and_then(|c| c.get("ceiling"))
@@ -227,25 +230,10 @@ impl Ceilings {
         out
     }
 
-    /// Read `<config dir>/foremain/config.yaml`.
-    pub fn read(config_dir: &Path) -> Self {
-        Self::parse(
-            &fs::read_to_string(config_dir.join("foremain/config.yaml")).unwrap_or_default(),
-        )
-    }
-
     /// The ceiling of a role.
     pub fn of(&self, role: &str) -> u64 {
         self.by_role.get(role).copied().unwrap_or(self.default)
     }
-}
-
-/// The user config folder of a context.
-pub fn config_dir(ctx: &Ctx) -> PathBuf {
-    ctx.env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from)
 }
 
 /// One live session's context.
@@ -293,7 +281,7 @@ pub fn list(ctx: &Ctx) -> Vec<Row> {
     let codex = collect::codex_transcripts(ctx);
     let pi = collect::pi_transcripts(ctx);
     let roles = recorded_roles(ctx);
-    let ceilings = Ceilings::read(&config_dir(ctx));
+    let ceilings = Ceilings::from_config(&crate::user_config::load(ctx.env.vars()).or_default());
     let mut rows: Vec<Row> = collect::snapshot(ctx)
         .into_iter()
         .map(|r| {
