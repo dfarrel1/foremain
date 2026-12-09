@@ -8,13 +8,12 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::scratch::{self as core, GIB, SessionDir, SweepAction};
 use serde_json::json;
 
-use super::common::{dir_size, free_bytes, now_secs, refuse, state_dir, write_private};
+use super::common::{dir_size, free_bytes, now_secs, refuse_to, state_dir, write_private};
 use super::procs;
 
 fn common_args(c: Command) -> Command {
@@ -161,7 +160,7 @@ fn free_gib(root: &Path) -> Option<f64> {
     free_bytes(root).map(|b| b as f64 / GIB)
 }
 
-fn sweep(m: &ArgMatches) -> ExitCode {
+fn sweep(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let root = root(m);
     let apply = m.get_flag("apply");
     let hours = m
@@ -171,7 +170,8 @@ fn sweep(m: &ArgMatches) -> ExitCode {
     let live = match live_sessions() {
         Ok(l) => l,
         Err(e) if apply => {
-            return refuse(
+            return refuse_to(
+                io.err,
                 "scratch sweep",
                 "could not read the process list",
                 &e,
@@ -190,11 +190,12 @@ fn sweep(m: &ArgMatches) -> ExitCode {
     for r in rows.iter().filter(|r| r.action == SweepAction::Remove) {
         if apply && let Err(e) = fs::remove_dir_all(&r.dir.path) {
             failed += 1;
-            eprintln!("could not remove {}: {e}", r.dir.path);
+            crate::say!(io.err, "could not remove {}: {e}", r.dir.path);
         }
     }
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&crate::output::stamped(
                 foremain_core::schema::Output::ScratchSweep,
@@ -206,20 +207,21 @@ fn sweep(m: &ArgMatches) -> ExitCode {
         let verb = if apply { "removed" } else { "would remove" };
         #[allow(clippy::cast_precision_loss)]
         for r in rows.iter().filter(|r| r.action == SweepAction::Remove) {
-            println!(
+            crate::say!(
+                io.out,
                 "{verb} {}  {:.2} GB  idle {:.0} h",
                 r.dir.session,
                 r.dir.bytes as f64 / GIB,
                 r.dir.idle_hours
             );
         }
-        println!("{}", core::sweep_summary(&rows, apply, free_gib(&root)));
+        crate::say!(
+            io.out,
+            "{}",
+            core::sweep_summary(&rows, apply, free_gib(&root))
+        );
     }
-    if failed > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    u8::from(failed > 0)
 }
 
 /// Limits for [`watch_for`].
@@ -320,7 +322,7 @@ pub fn remove_own(root: &Path, session: &str, project: &str) -> Result<bool, Str
     Ok(true)
 }
 
-fn watch(m: &ArgMatches) -> ExitCode {
+fn watch(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let session = m.get_one::<String>("session").cloned().unwrap_or_default();
     let project = m.get_one::<String>("project").cloned().unwrap_or_default();
     let lim = WatchLimits {
@@ -329,25 +331,27 @@ fn watch(m: &ArgMatches) -> ExitCode {
         every_min: m.get_one::<f64>("every-min").copied().unwrap_or(15.0),
     };
     let Some(msg) = watch_for(&root(m), &session, &project, lim) else {
-        return ExitCode::SUCCESS;
+        return 0;
     };
     if m.get_one::<String>("hook").is_some() {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             json!({ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": msg } })
         );
     } else {
-        println!("{msg}");
+        crate::say!(io.out, "{msg}");
     }
-    ExitCode::SUCCESS
+    0
 }
 
-fn report(m: &ArgMatches) -> ExitCode {
+fn report(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let root = root(m);
     let mut rows = sessions(&root);
     rows.sort_by_key(|r| std::cmp::Reverse(r.bytes));
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&crate::output::stamped(
                 foremain_core::schema::Output::ScratchReport,
@@ -355,11 +359,12 @@ fn report(m: &ArgMatches) -> ExitCode {
             ))
             .unwrap_or_default()
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
     #[allow(clippy::cast_precision_loss)]
     for r in &rows {
-        println!(
+        crate::say!(
+            io.out,
             "{:6.2} GB  idle {:5.1} h  {}  {}",
             r.bytes as f64 / GIB,
             r.idle_hours,
@@ -369,20 +374,21 @@ fn report(m: &ArgMatches) -> ExitCode {
     }
     #[allow(clippy::cast_precision_loss)]
     let total = rows.iter().map(|r| r.bytes).sum::<u64>() as f64 / GIB;
-    println!(
+    crate::say!(
+        io.out,
         "{total:.2} GB in {} session(s) under {}{}",
         rows.len(),
         root.display(),
         free_gib(&root).map_or_else(String::new, |f| format!("; {f:.1} GB free"))
     );
-    ExitCode::SUCCESS
+    0
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches) -> ExitCode {
+pub fn run(verb: &str, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     match verb {
-        "sweep" => sweep(m),
-        "watch" => watch(m),
-        _ => report(m),
+        "sweep" => sweep(m, io),
+        "watch" => watch(m, io),
+        _ => report(m, io),
     }
 }

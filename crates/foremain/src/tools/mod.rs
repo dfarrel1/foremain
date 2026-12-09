@@ -6,8 +6,6 @@
 //! `foremain-git` for every `git` call and `foremain-forge` for every forge
 //! question) and do what was decided.
 
-use std::process::ExitCode;
-
 use clap::{ArgMatches, Command};
 
 mod ci_gates;
@@ -50,17 +48,18 @@ pub fn dispatch(
     verb: Option<(&str, &ArgMatches)>,
     gm: &ArgMatches,
     ctx: &crate::repo::Ctx,
-) -> Option<ExitCode> {
+    io: &mut crate::repo::Io<'_>,
+) -> Option<u8> {
     Some(match (group, verb) {
-        ("next-id", _) => next_id::run(gm, ctx),
-        ("worktree", Some(("reap", m))) => reap::run(m, ctx),
-        ("closeout", Some(("check", m))) => closeout::run(m, ctx),
-        ("coldstart", Some((v, m))) => coldstart::run(v, m),
-        ("scratch", Some((v, m))) => scratch::run(v, m),
-        ("pr", Some(("overlap", m))) => pr_overlap::run(m, ctx),
-        ("prose", Some(("scan", m))) => prose::run(m),
-        ("memory", Some((v, m))) => memory::run(v, m, ctx),
-        ("ci", Some((v @ ("instructions-size" | "agent-refs"), m))) => ci_gates::run(v, m),
+        ("next-id", _) => next_id::run(gm, ctx, io),
+        ("worktree", Some(("reap", m))) => reap::run(m, ctx, io),
+        ("closeout", Some(("check", m))) => closeout::run(m, ctx, io),
+        ("coldstart", Some((v, m))) => coldstart::run(v, m, io),
+        ("scratch", Some((v, m))) => scratch::run(v, m, io),
+        ("pr", Some(("overlap", m))) => pr_overlap::run(m, ctx, io),
+        ("prose", Some(("scan", m))) => prose::run(m, io),
+        ("memory", Some((v, m))) => memory::run(v, m, ctx, io),
+        ("ci", Some((v @ ("instructions-size" | "agent-refs"), m))) => ci_gates::run(v, m, ctx, io),
         _ => return None,
     })
 }

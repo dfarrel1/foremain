@@ -1,12 +1,10 @@
 //! `foremain next-id [adr|finding]`: the next free record number across
 //! every remote-tracking ref and every local branch.
 
-use std::process::ExitCode;
-
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::records::{self, Claim, Kind, Layout};
 
-use super::common::{Repo, git, git_t, net_timeout, refuse};
+use super::common::{Repo, git, git_t, net_timeout, refuse_to};
 
 /// The `next-id` command.
 pub fn command() -> Command {
@@ -76,14 +74,15 @@ fn claims_on(repo: &Repo, layout: &Layout, refs: &[&str]) -> Vec<Claim> {
 }
 
 /// Run `foremain next-id`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let cmd = "next-id";
     let kind = match m.get_one::<String>("kind") {
         None => None,
         Some(k) => match Kind::parse(k) {
             Some(k) => Some(k),
             None => {
-                return refuse(
+                return refuse_to(
+                    io.err,
                     cmd,
                     &format!("unknown record kind {k:?}"),
                     "next-id numbers ADRs and findings",
@@ -92,18 +91,19 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             }
         },
     };
-    let repo = match Repo::here(cmd) {
+    let repo = match Repo::here_in(cmd, &sys.cwd, io.err) {
         Ok(r) => r,
         Err(code) => return code,
     };
     if m.get_flag("fetch") {
-        eprintln!("fetching all remotes (the slow, current answer)...");
+        crate::say!(io.err, "fetching all remotes (the slow, current answer)...");
         if let Err(e) = git_t(
             &repo.main,
             &["fetch", "--all", "--quiet"],
             net_timeout(&sys.vars),
         ) {
-            return refuse(
+            return refuse_to(
+                io.err,
                 cmd,
                 "git fetch --all failed",
                 &e,
@@ -123,7 +123,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     ) {
         Ok(r) => r,
         Err(e) => {
-            return refuse(
+            return refuse_to(
+                io.err,
                 cmd,
                 "could not list refs",
                 &e,
@@ -140,7 +141,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     claims.dedup();
     let report = records::summarize(&claims, refs.len(), &repo.trunk());
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&crate::output::stamped(
                 foremain_core::schema::Output::NextId,
@@ -150,7 +152,8 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         );
     } else if m.get_flag("collisions") {
         let c = records::render_collisions(&report);
-        print!(
+        let _ = write!(
+            io.out,
             "{}",
             if c.is_empty() {
                 "no collisions\n".to_owned()
@@ -159,10 +162,10 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             }
         );
     } else if let Some(k) = kind {
-        eprint!("{}", records::render_collisions(&report));
-        println!("{}", report.kind(k).next);
+        let _ = write!(io.err, "{}", records::render_collisions(&report));
+        crate::say!(io.out, "{}", report.kind(k).next);
     } else {
-        print!("{}", records::render(&report, &repo.remotes()));
+        let _ = write!(io.out, "{}", records::render(&report, &repo.remotes()));
     }
-    ExitCode::SUCCESS
+    0
 }
