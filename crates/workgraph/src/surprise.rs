@@ -77,6 +77,9 @@ pub enum Class {
     /// An order was delivered and nothing for the node followed within
     /// `ack_within`: `−log₂` of the wake threshold.
     OrderUnacked,
+    /// A `done` or `merged` claim the artifacts do not bear out: `−log₂` of
+    /// the reassign threshold.
+    ClaimedNotVerified,
     /// The graph's `lead` session is stalled or stopped: `−log₂` of the
     /// raise threshold. Counted once for the program, not per node.
     LeadDown,
@@ -96,6 +99,7 @@ impl Class {
             Class::RefreshUnprobed => "refresh_unprobed",
             Class::OwnerDown => "owner_down",
             Class::OrderUnacked => "order_unacked",
+            Class::ClaimedNotVerified => "claimed_not_verified",
             Class::LeadDown => "lead_down",
         }
     }
@@ -778,6 +782,19 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
             o.order.delivery,
         ));
     }
+    if let Some(c) = &n.claim {
+        let v = match c.verified {
+            Some(true) => "the artifacts show it",
+            Some(false) => "the artifacts do not show it; remedy: card to the claimant",
+            None => "not checked by the pass",
+        };
+        out.push_str(&format!(
+            "  claim:  stage {} at {} by {}: {v}\n",
+            c.claim.stage,
+            utc_seconds(c.claim.at),
+            c.claim.by,
+        ));
+    }
     for f in
         n.pr.as_ref()
             .map_or_default(crate::actual::PrFacts::findings)
@@ -841,6 +858,7 @@ pub fn in_words(s: &Surprise) -> String {
         Class::RefreshUnprobed => "a pin moved to a target its checks fail at".to_owned(),
         Class::OwnerDown => "its owner's session is stalled or stopped".to_owned(),
         Class::OrderUnacked => "an order delivered and not acknowledged".to_owned(),
+        Class::ClaimedNotVerified => "a claimed stage the artifacts do not show".to_owned(),
         Class::LeadDown => "the program's lead session is stalled or stopped".to_owned(),
     }
 }
@@ -873,6 +891,7 @@ mod tests {
             surprise: s,
             pr: None,
             order: None,
+            claim: None,
         }
     }
 

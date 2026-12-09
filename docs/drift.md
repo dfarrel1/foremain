@@ -31,9 +31,10 @@ and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
 `crates/foremain/src/dag/read.rs`); `owner_down` for a stalled or stopped
 session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `lead_down` for the graph's `lead` session; the order `red_twice` and
-`refresh_unprobed` carry, given by the pass once per red head.
-Designed, not built: the merge queue, a missing owner, stage
-claims, the remedies beyond the ladder, root-cause items and the other
+`refresh_unprobed` carry, given by the pass once per red head;
+`foremain dag claim` and `claimed_not_verified` for `done` and `merged`
+claims. Designed, not built: the merge queue, a missing owner, claims read
+from the bus, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
 order is at the end of this page.
 
@@ -113,11 +114,16 @@ the actual layer; it is what the actual layer is checked against.
 | Claim | Recorded from |
 |---|---|
 | `owner <who>`, an order | `foremain dag order <file> <node> --to <owner>`, which also delivers it |
-| `stage <stage>` | `foremain dag claim <file> <node> <stage>`; a bus message from the owner `READY FOR REVIEW #<n> head <sha>` (stage `green`: lanes send it only after the head's CI is green, so a red head makes the claim false) or `DONE <node>` (`done`) |
+| `stage <stage>` | `foremain dag claim <file> <node> <stage>` (written); a bus message from the owner `READY FOR REVIEW #<n> head <sha>` (stage `green`: lanes send it only after the head's CI is green, so a red head makes the claim false) or `DONE <node>` (`done`) |
 | `verdict PASS\|BLOCK <sha>` | the review verdicts above |
 
 Claims are kept in `claims.jsonl` in the program's state folder, one line each
-with the node, the claim, who made it, when, and where it was read.
+with the node, the claim, who made it, when, and where it was read. Each
+node in the status carries its latest stage claim and `verified`: `true` or
+`false` as the artifacts show, absent for a stage the pass does not check.
+A `done` claim is checked against the done-predicate and a `merged` claim
+against the pull request's state (written); the other stages are recorded
+and shown.
 
 An order is delivered by the wake path of 43.6: typed into a live session's
 pane or posted to it, posted for a lane, or raised as an ask to a person. Its
@@ -177,7 +183,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
-| `claimed_not_verified` | a `released` or `deployed` claim whose predicate does not hold, or a `done` claim whose done-predicate does not hold | reassign (5.6) | card to the claimant |
+| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, or `merged` while the pull request is not merged (written); a `released` or `deployed` claim whose predicate does not hold (designed) | reassign (5.6) | card to the claimant |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
@@ -314,7 +320,7 @@ provisional, ledger, window, listed_from, table_version}`.
 | `foremain dag status <file> [--json]` | as today, with surprise per node and drift |
 | `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; each pull-request difference prints its remedy, and carrying the remedies out comes with step 5 |
 | `foremain dag order <file> <node> [--to <owner>] [--text <text>]` | deliver an order by the wake path and record it with what delivery reported; `--to` defaults to the node's current owner; exit 1 when delivery failed (written) |
-| `foremain dag claim <file> <node> <stage>` | record a claim (designed) |
+| `foremain dag claim <file> <node> <stage>` | record a stage claim by the person running it in `claims.jsonl` and the audit log; refused for a node the graph lacks or a word that is not a stage (written) |
 | `foremain dag take <file> <node>` | a person takes a node over |
 | `foremain dag rootcause close <file> <class> --fix <ref>` | close a root-cause item |
 
@@ -335,7 +341,8 @@ repositories:
    pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
    The merge queue follows.
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
-   stopped session, `dag order` and `order_unacked`, `lead_down` (written);
-   `dag claim` (designed).
+   stopped session, `dag order` and `order_unacked`, `lead_down`, `dag claim`
+   and `claimed_not_verified` (written); claims read from the bus
+   (designed).
 5. Remedies, `dag take` and root-cause items.
 6. The other numbers.

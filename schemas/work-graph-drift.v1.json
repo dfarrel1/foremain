@@ -132,6 +132,11 @@
           "const": "order_unacked"
         },
         {
+          "description": "A `done` or `merged` claim the artifacts do not bear out: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "claimed_not_verified"
+        },
+        {
           "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
           "type": "string",
           "const": "lead_down"
