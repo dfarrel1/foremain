@@ -1,0 +1,21 @@
+{
+ "digest": "sha256:b788bc8767640595298762e3c0946de6208a2a91b892911d595b1ec43a005cbb",
+ "data": {
+  "service": "inbox",
+  "share": 0.25
+ },
+ "controls": [
+  {
+   "id": "when",
+   "kind": "date"
+  },
+  {
+   "id": "ok",
+   "kind": "toggle"
+  },
+  {
+   "id": "send",
+   "kind": "submit"
+  }
+ ]
+}
