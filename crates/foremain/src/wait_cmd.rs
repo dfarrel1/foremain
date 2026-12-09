@@ -428,12 +428,37 @@ pub(crate) fn detect(
     verb: &str,
     vars: &foremain_sys::ctx::Vars,
 ) -> Result<Detected, ExitCode> {
-    let repo = crate::tools::common::Repo::here(verb)?;
+    let cwd = std::env::current_dir().unwrap_or_default();
+    detect_at(m, verb, &cwd, vars, &mut std::io::stderr()).map_err(ExitCode::from)
+}
+
+/// [`detect`] for a command that runs with a `Ctx` and writes to an `Io`.
+pub(crate) fn detect_in(
+    m: &ArgMatches,
+    verb: &str,
+    ctx: &crate::repo::Ctx,
+    err: &mut dyn std::io::Write,
+) -> Result<Detected, u8> {
+    detect_at(m, verb, &ctx.cwd, &ctx.vars, err)
+}
+
+fn detect_at(
+    m: &ArgMatches,
+    verb: &str,
+    dir: &Path,
+    vars: &foremain_sys::ctx::Vars,
+    err: &mut dyn std::io::Write,
+) -> Result<Detected, u8> {
+    let repo = crate::tools::common::Repo::here_in(verb, dir, err)?;
+    let fail = |err: &mut dyn std::io::Write, msg: &str| {
+        crate::say!(err, "foremain {verb}: {msg}");
+        2
+    };
     let remote = match s(m, "remote") {
         Some(r) => r.to_owned(),
         None => match repo.remotes().into_iter().next() {
             Some(r) => r,
-            None => return Err(say(verb, "no remote: a forge is found through one")),
+            None => return Err(fail(err, "no remote: a forge is found through one")),
         },
     };
     // --repo and GH_REPO name a GitHub repository, as in `closeout check`.
@@ -441,12 +466,7 @@ pub(crate) fn detect(
         .map(str::to_owned)
         .or_else(|| vars.get("GH_REPO").map(str::to_owned));
     crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, named.as_deref(), vars)
-        .map_err(|e| say(verb, &e.to_string()))
-}
-
-fn say(verb: &str, msg: &str) -> ExitCode {
-    eprintln!("foremain {verb}: {msg}");
-    ExitCode::from(2)
+        .map_err(|e| fail(err, &e.to_string()))
 }
 
 fn pr_probe(m: &ArgMatches, vars: &foremain_sys::ctx::Vars) -> Result<Probe, ExitCode> {

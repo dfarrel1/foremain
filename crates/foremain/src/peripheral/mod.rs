@@ -101,7 +101,12 @@ pub fn run(gm: &ArgMatches) -> ExitCode {
     match gm.subcommand() {
         Some(("fingerprint", m)) => fingerprint_cmd(m),
         Some(("resources", m)) => resources_cmd(m),
-        Some(("converge", m)) => crate::converge_cmd::run(m),
+        Some(("converge", m)) => {
+            let ctx = crate::repo::Ctx::from_process();
+            ExitCode::from(crate::repo::with_process_io(|io| {
+                crate::converge_cmd::run(m, &ctx, io)
+            }))
+        }
         Some(("diff", m)) => diff_cmd(m),
         Some(("fleet", m)) => match fleet_cmd(m) {
             Ok(code) => code,
