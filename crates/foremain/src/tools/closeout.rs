@@ -4,7 +4,6 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_core::closeout::{CloseoutCheck, CloseoutReport, render};
@@ -14,7 +13,7 @@ use foremain_forge::{ErrorKind, Forge, ForgeError, Kind, PrQuery, PrState, State
 
 use std::time::Duration;
 
-use super::common::{Repo, git, git_t, net_timeout, refuse};
+use super::common::{Repo, git, git_t, net_timeout, refuse_to};
 
 /// Files larger than this are not read for key material.
 const KEY_SCAN_MAX_BYTES: u64 = 10 * 1024 * 1024;
@@ -458,16 +457,17 @@ fn check_keys(scratch: &Path) -> CloseoutCheck {
 }
 
 /// Run `foremain closeout check`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let cmd = "closeout check";
     let net = net_timeout(&sys.vars);
-    let repo = match Repo::here(cmd) {
+    let repo = match Repo::here_in(cmd, &sys.cwd, io.err) {
         Ok(r) => r,
         Err(code) => return code,
     };
     let remotes = repo.remotes();
     let Some(remote) = remotes.first().cloned() else {
-        return refuse(
+        return refuse_to(
+            io.err,
             cmd,
             "no remote to judge against",
             "a close-out compares local work with a remote trunk and its pull requests",
@@ -516,18 +516,15 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     ];
     let report = CloseoutReport::new(slug, track.map(str::to_owned), checks);
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&report).unwrap_or_default()
         );
     } else {
-        print!("{}", render(&report));
+        let _ = write!(io.out, "{}", render(&report));
     }
-    if report.clean {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    u8::from(!report.clean)
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 
 use foremain_core::refusal::{Code, Refusal};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -67,11 +68,18 @@ pub fn now_secs() -> u64 {
     foremain_sys::clock::since_epoch().as_secs()
 }
 
-/// Print a refusal or error as what, why and the fix; exit 1.
+/// Print a refusal or error as what, why and the fix on standard error;
+/// exit 1. For commands that still print to the process's streams.
 pub fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
+    ExitCode::from(refuse_to(&mut std::io::stderr(), cmd, what, why, fix))
+}
+
+/// Write a refusal or error as what, why and the fix to `err`; returns
+/// its exit code, 1.
+pub fn refuse_to(err: &mut dyn Write, cmd: &str, what: &str, why: &str, fix: &str) -> u8 {
     let r = Refusal::new(Code::Other, what, why, fix);
-    eprintln!("{}", r.render(cmd));
-    ExitCode::from(r.exit().code())
+    crate::say!(err, "{}", r.render(cmd));
+    r.exit().code()
 }
 
 /// Why a repository could not be used.
@@ -162,16 +170,23 @@ impl Repo {
     /// print for `cmd`.
     pub fn here(cmd: &str) -> Result<Self, ExitCode> {
         let cwd = std::env::current_dir().unwrap_or_default();
-        Self::discover(&cwd).map_err(|e| match e {
-            RepoProblem::NotARepo(e) => refuse(
+        Self::here_in(cmd, &cwd, &mut std::io::stderr()).map_err(ExitCode::from)
+    }
+
+    /// The repository containing `dir`, or the refusal for `cmd` written
+    /// to `err` and its exit code.
+    pub fn here_in(cmd: &str, dir: &Path, err: &mut dyn Write) -> Result<Self, u8> {
+        Self::discover(dir).map_err(|e| match e {
+            RepoProblem::NotARepo(e) => refuse_to(
+                err,
                 cmd,
                 "not inside a git repository",
                 &e,
                 "cd into the repository and re-run",
             ),
             RepoProblem::Marker(e) => {
-                eprintln!("foremain {cmd}: {e}");
-                ExitCode::from(2)
+                crate::say!(err, "foremain {cmd}: {e}");
+                2
             }
         })
     }

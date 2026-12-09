@@ -4,13 +4,13 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::Stdio;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::coldstart as core;
 use serde_json::json;
 
-use super::common::{Repo, ensure_private_dir, now_secs, refuse, state_dir, write_private};
+use super::common::{Repo, ensure_private_dir, now_secs, refuse_to, state_dir, write_private};
 
 /// Largest marker accepted on standard input.
 const MAX_MARKER_BYTES: u64 = 64 * 1024;
@@ -80,14 +80,15 @@ fn opted_out() -> bool {
         .any(|v| std::env::var(v).is_ok_and(|x| x == "off"))
 }
 
-fn leave(p: &Paths) -> ExitCode {
+fn leave(p: &Paths, io: &mut crate::repo::Io<'_>) -> u8 {
     let mut text = String::new();
     if std::io::stdin()
         .take(MAX_MARKER_BYTES + 1)
         .read_to_string(&mut text)
         .is_err()
     {
-        return refuse(
+        return refuse_to(
+            io.err,
             "coldstart leave",
             "standard input is not UTF-8 text",
             "a marker is Markdown",
@@ -95,7 +96,8 @@ fn leave(p: &Paths) -> ExitCode {
         );
     }
     if text.len() as u64 > MAX_MARKER_BYTES {
-        return refuse(
+        return refuse_to(
+            io.err,
             "coldstart leave",
             "the marker is over 64 KiB",
             "a marker is a short start-up list, not a log",
@@ -103,7 +105,8 @@ fn leave(p: &Paths) -> ExitCode {
         );
     }
     if let Err(e) = core::validate(&text) {
-        return refuse(
+        return refuse_to(
+            io.err,
             "coldstart leave",
             "marker refused",
             &e,
@@ -112,10 +115,11 @@ fn leave(p: &Paths) -> ExitCode {
     }
     match write_private(&p.marker, text.as_bytes()) {
         Ok(()) => {
-            println!("cold-start marker left: {}", p.marker.display());
-            ExitCode::SUCCESS
+            crate::say!(io.out, "cold-start marker left: {}", p.marker.display());
+            0
         }
-        Err(e) => refuse(
+        Err(e) => refuse_to(
+            io.err,
             "coldstart leave",
             &format!("could not write {}", p.marker.display()),
             &e.to_string(),
@@ -238,7 +242,7 @@ fn fire(p: &Paths) -> Fired {
     }
 }
 
-fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
+fn check(p: &Paths, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let hook = m.get_one::<String>("hook").is_some();
     let json_out = m.get_flag("json");
     let f = fire(p);
@@ -246,11 +250,11 @@ fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
         (None, None) => {}
         (None, Some(n)) => {
             if hook {
-                println!("{}", json!({ "systemMessage": n }));
+                crate::say!(io.out, "{}", json!({ "systemMessage": n }));
             } else if json_out {
-                println!("{}", json!({ "fired": false, "notice": n }));
+                crate::say!(io.out, "{}", json!({ "fired": false, "notice": n }));
             } else {
-                println!("{n}");
+                crate::say!(io.out, "{n}");
             }
         }
         (Some(ctx), notice) => {
@@ -259,43 +263,48 @@ fn check(p: &Paths, m: &ArgMatches) -> ExitCode {
                     "systemMessage": notice,
                     "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": ctx },
                 });
-                println!("{doc}");
+                crate::say!(io.out, "{doc}");
             } else if json_out {
-                println!(
+                crate::say!(
+                    io.out,
                     "{}",
                     json!({ "fired": true, "marker": f.marker, "log": f.log, "context": ctx })
                 );
             } else {
-                println!("{ctx}");
+                crate::say!(io.out, "{ctx}");
             }
         }
     }
-    ExitCode::SUCCESS
+    0
 }
 
-fn show(p: &Paths, m: &ArgMatches) -> ExitCode {
+fn show(p: &Paths, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     if m.get_flag("path") {
-        println!("{}", p.marker.display());
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "{}", p.marker.display());
+        return 0;
     }
     match fs::read_to_string(&p.marker) {
-        Ok(t) => print!("{t}"),
-        Err(_) => println!(
+        Ok(t) => {
+            let _ = write!(io.out, "{t}");
+        }
+        Err(_) => crate::say!(
+            io.out,
             "no cold-start marker for {} (it would be at {})",
             p.repo.display(),
             p.marker.display()
         ),
     }
-    ExitCode::SUCCESS
+    0
 }
 
-fn clear(p: &Paths) -> ExitCode {
+fn clear(p: &Paths, io: &mut crate::repo::Io<'_>) -> u8 {
     if !p.marker.is_file() {
-        println!(
+        crate::say!(
+            io.out,
             "no cold-start marker for {}; nothing to clear",
             p.repo.display()
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
     let dest = p.consumed.join(format!(
         "{}.cleared.md",
@@ -303,10 +312,15 @@ fn clear(p: &Paths) -> ExitCode {
     ));
     match ensure_private_dir(&p.consumed).and_then(|()| fs::rename(&p.marker, &dest)) {
         Ok(()) => {
-            println!("cold-start marker cleared; kept at {}", dest.display());
-            ExitCode::SUCCESS
+            crate::say!(
+                io.out,
+                "cold-start marker cleared; kept at {}",
+                dest.display()
+            );
+            0
         }
-        Err(e) => refuse(
+        Err(e) => refuse_to(
+            io.err,
             "coldstart clear",
             "could not move the marker aside",
             &e.to_string(),
@@ -316,11 +330,12 @@ fn clear(p: &Paths) -> ExitCode {
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches) -> ExitCode {
+pub fn run(verb: &str, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let p = match paths(m) {
         Ok(p) => p,
         Err(e) => {
-            return refuse(
+            return refuse_to(
+                io.err,
                 &format!("coldstart {verb}"),
                 "no state directory",
                 &e,
@@ -329,9 +344,9 @@ pub fn run(verb: &str, m: &ArgMatches) -> ExitCode {
         }
     };
     match verb {
-        "leave" => leave(&p),
-        "check" => check(&p, m),
-        "show" => show(&p, m),
-        _ => clear(&p),
+        "leave" => leave(&p, io),
+        "check" => check(&p, m, io),
+        "show" => show(&p, m, io),
+        _ => clear(&p, io),
     }
 }
