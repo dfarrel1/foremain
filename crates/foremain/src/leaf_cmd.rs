@@ -423,10 +423,24 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
         eprintln!("open: {url}  (waiting up to {wait_for})");
     }
     let start = std::time::Instant::now();
+    // The highest seq whose response the listener has written.
+    let mut answered = 0;
     loop {
         if let Some(e) = ib.wait(since, false, Duration::ZERO) {
-            // Let the listener finish answering the viewer that sent it.
-            let _ = rx.recv_timeout(Duration::from_millis(200));
+            // The inbox holds the submit before the listener has answered
+            // the viewer that sent it. A terminal answer has no listener.
+            if e.viewer != "v:terminal" {
+                let until = std::time::Instant::now() + Duration::from_secs(2);
+                while answered < e.seq {
+                    let Some(left) = until.checked_duration_since(std::time::Instant::now()) else {
+                        break;
+                    };
+                    match rx.recv_timeout(left) {
+                        Ok(s) => answered = answered.max(s.seq),
+                        Err(_) => break,
+                    }
+                }
+            }
             print_event(&e);
             return ExitCode::SUCCESS;
         }
@@ -434,7 +448,9 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
             eprintln!("foremain leaf open: no answer within {wait_for}; answers stay in the inbox");
             return ExitCode::from(EXIT_TIMED_OUT);
         }
-        let _ = rx.recv_timeout(Duration::from_millis(50));
+        if let Ok(s) = rx.recv_timeout(Duration::from_millis(50)) {
+            answered = answered.max(s.seq);
+        }
     }
 }
 
