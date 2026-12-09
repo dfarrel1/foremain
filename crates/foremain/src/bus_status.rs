@@ -675,7 +675,10 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
             "health_dir": dir,
             "lanes": lanes.iter().map(|h| lane_json(h, now, &sessions, &parties)).collect::<Vec<_>>(),
         });
-        crate::output::emit_json(&v);
+        crate::output::emit_json(&crate::output::stamped(
+            foremain_core::schema::Output::BusStatus,
+            &v,
+        ));
     } else if lanes.is_empty() {
         println!(
             "no bus health here: abusd has written nothing to {} (is it installed? foremain bus service status)",

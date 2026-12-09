@@ -464,7 +464,11 @@ fn fleet_cmd(m: &ArgMatches) -> Result<ExitCode, String> {
     if m.get_flag("json") {
         println!(
             "{}",
-            serde_json::to_string_pretty(&r.state).map_err(|e| e.to_string())?
+            serde_json::to_string_pretty(&crate::output::stamped(
+                foremain_core::schema::Output::PeripheralFleet,
+                &r.state
+            ))
+            .map_err(|e| e.to_string())?
         );
     } else {
         print!("{}", r.text);
