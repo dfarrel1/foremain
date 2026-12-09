@@ -59,6 +59,12 @@ pub enum Class {
     Silent,
     /// Open with no owner: `−log₂` of the reassign threshold.
     Unowned,
+    /// A reviewer's `PASS` names a sha that is not the head, or a required
+    /// check at the head failed: `−log₂` of the reassign threshold.
+    ReadyButRed,
+    /// Merged over a `BLOCK`, or with no `PASS` at the merged head on a
+    /// pull request that has verdicts: `−log₂` of the raise threshold.
+    MergedOverBlock,
 }
 
 impl Class {
@@ -69,6 +75,8 @@ impl Class {
             Class::Overdue => "overdue",
             Class::Silent => "silent",
             Class::Unowned => "unowned",
+            Class::ReadyButRed => "ready_but_red",
+            Class::MergedOverBlock => "merged_over_block",
         }
     }
 }
@@ -699,6 +707,8 @@ pub fn in_words(s: &Surprise) -> String {
         Class::Overdue => format!("open longer than {num} of {den} of its kind"),
         Class::Silent => format!("quieter than {num} of {den} healthy runs"),
         Class::Unowned => "no owner".to_owned(),
+        Class::ReadyButRed => "a PASS the pull request does not bear out".to_owned(),
+        Class::MergedOverBlock => "merged without a PASS at the merged head".to_owned(),
     }
 }
 
@@ -728,6 +738,7 @@ mod tests {
             p_critical: None,
             probe: None,
             surprise: s,
+            pr: None,
         }
     }
 

@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use foremain_core::gates::glob_match;
+use foremain_workgraph::actual::{self, PrFacts};
 use foremain_workgraph::reconcile::{Artifact, Check, Verdict};
 use foremain_workgraph::{
     ArtifactKind, Node, PrRef, Predicate, WorkGraph, refs_in, secs, text_matches,
@@ -670,6 +671,56 @@ pub fn word_in(text: &str, word: &str) -> bool {
 }
 
 /// Read every predicate and the ready nodes' artifacts.
+/// The pull request each node's predicate names, as the actual layer
+/// reads it: state, opening time, head, the base branch's required checks
+/// and their results at the head, and review verdicts. A node whose pull
+/// request could not be read is left out.
+pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFacts> {
+    let mut out = BTreeMap::new();
+    let mut required: BTreeMap<(String, String), Result<Vec<String>, String>> = BTreeMap::new();
+    for n in &g.nodes {
+        let Some(Predicate::PrMerged { pr } | Predicate::PrGreenApproved { pr }) = &n.done else {
+            continue;
+        };
+        let Some(r) = PrRef::parse(pr) else {
+            continue;
+        };
+        let Ok(Some(v)) = src.gh.pr(&r) else {
+            continue;
+        };
+        let req = required
+            .entry((r.repo.clone(), v.base.clone()))
+            .or_insert_with(|| {
+                if v.base.is_empty() {
+                    Err("no base branch in the answer".to_owned())
+                } else {
+                    src.gh.required_checks(&r.repo, &v.base)
+                }
+            })
+            .clone();
+        let (failed, pending) = match &req {
+            Ok(names) => actual::required_at_head(names, &v.results),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
+        out.insert(
+            n.id.clone(),
+            PrFacts {
+                pr: pr.clone(),
+                state: v.state.clone(),
+                opened_at: v.opened_at.unwrap_or(0),
+                head: v.head.clone(),
+                base: v.base.clone(),
+                required_error: req.as_ref().err().cloned().unwrap_or_default(),
+                required: req.ok(),
+                failed,
+                pending,
+                verdicts: v.verdicts.clone(),
+            },
+        );
+    }
+    out
+}
+
 pub fn read_all(
     src: &mut Sources<'_>,
     g: &WorkGraph,
