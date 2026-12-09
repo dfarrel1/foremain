@@ -71,6 +71,9 @@ pub enum Class {
     /// The pull request moves a pin and its latest head failed a required
     /// check: `−log₂` of the wake threshold.
     RefreshUnprobed,
+    /// Open, and the owner's session is stalled or stopped: `−log₂` of the
+    /// reassign threshold.
+    OwnerDown,
 }
 
 impl Class {
@@ -85,6 +88,7 @@ impl Class {
             Class::MergedOverBlock => "merged_over_block",
             Class::RedTwice => "red_twice",
             Class::RefreshUnprobed => "refresh_unprobed",
+            Class::OwnerDown => "owner_down",
         }
     }
 }
@@ -729,6 +733,7 @@ pub fn in_words(s: &Surprise) -> String {
         Class::MergedOverBlock => "merged without a PASS at the merged head".to_owned(),
         Class::RedTwice => "red at two pushed heads in a row".to_owned(),
         Class::RefreshUnprobed => "a pin moved to a target its checks fail at".to_owned(),
+        Class::OwnerDown => "its owner's session is stalled or stopped".to_owned(),
     }
 }
 

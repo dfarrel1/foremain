@@ -165,6 +165,11 @@
           "description": "The pull request moves a pin and its latest head failed a required\ncheck: `−log₂` of the wake threshold.",
           "type": "string",
           "const": "refresh_unprobed"
+        },
+        {
+          "description": "Open, and the owner's session is stalled or stopped: `−log₂` of the\nreassign threshold.",
+          "type": "string",
+          "const": "owner_down"
         }
       ]
     },
