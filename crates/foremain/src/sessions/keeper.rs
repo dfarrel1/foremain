@@ -544,4 +544,120 @@ mod tests {
         );
         assert!(overwatch_argv("pi", false).unwrap_err().contains("fix:"));
     }
+
+    /// Every service unit foremAIn writes (abusd, keeper, serve, resource
+    /// watch), for both managers, against
+    /// `tests/fixtures/service-units.txt`. Refresh a deliberate change with
+    /// `FOREMAIN_UPDATE_GOLDEN=1`.
+    #[test]
+    fn service_units_golden() {
+        use foremain_bus::Env;
+        use foremain_bus::service::{self, Manager};
+        let env = Env::from_pairs([
+            ("HOME", "/h"),
+            ("XDG_CONFIG_HOME", "/c"),
+            ("XDG_STATE_HOME", "/s"),
+            ("PATH", "/usr/bin:/bin"),
+        ]);
+        let ctx = Ctx {
+            home: PathBuf::from("/h"),
+            state: PathBuf::from("/s/foremain"),
+            env: env.clone(),
+            now: 0,
+            machine: "m".into(),
+            config: super::super::ctx::SessionsConfig::default(),
+            probe: Box::new(super::super::ctx::System),
+        };
+        let bin = Path::new("/opt/fore main/foremain");
+        let mut out = String::new();
+        for (macos, mgr, name) in [
+            (false, Manager::Systemd, "systemd"),
+            (true, Manager::Launchd, "launchd"),
+        ] {
+            let units = [
+                ("abusd", {
+                    let u = service::unit(&env, mgr, Path::new("/opt/a&b/abusd"), "501").unwrap();
+                    Unit {
+                        path: u.path,
+                        text: u.text,
+                        start: u.start,
+                        stop: u.stop,
+                        status: u.status,
+                    }
+                }),
+                ("keeper", unit(&ctx, macos, bin, 501)),
+                (
+                    "serve",
+                    user_unit(
+                        &ctx,
+                        macos,
+                        bin,
+                        501,
+                        &UnitSpec {
+                            label: "foremain.serve",
+                            systemd: "foremain-serve.service",
+                            args: &["serve"],
+                            description: "foremAIn phone page (foremain serve)",
+                            log: PathBuf::from("/s/foremain/serve/serve.log"),
+                        },
+                    ),
+                ),
+                (
+                    "resources watch",
+                    user_unit(
+                        &ctx,
+                        macos,
+                        bin,
+                        501,
+                        &UnitSpec {
+                            label: crate::peripheral::WATCH_LABEL,
+                            systemd: crate::peripheral::WATCH_UNIT,
+                            args: &["peripheral", "resources", "watch"],
+                            description: "foremAIn resource watch (headroom warnings, build machine readings)",
+                            log: ctx.state.join("resources-watch.log"),
+                        },
+                    ),
+                ),
+            ];
+            for (what, u) in units {
+                let argv = |v: &[String]| v.join(" ");
+                out.push_str(&format!(
+                    "== {what} ({name})\npath: {}\nstart: {}\nstop: {}\nstatus: {}\n{}",
+                    u.path.display(),
+                    u.start
+                        .iter()
+                        .map(|c| argv(c))
+                        .collect::<Vec<_>>()
+                        .join(" ; "),
+                    u.stop
+                        .iter()
+                        .map(|c| argv(c))
+                        .collect::<Vec<_>>()
+                        .join(" ; "),
+                    argv(&u.status),
+                    u.text
+                ));
+            }
+        }
+        // The plist DTD URL is the same in every agent; a token keeps it out
+        // of the fixture.
+        let out = out.replace(
+            "http://www.apple.com/DTDs/PropertyList-1.0.dtd", // no-personal: allow (the plist DTD URL)
+            "<plist-dtd>",
+        );
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/service-units.txt");
+        if std::env::var_os("FOREMAIN_UPDATE_GOLDEN").is_some() {
+            fs::write(&golden, &out).unwrap();
+        }
+        let want = fs::read_to_string(&golden).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1",
+                golden.display()
+            )
+        });
+        assert_eq!(
+            out, want,
+            "run with FOREMAIN_UPDATE_GOLDEN=1 to accept a deliberate change"
+        );
+    }
 }
