@@ -698,8 +698,56 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                 }
             })
             .clone();
+        // Pushed heads and pin moves matter only while the pull request is
+        // open: they are what the owner does next.
+        // A head whose checks all passed rules both classes out: skip the
+        // calls.
+        let all_green = v.checks_error.is_empty()
+            && !v.results.is_empty()
+            && v.results.iter().all(|(_, x)| {
+                matches!(
+                    x.to_ascii_uppercase().as_str(),
+                    "SUCCESS" | "SKIPPED" | "NEUTRAL"
+                )
+            });
+        let (heads, heads_error, pins) = if v.state == "OPEN" && !v.branch.is_empty() && !all_green
+        {
+            let heads = src.gh.heads(&r.repo, &v.branch, 2);
+            let red_now = heads
+                .as_ref()
+                .is_ok_and(|h| h.last().is_some_and(|h| !h.failed.is_empty()));
+            let pins = if red_now {
+                src.gh.pins(&r.repo, r.number)
+            } else {
+                Ok(Vec::new())
+            };
+            let err: Vec<String> = [heads.as_ref().err(), pins.as_ref().err()]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            (
+                heads.unwrap_or_default(),
+                err.join("; "),
+                pins.unwrap_or_default(),
+            )
+        } else {
+            (Vec::new(), String::new(), Vec::new())
+        };
+        // The checks at the head: the pull request's own answer, or, when
+        // the token cannot read it, the workflow runs at the head.
+        let results: Vec<(String, String)> = if v.checks_error.is_empty() {
+            v.results.clone()
+        } else {
+            heads
+                .iter()
+                .filter(|h| h.sha == v.head)
+                .flat_map(|h| h.failed.iter().map(|f| (f.clone(), "FAILURE".to_owned())))
+                .collect()
+        };
         let (failed, pending) = match &req {
-            Ok(names) => actual::required_at_head(names, &v.results),
+            Ok(names) if v.checks_error.is_empty() => actual::required_at_head(names, &results),
+            Ok(names) => (actual::required_at_head(names, &results).0, Vec::new()),
             Err(_) => (Vec::new(), Vec::new()),
         };
         out.insert(
@@ -715,6 +763,10 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                 failed,
                 pending,
                 verdicts: v.verdicts.clone(),
+                heads,
+                heads_error,
+                pins,
+                checks_error: v.checks_error.clone(),
             },
         );
     }
