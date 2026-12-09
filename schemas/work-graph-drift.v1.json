@@ -125,6 +125,11 @@
           "description": "Open, and the owner's session is stalled or stopped: `−log₂` of the\nreassign threshold.",
           "type": "string",
           "const": "owner_down"
+        },
+        {
+          "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "order_unacked"
         }
       ]
     },

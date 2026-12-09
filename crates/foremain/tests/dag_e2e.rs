@@ -775,3 +775,94 @@ fn red_at_two_pushed_heads_and_a_pin_move_red_at_its_head_are_differences() {
         "{text}"
     );
 }
+
+#[test]
+fn an_order_is_delivered_recorded_and_unacked_until_an_artifact_follows() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("ord.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: ord\nescalate_to: person:ana\ngrants: []\ndefaults: {ack_within: 2m}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w1\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let o = foremain::dag::order(
+        &graph,
+        &state,
+        "fix",
+        None,
+        None,
+        "person:ana",
+        t0,
+        &sessions(),
+        &mut fx,
+    )
+    .unwrap();
+    assert_eq!(o.to, "session:w1");
+    assert!(o.delivered(), "{}", o.delivery);
+    assert!(
+        fx.typed
+            .iter()
+            .any(|(pane, text)| pane == "work:2" && text.contains("Order for fix")),
+        "{:?}",
+        fx.typed
+    );
+    let claims = std::fs::read_to_string(state_dir(&state, "ord").join("claims.jsonl")).unwrap();
+    assert_eq!(claims.lines().count(), 1, "{claims}");
+    assert!(
+        foremain::dag::order(
+            &graph,
+            &state,
+            "nope",
+            None,
+            None,
+            "person:ana",
+            t0,
+            &sessions(),
+            &mut fx
+        )
+        .is_err()
+    );
+
+    let mut run = |now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: false,
+            write: false,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, &mut fx, &opts).unwrap()
+    };
+    let early = run(t0 + 60);
+    let node = &early.status.nodes[0];
+    assert!(!node.order.as_ref().unwrap().unacked);
+    let late = run(t0 + 180);
+    let node = &late.status.nodes[0];
+    assert!(node.order.as_ref().unwrap().unacked);
+    assert_eq!(
+        node.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::OrderUnacked
+    );
+    assert_eq!(late.status.drift.as_ref().unwrap().top, ["fix"]);
+}

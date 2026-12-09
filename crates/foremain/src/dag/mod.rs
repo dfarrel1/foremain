@@ -313,6 +313,7 @@ pub fn pass(
         history,
         probes,
         prs,
+        orders: read_orders(&dir).map_err(e1)?,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -415,6 +416,119 @@ pub fn read_drift_lines(dir: &Path) -> Result<Vec<surprise::DriftLine>, String> 
             .collect()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+/// The latest order per node in `claims.jsonl`; lines that are not orders
+/// are kept for the claims that follow and passed over here.
+pub fn read_orders(
+    dir: &Path,
+) -> Result<BTreeMap<String, foremain_workgraph::actual::Order>, String> {
+    let p = dir.join("claims.jsonl");
+    let text = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    };
+    let mut out: BTreeMap<String, foremain_workgraph::actual::Order> = BTreeMap::new();
+    for o in text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<foremain_workgraph::actual::Order>(l).ok())
+        .filter(|o| o.claim == "order")
+    {
+        if out.get(&o.node).is_none_or(|e| e.at <= o.at) {
+            out.insert(o.node.clone(), o);
+        }
+    }
+    Ok(out)
+}
+
+/// Give a node's owner an order (docs/drift.md, claims and orders): deliver
+/// it by the wake path and record it, with what delivery reported, in
+/// `claims.jsonl` and the audit log. `to` defaults to the node's current
+/// owner. A failed delivery is recorded too, and returned as an error.
+#[allow(clippy::too_many_arguments)]
+pub fn order(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    to: Option<&str>,
+    text: Option<&str>,
+    by: &str,
+    now: i64,
+    reach: &[Reach],
+    fx: &mut dyn Effects,
+) -> Result<foremain_workgraph::actual::Order, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    let Some(n) = g.node(node) else {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
+    };
+    let dir = state_dir(state_root, &g.program);
+    let st: State = read_json(&dir.join("state.json")).map_err(|e| vec![e])?;
+    let to = to.map_or_else(
+        || {
+            st.nodes
+                .get(node)
+                .and_then(|r| r.owner.clone())
+                .unwrap_or_else(|| n.owner.clone())
+        },
+        str::to_owned,
+    );
+    if let Err(e) = Owner::parse(&to) {
+        return Err(vec![format!("--to {to}: {e}")]);
+    }
+    let text = text.map_or_else(
+        || {
+            format!(
+                "[dag {}] Order for {node}{}. Acknowledge by naming {node} on the bus.",
+                g.program,
+                if n.title.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", n.title)
+                }
+            )
+        },
+        str::to_owned,
+    );
+    let action = reconcile::Action::Wake {
+        node: node.to_owned(),
+        to: to.clone(),
+        text: text.clone(),
+    };
+    let delivery = match act::execute(fx, reach, &g.lanes, &action) {
+        Ok(r) => r,
+        Err(e) => format!("failed: {e}"),
+    };
+    let o = foremain_workgraph::actual::Order {
+        node: node.to_owned(),
+        claim: "order".into(),
+        to,
+        at: now,
+        by: by.to_owned(),
+        text,
+        delivery,
+    };
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "order".into(),
+        detail: format!("to {}: {}", o.to, o.delivery),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&o)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    if o.delivered() {
+        Ok(o)
+    } else {
+        Err(vec![format!(
+            "{node}: order to {} recorded, {}",
+            o.to, o.delivery
+        )])
     }
 }
 
@@ -681,6 +795,14 @@ pub fn command() -> Command {
                 .arg(json_arg()),
         )
         .subcommand(
+            Command::new("order")
+                .about("Give a node's owner an order: deliver it by the wake path and record it in claims.jsonl; a pass counts it as order_unacked when nothing for the node follows within ack_within")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true))
+                .arg(Arg::new("to").long("to").value_name("OWNER").help("session:<name>, lane:<name> or person:<handle>; default the node's current owner"))
+                .arg(Arg::new("text").long("text").value_name("TEXT").help("The order; default names the node and asks for the acknowledgement")),
+        )
+        .subcommand(
             Command::new("approve")
                 .about("Record a manual node's approval by the person running this; refused unless they are its approver")
                 .arg(file_arg())
@@ -794,6 +916,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 std::thread::sleep(Duration::from_secs(cfg.every().unsigned_abs()));
             }
         }
+        Some(("order", sm)) => order_cmd(sm, &file(sm), sys, io),
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
@@ -854,6 +977,53 @@ fn drift_cmd(
         let _ = write!(io.out, "{}", surprise::render_report(&rep));
     }
     if rep.differences.is_empty() { 0 } else { 2 }
+}
+
+fn order_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let program = match load_graph(file) {
+        Ok(l) => l.graph.program,
+        Err(p) => return refused(io.err, &p),
+    };
+    let cwd = sys.cwd.clone();
+    let bus = foremain_bus::ops::open(&ctx.env, &cwd, cfg.bus.as_deref()).ok();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    let mut fx = act::Real {
+        program: program.clone(),
+        bus: bus.map(|mut b| {
+            b.identity.agent = format!("dag-{program}");
+            b
+        }),
+        asks: ctx.asks(),
+        machine: ctx.machine.clone(),
+        env: ctx.env.clone(),
+        now: ctx.now,
+    };
+    match order(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        sm.get_one::<String>("to").map(String::as_str),
+        sm.get_one::<String>("text").map(String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+        &live_sessions(&ctx),
+        &mut fx,
+    ) {
+        Ok(o) => {
+            crate::say!(io.out, "{}: order to {}: {}", o.node, o.to, o.delivery);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
 }
 
 fn refused(err: &mut dyn std::io::Write, p: &[String]) -> u8 {
