@@ -1001,12 +1001,16 @@
           "description": "Always `stage`.",
           "type": "string"
         },
+        "head": {
+          "description": "For a `green` claim from `READY FOR REVIEW`: the head it names.",
+          "type": "string"
+        },
         "node": {
           "description": "The node.",
           "type": "string"
         },
         "read": {
-          "description": "Where it was read: `foremain dag claim`, or the bus message.",
+          "description": "Where it was read: `foremain dag claim`, or `bus <message id>`.",
           "type": "string"
         },
         "stage": {

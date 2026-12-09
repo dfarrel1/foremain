@@ -1659,7 +1659,13 @@ fn status(
                     ready_base,
                     inp.prs.get(id),
                     unacked(g, n, r, inp.orders.get(id), now),
-                    claim_false(r, inp.claims.get(id), inp.prs.get(id)),
+                    claim_false(r, inp.claims.get(id), inp.prs.get(id)).then(|| {
+                        if inp.claims.get(id).is_some_and(|c| c.stage == "green") {
+                            Class::ReadyButRed
+                        } else {
+                            Class::ClaimedNotVerified
+                        }
+                    }),
                     matches!(&owner, Owner::Session(s)
                         if worker_named(&inp.workers, s).is_some_and(|w| w.state == WorkerState::Down)),
                 ),
@@ -1754,7 +1760,7 @@ fn node_surprise(
     ready_base: Option<(i64, i64)>,
     pr: Option<&PrFacts>,
     order_unacked: bool,
-    claim_false: bool,
+    claim_false: Option<Class>,
     owner_down: bool,
 ) -> Option<Surprise> {
     let fit = model.fit(n);
@@ -1831,8 +1837,8 @@ fn node_surprise(
             if order_unacked {
                 take(Surprise::open(Class::OrderUnacked, wake, false));
             }
-            if claim_false {
-                take(Surprise::open(Class::ClaimedNotVerified, reassign, false));
+            if let Some(c) = claim_false {
+                take(Surprise::open(c, reassign, false));
             }
             if owner_down {
                 take(Surprise::open(Class::OwnerDown, reassign, false));
@@ -2814,6 +2820,7 @@ mod tests {
             at: T0,
             by: "session:w1".into(),
             read: "foremain dag claim".into(),
+            head: String::new(),
         };
         let mut inputs = at(T0 + M);
         // A stage the pass does not check: shown, not scored.
@@ -2880,6 +2887,49 @@ mod tests {
     }
 
     #[test]
+    fn a_green_claim_at_a_head_that_moved_or_failed_is_ready_but_red() {
+        use crate::actual::{PrFacts, StageClaim};
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+        )
+        .unwrap();
+        let mut inputs = at(T0 + M);
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "green".into(),
+                at: T0,
+                by: "session:w1".into(),
+                read: "bus 01J".into(),
+                head: "h1".into(),
+            },
+        );
+        let pr = |head: &str, failed: &[&str]| PrFacts {
+            pr: "acme/app#7".into(),
+            state: "OPEN".into(),
+            head: head.into(),
+            required: Some(vec!["ci".into()]),
+            failed: failed.iter().map(|s| (*s).to_owned()).collect(),
+            ..PrFacts::default()
+        };
+        for facts in [pr("h2", &[]), pr("h1", &["ci"])] {
+            inputs.prs.insert("a".into(), facts);
+            let plan = reconcile(&graph, &State::default(), &inputs);
+            assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+            assert_eq!(
+                row(&plan, "a").surprise.clone().unwrap().class,
+                Class::ReadyButRed
+            );
+        }
+        inputs.prs.insert("a".into(), pr("h1", &[]));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+        assert!(row(&plan, "a").surprise.is_none());
+    }
+
+    #[test]
     fn an_order_or_claim_for_a_node_the_graph_lacks_is_untracked_once() {
         use crate::actual::{Order, StageClaim};
         let graph = WorkGraph::parse(
@@ -2909,6 +2959,7 @@ mod tests {
                 at: T0 + 1,
                 by: "session:w1".into(),
                 read: "foremain dag claim".into(),
+                head: String::new(),
             },
         );
         // A claim for a node the graph has is not untracked.
