@@ -33,7 +33,8 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `lead_down` for the graph's `lead` session; the order `red_twice` and
 `refresh_unprobed` carry, given by the pass once per red head;
 `foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
-`merged` claims; the merge-queue entry of each open pull request. Designed,
+`merged` claims; the merge-queue entry of each open pull request;
+`untracked_order`. Designed,
 not built: a missing owner, claims read
 from the bus, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
@@ -194,7 +195,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
 | `lead_down` | the session the graph's `lead: session:<name>` names is stalled or stopped in the session view; counted once for the program as `lead:<name>`, not per node, and the ledger's `lead` is 1 (written) | raise (7.6) | one ask to `escalate_to` while it stays down, a new one after it comes back and falls again; never typed into a shell |
-| `untracked_order` | a claim or order names a node id the graph does not have | wake (3.3) | card: add the node with owner and done-test, or drop the order |
+| `untracked_order` | the latest order or claim for a node id in `claims.jsonl` names an id that is neither in the graph nor discovered; counted once per id as `untracked:<id>`, not per node, and the ledger's `untracked` counts them (written) | wake (3.3) | a suggestion on every pass: add the node with an owner and a done-test, or drop the order (written); a card (designed) |
 
 The bits are `−log₂` of the threshold, so they follow the graph's own
 `staleness` settings. The table is versioned; its version is recorded with
@@ -234,7 +235,7 @@ Every status carries the parts, which add up to the whole: the excess per
 class, the three most surprising nodes, the count of provisional nodes, and a
 ledger that must balance:
 
-`counted + unscored + waiting + not_verified + done_before_window = nodes + lead`
+`counted + unscored + waiting + not_verified + done_before_window = nodes + lead + untracked`
 
 `lead` is 1 while the graph's lead session is down, and is counted with the
 nodes; otherwise 0.
