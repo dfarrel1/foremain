@@ -83,6 +83,9 @@ pub enum Class {
     /// The graph's `lead` session is stalled or stopped: `−log₂` of the
     /// raise threshold. Counted once for the program, not per node.
     LeadDown,
+    /// An order or claim names a node id the graph does not have: `−log₂`
+    /// of the wake threshold. Counted once per id, not as a node.
+    UntrackedOrder,
 }
 
 impl Class {
@@ -101,6 +104,7 @@ impl Class {
             Class::OrderUnacked => "order_unacked",
             Class::ClaimedNotVerified => "claimed_not_verified",
             Class::LeadDown => "lead_down",
+            Class::UntrackedOrder => "untracked_order",
         }
     }
 }
@@ -235,6 +239,9 @@ pub struct Ledger {
     /// 1 when the lead session is down and counted with the nodes.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lead: usize,
+    /// Untracked orders and claims counted with the nodes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub untracked: usize,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -246,7 +253,7 @@ impl Ledger {
     /// Whether the parts add up to the nodes.
     pub fn balances(&self) -> bool {
         self.counted + self.unscored + self.waiting + self.not_verified + self.done_before_window
-            == self.nodes + self.lead
+            == self.nodes + self.lead + self.untracked
     }
 }
 
@@ -328,9 +335,27 @@ pub fn drift(nodes: &[NodeStatus], window: i64, wake: f64) -> Drift {
 }
 
 impl Drift {
-    /// Count a down lead as one more entry, under `id`.
-    #[allow(clippy::cast_precision_loss)]
+    /// Count a down lead as one more entry, under `id`, first in `top`.
     pub fn count_lead(&mut self, id: &str, s: &Surprise) {
+        self.count_entry(s);
+        self.ledger.lead = 1;
+        self.top.insert(0, id.to_owned());
+        self.top.truncate(3);
+    }
+
+    /// Count an untracked order or claim as one more entry, under `id`;
+    /// it joins `top` when there is room, since its wake bits are the
+    /// lowest any difference has.
+    pub fn count_untracked(&mut self, id: &str, s: &Surprise) {
+        self.count_entry(s);
+        self.ledger.untracked += 1;
+        if self.top.len() < 3 {
+            self.top.push(id.to_owned());
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn count_entry(&mut self, s: &Surprise) {
         let k = self.ledger.counted as f64;
         self.bits = (self.bits * k + s.excess) / (k + 1.0);
         self.mean_bits = (self.mean_bits * k + s.bits) / (k + 1.0);
@@ -338,9 +363,6 @@ impl Drift {
         p.n += 1;
         p.excess += s.excess;
         self.ledger.counted += 1;
-        self.ledger.lead = 1;
-        self.top.insert(0, id.to_owned());
-        self.top.truncate(3);
     }
 }
 
@@ -571,6 +593,26 @@ pub fn differences(s: &Status, d: &Drift) -> Vec<Difference> {
     {
         out.push(lead_difference(l, x, s.at));
     }
+    for u in s
+        .untracked
+        .iter()
+        .filter(|u| u.surprise.bits >= d.listed_from)
+    {
+        out.push(Difference {
+            id: u.id(),
+            title: format!("{} {} for {}", u.what, u.by, u.node),
+            owner: u.by.clone(),
+            owner_state: None,
+            outcome: Outcome::Diverged,
+            age: (s.at - u.at).max(0),
+            kind: None,
+            surprise: u.surprise.clone(),
+            in_words: in_words(&u.surprise),
+            evidence: format!("claims.jsonl: {} at {}", u.what, utc_seconds(u.at)),
+            last: None,
+            rung: 0,
+        });
+    }
     out.sort_by(|a, b| {
         b.surprise
             .bits
@@ -708,6 +750,21 @@ pub fn headline(d: &Drift) -> String {
 pub fn explain(s: &Status, id: &str) -> Option<String> {
     if let Some(l) = s.lead.as_ref().filter(|l| l.id() == id) {
         return Some(explain_lead(s, l));
+    }
+    if let Some(u) = s.untracked.iter().find(|u| u.id() == id) {
+        return Some(format!(
+            "{id} ({}): {} {} by {} at {}\n  plan:   {} has no node {}\n  surprise: {:.1} bits, {}\n  remedy: add the node with an owner and a done-test, or drop the {}\n",
+            utc_seconds(s.at),
+            u.what,
+            u.node,
+            u.by,
+            utc_seconds(u.at),
+            s.program,
+            u.node,
+            u.surprise.bits,
+            in_words(&u.surprise),
+            u.what,
+        ));
     }
     let n = s.nodes.iter().find(|n| n.id == id)?;
     let mut out = format!("{} ({}): {}\n", n.id, utc_seconds(s.at), n.title);
@@ -880,6 +937,7 @@ pub fn in_words(s: &Surprise) -> String {
         Class::OrderUnacked => "an order delivered and not acknowledged".to_owned(),
         Class::ClaimedNotVerified => "a claimed stage the artifacts do not show".to_owned(),
         Class::LeadDown => "the program's lead session is stalled or stopped".to_owned(),
+        Class::UntrackedOrder => "an order or claim for a node the graph does not have".to_owned(),
     }
 }
 
@@ -997,6 +1055,7 @@ mod tests {
                 not_verified: 1,
                 done_before_window: 1,
                 lead: 0,
+                untracked: 0,
             }
         );
         assert!(d.ledger.balances());

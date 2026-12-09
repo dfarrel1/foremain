@@ -95,6 +95,13 @@
     "title": {
       "description": "Title.",
       "type": "string"
+    },
+    "untracked": {
+      "description": "Orders and claims in `claims.jsonl` that name a node id the graph\ndoes not have.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/UntrackedStatus"
+      }
     }
   },
   "required": [
@@ -216,6 +223,11 @@
           "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
           "type": "string",
           "const": "lead_down"
+        },
+        {
+          "description": "An order or claim names a node id the graph does not have: `−log₂`\nof the wake threshold. Counted once per id, not as a node.",
+          "type": "string",
+          "const": "untracked_order"
         }
       ]
     },
@@ -469,6 +481,12 @@
         },
         "unscored": {
           "description": "Ready, done in the window, or open, with nothing to score: no kind\nand no difference, or a finished node whose start is unknown.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "untracked": {
+          "description": "Untracked orders and claims counted with the nodes.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
@@ -1032,6 +1050,40 @@
         "bits",
         "excess",
         "class"
+      ]
+    },
+    "UntrackedStatus": {
+      "description": "An order or claim naming a node id the graph does not have.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who gave or made it.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node id it names.",
+          "type": "string"
+        },
+        "surprise": {
+          "description": "`untracked_order` at the wake threshold.",
+          "$ref": "#/$defs/Surprise"
+        },
+        "what": {
+          "description": "`order` or `claim`: the latest line for the id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "what",
+        "by",
+        "at",
+        "surprise"
       ]
     },
     "Verdict": {

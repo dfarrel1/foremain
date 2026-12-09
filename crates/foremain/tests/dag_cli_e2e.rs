@@ -416,3 +416,31 @@ fn a_done_claim_counts_until_the_predicate_bears_it_out() {
     assert_eq!(n["claim"]["verified"], true, "{n}");
     assert_eq!(n["outcome"], "done");
 }
+
+#[test]
+fn an_order_left_for_a_node_dropped_from_the_graph_is_listed_as_untracked() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    // The order went to a node the graph has; then the graph dropped it.
+    h.ok(&["dag", "claim", &graph, "build", "review"]);
+    let text = fs::read_to_string(&h.graph).unwrap();
+    fs::write(
+        &h.graph,
+        text.replace("id: build", "id: build2")
+            .replace("[build]", "[build2]"),
+    )
+    .unwrap();
+    h.pass();
+    let o = h.foremain(&["dag", "drift", &graph, "--json"]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let ids: Vec<&str> = v["differences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"untracked:build"), "{ids:?}");
+    assert_eq!(v["drift"]["ledger"]["untracked"], 1);
+    let text = h.ok(&["dag", "drift", &graph, "--node", "untracked:build"]);
+    assert!(text.contains("rel has no node build"), "{text}");
+}
