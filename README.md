@@ -106,7 +106,7 @@ Every picture here is the `foremain` 0.1.0 release binary, run in a terminal aga
 | [Close-out and cold start](https://dfarrel1.github.io/foremain/#what) | `closeout check` for leftovers; `coldstart leave` restarts unfinished work in the next session | Built |
 | [Skills](skills/) | Tracks, the bus, close-out, handoff, inchworm and eleven more, scored with and without the skill below | Built |
 | [Audit](https://dfarrel1.github.io/foremain/audit/) | `foremain audit`: the time and money agents spent on waste this week, read from local logs, no network | Built |
-| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions; T3 Code, which hosts Claude Code and Codex, measured live | Written |
+| [Other harnesses](docs/harnesses.md) | Codex CLI, Gemini CLI, Antigravity, pi and Hermes adapters, tested against recorded sessions; Codex CLI and pi also checked against the real harness; T3 Code, which hosts Claude Code and Codex, measured live | Written |
 | [Teams and the phone page](docs/design.md) | A team directory for the bus; `foremain serve` for answering asks from a phone | Written |
 
 Every command, grouped by area, is in [docs/commands.md](docs/commands.md).
