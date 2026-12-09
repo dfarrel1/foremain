@@ -141,8 +141,10 @@ impl FileChange {
 }
 
 fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
-    eprintln!("foremain adapter {cmd}: {what}\nwhy: {why}\nfix: {fix}");
-    ExitCode::from(1)
+    let r =
+        foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
+    eprintln!("{}", r.render(&format!("adapter {cmd}")));
+    ExitCode::from(r.exit().code())
 }
 
 #[allow(clippy::many_single_char_names)]
