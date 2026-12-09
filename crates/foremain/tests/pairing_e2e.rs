@@ -42,18 +42,24 @@ fn bin(name: &str) -> PathBuf {
 }
 
 /// A port for a daemon to listen on, from 20000 to 29999, outside the
-/// kernel's ephemeral range (as in `team_e2e.rs`): a port the kernel handed
+/// kernel's ephemeral range (the range `team_e2e.rs` uses): a port the kernel handed
 /// out for `bind(0)` can be handed out again, or taken as the source port of
 /// an outgoing connection, before the daemon binds it. The port is written
 /// into the team directory at `join`, so the daemon cannot move to another.
-/// Each call takes the next number; the bind proves nothing holds it now.
+/// The start is drawn once per process and each call takes the next
+/// number, so two calls never return the same port; the bind proves nothing
+/// holds it now.
 fn free_port() -> u16 {
+    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
+    static START: OnceLock<u32> = OnceLock::new();
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
-    let start = std::process::id().wrapping_mul(7919).wrapping_add(nanos);
+    let start = *START.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        std::process::id().wrapping_mul(7919).wrapping_add(nanos)
+    });
     for _ in 0..10_000 {
         let n = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000;
         let port = u16::try_from(20_000 + n).unwrap();
