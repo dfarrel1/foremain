@@ -34,17 +34,12 @@ pub enum Mode {
 
 /// Create `dir` and its missing parents, each created one with mode 0700.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
     }
 }
 

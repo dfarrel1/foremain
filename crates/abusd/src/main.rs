@@ -424,7 +424,6 @@ where
 
 /// Waits for Ctrl-C or, on Unix, SIGTERM (what launchd and systemd send).
 async fn shutdown_signal() -> Result<()> {
-    #[cfg(unix)]
     {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         let ctrl_c = tokio::signal::ctrl_c();
@@ -433,8 +432,6 @@ async fn shutdown_signal() -> Result<()> {
             _ = term.recv() => (),
         };
     }
-    #[cfg(not(unix))]
-    tokio::signal::ctrl_c().await?;
     Ok(())
 }
 

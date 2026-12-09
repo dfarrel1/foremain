@@ -215,15 +215,8 @@ pub fn last_baton(dir: &Path, track: &str) -> Option<i64> {
 pub fn on_path(program: &str, path: Option<&str>) -> bool {
     std::env::split_paths(path.unwrap_or_default()).any(|d| {
         std::fs::metadata(d.join(program)).is_ok_and(|m| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                m.is_file() && m.permissions().mode() & 0o111 != 0
-            }
-            #[cfg(not(unix))]
-            {
-                m.is_file()
-            }
+            use std::os::unix::fs::PermissionsExt;
+            m.is_file() && m.permissions().mode() & 0o111 != 0
         })
     })
 }

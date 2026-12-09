@@ -38,14 +38,9 @@ fn is_executable(p: &Path) -> bool {
     if !meta.is_file() {
         return false;
     }
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
     }
 }
 
@@ -372,8 +367,6 @@ mod tests {
             names,
             vec![("foreman", pa.as_str()), ("foremain", pb.as_str())]
         );
-        #[cfg(not(unix))]
-        let _ = (names, pa, pb);
     }
 
     #[cfg(unix)]

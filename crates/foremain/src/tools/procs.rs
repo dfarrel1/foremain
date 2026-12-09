@@ -48,7 +48,6 @@ fn proc_cwds() -> Result<Vec<ProcCwd>, String> {
 
 /// Whether process `pid` exists (signal 0; a process owned by another user
 /// counts as existing).
-#[cfg(unix)]
 pub fn pid_alive(pid: i64) -> bool {
     // Zero and negative values name process groups, not a process.
     let Some(p) = i32::try_from(pid)
@@ -62,12 +61,6 @@ pub fn pid_alive(pid: i64) -> bool {
         Ok(()) => true,
         Err(e) => e == rustix::io::Errno::PERM,
     }
-}
-
-/// Off Unix every pid reads as alive, so nothing is removed on its account.
-#[cfg(not(unix))]
-pub fn pid_alive(_pid: i64) -> bool {
-    true
 }
 
 /// Session ids named on any running process's command line.

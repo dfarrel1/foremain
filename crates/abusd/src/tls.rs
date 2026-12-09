@@ -95,16 +95,11 @@ fn read(path: &Path) -> Result<String> {
     Ok(s)
 }
 
-#[cfg(unix)]
 fn mode_of(path: &Path) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
     fs::metadata(path)
         .ok()
         .map(|m| m.permissions().mode() & 0o777)
-}
-#[cfg(not(unix))]
-fn mode_of(_: &Path) -> Option<u32> {
-    None
 }
 
 fn now_odt() -> ::time::OffsetDateTime {

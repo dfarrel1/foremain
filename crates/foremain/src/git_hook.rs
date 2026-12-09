@@ -409,14 +409,9 @@ fn repo_hook_has_legacy_checks(p: &Path) -> bool {
 }
 
 fn is_executable(p: &Path) -> bool {
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        p.is_file()
     }
 }
 

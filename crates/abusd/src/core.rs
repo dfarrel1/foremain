@@ -571,7 +571,6 @@ fn open_private_append(p: &Path) -> std::io::Result<File> {
 /// edit `trust.json` decides whose events are believed, and who can edit
 /// `abusd.json` or `machine.key` decides what is sent and as whom.
 pub fn check_not_writable_by_others(p: &Path) -> Result<()> {
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(m) = fs::metadata(p) {
@@ -585,8 +584,6 @@ pub fn check_not_writable_by_others(p: &Path) -> Result<()> {
             }
         }
     }
-    #[cfg(not(unix))]
-    let _ = p;
     Ok(())
 }
 
@@ -858,14 +855,9 @@ pub struct LegacySource {
     offset: u64,
 }
 
-#[cfg(unix)]
 fn ino_of(m: &fs::Metadata) -> u64 {
     use std::os::unix::fs::MetadataExt;
     m.ino()
-}
-#[cfg(not(unix))]
-fn ino_of(_: &fs::Metadata) -> u64 {
-    0
 }
 
 fn read_complete(f: &mut File, offset: &mut u64) -> Result<Vec<String>> {

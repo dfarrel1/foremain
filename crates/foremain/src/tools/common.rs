@@ -235,7 +235,6 @@ pub fn dir_size(p: &Path) -> u64 {
 }
 
 /// Free bytes on the volume holding `p` (or its nearest existing parent).
-#[cfg(unix)]
 pub fn free_bytes(p: &Path) -> Option<u64> {
     let mut q = p;
     while !q.exists() {
@@ -243,12 +242,6 @@ pub fn free_bytes(p: &Path) -> Option<u64> {
     }
     let s = rustix::fs::statvfs(q).ok()?;
     Some(s.f_bavail.saturating_mul(s.f_frsize))
-}
-
-/// Free bytes are not measured off Unix.
-#[cfg(not(unix))]
-pub fn free_bytes(_p: &Path) -> Option<u64> {
-    None
 }
 
 #[cfg(test)]
