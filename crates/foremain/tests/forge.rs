@@ -97,7 +97,7 @@ fn closeout_and_overlap_on_plain_git_say_so() {
     assert_eq!(open["status"], "skipped", "{open}");
     assert_eq!(v["clean"], true, "{}", out.out);
     let out = fx.run(&r, &["pr", "overlap"]);
-    assert_eq!(out.code, Some(2));
+    assert_eq!(out.code, Some(1));
     assert!(out.err.contains("is plain git"), "{}", out.err);
 }
 
@@ -108,7 +108,7 @@ fn floor_pr_create_posts_a_review_request_on_the_bus() {
     fx.git(&r, &["checkout", "-q", "-b", "feat"]);
     fx.commit(&r, "f", "f", "feat: f");
     let out = fx.run(&r, &["forge", "pr", "create", "--title", "add f"]);
-    assert_eq!(out.code, Some(2), "not pushed yet: {}", out.all());
+    assert_eq!(out.code, Some(1), "not pushed yet: {}", out.all());
     assert!(out.err.contains("fix: git push origin feat"), "{}", out.err);
     fx.git(&r, &["push", "-q", "origin", "feat"]);
     let out = fx.run(&r, &["forge", "pr", "create", "--title", "add f"]);
@@ -257,6 +257,6 @@ fn floor_signed_notes_through_the_cli() {
             ("GIT_CONFIG_VALUE_0", ""),
         ],
     );
-    assert_eq!(out.code, Some(2), "{}", out.all());
+    assert_eq!(out.code, Some(1), "{}", out.all());
     assert!(out.err.contains("user.signingkey"), "{}", out.err);
 }

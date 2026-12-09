@@ -1,7 +1,8 @@
-//! The exit code each kind of failure returns today, in one table (refactor
-//! plan step 1.3). Step C4b moves the codes to the one exit-code table in the
-//! plan and edits this table in the same pull request; any other change to a
-//! code fails here.
+//! The exit code each kind of failure returns, in one table (refactor plan
+//! step 1.3), matching `foremain_core::refusal::Exit` since step C4b: 1 for a
+//! refusal, a failure or a check that found problems, 2 for a usage error or
+//! a command designed and not built, 3 for a time limit. Any change to a code
+//! fails here.
 //!
 //! Every row runs the built binary in a hermetic world (`common::Fx`). A run
 //! of the test reports every row that differs, not only the first.
@@ -74,7 +75,7 @@ const ROWS: &[Row] = &[
         at: At::Repo,
         args: &["coldstart", "leave"],
         stdin: Some("# a marker\n\nno steps\n"),
-        want: 2,
+        want: 1,
     },
     // An operation that could not run where it was asked.
     Row {
@@ -91,7 +92,7 @@ const ROWS: &[Row] = &[
         stdin: None,
         want: 1,
     },
-    // Refusals through the per-module copies (exit 1 today).
+    // Refusals through the per-module copies.
     Row {
         what: "adapter: hermes outside a git worktree",
         at: At::Plain,
@@ -100,11 +101,11 @@ const ROWS: &[Row] = &[
         want: 1,
     },
     row("loop: status of no loop", &["loop", "status", "nosuch"], 1),
-    // Forge errors (exit 2 today; C4b moves them to 1).
+    // Forge errors.
     row(
         "forge: pull request on plain git",
         &["forge", "pr", "checks", "1"],
-        2,
+        1,
     ),
     // Checks that found problems.
     row(
