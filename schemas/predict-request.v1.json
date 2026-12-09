@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Request",
+  "description": "One request line.",
+  "type": "object",
+  "properties": {
+    "history": {
+      "description": "Durations of the row's kind that finished before it started, oldest\nfirst, at most [`HISTORY_CAP`].",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Sample"
+      }
+    },
+    "id": {
+      "description": "Echoed in the response.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "levels": {
+      "description": "The probabilities to answer at.",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "format": "double"
+      }
+    },
+    "row": {
+      "description": "The item.",
+      "$ref": "#/$defs/Row"
+    },
+    "task": {
+      "description": "What to predict.",
+      "$ref": "#/$defs/Task"
+    },
+    "v": {
+      "description": "Always [`WIRE_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "task",
+    "row",
+    "history",
+    "levels"
+  ],
+  "$defs": {
+    "PriorSecs": {
+      "description": "A kind's declared prior, in seconds.",
+      "type": "object",
+      "properties": {
+        "median": {
+          "description": "Median duration.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "p90": {
+          "description": "90th percentile.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "weight": {
+          "description": "Observations the prior counts as.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "median",
+        "p90",
+        "weight"
+      ]
+    },
+    "Row": {
+      "description": "The feature row of one work item (`duration` task, version 1).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The kind of work.",
+          "type": "string"
+        },
+        "prior": {
+          "description": "The kind's declared prior.",
+          "$ref": "#/$defs/PriorSecs"
+        },
+        "source": {
+          "description": "Where the kind's durations come from.",
+          "$ref": "#/$defs/Source"
+        },
+        "started": {
+          "description": "When the item started (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "source",
+        "started",
+        "prior"
+      ]
+    },
+    "Sample": {
+      "description": "One finished duration of the same kind.",
+      "type": "object",
+      "properties": {
+        "ended": {
+          "description": "When it finished (Unix seconds); never after the row started.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "secs": {
+          "description": "How long it took.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ended",
+        "secs"
+      ]
+    },
+    "Source": {
+      "description": "Where a kind's durations are read from (docs/workgraph.md).",
+      "oneOf": [
+        {
+          "description": "The relay's run records.",
+          "type": "string",
+          "const": "relay"
+        },
+        {
+          "description": "Merged pull requests, opened to merged.",
+          "type": "string",
+          "const": "prs"
+        },
+        {
+          "description": "Successful CI runs.",
+          "type": "string",
+          "const": "ci"
+        },
+        {
+          "description": "The graph's own finished nodes.",
+          "type": "string",
+          "const": "graph"
+        }
+      ]
+    },
+    "Task": {
+      "description": "What a prediction is of. One task exists.",
+      "oneOf": [
+        {
+          "description": "The duration of one work item, in seconds.",
+          "type": "string",
+          "const": "duration"
+        }
+      ]
+    }
+  }
+}

@@ -9,7 +9,9 @@
 //! and climbs the escalation ladder; its actions are data for the caller.
 //!
 //! [`dist`] is the duration model of a kind of work and [`forecast`] the
-//! Monte Carlo forecast (docs/workgraph.md).
+//! Monte Carlo forecast (docs/workgraph.md). [`predict`] is the contract a
+//! duration model answers and the bake-off that scores models on a frozen
+//! snapshot of history (docs/predict.md).
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
@@ -17,6 +19,7 @@
 pub mod dist;
 pub mod forecast;
 pub mod plan;
+pub mod predict;
 pub mod reconcile;
 pub mod validate;
 
@@ -748,6 +751,28 @@ impl foremain_core::schema::Versioned for WorkGraph {
 impl foremain_core::schema::Versioned for reconcile::Status {
     const SCHEMA: &'static str = "work-graph-status";
     const VERSION: u32 = reconcile::STATE_SCHEMA_VERSION;
+}
+
+/// The prediction seam's formats (docs/predict.md): the snapshot and report
+/// files, and the request and response lines a model speaks.
+impl foremain_core::schema::Versioned for predict::Snapshot {
+    const SCHEMA: &'static str = "predict-snapshot";
+    const VERSION: u32 = predict::SCHEMA_VERSION;
+}
+
+impl foremain_core::schema::Versioned for predict::Report {
+    const SCHEMA: &'static str = "predict-report";
+    const VERSION: u32 = predict::SCHEMA_VERSION;
+}
+
+impl foremain_core::schema::Versioned for predict::Request {
+    const SCHEMA: &'static str = "predict-request";
+    const VERSION: u32 = predict::WIRE_VERSION;
+}
+
+impl foremain_core::schema::Versioned for predict::Response {
+    const SCHEMA: &'static str = "predict-response";
+    const VERSION: u32 = predict::WIRE_VERSION;
 }
 
 #[cfg(test)]

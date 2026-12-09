@@ -70,6 +70,10 @@ From the predictive distribution the crate gives, for each kind:
 | `quantile(p)` | the P10, P50 and P90 shown in status; when the next rung falls due |
 | a random draw, optionally conditioned on exceeding the time already spent | the forecast |
 
+Another model, or several combined, can answer the same question through one
+request and response shape, and is scored against this fit on a frozen
+snapshot of history before it is used: [predict.md](predict.md).
+
 ## Staleness as a probability
 
 For a ready node of a kind, with `elapsed` the time since it became ready and
