@@ -1,6 +1,7 @@
 //! Facts the phase 4 tools share: the repository, its marker keys, the state
 //! directory, private file writes, and bounded `git` and `gh` calls.
 
+use foremain_core::refusal::{Code, Refusal};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -68,7 +69,8 @@ pub fn now_secs() -> u64 {
 
 /// Print a refusal or error as what, why and the fix; exit 2.
 pub fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
-    eprintln!("foremain {cmd}: {what}\n  why: {why}\n  fix: {fix}");
+    let r = Refusal::new(Code::Other, what, why, fix);
+    eprintln!("{}", r.render(cmd));
     ExitCode::from(2)
 }
 
