@@ -70,6 +70,11 @@ pub struct WorkGraph {
     /// `team`. Empty means `self`.
     #[serde(default)]
     pub escalate_to: String,
+    /// The session that leads the program, `session:<name>`. When the
+    /// session view shows it stalled or stopped, the pass counts
+    /// `lead_down` and raises one card to `escalate_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
     /// Named groups of sessions (`session:<name>`) a node may be handed to.
     #[serde(default)]
     pub lanes: BTreeMap<String, Vec<String>>,
@@ -618,6 +623,11 @@ impl WorkGraph {
     /// The node with this id.
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// The lead session's name, from `lead: session:<name>`.
+    pub fn lead_session(&self) -> Option<&str> {
+        self.lead.as_deref()?.strip_prefix("session:")
     }
 
     /// Whether an action is granted.

@@ -3997,6 +3997,7 @@ One file per program, YAML (or JSON), schema `work-graph.v1` (`schemas/work-grap
 | `schema_version`, `program`, `title` | `1`; a short name (`[a-z0-9-]`), used for the state folder and the bus topic `dag`; a title |
 | `goal` | Optional. The node the program ends at; every other node must lead to it |
 | `escalate_to` | Where a raise goes: an ask route, `person:<handle>`, `role:<name>` or `team` (20.2) |
+| `lead` | Optional. The session that leads the program, `session:<name>`. While the session view shows it stalled or stopped, `lead_down` counts once in drift at the raise threshold and one ask goes to `escalate_to` (docs/drift.md) |
 | `lanes` | Named groups of sessions (`<name>: [session:<name>, ...]`) a node may be handed to on reassignment |
 | `grants` | The actions the reconciler takes, from `wake`, `reassign`, `raise`. Default `[wake, raise]`. Anything else is a suggestion only |
 | `defaults` | `expect` (how long a node takes, default `2h`), `quiet` (the longest gap between artifacts before a node is silent, default `45m`), `reassign_after` (`30m`), `raise_after` (`30m`), `discover` (`false`) |

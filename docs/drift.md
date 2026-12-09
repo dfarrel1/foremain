@@ -29,8 +29,9 @@ verdicts, CI at the last pushed heads, the pin files a pull request moves,
 and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
 `refresh_unprobed` (`crates/workgraph/src/actual.rs`,
 `crates/foremain/src/dag/read.rs`); `owner_down` for a stalled or stopped
-session; `foremain dag order` with `claims.jsonl` and `order_unacked`.
-Designed, not built: the merge queue, a missing owner, `lead_down`, stage
+session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
+`lead_down` for the graph's `lead` session.
+Designed, not built: the merge queue, a missing owner, stage
 claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
 order is at the end of this page.
@@ -179,7 +180,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
-| `lead_down` | `owner_down` for the session `escalate_to` names | raise (7.6) | card on every surface; never typed into a shell |
+| `lead_down` | the session the graph's `lead: session:<name>` names is stalled or stopped in the session view; counted once for the program as `lead:<name>`, not per node, and the ledger's `lead` is 1 (written) | raise (7.6) | one ask to `escalate_to` while it stays down, a new one after it comes back and falls again; never typed into a shell |
 | `untracked_order` | a claim or order names a node id the graph does not have | wake (3.3) | card: add the node with owner and done-test, or drop the order |
 
 The bits are `−log₂` of the threshold, so they follow the graph's own
@@ -220,7 +221,10 @@ Every status carries the parts, which add up to the whole: the excess per
 class, the three most surprising nodes, the count of provisional nodes, and a
 ledger that must balance:
 
-`counted + unscored + waiting + not_verified + done_before_window = nodes`
+`counted + unscored + waiting + not_verified + done_before_window = nodes + lead`
+
+`lead` is 1 while the graph's lead session is down, and is counted with the
+nodes; otherwise 0.
 
 `unscored` is a node with nothing to score: no kind and no difference, or a
 finished node whose start is unknown. `not_verified` is an open node whose
@@ -329,7 +333,7 @@ repositories:
    pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
    The merge queue follows.
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
-   stopped session, `dag order` and `order_unacked` (written); `dag claim`,
-   `lead_down` (designed).
+   stopped session, `dag order` and `order_unacked`, `lead_down` (written);
+   `dag claim` (designed).
 5. Remedies, `dag take` and root-cause items.
 6. The other numbers.

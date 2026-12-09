@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::dist::Fit;
-use super::reconcile::{NodeStatus, Outcome, Status};
+use super::reconcile::{LeadStatus, NodeStatus, Outcome, Status};
 use foremain_core::time::utc_seconds;
 
 /// Most bits one node contributes: a one in a million event.
@@ -77,6 +77,9 @@ pub enum Class {
     /// An order was delivered and nothing for the node followed within
     /// `ack_within`: `−log₂` of the wake threshold.
     OrderUnacked,
+    /// The graph's `lead` session is stalled or stopped: `−log₂` of the
+    /// raise threshold. Counted once for the program, not per node.
+    LeadDown,
 }
 
 impl Class {
@@ -93,6 +96,7 @@ impl Class {
             Class::RefreshUnprobed => "refresh_unprobed",
             Class::OwnerDown => "owner_down",
             Class::OrderUnacked => "order_unacked",
+            Class::LeadDown => "lead_down",
         }
     }
 }
@@ -208,7 +212,7 @@ pub struct Part {
 }
 
 /// Where every node went: `counted + unscored + waiting + not_verified +
-/// done_before_window = nodes`.
+/// done_before_window = nodes + lead`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Ledger {
     /// Every node of the status.
@@ -224,13 +228,21 @@ pub struct Ledger {
     pub not_verified: usize,
     /// Finished before the window.
     pub done_before_window: usize,
+    /// 1 when the lead session is down and counted with the nodes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lead: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Ledger {
     /// Whether the parts add up to the nodes.
     pub fn balances(&self) -> bool {
         self.counted + self.unscored + self.waiting + self.not_verified + self.done_before_window
-            == self.nodes
+            == self.nodes + self.lead
     }
 }
 
@@ -308,6 +320,23 @@ pub fn drift(nodes: &[NodeStatus], window: i64, wake: f64) -> Drift {
         window,
         listed_from: bits(wake),
         table_version: TABLE_VERSION,
+    }
+}
+
+impl Drift {
+    /// Count a down lead as one more entry, under `id`.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn count_lead(&mut self, id: &str, s: &Surprise) {
+        let k = self.ledger.counted as f64;
+        self.bits = (self.bits * k + s.excess) / (k + 1.0);
+        self.mean_bits = (self.mean_bits * k + s.bits) / (k + 1.0);
+        let p = self.by_class.entry(s.class).or_default();
+        p.n += 1;
+        p.excess += s.excess;
+        self.ledger.counted += 1;
+        self.ledger.lead = 1;
+        self.top.insert(0, id.to_owned());
+        self.top.truncate(3);
     }
 }
 
@@ -530,6 +559,14 @@ pub fn differences(s: &Status, d: &Drift) -> Vec<Difference> {
             rung: n.rung,
         })
         .collect();
+    if let Some((l, x)) = s
+        .lead
+        .as_ref()
+        .and_then(|l| l.surprise.as_ref().map(|x| (l, x)))
+        .filter(|(_, x)| x.bits >= d.listed_from)
+    {
+        out.push(lead_difference(l, x, s.at));
+    }
     out.sort_by(|a, b| {
         b.surprise
             .bits
@@ -537,6 +574,23 @@ pub fn differences(s: &Status, d: &Drift) -> Vec<Difference> {
             .then_with(|| a.id.cmp(&b.id))
     });
     out
+}
+
+fn lead_difference(l: &LeadStatus, x: &Surprise, at: i64) -> Difference {
+    Difference {
+        id: l.id(),
+        title: format!("the lead session {}", l.session),
+        owner: l.session.clone(),
+        owner_state: l.state.clone(),
+        outcome: Outcome::Diverged,
+        age: l.down_since.map_or(0, |t| (at - t).max(0)),
+        kind: None,
+        surprise: x.clone(),
+        in_words: in_words(x),
+        evidence: format!("session view: {}", l.state.as_deref().unwrap_or("down")),
+        last: None,
+        rung: u8::from(l.raised) * 3,
+    }
 }
 
 /// The drift report for a status, with the trend of the last `days` days.
@@ -648,6 +702,9 @@ pub fn headline(d: &Drift) -> String {
 
 /// One node in full: what the plan says, what was read, and its surprise.
 pub fn explain(s: &Status, id: &str) -> Option<String> {
+    if let Some(l) = s.lead.as_ref().filter(|l| l.id() == id) {
+        return Some(explain_lead(s, l));
+    }
     let n = s.nodes.iter().find(|n| n.id == id)?;
     let mut out = format!("{} ({}): {}\n", n.id, utc_seconds(s.at), n.title);
     let mut plan = format!("  plan:   owner {}", n.owner);
@@ -734,6 +791,35 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
     Some(out)
 }
 
+fn explain_lead(s: &Status, l: &LeadStatus) -> String {
+    let mut out = format!(
+        "{} ({}): the lead session of {}\n  plan:   {} leads the program and is live\n",
+        l.id(),
+        utc_seconds(s.at),
+        s.program,
+        l.session
+    );
+    out.push_str(&format!(
+        "  read:   {}{}\n",
+        l.state
+            .as_deref()
+            .unwrap_or("not in this host's session view (not counted)"),
+        l.down_since
+            .map_or_else(String::new, |t| format!(" since {}", utc_seconds(t))),
+    ));
+    match &l.surprise {
+        Some(x) => out.push_str(&format!(
+            "  surprise: {:.1} bits, {}, {}\n  remedy: a card to escalate_to{}; never typed into a shell\n",
+            x.bits,
+            x.class.word(),
+            in_words(x),
+            if l.raised { " (raised)" } else { "" },
+        )),
+        None => out.push_str("  surprise: none\n"),
+    }
+    out
+}
+
 /// A probability in words, as a count: `slower than 19 of 20 of its kind`.
 pub fn in_words(s: &Surprise) -> String {
     let odds = 2f64.powf(s.bits);
@@ -755,6 +841,7 @@ pub fn in_words(s: &Surprise) -> String {
         Class::RefreshUnprobed => "a pin moved to a target its checks fail at".to_owned(),
         Class::OwnerDown => "its owner's session is stalled or stopped".to_owned(),
         Class::OrderUnacked => "an order delivered and not acknowledged".to_owned(),
+        Class::LeadDown => "the program's lead session is stalled or stopped".to_owned(),
     }
 }
 
@@ -870,6 +957,7 @@ mod tests {
                 waiting: 1,
                 not_verified: 1,
                 done_before_window: 1,
+                lead: 0,
             }
         );
         assert!(d.ledger.balances());
