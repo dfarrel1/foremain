@@ -41,11 +41,8 @@ pub(crate) struct Config {
 
 pub(crate) fn config(env: &HookEnv) -> Config {
     let mut c = Config::default();
-    if let Some(dir) = env.config_dir() {
-        let text = std::fs::read_to_string(dir.join("foremain/config.yaml")).unwrap_or_default();
-        let v: serde_norway::Value =
-            serde_norway::from_str(&text).unwrap_or(serde_norway::Value::Null);
-        if let Some(i) = v.get("inchworm") {
+    {
+        if let Some(i) = env.user_config().section("inchworm") {
             let s = |k: &str| {
                 i.get(k)
                     .and_then(serde_norway::Value::as_str)
