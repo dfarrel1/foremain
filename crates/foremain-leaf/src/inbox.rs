@@ -9,7 +9,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::errors::Refusal;
@@ -22,12 +22,12 @@ pub const MAX_EVENTS: u64 = 10_000;
 
 /// An answer as a viewer or the terminal sends it, before the receiver
 /// stamps it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Incoming {
     /// The control's id.
     pub control: String,
     /// The control's kind, when the sender names it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<Kind>,
     /// The value.
     pub value: Value,
