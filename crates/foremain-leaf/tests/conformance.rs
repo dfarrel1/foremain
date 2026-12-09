@@ -144,3 +144,48 @@ fn a_one_mib_page_builds_and_checks_in_under_a_second() {
         "build {built:?}, check {checked:?}"
     );
 }
+
+/// Found by `fuzz/fuzz_targets/leaf_check.rs`: a hand-written page with no
+/// <head> and no </body> was stamped with neither the policy nor the runtime.
+#[test]
+fn a_page_without_head_or_body_is_stamped_whole() {
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/leaf-conformance/source/hand-written.html"),
+    )
+    .unwrap();
+    let bare = src
+        .replace("<head>\n", "")
+        .replace("</head>\n", "")
+        .replace("<meta charset=\"utf-8\">\n", "")
+        .replace("<body>\n", "")
+        .replace("</body>\n", "")
+        .replace("</html>\n", "");
+    assert!(!bare.contains("<head") && !bare.contains("</body"));
+    let stamped = build::hand_written(&bare, false).unwrap();
+    let r = page::check(&stamped);
+    assert!(r.ok, "{:?}", r.refusals);
+}
+
+/// A tag that never reaches its `>` swallows what follows; `check` names it
+/// rather than only the runtime it swallowed.
+#[test]
+fn a_tag_never_closed_is_refused_where_it_starts() {
+    let src = fs::read_to_string(corpus("pass")[0].clone()).unwrap();
+    for (broken, line_has) in [
+        (src.replacen("</h1>", "</h1", 1), "</h1"),
+        (
+            src.replacen("</script>\n</body>", "</script\n</body>", 1),
+            "</script",
+        ),
+        (format!("{src}<p"), "<p"),
+    ] {
+        let r = page::check(&broken);
+        let f = r
+            .refusals
+            .iter()
+            .find(|f| f.code == "LEAF-001")
+            .unwrap_or_else(|| panic!("{line_has}: {:?}", r.refusals));
+        assert!(f.message.contains(line_has), "{}", f.message);
+    }
+}
