@@ -94,7 +94,7 @@ fn rows(ctx: &Ctx) -> Vec<Row> {
 /// works in (its `repo`, else the repository around its `cwd`), with their
 /// checks. A repository whose forge cannot be asked gives one line saying
 /// why; one with no remote, or a forge with no pull requests, gives none.
-fn prs(rows: &[Row]) -> Vec<PrLine> {
+fn prs(rows: &[Row], vars: &foremain_sys::ctx::Vars) -> Vec<PrLine> {
     let mut seen = BTreeSet::new();
     let repos: Vec<crate::tools::common::Repo> = rows
         .iter()
@@ -110,7 +110,7 @@ fn prs(rows: &[Row]) -> Vec<PrLine> {
         let Some(remote) = repo.remotes().into_iter().next() else {
             continue;
         };
-        let d = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config) {
+        let d = match crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config, vars) {
             Ok(d) => d,
             Err(e) => {
                 out.push(PrLine {
@@ -175,7 +175,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         }
     };
     let rows = rows(&ctx);
-    let prs = prs(&rows);
+    let prs = prs(&rows, ctx.env.vars());
     let lines = status_board::lines(&rows, &prs);
     if m.get_flag("json") {
         let doc = serde_json::json!({ "lines": lines, "prs": prs });
@@ -241,7 +241,7 @@ fn post(ctx: &Ctx, bus: &str, topic: &str, to: Option<&str>, msg: String) -> Res
 
 /// Post the status when a line differs from the last post.
 fn status_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<Option<usize>, String> {
-    let lines = status_board::lines(rows, &prs(rows));
+    let lines = status_board::lines(rows, &prs(rows, ctx.env.vars()));
     let path = ctx.keeper_dir().join("status.last");
     let before: Vec<String> = std::fs::read_to_string(&path)
         .ok()

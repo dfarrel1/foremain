@@ -890,7 +890,7 @@ fn merge_check(repo: &Repo, branch: &str) -> MergeCheck {
 /// merge defeats it). Local remotes are never asked; a forge that cannot be
 /// asked counts as no PR. The forge is the repo's (design 21.3): GitHub
 /// through `gh`, Forgejo or Gitea through their API.
-fn merged_via_pr(repo: &Repo, branch: &str) -> bool {
+fn merged_via_pr(repo: &Repo, vars: &foremain_sys::ctx::Vars, branch: &str) -> bool {
     let dir = repo.main_root.as_deref().unwrap_or(&repo.root);
     for remote in remotes_with_trunk(repo) {
         let Some(url) = git_out(&repo.root, &["remote", "get-url", &remote]) else {
@@ -899,7 +899,7 @@ fn merged_via_pr(repo: &Repo, branch: &str) -> bool {
         if rules::remote_slug(&url).is_none() {
             continue;
         }
-        let Ok(d) = crate::forge_cmd::detect_for(dir, &remote, &repo.config) else {
+        let Ok(d) = crate::forge_cmd::detect_for(dir, &remote, &repo.config, vars) else {
             continue;
         };
         if let Ok(Some(_)) = d.forge.merged_proof(branch, None) {
@@ -942,7 +942,7 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
             "  done-when: not checked; released with --allow-unmerged: {allow}"
         );
     }
-    let verdict = release_verdict(repo, &name, &branch, &allow, io)?;
+    let verdict = release_verdict(repo, &ctx.vars, &name, &branch, &allow, io)?;
     let c = rules::released(
         &t,
         ctx.now,
@@ -1002,6 +1002,7 @@ fn release(m: &ArgMatches, ctx: &Ctx, repo: &Repo, io: &mut Io<'_>) -> Result<u8
 /// run and a reason or a merged PR stands in; `Err` when the release is refused.
 fn release_verdict(
     repo: &Repo,
+    vars: &foremain_sys::ctx::Vars,
     name: &str,
     branch: &str,
     allow: &str,
@@ -1018,7 +1019,7 @@ fn release_verdict(
         }
         MergeCheck::Skipped(why) => {
             // Nothing proves the work merged; a forge's merged PR still can.
-            if !merged_via_pr(repo, branch) {
+            if !merged_via_pr(repo, vars, branch) {
                 return Err(format!(
                     "refused: the merge check could not run ({why}) and no merged PR was found for {branch:?}\n  why: releasing marks the work done, and nothing shows it reached {trunk}\n  fix: fetch or check out {branch:?} so the check can run, then re-run `foremain track release {name}`;\n       if the work was abandoned or landed another way: `foremain track release {name} --allow-unmerged \"<reason>\"`"
                 ));
@@ -1030,7 +1031,7 @@ fn release_verdict(
             None
         }
         MergeCheck::Ran { unmerged, remote } => {
-            let pr = !unmerged.is_empty() && merged_via_pr(repo, branch);
+            let pr = !unmerged.is_empty() && merged_via_pr(repo, vars, branch);
             let v = rules::merge_verdict(unmerged.len(), pr, allow);
             match v {
                 MergeVerdict::Pass if unmerged.is_empty() => say!(
