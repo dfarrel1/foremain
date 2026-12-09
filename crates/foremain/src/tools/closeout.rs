@@ -12,6 +12,8 @@ use foremain_core::git_text;
 
 use foremain_forge::{ErrorKind, Forge, ForgeError, Kind, PrQuery, PrState, StateFilter};
 
+use std::time::Duration;
+
 use super::common::{Repo, git, git_t, net_timeout, refuse};
 
 /// Files larger than this are not read for key material.
@@ -49,9 +51,9 @@ pub fn command() -> Command {
         )
 }
 
-fn check_fetch(repo: &Repo, remote: &str) -> CloseoutCheck {
+fn check_fetch(repo: &Repo, remote: &str, net: Duration) -> CloseoutCheck {
     let t = "fetch";
-    match git_t(&repo.main, &["fetch", "--quiet", remote], net_timeout()) {
+    match git_t(&repo.main, &["fetch", "--quiet", remote], net) {
         Ok(_) => CloseoutCheck::pass("fetch", t, vec![format!("fetched {remote}")]),
         Err(e) => CloseoutCheck::not_run(
             "fetch",
@@ -201,12 +203,13 @@ fn check_track_branches(
     remote: &str,
     trunk: &str,
     track: Option<&str>,
+    net: Duration,
 ) -> CloseoutCheck {
     let t = "remote track/* branches";
     let out = match git_t(
         &repo.main,
         &["ls-remote", remote, "refs/heads/track/*"],
-        net_timeout(),
+        net,
     ) {
         Ok(o) => o,
         Err(e) => {
@@ -460,8 +463,9 @@ fn check_keys(scratch: &Path) -> CloseoutCheck {
 }
 
 /// Run `foremain closeout check`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let cmd = "closeout check";
+    let net = net_timeout(&sys.vars);
     let repo = match Repo::here(cmd) {
         Ok(r) => r,
         Err(code) => return code,
@@ -480,7 +484,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let repo_override = m
         .get_one::<String>("repo")
         .cloned()
-        .or_else(|| std::env::var("GH_REPO").ok().filter(|s| !s.is_empty()));
+        .or_else(|| sys.vars.get("GH_REPO").map(str::to_owned));
     let detected =
         crate::forge_cmd::detect_with(&repo.main, &remote, &repo.config, repo_override.as_deref());
     let forge: Result<&dyn Forge, &ForgeError> = match &detected {
@@ -499,14 +503,14 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let scratch = m
         .get_one::<String>("scratch")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("TMPDIR").map(PathBuf::from))
+        .or_else(|| sys.vars.raw("TMPDIR").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     let checks = vec![
-        check_fetch(&repo, &remote),
+        check_fetch(&repo, &remote, net),
         check_worktrees(&repo, &trunk),
         check_uncommitted(&repo),
         check_open_prs(forge),
-        check_track_branches(&repo, &remote, &trunk, track),
+        check_track_branches(&repo, &remote, &trunk, track, net),
         check_track(&repo, forge, track),
         check_keys(&scratch),
     ];
