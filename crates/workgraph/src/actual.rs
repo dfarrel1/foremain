@@ -86,6 +86,44 @@ pub struct PrFacts {
     /// Review verdicts, any head, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub verdicts: Vec<Verdict>,
+    /// CI at the last pushed heads that have a result, oldest first; read
+    /// for open pull requests only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heads: Vec<HeadRun>,
+    /// Why the pushed heads could not be read.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub heads_error: String,
+    /// Pin files the pull request changes, and the ref each moves to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<PinMove>,
+    /// Why the checks at the head could not be read from the pull request;
+    /// `failed` then comes from the workflow runs at the head, and
+    /// `pending` is empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub checks_error: String,
+}
+
+/// CI at one pushed head: what the workflow runs for that sha show.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HeadRun {
+    /// The head sha.
+    pub sha: String,
+    /// When its first run started (Unix seconds).
+    pub at: i64,
+    /// Jobs that failed at this head, required or not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
+}
+
+/// A pin file the pull request changes (a file whose name ends `.ref`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PinMove {
+    /// The file.
+    pub path: String,
+    /// The ref it moves to, as the diff writes it; empty when the diff
+    /// does not show one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to: String,
 }
 
 /// How a pull request's facts differ from what its reviewers claimed.
@@ -97,6 +135,41 @@ pub enum Finding {
     /// Merged while a `BLOCK` named the merged head, or, on a pull request
     /// that has verdicts, with no `PASS` naming it.
     MergedOverBlock(String),
+    /// Open, and the last two pushed heads with a result each failed a
+    /// check: the owner pushed again without running the gates.
+    RedTwice(String),
+    /// Open, the pull request moves a pin, and a check failed at the latest
+    /// head with a result: the target was not probed before the commit.
+    RefreshUnprobed(String),
+}
+
+impl Finding {
+    /// What the artifacts show.
+    pub fn text(&self) -> &str {
+        match self {
+            Finding::ReadyButRed(t)
+            | Finding::MergedOverBlock(t)
+            | Finding::RedTwice(t)
+            | Finding::RefreshUnprobed(t) => t,
+        }
+    }
+
+    /// The remedy the class carries (docs/drift.md, classes with no
+    /// duration).
+    pub fn remedy(&self) -> &'static str {
+        match self {
+            Finding::ReadyButRed(_) => "card to the claimant and the reviewer",
+            Finding::MergedOverBlock(_) => "card; files its root-cause item",
+            Finding::RedTwice(_) => {
+                "order to the owner: no push until every required check has run \
+                 locally, together, against the target"
+            }
+            Finding::RefreshUnprobed(_) => {
+                "order to the owner: assemble, render and the security checks at \
+                 the target ref before the next commit"
+            }
+        }
+    }
 }
 
 impl PrFacts {
@@ -105,12 +178,58 @@ impl PrFacts {
         self.verdicts.iter().rev().find(|v| v.word != Word::Pending)
     }
 
+    /// The jobs that failed at a pushed head, each required one marked.
+    fn red_at(&self, h: &HeadRun) -> Vec<String> {
+        h.failed
+            .iter()
+            .map(|f| match &self.required {
+                Some(req) if req.contains(f) => format!("{f}, required"),
+                _ => f.clone(),
+            })
+            .collect()
+    }
+
     /// The differences between the claims and the facts.
     pub fn findings(&self) -> Vec<Finding> {
         let mut out = Vec::new();
         let head = self.head.to_ascii_lowercase();
         match self.state.as_str() {
             "OPEN" => {
+                let red: Vec<(&HeadRun, Vec<String>)> =
+                    self.heads.iter().map(|h| (h, self.red_at(h))).collect();
+                if let [.., (a, ra), (b, rb)] = &red[..]
+                    && !ra.is_empty()
+                    && !rb.is_empty()
+                {
+                    out.push(Finding::RedTwice(format!(
+                        "red at {} ({}) and then at {} ({})",
+                        short(&a.sha),
+                        ra.join("; "),
+                        short(&b.sha),
+                        rb.join("; ")
+                    )));
+                }
+                if let Some((b, rb)) = red.last().filter(|(_, r)| !r.is_empty())
+                    && !self.pins.is_empty()
+                {
+                    let moves: Vec<String> = self
+                        .pins
+                        .iter()
+                        .map(|p| {
+                            if p.to.is_empty() {
+                                p.path.clone()
+                            } else {
+                                format!("{} to {}", p.path, short(&p.to))
+                            }
+                        })
+                        .collect();
+                    out.push(Finding::RefreshUnprobed(format!(
+                        "moves {}; red at {} ({})",
+                        moves.join(", "),
+                        short(&b.sha),
+                        rb.join("; ")
+                    )));
+                }
                 if let Some(v) = self.latest_claim().filter(|v| v.word == Word::Pass) {
                     if v.sha != head {
                         out.push(Finding::ReadyButRed(format!(
@@ -214,6 +333,68 @@ mod tests {
             sha: sha.into(),
             at,
         }
+    }
+
+    fn hr(sha: &str, failed: &[&str]) -> HeadRun {
+        HeadRun {
+            sha: sha.into(),
+            at: 0,
+            failed: failed.iter().map(|f| (*f).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn two_red_heads_in_a_row_differ_and_a_green_head_between_clears_it() {
+        let mut p = facts("OPEN", H2, vec![]);
+        p.required = Some(vec!["render-diff".into()]);
+        p.heads = vec![
+            hr(H1, &["render-diff", "embargo"]),
+            hr(H2, &["render-diff"]),
+        ];
+        let f = p.findings();
+        assert!(matches!(f[..], [Finding::RedTwice(_)]), "{f:?}");
+        assert_eq!(
+            f[0].text(),
+            "red at 7594ff2ced (render-diff, required; embargo) and then at 88209b2ea5 (render-diff, required)"
+        );
+        p.heads = vec![
+            hr(H1, &["render-diff"]),
+            hr(H2, &[]),
+            hr(H1, &["render-diff"]),
+        ];
+        assert_eq!(p.findings(), vec![]);
+        // A failed check that is not required still makes the head red.
+        p.heads = vec![hr(H1, &["embargo"]), hr(H2, &["docs"])];
+        assert!(matches!(p.findings()[..], [Finding::RedTwice(_)]));
+        // Merged: history, not a current difference.
+        p.state = "MERGED".into();
+        assert!(
+            !p.findings()
+                .iter()
+                .any(|f| matches!(f, Finding::RedTwice(_)))
+        );
+    }
+
+    #[test]
+    fn a_pin_move_red_at_the_latest_head_is_an_unprobed_refresh() {
+        let mut p = facts("OPEN", H2, vec![]);
+        p.required = Some(vec!["render-diff".into()]);
+        p.pins = vec![PinMove {
+            path: "goatcore.ref".into(),
+            to: H1.into(),
+        }];
+        p.heads = vec![hr(H2, &["render-diff"])];
+        let f = p.findings();
+        assert!(matches!(f[..], [Finding::RefreshUnprobed(_)]), "{f:?}");
+        assert_eq!(
+            f[0].text(),
+            "moves goatcore.ref to 7594ff2ced; red at 88209b2ea5 (render-diff, required)"
+        );
+        p.heads = vec![hr(H1, &["render-diff"]), hr(H2, &[])];
+        assert_eq!(p.findings(), vec![]);
+        p.pins.clear();
+        p.heads = vec![hr(H2, &["render-diff"])];
+        assert_eq!(p.findings(), vec![]);
     }
 
     fn facts(state: &str, head: &str, verdicts: Vec<Verdict>) -> PrFacts {

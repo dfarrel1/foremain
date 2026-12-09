@@ -65,6 +65,12 @@ pub enum Class {
     /// Merged over a `BLOCK`, or with no `PASS` at the merged head on a
     /// pull request that has verdicts: `−log₂` of the raise threshold.
     MergedOverBlock,
+    /// The last two pushed heads each failed a required check: `−log₂` of
+    /// the reassign threshold.
+    RedTwice,
+    /// The pull request moves a pin and its latest head failed a required
+    /// check: `−log₂` of the wake threshold.
+    RefreshUnprobed,
 }
 
 impl Class {
@@ -77,6 +83,8 @@ impl Class {
             Class::Unowned => "unowned",
             Class::ReadyButRed => "ready_but_red",
             Class::MergedOverBlock => "merged_over_block",
+            Class::RedTwice => "red_twice",
+            Class::RefreshUnprobed => "refresh_unprobed",
         }
     }
 }
@@ -689,6 +697,16 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
         )),
         None => out.push_str("  surprise: not scored\n"),
     }
+    for f in
+        n.pr.as_ref()
+            .map_or_default(crate::actual::PrFacts::findings)
+    {
+        out.push_str(&format!(
+            "  differs: {}\n  remedy: {}\n",
+            f.text(),
+            f.remedy()
+        ));
+    }
     Some(out)
 }
 
@@ -709,6 +727,8 @@ pub fn in_words(s: &Surprise) -> String {
         Class::Unowned => "no owner".to_owned(),
         Class::ReadyButRed => "a PASS the pull request does not bear out".to_owned(),
         Class::MergedOverBlock => "merged without a PASS at the merged head".to_owned(),
+        Class::RedTwice => "red at two pushed heads in a row".to_owned(),
+        Class::RefreshUnprobed => "a pin moved to a target its checks fail at".to_owned(),
     }
 }
 
