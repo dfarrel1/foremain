@@ -152,7 +152,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
         command: |s| Command::new(s.name).about(s.about).arg(output::json_flag()),
-        run: |m, ctx, _| Code::Process(doctor::run(m.get_flag("json"), ctx)),
+        run: |m, ctx, io| Code::Injected(doctor::run(m.get_flag("json"), ctx, io)),
     },
     CommandSpec {
         name: "adapter",
@@ -416,7 +416,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
         verbs: &["check"],
         command: |_| code_claims_cmd::command(),
-        run: |m, _, _| Code::Process(code_claims_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(code_claims_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "scan",
@@ -424,7 +424,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
         command: |_| scan_cmd::command(),
-        run: |m, _, _| Code::Process(scan_cmd::run(m)),
+        run: |m, _, io| Code::Injected(scan_cmd::run(m, io)),
     },
     CommandSpec {
         name: "converge",
@@ -870,10 +870,12 @@ pub enum Code {
 }
 
 /// Parse `args` and run the command against supplied surroundings; returns
-/// the exit code. Tests call this for `track`, `config`, `adopt` and
-/// `ci track-lint`, which read everything from `ctx` and write to `io`.
-/// Other commands run against the process's own surroundings, and their
-/// exit code is reported as 0, 2 (not built) or 1.
+/// the exit code. A command whose row returns [`Code::Injected`] (`track`,
+/// `issue`, `config`, `adopt`, `doctor`, `code-claims`, `scan`,
+/// `ci track-lint`, `ci no-personal` and `ci ascii-art`) writes only to
+/// `io`. Other commands run against the process's
+/// own surroundings, and their exit code is reported as 0, 2 (not built)
+/// or 1.
 pub fn run_with(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> u8 {
     match run_inner(args, ctx, io) {
         Code::Injected(c) => c,
@@ -959,7 +961,7 @@ fn ci_run(gm: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
     if let Some(code) = tools::dispatch("ci", gm.subcommand(), gm, ctx) {
         return Code::Process(code);
     }
-    Code::Process(match gm.subcommand() {
+    match gm.subcommand() {
         Some(("ascii-art", am)) => {
             let paths: Vec<String> = am
                 .get_many::<String>("paths")
@@ -969,13 +971,14 @@ fn ci_run(gm: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
                 "diagram" => ascii_art::Mode::Diagram,
                 _ => ascii_art::Mode::Markdown,
             });
-            ascii_art::run_cli(&paths, mode)
+            Code::Injected(ascii_art::run_cli(&paths, mode, io))
         }
         Some(("no-personal", nm)) => {
             if let Some(w) = nm.get_one::<String>("hash-word") {
                 let w = w.to_ascii_lowercase();
                 let h = format!("{:016x}", foremain_core::personal::word_hash(&w));
-                println!(
+                say!(
+                    io.out,
                     "    ({}, 0x{}_{}_{}_{}),",
                     w.len(),
                     &h[0..4],
@@ -983,15 +986,17 @@ fn ci_run(gm: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
                     &h[8..12],
                     &h[12..16]
                 );
-                return Code::Process(ExitCode::SUCCESS);
+                return Code::Injected(0);
             }
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);
-            no_personal::run_cli(
+            Code::Injected(no_personal::run_cli(
                 root,
                 nm.get_one::<String>("needles").map(String::as_str),
                 nm.get_flag("json"),
-            )
+                ctx,
+                io,
+            ))
         }
-        _ => unbuilt("ci", gm),
-    })
+        _ => Code::Process(unbuilt("ci", gm)),
+    }
 }
