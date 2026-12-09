@@ -210,6 +210,10 @@ pub struct NodeRun {
     /// per red head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remedy: Option<String>,
+    /// When the unacknowledged order last acted on was delivered: it was
+    /// re-delivered, or, a re-delivery itself, raised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ack_remedy: Option<i64>,
 }
 
 /// A node added because an artifact named a pull request no node names.
@@ -1008,6 +1012,11 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
                 );
             }
         }
+        // After this pass's artifacts, so one that acknowledges the order
+        // is seen.
+        if !taken {
+            ack_step(g, n, run, inp, &mut actions, &mut log);
+        }
         if run.outcome != before {
             log(
                 &n.id,
@@ -1272,6 +1281,91 @@ fn remedy_step(
             node: n.id.clone(),
             text: format!("order {to} ({key}): needs the wake grant"),
         });
+    }
+}
+
+/// The remedy of `order_unacked` (docs/drift.md): an order not
+/// acknowledged within `ack_within` is re-delivered once by the wake path
+/// and recorded as an order whose `remedy` is `redeliver@<first delivery>`;
+/// a re-delivery not acknowledged either is raised once to `escalate_to`.
+/// Without the grant, a suggestion.
+fn ack_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(o) = inp.orders.get(&n.id) else {
+        return;
+    };
+    if !unacked(g, n, run, Some(o), inp.now)
+        || run.ack_remedy == Some(o.at)
+        || actions
+            .iter()
+            .any(|a| matches!(a, Action::Order { node, .. } if *node == n.id))
+    {
+        return;
+    }
+    let first = o
+        .remedy
+        .as_deref()
+        .and_then(|r| r.strip_prefix("redeliver@"))
+        .and_then(|t| t.parse::<i64>().ok());
+    match first {
+        None if g.granted(Grant::Wake) => {
+            run.ack_remedy = Some(o.at);
+            log(&n.id, "order", format!("redeliver to {}", o.to));
+            actions.push(Action::Order {
+                node: n.id.clone(),
+                to: o.to.clone(),
+                text: format!(
+                    "[dag {}] Not acknowledged since {}, delivered again: {}",
+                    g.program,
+                    utc_seconds(o.at),
+                    o.text
+                ),
+                remedy: format!("redeliver@{}", o.at),
+            });
+        }
+        None => actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!("re-deliver the order to {}: needs the wake grant", o.to),
+        }),
+        Some(first) if g.granted(Grant::Raise) => {
+            run.ack_remedy = Some(o.at);
+            log(&n.id, "raise", format!("order to {} not acknowledged", o.to));
+            actions.push(Action::Raise {
+                node: n.id.clone(),
+                route: if g.escalate_to.is_empty() {
+                    "self".to_owned()
+                } else {
+                    g.escalate_to.clone()
+                },
+                title: format!("{}: {} order not acknowledged", g.program, n.id),
+                why: format!(
+                    "An order for {} went to {} at {} and again at {}; nothing for {} followed either time.",
+                    n.id,
+                    o.to,
+                    utc_seconds(first),
+                    utc_seconds(o.at),
+                    n.id
+                ),
+                options: vec![
+                    "*I will reach the owner".into(),
+                    "Reassign the node".into(),
+                    "Drop the order".into(),
+                ],
+            });
+        }
+        Some(_) => actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!(
+                "the order to {} is not acknowledged after re-delivery: raising it needs the raise grant",
+                o.to
+            ),
+        }),
     }
 }
 
@@ -3390,6 +3484,104 @@ mod tests {
         .unwrap();
         let errs = crate::validate::problems(&g, "");
         assert!(errs.iter().any(|e| e.contains("lead")), "{errs:?}");
+    }
+
+    #[test]
+    fn an_unacked_order_is_delivered_again_once_then_raised_once() {
+        use crate::actual::Order;
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {ack_within: 2m, quiet: 3h}\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let order = Order {
+            node: "a".into(),
+            claim: "order".into(),
+            to: "session:w1".into(),
+            at: T0,
+            by: "person:ana".into(),
+            text: "[dag k] Order for a. Acknowledge by naming a on the bus.".into(),
+            delivery: "typed into w1".into(),
+            remedy: None,
+        };
+        let orders_and_raises = |p: &Pass| -> Vec<Action> {
+            p.actions
+                .iter()
+                .filter(|a| matches!(a, Action::Order { .. } | Action::Raise { .. }))
+                .cloned()
+                .collect()
+        };
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let mut i = at(T0 + 3 * M);
+        i.orders.insert("a".into(), order.clone());
+        let p1 = reconcile(&g, &p0.state, &i);
+        let acts = orders_and_raises(&p1);
+        match &acts[..] {
+            [
+                Action::Order {
+                    to, text, remedy, ..
+                },
+            ] => {
+                assert_eq!(to, "session:w1");
+                assert_eq!(remedy, &format!("redeliver@{T0}"));
+                assert!(
+                    text.contains("delivered again: [dag k] Order for a"),
+                    "{text}"
+                );
+            }
+            a => panic!("{a:?}"),
+        }
+        // The same order again: nothing more.
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p1.state, &i)),
+            Vec::<Action>::new()
+        );
+        // The re-delivery, recorded, goes unacknowledged too: one raise.
+        let again = Order {
+            at: T0 + 3 * M,
+            remedy: Some(format!("redeliver@{T0}")),
+            ..order.clone()
+        };
+        i.orders.insert("a".into(), again);
+        i.now = T0 + 6 * M;
+        let p2 = reconcile(&g, &p1.state, &i);
+        match &orders_and_raises(&p2)[..] {
+            [Action::Raise { route, why, .. }] => {
+                assert_eq!(route, "person:ana");
+                assert!(why.contains("again at"), "{why}");
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p2.state, &i)),
+            Vec::<Action>::new()
+        );
+        // An artifact for the node acknowledges it: nothing at all.
+        let mut j = at(T0 + 3 * M);
+        j.orders.insert("a".into(), order.clone());
+        j.artifacts
+            .extend([art("a", T0 + M, ArtifactKind::Bus, "w1")]);
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p0.state, &j)),
+            Vec::<Action>::new()
+        );
+        // Without the grants: suggestions.
+        let g = WorkGraph {
+            grants: vec![],
+            ..g
+        };
+        let p = reconcile(&g, &p0.state, &at(T0 + 3 * M));
+        assert_eq!(orders_and_raises(&p), Vec::<Action>::new());
+        let mut i = at(T0 + 3 * M);
+        i.orders.insert("a".into(), order);
+        let p = reconcile(&g, &p0.state, &i);
+        assert!(
+            p.status
+                .suggestions
+                .iter()
+                .any(|s| s.contains("re-deliver the order to session:w1: needs the wake grant")),
+            "{:?}",
+            p.status.suggestions
+        );
     }
 
     #[test]
