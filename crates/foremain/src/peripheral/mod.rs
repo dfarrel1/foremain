@@ -126,11 +126,6 @@ pub fn run(gm: &ArgMatches) -> ExitCode {
     }
 }
 
-/// The launchd label of the resource watch.
-pub const WATCH_LABEL: &str = "foremain.resources-watch";
-/// Its systemd user unit.
-pub const WATCH_UNIT: &str = "foremain-resources-watch.service";
-
 fn resources_cmd(m: &ArgMatches) -> ExitCode {
     let ctx = match crate::sessions::ctx::Ctx::from_process() {
         Ok(c) => c,
@@ -170,18 +165,12 @@ fn resources_cmd(m: &ArgMatches) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            let unit = crate::sessions::keeper::user_unit(
-                &ctx,
+            let unit = ctx.service_unit(
+                &foremain_sys::service::RESOURCES_WATCH,
                 cfg!(target_os = "macos"),
                 &bin,
                 crate::sessions::uid(),
-                &crate::sessions::keeper::UnitSpec {
-                    label: WATCH_LABEL,
-                    systemd: WATCH_UNIT,
-                    args: &["peripheral", "resources", "watch"],
-                    description: "foremAIn resource watch (headroom warnings, build machine readings)",
-                    log: ctx.state.join("resources-watch.log"),
-                },
+                ctx.state.join("resources-watch.log"),
             );
             crate::sessions::unit_verb(
                 "peripheral resources service",

@@ -10,6 +10,8 @@
 //!   directories, logs capped by size, reads with a size limit, and a file's
 //!   modification time.
 //! - [`proc`]: child processes with a timeout and collected output.
+//! - [`service`]: the launchd agents and systemd user units foremAIn
+//!   installs, from one generator.
 //!
 //! Nothing here knows about sessions, guards or harnesses.
 //!
@@ -24,3 +26,4 @@ pub mod ctx;
 pub mod fsx;
 pub mod paths;
 pub mod proc;
+pub mod service;
