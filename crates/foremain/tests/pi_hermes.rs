@@ -3,7 +3,7 @@
 //! - Golden hook input and output for each harness: what the pi extension
 //!   and Hermes's shell hooks send, and what foremAIn prints back.
 //! - Every row of the 5.1 pi/Hermes table that a test can reach without the
-//!   real harness: guards (the 285-case corpus runs through both in
+//!   real harness: guards (the 277-case corpus runs through both in
 //!   `parity_guards.rs`), bus delivery, session presence in the registry,
 //!   asks delivered on the next prompt, cold start at session start, the
 //!   `AGENTS.md` skills block, and `foremain adapter install|uninstall|status`.

@@ -4,7 +4,7 @@ Which harness versions each adapter is written against, how each harness's event
 
 ## Adapter targets
 
-"Golden tests" means recorded hook input and output, the 285-case guard corpus through the harness's tool-call input, and install, uninstall and status on fixture files, all in CI on every PR. "Real-harness check" is `cargo xtask harness-check <harness>` against the installed harness with a local model, on release and manual dispatch (design 17); it is designed, not built. Until it passes for a harness, that adapter is written, not built (design section 3's status words).
+"Golden tests" means recorded hook input and output, the 277-case guard corpus through the harness's tool-call input, and install, uninstall and status on fixture files, all in CI on every PR. "Real-harness check" is `cargo xtask harness-check <harness>` against the installed harness with a local model, on release and manual dispatch (design 17); it is designed, not built. Until it passes for a harness, that adapter is written, not built (design section 3's status words).
 
 | Harness | Version targeted | Hook mechanism | Status |
 |---|---|---|---|

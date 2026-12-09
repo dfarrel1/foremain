@@ -5,8 +5,8 @@ description: "Close out a session or track with a checked verdict. Run the clean
 
 # Closeout: a checked verdict and a record
 
-If `FOREMAIN_CLOSEOUT_PROTOCOL=off` (or the older `AGENT_CLOSEOUT_PROTOCOL=off`)
-is set, stop and say so. The protocol exists
+If `FOREMAIN_CLOSEOUT_PROTOCOL=off` is set, stop and say so.
+The protocol exists
 because a session can believe it finished when it did not.
 
 Four parts, always all four: the verdict, corrections and mechanisms, the
