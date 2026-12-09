@@ -158,7 +158,7 @@ impl Env {
                 .ok_or("HOME is not an absolute path")?
                 .join("src/github.com"),
         };
-        let max_tier = max_tier(&config.join("foremain/config.yaml"))?;
+        let max_tier = max_tier(&crate::user_config::load(&ctx.vars))?;
         Ok(Env {
             state: state.join("fun"),
             pack_dirs: pack_dirs.into_iter().filter(|d| d.is_dir()).collect(),
@@ -171,26 +171,19 @@ impl Env {
 }
 
 /// `fun.max_tier` from `config.yaml`, as a rank in [`fun::TIERS`].
-pub(crate) fn max_tier(config: &Path) -> Result<usize, String> {
-    let text = match std::fs::read_to_string(config) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("{}: {e}", config.display())),
-    };
-    let v: serde_norway::Value = if text.trim().is_empty() {
-        serde_norway::Value::Null
-    } else {
-        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", config.display()))?
-    };
-    let tier = v
-        .get("fun")
+pub(crate) fn max_tier(l: &crate::user_config::Loaded) -> Result<usize, String> {
+    let c = l.required()?;
+    let tier = c
+        .section("fun")
         .and_then(|f| f.get("max_tier"))
         .and_then(serde_norway::Value::as_str)
         .unwrap_or(fun::DEFAULT_MAX_TIER);
     fun::tier_rank(tier).ok_or_else(|| {
         format!(
             "{}: fun.max_tier {tier:?} is not a tier; use one of {}",
-            config.display(),
+            l.path
+                .as_deref()
+                .map_or_else(|| "config.yaml".into(), Path::to_string_lossy),
             fun::TIERS.join(", ")
         )
     })
