@@ -41,108 +41,50 @@ const EXIT_REFUSED: u8 = 1;
 const EXIT_NOT_PAGE: u8 = 2;
 const EXIT_TIMED_OUT: u8 = 4;
 
-fn json_flag() -> Arg {
-    Arg::new("json")
-        .long("json")
-        .action(ArgAction::SetTrue)
-        .help("Print the result as JSON")
+/// One clap argument from a verb's parameter.
+fn arg(p: &foremain_leaf::verbs::Param) -> Arg {
+    use foremain_leaf::verbs::Takes;
+    let mut a = Arg::new(p.name).help(p.help);
+    if let Some(v) = p.value_name {
+        a = a.value_name(v);
+    }
+    a = match p.takes {
+        Takes::Positional(required) => a.required(required),
+        Takes::Many => a.num_args(0..),
+        Takes::Flag => a.long(p.name).action(ArgAction::SetTrue),
+        Takes::Text => a.long(p.name),
+        Takes::Number => a.long(p.name).value_parser(clap::value_parser!(u64)),
+        Takes::Port => a.long(p.name).value_parser(clap::value_parser!(u16)),
+    };
+    if let Some(c) = p.short {
+        a = a.short(c);
+    }
+    if let Some(d) = p.default {
+        a = a.default_value(d);
+    }
+    a
 }
 
-fn page_arg(help: &'static str) -> Arg {
-    Arg::new("page")
-        .required(true)
-        .value_name("PAGE")
-        .help(help)
-}
-
-fn timeout_arg() -> Arg {
-    Arg::new("timeout")
-        .long("timeout")
-        .value_name("DURATION")
-        .default_value("30m")
-        .help("How long to wait: 90s, 30m, 2h")
-}
-
-fn since_arg() -> Arg {
-    Arg::new("since")
-        .long("since")
-        .value_name("SEQ")
-        .value_parser(clap::value_parser!(u64))
-        .help("Only events after this seq")
-}
-
-/// The `leaf` command.
+/// The `leaf` command, built from the verb list (`foremain_leaf::verbs`).
 pub fn command() -> Command {
-    Command::new("leaf")
+    let mut c = Command::new("leaf")
         .about("Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/foreleaf.md)")
-        .subcommand_required(true)
-        .subcommand(
-            Command::new("build")
-                .about("Make a page from data and a template, or stamp a hand-written page with the runtime and its policy")
-                .arg(Arg::new("page").value_name("PAGE").help("A hand-written page to stamp (- for stdin)"))
-                .arg(Arg::new("data").long("data").value_name("JSON|-").help("The page's data: a JSON file, or - for stdin"))
-                .arg(Arg::new("template").long("template").value_name("NAME|FILE").help("approve, choose, report, or a template file"))
-                .arg(Arg::new("out").short('o').long("out").value_name("FILE").help("Write the page here (default stdout)"))
-                .arg(Arg::new("rebind").long("rebind").action(ArgAction::SetTrue).help("Rewrite every bound text from the data block"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("check")
-                .about("Verify a page; every refusal prints a code, a line and its fix")
-                .arg(page_arg("The page (- for stdin)"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("get")
-                .about("Read a page as data, without a browser")
-                .arg(page_arg("The page (- for stdin)"))
-                .arg(Arg::new("data").long("data").action(ArgAction::SetTrue).help("Only the data block"))
-                .arg(Arg::new("manifest").long("manifest").action(ArgAction::SetTrue).help("Only the manifest"))
-                .arg(Arg::new("digest").long("digest").action(ArgAction::SetTrue).help("Only the digest, sha256:<hex>"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("open")
-                .about("Serve the page on loopback, collect answers in its inbox, print the submitted answer and exit")
-                .arg(page_arg("The page"))
-                .arg(Arg::new("phone").long("phone").action(ArgAction::SetTrue).help("Print the address under serve.origin, with a QR code, for a phone on the private network"))
-                .arg(timeout_arg())
-                .arg(Arg::new("port").long("port").value_name("PORT").value_parser(clap::value_parser!(u16)).help("Loopback port (default 4174; 0 picks a free one)"))
-                .arg(since_arg().help("Return a submit after this seq (default: the inbox's last, so only a new answer)"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("wait")
-                .about("Block until the page's inbox holds a submitted answer, and print it")
-                .arg(page_arg("The page, or its digest"))
-                .arg(timeout_arg())
-                .arg(since_arg())
-                .arg(Arg::new("any").long("any").action(ArgAction::SetTrue).help("Return on any event, not only a submit"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("events")
-                .about("Print the page's inbox")
-                .arg(page_arg("The page, or its digest"))
-                .arg(since_arg())
-                .arg(Arg::new("follow").long("follow").action(ArgAction::SetTrue).help("Keep printing new events"))
-                .arg(Arg::new("state").long("state").action(ArgAction::SetTrue).help("The latest value of each control, per viewer"))
-                .arg(Arg::new("match").long("match").value_name("EXPR").help("Only events whose address <digest>/<control> matches; * one part, ** any"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("answer")
-                .about("Answer from the terminal (a bare control name presses a button or submit), or append answers copied out of a page (-)")
-                .arg(page_arg("The page, or its digest"))
-                .arg(Arg::new("answers").num_args(0..).value_name("CONTROL[=VALUE]").help("Answers in order; - reads copied answers on stdin"))
-                .arg(json_flag()),
-        )
-        .subcommand(
-            Command::new("explain")
-                .about("What a LEAF- code means, its cause and its fix")
-                .arg(Arg::new("code").required(true).value_name("CODE"))
-                .arg(json_flag()),
-        )
+        .subcommand_required(true);
+    for v in foremain_leaf::verbs::VERBS {
+        let mut sub = Command::new(v.name).about(v.about);
+        for p in v.params {
+            sub = sub.arg(arg(p));
+        }
+        c = c.subcommand(
+            sub.arg(
+                Arg::new("json")
+                    .long("json")
+                    .action(ArgAction::SetTrue)
+                    .help("Print the result as JSON"),
+            ),
+        );
+    }
+    c
 }
 
 fn state_dir() -> Result<PathBuf, String> {
@@ -308,17 +250,31 @@ fn get_cmd(m: &ArgMatches) -> ExitCode {
         Err(r) => return refuse(file, &r, EXIT_NOT_PAGE),
     };
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default();
-    if m.get_flag("digest") {
-        say(m, &digest, &json!({"digest": digest}));
-    } else if m.get_flag("data") {
+    let manifest = serde_json::to_value(&read.manifest).unwrap_or_default();
+    let (digest_only, data_only, manifest_only) = (
+        m.get_flag("digest"),
+        m.get_flag("data"),
+        m.get_flag("manifest"),
+    );
+    let all = !(digest_only || data_only || manifest_only);
+    if m.get_flag("json") {
+        // One leaf.get.v1 line, with the parts asked for (all by default).
+        let mut v = json!({"schema": "leaf.get.v1", "digest": digest});
+        if all || manifest_only {
+            v["manifest"] = manifest;
+        }
+        if all || data_only {
+            v["data"] = read.data;
+        }
+        println!("{v}");
+    } else if digest_only {
+        println!("{digest}");
+    } else if data_only {
         println!("{}", pretty(&read.data));
-    } else if m.get_flag("manifest") {
-        println!(
-            "{}",
-            pretty(&serde_json::to_value(&read.manifest).unwrap_or_default())
-        );
+    } else if manifest_only {
+        println!("{}", pretty(&manifest));
     } else {
-        let v = json!({"schema": "leaf.get.v1", "digest": digest, "manifest": read.manifest, "data": read.data});
+        let v = json!({"schema": "leaf.get.v1", "digest": digest, "manifest": manifest, "data": read.data});
         println!("{}", pretty(&v));
     }
     ExitCode::SUCCESS
@@ -660,6 +616,7 @@ fn explain_cmd(m: &ArgMatches) -> ExitCode {
         "{}  {}\n\ncause: {}\nfix:   {}",
         e.code, e.title, e.cause, e.fix
     );
-    say(m, &text, &serde_json::to_value(&e).unwrap_or_default());
+    let v = json!({"schema": "leaf.explain.v1", "code": e.code, "title": e.title, "cause": e.cause, "fix": e.fix});
+    say(m, &text, &v);
     ExitCode::SUCCESS
 }
