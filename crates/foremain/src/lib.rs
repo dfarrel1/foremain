@@ -848,15 +848,15 @@ fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Cod
                 }
             }
         }
-        _ => return Code::Process(dispatch(&matches)),
+        _ => return Code::Process(dispatch(&matches, ctx)),
     })
 }
 
-fn dispatch(m: &ArgMatches) -> ExitCode {
+fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
     let Some((group, gm)) = m.subcommand() else {
         return ExitCode::from(2);
     };
-    if let Some(code) = tools::dispatch(group, gm.subcommand(), gm) {
+    if let Some(code) = tools::dispatch(group, gm.subcommand(), gm, ctx) {
         return code;
     }
     if let Some(code) = sessions::dispatch(group, gm) {

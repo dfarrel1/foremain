@@ -114,7 +114,7 @@ fn pr_facts(repo: &Repo, remote: &str, base: &str, number: u64, branch: String) 
 }
 
 /// Run `foremain pr overlap`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let cmd = "pr overlap";
     let repo = match Repo::here(cmd) {
         Ok(r) => r,
@@ -132,7 +132,11 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Ok(d) => d,
         Err(e) => return refuse(cmd, &e.what, &e.why, &e.fix),
     };
-    if let Err(e) = git_t(&repo.main, &["fetch", "--quiet", &remote], net_timeout()) {
+    if let Err(e) = git_t(
+        &repo.main,
+        &["fetch", "--quiet", &remote],
+        net_timeout(&sys.vars),
+    ) {
         return refuse(
             cmd,
             "fetch failed",
