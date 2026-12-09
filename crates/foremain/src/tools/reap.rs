@@ -14,8 +14,6 @@ use foremain_core::reap::{
 };
 use serde_json::json;
 
-use std::time::Duration;
-
 use super::common::{Repo, git, git_t, net_timeout, now_secs, refuse};
 use super::procs;
 
@@ -65,7 +63,8 @@ struct Remotes {
     forges: Vec<(String, Box<dyn foremain_forge::Forge>)>,
 }
 
-fn gather_remotes(repo: &Repo, net: Duration) -> Remotes {
+fn gather_remotes(repo: &Repo, vars: &foremain_sys::ctx::Vars) -> Remotes {
+    let net = net_timeout(vars);
     let trunk = repo.trunk();
     let names = repo.remotes();
     let mut usable = Vec::new();
@@ -87,7 +86,7 @@ fn gather_remotes(repo: &Repo, net: Duration) -> Remotes {
     let forges = names
         .iter()
         .filter_map(|r| {
-            crate::forge_cmd::detect_for(&repo.main, r, &repo.config)
+            crate::forge_cmd::detect_for(&repo.main, r, &repo.config, vars)
                 .ok()
                 .map(|d| (r.clone(), d.forge))
         })
@@ -445,7 +444,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             );
         }
     };
-    let rm = gather_remotes(&repo, net_timeout(&sys.vars));
+    let rm = gather_remotes(&repo, &sys.vars);
     let opts = ReapOptions {
         allow_ignored: m.get_flag("allow-ignored")
             || sys.vars.raw("FOREMAIN_REAP_ALLOW_IGNORED") == Some("1"),

@@ -28,8 +28,13 @@ use crate::tools::common::Repo;
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The forge for `remote` of the repository whose main worktree is `dir`.
-pub fn detect_for(dir: &Path, remote: &str, config: &Effective) -> Result<Detected, ForgeError> {
-    detect_with(dir, remote, config, None)
+pub fn detect_for(
+    dir: &Path,
+    remote: &str,
+    config: &Effective,
+    vars: &foremain_sys::ctx::Vars,
+) -> Result<Detected, ForgeError> {
+    detect_with(dir, remote, config, None, vars)
 }
 
 /// [`detect_for`] with `repo` (`owner/name`) overriding the marker's and the
@@ -40,6 +45,7 @@ pub fn detect_with(
     remote: &str,
     config: &Effective,
     repo: Option<&str>,
+    vars: &foremain_sys::ctx::Vars,
 ) -> Result<Detected, ForgeError> {
     let url = match foremain_git::git(["remote", "get-url", remote], Some(dir), GIT_TIMEOUT) {
         Outcome::Success(o) => o.stdout.trim().to_owned(),
@@ -66,7 +72,7 @@ pub fn detect_with(
         trunk: config.trunk.clone(),
         setting,
     };
-    foremain_forge::detect(&ctx, &|k| std::env::var(k).ok())
+    foremain_forge::detect(&ctx, &|k| vars.raw(k).map(str::to_owned))
 }
 
 /// An argument's value; `None` also when the command does not define it.
@@ -212,23 +218,27 @@ fn pick_remote(repo: &Repo, m: &ArgMatches) -> Result<String, ForgeError> {
     })
 }
 
-fn open(cmd: &str, m: &ArgMatches) -> Result<(Repo, String, Detected), ExitCode> {
+fn open(
+    cmd: &str,
+    m: &ArgMatches,
+    sys: &crate::repo::Ctx,
+) -> Result<(Repo, String, Detected), ExitCode> {
     let repo = Repo::here(&format!("forge {cmd}"))?;
     let remote = pick_remote(&repo, m).map_err(|e| fail(cmd, &e))?;
-    let d = detect_for(&repo.main, &remote, &repo.config).map_err(|e| fail(cmd, &e))?;
+    let d = detect_for(&repo.main, &remote, &repo.config, &sys.vars).map_err(|e| fail(cmd, &e))?;
     Ok((repo, remote, d))
 }
 
 /// Run `foremain forge ...`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match m.subcommand() {
-        Some(("status", sm)) => status(sm),
+        Some(("status", sm)) => status(sm, sys),
         Some(("pr", pm)) => match pm.subcommand() {
-            Some(("create", cm)) => pr_create(cm),
-            Some(("list", lm)) => pr_list(lm),
-            Some(("checks", cm)) => pr_checks(cm),
-            Some(("reviews", rm)) => pr_reviews(rm),
-            Some(("automerge", am)) => crate::automerge::run(am),
+            Some(("create", cm)) => pr_create(cm, sys),
+            Some(("list", lm)) => pr_list(lm, sys),
+            Some(("checks", cm)) => pr_checks(cm, sys),
+            Some(("reviews", rm)) => pr_reviews(rm, sys),
+            Some(("automerge", am)) => crate::automerge::run(am, sys),
             _ => ExitCode::from(2),
         },
         Some(("note", nm)) => match nm.subcommand() {
@@ -240,7 +250,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     }
 }
 
-fn status(m: &ArgMatches) -> ExitCode {
+fn status(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let repo = match Repo::here("forge status") {
         Ok(r) => r,
         Err(c) => return c,
@@ -263,7 +273,7 @@ fn status(m: &ArgMatches) -> ExitCode {
     let mut rows = Vec::new();
     let mut text = String::new();
     for r in &remotes {
-        match detect_for(&repo.main, r, &repo.config) {
+        match detect_for(&repo.main, r, &repo.config, &sys.vars) {
             Ok(d) => {
                 let reach = match d.forge.kind() {
                     foremain_forge::Kind::Git => None,
@@ -358,8 +368,8 @@ fn pr_line(p: &Pr) -> String {
     )
 }
 
-fn pr_create(m: &ArgMatches) -> ExitCode {
-    let (repo, _remote, d) = match open("pr create", m) {
+fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let (repo, _remote, d) = match open("pr create", m, sys) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -450,8 +460,8 @@ fn post_review_request(repo: &Repo, rq: &foremain_forge::ReviewRequest) -> Resul
     Ok(ev.id)
 }
 
-fn pr_list(m: &ArgMatches) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr list", m) {
+fn pr_list(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let (_repo, _remote, d) = match open("pr list", m, sys) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -507,8 +517,8 @@ pub(crate) fn find_pr(d: &Detected, which: &str) -> Result<Pr, ForgeError> {
         })
 }
 
-fn pr_checks(m: &ArgMatches) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr checks", m) {
+fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let (_repo, _remote, d) = match open("pr checks", m, sys) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -572,8 +582,8 @@ fn pr_checks(m: &ArgMatches) -> ExitCode {
     }
 }
 
-fn pr_reviews(m: &ArgMatches) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr reviews", m) {
+fn pr_reviews(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let (_repo, _remote, d) = match open("pr reviews", m, sys) {
         Ok(x) => x,
         Err(c) => return c,
     };

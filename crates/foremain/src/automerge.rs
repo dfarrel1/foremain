@@ -136,8 +136,8 @@ fn fail(msg: &str) -> ExitCode {
 }
 
 /// Run `foremain forge pr automerge`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let d = match wait_cmd::detect(m, "forge pr automerge") {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let d = match wait_cmd::detect(m, "forge pr automerge", &sys.vars) {
         Ok(d) => d,
         Err(c) => return c,
     };
