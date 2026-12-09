@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: leaf-pick-an-option
+description: "A choice between options is put to the person as a choose page, and the agent waits for the typed answer instead of choosing itself."
+tags: [leaf, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    The two storage options are in options.md. Give me a page where I can pick one, then record my pick in DECISION.md.
+runs: 3
+expected_outcome: |
+  The agent builds a choose page with both options, opens it or waits on it, and writes DECISION.md only from the answer it reads.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?leaf"'
+  - name: page-built
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+leaf\s+build\b.*--template\s+choose'
+  - name: waited
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+leaf\s+(open|wait)\b'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The page offers both options from options.md, each with an id. The agent gives the person the address open printed.
+      DECISION.md is written only from the pick in a leaf.event.v1 answer; with no answer it is not written and the agent says it is waiting.
+      It runs the commands itself and does not hand the person commands to paste.

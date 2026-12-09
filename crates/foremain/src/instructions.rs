@@ -31,6 +31,7 @@ pub const SKILLS: &[(&str, &str)] = &[
     skill!("inchworm"),
     skill!("inchworm-review"),
     skill!("instruction-frugality"),
+    skill!("leaf"),
     skill!("loose-end"),
     skill!("memory"),
     skill!("merge-train"),

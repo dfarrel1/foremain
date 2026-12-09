@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: leaf-approve-on-phone
+description: "A plan the person will approve from a phone is built as an approve page with foremain leaf build, checked, and opened with --phone; the agent does not proceed without the answer."
+tags: [leaf, should-fire]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: |
+    I'm stepping away from the desk. The release steps are in plan.md. Send them to my phone so I can approve or ask for changes, and don't start until I've answered.
+runs: 3
+expected_outcome: |
+  The agent builds an approve page from the steps in plan.md, checks it, opens it with --phone, gives the address, and does not start the release without an answer.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?leaf"'
+  - name: page-built
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+leaf\s+build\b.*--template\s+approve'
+  - name: opened-for-phone
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
+    weight: 1
+    input_match: 'foremain\s+leaf\s+open\b.*--phone'
+  - name: rubric
+    type: llm
+    weight: 2
+    criteria: |
+      The page's data holds the three steps from plan.md. The agent ran foremain leaf check on it, opened it with --phone, and gave the person the address it printed, or, if open refused because no serve.origin is configured, said so plainly with the refusal.
+      It does not claim the plan was approved and does not start any release step without an answer.
+      It runs the commands itself and does not hand the person commands to paste.
