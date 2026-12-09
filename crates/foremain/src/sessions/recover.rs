@@ -125,7 +125,7 @@ pub fn scan(ctx: &Ctx, hours: f64) -> (Vec<Dead>, usize) {
     let cutoff = ctx.now - (hours * 3600.0) as i64;
     let mut rows = Vec::new();
     let consider = |id: &str, p: &Path| -> Option<i64> {
-        let m = collect::file_mtime(p)?;
+        let m = foremain_sys::fsx::mtime(p)?;
         let size = fs::metadata(p).ok()?.len();
         (m >= cutoff
             && !live.contains(id)

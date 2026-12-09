@@ -60,9 +60,7 @@ pub struct HookEnv {
 impl HookEnv {
     /// The real environment and clock.
     pub fn from_process() -> Self {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        let now = foremain_sys::clock::unix_secs();
         let vars: HashMap<String, String> = std::env::vars().collect();
         let budget = vars
             .get("FOREMAIN_HOOK_BUDGET_MS")

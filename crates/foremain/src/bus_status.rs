@@ -45,9 +45,7 @@ pub fn repair_command() -> Command {
 }
 
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+    foremain_sys::clock::unix_secs()
 }
 
 /// Every lane's health file, internal buses first, then by name.

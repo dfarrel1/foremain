@@ -56,9 +56,7 @@ impl ClaimBus {
         let mut namespaces = vec![INTERNAL.to_owned()];
         namespaces.extend(self.team_ns.clone());
         let events = ask_sync::events(&self.opened, &namespaces);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        let now = foremain_sys::clock::unix_secs();
         claim::fold_at(&events, now)
     }
 

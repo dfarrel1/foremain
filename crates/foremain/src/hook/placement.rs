@@ -129,9 +129,7 @@ pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -
         .and_then(|s| std::fs::read(cache_path(&s)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    let now = foremain_sys::clock::unix_secs();
     build_placement::check(parsed, &placement(&c, &machine, &cache, now), ctx)
 }
 

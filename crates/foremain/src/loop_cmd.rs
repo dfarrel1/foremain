@@ -789,9 +789,7 @@ impl Lock {
     /// A lock whose pid is alive refuses; one whose pid is gone (a run that
     /// was killed) is replaced.
     fn take(path: &Path, name: &str) -> Result<Lock, (String, String)> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let now = foremain_sys::clock::since_epoch().as_secs();
         let line = loops::lock_line(std::process::id(), now);
         let cannot = |e: std::io::Error| {
             (

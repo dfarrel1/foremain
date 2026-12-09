@@ -18,8 +18,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
+use foremain_sys::fsx::mtime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -105,11 +106,6 @@ pub struct Cache {
     pub collected_at: i64,
     /// Every account found.
     pub accounts: Vec<Account>,
-}
-
-fn mtime(p: &Path) -> Option<i64> {
-    let t = fs::metadata(p).ok()?.modified().ok()?;
-    i64::try_from(t.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs()).ok()
 }
 
 /// The last [`TAIL`] bytes of a file, from the first whole line.

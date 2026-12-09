@@ -37,9 +37,7 @@ pub struct Ctx {
 impl Ctx {
     /// The process's own surroundings.
     pub fn from_process() -> Self {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        let now = foremain_sys::clock::unix_secs();
         Self {
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             now: Timestamp::from_unix(now),
