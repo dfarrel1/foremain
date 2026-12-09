@@ -202,7 +202,11 @@ pub fn stamp(src: &str) -> String {
     };
     let is_runtime =
         |t: &Tok| t.start_name() == Some("script") && t.attr("id") == Some("leaf-runtime");
-    let first_csp = toks.iter().position(is_csp);
+    // A policy outside <head> is removed and a new one put where it applies.
+    let first_csp = toks
+        .iter()
+        .position(is_csp)
+        .filter(|&i| page::in_head(src, &toks, i));
     let has_csp = first_csp.is_some();
     let has_runtime = toks.iter().any(is_runtime);
     let has_charset = toks
