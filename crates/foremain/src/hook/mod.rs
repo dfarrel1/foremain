@@ -15,6 +15,7 @@ pub(crate) mod verify;
 pub(crate) mod wait;
 mod wired;
 
+use foremain_adapters::HarnessExt as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

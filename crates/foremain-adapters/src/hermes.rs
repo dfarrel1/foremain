@@ -41,7 +41,7 @@ use crate::codex::{patch_paths, shell_quote};
 use crate::common::{self, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "hermes";
+pub const HARNESS: &str = foremain_core::harness::Harness::Hermes.name();
 
 /// The Hermes Agent version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.22.5";
