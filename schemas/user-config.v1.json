@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserConfigFile",
+  "description": "The published shape of `config.yaml`: every section is optional, and a\nsection's keys are the owning area's to define.",
+  "type": "object",
+  "properties": {
+    "capacity": {
+      "description": "Sessions: which model a new session starts on."
+    },
+    "context": {
+      "description": "Sessions: context-window ceilings per role."
+    },
+    "dag": {
+      "description": "Dag: the work graph's sources and approvals."
+    },
+    "fun": {
+      "description": "Fun: the highest tier shown."
+    },
+    "inchworm": {
+      "description": "Hook: where the inchworm gate keeps its records."
+    },
+    "machine": {
+      "description": "This computer's name on the bus and in sessions.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notify": {
+      "description": "Notifications: whether message text is included."
+    },
+    "peripheral": {
+      "description": "Peripheral: how to run a command on each box."
+    },
+    "placement": {
+      "description": "Hook: which work runs on which computer."
+    },
+    "retention": {
+      "description": "Retention: how many days of state are kept."
+    },
+    "review": {
+      "description": "Review: the scheduled inchworm review."
+    },
+    "security": {
+      "description": "Doctor: whether home isolation is required."
+    },
+    "serve": {
+      "description": "Serve: the phone server's address, origin and push."
+    },
+    "sessions": {
+      "description": "Sessions: machines, accounts, terminal and bus."
+    },
+    "team": {
+      "description": "Team: the membership check."
+    },
+    "wait_in_turn": {
+      "description": "Hook: the wait-in-turn guard."
+    }
+  }
+}

@@ -84,6 +84,7 @@ pub fn run(cwd: &Path, args: &[&str]) -> Run {
         now: Timestamp::parse(NOW).unwrap(),
         host: "host-a".into(),
         vars,
+        user_config: std::sync::OnceLock::new(),
     };
     let mut command_line: Vec<OsString> = vec!["foremain".into()];
     command_line.extend(args.iter().map(OsString::from));

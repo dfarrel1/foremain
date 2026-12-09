@@ -64,6 +64,7 @@ pub mod team;
 pub mod time;
 pub mod track;
 pub mod track_rules;
+pub mod user_config;
 pub mod verify;
 pub mod yaml;
 
