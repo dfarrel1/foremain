@@ -29,12 +29,7 @@ pub fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("git fetch --all first (slower, current)"),
         )
-        .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
-                .help("Print the answer as JSON"),
-        )
+        .arg(crate::output::json_flag().help("Print the answer as JSON"))
 }
 
 fn layout(repo: &Repo) -> Layout {

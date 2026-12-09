@@ -21,7 +21,7 @@ use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -880,11 +880,11 @@ pub fn command() -> Command {
                 .default_value("harness")
                 .help("Group the last 30 days by this; `activity` splits doing the work from overhead"),
         )
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
+        .arg(crate::output::json_flag())
         .subcommand(
             Command::new("scan")
                 .about("Read what the harnesses recorded since the last scan into the ledger")
-                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
+                .arg(crate::output::json_flag()),
         )
 }
 

@@ -24,7 +24,7 @@ pub fn status_command() -> Command {
     Command::new("status")
         .about("Who is up on each bus and whether each direction of each link delivers; exit 1 when anything is degraded")
         .arg(Arg::new("bus").long("bus").value_name("NAME").help("Only this bus"))
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print JSON"))
+        .arg(crate::output::json_flag().help("Print JSON"))
         .arg(Arg::new("line").long("line").action(ArgAction::SetTrue).conflicts_with("json").help("One line for a status bar: each degraded bus in red, else \"bus ok\""))
 }
 
@@ -675,7 +675,7 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
             "health_dir": dir,
             "lanes": lanes.iter().map(|h| lane_json(h, now, &sessions, &parties)).collect::<Vec<_>>(),
         });
-        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        crate::output::emit_json(&v);
     } else if lanes.is_empty() {
         println!(
             "no bus health here: abusd has written nothing to {} (is it installed? foremain bus service status)",

@@ -101,7 +101,7 @@ pub fn command() -> Command {
     .subcommand(
         Command::new("status")
             .about("Listener, origin and paired devices")
-            .arg(Arg::new("json").long("json").action(ArgAction::SetTrue)),
+            .arg(crate::output::json_flag()),
     )
 }
 

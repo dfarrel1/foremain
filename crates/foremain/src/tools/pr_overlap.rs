@@ -24,12 +24,7 @@ pub fn command() -> Command {
                 .action(ArgAction::Append)
                 .help("A file never reported as shared (repeatable) [default: README.md]"),
         )
-        .arg(
-            Arg::new("json")
-                .long("json")
-                .action(ArgAction::SetTrue)
-                .help("Print the findings as JSON"),
-        )
+        .arg(crate::output::json_flag().help("Print the findings as JSON"))
 }
 
 fn files(repo: &Repo, base: &str, head: &str) -> Result<Vec<String>, String> {
