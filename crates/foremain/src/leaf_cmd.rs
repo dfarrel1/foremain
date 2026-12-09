@@ -374,10 +374,15 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
     } else {
         None
     };
-    let (ib, bytes) = match inbox(file) {
-        Ok(x) => x,
+    // The bytes already read: `-` cannot be read twice.
+    let ib = match state_dir()
+        .map_err(|e| Refusal::new("LEAF-060", None, e))
+        .and_then(|state| Inbox::for_page(&state, src.as_bytes()))
+    {
+        Ok(i) => i,
         Err(r) => return refuse(file, &r, EXIT_NOT_PAGE),
     };
+    let bytes = src.into_bytes();
     let port = m.get_one::<u16>("port").copied().unwrap_or(PORT);
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => l,
@@ -517,6 +522,11 @@ fn answer_cmd(m: &ArgMatches) -> ExitCode {
     let answers: Vec<&str> = m
         .get_many::<String>("answers")
         .map_or_else(Vec::new, |v| v.map(String::as_str).collect());
+    if arg == "-" && answers == ["-"] {
+        return fail(
+            "answer reads the page or the answers from stdin, not both: name the page by file or digest",
+        );
+    }
     let (ib, _) = match inbox(arg) {
         Ok(x) => x,
         Err(r) => return refuse(arg, &r, EXIT_NOT_PAGE),
