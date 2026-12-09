@@ -21,18 +21,6 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::team::{Invite, JoinRequest, Machine, Person, TeamDirectory};
 use serde_json::Value;
 
-/// The verbs that are built.
-pub const BUILT: &[&str] = &[
-    "create",
-    "invite",
-    "join",
-    "admit",
-    "remove",
-    "status",
-    "check-members",
-    "signers",
-];
-
 /// Where a state repo keeps the directory.
 const DIRECTORY: &str = "team/directory.json";
 

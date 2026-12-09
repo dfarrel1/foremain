@@ -17,9 +17,6 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::inchworm_gate::{self as g, Decision, Fix, Git, Job, Opts, Records};
 use foremain_core::resubmit::parse_ledger;
 
-/// The verbs that run.
-pub const BUILT: &[&str] = &["check", "fix", "status"];
-
 fn root_arg() -> Arg {
     Arg::new("root")
         .long("root")

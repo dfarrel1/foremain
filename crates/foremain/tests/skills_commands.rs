@@ -19,7 +19,7 @@ fn skill_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// group has verbs and the next word is one of them.
 fn command_path(words: &[&str]) -> Option<Vec<&'static str>> {
     let first = *words.first()?;
-    let g = foremain::SURFACE.iter().find(|g| g.name == first)?;
+    let g = foremain::COMMANDS.iter().find(|g| g.name == first)?;
     match words.get(1).and_then(|w| g.verbs.iter().find(|v| *v == w)) {
         Some(v) => Some(vec![g.name, v]),
         None => Some(vec![g.name]),
@@ -32,7 +32,7 @@ fn built(path: &[&'static str]) -> bool {
         return true;
     }
     let [group] = path else { return false };
-    foremain::SURFACE
+    foremain::COMMANDS
         .iter()
         .find(|g| g.name == *group)
         .is_some_and(|g| g.verbs.iter().any(|v| foremain::is_built(&[group, v])))

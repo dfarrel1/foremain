@@ -15,9 +15,6 @@ pub mod fleet;
 pub mod resources;
 pub mod telemetry;
 
-/// Verbs that run.
-pub const BUILT: &[&str] = &["fingerprint", "diff", "fleet", "converge"];
-
 /// The command tree.
 pub fn command() -> Command {
     Command::new("peripheral")
