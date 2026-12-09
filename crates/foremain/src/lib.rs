@@ -863,7 +863,7 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
         return code;
     }
     match (group, gm.subcommand()) {
-        ("doctor", _) => doctor::run(gm.get_flag("json")),
+        ("doctor", _) => doctor::run(gm.get_flag("json"), ctx),
         ("hook", _) => hook::run(
             gm.get_one::<String>("harness").map_or("", String::as_str),
             gm.get_one::<String>("event").map_or("", String::as_str),
@@ -884,10 +884,10 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
         ("usage", _) => usage::run(gm),
         ("retention", _) => retention_cmd::run(gm),
         ("status", _) => status_cmd::run(gm),
-        ("otel", _) => otel::run(gm),
+        ("otel", _) => otel::run(gm, ctx),
         ("review", _) => review::run(gm),
         ("peripheral", _) => peripheral::run(gm),
-        ("lab", _) => lab::run(gm),
+        ("lab", _) => lab::run(gm, ctx),
         ("scan", _) => scan_cmd::run(gm),
         ("loop", _) => loop_cmd::run(gm),
         ("inchworm", _) => inchworm_cmd::run(gm),
