@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::actual::{Finding, PrFacts};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
@@ -118,6 +119,9 @@ pub struct Inputs {
     /// Probes evaluated this pass, by node: when the probe last passed, or
     /// `None` when it has not. A node missing was not evaluated.
     pub probes: BTreeMap<String, Option<i64>>,
+    /// The pull request each node's predicate names, as read this pass
+    /// (docs/drift.md). A node missing was not read.
+    pub prs: BTreeMap<String, PrFacts>,
 }
 
 /// How a node stands.
@@ -363,6 +367,9 @@ pub struct NodeStatus {
     /// How unlikely its state is under the forecast (docs/drift.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surprise: Option<Surprise>,
+    /// Its pull request as read this pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<PrFacts>,
 }
 
 /// One kind of work in the status.
@@ -1360,7 +1367,8 @@ fn status(
                 forecast: node_fc.map(|f| f.finish),
                 p_critical: node_fc.map(|f| f.p_critical),
                 probe: fit.map(|_| probe_word(g, n, r, model)),
-                surprise: node_surprise(st, n, r, model, now, ready_base),
+                surprise: node_surprise(st, n, r, model, now, ready_base, inp.prs.get(id)),
+                pr: inp.prs.get(id).cloned(),
             }
         })
         .collect::<Vec<NodeStatus>>();
@@ -1403,7 +1411,11 @@ fn status(
 }
 
 /// A node's surprise: a finished node's duration, or an open node's age,
-/// silence or missing owner, whichever is least likely under the plan.
+/// silence or missing owner, or a reviewer's claim its pull request does
+/// not bear out, whichever is least likely under the plan. A start first
+/// seen when the graph was is replaced by the pull request's opening time
+/// when that is earlier.
+#[allow(clippy::too_many_arguments)]
 fn node_surprise(
     st: &State,
     n: &Node,
@@ -1411,6 +1423,7 @@ fn node_surprise(
     model: &Model,
     now: i64,
     ready_base: Option<(i64, i64)>,
+    pr: Option<&PrFacts>,
 ) -> Option<Surprise> {
     let fit = model.fit(n);
     let provisional = n
@@ -1418,31 +1431,55 @@ fn node_surprise(
         .as_ref()
         .is_none_or(|k| model.calib.get(k).is_none_or(|c| !c.calibrated));
     let [wake, reassign, raise] = model.odds;
+    let opened = pr.map(|p| p.opened_at).filter(|t| *t > 0);
+    let start = |since: i64| match opened {
+        Some(o) if since <= st.started && o < since => Some(o),
+        _ if since > st.started => Some(since),
+        _ => None,
+    };
+    let mut best: Option<Surprise> = None;
+    let mut take = |s: Surprise| {
+        best = Some(match best.take() {
+            Some(b) => b.max(s),
+            None => s,
+        });
+    };
+    for f in pr.map_or_default(PrFacts::findings) {
+        match f {
+            Finding::ReadyButRed(_) => take(Surprise::open(Class::ReadyButRed, reassign, false)),
+            Finding::MergedOverBlock(_) => {
+                take(Surprise::open(Class::MergedOverBlock, raise, false));
+            }
+        }
+    }
     match r.outcome {
-        Outcome::Waiting => None,
+        Outcome::Waiting => return None,
         Outcome::Done => {
-            let (fit, done, since) = (fit?, r.done_at?, r.ready_since?);
-            (since > st.started && done > since)
-                .then(|| Surprise::finished(fit.survival(fl(done - since)), provisional))
+            // A node done when first seen has no ready time: its start is
+            // the first sighting, and the pull request may say more.
+            let since = r.ready_since.unwrap_or(st.started);
+            if let (Some(fit), Some(done)) = (fit, r.done_at)
+                && let Some(from) = start(since)
+                && done > from
+            {
+                take(Surprise::finished(
+                    fit.survival(fl(done - from)),
+                    provisional,
+                ));
+            }
         }
         Outcome::OnTrack | Outcome::Diverged | Outcome::Silent => {
-            let mut best: Option<Surprise> = None;
-            let mut take = |s: Surprise| {
-                best = Some(match best.take() {
-                    Some(b) => b.max(s),
-                    None => s,
-                });
-            };
             match (fit, ready_base) {
                 (Some(fit), Some((since, base))) => {
+                    let from = start(since).unwrap_or(since);
                     take(Surprise::open(
                         Class::Overdue,
-                        fit.survival(fl((now - since).max(0))),
+                        fit.survival(fl((now - from).max(0))),
                         provisional,
                     ));
                     take(Surprise::open(
                         Class::Silent,
-                        p_silent(fit, since, base, now),
+                        p_silent(fit, from, base, now),
                         provisional,
                     ));
                 }
@@ -1455,9 +1492,9 @@ fn node_surprise(
             if owner_of(n, r) == Owner::Unassigned {
                 take(Surprise::open(Class::Unowned, reassign, false));
             }
-            best
         }
     }
+    best
 }
 
 /// The status as text: a summary line, silent nodes first, then the rest
@@ -2211,6 +2248,88 @@ mod tests {
         let p = reconcile(&g, &State::default(), &i);
         let c = p.status.kinds["w"].calibration.clone().unwrap();
         assert!(c.coverage.is_some() && c.sharpness >= 1.0);
+    }
+
+    #[test]
+    fn a_pull_request_opened_before_the_first_pass_sets_the_start() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        let fresh = reconcile(&g, &State::default(), &i);
+        assert!(row(&fresh, "a").surprise.clone().unwrap().bits < 0.1);
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                opened_at: T0 - 600 * M,
+                ..PrFacts::default()
+            },
+        );
+        let old = reconcile(&g, &State::default(), &i);
+        let s = row(&old, "a").surprise.clone().unwrap();
+        assert!(s.bits > 6.0, "{s:?}");
+        assert_eq!(row(&old, "a").pr.as_ref().unwrap().opened_at, T0 - 600 * M);
+    }
+
+    #[test]
+    fn a_pass_on_a_stale_head_and_a_merge_without_a_pass_are_differences() {
+        use crate::actual::{Verdict as V, Word};
+        let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+        let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+        let g = kgraph("done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                head: h2.into(),
+                verdicts: vec![V {
+                    by: "fm-rev".into(),
+                    word: Word::Pass,
+                    sha: h1.into(),
+                    at: T0 - M,
+                }],
+                ..PrFacts::default()
+            },
+        );
+        let p = reconcile(&g, &State::default(), &i);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::ReadyButRed);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+
+        // Merged at h2 with only the PASS at h1: merged without a PASS.
+        let pr = i.prs.get_mut("a").unwrap();
+        pr.state = "MERGED".into();
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::Done,
+                at: Some(T0),
+                ..Check::default()
+            },
+        );
+        let p = reconcile(&g, &State::default(), &i);
+        assert_eq!(row(&p, "a").outcome, Outcome::Done);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::MergedOverBlock);
+        assert!((s.bits - surprise::bits(0.005)).abs() < 1e-12);
+        let text = render(&p.status);
+        assert!(text.contains("merged_over_block a"), "{text}");
     }
 
     #[test]
