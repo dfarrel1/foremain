@@ -37,7 +37,7 @@ use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
 
 /// The harness name on the command line.
-pub const HARNESS: &str = "codex";
+pub const HARNESS: &str = foremain_core::harness::Harness::Codex.name();
 
 /// The Codex version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.172";

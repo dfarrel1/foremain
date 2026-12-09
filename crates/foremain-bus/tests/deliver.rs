@@ -688,3 +688,12 @@ fn a_namespace_that_appears_later_is_read_from_its_recent_events() {
     let never = run(&sb.env, "s-new", "UserPromptSubmit", &repo);
     assert!(!never.contains("first team message"), "{never}");
 }
+
+#[test]
+fn delivery_accepts_the_harnesses_whose_format_it_knows() {
+    use foremain_bus::deliver::{harness, names};
+    assert_eq!(names(), ["claude-code", "codex", "gemini", "hermes", "pi"]);
+    assert_eq!(harness("gemini"), Some(Harness::Gemini));
+    assert_eq!(harness("antigravity"), None);
+    assert_eq!(harness("cursor"), None);
+}
