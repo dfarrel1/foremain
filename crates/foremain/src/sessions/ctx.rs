@@ -222,12 +222,6 @@ impl SessionsConfig {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct UserConfig {
-    sessions: SessionsConfig,
-}
-
 /// Everything a phase 6 command reads from its surroundings.
 pub struct Ctx {
     /// Home directory.
@@ -263,15 +257,18 @@ pub fn unix_now() -> i64 {
     foremain_sys::clock::unix_secs()
 }
 
-/// Load the `sessions` section of the user config.
-pub fn load_config(config_dir: &Path) -> Result<SessionsConfig, String> {
-    let p = config_dir.join("foremain/config.yaml");
-    match std::fs::read_to_string(&p) {
-        Ok(t) => serde_norway::from_str::<UserConfig>(&t)
-            .map(|u| u.sessions)
-            .map_err(|e| format!("{}: {e}", p.display())),
-        Err(_) => Ok(SessionsConfig::default()),
-    }
+/// The `sessions` section of the user config.
+pub fn load_config(user: &crate::user_config::Loaded) -> Result<SessionsConfig, String> {
+    let path = || {
+        user.path
+            .as_deref()
+            .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
+            .into_owned()
+    };
+    user.required()?
+        .parse_section::<SessionsConfig>("sessions")
+        .map(Option::unwrap_or_default)
+        .map_err(|e| format!("{}: {e}", path()))
 }
 
 impl Ctx {
@@ -286,11 +283,7 @@ impl Ctx {
         let home = env.home().map_err(|e| format!("{e}\nfix: set HOME"))?;
         let state = state::state_dir_in(|k| env.get(k).map(str::to_owned))
             .ok_or("no state directory: set HOME or XDG_STATE_HOME to an absolute path")?;
-        let config_dir = env
-            .get("XDG_CONFIG_HOME")
-            .filter(|s| s.starts_with('/'))
-            .map_or_else(|| home.join(".config"), PathBuf::from);
-        let config = load_config(&config_dir)?;
+        let config = load_config(&crate::user_config::load(&sys.vars))?;
         let machine = machine_name(&env);
         Ok(Ctx {
             home,

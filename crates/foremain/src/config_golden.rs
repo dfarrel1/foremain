@@ -21,7 +21,6 @@ fn readers(root: &Path) -> String {
     let cfg = root.join("cfg");
     let home = root.join("home");
     let fm = cfg.join("foremain");
-    let file = fm.join("config.yaml");
     let (cfg_s, home_s) = (
         cfg.to_str().unwrap().to_owned(),
         home.to_str().unwrap().to_owned(),
@@ -55,7 +54,7 @@ fn readers(root: &Path) -> String {
     row(
         "sessions",
         "sessions::ctx::load_config",
-        format!("{:#?}", crate::sessions::ctx::load_config(&cfg)),
+        format!("{:#?}", crate::sessions::ctx::load_config(&loaded)),
     );
     row(
         "wait_in_turn.guard",
@@ -100,12 +99,12 @@ fn readers(root: &Path) -> String {
     row(
         "review.inchworm",
         "review::load",
-        format!("{:#?}", crate::review::load(&cfg, None)),
+        format!("{:#?}", crate::review::load(&loaded, None)),
     );
     row(
         "security.isolation",
         "doctor::isolation_required",
-        format!("{:#?}", crate::doctor::isolation_required(&file)),
+        format!("{:#?}", crate::doctor::isolation_required(&user)),
     );
     out.replace(root.to_str().unwrap(), "<root>")
 }
