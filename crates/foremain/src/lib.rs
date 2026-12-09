@@ -880,7 +880,7 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
         ("team", _) => team_cmd::run(gm),
         ("serve", _) => serve_cmd::run(gm),
         ("drive", _) => drive_cmd::run(gm),
-        ("audit", _) => audit::run(gm),
+        ("audit", _) => audit::run(gm, ctx),
         ("usage", _) => usage::run(gm),
         ("retention", _) => retention_cmd::run(gm),
         ("status", _) => status_cmd::run(gm),
