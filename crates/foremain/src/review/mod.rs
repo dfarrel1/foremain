@@ -74,36 +74,45 @@ pub fn command() -> Command {
         )
 }
 
-fn config_dir(home: &Path, env: &foremain_bus::env::Env) -> PathBuf {
-    env.get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| home.join(".config"), PathBuf::from)
-}
-
 /// Read the config: `explicit` (JSON when it ends in `.json`, else YAML;
 /// either the block itself or a whole foremain config), else
 /// `review.inchworm` in `<config_dir>/foremain/config.yaml`; defaults when
 /// neither has one.
-pub fn load(config_dir: &Path, explicit: Option<&Path>) -> Result<Config, String> {
-    let (path, required) = match explicit {
-        Some(p) => (p.to_path_buf(), true),
-        None => (config_dir.join("foremain/config.yaml"), false),
+pub fn load(user: &crate::user_config::Loaded, explicit: Option<&Path>) -> Result<Config, String> {
+    if let Some(p) = explicit {
+        return load_file(p);
+    }
+    let path = user
+        .path
+        .as_deref()
+        .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
+        .into_owned();
+    let Some(read) = &user.config else {
+        return Ok(Config::default());
     };
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if required => return Err(format!("{}: {e}", path.display())),
-        Err(_) => return Ok(Config::default()),
+    let Some(block) = read
+        .clone()?
+        .section("review")
+        .and_then(|r| r.get("inchworm"))
+        .cloned()
+    else {
+        return Ok(Config::default());
     };
+    serde_norway::from_value::<serde_json::Value>(block)
+        .and_then(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
+        .map_err(|e| format!("{path} review.inchworm: {e}"))
+}
+
+/// `path` (JSON when it ends in `.json`, else YAML): the block itself or a
+/// whole foremain config.
+fn load_file(path: &Path) -> Result<Config, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let v: serde_json::Value = if path.extension().is_some_and(|x| x == "json") {
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
     } else {
         serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
     };
-    let block = match v.pointer("/review/inchworm") {
-        Some(b) => b.clone(),
-        None if required => v,
-        None => return Ok(Config::default()),
-    };
+    let block = v.pointer("/review/inchworm").cloned().unwrap_or(v);
     serde_json::from_value(block).map_err(|e| format!("{} review.inchworm: {e}", path.display()))
 }
 
@@ -346,7 +355,7 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         Err(e) => return fail(&e),
     };
     let cfg = match load(
-        &config_dir(&ctx.home, &ctx.env),
+        &crate::user_config::load(ctx.env.vars()),
         m.get_one::<String>("config").map(Path::new),
     ) {
         Ok(c) => c,
@@ -535,7 +544,7 @@ pub fn due(now: i64, at_min: i64, last: Option<&str>) -> bool {
 /// it is due. Returns a line for the keeper's log when it started one or
 /// could not.
 pub fn keeper_pass(ctx: &Ctx) -> Option<String> {
-    let cfg = load(&config_dir(&ctx.home, &ctx.env), None).ok()?;
+    let cfg = load(&crate::user_config::load(ctx.env.vars()), None).ok()?;
     let at = cfg.at.as_deref()?;
     let Some(at_min) = parse_at(at) else {
         return Some(format!(
@@ -632,7 +641,13 @@ mod tests {
                "out_dir":"~/r","notify_to":"session:abc","accounts":{"default":""},"ceiling_pct":85}"#,
         )
         .unwrap();
-        let c = load(t.path(), Some(&j)).unwrap();
+        let user = |d: &Path| {
+            crate::user_config::load(&foremain_sys::ctx::Vars::from_pairs([(
+                "XDG_CONFIG_HOME",
+                d.to_str().unwrap(),
+            )]))
+        };
+        let c = load(&user(t.path()), Some(&j)).unwrap();
         assert_eq!(c.sources[0].run.as_deref(), Some("echo \"x\""));
         assert_eq!(c.notify_to.as_deref(), Some("session:abc"));
         assert_eq!(c.ceiling_pct, Some(85.0));
@@ -642,12 +657,12 @@ mod tests {
             "sessions:\n  bus: b\nreview:\n  inchworm:\n    at: \"06:30\"\n    harness: codex\n    sources:\n      - {name: tokens, kind: otel, days: 1}\n",
         )
         .unwrap();
-        let c = load(t.path(), None).unwrap();
+        let c = load(&user(t.path()), None).unwrap();
         assert_eq!(c.at.as_deref(), Some("06:30"));
         assert_eq!(c.sources[0].days, Some(1));
         let none = tempfile::tempdir().unwrap();
-        assert!(load(none.path(), None).unwrap().at.is_none());
-        assert!(load(none.path(), Some(&none.path().join("x.yaml"))).is_err());
+        assert!(load(&user(none.path()), None).unwrap().at.is_none());
+        assert!(load(&user(none.path()), Some(&none.path().join("x.yaml"))).is_err());
     }
 
     #[test]

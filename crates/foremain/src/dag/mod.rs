@@ -76,21 +76,21 @@ impl Config {
 
 /// Read `dag` from the user config; defaults when absent.
 pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
-    let dir = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-    let path = dir.join("foremain/config.yaml");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(Config::default());
+    let user = crate::user_config::load(ctx.env.vars());
+    let path = user
+        .path
+        .as_deref()
+        .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
+        .into_owned();
+    let config = match &user.config {
+        None => return Ok(Config::default()),
+        Some(Err(e)) => return Err(e.clone()),
+        Some(Ok(c)) => c,
     };
-    let v: serde_json::Value =
-        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    match v.get("dag") {
-        Some(b) => {
-            serde_json::from_value(b.clone()).map_err(|e| format!("{} dag: {e}", path.display()))
-        }
+    match config.section("dag") {
+        Some(b) => serde_norway::from_value::<serde_json::Value>(b.clone())
+            .and_then(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
+            .map_err(|e| format!("{path} dag: {e}")),
         None => Ok(Config::default()),
     }
 }
