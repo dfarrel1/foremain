@@ -24,7 +24,7 @@ fn version_prints_the_crate_version() {
 #[test]
 fn every_unbuilt_command_says_so_and_exits_2() {
     let mut count = 0;
-    for g in foremain::SURFACE {
+    for g in foremain::COMMANDS {
         let mut paths: Vec<Vec<&str>> = Vec::new();
         if g.verbs.is_empty() {
             paths.push(vec![g.name]);
@@ -111,7 +111,7 @@ const UNBUILT_DEEPER: &[&[&str]] = &[
 /// Every command path that answers "designed, not built".
 fn unbuilt_paths() -> Vec<Vec<&'static str>> {
     let mut out: Vec<Vec<&str>> = Vec::new();
-    for g in foremain::SURFACE {
+    for g in foremain::COMMANDS {
         if g.verbs.is_empty() {
             if !foremain::is_built(&[g.name]) {
                 out.push(vec![g.name]);
@@ -177,7 +177,7 @@ fn help_lists_no_unbuilt_command() {
     // A group none of whose verbs is built is left out of the root help.
     let root = listed_commands(&help_of(&[]));
     assert!(root.len() > 30, "root help lists {root:?}");
-    for g in foremain::SURFACE {
+    for g in foremain::COMMANDS {
         let built = if g.verbs.is_empty() {
             foremain::is_built(&[g.name])
         } else {
@@ -285,8 +285,8 @@ fn root_help_lists_every_command_once_under_its_area() {
         .map(clap::Command::get_name)
         .collect();
     for name in visible {
-        let Some(g) = foremain::SURFACE.iter().find(|g| g.name == name) else {
-            panic!("{name} is not in SURFACE");
+        let Some(g) = foremain::COMMANDS.iter().find(|g| g.name == name) else {
+            panic!("{name} is not in COMMANDS");
         };
         let under: Vec<&str> = sections
             .iter()
@@ -411,4 +411,19 @@ fn command_surface_matches_its_golden_file() {
         "surface walk found {} paths",
         lines.len()
     );
+}
+
+#[test]
+fn each_command_row_builds_the_command_it_names() {
+    let mut names: Vec<&str> = foremain::COMMANDS.iter().map(|g| g.name).collect();
+    for g in foremain::COMMANDS {
+        assert_eq!((g.command)(g).get_name(), g.name);
+    }
+    let n = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), n, "a command name is used twice");
+    // A verb with its own verbs counts as built when one of them is.
+    assert!(foremain::is_built(&["peripheral", "resources"]));
+    assert!(!foremain::is_built(&["converge", "service"]));
 }

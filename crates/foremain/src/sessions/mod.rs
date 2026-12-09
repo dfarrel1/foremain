@@ -39,35 +39,6 @@ use foremain_core::session_view::{self, Snapshot};
 
 use ctx::Ctx;
 
-/// Every command path this module builds.
-pub const BUILT: &[&[&str]] = &[
-    &["top"],
-    &["lens"],
-    &["map"],
-    &["asks", "list"],
-    &["asks", "answer"],
-    &["asks", "dismiss"],
-    &["asks", "raise"],
-    &["sessions", "scan"],
-    &["sessions", "open"],
-    &["sessions", "name"],
-    &["sessions", "publish"],
-    &["sessions", "keeper"],
-    &["sessions", "overwatch"],
-    &["sessions", "resolve"],
-    &["sessions", "context"],
-    &["sessions", "handoff"],
-    &["sessions", "accounts"],
-    &["sessions", "ledger"],
-    &["sessions", "restore"],
-    &["sessions", "checkpoint"],
-];
-
-/// True when this module builds `path`.
-pub fn builds(path: &[&str]) -> bool {
-    BUILT.contains(&path)
-}
-
 fn flag(name: &'static str, help: &'static str) -> Arg {
     Arg::new(name)
         .long(name)
