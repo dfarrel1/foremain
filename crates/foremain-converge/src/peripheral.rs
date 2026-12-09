@@ -101,7 +101,7 @@ fn read_record(p: &Paths) -> Result<BTreeMap<String, String>, Refusal> {
     let path = record_path(p);
     match fs::read(&path) {
         Ok(b) => serde_json::from_slice(&b).map_err(|e| {
-            Refusal::new(
+            crate::refusal(
                 format!("{} is not readable", path.display()),
                 e.to_string(),
                 "move it aside and re-run; files written before are then reported as conflicts, never overwritten",
@@ -114,7 +114,7 @@ fn read_record(p: &Paths) -> Result<BTreeMap<String, String>, Refusal> {
 
 fn write_record(p: &Paths, r: &BTreeMap<String, String>) -> Result<(), Refusal> {
     let text = serde_json::to_vec_pretty(r).map_err(|e| {
-        Refusal::new(
+        crate::refusal(
             "could not encode the peripheral record",
             e.to_string(),
             "re-run",
@@ -219,7 +219,7 @@ pub fn run(
     fix_drift: bool,
 ) -> Result<PeripheralReport, Refusal> {
     let want: Wanted = model::wanted(files, machine_file, t).map_err(|e| {
-        Refusal::new(
+        crate::refusal(
             "the commit's peripheral entries are not usable",
             e,
             "fix them in the state repo with a signed commit, then re-run",

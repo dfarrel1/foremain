@@ -16,7 +16,6 @@
 pub mod peripheral;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -78,36 +77,17 @@ impl Paths {
 }
 
 /// A refusal: what, why, and the command that fixes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refusal {
-    /// What was refused.
-    pub what: String,
-    /// Why.
-    pub why: String,
-    /// The fix.
-    pub fix: String,
-}
+pub use foremain_core::refusal::Refusal;
 
-impl Refusal {
-    fn new(what: impl Into<String>, why: impl Into<String>, fix: impl Into<String>) -> Self {
-        Self {
-            what: what.into(),
-            why: why.into(),
-            fix: fix.into(),
-        }
-    }
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}\n  why: {}\n  fix: {}", self.what, self.why, self.fix)
-    }
+/// A converge refusal (code `other` until converge's refusals get their own).
+fn refusal(what: impl Into<String>, why: impl Into<String>, fix: impl Into<String>) -> Refusal {
+    Refusal::new(foremain_core::refusal::Code::Other, what, why, fix)
 }
 
 const NOT_INIT_FIX: &str = "foremain converge init <repo> --signers <allowed_signers file>";
 
 fn io_refusal(what: &str, path: &Path, e: &std::io::Error) -> Refusal {
-    Refusal::new(
+    refusal(
         format!("could not {what} {}", path.display()),
         e.to_string(),
         "fix the permissions or free space it names, then re-run",
@@ -174,7 +154,7 @@ fn lock(p: &Paths) -> Result<Lock, Refusal> {
     let f = o.open(&path).map_err(|e| io_refusal("create", &path, &e))?;
     match f.try_lock() {
         Ok(()) => Ok(Lock { _file: f }),
-        Err(fs::TryLockError::WouldBlock) => Err(Refusal::new(
+        Err(fs::TryLockError::WouldBlock) => Err(refusal(
             "another foremain converge run is in progress",
             format!("{} is locked by a running process", path.display()),
             "wait for it to finish and re-run",
@@ -188,7 +168,7 @@ fn read_config(p: &Paths) -> Result<ConvergeConfig, Refusal> {
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Refusal::new(
+            return Err(refusal(
                 "this machine follows no desired-state repo",
                 format!("{} does not exist", path.display()),
                 NOT_INIT_FIX,
@@ -197,7 +177,7 @@ fn read_config(p: &Paths) -> Result<ConvergeConfig, Refusal> {
         Err(e) => return Err(io_refusal("read", &path, &e)),
     };
     let c: ConvergeConfig = serde_json::from_str(&text).map_err(|e| {
-        Refusal::new(
+        refusal(
             format!("{} does not parse", path.display()),
             e.to_string(),
             format!("{NOT_INIT_FIX} --replace"),
@@ -211,7 +191,7 @@ pub fn read_state(p: &Paths) -> Result<ConvergeState, Refusal> {
     let path = p.state_file();
     match fs::read_to_string(&path) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| {
-            Refusal::new(
+            refusal(
                 format!("{} does not parse", path.display()),
                 e.to_string(),
                 "move it aside and re-run `foremain converge`; managed files written before are then reported as conflicts, never overwritten",
@@ -253,7 +233,7 @@ pub fn init(
     let repo = if is_local(repo) {
         fs::canonicalize(repo)
             .map_err(|e| {
-                Refusal::new(
+                refusal(
                     format!("the state repo {repo} cannot be found"),
                     e.to_string(),
                     "give a URL, or the path of an existing repository",
@@ -265,14 +245,14 @@ pub fn init(
         repo.to_owned()
     };
     if !model::name_ok(machine) {
-        return Err(Refusal::new(
+        return Err(refusal(
             format!("machine name {machine:?} is not usable"),
             "it picks machines/<machine>.yaml, so only letters, digits, '.', '_' and '-' are allowed",
             format!("{NOT_INIT_FIX} --machine <name>"),
         ));
     }
     if branch.is_empty() || branch.starts_with('-') || branch.contains("..") {
-        return Err(Refusal::new(
+        return Err(refusal(
             format!("branch {branch:?} is not usable"),
             "it must be a branch name, or HEAD for the repo's default branch",
             format!("{NOT_INIT_FIX} --branch main"),
@@ -280,7 +260,7 @@ pub fn init(
     }
     let text = fs::read_to_string(signers).map_err(|e| io_refusal("read", signers, &e))?;
     let list = model::parse_allowed_signers(&text).map_err(|e| {
-        Refusal::new(
+        refusal(
             format!("{} is not an allowed-signers file", signers.display()),
             e,
             "give a file in git's allowed-signers format: `<email> ssh-ed25519 <key>` per line",
@@ -288,7 +268,7 @@ pub fn init(
     })?;
     if p.config_file().exists() && !replace {
         let old = read_config(p).map_or_default(|c| c.repo);
-        return Err(Refusal::new(
+        return Err(refusal(
             "this machine already follows a desired-state repo",
             format!(
                 "{} names {old}; replacing it replaces the trust root",
@@ -482,7 +462,7 @@ fn verify(paths: &Paths, from: Option<&str>, target: &str, now: i64) -> Result<u
         &["rev-list", "--reverse", "--topo-order", "--parents", &range],
     )
     .map_err(|e| {
-        Refusal::new(
+        refusal(
             "could not list the commits to verify",
             e,
             "re-run; if it repeats, remove the cache directory named in `foremain converge status`",
@@ -500,7 +480,7 @@ fn verify(paths: &Paths, from: Option<&str>, target: &str, now: i64) -> Result<u
         let parents: Vec<&str> = ids.collect();
         let refuse = |why: String| {
             let sub = subject(&cache, commit);
-            let r = Refusal::new(
+            let r = refusal(
                 format!(
                     "refused the whole update to {}: commit {} ({sub:?}) does not verify",
                     short(target),
@@ -776,7 +756,7 @@ pub struct Options {
 pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
     let now = opts.now;
     if opts.fix_drift && !opts.apply {
-        return Err(Refusal::new(
+        return Err(refusal(
             "--fix-drift without --apply",
             "fixing drift writes files; a report-only run writes none",
             "foremain converge --apply --fix-drift",
@@ -813,7 +793,7 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
     r.target = Some(target.clone());
     r.target_subject = Some(subject(&cache, &target));
     let (files, skipped) = tree(&cache, &target)
-        .map_err(|e| Refusal::new("could not read the verified commit", e, "re-run"))?;
+        .map_err(|e| refusal("could not read the verified commit", e, "re-run"))?;
     let (pfiles, files): (BTreeMap<String, String>, BTreeMap<String, String>) = files
         .into_iter()
         .partition(|(k, _)| foremain_core::converge_peripheral::is_peripheral(k));
@@ -826,7 +806,7 @@ pub fn converge(p: &Paths, opts: &Options) -> Result<Report, Refusal> {
         mut ignored,
         ..
     } = model::desired(&files, &cfg.machine).map_err(|e| {
-        let r = Refusal::new(
+        let r = refusal(
             format!(
                 "commit {} is not a usable desired-state commit",
                 short(&target)
@@ -932,16 +912,16 @@ fn resolve_target(
     )
     .map(|s| s.trim().to_owned())
     .map_err(|_| {
-        Refusal::new(
+        refusal(
             format!("{wanted} is not a commit in the state repo"),
             "--to takes a commit fetched from the state repo, or `head`",
             "foremain converge --to <commit from `git log` in the state repo>",
         )
     })?;
     if !is_ancestor(&cache, &target, &head)
-        .map_err(|e| Refusal::new("could not compare commits", e, "re-run"))?
+        .map_err(|e| refusal("could not compare commits", e, "re-run"))?
     {
-        return Err(Refusal::new(
+        return Err(refusal(
             format!(
                 "{} is not on the followed branch {}",
                 short(&target),
@@ -979,7 +959,7 @@ fn verify_from(
                     short(&target)
                 );
                 audit(p, now, "refused", Some(&target), &why);
-                return Err(Refusal::new(
+                return Err(refusal(
                     format!("refused the update to {}", short(&target)),
                     why,
                     "restore the old history in the state repo (revert instead of rewriting), or point this machine at it afresh with `foremain converge init <repo> --signers <file> --replace`",
