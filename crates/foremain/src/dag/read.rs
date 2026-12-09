@@ -199,15 +199,7 @@ pub fn relay_entries(root: &Path, dir: &str) -> Vec<(String, i64)> {
             if name.starts_with('.') {
                 return None;
             }
-            let t = e
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?
-                .as_secs();
-            Some((name, i64::try_from(t).ok()?))
+            Some((name, foremain_sys::fsx::mtime(&e.path())?))
         })
         .collect();
     out.sort();
