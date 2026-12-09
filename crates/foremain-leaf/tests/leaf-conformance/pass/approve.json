@@ -1,0 +1,31 @@
+{
+ "digest": "sha256:dcaad2d057eebba5de5049c31338d6c8538de77442664a4f123552eeac3d8917",
+ "data": {
+  "steps": [
+   {
+    "name": "migrate the event store",
+    "risk": "medium"
+   },
+   {
+    "name": "tag 0.4.0",
+    "risk": "low"
+   }
+  ],
+  "title": "Release plan for 0.4",
+  "version": "0.4"
+ },
+ "controls": [
+  {
+   "id": "approve",
+   "kind": "choice"
+  },
+  {
+   "id": "notes",
+   "kind": "text"
+  },
+  {
+   "id": "send",
+   "kind": "submit"
+  }
+ ]
+}

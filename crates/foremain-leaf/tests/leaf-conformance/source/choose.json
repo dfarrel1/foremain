@@ -1,0 +1,1 @@
+{"title": "Pick a database", "question": "Which store should the inbox use?", "options": [{"id": "files", "name": "Files", "detail": "one events.jsonl per page"}, {"id": "sqlite", "name": "SQLite"}]}

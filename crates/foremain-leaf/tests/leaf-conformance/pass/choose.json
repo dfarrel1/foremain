@@ -1,0 +1,32 @@
+{
+ "digest": "sha256:b8dc1956f10906e1d28ba8470f4d4422e10e5e001ccd47af2d22dd4607a58cbf",
+ "data": {
+  "options": [
+   {
+    "detail": "one events.jsonl per page",
+    "id": "files",
+    "name": "Files"
+   },
+   {
+    "id": "sqlite",
+    "name": "SQLite"
+   }
+  ],
+  "question": "Which store should the inbox use?",
+  "title": "Pick a database"
+ },
+ "controls": [
+  {
+   "id": "pick",
+   "kind": "choice"
+  },
+  {
+   "id": "why",
+   "kind": "text"
+  },
+  {
+   "id": "send",
+   "kind": "submit"
+  }
+ ]
+}
