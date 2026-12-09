@@ -1367,7 +1367,17 @@ fn status(
                 forecast: node_fc.map(|f| f.finish),
                 p_critical: node_fc.map(|f| f.p_critical),
                 probe: fit.map(|_| probe_word(g, n, r, model)),
-                surprise: node_surprise(st, n, r, model, now, ready_base, inp.prs.get(id)),
+                surprise: node_surprise(
+                    st,
+                    n,
+                    r,
+                    model,
+                    now,
+                    ready_base,
+                    inp.prs.get(id),
+                    matches!(&owner, Owner::Session(s)
+                        if worker_named(&inp.workers, s).is_some_and(|w| w.state == WorkerState::Down)),
+                ),
                 pr: inp.prs.get(id).cloned(),
             }
         })
@@ -1424,6 +1434,7 @@ fn node_surprise(
     now: i64,
     ready_base: Option<(i64, i64)>,
     pr: Option<&PrFacts>,
+    owner_down: bool,
 ) -> Option<Surprise> {
     let fit = model.fit(n);
     let provisional = n
@@ -1495,6 +1506,9 @@ fn node_surprise(
             }
             if owner_of(n, r) == Owner::Unassigned {
                 take(Surprise::open(Class::Unowned, reassign, false));
+            }
+            if owner_down {
+                take(Surprise::open(Class::OwnerDown, reassign, false));
             }
         }
     }
@@ -2242,6 +2256,26 @@ mod tests {
         assert_eq!(s.class, Class::Unowned);
         assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
         assert!(!s.provisional);
+    }
+
+    #[test]
+    fn an_open_node_whose_owner_is_down_scores_the_reassign_threshold() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut i = at(T0);
+        i.workers = vec![Worker {
+            names: vec!["w1".into()],
+            state: WorkerState::Down,
+        }];
+        let p = reconcile(&g, &State::default(), &i);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::OwnerDown);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+        i.workers[0].state = WorkerState::Idle;
+        let p = reconcile(&g, &State::default(), &i);
+        assert!(row(&p, "a").surprise.is_none());
     }
 
     #[test]
