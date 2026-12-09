@@ -1450,6 +1450,10 @@ fn node_surprise(
             Finding::MergedOverBlock(_) => {
                 take(Surprise::open(Class::MergedOverBlock, raise, false));
             }
+            Finding::RedTwice(_) => take(Surprise::open(Class::RedTwice, reassign, false)),
+            Finding::RefreshUnprobed(_) => {
+                take(Surprise::open(Class::RefreshUnprobed, wake, false));
+            }
         }
     }
     match r.outcome {

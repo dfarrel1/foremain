@@ -25,8 +25,10 @@ its ledger in `foremain dag status` and `work-graph-status.v1`;
 the daily trend (`crates/workgraph/src/surprise.rs`, `work-graph-drift.v1`);
 the actual layer's pull-request reader: opening time, head, required checks
 from rulesets and branch protection, their results at the head, review
-verdicts, and the classes `ready_but_red` and `merged_over_block`
-(`crates/workgraph/src/actual.rs`, `crates/foremain/src/dag/read.rs`).
+verdicts, CI at the last pushed heads, the pin files a pull request moves,
+and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
+`refresh_unprobed` (`crates/workgraph/src/actual.rs`,
+`crates/foremain/src/dag/read.rs`).
 Designed, not built: the merge queue, owner liveness, claims and orders, the
 remedies beyond the ladder, root-cause items and the other numbers. The build
 order is at the end of this page.
@@ -40,10 +42,21 @@ Both layers use the node ids of the graph file, plus the discovered nodes of
 |---|---|---|
 | `stage` | the stage the claims put it at (below) | the stage the artifacts show |
 | `owner` | the graph's owner, or the reassigned owner in `state.json` | the owner's session as observed: `working`, `waiting`, `idle`, `needs_you`, `down` or `missing`, and the time of its last artifact |
-| `pr` | the pull request the node's predicate or `watch.prs` names | `state`, `head`, required checks at that head (`passed`, `failed` with names, `pending`, or `unknown` with the error), review verdicts at that head, merge-queue position |
+| `pr` | the pull request the node's predicate or `watch.prs` names | `state`, `head`, required checks at that head (`passed`, `failed` with names, `pending`, or `unknown` with the error), review verdicts at that head, CI at the last two pushed heads, the pin files it moves, merge-queue position |
 | `duration` | the kind's predictive distribution (workgraph.md): `survival(t)`, quantiles | ready time, done time, last artifact time |
 | `claims` | the claims recorded for the node | none: the actual layer never reads a claim |
 | `verified` | none | `{at, how}` per field: when it was read and with what (`gh pr view acme/app#12`, `foremain top`, `runs.tsv`) |
+
+CI at a pushed head comes from the workflow runs of the pull request's branch
+(`actions/runs?branch=…&event=pull_request`), grouped by head sha, with the
+names of the jobs that failed. A head counts once a job failed, or once every
+run completed and one succeeded; a head whose runs were all cancelled says
+nothing. The reader asks only when the head's own checks are not all green.
+A pin file is a file whose name ends `.ref`; the ref it moves to is the first
+added line of its diff that is a hex sha. A token that can read a pull request
+but not its checks fails the whole `gh pr view` query; the reader then reads
+the rest without the checks, records why, and takes the head's failures from
+its workflow runs.
 
 A field that could not be read this refresh is `unknown` with the error, never
 the last value carried forward silently. A node whose done-predicate could not
@@ -155,6 +168,8 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
 | `claimed_not_verified` | a `released` or `deployed` claim whose predicate does not hold, or a `done` claim whose done-predicate does not hold | reassign (5.6) | card to the claimant |
+| `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
+| `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
 | `lead_down` | `owner_down` for the session `escalate_to` names | raise (7.6) | card on every surface; never typed into a shell |
 | `untracked_order` | a claim or order names a node id the graph does not have | wake (3.3) | card: add the node with owner and done-test, or drop the order |
@@ -275,14 +290,15 @@ Under `${XDG_STATE_HOME}/foremain/dag/<program>/`, beside `state.json`:
 
 `work-graph-status.v1` gains, all optional: per node `surprise {bits,
 excess, class, provisional}` and `pr {pr, state, opened_at, head, base,
-required, required_error, failed, pending, verdicts}`; per kind `calibration {coverage, sharpness,
+required, required_error, failed, pending, verdicts, heads, heads_error, pins,
+checks_error}`; per kind `calibration {coverage, sharpness,
 calibrated}`; per program `drift {bits, mean_bits, by_class, top,
 provisional, ledger, window, listed_from, table_version}`.
 
 | Command | Does |
 |---|---|
 | `foremain dag status <file> [--json]` | as today, with surprise per node and drift |
-| `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; the remedies per difference come with step 5 |
+| `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; each pull-request difference prints its remedy, and carrying the remedies out comes with step 5 |
 | `foremain dag order <file> <node> --to <owner>` | record and deliver an order |
 | `foremain dag claim <file> <node> <stage>` | record a claim |
 | `foremain dag take <file> <node>` | a person takes a node over |
@@ -301,8 +317,9 @@ repositories:
    the reconciler already reads; `drift.jsonl` and `foremain dag drift` with
    the trend (written).
 3. The actual layer for pull requests: opening time, required checks,
-   verdicts; `ready_but_red`, `merged_over_block` (written). The merge queue
-   follows.
+   verdicts; `ready_but_red`, `merged_over_block` (written). CI at the
+   pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
+   The merge queue follows.
 4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
    `order_unacked`, `owner_down`, `lead_down`.
 5. Remedies, `dag take` and root-cause items.

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use foremain_workgraph::ArtifactKind;
-use foremain_workgraph::actual::{Verdict, Word, parse_verdict};
+use foremain_workgraph::actual::{HeadRun, PinMove, Verdict, Word, parse_verdict};
 use foremain_workgraph::reconcile::Artifact;
 use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
@@ -99,6 +99,8 @@ pub struct Gh<'a> {
     budget: usize,
     /// Calls made this pass.
     pub used: usize,
+    /// Repositories whose checks this pass's token cannot read, and why.
+    no_checks: BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for Gh<'_> {
@@ -126,15 +128,19 @@ pub struct PrView {
     pub head: String,
     /// The base branch.
     pub base: String,
+    /// The head branch.
+    pub branch: String,
     /// Each check at the head: name and result (`SUCCESS`, `FAILURE`, ...,
     /// empty while running).
     pub results: Vec<(String, String)>,
     /// Review verdicts, oldest first.
     pub verdicts: Vec<Verdict>,
+    /// Why the checks at the head could not be read.
+    pub checks_error: String,
 }
 
 /// The fields `pr` asks `gh pr view` for.
-pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName";
+pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
 
 /// A workflow run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +203,7 @@ impl<'a> Gh<'a> {
             ttl,
             budget,
             used: 0,
+            no_checks: BTreeMap::new(),
         }
     }
 
@@ -247,11 +254,35 @@ impl<'a> Gh<'a> {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-        let Some(body) = self.get(&args, |b| b.contains("\"state\":\"MERGED\""))? else {
+        let merged = |b: &str| b.contains("\"state\":\"MERGED\"");
+        let without_checks = |args: &[String]| {
+            let mut a = args.to_vec();
+            if let Some(f) = a.last_mut() {
+                *f = PR_FIELDS.replace("statusCheckRollup,", "");
+            }
+            a
+        };
+        let (body, checks_error) = if let Some(e) = self.no_checks.get(&pr.repo).cloned() {
+            (self.get(&without_checks(&args), merged)?, e)
+        } else {
+            match self.get(&args, merged) {
+                // A token that may read the pull request but not its checks
+                // fails the whole query; read the rest without them.
+                Err(e) if e.contains("not accessible") && e.contains("statusCheckRollup") => {
+                    let e = one_line(&e, 120);
+                    self.no_checks.insert(pr.repo.clone(), e.clone());
+                    (self.get(&without_checks(&args), merged)?, e)
+                }
+                other => (other?, String::new()),
+            }
+        };
+        let Some(body) = body else {
             return Ok(None);
         };
         let v: Value = serde_json::from_str(&body).map_err(|e| format!("gh pr view {pr}: {e}"))?;
-        Ok(Some(parse_pr(&v, &pr.repo)))
+        let mut view = parse_pr(&v, &pr.repo);
+        view.checks_error = checks_error;
+        Ok(Some(view))
     }
 
     /// The checks the base branch requires: its rulesets'
@@ -307,6 +338,115 @@ impl<'a> Gh<'a> {
         out.sort();
         out.dedup();
         Ok(out)
+    }
+
+    /// CI at the last `keep` pushed heads of a branch that have a result,
+    /// oldest first: its `pull_request` workflow runs grouped by head sha,
+    /// with the jobs that failed. A head counts once a job failed, or once
+    /// every run completed and one succeeded; a head whose runs were all
+    /// cancelled or skipped says nothing and is passed over.
+    pub fn heads(&mut self, repo: &str, branch: &str, keep: usize) -> Result<Vec<HeadRun>, String> {
+        let q: String = branch
+            .chars()
+            .map(|c| match c {
+                '#' => "%23".to_owned(),
+                '&' => "%26".to_owned(),
+                '+' => "%2B".to_owned(),
+                ' ' => "%20".to_owned(),
+                c => c.to_string(),
+            })
+            .collect();
+        let args = vec![
+            "api".to_owned(),
+            format!("repos/{repo}/actions/runs?branch={q}&event=pull_request&per_page=100"),
+            "--jq".to_owned(),
+            "[.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion}]".to_owned(),
+        ];
+        let body = self.get(&args, |_| false)?.unwrap_or_else(|| "[]".into());
+        let v: Value =
+            serde_json::from_str(&body).map_err(|e| format!("workflow runs {repo}: {e}"))?;
+        let mut by_sha: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
+        for r in v.as_array().into_iter().flatten() {
+            by_sha
+                .entry(s(r, "sha").to_ascii_lowercase())
+                .or_default()
+                .push(r);
+        }
+        let mut groups: Vec<(i64, String, Vec<&Value>)> = by_sha
+            .into_iter()
+            .map(|(sha, runs)| {
+                let at = runs
+                    .iter()
+                    .filter_map(|r| r.get("at").and_then(ts))
+                    .min()
+                    .unwrap_or(0);
+                (at, sha, runs)
+            })
+            .collect();
+        groups.sort_by_key(|g| std::cmp::Reverse(g.0));
+        let mut out = Vec::new();
+        for (at, sha, runs) in groups {
+            if out.len() == keep {
+                break;
+            }
+            let failed_runs: Vec<String> = runs
+                .iter()
+                .filter(|r| matches!(s(r, "conclusion").as_str(), "failure" | "timed_out"))
+                .map(|r| r.get("id").map_or_default(ToString::to_string))
+                .collect();
+            let mut failed = Vec::new();
+            for id in &failed_runs {
+                let jobs = vec![
+                    "api".to_owned(),
+                    format!("repos/{repo}/actions/runs/{id}/jobs?per_page=100"),
+                    "--jq".to_owned(),
+                    "[.jobs[]|select(.conclusion==\"failure\" or .conclusion==\"timed_out\")|.name]"
+                        .to_owned(),
+                ];
+                let body = self.get(&jobs, |_| true)?.unwrap_or_else(|| "[]".into());
+                let names: Vec<String> =
+                    serde_json::from_str(&body).map_err(|e| format!("jobs of run {id}: {e}"))?;
+                failed.extend(names);
+            }
+            failed.sort();
+            failed.dedup();
+            let finished = runs.iter().all(|r| s(r, "status") == "completed")
+                && runs.iter().any(|r| s(r, "conclusion") == "success");
+            if !failed.is_empty() || finished {
+                out.push(HeadRun { sha, at, failed });
+            }
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    /// The pin files a pull request changes (names ending `.ref`), and the
+    /// ref each moves to: the first added line of its diff that is a hex
+    /// sha.
+    pub fn pins(&mut self, repo: &str, number: u64) -> Result<Vec<PinMove>, String> {
+        let args = vec![
+            "api".to_owned(),
+            format!("repos/{repo}/pulls/{number}/files?per_page=100"),
+            "--jq".to_owned(),
+            "[.[]|select(.filename|endswith(\".ref\"))|{filename,patch}]".to_owned(),
+        ];
+        let body = self.get(&args, |_| false)?.unwrap_or_else(|| "[]".into());
+        let v: Value =
+            serde_json::from_str(&body).map_err(|e| format!("files of {repo}#{number}: {e}"))?;
+        Ok(v.as_array().map_or_default(|a| {
+            a.iter()
+                .map(|f| PinMove {
+                    path: s(f, "filename"),
+                    to: s(f, "patch")
+                        .lines()
+                        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+                        .map(|l| l[1..].trim())
+                        .find(|l| l.len() >= 7 && l.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .unwrap_or("")
+                        .to_ascii_lowercase(),
+                })
+                .collect()
+        }))
     }
 
     /// Recent runs of a workflow, newest first.
@@ -625,11 +765,13 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
         opened_at: v.get("createdAt").and_then(ts),
         head: s(v, "headRefOid").to_ascii_lowercase(),
         base: s(v, "baseRefName"),
+        branch: s(v, "headRefName"),
         results,
         verdicts: {
             verdicts.sort_by_key(|v| v.at);
             verdicts
         },
+        checks_error: String::new(),
     }
 }
 
@@ -723,6 +865,43 @@ mod tests {
         );
         // Cached: no second call.
         gh.merged_pr_durations("acme/app").unwrap();
+        assert_eq!(gh.used, 2);
+    }
+
+    #[derive(Debug, Default)]
+    struct NoChecks;
+
+    impl GhApi for NoChecks {
+        fn call(&mut self, args: &[String]) -> Result<Option<String>, String> {
+            if args.last().is_some_and(|f| f.contains("statusCheckRollup")) {
+                return Err("GraphQL: Resource not accessible by personal access token \
+                    (repository.pullRequest.statusCheckRollup.nodes.0)"
+                    .into());
+            }
+            Ok(Some(
+                r#"{"state":"OPEN","headRefOid":"ABC","headRefName":"chore/refresh","commits":[],"comments":[],"reviews":[]}"#
+                    .into(),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_token_that_cannot_read_checks_still_reads_the_pull_request() {
+        let mut api = NoChecks;
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 0, 300, 10);
+        let v = gh
+            .pr(&PrRef::parse("acme/app#7").unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(v.state, "OPEN");
+        assert_eq!(v.branch, "chore/refresh");
+        assert_eq!(v.head, "abc");
+        assert!(
+            v.checks_error.contains("not accessible"),
+            "{}",
+            v.checks_error
+        );
         assert_eq!(gh.used, 2);
     }
 
