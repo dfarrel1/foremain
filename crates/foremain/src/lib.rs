@@ -59,7 +59,7 @@ pub mod wait_cmd;
 mod config_golden;
 
 /// Exit code of an unbuilt command.
-pub const EXIT_NOT_BUILT: u8 = 2;
+pub const EXIT_NOT_BUILT: u8 = foremain_core::refusal::Exit::Usage.code();
 
 /// The areas of `foremain --help` and docs/commands.md, in the order the
 /// help lists them.
