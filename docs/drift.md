@@ -1,0 +1,272 @@
+# The actual layer, surprise and drift
+
+The work graph (design section 43, [workgraph.md](workgraph.md)) is the plan:
+what work exists, who owns it, what it waits for, and, per kind of work, a
+fitted distribution of how long it takes. This page adds a second layer over
+the same nodes, the **actual** layer, rebuilt on every refresh from artifacts
+only, and compares the two.
+
+Because the plan is a forecast, a difference is measured as **surprise**: how
+unlikely the actual is under the plan's own distribution, in bits. Surprise
+adds across nodes, has a known value when forecasts are right (1.44 bits per
+node), and grows by itself while a node stays late. **Drift** is the mean
+surprise of the program above that value, recorded every refresh and read as a
+daily trend. Each class of difference has a remedy, done automatically where
+the reconciler already holds the grant, otherwise put to a person. A class
+that keeps recurring files a root-cause item, and the fix is judged by that
+class's drift falling.
+
+A person runs `foremain dag drift` and reads every current difference, worst
+first, with its evidence and its remedy, without asking an agent to look.
+
+**Status:** designed, not built. The build order is at the end of this page.
+
+## One node, two layers
+
+Both layers use the node ids of the graph file, plus the discovered nodes of
+43.6. Each layer gives every node:
+
+| Field | Planned layer | Actual layer |
+|---|---|---|
+| `stage` | the stage the claims put it at (below) | the stage the artifacts show |
+| `owner` | the graph's owner, or the reassigned owner in `state.json` | the owner's session as observed: `working`, `waiting`, `idle`, `needs_you`, `down` or `missing`, and the time of its last artifact |
+| `pr` | the pull request the node's predicate or `watch.prs` names | `state`, `head`, required checks at that head (`passed`, `failed` with names, `pending`, or `unknown` with the error), review verdicts at that head, merge-queue position |
+| `duration` | the kind's predictive distribution (workgraph.md): `survival(t)`, quantiles | ready time, done time, last artifact time |
+| `claims` | the claims recorded for the node | none: the actual layer never reads a claim |
+| `verified` | none | `{at, how}` per field: when it was read and with what (`gh pr view acme/app#12`, `foremain top`, `runs.tsv`) |
+
+A field that could not be read this refresh is `unknown` with the error, never
+the last value carried forward silently. A node whose done-predicate could not
+be read is **not verified**: it is counted on its own, with the time of its
+last verification, and never counted as matching the plan.
+
+### Stages
+
+`waiting` < `ready` < `working` < `review` < `green` < `queued` < `merged` <
+`released` < `deployed`. `done` is outside the order: it is the node's
+done-predicate, and a `done` claim is compared with that predicate only.
+
+| Stage | Actual layer, from artifacts |
+|---|---|
+| `waiting` | a dependency's done-predicate does not hold |
+| `ready` | every dependency done, no artifact for the node since it became ready |
+| `working` | an artifact for the node since it became ready (43.5) |
+| `review` | its pull request is open and not every required check at the head passed |
+| `green` | every required check at the head passed |
+| `queued` | the pull request is in the merge queue |
+| `merged` | merged |
+| `released` | a `release` predicate holds: a tag, or a release record |
+| `deployed` | a `deploy` predicate holds: a relay job, a deploy record or a command that checks the running version |
+
+**Required checks** are read from two sources, in order: the repository's
+rulesets for the base branch (`gh api repos/<repo>/rules/branches/<base>`,
+rules of type `required_status_checks`), then classic branch protection as the
+branch itself reports it (`gh api repos/<repo>/branches/<base>`, field
+`protection.required_status_checks.contexts`), which needs only read access.
+The union is the required set. When neither source can be read, required
+checks are `unknown` with the error and the node cannot reach `green`; an
+empty answer from a readable source means none are required. A non-required
+check that is red or running does not keep a node out of `green`, and a
+required one that is missing does.
+
+**Review verdicts.** A verdict is a GitHub review whose `commit_id` is the
+head, or a comment by someone other than the author whose first line is
+`<reviewer>: PASS at <sha>`, `<reviewer>: BLOCK at <sha>` or
+`<reviewer>: PENDING at <sha>`, with the full 40-hex-digit sha. A verdict
+counts only for the sha it names; one naming an earlier head is shown as
+stale. `PENDING` is shown and is not a claim.
+
+### Claims and orders
+
+A claim is what a person or agent said about a node. It is never evidence for
+the actual layer; it is what the actual layer is checked against.
+
+| Claim | Recorded from |
+|---|---|
+| `owner <who>`, an order | `foremain dag order <file> <node> --to <owner>`, which also delivers it |
+| `stage <stage>` | `foremain dag claim <file> <node> <stage>`; a bus message from the owner `READY FOR REVIEW #<n> head <sha>` (stage `green`: lanes send it only after the head's CI is green, so a red head makes the claim false) or `DONE <node>` (`done`) |
+| `verdict PASS\|BLOCK <sha>` | the review verdicts above |
+
+Claims are kept in `claims.jsonl` in the program's state folder, one line each
+with the node, the claim, who made it, when, and where it was read.
+
+An order is delivered by the wake path of 43.6. It is **acknowledged** when
+the owner, after delivery, posts a bus message naming the node, starts a turn
+(its session leaves `idle`), or produces an artifact for the node.
+
+## Surprise
+
+Surprise is `−log₂ p`, where `p` is the probability the plan gave to what the
+artifacts show. One bit is a coin flip; 4.3 bits is "slower than 19 of 20 of
+its kind"; 10 bits is one in a thousand.
+
+### Timing, from the duration model
+
+For a node with a kind, using that kind's predictive distribution:
+
+| Node | Surprise | Class |
+|---|---|---|
+| done after duration `y` (ready to done) | `−log₂ survival(y)` | `slow` |
+| ready or later, not done, open for `t` | `−log₂ survival(t)` | `overdue` |
+| ready or later, silent: `p` as in workgraph.md | `−log₂ p` | `silent` |
+
+An open node takes the larger of `overdue` and `silent`. Both grow while
+nothing changes, so an open difference gets larger without anyone
+re-estimating it. If forecasts are calibrated, the position of each finished
+duration in its distribution is uniform, and the expected surprise of a
+finished node is `1/ln 2 ≈ 1.44` bits: that is the zero of drift.
+
+A node without a kind has no distribution; it scores only through the fixed
+classes below, and `silent` at the rung it has reached.
+
+### Classes with no duration
+
+Differences that are not a timing take fixed bits, anchored to the ladder's
+thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
+
+| Class | Holds when | Bits | Remedy |
+|---|---|---|---|
+| `order_unacked` | an order was delivered and no acknowledgement followed within `ack_within` (default 2 min) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
+| `owner_down` | the owner's session is `down` or `missing` | reassign (5.6) | reassign by the claim rule when granted; else card |
+| `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
+| `ready_but_red` | a `stage green` claim or a `PASS` names sha H, and the actual head is not H, or a required check at H failed | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
+| `claimed_not_verified` | a `released` or `deployed` claim whose predicate does not hold, or a `done` claim whose done-predicate does not hold | reassign (5.6) | card to the claimant |
+| `merged_over_block` | merged while a `BLOCK` named the merged head, or with no `PASS` naming it | raise (7.6) | card; files its root-cause item at once |
+| `lead_down` | `owner_down` for the session `escalate_to` names | raise (7.6) | card on every surface; never typed into a shell |
+| `untracked_order` | a claim or order names a node id the graph does not have | wake (3.3) | card: add the node with owner and done-test, or drop the order |
+
+The bits are `−log₂` of the threshold, so they follow the graph's own
+`staleness` settings. The table is versioned; its version is recorded with
+every drift line, and history is recomputed when it changes.
+
+A node with more than one difference takes the largest. One node contributes
+at most 20 bits (one in a million), so one stuck node cannot hide the rest.
+
+### Calibration
+
+A surprise means something only when the forecast behind it is calibrated.
+For each kind, from its own samples, leaving each sample out of the fit that
+scores it:
+
+| Number | Meaning |
+|---|---|
+| `coverage` | share of samples inside the P10 to P90 interval; 0.80 when calibrated |
+| `sharpness` | P90 over P10 of the current fit; smaller is sharper |
+
+A kind with at least 10 samples and coverage between 0.70 and 0.90 is
+calibrated. Surprise on a node of any other kind is marked `provisional`. On
+foremain's own history the fitted priors held 33% inside P10 to P90
+([predict.md](predict.md)), so most kinds start provisional; that is the
+first thing drift shows.
+
+## Drift
+
+```
+drift = mean over counted nodes of min(surprise, 20)  −  1.44
+```
+
+Counted nodes are those ready or later and not done, plus those done within
+the window (default 7 days). Waiting nodes and not-verified nodes are not
+counted; not-verified nodes are reported beside the number. Zero means the
+program behaves as forecast; a positive number is bits per node beyond that.
+
+Every status carries the parts, which add up to the whole: the sum per class,
+the three largest nodes, the count of provisional nodes, and a ledger
+(`counted + waiting + not_verified + done_before_window = nodes`) that must
+balance.
+
+Drift is never shown alone. Beside it are coverage and sharpness per kind,
+because each can be improved by spoiling another: widening every forecast
+lowers drift and passes coverage, and fails sharpness.
+
+### The trend
+
+Every refresh appends one line to `drift.jsonl` beside `audit.jsonl`: the
+time, drift, the per-class sums, the counts, and the bits table's version. The
+daily value is the mean of that day's lines (UTC), so refreshing more often
+does not change it. `foremain dag drift --days <n>` prints the daily series,
+its mean, and the natural limits of an individuals chart (mean ± 2.66 × the
+mean day-to-day change). A day outside the limits, or eight days in a row on
+one side of the mean, is a change; a day inside the limits is not. A
+root-cause fix worked when its class's daily drift steps below the old lower
+limit and stays there.
+
+## Remedies and root-cause items
+
+Automatic remedies are the actions the reconciler already holds under its
+grants:
+
+| Remedy | Grant | Verified by |
+|---|---|---|
+| wake | `wake` | the owner's session leaves `idle`, or an artifact, within `ack_within` |
+| re-deliver an order | `wake` | an acknowledgement within `ack_within` |
+| reassign | `reassign` | the new owner's acknowledgement |
+| card | always | a person answers or the difference closes |
+
+A remedy that did not take is recorded as such, and the difference moves to a
+card. The reconciler never merges, pushes, deletes or restarts a session.
+
+A person can take over any node: `foremain dag take <file> <node>` records
+them as the owner, stops the automatic remedies for that node, and shows who
+took it.
+
+**Root-cause items.** When one class has opened 3 or more differences in 7
+days, and no open root-cause item exists for it, the reconciler files one in
+`rootcause.json` and raises it once to `escalate_to`: the class, the nodes
+that triggered it, and the class's daily drift over the 7 days before (its
+baseline). It asks for a durable fix to the mechanism, not to the instances.
+`foremain dag rootcause close <file> <class> --fix <ref>` closes it; from then
+on the item shows the class's daily drift against its baseline and limits. It
+reopens when the class again opens 3 differences in 7 days.
+
+## The other numbers
+
+| Metric | Per day | From |
+|---|---|---|
+| Throughput | nodes merged, released, deployed, and done | stage changes in the actual layer |
+| Outcomes | nodes whose done-predicate holds (the done-tests), never a count of pull requests or commits | `done` |
+| Capacity | owners `working`, `waiting` (with what each waits on), `idle`, `down` | the owner field |
+| Efficiency | median wait from `ready` to the first artifact; median time from `green` to `merged`; CI minutes per merge | stage changes; `gh run list` |
+
+## Files and commands
+
+Under `${XDG_STATE_HOME}/foremain/dag/<program>/`, beside `state.json`:
+
+| File | Holds |
+|---|---|
+| `claims.jsonl` | claims and orders |
+| `drift.jsonl` | one line per refresh |
+| `rootcause.json` | root-cause items |
+
+`work-graph-status.v1` gains, all optional: per node `surprise {bits, class,
+provisional}`; per kind `coverage` and `sharpness`; per program `drift {bits,
+mean_bits, counted, by_class, top, provisional, not_verified, ledger,
+table_version}`.
+
+| Command | Does |
+|---|---|
+| `foremain dag status <file> [--json]` | as today, with surprise per node and drift |
+| `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence and remedy, drift and its parts, the daily trend; `--node` explains one node: what the plan said, what the artifacts show, since when, the owner, the remedies taken |
+| `foremain dag order <file> <node> --to <owner>` | record and deliver an order |
+| `foremain dag claim <file> <node> <stage>` | record a claim |
+| `foremain dag take <file> <node>` | a person takes a node over |
+| `foremain dag rootcause close <file> <class> --fix <ref>` | close a root-cause item |
+
+The graph file gains two optional node predicates, `release` and `deploy`, and
+optional `ack_within` and `window` under `defaults`. Older graphs stay valid.
+
+## Build order
+
+Each step is one pull request with its end-to-end test against real
+repositories:
+
+1. This page.
+2. Surprise per node, calibration per kind and drift in the status, from what
+   the reconciler already reads; `drift.jsonl` and `foremain dag drift` with
+   the trend.
+3. The actual layer for pull requests: required checks, verdicts, the merge
+   queue; `ready_but_red`, `merged_over_block`.
+4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
+   `order_unacked`, `owner_down`, `lead_down`.
+5. Remedies, `dag take` and root-cause items.
+6. The other numbers.
