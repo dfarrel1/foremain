@@ -119,3 +119,28 @@ fn a_page_over_two_mib_is_refused() {
     let codes: Vec<&str> = page::check(&big).refusals.iter().map(|r| r.code).collect();
     assert_eq!(codes, ["LEAF-040"]);
 }
+
+/// docs/foreleaf.md 2.7: `build` and `check` take under 1 s for a 1 MiB page.
+/// A bind used to rescan the whole page, which made a page of a few
+/// thousand binds take minutes.
+#[test]
+fn a_one_mib_page_builds_and_checks_in_under_a_second() {
+    let sections: Vec<Value> = (0..560)
+        .map(|i| {
+            serde_json::json!({"heading": format!("Section {i}"), "body": "x".repeat(400),
+                "items": (0..10).map(|j| format!("item {i}-{j}")).collect::<Vec<_>>()})
+        })
+        .collect();
+    let data = serde_json::json!({"title": "Big", "sections": sections});
+    let t = std::time::Instant::now();
+    let page = build::from_template(build::template("report").unwrap(), &data).unwrap();
+    let built = t.elapsed();
+    assert!(page.len() > 1_000_000, "{} bytes", page.len());
+    let t = std::time::Instant::now();
+    assert!(page::check(&page).ok);
+    let checked = t.elapsed();
+    assert!(
+        built.as_secs_f64() < 1.0 && checked.as_secs_f64() < 1.0,
+        "build {built:?}, check {checked:?}"
+    );
+}
