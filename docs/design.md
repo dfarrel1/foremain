@@ -1227,6 +1227,8 @@ T1 is designed as post-launch. The parts the end-to-end team tests (`docs/team-e
 | Hot reload | The daemon checks `trust.json` and the directory every `reload_ms` (default 1000). A change replaces the trust every event is verified against and the team lanes' member parties at once, and rebuilds the team link when its endpoints, names or authorities changed; closing the old session drops a removed party's connections. A directory that does not parse, names another team or has problems is refused with each problem, and the last applied one is kept. No restart, except that a machine leaving `trust.json` ends the daemon so that its unit restarts it with access control that no longer admits that machine (39.5 C9) | written |
 | End-to-end team tests | `crates/foremain/tests/team_e2e.rs` (three parties in process: a message across parties acked, a routed ask on its person's queue only, claims and conflicts, removal without restart, a partition and catch-up, every hop as a span) and `cargo xtask team-e2e containers` (three containers on a docker network, a partition by disconnect), both on every PR; `docs/team-e2e.md` | written |
 
+`crates/foremain/tests/pairing_e2e.rs` follows the path a person takes, on the built binaries: `team create`, `invite`, `join`, `admit`, `converge --apply` on both computers, the team block `join` prints written to `abusd.json`, then two `abusd` daemons; posts on the team space cross both ways over mutual TLS and stop after `team remove` and convergence, without a restart.
+
 Measured against real machines only by the live tier in `docs/team-e2e.md`; until that run is recorded these rows stay written.
 
 ## 21. Git as a coordination plane
