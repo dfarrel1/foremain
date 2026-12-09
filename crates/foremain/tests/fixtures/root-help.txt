@@ -68,6 +68,7 @@ Team mode:
 
 Phone page:
   serve        Serve the phone page on a private listener
+  leaf         Pages an agent makes and a person answers on any device; the answer returns as a typed event
 
 Options:
   -h, --help     Print help

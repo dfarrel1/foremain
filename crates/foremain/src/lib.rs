@@ -33,6 +33,7 @@ pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod leaf_cmd;
 pub mod loop_cmd;
 pub mod no_personal;
 pub mod otel;
@@ -542,6 +543,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["validate", "status", "reconcile", "approve"],
         command: |_| dag::command(),
         run: |m, ctx, io| Code::Injected(dag::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "leaf",
+        area: Area::Phone,
+        about: "Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/foreleaf.md)",
+        verbs: leaf_cmd::BUILT,
+        command: |_| leaf_cmd::command(),
+        run: |m, _, _| Code::Process(leaf_cmd::run(m)),
     },
     CommandSpec {
         name: "canary",
