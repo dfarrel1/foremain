@@ -377,6 +377,7 @@ pub fn state(events: &[Event]) -> Vec<Value> {
         .values()
         .map(|e| {
             let mut m = Map::new();
+            m.insert("schema".into(), "leaf.state.v1".into());
             m.insert("control".into(), e.control.clone().into());
             m.insert("viewer".into(), e.viewer.clone().into());
             m.insert("value".into(), e.value.clone());
