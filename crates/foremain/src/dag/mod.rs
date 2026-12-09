@@ -27,9 +27,6 @@ use act::{Effects, Reach};
 use gh::{Cache, Gh, GhApi};
 use read::{Sandbox, Sources};
 
-/// The verbs that run.
-pub const BUILT: &[&str] = &["validate", "status", "reconcile", "approve"];
-
 /// `dag` in `${XDG_CONFIG_HOME}/foremain/config.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]

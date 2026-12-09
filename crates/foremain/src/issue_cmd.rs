@@ -28,9 +28,6 @@ use crate::say;
 
 const TOOL: &str = "foremain issue";
 
-/// Verbs that are built.
-pub const BUILT: &[&str] = &["take", "release", "list", "check"];
-
 fn issue_arg() -> Arg {
     Arg::new("issue")
         .required(true)

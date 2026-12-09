@@ -124,10 +124,11 @@ impl Area {
     }
 }
 
-/// One command group of design section 8.1: its name, purpose and verbs.
-/// A group with no verbs is a single command.
+/// One command group of design section 8.1: its name, purpose and verbs,
+/// how its command tree is built and how it runs. A group with no verbs is a
+/// single command. Adding a command is one row of [`COMMANDS`].
 #[derive(Debug)]
-pub struct Group {
+pub struct CommandSpec {
     /// Subcommand name.
     pub name: &'static str,
     /// The area `foremain --help` lists it under.
@@ -136,42 +137,56 @@ pub struct Group {
     pub about: &'static str,
     /// Verbs under it, empty for a single command.
     pub verbs: &'static [&'static str],
+    /// Its command tree.
+    pub command: fn(&CommandSpec) -> Command,
+    /// Run it with the group's matches.
+    pub run: fn(&ArgMatches, &repo::Ctx, &mut repo::Io<'_>) -> Code,
 }
 
-/// The command surface of design section 8.1; `foremain --help` lists it
-/// by area, in this order within each area.
-pub const SURFACE: &[Group] = &[
-    Group {
+/// The command surface of design section 8.1, one row per group;
+/// `foremain --help` lists it by area, in this order within each area.
+pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
         name: "doctor",
         area: Area::Repo,
         about: "Dependencies, PATH order and config directories",
         verbs: &[],
+        command: |s| Command::new(s.name).about(s.about).arg(output::json_flag()),
+        run: |m, ctx, _| Code::Process(doctor::run(m.get_flag("json"), ctx)),
     },
-    Group {
+    CommandSpec {
         name: "adapter",
         area: Area::Guards,
         about: "Write, remove or show one harness's wiring; dry run by default",
         verbs: &["install", "uninstall", "status"],
+        command: |_| adapter_cmd::command(),
+        run: |m, _, _| Code::Process(adapter_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "run",
         area: Area::Guards,
         about: "Start any agent with session registration, cold start and a post-exit check",
         verbs: &[],
+        command: |_| run_cmd::command(),
+        run: |m, _, _| Code::Process(run_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "hook",
         area: Area::Guards,
         about: "Every hook, for every harness",
         verbs: &[],
+        command: |s| hook_args(Command::new(s.name).about(s.about)),
+        run: |m, _, _| Code::Process(hook_run(m)),
     },
-    Group {
+    CommandSpec {
         name: "git-hook",
         area: Area::Guards,
         about: "Git hook dispatcher: foremAIn's checks, then the repo's own hook",
         verbs: &[],
+        command: |_| git_hook_command(),
+        run: |m, _, _| Code::Process(git_hook_run(m)),
     },
-    Group {
+    CommandSpec {
         name: "track",
         area: Area::Tracks,
         about: "Track records and worktree per track",
@@ -188,52 +203,68 @@ pub const SURFACE: &[Group] = &[
             "status",
             "stop",
         ],
+        command: |_| track_cmd::command(),
+        run: |m, ctx, io| Code::Injected(track_cmd::run(m, ctx, io)),
     },
-    Group {
+    CommandSpec {
         name: "issue",
         area: Area::Tracks,
         about: "Take, release, list and check issues, so teammates and their agents never work on the same one",
         verbs: &["take", "release", "list", "check"],
+        command: |_| issue_cmd::command(),
+        run: |m, ctx, io| Code::Injected(issue_cmd::run(m, ctx, io)),
     },
-    Group {
+    CommandSpec {
         name: "bus",
         area: Area::Bus,
         about: "Post and read messages between sessions",
         verbs: &[
             "post", "read", "tail", "ack", "cursor", "mcp", "service", "watch",
         ],
+        command: |_| bus::command(),
+        run: |m, _, _| Code::Process(bus::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "status",
         area: Area::Sessions,
         about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
         verbs: &[],
+        command: |_| status_cmd::command(),
+        run: |m, _, _| Code::Process(status_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "top",
         area: Area::Sessions,
         about: "Live view of every session of every harness",
         verbs: &[],
+        command: sessions_command,
+        run: |m, _, _| sessions_run("top", m),
     },
-    Group {
+    CommandSpec {
         name: "lens",
         area: Area::Sessions,
         about: "Live side-pane view of any harness's actions, asks and optional local guide",
         verbs: &[],
+        command: sessions_command,
+        run: |m, _, _| sessions_run("lens", m),
     },
-    Group {
+    CommandSpec {
         name: "asks",
         area: Area::Sessions,
         about: "The needs-you queue in a terminal",
         verbs: &["list", "answer", "dismiss", "raise"],
+        command: sessions_command,
+        run: |m, _, _| sessions_run("asks", m),
     },
-    Group {
+    CommandSpec {
         name: "map",
         area: Area::Sessions,
         about: "Text work map: tracks, sessions, open asks, recent bus traffic",
         verbs: &[],
+        command: sessions_command,
+        run: |m, _, _| sessions_run("map", m),
     },
-    Group {
+    CommandSpec {
         name: "sessions",
         area: Area::Sessions,
         about: "Find, reopen, name and publish sessions",
@@ -246,80 +277,109 @@ pub const SURFACE: &[Group] = &[
             "overwatch",
             "handoff",
         ],
+        command: sessions_command,
+        run: |m, _, _| sessions_run("sessions", m),
     },
-    Group {
+    CommandSpec {
         name: "worktree",
         area: Area::Tools,
         about: "Remove worktrees whose branch is proven merged",
         verbs: &["reap"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("worktree", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "coldstart",
         area: Area::Tools,
         about: "Leave, run, view or remove this repo's cold-start marker",
         verbs: &["leave", "check", "show", "clear"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("coldstart", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "closeout",
         area: Area::Tools,
         about: "The cleanliness checks, each result, and the verdict",
         verbs: &["check"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("closeout", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "check",
         area: Area::Repo,
         about: "Run the repo's check: and record the result",
         verbs: &["run"],
+        command: verbs_command,
+        run: |m, _, _| Code::Process(unbuilt("check", m)),
     },
-    Group {
+    CommandSpec {
         name: "next-id",
         area: Area::Tools,
         about: "Next free record number across every remote branch",
         verbs: &[],
+        command: |s| {
+            tools::single_command(s.name)
+                .map_or_else(|| stub(s.name).about(s.about), |c| c.about(s.about))
+        },
+        run: |m, ctx, _| tools_run("next-id", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "config",
         area: Area::Repo,
         about: "The effective config; migrate a version 1 marker",
         verbs: &["get", "show", "migrate"],
+        command: |_| config_cmd::command(),
+        run: |m, ctx, io| Code::Injected(config_cmd::run(m, ctx, io)),
     },
-    Group {
+    CommandSpec {
         name: "adopt",
         area: Area::Repo,
         about: "Write .foremain.yaml and ignore lines; copy chosen templates",
         verbs: &[],
+        command: |_| config_cmd::adopt_command(),
+        run: |m, ctx, io| Code::Injected(config_cmd::adopt(m, ctx, io)),
     },
-    Group {
+    CommandSpec {
         name: "instructions",
         area: Area::Repo,
         about: "Write or refresh the managed block in a harness's instruction file",
         verbs: &["render"],
+        command: verbs_command,
+        run: |m, _, _| Code::Process(unbuilt("instructions", m)),
     },
-    Group {
+    CommandSpec {
         name: "memory",
         area: Area::Tools,
         about: "Copy missing memory seeds; report the memory index size",
         verbs: &["seed", "budget"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("memory", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "scratch",
         area: Area::Tools,
         about: "Report and clean session temp space",
         verbs: &["sweep", "watch", "report"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("scratch", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "pr",
         area: Area::Tools,
         about: "Predict which open PRs conflict",
         verbs: &["overlap"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("pr", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "prose",
         area: Area::Tools,
         about: "Advisory scan of a draft for phrases and references a cold reader cannot use",
         verbs: &["scan"],
+        command: verbs_command,
+        run: |m, ctx, _| tools_run("prose", m, ctx),
     },
-    Group {
+    CommandSpec {
         name: "ci",
         area: Area::Repo,
         about: "CI gates",
@@ -331,132 +391,176 @@ pub const SURFACE: &[Group] = &[
             "no-personal",
             "ascii-art",
         ],
+        command: verbs_command,
+        run: ci_run,
     },
-    Group {
+    CommandSpec {
         name: "fun",
         area: Area::Tools,
         about: "Draw a card; check flashcards against their source docs",
         verbs: &["deal", "check", "weights", "off", "on", "stats"],
+        command: |_| fun_cmd::command(),
+        run: |m, _, _| Code::Process(fun_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "loop",
         area: Area::Tools,
         about: "The keep/discard loop",
         verbs: &["new", "run", "status", "stop", "finish"],
+        command: |_| loop_cmd::command(),
+        run: |m, _, _| Code::Process(loop_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "code-claims",
         area: Area::Repo,
         about: "Check code claims (\"X does Y\", cited as path:line) at a commit (design 29.5)",
         verbs: &["check"],
+        command: |_| code_claims_cmd::command(),
+        run: |m, _, _| Code::Process(code_claims_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "scan",
         area: Area::Repo,
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
+        command: |_| scan_cmd::command(),
+        run: |m, _, _| Code::Process(scan_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "converge",
         area: Area::Forge,
         about: "Pull this machine's desired state from a signed git repo and converge",
         verbs: &["init", "status", "service"],
+        command: |_| converge_cmd::command(),
+        run: |m, _, _| Code::Process(converge_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "team",
         area: Area::Team,
         about: "A team of people, each with their own party, machines and agents (design 20)",
         verbs: &["create", "invite", "join", "admit", "remove", "status"],
+        command: |_| team_cmd::command(),
+        run: |m, _, _| Code::Process(team_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "forge",
         area: Area::Forge,
         about: "The repository's forge: status, pull requests, checks, reviews, signed notes",
         verbs: &["status", "pr", "note"],
+        command: |_| forge_cmd::command(),
+        run: |m, ctx, _| Code::Process(forge_cmd::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "drive",
         area: Area::Sessions,
         about: "Start, prompt and stop sessions on the computer that holds the accounts",
         verbs: drive_cmd::BUILT,
+        command: |_| drive_cmd::command(),
+        run: |m, _, _| Code::Process(drive_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "serve",
         area: Area::Phone,
         about: "Serve the phone page on a private listener",
         verbs: &["run", "pair", "revoke", "status"],
+        command: |_| serve_cmd::command(),
+        run: |m, ctx, _| Code::Process(serve_cmd::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "prompt-line",
         area: Area::Sessions,
         about: "One short line for a shell prompt",
         verbs: &[],
+        command: verbs_command,
+        run: |m, _, _| Code::Process(unbuilt("prompt-line", m)),
     },
-    Group {
+    CommandSpec {
         name: "audit",
         area: Area::Audit,
         about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
         verbs: &[],
+        command: |_| audit::command(),
+        run: |m, ctx, _| Code::Process(audit::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "wait",
         area: Area::Bus,
         about: "Wait in the shell for a pull request, job, bus message or file, then print one line",
         verbs: &["pr", "job", "bus", "file"],
+        command: |_| wait_cmd::command(),
+        run: |m, ctx, _| Code::Process(wait_cmd::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "usage",
         area: Area::Audit,
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
+        command: |_| usage::command(),
+        run: |m, _, _| Code::Process(usage::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "retention",
         area: Area::Audit,
         about: "Remove what is older than the retention period from every store foremAIn writes (design 39.10)",
         verbs: &[],
+        command: |_| retention_cmd::command(),
+        run: |m, ctx, _| Code::Process(retention_cmd::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "otel",
         area: Area::Audit,
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
+        command: |_| otel::command(),
+        run: |m, ctx, _| Code::Process(otel::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "review",
         area: Area::Tools,
         about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
         verbs: &["inchworm"],
+        command: |_| review::command(),
+        run: |m, _, _| Code::Process(review::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "inchworm",
         area: Area::Tools,
         about: "The inchworm gate for runs over 30 minutes (design 38)",
         verbs: &["check", "fix", "status"],
+        command: |_| inchworm_cmd::command(),
+        run: |m, _, _| Code::Process(inchworm_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "dag",
         area: Area::Tracks,
         about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
         verbs: &["validate", "status", "reconcile", "approve"],
+        command: |_| dag::command(),
+        run: |m, _, _| Code::Process(dag::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "canary",
         area: Area::Tools,
         about: "Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)",
         verbs: &["list", "run"],
+        command: |_| canary_cmd::command(),
+        run: |m, _, _| Code::Process(canary_cmd::run(m)),
     },
-    Group {
+    CommandSpec {
         name: "lab",
         area: Area::Tools,
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
+        command: |_| lab::command(),
+        run: |m, ctx, _| Code::Process(lab::run(m, ctx)),
     },
-    Group {
+    CommandSpec {
         name: "peripheral",
         area: Area::Peripheral,
         about: "Peripheral awareness: the context sessions start with, per machine; `foremain converge` places it (design 30)",
         verbs: &["fingerprint", "diff", "fleet", "converge"],
+        command: |_| peripheral::command(),
+        run: |m, _, _| Code::Process(peripheral::run(m)),
     },
 ];
 
@@ -557,60 +661,67 @@ fn git_hook_command() -> Command {
         )
 }
 
-/// True when `path` (a group and optionally a verb) is a built command.
-pub fn is_built(path: &[&str]) -> bool {
-    match path {
-        [
-            "doctor" | "adopt" | "hook" | "run" | "git-hook" | "converge" | "serve" | "usage"
-            | "review" | "fun" | "audit" | "scan" | "status" | "retention",
-        ]
-        | ["adapter" | "bus" | "forge" | "serve" | "fun" | "wait", _]
-        | ["usage", "scan"]
-        | ["code-claims", "check"]
-        | ["otel", "export" | "flush" | "report"]
-        | ["review", "inchworm"]
-        | ["lab", "plan" | "run" | "report"]
-        | ["loop", "new" | "run" | "status" | "stop" | "finish"]
-        | ["converge", "init" | "status"]
-        | ["ci", "no-personal" | "track-lint" | "ascii-art"] => true,
-        ["config", verb] => ["get", "show", "migrate"].contains(verb),
-        ["peripheral", verb] => peripheral::BUILT.contains(verb),
-        ["inchworm", verb] => inchworm_cmd::BUILT.contains(verb),
-        ["dag", verb] => dag::BUILT.contains(verb),
-        ["canary", verb] => canary_cmd::BUILT.contains(verb),
-        ["track", verb] => track_cmd::BUILT.contains(verb) || *verb == "whoami",
-        ["team", verb] => team_cmd::BUILT.contains(verb),
-        ["drive", verb] => drive_cmd::BUILT.contains(verb),
-        ["issue", verb] => issue_cmd::BUILT.contains(verb),
-        _ => tools::BUILT.contains(&path) || sessions::builds(path),
-    }
+/// The argument every "designed, not built" command takes; it marks the
+/// command as unbuilt.
+const NOT_BUILT_ARGS: &str = "args";
+
+/// A "designed, not built" command: hidden, and it takes any arguments.
+pub(crate) fn stub(name: &'static str) -> Command {
+    Command::new(name).arg(rest()).hide(true)
 }
 
-/// The groups that build their own command tree.
-fn own_command(name: &str) -> Option<Command> {
-    Some(match name {
-        "bus" => bus::command(),
-        "forge" => forge_cmd::command(),
-        "team" => team_cmd::command(),
-        "serve" => serve_cmd::command(),
-        "drive" => drive_cmd::command(),
-        "audit" => audit::command(),
-        "usage" => usage::command(),
-        "retention" => retention_cmd::command(),
-        "status" => status_cmd::command(),
-        "peripheral" => peripheral::command(),
-        "otel" => otel::command(),
-        "review" => review::command(),
-        "inchworm" => inchworm_cmd::command(),
-        "dag" => dag::command(),
-        "canary" => canary_cmd::command(),
-        "lab" => lab::command(),
-        "scan" => scan_cmd::command(),
-        "loop" => loop_cmd::command(),
-        "fun" => fun_cmd::command(),
-        "wait" => wait_cmd::command(),
-        _ => return None,
-    })
+/// True when `path` (a group and optionally a verb) is a built command: it
+/// is in the tree and is not a stub, and when it needs a verb, one of its
+/// verbs is built.
+pub fn is_built(path: &[&str]) -> bool {
+    let mut c = command();
+    for p in path {
+        match c.find_subcommand(p) {
+            Some(s) => c = s.clone(),
+            None => return false,
+        }
+    }
+    built(&c)
+}
+
+fn built(c: &Command) -> bool {
+    let stub = c.is_hide_set()
+        && c.get_arguments()
+            .any(|a| a.get_id() == NOT_BUILT_ARGS && a.is_positional());
+    !stub && (!c.is_subcommand_required_set() || c.get_subcommands().any(built))
+}
+
+/// The command of a group the sessions module builds, with the row's about.
+fn sessions_command(s: &CommandSpec) -> Command {
+    sessions::command(s.name)
+        .unwrap_or_else(|| stub(s.name))
+        .about(s.about)
+}
+
+/// A group built verb by verb: each verb another module builds, the rest
+/// stubs; a group none of whose verbs is built is hidden. A group with no
+/// verbs is a stub.
+fn verbs_command(s: &CommandSpec) -> Command {
+    if s.verbs.is_empty() {
+        return stub(s.name).about(s.about);
+    }
+    let mut sub = Command::new(s.name)
+        .about(s.about)
+        .subcommand_required(true);
+    for v in s.verbs {
+        sub = sub.subcommand(match (s.name, *v) {
+            ("ci", "no-personal") => no_personal_command(),
+            ("ci", "ascii-art") => ascii_art_command(),
+            ("ci", "track-lint") => Command::new("track-lint")
+                .about("Every track record parses, has no duplicate keys and is keyed by its file name")
+                .arg(output::json_flag()),
+            _ => tools::verb_command(s.name, v).unwrap_or_else(|| stub(v)),
+        });
+    }
+    if sub.get_subcommands().all(Command::is_hide_set) {
+        sub = sub.hide(true);
+    }
+    sub
 }
 
 /// Build the full command tree.
@@ -624,57 +735,8 @@ pub fn command() -> Command {
             "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}Options:\n{options}{after-help}",
         )
         .after_help(START_HERE);
-    for g in SURFACE {
-        if let Some(own) = own_command(g.name) {
-            root = root.subcommand(own);
-            continue;
-        }
-        if let Some(built) = sessions::command(g.name) {
-            root = root.subcommand(built.about(g.about));
-            continue;
-        }
-        let mut sub = Command::new(g.name).about(g.about);
-        match g.name {
-            "track" => sub = track_cmd::command(),
-            "issue" => sub = issue_cmd::command(),
-            "config" => sub = config_cmd::command(),
-            "adopt" => sub = config_cmd::adopt_command(),
-            "doctor" => sub = sub.arg(output::json_flag()),
-            "converge" => sub = converge_cmd::command(),
-            "hook" => sub = hook_args(sub),
-            "adapter" => sub = adapter_cmd::command(),
-            "run" => sub = run_cmd::command(),
-            "code-claims" => sub = code_claims_cmd::command(),
-            "git-hook" => sub = git_hook_command(),
-            _ if g.verbs.is_empty() => {
-                sub = match tools::single_command(g.name) {
-                    Some(built) => built.about(g.about),
-                    None => sub.arg(rest()).hide(true),
-                };
-            }
-            _ => {
-                sub = sub.subcommand_required(true);
-                for v in g.verbs {
-                    sub = sub.subcommand(if (g.name, *v) == ("ci", "no-personal") {
-                        no_personal_command()
-                    } else if (g.name, *v) == ("ci", "ascii-art") {
-                        ascii_art_command()
-                    } else if (g.name, *v) == ("ci", "track-lint") {
-                        Command::new("track-lint")
-                            .about("Every track record parses, has no duplicate keys and is keyed by its file name")
-                            .arg(output::json_flag())
-                    } else if let Some(built) = tools::verb_command(g.name, v) {
-                        built
-                    } else {
-                        Command::new(*v).arg(rest()).hide(true)
-                    });
-                }
-                if sub.get_subcommands().all(Command::is_hide_set) {
-                    sub = sub.hide(true);
-                }
-            }
-        }
-        root = root.subcommand(sub);
+    for g in COMMANDS {
+        root = root.subcommand((g.command)(g));
     }
     let root = design_refs_to_long_about(root);
     let grouped = grouped_commands(&root);
@@ -689,7 +751,7 @@ const START_HERE: &str = "Start here:
 
 /// The root help's command list: every visible command under its area.
 fn grouped_commands(root: &Command) -> String {
-    let rows: Vec<(Area, String, String)> = SURFACE
+    let rows: Vec<(Area, String, String)> = COMMANDS
         .iter()
         .filter_map(|g| {
             let c = root.find_subcommand(g.name).filter(|c| !c.is_hide_set())?;
@@ -799,8 +861,11 @@ where
 
 /// How a command reported its exit status: commands that take injected
 /// surroundings return a number; the others return the process exit code.
-enum Code {
+#[derive(Debug)]
+pub enum Code {
+    /// The command read `ctx` and wrote to `io`.
     Injected(u8),
+    /// The command ran against the process's own surroundings.
     Process(ExitCode),
 }
 
@@ -831,79 +896,71 @@ fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Cod
             return Code::Injected(0);
         }
     };
-    Code::Injected(match matches.subcommand() {
-        Some(("track", gm)) => track_cmd::run(gm, ctx, io),
-        Some(("issue", gm)) => issue_cmd::run(gm, ctx, io),
-        Some(("config", gm)) => config_cmd::run(gm, ctx, io),
-        Some(("adopt", gm)) => config_cmd::adopt(gm, ctx, io),
-        Some(("ci", gm)) if matches!(gm.subcommand(), Some(("track-lint", _))) => {
-            let json = gm.subcommand().is_some_and(|(_, lm)| lm.get_flag("json"));
-            match repo::Repo::discover(ctx) {
-                Ok(r) => track_cmd::lint(json, &r, io).unwrap_or(1),
-                Err(e) => {
-                    let _ = writeln!(io.err, "foremain ci track-lint: {e}");
-                    1
-                }
-            }
-        }
-        _ => return Code::Process(dispatch(&matches, ctx)),
-    })
+    let Some((group, gm)) = matches.subcommand() else {
+        return Code::Injected(2);
+    };
+    match COMMANDS.iter().find(|g| g.name == group) {
+        Some(g) => (g.run)(gm, ctx, io),
+        None => Code::Process(unbuilt(group, gm)),
+    }
 }
 
-fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
-    let Some((group, gm)) = m.subcommand() else {
-        return ExitCode::from(2);
-    };
-    if let Some(code) = tools::dispatch(group, gm.subcommand(), gm, ctx) {
-        return code;
+/// "designed, not built" for `group` and the verb `m` names, if any.
+fn unbuilt(group: &str, m: &ArgMatches) -> ExitCode {
+    match m.subcommand_name() {
+        Some(verb) => not_built(&format!("{group} {verb}")),
+        None => not_built(group),
     }
-    if let Some(code) = sessions::dispatch(group, gm) {
-        return code;
+}
+
+/// Run a group the sessions module builds.
+fn sessions_run(group: &str, m: &ArgMatches) -> Code {
+    Code::Process(sessions::dispatch(group, m).unwrap_or_else(|| unbuilt(group, m)))
+}
+
+/// Run a group the tools module builds.
+fn tools_run(group: &str, m: &ArgMatches, ctx: &repo::Ctx) -> Code {
+    Code::Process(
+        tools::dispatch(group, m.subcommand(), m, ctx).unwrap_or_else(|| unbuilt(group, m)),
+    )
+}
+
+fn hook_run(gm: &ArgMatches) -> ExitCode {
+    hook::run(
+        gm.get_one::<String>("harness").map_or("", String::as_str),
+        gm.get_one::<String>("event").map_or("", String::as_str),
+        &hook::Opts {
+            from_plugin: gm.get_flag("from-plugin"),
+            bus: gm.get_one::<String>("bus").cloned(),
+            repo: gm.get_one::<String>("repo").cloned(),
+            session: gm.get_one::<String>("session").cloned(),
+        },
+    )
+}
+
+fn git_hook_run(gm: &ArgMatches) -> ExitCode {
+    let name = gm.get_one::<String>("name").map_or("", String::as_str);
+    let args: Vec<OsString> = gm
+        .get_many::<OsString>("args")
+        .map_or_else(Vec::new, |v| v.cloned().collect());
+    git_hook::run(name, &args)
+}
+
+fn ci_run(gm: &ArgMatches, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
+    if let Some(("track-lint", lm)) = gm.subcommand() {
+        return Code::Injected(match repo::Repo::discover(ctx) {
+            Ok(r) => track_cmd::lint(lm.get_flag("json"), &r, io).unwrap_or(1),
+            Err(e) => {
+                let _ = writeln!(io.err, "foremain ci track-lint: {e}");
+                1
+            }
+        });
     }
-    match (group, gm.subcommand()) {
-        ("doctor", _) => doctor::run(gm.get_flag("json"), ctx),
-        ("hook", _) => hook::run(
-            gm.get_one::<String>("harness").map_or("", String::as_str),
-            gm.get_one::<String>("event").map_or("", String::as_str),
-            &hook::Opts {
-                from_plugin: gm.get_flag("from-plugin"),
-                bus: gm.get_one::<String>("bus").cloned(),
-                repo: gm.get_one::<String>("repo").cloned(),
-                session: gm.get_one::<String>("session").cloned(),
-            },
-        ),
-        ("bus", _) => bus::run(gm),
-        ("converge", _) => converge_cmd::run(gm),
-        ("forge", _) => forge_cmd::run(gm, ctx),
-        ("team", _) => team_cmd::run(gm),
-        ("serve", _) => serve_cmd::run(gm, ctx),
-        ("drive", _) => drive_cmd::run(gm),
-        ("audit", _) => audit::run(gm, ctx),
-        ("usage", _) => usage::run(gm),
-        ("retention", _) => retention_cmd::run(gm, ctx),
-        ("status", _) => status_cmd::run(gm),
-        ("otel", _) => otel::run(gm, ctx),
-        ("review", _) => review::run(gm),
-        ("peripheral", _) => peripheral::run(gm),
-        ("lab", _) => lab::run(gm, ctx),
-        ("scan", _) => scan_cmd::run(gm),
-        ("loop", _) => loop_cmd::run(gm),
-        ("inchworm", _) => inchworm_cmd::run(gm),
-        ("dag", _) => dag::run(gm),
-        ("canary", _) => canary_cmd::run(gm),
-        ("fun", _) => fun_cmd::run(gm),
-        ("wait", _) => wait_cmd::run(gm, ctx),
-        ("adapter", _) => adapter_cmd::run(gm),
-        ("run", _) => run_cmd::run(gm),
-        ("code-claims", _) => code_claims_cmd::run(gm),
-        ("git-hook", _) => {
-            let name = gm.get_one::<String>("name").map_or("", String::as_str);
-            let args: Vec<OsString> = gm
-                .get_many::<OsString>("args")
-                .map_or_else(Vec::new, |v| v.cloned().collect());
-            git_hook::run(name, &args)
-        }
-        ("ci", Some(("ascii-art", am))) => {
+    if let Some(code) = tools::dispatch("ci", gm.subcommand(), gm, ctx) {
+        return Code::Process(code);
+    }
+    Code::Process(match gm.subcommand() {
+        Some(("ascii-art", am)) => {
             let paths: Vec<String> = am
                 .get_many::<String>("paths")
                 .map_or_else(Vec::new, |v| v.cloned().collect());
@@ -914,7 +971,7 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
             });
             ascii_art::run_cli(&paths, mode)
         }
-        ("ci", Some(("no-personal", nm))) => {
+        Some(("no-personal", nm)) => {
             if let Some(w) = nm.get_one::<String>("hash-word") {
                 let w = w.to_ascii_lowercase();
                 let h = format!("{:016x}", foremain_core::personal::word_hash(&w));
@@ -926,7 +983,7 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
                     &h[8..12],
                     &h[12..16]
                 );
-                return ExitCode::SUCCESS;
+                return Code::Process(ExitCode::SUCCESS);
             }
             let root = nm.get_one::<String>("root").map_or(".", String::as_str);
             no_personal::run_cli(
@@ -935,7 +992,6 @@ fn dispatch(m: &ArgMatches, ctx: &repo::Ctx) -> ExitCode {
                 nm.get_flag("json"),
             )
         }
-        (g, Some((verb, _))) => not_built(&format!("{g} {verb}")),
-        (g, None) => not_built(g),
-    }
+        _ => unbuilt("ci", gm),
+    })
 }

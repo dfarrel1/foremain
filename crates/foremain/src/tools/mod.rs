@@ -10,26 +10,6 @@ use std::process::ExitCode;
 
 use clap::{ArgMatches, Command};
 
-/// Every command path this module builds, for tests that walk the stubs.
-pub const BUILT: &[&[&str]] = &[
-    &["worktree", "reap"],
-    &["closeout", "check"],
-    &["coldstart", "leave"],
-    &["coldstart", "check"],
-    &["coldstart", "show"],
-    &["coldstart", "clear"],
-    &["scratch", "sweep"],
-    &["scratch", "watch"],
-    &["scratch", "report"],
-    &["pr", "overlap"],
-    &["prose", "scan"],
-    &["memory", "seed"],
-    &["memory", "budget"],
-    &["ci", "instructions-size"],
-    &["ci", "agent-refs"],
-    &["next-id"],
-];
-
 mod ci_gates;
 mod closeout;
 pub(crate) mod coldstart;

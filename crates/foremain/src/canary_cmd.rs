@@ -15,9 +15,6 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::runtime_priors::{self as rp, CANARIES, Catalog, Outcome, Verdict};
 use serde_json::Value;
 
-/// The verbs built.
-pub const BUILT: &[&str] = &["list", "run"];
-
 /// The `canary` command tree.
 pub fn command() -> Command {
     let catalog = || {
