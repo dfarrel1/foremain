@@ -1,0 +1,231 @@
+== abusd (systemd)
+path: /c/systemd/user/foremain-abusd.service
+start: systemctl --user daemon-reload ; systemctl --user enable --now foremain-abusd.service
+stop: systemctl --user disable --now foremain-abusd.service
+status: systemctl --user is-active --quiet foremain-abusd.service
+[Unit]
+Description=foremAIn agent bus daemon (abusd)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart="/opt/a&b/abusd" run
+Environment="XDG_CONFIG_HOME=/c"
+Environment="XDG_STATE_HOME=/s"
+Restart=on-failure
+RestartSec=10
+StandardError=append:/s/foremain/abusd.log
+
+[Install]
+WantedBy=default.target
+== keeper (systemd)
+path: /c/systemd/user/foremain-sessions-keeper.service
+start: systemctl --user daemon-reload ; systemctl --user enable --now foremain-sessions-keeper.service
+stop: systemctl --user disable --now foremain-sessions-keeper.service
+status: systemctl --user is-active --quiet foremain-sessions-keeper.service
+[Unit]
+Description=foremAIn session keeper (tab names, opt-in Overwatch, session summaries)
+
+[Service]
+ExecStart="/opt/fore main/foremain" sessions keeper run
+Environment="XDG_CONFIG_HOME=/c"
+Environment="XDG_STATE_HOME=/s"
+Environment="PATH=/usr/bin:/bin"
+Restart=on-failure
+RestartSec=30
+StandardError=append:/s/foremain/sessions-keeper.log
+
+[Install]
+WantedBy=default.target
+== serve (systemd)
+path: /c/systemd/user/foremain-serve.service
+start: systemctl --user daemon-reload ; systemctl --user enable --now foremain-serve.service
+stop: systemctl --user disable --now foremain-serve.service
+status: systemctl --user is-active --quiet foremain-serve.service
+[Unit]
+Description=foremAIn phone page (foremain serve)
+
+[Service]
+ExecStart="/opt/fore main/foremain" serve
+Environment="XDG_CONFIG_HOME=/c"
+Environment="XDG_STATE_HOME=/s"
+Environment="PATH=/usr/bin:/bin"
+Restart=on-failure
+RestartSec=30
+StandardError=append:/s/foremain/serve/serve.log
+
+[Install]
+WantedBy=default.target
+== resources watch (systemd)
+path: /c/systemd/user/foremain-resources-watch.service
+start: systemctl --user daemon-reload ; systemctl --user enable --now foremain-resources-watch.service
+stop: systemctl --user disable --now foremain-resources-watch.service
+status: systemctl --user is-active --quiet foremain-resources-watch.service
+[Unit]
+Description=foremAIn resource watch (headroom warnings, build machine readings)
+
+[Service]
+ExecStart="/opt/fore main/foremain" peripheral resources watch
+Environment="XDG_CONFIG_HOME=/c"
+Environment="XDG_STATE_HOME=/s"
+Environment="PATH=/usr/bin:/bin"
+Restart=on-failure
+RestartSec=30
+StandardError=append:/s/foremain/resources-watch.log
+
+[Install]
+WantedBy=default.target
+== abusd (launchd)
+path: /h/Library/LaunchAgents/foremain.abusd.plist
+start: launchctl bootstrap gui/501 /h/Library/LaunchAgents/foremain.abusd.plist
+stop: launchctl bootout gui/501/foremain.abusd
+status: launchctl print gui/501/foremain.abusd
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "<plist-dtd>">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>foremain.abusd</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/a&amp;b/abusd</string>
+		<string>run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>XDG_CONFIG_HOME</key>
+		<string>/c</string>
+		<key>XDG_STATE_HOME</key>
+		<string>/s</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardErrorPath</key>
+	<string>/s/foremain/abusd.log</string>
+</dict>
+</plist>
+== keeper (launchd)
+path: /h/Library/LaunchAgents/foremain.sessions-keeper.plist
+start: launchctl bootstrap gui/501 /h/Library/LaunchAgents/foremain.sessions-keeper.plist
+stop: launchctl bootout gui/501/foremain.sessions-keeper
+status: launchctl print gui/501/foremain.sessions-keeper
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "<plist-dtd>">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>foremain.sessions-keeper</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/fore main/foremain</string>
+		<string>sessions</string>
+		<string>keeper</string>
+		<string>run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>XDG_CONFIG_HOME</key>
+		<string>/c</string>
+		<key>XDG_STATE_HOME</key>
+		<string>/s</string>
+		<key>PATH</key>
+		<string>/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardErrorPath</key>
+	<string>/s/foremain/sessions-keeper.log</string>
+</dict>
+</plist>
+== serve (launchd)
+path: /h/Library/LaunchAgents/foremain.serve.plist
+start: launchctl bootstrap gui/501 /h/Library/LaunchAgents/foremain.serve.plist
+stop: launchctl bootout gui/501/foremain.serve
+status: launchctl print gui/501/foremain.serve
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "<plist-dtd>">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>foremain.serve</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/fore main/foremain</string>
+		<string>serve</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>XDG_CONFIG_HOME</key>
+		<string>/c</string>
+		<key>XDG_STATE_HOME</key>
+		<string>/s</string>
+		<key>PATH</key>
+		<string>/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardErrorPath</key>
+	<string>/s/foremain/serve/serve.log</string>
+</dict>
+</plist>
+== resources watch (launchd)
+path: /h/Library/LaunchAgents/foremain.resources-watch.plist
+start: launchctl bootstrap gui/501 /h/Library/LaunchAgents/foremain.resources-watch.plist
+stop: launchctl bootout gui/501/foremain.resources-watch
+status: launchctl print gui/501/foremain.resources-watch
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "<plist-dtd>">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>foremain.resources-watch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/fore main/foremain</string>
+		<string>peripheral</string>
+		<string>resources</string>
+		<string>watch</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>XDG_CONFIG_HOME</key>
+		<string>/c</string>
+		<key>XDG_STATE_HOME</key>
+		<string>/s</string>
+		<key>PATH</key>
+		<string>/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardErrorPath</key>
+	<string>/s/foremain/resources-watch.log</string>
+</dict>
+</plist>
