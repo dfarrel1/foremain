@@ -173,13 +173,18 @@ pub struct StageClaim {
     pub at: i64,
     /// Who made it.
     pub by: String,
-    /// Where it was read: `foremain dag claim`, or the bus message.
+    /// Where it was read: `foremain dag claim`, or `bus <message id>`.
     pub read: String,
+    /// For a `green` claim from `READY FOR REVIEW`: the head it names.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub head: String,
 }
 
 impl StageClaim {
     /// Whether the artifacts bear the claim out: `Some(false)` for a `done`
-    /// claim on a node whose done-predicate does not hold, a `queued` claim
+    /// claim on a node whose done-predicate does not hold, a `green` claim
+    /// whose head is not the pull request's or whose required checks at the
+    /// head have not all passed, a `queued` claim
     /// on a pull request neither in the merge queue nor merged, or a
     /// `merged` claim on a pull request read as not merged; `None` for a
     /// stage the pass does not check, or a pull request claim with no pull
@@ -187,6 +192,13 @@ impl StageClaim {
     pub fn verified(&self, done: bool, pr: Option<&PrFacts>) -> Option<bool> {
         match self.stage.as_str() {
             "done" => Some(done),
+            "green" => pr.map(|p| {
+                p.state == "MERGED"
+                    || (p.required.is_some()
+                        && p.failed.is_empty()
+                        && p.pending.is_empty()
+                        && (self.head.is_empty() || p.head == self.head))
+            }),
             "queued" => pr.map(|p| p.queue.is_some() || p.state == "MERGED"),
             "merged" => pr.map(|p| p.state == "MERGED"),
             _ => None,
