@@ -30,7 +30,8 @@ and the classes `ready_but_red`, `merged_over_block`, `red_twice` and
 `refresh_unprobed` (`crates/workgraph/src/actual.rs`,
 `crates/foremain/src/dag/read.rs`); `owner_down` for a stalled or stopped
 session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
-`lead_down` for the graph's `lead` session.
+`lead_down` for the graph's `lead` session; the order `red_twice` and
+`refresh_unprobed` carry, given by the pass once per red head.
 Designed, not built: the merge queue, a missing owner, stage
 claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
@@ -262,6 +263,7 @@ grants:
 |---|---|---|
 | wake | `wake` | the owner's session leaves `idle`, or an artifact, within `ack_within` |
 | re-deliver an order | `wake` | an acknowledgement within `ack_within` |
+| the order of `red_twice` or `refresh_unprobed` (written): given to the owner once per latest red head, by the wake path, and recorded in `claims.jsonl` as an order whose `remedy` is `<classes>@<sha>`; without the grant, a suggestion | `wake` | an acknowledgement within `ack_within` (`order_unacked` otherwise), and the next pushed head green |
 | reassign | `reassign` | the new owner's acknowledgement |
 | card | always | a person answers or the difference closes |
 
