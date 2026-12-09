@@ -68,12 +68,7 @@ impl Fixture {
     }
 
     pub fn run(&self, args: &[&str]) -> Run {
-        run(&self.root, args, false)
-    }
-
-    /// Run as the `work` alias.
-    pub fn work(&self, args: &[&str]) -> Run {
-        run(&self.root, args, true)
+        run(&self.root, args)
     }
 }
 
@@ -83,7 +78,7 @@ pub struct Run {
     pub err: String,
 }
 
-pub fn run(cwd: &Path, args: &[&str], alias: bool) -> Run {
+pub fn run(cwd: &Path, args: &[&str]) -> Run {
     let mut vars = BTreeMap::new();
     vars.insert("FOREMAIN_OWNER".to_owned(), "alice".to_owned());
     let ctx = Ctx {
@@ -91,17 +86,9 @@ pub fn run(cwd: &Path, args: &[&str], alias: bool) -> Run {
         now: Timestamp::parse(NOW).unwrap(),
         host: "host-a".into(),
         vars,
-        work_alias: alias,
     };
-    let command_line: Vec<OsString> = if alias {
-        let mut a: Vec<OsString> = vec!["work".into()];
-        a.extend(args.iter().map(OsString::from));
-        foremain::work_alias(a).expect("a work verb")
-    } else {
-        let mut a: Vec<OsString> = vec!["foremain".into()];
-        a.extend(args.iter().map(OsString::from));
-        a
-    };
+    let mut command_line: Vec<OsString> = vec!["foremain".into()];
+    command_line.extend(args.iter().map(OsString::from));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = {
         let mut io = Io {

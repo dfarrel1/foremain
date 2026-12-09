@@ -448,7 +448,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `fm <word>` | The front door for people working by hand: a fixed rewrite onto the commands above (section 32) | New |
 | `foremain doctor` | Dependencies, `PATH` order (shim, name collisions), adapters installed, config validity, which bus declaration won | New |
 
-Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`. During the transition the binary also answers to `work` and `fun` when invoked by those names (a symlink); the aliases go at 1.0.
+Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `decisions`, `queued`, `migrate`.
 
 ### 8.2 Configuration
 
@@ -2715,7 +2715,7 @@ Status: designed.
 
 ### 32.1 Grammar and the front door
 
-Every command is `foremain <noun> <verb>`, as today (`foremain bus post`, `foremain asks answer`). `fm` is the same binary under a second name, as `work` is (8.1). Invoked as `fm`, the binary rewrites its arguments by the table below and then parses them with the ordinary command tree, so `fm` has no handlers, flags or output of its own. `fm <noun> <verb> ...` for a noun in the table passes through unchanged. `fm --help` prints the table. Any other first word is refused with the list of words `fm` takes, exit 2.
+Every command is `foremain <noun> <verb>`, as today (`foremain bus post`, `foremain asks answer`). `fm` is the same binary under a second name. Invoked as `fm`, the binary rewrites its arguments by the table below and then parses them with the ordinary command tree, so `fm` has no handlers, flags or output of its own. `fm <noun> <verb> ...` for a noun in the table passes through unchanged. `fm --help` prints the table. Any other first word is refused with the list of words `fm` takes, exit 2.
 
 | `fm` | Rewritten to | Command is |
 |---|---|---|

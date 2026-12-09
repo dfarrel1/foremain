@@ -29,9 +29,6 @@ pub struct Ctx {
     pub host: String,
     /// Environment variables the commands read.
     pub vars: BTreeMap<String, String>,
-    /// Invoked as `work`: a repo with no marker keeps `work`'s layout
-    /// (`docs/project/active-work`) instead of foremAIn's defaults.
-    pub work_alias: bool,
 }
 
 impl Ctx {
@@ -43,7 +40,6 @@ impl Ctx {
             now: Timestamp::from_unix(now),
             host: gethostname::gethostname().to_string_lossy().into_owned(),
             vars: std::env::vars().collect(),
-            work_alias: false,
         }
     }
 
@@ -214,11 +210,6 @@ impl Repo {
             // The repo has no marker but keeps its track records where the
             // version 1 tool does: read it as version 1, write nothing.
             Effective::inferred_v1()
-        } else if ctx.work_alias {
-            let mut c = Effective::from_v1("").unwrap_or_else(|_| Effective::defaults());
-            c.source = foremain_core::marker::Source::None;
-            c.marker = None;
-            c
         } else {
             Effective::defaults()
         };
