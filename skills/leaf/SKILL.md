@@ -43,11 +43,16 @@ Send, prints the answer on stdout and exits 0; it exits 4 when the time runs
 out. When a tool call cannot block that long, start it in the background
 (the harness's background run, or
 `nohup foremain leaf open plan.html --phone > answer.json 2> open.log &`),
-read the address from `open.log`, and wait in steps:
+read the address and the seq from its `open:` line in `open.log` ("an answer
+after seq 7"), and wait in steps from that seq:
 
 ```bash
-foremain leaf wait plan.html --timeout 5s; echo "exit $?"
+foremain leaf wait plan.html --since 7 --timeout 5s; echo "exit $?"
 ```
+
+Without `--since`, `wait` returns the newest answer ever stored for the page,
+and a page rebuilt from the same data has the same inbox, so an earlier
+answer would come back at once.
 
 Exit 0 prints the answer; exit 4 means not yet. Make each step shorter than
 your shell tool waits for a command: 9m in Claude Code, 5s in Codex CLI.
