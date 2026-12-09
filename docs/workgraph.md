@@ -158,4 +158,5 @@ Status shows each node's probe state as `none`, `needed` or `passed <time>`.
 `work-graph-status.v1` gains these optional fields: for each node `kind`,
 `p_silent`, `forecast {p10, p50, p90}`, `p_critical` and `probe`; for the
 program `forecast {p10, p50, p90}`; and for each kind `{n, p10, p50, p90}`
-(the number of samples and the predictive quantiles in seconds).
+(the number of samples and the predictive quantiles in seconds). Surprise per node, calibration per kind and drift are in
+[drift.md](drift.md).

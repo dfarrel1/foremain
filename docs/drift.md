@@ -19,7 +19,13 @@ class's drift falling.
 A person runs `foremain dag drift` and reads every current difference, worst
 first, with its evidence and its remedy, without asking an agent to look.
 
-**Status:** designed, not built. The build order is at the end of this page.
+**Status:** written: surprise per node, calibration per kind and drift with
+its ledger in `foremain dag status` and `work-graph-status.v1`
+(`crates/workgraph/src/surprise.rs`), from what the reconciler already reads.
+Designed, not built: the actual layer's pull-request, verdict and owner
+readers, claims and orders, `drift.jsonl` and `foremain dag drift`, the
+remedies beyond the ladder, root-cause items and the other numbers. The build
+order is at the end of this page.
 
 ## One node, two layers
 
@@ -112,9 +118,23 @@ For a node with a kind, using that kind's predictive distribution:
 
 An open node takes the larger of `overdue` and `silent`. Both grow while
 nothing changes, so an open difference gets larger without anyone
-re-estimating it. If forecasts are calibrated, the position of each finished
-duration in its distribution is uniform, and the expected surprise of a
-finished node is `1/ln 2 ≈ 1.44` bits: that is the zero of drift.
+re-estimating it.
+
+If forecasts are calibrated, `survival(y)` of each finished duration is
+uniform between 0 and 1, and the expected surprise of a finished node is
+`1/ln 2 ≈ 1.44` bits. A node still open at age `t` is expected to finish with
+exactly `−log₂ survival(t) + 1.44` bits, because given that it is still open
+`survival(y) / survival(t)` is uniform too. So each node's **excess**, its
+surprise beyond what a calibrated forecast expects, is `bits − 1.44` for a
+finished node and `bits` for an open one. Excess is the zero-based measure
+drift averages. A node that finished faster than typical has negative excess.
+
+The node's start is when its dependencies were done, or when the reconciler
+first saw the graph. A finished node whose start is the first sighting is
+not scored, since its true duration is unknown. Until the pull-request
+reader of step 3 supplies the pull request's opening time, an open node
+first seen late is scored from the first sighting, which understates its
+age.
 
 A node without a kind has no distribution; it scores only through the fixed
 classes below, and `silent` at the rung it has reached.
@@ -162,18 +182,27 @@ first thing drift shows.
 ## Drift
 
 ```
-drift = mean over counted nodes of min(surprise, 20)  −  1.44
+drift = mean over counted nodes of excess, with each node's bits capped at 20
 ```
 
-Counted nodes are those ready or later and not done, plus those done within
-the window (default 7 days). Waiting nodes and not-verified nodes are not
-counted; not-verified nodes are reported beside the number. Zero means the
-program behaves as forecast; a positive number is bits per node beyond that.
+Counted nodes are those ready or later with a surprise: open ones, and those
+done within the window (7 days). Zero means the program behaves as forecast;
+a positive number is bits per node beyond that. Nothing counted is zero.
 
-Every status carries the parts, which add up to the whole: the sum per class,
-the three largest nodes, the count of provisional nodes, and a ledger
-(`counted + waiting + not_verified + done_before_window = nodes`) that must
-balance.
+Every status carries the parts, which add up to the whole: the excess per
+class, the three most surprising nodes, the count of provisional nodes, and a
+ledger that must balance:
+
+`counted + unscored + waiting + not_verified + done_before_window = nodes`
+
+`unscored` is a node with nothing to score: no kind and no difference, or a
+finished node whose start is unknown. `not_verified` is an open node whose
+done-predicate could not be read this pass. Neither is counted as matching.
+
+The text status prints drift and the ledger under the summary line, the
+excess per class, and every counted node at or above the wake threshold's
+bits (3.3 by default), worst first, as a count: "slower than 19 of 20 of its
+kind".
 
 Drift is never shown alone. Beside it are coverage and sharpness per kind,
 because each can be improved by spoiling another: widening every forecast
@@ -238,10 +267,10 @@ Under `${XDG_STATE_HOME}/foremain/dag/<program>/`, beside `state.json`:
 | `drift.jsonl` | one line per refresh |
 | `rootcause.json` | root-cause items |
 
-`work-graph-status.v1` gains, all optional: per node `surprise {bits, class,
-provisional}`; per kind `coverage` and `sharpness`; per program `drift {bits,
-mean_bits, counted, by_class, top, provisional, not_verified, ledger,
-table_version}`.
+`work-graph-status.v1` gains, all optional: per node `surprise {bits,
+excess, class, provisional}`; per kind `calibration {coverage, sharpness,
+calibrated}`; per program `drift {bits, mean_bits, by_class, top,
+provisional, ledger, window, listed_from, table_version}`.
 
 | Command | Does |
 |---|---|
@@ -262,8 +291,8 @@ repositories:
 
 1. This page.
 2. Surprise per node, calibration per kind and drift in the status, from what
-   the reconciler already reads; `drift.jsonl` and `foremain dag drift` with
-   the trend.
+   the reconciler already reads (written). Then `drift.jsonl` and
+   `foremain dag drift` with the trend.
 3. The actual layer for pull requests: required checks, verdicts, the merge
    queue; `ready_but_red`, `merged_over_block`.
 4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
