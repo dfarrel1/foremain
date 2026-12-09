@@ -545,6 +545,7 @@ pub const COMMANDS: &[CommandSpec] = &[
             "drift",
             "reconcile",
             "order",
+            "claim",
             "approve",
         ],
         command: |_| dag::command(),
