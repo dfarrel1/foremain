@@ -14,6 +14,7 @@ pub mod model;
 pub mod page;
 pub mod schema;
 pub mod serve;
+pub mod verbs;
 
 use base64::Engine as _;
 use sha2::{Digest as _, Sha256};

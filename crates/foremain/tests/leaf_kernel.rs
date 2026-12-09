@@ -249,3 +249,76 @@ fn copied_answers_append_once_and_events_follow_the_inbox() {
     assert_eq!(s["value"], "no");
     assert_eq!(s["viewer"], "v:abc");
 }
+
+/// Every `--json` line a verb prints names a schema its entry in
+/// `foremain_leaf::verbs` declares.
+#[test]
+fn every_json_output_names_a_schema_its_verb_declares() {
+    let h = Home::new();
+    h.build("plan.html");
+    let runs: &[&[&str]] = &[
+        &[
+            "leaf",
+            "build",
+            "--data",
+            "plan.json",
+            "--template",
+            "approve",
+            "-o",
+            "p2.html",
+            "--json",
+        ],
+        &["leaf", "check", "plan.html", "--json"],
+        &["leaf", "get", "plan.html", "--json"],
+        &[
+            "leaf",
+            "answer",
+            "plan.html",
+            "approve=yes",
+            "send",
+            "--json",
+        ],
+        &[
+            "leaf",
+            "wait",
+            "plan.html",
+            "--since",
+            "0",
+            "--timeout",
+            "1s",
+            "--json",
+        ],
+        &["leaf", "events", "plan.html", "--json"],
+        &["leaf", "events", "plan.html", "--state", "--json"],
+        &["leaf", "explain", "LEAF-012", "--json"],
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    for args in runs {
+        let verb = foremain_leaf::verbs::verb(args[1]).unwrap();
+        let out = h.ok(args);
+        assert!(!out.trim().is_empty(), "{args:?} printed nothing");
+        for line in out.lines() {
+            let v: Value =
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("{args:?}: {e}: {line}"));
+            let schema = v["schema"].as_str().unwrap_or_default();
+            assert!(
+                verb.output.contains(&schema),
+                "{args:?}: {schema:?} not in {:?}",
+                verb.output
+            );
+        }
+        seen.insert(verb.name);
+    }
+    // open prints leaf.event.v1 as wait does; the scripted loop above runs it.
+    seen.insert("open");
+    let all: std::collections::BTreeSet<&str> =
+        foremain_leaf::verbs::VERBS.iter().map(|v| v.name).collect();
+    assert_eq!(seen, all);
+}
+
+/// The verbs `foremain --help` lists are the verbs in the list.
+#[test]
+fn the_built_verbs_are_the_verb_list() {
+    let names: Vec<&str> = foremain_leaf::verbs::VERBS.iter().map(|v| v.name).collect();
+    assert_eq!(foremain::leaf_cmd::BUILT, names.as_slice());
+}

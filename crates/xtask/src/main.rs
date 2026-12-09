@@ -91,6 +91,8 @@ fn main() -> ExitCode {
         ["errors", "--check"] => errors(&root, true),
         ["leaf-errors"] => leaf_errors(&root, false),
         ["leaf-errors", "--check"] => leaf_errors(&root, true),
+        ["leaf-surface"] => leaf_surface(&root, false),
+        ["leaf-surface", "--check"] => leaf_surface(&root, true),
         ["wasm-check", file] => wasm_check(Path::new(file)),
         ["wasm-build"] => wasm_build(&root, false),
         ["wasm-build", "--check"] => wasm_build(&root, true),
@@ -122,7 +124,7 @@ fn main() -> ExitCode {
         ["eval-coverage"] => eval_coverage::main(&root),
         ["harness-check", rest @ ..] => harness_check::main(&root, rest),
         _ => Err(
-            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | errors [--check] | leaf-errors [--check] | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | service-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
+            "usage: cargo xtask schemas [--check [--base <dir>]] | languages | errors [--check] | leaf-errors [--check] | leaf-surface [--check] | wasm-check <file.wasm> | wasm-build [--check] | fuzz-seeds <dir> | vectors --lens <register.tsx> --fun <fun> --deck <name> | team-e2e containers --bin-dir <dir> --image <image> | team-e2e live --config <file> | team-e2e drills --bin-dir <dir> --image <image> --forge-image <image> | isolation-e2e --bin-dir <dir> --image <image> | service-e2e --bin-dir <dir> --image <image> | eval-codex [--tag <t>] [--case <name>] [--judge-max-usd <usd>] [--dry-run] | eval-published | eval-coverage | harness-check <harness> [--bin-dir <dir>] [--model <id>] [--out <dir>]"
                 .into(),
         ),
     };
@@ -216,6 +218,47 @@ fn leaf_errors(root: &Path, check: bool) -> Result<String, String> {
     }
     std::fs::write(&path, want).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok("leaf-errors: wrote docs/leaf-errors.md".to_owned())
+}
+
+/// docs/commands.md with its leaf row written from foreleaf's verb list,
+/// placed after the phone page row when it is not there yet.
+fn leaf_surface_text(md: &str) -> String {
+    let row = foremain_leaf::verbs::commands_row();
+    let mut out: Vec<String> = Vec::new();
+    let mut placed = false;
+    for line in md.lines() {
+        if line.starts_with("| Pages people answer |") {
+            if !placed {
+                out.push(row.clone());
+                placed = true;
+            }
+            continue;
+        }
+        out.push(line.to_owned());
+        if !placed && line.starts_with("| Phone page") {
+            out.push(row.clone());
+            placed = true;
+        }
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+/// The leaf row of docs/commands.md, from `foremain_leaf::verbs`
+/// (docs/foreleaf.md section 3).
+fn leaf_surface(root: &Path, check: bool) -> Result<String, String> {
+    let path = root.join("docs/commands.md");
+    let have = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let want = leaf_surface_text(&have);
+    if have == want {
+        return Ok("leaf-surface: docs/commands.md matches the verb list".to_owned());
+    }
+    if check {
+        return Err("leaf-surface: the leaf row of docs/commands.md differs from the verb list\nwhy: it is generated from crates/foremain-leaf/src/verbs.rs, which the CLI is built from (docs/foreleaf.md 3)\nfix: cargo xtask leaf-surface, then commit it".to_owned());
+    }
+    std::fs::write(&path, want).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok("leaf-surface: wrote the leaf row of docs/commands.md".to_owned())
 }
 
 /// Fail when a generated schema keeps the version (and so the file name) of
