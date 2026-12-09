@@ -652,7 +652,7 @@ fn apply_without_confirmation_refuses() {
         ],
     );
     let out = fx.run(&r, &["worktree", "reap", "--apply"]);
-    assert_eq!(out.code, Some(2), "{}", out.all());
+    assert_eq!(out.code, Some(1), "{}", out.all());
     assert!(out.err.contains("standard input is not a terminal"));
     assert!(out.err.contains("fix: "));
     assert!(r.join(".wt/done").is_dir());
