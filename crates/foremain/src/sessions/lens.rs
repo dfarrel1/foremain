@@ -299,7 +299,10 @@ pub fn narrate_ollama(addr: &str, model: &str, events: &[LensEvent]) -> String {
 pub fn run(ctx: &Ctx, opt: &Options) -> Result<(), String> {
     if opt.json {
         let snap = snapshot(ctx, opt);
-        println!("{}", serde_json::to_string(&snap).unwrap_or_default());
+        println!(
+            "{}",
+            crate::output::stamped(foremain_core::schema::Output::Lens, &snap)
+        );
         return Ok(());
     }
     if opt.once {

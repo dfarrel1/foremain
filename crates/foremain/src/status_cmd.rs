@@ -176,7 +176,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     let prs = prs(&rows, ctx.env.vars());
     let lines = status_board::lines(&rows, &prs);
     if m.get_flag("json") {
-        let doc = serde_json::json!({ "lines": lines, "prs": prs });
+        let doc = crate::output::stamped(
+            foremain_core::schema::Output::Status,
+            &serde_json::json!({ "lines": lines, "prs": prs }),
+        );
         println!("{doc}");
     } else {
         // Stalled bus requests, read from the bus the keeper posts to.
