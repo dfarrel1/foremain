@@ -74,10 +74,11 @@ pub fn read(src: &str) -> Result<Read, Refusal> {
 }
 
 fn read_toks(src: &str, toks: &[Tok]) -> Result<(Read, usize, usize), Refusal> {
+    let line_index = html::Lines::new(src);
     let html_tag = toks.iter().find(|t| t.start_name() == Some("html"));
     let version = html_tag.and_then(|t| t.attr("data-leaf"));
     if version != Some("1") {
-        let line = html_tag.map(|t| html::line_of(src, t.span().0));
+        let line = html_tag.map(|t| line_index.of(t.span().0));
         return Err(Refusal::new(
             "LEAF-004",
             line,
@@ -100,7 +101,7 @@ fn read_toks(src: &str, toks: &[Tok]) -> Result<(Read, usize, usize), Refusal> {
     let one = |id: &str, ty: &str| -> Result<(Value, usize), Refusal> {
         let at = found.get(id).map_or(&[][..], Vec::as_slice);
         let [i] = at else {
-            let line = at.get(1).map(|&i| html::line_of(src, toks[i].span().0));
+            let line = at.get(1).map(|&i| line_index.of(toks[i].span().0));
             let what = if at.is_empty() {
                 "missing"
             } else {
@@ -112,7 +113,7 @@ fn read_toks(src: &str, toks: &[Tok]) -> Result<(Read, usize, usize), Refusal> {
                 format!("script#{id} ({ty}) is {what}"),
             ));
         };
-        let line = html::line_of(src, toks[*i].span().0);
+        let line = line_index.of(toks[*i].span().0);
         if toks[*i].attr("type") != Some(ty) || toks[*i].attr("id") != Some(id) {
             return Err(Refusal::new(
                 "LEAF-001",
@@ -268,6 +269,7 @@ fn leaves(v: &Value, at: &str, out: &mut BTreeSet<String>) {
 
 /// The page's `data-leaf-bind` elements.
 pub fn binds(src: &str, toks: &[Tok]) -> Vec<Bind> {
+    let line_index = html::Lines::new(src);
     let mut out = Vec::new();
     for (i, t) in toks.iter().enumerate() {
         let Some(p) = t.attr("data-leaf-bind") else {
@@ -279,7 +281,7 @@ pub fn binds(src: &str, toks: &[Tok]) -> Vec<Bind> {
             pointer: p.to_owned(),
             format: t.attr("data-leaf-format").unwrap_or("text").to_owned(),
             text: html::text_between(src, toks, from, to),
-            line: html::line_of(src, t.span().0),
+            line: line_index.of(t.span().0),
         });
     }
     out
@@ -352,6 +354,7 @@ fn css_refusals(css: &str, line: usize, out: &mut Vec<Refusal>) {
 /// Check a page: every rule of docs/foreleaf.md 2.2.
 #[allow(clippy::too_many_lines)] // one pass over the rules of 2.2, in order
 pub fn check(src: &str) -> Report {
+    let line_index = html::Lines::new(src);
     let toks = html::tokens(src);
     let mut out = Vec::new();
     let digest = crate::digest(src.as_bytes());
@@ -427,10 +430,7 @@ pub fn check(src: &str) -> Report {
         let mut drawn: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for t in &toks {
             if let Some(c) = t.attr("data-leaf-control") {
-                drawn
-                    .entry(c)
-                    .or_default()
-                    .push(html::line_of(src, t.span().0));
+                drawn.entry(c).or_default().push(line_index.of(t.span().0));
             }
         }
         for c in &r.manifest.controls {
@@ -474,6 +474,7 @@ pub fn check(src: &str) -> Report {
 /// Scripts, external references, credential fields, the runtime and CSP.
 #[allow(clippy::too_many_lines)] // one pass over every tag and attribute
 fn resources(src: &str, toks: &[Tok], m: Option<&Manifest>, out: &mut Vec<Refusal>) {
+    let line_index = html::Lines::new(src);
     let links: Vec<String> = m.map_or_else(Vec::new, |m| {
         m.links.iter().filter_map(|l| url_origin(l)).collect()
     });
@@ -486,7 +487,7 @@ fn resources(src: &str, toks: &[Tok], m: Option<&Manifest>, out: &mut Vec<Refusa
         else {
             continue;
         };
-        let line = html::line_of(src, *start);
+        let line = line_index.of(*start);
         if name == "script" {
             let id = t.attr("id");
             let ty = t.attr("type");
