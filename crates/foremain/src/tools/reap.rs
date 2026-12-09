@@ -14,6 +14,8 @@ use foremain_core::reap::{
 };
 use serde_json::json;
 
+use std::time::Duration;
+
 use super::common::{Repo, git, git_t, net_timeout, now_secs, refuse};
 use super::procs;
 
@@ -63,13 +65,13 @@ struct Remotes {
     forges: Vec<(String, Box<dyn foremain_forge::Forge>)>,
 }
 
-fn gather_remotes(repo: &Repo) -> Remotes {
+fn gather_remotes(repo: &Repo, net: Duration) -> Remotes {
     let trunk = repo.trunk();
     let names = repo.remotes();
     let mut usable = Vec::new();
     let mut problems = Vec::new();
     for r in &names {
-        if let Err(e) = git_t(&repo.main, &["fetch", "--quiet", r, &trunk], net_timeout()) {
+        if let Err(e) = git_t(&repo.main, &["fetch", "--quiet", r, &trunk], net) {
             problems.push(format!("fetch of {r}/{trunk} failed ({e})"));
             continue;
         }
@@ -424,9 +426,9 @@ fn apply_row(repo: &Repo, r: &PlanRow, keep_branches: bool) -> bool {
 }
 
 /// Run `foremain worktree reap`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     let cmd = "worktree reap";
-    let cwd = std::env::current_dir().unwrap_or_default();
+    let cwd = sys.cwd.clone();
     let repo = match Repo::here(cmd) {
         Ok(r) => r,
         Err(code) => return code,
@@ -443,10 +445,10 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             );
         }
     };
-    let rm = gather_remotes(&repo);
+    let rm = gather_remotes(&repo, net_timeout(&sys.vars));
     let opts = ReapOptions {
         allow_ignored: m.get_flag("allow-ignored")
-            || std::env::var("FOREMAIN_REAP_ALLOW_IGNORED").is_ok_and(|v| v == "1"),
+            || sys.vars.raw("FOREMAIN_REAP_ALLOW_IGNORED") == Some("1"),
         idle_days: m.get_one::<u64>("idle-days").copied(),
     };
     let ctx = Ctx {

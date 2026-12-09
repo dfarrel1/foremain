@@ -95,17 +95,23 @@ pub fn command(verb: &str) -> Command {
     }
 }
 
-fn memory_dir(m: &ArgMatches) -> Result<PathBuf, String> {
+fn memory_dir(m: &ArgMatches, sys: &crate::repo::Ctx) -> Result<PathBuf, String> {
     if let Some(d) = m.get_one::<String>("dir") {
         return Ok(PathBuf::from(d));
     }
     let project = match m.get_one::<String>("project") {
         Some(p) => fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?,
-        None => Repo::locate(&std::env::current_dir().unwrap_or_default())?.main,
+        None => Repo::locate(&sys.cwd)?.main,
     };
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+    let config = sys
+        .vars
+        .raw("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
+        .or_else(|| {
+            sys.vars
+                .raw("HOME")
+                .map(|h| PathBuf::from(h).join(".claude"))
+        })
         .ok_or("HOME is not set")?;
     Ok(config
         .join("projects")
@@ -202,8 +208,8 @@ fn budget(m: &ArgMatches, dir: &std::path::Path) -> ExitCode {
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches) -> ExitCode {
-    let dir = match memory_dir(m) {
+pub fn run(verb: &str, m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+    let dir = match memory_dir(m, sys) {
         Ok(d) => d,
         Err(e) => {
             return refuse(

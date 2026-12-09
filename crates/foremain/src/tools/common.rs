@@ -14,9 +14,8 @@ pub const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Calls that reach a remote (`fetch`, `ls-remote`, `gh`). Override with
 /// `FOREMAIN_NET_TIMEOUT` (seconds).
-pub fn net_timeout() -> Duration {
-    std::env::var("FOREMAIN_NET_TIMEOUT")
-        .ok()
+pub fn net_timeout(vars: &foremain_sys::ctx::Vars) -> Duration {
+    vars.raw("FOREMAIN_NET_TIMEOUT")
         .and_then(|v| v.parse().ok())
         .map_or(Duration::from_secs(60), Duration::from_secs)
 }
