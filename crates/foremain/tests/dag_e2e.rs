@@ -1108,3 +1108,86 @@ fn a_green_pull_request_in_the_merge_queue_bears_out_a_queued_claim() {
         "{text}"
     );
 }
+
+#[test]
+fn a_ready_for_review_post_at_a_red_head_is_recorded_once_and_ready_but_red() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let head = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{head}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"FAILURE"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let post = foremain_core::bus::Event {
+        id: "01JREADY".into(),
+        ts: "2027-01-15T00:30:00Z".into(),
+        agent: "w1".into(),
+        msg: format!("READY FOR REVIEW #7 head {head}"),
+        ..Default::default()
+    };
+    let mut run = |gh: &mut FakeGh, bus: Vec<foremain_core::bus::Event>, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus,
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+    let claims = state_dir(&state, "rel").join("claims.jsonl");
+    for (bus, now) in [(vec![post], t0), (vec![], t0 + 600)] {
+        let r = run(&mut gh, bus, now);
+        let fix = &r.status.nodes[0];
+        let c = fix.claim.as_ref().expect("the posted claim");
+        assert_eq!(
+            (c.claim.stage.as_str(), c.claim.head.as_str()),
+            ("green", head)
+        );
+        assert_eq!(c.claim.read, "bus 01JREADY");
+        assert_eq!(c.verified, Some(false));
+        assert_eq!(
+            fix.surprise.as_ref().unwrap().class,
+            foremain_workgraph::surprise::Class::ReadyButRed
+        );
+        let lines = std::fs::read_to_string(&claims).unwrap();
+        assert_eq!(lines.lines().count(), 1, "{lines}");
+    }
+}

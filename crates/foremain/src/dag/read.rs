@@ -8,10 +8,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use foremain_core::gates::glob_match;
-use foremain_workgraph::actual::{self, PrFacts};
+use foremain_workgraph::actual::{self, PrFacts, StageClaim};
 use foremain_workgraph::reconcile::{Artifact, Check, Verdict};
 use foremain_workgraph::{
-    ArtifactKind, Node, PrRef, Predicate, WorkGraph, refs_in, secs, text_matches,
+    ArtifactKind, Node, Owner, PrRef, Predicate, WorkGraph, refs_in, secs, text_matches,
 };
 
 use super::gh::Gh;
@@ -660,6 +660,76 @@ fn lane_member(g: &WorkGraph, n: &Node, by: &str) -> bool {
         .is_some_and(|m| m.iter().any(|s| s.strip_prefix("session:") == Some(by)))
 }
 
+/// Stage claims in bus messages from a node's owner (or a member of its
+/// lane): `DONE <node>` claims `done`, and `READY FOR REVIEW #<n> head
+/// <sha>` (or `<owner/repo>#<n>`) claims `green` at that head for the node
+/// whose pull request it is. A number that more than one node's pull
+/// request has, without the repository, names none.
+pub fn bus_claims(
+    g: &WorkGraph,
+    owner_of: &dyn Fn(&Node) -> String,
+    events: &[foremain_core::bus::Event],
+) -> Vec<StageClaim> {
+    let mut out = Vec::new();
+    for e in events.iter().filter(|e| e.topic != "dag") {
+        let Some(at) = foremain_core::time::Timestamp::parse(&e.ts).map(|t| t.unix) else {
+            continue;
+        };
+        let by = if e.agent.is_empty() {
+            e.session_id.clone()
+        } else {
+            e.agent.clone()
+        };
+        let line = e.msg.lines().next().unwrap_or("").trim();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (node, stage, head) = match words.as_slice() {
+            ["DONE", id, ..] => (g.node(id.trim_end_matches(['.', ',', ':'])), "done", ""),
+            ["READY", "FOR", "REVIEW", pr, "head", sha, ..]
+                if sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit()) =>
+            {
+                let Some((repo, n)) = pr
+                    .split_once('#')
+                    .and_then(|(r, n)| Some((r, n.parse::<u64>().ok()?)))
+                else {
+                    continue;
+                };
+                let hits: Vec<&Node> = g
+                    .nodes
+                    .iter()
+                    .filter(|x| {
+                        matches!(&x.done, Some(Predicate::PrMerged { pr } | Predicate::PrGreenApproved { pr })
+                            if PrRef::parse(pr).is_some_and(|p| p.number == n && (repo.is_empty() || p.repo == repo)))
+                    })
+                    .collect();
+                ((hits.len() == 1).then(|| hits[0]), "green", *sha)
+            }
+            _ => continue,
+        };
+        let Some(n) = node else {
+            continue;
+        };
+        let owner = owner_of(n);
+        let owner_name = Owner::parse(&owner).map_or_default(|o| o.name().to_owned());
+        if by.is_empty() || (by != owner_name && !lane_member(g, n, &by)) {
+            continue;
+        }
+        out.push(StageClaim {
+            node: n.id.clone(),
+            claim: "stage".into(),
+            stage: stage.into(),
+            at,
+            by: format!("session:{by}"),
+            read: if e.id.is_empty() {
+                "bus".into()
+            } else {
+                format!("bus {}", e.id)
+            },
+            head: head.to_ascii_lowercase(),
+        });
+    }
+    out
+}
+
 /// `word` appears in `text` with no identifier character on either side.
 pub fn word_in(text: &str, word: &str) -> bool {
     let ident = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
@@ -807,6 +877,52 @@ pub fn read_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bus_claims_come_from_the_owner_and_name_one_node() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n  - {id: b, owner: \"session:w2\", done: {kind: pr_merged, pr: \"acme/lib#7\"}}\n  - {id: c, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let sha = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+        let ev = |agent: &str, msg: &str| foremain_core::bus::Event {
+            id: "01J".into(),
+            ts: "2026-12-09T20:00:00Z".into(),
+            agent: agent.into(),
+            msg: msg.into(),
+            ..Default::default()
+        };
+        let events = [
+            ev("w1", "DONE c. Tests pass."),
+            ev("w2", "DONE c"),
+            ev("w1", &format!("READY FOR REVIEW acme/app#7 head {sha}")),
+            ev("w1", &format!("READY FOR REVIEW #7 head {sha}")),
+            ev("w2", &format!("READY FOR REVIEW acme/lib#7 head {sha}")),
+            ev("w1", "READY FOR REVIEW acme/app#7 head nothex"),
+        ];
+        let owner = |n: &Node| n.owner.clone();
+        let c = bus_claims(&g, &owner, &events);
+        let got: Vec<(&str, &str, &str, &str)> = c
+            .iter()
+            .map(|c| {
+                (
+                    c.node.as_str(),
+                    c.stage.as_str(),
+                    c.by.as_str(),
+                    c.head.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("c", "done", "session:w1", ""),
+                ("a", "green", "session:w1", sha),
+                ("b", "green", "session:w2", sha),
+            ]
+        );
+        assert_eq!(c[0].read, "bus 01J");
+    }
 
     #[test]
     fn relay_records_parse_and_skip_junk() {

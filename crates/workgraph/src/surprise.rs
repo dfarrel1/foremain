@@ -863,8 +863,13 @@ fn explain_claims(n: &NodeStatus) -> String {
             None => "not checked by the pass",
         };
         out.push_str(&format!(
-            "  claim:  stage {} at {} by {}: {v}\n",
+            "  claim:  stage {}{} at {} by {}: {v}\n",
             c.claim.stage,
+            if c.claim.head.is_empty() {
+                String::new()
+            } else {
+                format!(" head {}", &c.claim.head[..c.claim.head.len().min(12)])
+            },
             utc_seconds(c.claim.at),
             c.claim.by,
         ));
