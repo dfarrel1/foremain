@@ -17,7 +17,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::dist::Fit;
-use super::reconcile::{NodeStatus, Outcome};
+use super::reconcile::{NodeStatus, Outcome, Status};
+use foremain_core::time::utc_seconds;
 
 /// Most bits one node contributes: a one in a million event.
 pub const CAP_BITS: f64 = 20.0;
@@ -286,6 +287,403 @@ pub fn drift(nodes: &[NodeStatus], window: i64, wake: f64) -> Drift {
     }
 }
 
+/// One line of `drift.jsonl`: a pass's drift.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DriftLine {
+    /// When (Unix seconds).
+    pub at: i64,
+    /// Drift, bits per counted node.
+    pub bits: f64,
+    /// Excess by class.
+    pub by_class: BTreeMap<Class, Part>,
+    /// Counted nodes.
+    pub counted: usize,
+    /// Nodes not verified.
+    pub not_verified: usize,
+    /// Counted nodes of uncalibrated kinds.
+    pub provisional: usize,
+    /// [`TABLE_VERSION`] when written.
+    pub table_version: u32,
+}
+
+impl DriftLine {
+    /// The line for a pass at `at`.
+    pub fn of(d: &Drift, at: i64) -> DriftLine {
+        DriftLine {
+            at,
+            bits: d.bits,
+            by_class: d.by_class.clone(),
+            counted: d.ledger.counted,
+            not_verified: d.ledger.not_verified,
+            provisional: d.provisional,
+            table_version: d.table_version,
+        }
+    }
+}
+
+/// One UTC day of drift.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Day {
+    /// The day's start (Unix seconds, UTC midnight).
+    pub day: i64,
+    /// Mean drift of the day's lines, so refreshing more often does not
+    /// change it.
+    pub bits: f64,
+    /// Lines that day.
+    pub passes: usize,
+    /// Outside the natural limits, or the end of a run of eight or more
+    /// days on one side of the mean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
+}
+
+/// The daily series and its individuals chart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Trend {
+    /// Days with at least one line, oldest first.
+    pub days: Vec<Day>,
+    /// Mean of the daily values.
+    pub mean: f64,
+    /// Natural limits: the mean ∓ 2.66 × the mean day-to-day change. Absent
+    /// with fewer than two days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<(f64, f64)>,
+}
+
+/// Seconds in a day.
+const DAY: i64 = 86_400;
+/// Days on one side of the mean that make a run.
+const RUN: usize = 8;
+
+/// The trend of the last `days` days up to `now` from the drift lines of
+/// the current [`TABLE_VERSION`]; lines from another table version are not
+/// comparable and are left out.
+#[allow(clippy::cast_precision_loss)]
+pub fn trend(lines: &[DriftLine], now: i64, days: i64) -> Trend {
+    let from = (now.div_euclid(DAY) - days.max(1) + 1) * DAY;
+    let mut by_day: BTreeMap<i64, (f64, usize)> = BTreeMap::new();
+    for l in lines
+        .iter()
+        .filter(|l| l.table_version == TABLE_VERSION && l.at >= from && l.at <= now)
+    {
+        let e = by_day.entry(l.at.div_euclid(DAY) * DAY).or_default();
+        e.0 += l.bits;
+        e.1 += 1;
+    }
+    let mut out: Vec<Day> = by_day
+        .into_iter()
+        .map(|(day, (sum, n))| Day {
+            day,
+            bits: sum / n as f64,
+            passes: n,
+            signal: None,
+        })
+        .collect();
+    let k = out.len().max(1) as f64;
+    let mean = out.iter().map(|d| d.bits).sum::<f64>() / k;
+    let limits = (out.len() >= 2).then(|| {
+        let mr = out
+            .windows(2)
+            .map(|w| (w[1].bits - w[0].bits).abs())
+            .sum::<f64>()
+            / (out.len() - 1) as f64;
+        (mean - 2.66 * mr, mean + 2.66 * mr)
+    });
+    if let Some((lo, hi)) = limits {
+        let mut run = 0usize;
+        let mut side = 0i8;
+        for d in &mut out {
+            let s = if d.bits > mean {
+                1
+            } else if d.bits < mean {
+                -1
+            } else {
+                0
+            };
+            run = if s != 0 && s == side {
+                run + 1
+            } else {
+                usize::from(s != 0)
+            };
+            side = s;
+            if d.bits > hi {
+                d.signal = Some("above the upper limit".into());
+            } else if d.bits < lo {
+                d.signal = Some("below the lower limit".into());
+            } else if run >= RUN {
+                d.signal = Some(format!(
+                    "{run} days {} the mean",
+                    if s > 0 { "above" } else { "below" }
+                ));
+            }
+        }
+    }
+    Trend {
+        days: out,
+        mean,
+        limits,
+    }
+}
+
+/// `schema_version` of the drift report.
+pub const REPORT_SCHEMA_VERSION: u32 = 1;
+
+/// A counted node at or above [`Drift::listed_from`] bits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Difference {
+    /// Node id.
+    pub id: String,
+    /// Title.
+    pub title: String,
+    /// Owner now.
+    pub owner: String,
+    /// The owner session's state, when live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_state: Option<String>,
+    /// What the reconciler sees.
+    pub outcome: Outcome,
+    /// Seconds since the outcome's reference time.
+    pub age: i64,
+    /// The node's kind of work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The surprise.
+    pub surprise: Surprise,
+    /// The surprise as a count.
+    pub in_words: String,
+    /// What was read for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub evidence: String,
+    /// The newest artifact, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// Ladder rung reached: 1 woken, 2 reassigned, 3 raised.
+    pub rung: u8,
+}
+
+/// `work-graph-drift.v1`: what `foremain dag drift` prints.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Report {
+    /// Always [`REPORT_SCHEMA_VERSION`].
+    pub schema_version: u32,
+    /// Program.
+    pub program: String,
+    /// When (Unix seconds).
+    pub at: i64,
+    /// Drift now.
+    pub drift: Drift,
+    /// The differences, most surprising first.
+    pub differences: Vec<Difference>,
+    /// Each kind's calibration.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub calibration: BTreeMap<String, Calibration>,
+    /// The daily trend from `drift.jsonl`.
+    pub trend: Trend,
+}
+
+/// The counted nodes at or above `d.listed_from` bits, most surprising
+/// first, ties by id.
+pub fn differences(s: &Status, d: &Drift) -> Vec<Difference> {
+    let mut out: Vec<Difference> = s
+        .nodes
+        .iter()
+        .filter(|n| n.outcome != Outcome::Waiting && !n.unchecked)
+        .filter(|n| n.outcome != Outcome::Done || n.age <= d.window)
+        .filter_map(|n| n.surprise.as_ref().map(|x| (n, x)))
+        .filter(|(_, x)| x.bits >= d.listed_from)
+        .map(|(n, x)| Difference {
+            id: n.id.clone(),
+            title: n.title.clone(),
+            owner: n.owner.clone(),
+            owner_state: n.owner_state.clone(),
+            outcome: n.outcome,
+            age: n.age,
+            kind: n.kind.clone(),
+            surprise: x.clone(),
+            in_words: in_words(x),
+            evidence: n.evidence.clone(),
+            last: n.last.clone(),
+            rung: n.rung,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.surprise
+            .bits
+            .total_cmp(&a.surprise.bits)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    out
+}
+
+/// The drift report for a status, with the trend of the last `days` days.
+/// `None` when the status carries no drift.
+pub fn report(s: &Status, lines: &[DriftLine], days: i64) -> Option<Report> {
+    let d = s.drift.clone()?;
+    Some(Report {
+        schema_version: REPORT_SCHEMA_VERSION,
+        program: s.program.clone(),
+        at: s.at,
+        differences: differences(s, &d),
+        drift: d,
+        calibration: s
+            .kinds
+            .iter()
+            .filter_map(|(k, v)| v.calibration.clone().map(|c| (k.clone(), c)))
+            .collect(),
+        trend: trend(lines, s.at, days),
+    })
+}
+
+/// Drift, its parts and ledger, the differences worst first, each kind's
+/// calibration and the daily trend, as text.
+pub fn render_report(r: &Report) -> String {
+    let d = &r.drift;
+    let l = &d.ledger;
+    let mut out = format!("{} ({})\n", r.program, utc_seconds(r.at));
+    out.push_str(&headline(d));
+    for x in &r.differences {
+        out.push_str(&format!(
+            "  {:>5.1} bits {:<8} {:<24} {}{}\n",
+            x.surprise.bits,
+            x.surprise.class.word(),
+            x.id,
+            x.in_words,
+            if x.surprise.provisional {
+                " [provisional]"
+            } else {
+                ""
+            },
+        ));
+    }
+    if r.differences.is_empty() && l.counted > 0 {
+        out.push_str(&format!(
+            "  no node at or above {:.1} bits\n",
+            d.listed_from
+        ));
+    }
+    for (k, c) in &r.calibration {
+        out.push_str(&format!(
+            "kind {k}: coverage {} (0.80 when calibrated), P90/P10 {:.1}{}\n",
+            c.coverage
+                .map_or_else(|| "-".to_owned(), |v| format!("{v:.2}")),
+            c.sharpness,
+            if c.calibrated { "" } else { ", not calibrated" },
+        ));
+    }
+    let t = &r.trend;
+    if t.days.is_empty() {
+        out.push_str("trend: no drift.jsonl lines yet (written by `foremain dag reconcile`)\n");
+    } else {
+        out.push_str(&format!("trend: mean {:+.2}", t.mean));
+        if let Some((lo, hi)) = t.limits {
+            out.push_str(&format!(", limits {lo:+.2} to {hi:+.2}"));
+        }
+        out.push('\n');
+        for day in &t.days {
+            out.push_str(&format!(
+                "  {} {:+.2} ({} passes){}\n",
+                &utc_seconds(day.day)[..10],
+                day.bits,
+                day.passes,
+                day.signal
+                    .as_ref()
+                    .map_or_else(String::new, |s| format!(" {s}")),
+            ));
+        }
+    }
+    out
+}
+
+/// The drift line and the ledger, then the excess per class.
+pub fn headline(d: &Drift) -> String {
+    let l = &d.ledger;
+    let head = if l.counted == 0 {
+        "drift: nothing to count".to_owned()
+    } else {
+        format!(
+            "drift: {:+.2} bits per node over {} counted ({} provisional)",
+            d.bits + 0.0,
+            l.counted,
+            d.provisional
+        )
+    };
+    let mut out = format!(
+        "{head}; {} waiting, {} not verified, {} unscored, {} finished before the window\n",
+        l.waiting, l.not_verified, l.unscored, l.done_before_window,
+    );
+    let parts: Vec<String> = d
+        .by_class
+        .iter()
+        .map(|(c, p)| format!("{} {:+.1} ({})", c.word(), p.excess, p.n))
+        .collect();
+    if !parts.is_empty() {
+        out.push_str(&format!("  by class: {}\n", parts.join(", ")));
+    }
+    out
+}
+
+/// One node in full: what the plan says, what was read, and its surprise.
+pub fn explain(s: &Status, id: &str) -> Option<String> {
+    let n = s.nodes.iter().find(|n| n.id == id)?;
+    let mut out = format!("{} ({}): {}\n", n.id, utc_seconds(s.at), n.title);
+    let mut plan = format!("  plan:   owner {}", n.owner);
+    if let Some(k) = &n.kind {
+        plan.push_str(&format!(", kind {k}"));
+        if let Some(ks) = s.kinds.get(k) {
+            plan.push_str(&format!(
+                " (P10 {}s, P50 {}s, P90 {}s from {} samples)",
+                ks.p10, ks.p50, ks.p90, ks.n
+            ));
+        }
+    }
+    if let Some(f) = &n.forecast {
+        plan.push_str(&format!(
+            "; finish {} … {} … {}",
+            utc_seconds(f.p10),
+            utc_seconds(f.p50),
+            utc_seconds(f.p90)
+        ));
+    }
+    out.push_str(&plan);
+    out.push('\n');
+    let mut seen = format!("  read:   {} for {}s", n.outcome.word(), n.age);
+    if let Some(w) = &n.owner_state {
+        seen.push_str(&format!(", owner {w}"));
+    }
+    if n.rung > 0 {
+        seen.push_str(&format!(
+            ", {}",
+            ["", "woken", "reassigned", "raised"][usize::from(n.rung.min(3))]
+        ));
+    }
+    if n.unchecked {
+        seen.push_str(", not verified this pass");
+    }
+    out.push_str(&seen);
+    out.push('\n');
+    if !n.evidence.is_empty() {
+        out.push_str(&format!("  evidence: {}\n", n.evidence));
+    }
+    if let Some(l) = &n.last {
+        out.push_str(&format!("  last:   {l}\n"));
+    }
+    match &n.surprise {
+        Some(x) => out.push_str(&format!(
+            "  surprise: {:.1} bits, {}, {}{}\n",
+            x.bits,
+            x.class.word(),
+            in_words(x),
+            if x.provisional {
+                " (provisional: its kind is not calibrated)"
+            } else {
+                ""
+            }
+        )),
+        None => out.push_str("  surprise: not scored\n"),
+    }
+    Some(out)
+}
+
 /// A probability in words, as a count: `slower than 19 of 20 of its kind`.
 pub fn in_words(s: &Surprise) -> String {
     let odds = 2f64.powf(s.bits);
@@ -462,6 +860,90 @@ mod tests {
         let prior = Fit::prior(3600.0, 4.0 * 3600.0, 2.0);
         assert_eq!(calibrate(&prior, &[3600.0]).coverage, None);
         assert!(!calibrate(&prior, &[3000.0, 3600.0, 4000.0]).calibrated);
+    }
+
+    fn line(at: i64, bits: f64) -> DriftLine {
+        DriftLine {
+            at,
+            bits,
+            by_class: BTreeMap::new(),
+            counted: 1,
+            not_verified: 0,
+            provisional: 0,
+            table_version: TABLE_VERSION,
+        }
+    }
+
+    #[test]
+    fn a_day_is_the_mean_of_its_passes_so_refreshing_more_often_changes_nothing() {
+        let d0 = 20_000 * DAY;
+        let once = trend(&[line(d0 + 100, 2.0)], d0 + 200, 7);
+        let often = trend(
+            &[
+                line(d0 + 100, 1.0),
+                line(d0 + 150, 3.0),
+                line(d0 + 160, 2.0),
+            ],
+            d0 + 200,
+            7,
+        );
+        assert_eq!(once.days[0].bits, often.days[0].bits);
+        assert_eq!(often.days[0].passes, 3);
+        assert_eq!(often.limits, None);
+    }
+
+    #[test]
+    fn noise_inside_the_limits_is_no_signal() {
+        let d0 = 20_000 * DAY;
+        let ls: Vec<DriftLine> = (0..14)
+            .map(|i| line(d0 + i * DAY + 60, if i % 2 == 0 { 3.0 } else { 3.2 }))
+            .collect();
+        let t = trend(&ls, d0 + 14 * DAY, 28);
+        assert_eq!(t.days.len(), 14);
+        assert!(t.days.iter().all(|d| d.signal.is_none()), "{t:?}");
+    }
+
+    #[test]
+    fn a_step_below_the_lower_limit_is_a_signal() {
+        let d0 = 20_000 * DAY;
+        let mut ls: Vec<DriftLine> = (0..14)
+            .map(|i| line(d0 + i * DAY + 60, if i % 2 == 0 { 3.0 } else { 3.2 }))
+            .collect();
+        ls.push(line(d0 + 14 * DAY + 60, 0.5));
+        let t = trend(&ls, d0 + 14 * DAY + 120, 28);
+        let (lo, _) = t.limits.unwrap();
+        assert!(lo > 0.5);
+        assert_eq!(
+            t.days.last().unwrap().signal.as_deref(),
+            Some("below the lower limit")
+        );
+    }
+
+    #[test]
+    fn eight_days_on_one_side_of_the_mean_is_a_signal() {
+        let d0 = 20_000 * DAY;
+        let ls: Vec<DriftLine> = (0..16)
+            .map(|i| {
+                let base = if i < 8 { 2.1 } else { 1.5 };
+                line(d0 + i * DAY, base + if i % 2 == 0 { 0.2 } else { -0.2 })
+            })
+            .collect();
+        let t = trend(&ls, d0 + 16 * DAY, 28);
+        let (lo, hi) = t.limits.unwrap();
+        assert!(t.days.iter().all(|d| (lo..=hi).contains(&d.bits)), "{t:?}");
+        assert_eq!(t.days[6].signal, None);
+        assert_eq!(t.days[7].signal.as_deref(), Some("8 days above the mean"));
+        assert_eq!(t.days[15].signal.as_deref(), Some("8 days below the mean"));
+    }
+
+    #[test]
+    fn other_table_versions_and_old_days_are_left_out() {
+        let d0 = 20_000 * DAY;
+        let mut old = line(d0, 9.0);
+        old.table_version = TABLE_VERSION + 1;
+        let t = trend(&[old, line(d0 - 30 * DAY, 9.0), line(d0, 1.0)], d0 + 1, 7);
+        assert_eq!(t.days.len(), 1);
+        assert!((t.mean - 1.0).abs() < 1e-12);
     }
 
     #[test]
