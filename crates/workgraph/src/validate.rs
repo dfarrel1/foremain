@@ -128,6 +128,7 @@ fn durations(g: &WorkGraph, out: &mut Vec<String>) {
         ("defaults.quiet", &d.quiet),
         ("defaults.reassign_after", &d.reassign_after),
         ("defaults.raise_after", &d.raise_after),
+        ("defaults.ack_within", &d.ack_within),
     ] {
         if let Some(s) = v
             && secs(s).is_none()
