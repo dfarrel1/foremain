@@ -79,7 +79,12 @@ fn open_url(url: &str) -> bool {
 }
 
 /// Write the images, copy one, open the post page, and say what happened.
-pub fn share(r: &Receipt, size: Size, character: &str) -> Result<(), String> {
+pub fn share(
+    r: &Receipt,
+    size: Size,
+    character: &str,
+    err: &mut dyn std::io::Write,
+) -> Result<(), String> {
     let dir: PathBuf = std::env::temp_dir().join(format!("foremain-audit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut chosen = PathBuf::new();
@@ -97,18 +102,24 @@ pub fn share(r: &Receipt, size: Size, character: &str) -> Result<(), String> {
     let text = image::post_text(r);
     let copied = copy_png(&chosen);
     let opened = open_url(&x_url(&text));
-    eprintln!();
+    crate::say!(err, "");
     if copied {
-        eprintln!("  Image copied to the clipboard: paste it into the post.");
+        crate::say!(
+            err,
+            "  Image copied to the clipboard: paste it into the post."
+        );
     }
-    eprintln!("  Images: {}", dir.display());
+    crate::say!(err, "  Images: {}", dir.display());
     if opened {
-        eprintln!("  Opened a post on X with the text filled in. Nothing was uploaded.");
+        crate::say!(
+            err,
+            "  Opened a post on X with the text filled in. Nothing was uploaded."
+        );
     } else {
-        eprintln!("  Post on X:        {}", x_url(&text));
+        crate::say!(err, "  Post on X:        {}", x_url(&text));
     }
-    eprintln!("  Post on LinkedIn: {}", linkedin_url(&text));
-    eprintln!();
+    crate::say!(err, "  Post on LinkedIn: {}", linkedin_url(&text));
+    crate::say!(err, "");
     Ok(())
 }
 

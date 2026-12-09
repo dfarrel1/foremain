@@ -480,7 +480,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "A receipt of the time and money your agents wasted, from the logs on this computer (design 35)",
         verbs: &[],
         command: |_| audit::command(),
-        run: |m, ctx, _| Code::Process(audit::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(audit::run(m, ctx, io)),
     },
     CommandSpec {
         name: "wait",
@@ -496,7 +496,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Token use by every session, from the harnesses' own records (design 24)",
         verbs: &["scan"],
         command: |_| usage::command(),
-        run: |m, _, _| Code::Process(usage::run(m)),
+        run: |m, _, io| Code::Injected(usage::run(m, io)),
     },
     CommandSpec {
         name: "retention",
@@ -504,7 +504,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Remove what is older than the retention period from every store foremAIn writes (design 39.10)",
         verbs: &[],
         command: |_| retention_cmd::command(),
-        run: |m, ctx, _| Code::Process(retention_cmd::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(retention_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "otel",
@@ -512,7 +512,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "OpenTelemetry export of sessions, model calls, tool calls and hooks (design 26)",
         verbs: &["export", "flush", "report"],
         command: |_| otel::command(),
-        run: |m, ctx, _| Code::Process(otel::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(otel::run(m, ctx, io)),
     },
     CommandSpec {
         name: "review",
@@ -870,12 +870,10 @@ pub enum Code {
 }
 
 /// Parse `args` and run the command against supplied surroundings; returns
-/// the exit code. A command whose row returns [`Code::Injected`] (`track`,
-/// `issue`, `config`, `adopt`, `doctor`, `code-claims`, `scan`,
-/// `ci track-lint`, `ci no-personal` and `ci ascii-art`) writes only to
-/// `io`. Other commands run against the process's
-/// own surroundings, and their exit code is reported as 0, 2 (not built)
-/// or 1.
+/// the exit code. A command whose row in [`COMMANDS`] returns
+/// [`Code::Injected`] reads only `ctx` and writes only to `io`. The others
+/// run against the process's own surroundings, and their exit code is
+/// reported as 0, 2 (not built) or 1.
 pub fn run_with(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> u8 {
     match run_inner(args, ctx, io) {
         Code::Injected(c) => c,

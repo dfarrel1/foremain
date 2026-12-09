@@ -14,7 +14,6 @@ pub mod span;
 use std::fs;
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -194,11 +193,11 @@ fn files_in(dir: &Path, suffix: &str) -> Vec<PathBuf> {
 }
 
 /// Read every source of a window from this computer's disk.
-pub fn gather(since: i64, now: i64) -> Result<Inputs, String> {
+pub fn gather(since: i64, now: i64, err: &mut dyn std::io::Write) -> Result<Inputs, String> {
     let udir = crate::usage::dir()?;
     let scanned = crate::usage::scan(&udir);
     for e in &scanned.errors {
-        eprintln!("foremain otel: usage scan: {e}");
+        crate::say!(err, "foremain otel: usage scan: {e}");
     }
     let machine = crate::usage::machine();
     let since_ns = ns(since);
@@ -267,37 +266,37 @@ fn party() -> String {
 }
 
 /// Run `foremain otel ...`.
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match m.subcommand() {
-        Some(("export", em)) => export(em, ctx),
-        Some(("report", rm)) => report_cmd(rm, ctx),
-        Some(("flush", _)) => flush_cmd(ctx),
-        _ => ExitCode::from(2),
+        Some(("export", em)) => export(em, ctx, io),
+        Some(("report", rm)) => report_cmd(rm, ctx, io),
+        Some(("flush", _)) => flush_cmd(ctx, io),
+        _ => 2,
     }
 }
 
-fn flush_cmd(ctx: &crate::repo::Ctx) -> ExitCode {
+fn flush_cmd(ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let paths = ctx.vars.paths();
     let Some(base) = send::endpoint(|k| ctx.var(k), paths.config().ok().as_deref()) else {
-        return ExitCode::SUCCESS;
+        return 0;
     };
     let Ok(state) = paths.state() else {
-        return ExitCode::SUCCESS;
+        return 0;
     };
     let now = crate::sessions::ctx::unix_now();
     match live::flush(&state, &base, &party(), now) {
         Ok(m) => {
-            println!("{m}");
-            ExitCode::SUCCESS
+            crate::say!(io.out, "{m}");
+            0
         }
         Err(e) => {
-            eprintln!("foremain otel flush: {e}");
-            ExitCode::from(1)
+            crate::say!(io.err, "foremain otel flush: {e}");
+            1
         }
     }
 }
 
-fn report_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+fn report_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let days = m.get_one::<u32>("days").copied().unwrap_or(30);
     let only = m.get_one::<String>("query");
     let format = m
@@ -309,49 +308,48 @@ fn report_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
         if only.is_some_and(|o| o != name) {
             continue;
         }
-        println!("## {name}: {about} (last {days} days)");
+        crate::say!(io.out, "## {name}: {about} (last {days} days)");
         match report::run_query(&base, sql, days, format) {
-            Ok(text) if text.trim().is_empty() => println!("(no rows)\n"),
-            Ok(text) => println!("{text}"),
+            Ok(text) if text.trim().is_empty() => crate::say!(io.out, "(no rows)\n"),
+            Ok(text) => crate::say!(io.out, "{text}"),
             Err(e) => {
                 failed = true;
-                eprintln!(
+                crate::say!(
+                    io.err,
                     "foremain otel report: {name}: {e}\nwhy: the queries read ClickHouse over HTTP at {base}\nfix: set FOREMAIN_CLICKHOUSE_URL to the store's HTTP address"
                 );
             }
         }
     }
-    if failed {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    u8::from(failed)
 }
 
-fn export(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+fn export(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let since_arg = m.get_one::<String>("since").map_or("30d", String::as_str);
     let Some(age) = parse_age(since_arg) else {
-        eprintln!(
+        crate::say!(
+            io.err,
             "foremain otel export: --since {since_arg} is not an age\nfix: pass <n>d, <n>h or <n>m, for example --since 30d"
         );
-        return ExitCode::from(2);
+        return 2;
     };
     let out = m.get_one::<String>("out");
     let paths = ctx.vars.paths();
     let base = send::endpoint(|k| ctx.var(k), paths.config().ok().as_deref());
     if out.is_none() && base.is_none() {
-        eprintln!(
+        crate::say!(
+            io.err,
             "foremain otel export: no endpoint\nwhy: export sends to OTEL_EXPORTER_OTLP_ENDPOINT, else `endpoint` in $XDG_CONFIG_HOME/foremain/otel.json\nfix: set one of them, or pass --out <file>"
         );
-        return ExitCode::from(1);
+        return 1;
     }
     let now = crate::sessions::ctx::unix_now();
     let since = now - age;
-    let inputs = match gather(since, now) {
+    let inputs = match gather(since, now, io.err) {
         Ok(i) => i,
         Err(e) => {
-            eprintln!("foremain otel export: {e}");
-            return ExitCode::from(1);
+            crate::say!(io.err, "foremain otel export: {e}");
+            return 1;
         }
     };
     let c = assemble(inputs, &crate::usage::machine(), ns(since), ns(now));
@@ -369,8 +367,8 @@ fn export(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
             foremain_sys::fsx::Mode::Private,
             foremain_sys::fsx::Durability::Atomic,
         ) {
-            eprintln!("foremain otel export: {path}: {e}");
-            return ExitCode::from(1);
+            crate::say!(io.err, "foremain otel export: {path}: {e}");
+            return 1;
         }
         sent = reqs.len();
     } else if let Some(base) = base {
@@ -387,9 +385,10 @@ fn export(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
     summary["accepted"] = json!(sent);
     summary["errors"] = json!(errors);
     if m.get_flag("json") {
-        println!("{summary}");
+        crate::say!(io.out, "{summary}");
     } else {
-        println!(
+        crate::say!(
+            io.out,
             "exported {} span(s) and {} gauge(s) in {}/{} request(s): {}",
             c.spans.len(),
             c.gauges.len(),
@@ -398,14 +397,10 @@ fn export(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
             summary["spans"]
         );
         for e in errors.iter().take(5) {
-            eprintln!("  {e}");
+            crate::say!(io.err, "  {e}");
         }
     }
-    if errors.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!errors.is_empty())
 }
 
 #[cfg(test)]
