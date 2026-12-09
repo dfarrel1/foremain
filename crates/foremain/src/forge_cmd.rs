@@ -10,8 +10,8 @@
 //! [`detect_for`] is also how every other command reaches a forge, so no
 //! command calls `gh` directly.
 
+use std::io::Write;
 use std::path::Path;
-use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -192,9 +192,9 @@ pub fn command() -> Command {
         )
 }
 
-fn fail(cmd: &str, e: &ForgeError) -> ExitCode {
-    eprintln!("foremain forge {cmd}: {e}");
-    ExitCode::from(foremain_core::refusal::Exit::Failed.code())
+fn fail(err: &mut dyn Write, cmd: &str, e: &ForgeError) -> u8 {
+    crate::say!(err, "foremain forge {cmd}: {e}");
+    foremain_core::refusal::Exit::Failed.code()
 }
 
 fn pick_remote(repo: &Repo, m: &ArgMatches) -> Result<String, ForgeError> {
@@ -215,36 +215,38 @@ fn open(
     cmd: &str,
     m: &ArgMatches,
     sys: &crate::repo::Ctx,
-) -> Result<(Repo, String, Detected), ExitCode> {
-    let repo = Repo::here(&format!("forge {cmd}"))?;
-    let remote = pick_remote(&repo, m).map_err(|e| fail(cmd, &e))?;
-    let d = detect_for(&repo.main, &remote, &repo.config, &sys.vars).map_err(|e| fail(cmd, &e))?;
+    io: &mut crate::repo::Io<'_>,
+) -> Result<(Repo, String, Detected), u8> {
+    let repo = Repo::here_in(&format!("forge {cmd}"), &sys.cwd, io.err)?;
+    let remote = pick_remote(&repo, m).map_err(|e| fail(io.err, cmd, &e))?;
+    let d = detect_for(&repo.main, &remote, &repo.config, &sys.vars)
+        .map_err(|e| fail(io.err, cmd, &e))?;
     Ok((repo, remote, d))
 }
 
 /// Run `foremain forge ...`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match m.subcommand() {
-        Some(("status", sm)) => status(sm, sys),
+        Some(("status", sm)) => status(sm, sys, io),
         Some(("pr", pm)) => match pm.subcommand() {
-            Some(("create", cm)) => pr_create(cm, sys),
-            Some(("list", lm)) => pr_list(lm, sys),
-            Some(("checks", cm)) => pr_checks(cm, sys),
-            Some(("reviews", rm)) => pr_reviews(rm, sys),
-            Some(("automerge", am)) => crate::automerge::run(am, sys),
-            _ => ExitCode::from(2),
+            Some(("create", cm)) => pr_create(cm, sys, io),
+            Some(("list", lm)) => pr_list(lm, sys, io),
+            Some(("checks", cm)) => pr_checks(cm, sys, io),
+            Some(("reviews", rm)) => pr_reviews(rm, sys, io),
+            Some(("automerge", am)) => crate::automerge::run(am, sys, io),
+            _ => 2,
         },
         Some(("note", nm)) => match nm.subcommand() {
-            Some(("review", rm)) => note(rm, NoteKind::Review),
-            Some(("check", cm)) => note(cm, NoteKind::Checks),
-            _ => ExitCode::from(2),
+            Some(("review", rm)) => note(rm, NoteKind::Review, sys, io),
+            Some(("check", cm)) => note(cm, NoteKind::Checks, sys, io),
+            _ => 2,
         },
-        _ => ExitCode::from(2),
+        _ => 2,
     }
 }
 
-fn status(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let repo = match Repo::here("forge status") {
+fn status(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let repo = match Repo::here_in("forge status", &sys.cwd, io.err) {
         Ok(r) => r,
         Err(c) => return c,
     };
@@ -254,6 +256,7 @@ fn status(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     };
     if remotes.is_empty() {
         return fail(
+            io.err,
             "status",
             &ForgeError::new(
                 ErrorKind::NotFound,
@@ -320,14 +323,15 @@ fn status(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         }
     }
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&rows).unwrap_or_default()
         );
     } else {
-        print!("{text}");
+        let _ = write!(io.out, "{text}");
     }
-    ExitCode::SUCCESS
+    0
 }
 
 fn current_branch(dir: &Path) -> Option<String> {
@@ -361,8 +365,8 @@ fn pr_line(p: &Pr) -> String {
     )
 }
 
-fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let (repo, _remote, d) = match open("pr create", m, sys) {
+fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (repo, _remote, d) = match open("pr create", m, sys, io) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -372,6 +376,7 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         .or_else(|| current_branch(&cwd))
     else {
         return fail(
+            io.err,
             "pr create",
             &ForgeError::new(
                 ErrorKind::NotFound,
@@ -390,19 +395,20 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match d.forge.pr_create(&new) {
         Ok(Created::Pr(p)) => {
             if m.get_flag("json") {
-                crate::output::emit_json(&p);
+                crate::output::write_json(io.out, &p);
             } else {
-                println!("{}", pr_line(&p));
+                crate::say!(io.out, "{}", pr_line(&p));
                 if let Some(u) = &p.url {
-                    println!("{u}");
+                    crate::say!(io.out, "{u}");
                 }
             }
-            ExitCode::SUCCESS
+            0
         }
         Ok(Created::ReviewRequest(rq)) => {
             let posted = post_review_request(&repo, &rq);
             if m.get_flag("json") {
-                println!(
+                crate::say!(
+                    io.out,
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "review_request": rq,
@@ -412,23 +418,27 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
                     .unwrap_or_default()
                 );
             } else {
-                println!("{}", rq.message());
+                crate::say!(io.out, "{}", rq.message());
             }
             match posted {
                 Ok(id) => {
-                    eprintln!("posted to the bus as {id} (plain git has no pull requests)");
-                    ExitCode::SUCCESS
+                    crate::say!(
+                        io.err,
+                        "posted to the bus as {id} (plain git has no pull requests)"
+                    );
+                    0
                 }
                 Err(e) => {
-                    eprintln!(
+                    crate::say!(
+                        io.err,
                         "foremain forge pr create: the review request was not posted\n  why: {e}\n  fix: foremain bus post info \"{}\"",
                         rq.message()
                     );
-                    ExitCode::from(1)
+                    1
                 }
             }
         }
-        Err(e) => fail("pr create", &e),
+        Err(e) => fail(io.err, "pr create", &e),
     }
 }
 
@@ -453,8 +463,8 @@ fn post_review_request(repo: &Repo, rq: &foremain_forge::ReviewRequest) -> Resul
     Ok(ev.id)
 }
 
-fn pr_list(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr list", m, sys) {
+fn pr_list(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (_repo, _remote, d) = match open("pr list", m, sys, io) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -474,18 +484,18 @@ fn pr_list(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
     match d.forge.pr_list(&q) {
         Ok(prs) => {
             if m.get_flag("json") {
-                crate::output::emit_json(&prs);
+                crate::output::write_json(io.out, &prs);
             } else {
                 for p in &prs {
-                    println!("{}", pr_line(p));
+                    crate::say!(io.out, "{}", pr_line(p));
                 }
                 if prs.is_empty() {
-                    eprintln!("(none)");
+                    crate::say!(io.err, "(none)");
                 }
             }
-            ExitCode::SUCCESS
+            0
         }
-        Err(e) => fail("pr list", &e),
+        Err(e) => fail(io.err, "pr list", &e),
     }
 }
 
@@ -510,17 +520,18 @@ pub(crate) fn find_pr(d: &Detected, which: &str) -> Result<Pr, ForgeError> {
         })
 }
 
-fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr checks", m, sys) {
+fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (_repo, _remote, d) = match open("pr checks", m, sys, io) {
         Ok(x) => x,
         Err(c) => return c,
     };
     let pr = match find_pr(&d, s(m, "pr").unwrap_or_default()) {
         Ok(p) => p,
-        Err(e) => return fail("pr checks", &e),
+        Err(e) => return fail(io.err, "pr checks", &e),
     };
     let Some(sha) = pr.head_sha.clone() else {
         return fail(
+            io.err,
             "pr checks",
             &ForgeError::new(
                 ErrorKind::Failed,
@@ -535,7 +546,8 @@ fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         Ok(checks) => {
             let pass = foremain_forge::required_checks_pass(&checks);
             if m.get_flag("json") {
-                println!(
+                crate::say!(
+                    io.out,
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "commit": sha, "required_pass": pass, "checks": checks
@@ -544,7 +556,8 @@ fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
                 );
             } else {
                 for c in &checks {
-                    println!(
+                    crate::say!(
+                        io.out,
                         "{}\t{}\t{}\t{}",
                         c.state.as_str(),
                         if c.required { "required" } else { "optional" },
@@ -555,7 +568,8 @@ fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
                             .unwrap_or_default()
                     );
                 }
-                println!(
+                crate::say!(
+                    io.out,
                     "required checks on {}: {}",
                     foremain_forge::short(&sha),
                     if pass {
@@ -565,32 +579,29 @@ fn pr_checks(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
                     }
                 );
             }
-            if pass {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
+            u8::from(!pass)
         }
-        Err(e) => fail("pr checks", &e),
+        Err(e) => fail(io.err, "pr checks", &e),
     }
 }
 
-fn pr_reviews(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
-    let (_repo, _remote, d) = match open("pr reviews", m, sys) {
+fn pr_reviews(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (_repo, _remote, d) = match open("pr reviews", m, sys, io) {
         Ok(x) => x,
         Err(c) => return c,
     };
     let pr = match find_pr(&d, s(m, "pr").unwrap_or_default()) {
         Ok(p) => p,
-        Err(e) => return fail("pr reviews", &e),
+        Err(e) => return fail(io.err, "pr reviews", &e),
     };
     match d.forge.reviews_list(&pr) {
         Ok(rs) => {
             if m.get_flag("json") {
-                crate::output::emit_json(&rs);
+                crate::output::write_json(io.out, &rs);
             } else {
                 for r in &rs {
-                    println!(
+                    crate::say!(
+                        io.out,
                         "{}\t{}\t{}{}",
                         r.state.as_str(),
                         r.author,
@@ -609,26 +620,31 @@ fn pr_reviews(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
                     .iter()
                     .filter(|r| r.state == ReviewState::Approved && r.source.trusted())
                     .count();
-                println!("counted approvals: {approvals}");
+                crate::say!(io.out, "counted approvals: {approvals}");
             }
-            ExitCode::SUCCESS
+            0
         }
-        Err(e) => fail("pr reviews", &e),
+        Err(e) => fail(io.err, "pr reviews", &e),
     }
 }
 
-fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
+fn note(
+    m: &ArgMatches,
+    kind: NoteKind,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let cmd = match kind {
         NoteKind::Review => "note review",
         NoteKind::Checks => "note check",
     };
-    let repo = match Repo::here(&format!("forge {cmd}")) {
+    let repo = match Repo::here_in(&format!("forge {cmd}"), &sys.cwd, io.err) {
         Ok(r) => r,
         Err(c) => return c,
     };
     let remote = match pick_remote(&repo, m) {
         Ok(r) => r,
-        Err(e) => return fail(cmd, &e),
+        Err(e) => return fail(io.err, cmd, &e),
     };
     let state = s(m, "state").unwrap_or_default();
     // Validated by clap; parsed again so a note never carries a word the
@@ -638,10 +654,10 @@ fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
         NoteKind::Checks => CheckState::parse(state).is_some(),
     };
     if !known {
-        return ExitCode::from(2);
+        return 2;
     }
     let now = foremain_sys::clock::since_epoch().as_secs();
-    let cwd = std::env::current_dir().unwrap_or_else(|_| repo.top.clone());
+    let cwd = sys.cwd.clone();
     let floor = PlainGit::new(&cwd, &remote, &repo.trunk());
     let rec = match floor.add_note(
         kind,
@@ -651,9 +667,10 @@ fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
         now,
     ) {
         Ok(r) => r,
-        Err(e) => return fail(cmd, &e),
+        Err(e) => return fail(io.err, cmd, &e),
     };
-    println!(
+    crate::say!(
+        io.out,
         "signed {} note on {} as {}: {}{}",
         match kind {
             NoteKind::Review => "review",
@@ -670,14 +687,15 @@ fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
     );
     if m.get_flag("push") {
         if let Err(e) = floor.push_notes(kind) {
-            return fail(cmd, &e);
+            return fail(io.err, cmd, &e);
         }
-        println!("pushed {} to {remote}", kind.local_ref());
+        crate::say!(io.out, "pushed {} to {remote}", kind.local_ref());
     } else {
-        println!(
+        crate::say!(
+            io.out,
             "not pushed; to share it: foremain forge {cmd} ... --push, or git push {remote} {0}:{0}",
             kind.local_ref()
         );
     }
-    ExitCode::SUCCESS
+    0
 }
