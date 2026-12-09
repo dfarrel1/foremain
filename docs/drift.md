@@ -34,7 +34,7 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `refresh_unprobed` carry, given by the pass once per red head;
 `foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
 `merged` claims; the merge-queue entry of each open pull request;
-`untracked_order`; claims read from the bus. Designed,
+`untracked_order`; claims read from the bus; `foremain dag take`. Designed,
 not built: a missing owner, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
 order is at the end of this page.
@@ -285,7 +285,10 @@ card. The reconciler never merges, pushes, deletes or restarts a session.
 
 A person can take over any node: `foremain dag take <file> <node>` records
 them as the owner, stops the automatic remedies for that node, and shows who
-took it.
+took it (written). The take is a line in `claims.jsonl`; from the next pass
+the node's owner is the taker, the probe, the remedy orders and the ladder
+(wake, reassign, raise) skip it, and its surprise is still measured. The
+status carries `taken`, and `dag drift --node` prints it.
 
 **Root-cause items.** When one class has opened 3 or more differences in 7
 days, and no open root-cause item exists for it, the reconciler files one in
@@ -328,7 +331,7 @@ provisional, ledger, window, listed_from, table_version}`.
 | `foremain dag drift <file> [--json] [--node <id>] [--days <n>]` | the differences worst first with evidence, drift and its parts, each kind's calibration, the daily trend with its limits and signals; exit 0 when nothing differs, 2 when something does. `--node` explains one node: what the plan said, what was read, since when, the owner, its surprise. Written; each pull-request difference prints its remedy, and carrying the remedies out comes with step 5 |
 | `foremain dag order <file> <node> [--to <owner>] [--text <text>]` | deliver an order by the wake path and record it with what delivery reported; `--to` defaults to the node's current owner; exit 1 when delivery failed (written) |
 | `foremain dag claim <file> <node> <stage>` | record a stage claim by the person running it in `claims.jsonl` and the audit log; refused for a node the graph lacks or a word that is not a stage (written) |
-| `foremain dag take <file> <node>` | a person takes a node over |
+| `foremain dag take <file> <node>` | the person running it takes a node over; refused for a node the graph lacks (written) |
 | `foremain dag rootcause close <file> <class> --fix <ref>` | close a root-cause item |
 
 The graph file gains two optional node predicates, `release` and `deploy`, and
@@ -350,5 +353,5 @@ repositories:
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
    stopped session, `dag order` and `order_unacked`, `lead_down`, `dag claim`
    and `claimed_not_verified`, claims read from the bus (written).
-5. Remedies, `dag take` and root-cause items.
+5. Remedies, `dag take` (written) and root-cause items.
 6. The other numbers.

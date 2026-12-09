@@ -153,6 +153,21 @@ impl Order {
     }
 }
 
+/// A person taking a node over, as `foremain dag take` recorded it in
+/// `claims.jsonl`: they become its owner and the automatic remedies stop
+/// for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Take {
+    /// The node.
+    pub node: String,
+    /// Always `take`.
+    pub claim: String,
+    /// Who took it (`person:<handle>`).
+    pub by: String,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
 /// The stages a claim may name, in order; `done` is outside the order.
 pub const STAGES: &[&str] = &[
     "waiting", "ready", "working", "review", "green", "queued", "merged", "released", "deployed",
