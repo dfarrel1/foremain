@@ -16,7 +16,6 @@
 //! registry, asks, bus) and the actions, as its `Backend`.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -168,9 +167,9 @@ fn conf_of(user: &foremain_core::user_config::UserConfig) -> Conf {
     }
 }
 
-fn fail(cmd: &str, e: &str) -> ExitCode {
-    eprintln!("foremain serve{cmd}: {e}");
-    ExitCode::from(1)
+fn fail(err: &mut dyn std::io::Write, cmd: &str, e: &str) -> u8 {
+    crate::say!(err, "foremain serve{cmd}: {e}");
+    1
 }
 
 fn store(paths: &foremain_sys::paths::Paths) -> Result<Store, String> {
@@ -194,25 +193,31 @@ fn origin(m: &ArgMatches, c: &Conf) -> Result<String, String> {
 }
 
 /// Run `foremain serve ...`.
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let paths = ctx.vars.paths();
     let c = match conf(ctx.user_config()) {
         Ok(c) => c,
-        Err(e) => return fail("", &e),
+        Err(e) => return fail(io.err, "", &e),
     };
     match m.subcommand() {
-        Some(("pair", pm)) => pair(pm, &paths, &c),
-        Some(("revoke", rm)) => revoke(rm, &paths),
-        Some(("status", sm)) => status(sm, &paths, &c),
-        Some(("service", sm)) => service(sm, &paths),
-        Some(("run", rm)) => serve(rm, &paths, &c),
-        _ => serve(m, &paths, &c),
+        Some(("pair", pm)) => pair(pm, &paths, &c, io),
+        Some(("revoke", rm)) => revoke(rm, &paths, io),
+        Some(("status", sm)) => status(sm, &paths, &c, io),
+        Some(("service", sm)) => service(sm, &paths, io),
+        Some(("run", rm)) => serve(rm, &paths, &c, &ctx.cwd, io),
+        _ => serve(m, &paths, &c, &ctx.cwd, io),
     }
 }
 
-fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCode {
+fn serve(
+    m: &ArgMatches,
+    paths: &foremain_sys::paths::Paths,
+    c: &Conf,
+    cwd: &Path,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     if let Some(why) = crate::doctor::isolation_refusal("foremain serve") {
-        return fail("", &why);
+        return fail(io.err, "", &why);
     }
     let addr = m
         .get_one::<String>("listen")
@@ -221,27 +226,28 @@ fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCo
         .unwrap_or_else(|| listen::DEFAULT.to_owned());
     let listen = match listen::check(&addr, c.tls) {
         Ok(a) => a,
-        Err(e) => return fail("", e.trim_start_matches("serve: ")),
+        Err(e) => return fail(io.err, "", e.trim_start_matches("serve: ")),
     };
     let origin = match origin(m, c) {
         Ok(o) => o,
-        Err(e) => return fail("", e.trim_start_matches("serve: ")),
+        Err(e) => return fail(io.err, "", e.trim_start_matches("serve: ")),
     };
     let dir = match store(paths) {
         Ok(s) => s.dir().to_path_buf(),
-        Err(e) => return fail("", &e),
+        Err(e) => return fail(io.err, "", &e),
     };
     let push = match push_settings(c, &dir) {
         Ok(p) => p,
-        Err(e) => return fail("", &e),
+        Err(e) => return fail(io.err, "", &e),
     };
     let backend = Local {
         bus: m.get_one::<String>("bus").cloned(),
-        cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
+        cwd: cwd.to_path_buf(),
         push: push_text(c),
         asks_skipped: std::sync::Mutex::default(),
     };
-    eprintln!(
+    crate::say!(
+        io.err,
         "foremain serve: listening on http://{listen} for {origin}\n  publish it to your private network with its HTTPS front end (for example `tailscale serve --bg {}`), then pair a phone: foremain serve pair --name <device>",
         listen.port()
     );
@@ -254,8 +260,8 @@ fn serve(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCo
         },
         Arc::new(backend),
     ) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail("", e.trim_start_matches("serve: ")),
+        Ok(()) => 0,
+        Err(e) => fail(io.err, "", e.trim_start_matches("serve: ")),
     }
 }
 
@@ -301,24 +307,25 @@ fn push_text(c: &Conf) -> String {
     on.join(", ")
 }
 
-fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths) -> ExitCode {
+fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
     let macos = cfg!(target_os = "macos");
     if !macos && !cfg!(target_os = "linux") {
         return fail(
+            io.err,
             " service",
             "a service needs launchd (macOS) or systemd (Linux)",
         );
     }
     let ctx = match Ctx::from_process() {
         Ok(c) => c,
-        Err(e) => return fail(" service", &e),
+        Err(e) => return fail(io.err, " service", &e),
     };
     let bin = match crate::sessions::current_exe() {
         Ok(b) => b,
-        Err(e) => return fail(" service", &e),
+        Err(e) => return fail(io.err, " service", &e),
     };
     let log = paths.state().map_or_else(
         |_| ctx.state.join("serve/serve.log"),
@@ -343,7 +350,8 @@ fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths) -> ExitCode {
         .flatten()
         .copied()
         .unwrap_or(false);
-    crate::sessions::unit_verb(
+    crate::sessions::unit_verb_to(
+        io,
         "serve service",
         "serve",
         &unit,
@@ -353,59 +361,74 @@ fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths) -> ExitCode {
     )
 }
 
-fn pair(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCode {
+fn pair(
+    m: &ArgMatches,
+    paths: &foremain_sys::paths::Paths,
+    c: &Conf,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let name = m.get_one::<String>("name").map_or("", String::as_str);
     let origin = match origin(m, c) {
         Ok(o) => o,
-        Err(e) => return fail(" pair", e.trim_start_matches("serve: ")),
+        Err(e) => return fail(io.err, " pair", e.trim_start_matches("serve: ")),
     };
     let s = match store(paths) {
         Ok(s) => s,
-        Err(e) => return fail(" pair", &e),
+        Err(e) => return fail(io.err, " pair", &e),
     };
     let code = match s.new_pairing(name, unix_now()) {
         Ok(c) => c,
-        Err(e) => return fail(" pair", &e),
+        Err(e) => return fail(io.err, " pair", &e),
     };
     let url = format!("{origin}/#pair={code}");
     match foremain_serve::qr(&url) {
-        Ok(q) => println!("{q}"),
-        Err(e) => eprintln!("({e}; use the link)"),
+        Ok(q) => crate::say!(io.out, "{q}"),
+        Err(e) => crate::say!(io.err, "({e}; use the link)"),
     }
-    println!("{url}");
-    println!(
+    crate::say!(io.out, "{url}");
+    crate::say!(
+        io.out,
         "Open this on the phone within 5 minutes; it works once. Then add the page to the home screen."
     );
-    ExitCode::SUCCESS
+    0
 }
 
-fn revoke(m: &ArgMatches, paths: &foremain_sys::paths::Paths) -> ExitCode {
+fn revoke(m: &ArgMatches, paths: &foremain_sys::paths::Paths, io: &mut crate::repo::Io<'_>) -> u8 {
     let device = m.get_one::<String>("device").map_or("", String::as_str);
     let s = match store(paths) {
         Ok(s) => s,
-        Err(e) => return fail(" revoke", &e),
+        Err(e) => return fail(io.err, " revoke", &e),
     };
     match s.revoke(device, unix_now()) {
         Ok(0) => fail(
+            io.err,
             " revoke",
             &format!("no active device named {device:?}\nfix: foremain serve status lists them"),
         ),
         Ok(n) => {
-            println!("revoked {n} device(s) named {device:?}; their keys stop working now");
-            ExitCode::SUCCESS
+            crate::say!(
+                io.out,
+                "revoked {n} device(s) named {device:?}; their keys stop working now"
+            );
+            0
         }
-        Err(e) => fail(" revoke", &e),
+        Err(e) => fail(io.err, " revoke", &e),
     }
 }
 
-fn status(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitCode {
+fn status(
+    m: &ArgMatches,
+    paths: &foremain_sys::paths::Paths,
+    c: &Conf,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let s = match store(paths) {
         Ok(s) => s,
-        Err(e) => return fail(" status", &e),
+        Err(e) => return fail(io.err, " status", &e),
     };
     let file = match s.load() {
         Ok(f) => f,
-        Err(e) => return fail(" status", &e),
+        Err(e) => return fail(io.err, " status", &e),
     };
     let listen = c
         .listen
@@ -422,23 +445,28 @@ fn status(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitC
         })
         .collect();
     if m.get_flag("json") {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             crate::output::stamped(
                 foremain_core::schema::Output::ServeStatus,
                 &json!({"listen": listen, "origin": c.origin, "devices": devices, "push": push_text(c)})
             )
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
-    println!("listen: {listen}");
-    println!(
+    crate::say!(io.out, "listen: {listen}");
+    crate::say!(
+        io.out,
         "origin: {}",
         c.origin.as_deref().unwrap_or("(not set: serve.origin)")
     );
-    println!("push: {}", push_text(c));
+    crate::say!(io.out, "push: {}", push_text(c));
     if file.devices.is_empty() {
-        println!("devices: none paired (foremain serve pair --name <device>)");
+        crate::say!(
+            io.out,
+            "devices: none paired (foremain serve pair --name <device>)"
+        );
     }
     let now = unix_now();
     for d in &file.devices {
@@ -450,9 +478,9 @@ fn status(m: &ArgMatches, paths: &foremain_sys::paths::Paths, c: &Conf) -> ExitC
             },
             |_| "revoked".to_owned(),
         );
-        println!("device {} ({}): {state}", d.name, d.id);
+        crate::say!(io.out, "device {} ({}): {state}", d.name, d.id);
     }
-    ExitCode::SUCCESS
+    0
 }
 
 /// The data and actions behind the page, from this computer's registry,

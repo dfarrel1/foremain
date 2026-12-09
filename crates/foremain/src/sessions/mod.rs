@@ -225,8 +225,12 @@ fn sessions_command() -> Command {
 }
 
 fn fail(cmd: &str, msg: &str) -> ExitCode {
-    eprintln!("foremain {cmd}: {msg}");
-    ExitCode::from(1)
+    ExitCode::from(fail_to(&mut std::io::stderr(), cmd, msg))
+}
+
+fn fail_to(err: &mut dyn Write, cmd: &str, msg: &str) -> u8 {
+    crate::say!(err, "foremain {cmd}: {msg}");
+    1
 }
 
 fn s<'a>(m: &'a ArgMatches, k: &str) -> Option<&'a str> {
@@ -1071,39 +1075,51 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
 
 /// `install`, `uninstall` or `status` of a user unit (launchd or systemd);
 /// install and uninstall are dry runs without `apply`.
-pub(crate) fn unit_verb(
+pub(crate) fn unit_verb_to(
+    io: &mut crate::repo::Io<'_>,
     cmd: &str,
     what: &str,
     unit: &keeper::Unit,
     verb: &str,
     apply: bool,
     note: &str,
-) -> ExitCode {
+) -> u8 {
     match verb {
         "install" => {
             if !apply {
-                println!("would write {}:\n{}", unit.path.display(), unit.text);
+                crate::say!(
+                    io.out,
+                    "would write {}:\n{}",
+                    unit.path.display(),
+                    unit.text
+                );
                 for c in &unit.start {
-                    println!("would run: {}", c.join(" "));
+                    crate::say!(io.out, "would run: {}", c.join(" "));
                 }
-                println!("\n{note}\nrun again with --apply to install it");
-                return ExitCode::SUCCESS;
+                crate::say!(io.out, "\n{note}\nrun again with --apply to install it");
+                return 0;
             }
             if let Some(why) = crate::doctor::isolation_refusal(&format!("{cmd} install --apply")) {
-                return fail(&format!("{cmd} install"), &why);
+                return fail_to(io.err, &format!("{cmd} install"), &why);
             }
             if let Err(e) = crate::hook::state::write_private(&unit.path, unit.text.as_bytes()) {
-                return fail(
+                return fail_to(
+                    io.err,
                     &format!("{cmd} install"),
                     &format!("write {}: {e}", unit.path.display()),
                 );
             }
             match keeper::run_all(&unit.start) {
                 Ok(()) => {
-                    println!("installed {} and started {what}", unit.path.display());
-                    ExitCode::SUCCESS
+                    crate::say!(
+                        io.out,
+                        "installed {} and started {what}",
+                        unit.path.display()
+                    );
+                    0
                 }
-                Err(e) => fail(
+                Err(e) => fail_to(
+                    io.err,
                     &format!("{cmd} install"),
                     &format!(
                         "{e}\nthe unit file is at {}; start it by hand or run foremain {cmd} uninstall --apply",
@@ -1115,28 +1131,31 @@ pub(crate) fn unit_verb(
         "uninstall" => {
             if !apply {
                 for c in &unit.stop {
-                    println!("would run: {}", c.join(" "));
+                    crate::say!(io.out, "would run: {}", c.join(" "));
                 }
-                println!(
+                crate::say!(
+                    io.out,
                     "would remove {}\nrun again with --apply",
                     unit.path.display()
                 );
-                return ExitCode::SUCCESS;
+                return 0;
             }
             let _stopped = keeper::run_all(&unit.stop);
             match std::fs::remove_file(&unit.path) {
                 Ok(()) => {
-                    println!("stopped {what} and removed {}", unit.path.display());
-                    ExitCode::SUCCESS
+                    crate::say!(io.out, "stopped {what} and removed {}", unit.path.display());
+                    0
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    println!(
+                    crate::say!(
+                        io.out,
                         "{what} was not installed ({} does not exist)",
                         unit.path.display()
                     );
-                    ExitCode::SUCCESS
+                    0
                 }
-                Err(e) => fail(
+                Err(e) => fail_to(
+                    io.err,
                     &format!("{cmd} uninstall"),
                     &format!("remove {}: {e}", unit.path.display()),
                 ),
@@ -1144,7 +1163,8 @@ pub(crate) fn unit_verb(
         }
         "status" => {
             let installed = unit.path.is_file();
-            println!(
+            crate::say!(
+                io.out,
                 "{what}: {}; {}\nunit: {}",
                 if installed {
                     "installed".to_owned()
@@ -1158,10 +1178,24 @@ pub(crate) fn unit_verb(
                 },
                 unit.path.display()
             );
-            ExitCode::SUCCESS
+            0
         }
-        _ => ExitCode::from(2),
+        _ => 2,
     }
+}
+
+/// [`unit_verb_to`] on this process's standard output and error.
+pub(crate) fn unit_verb(
+    cmd: &str,
+    what: &str,
+    unit: &keeper::Unit,
+    verb: &str,
+    apply: bool,
+    note: &str,
+) -> ExitCode {
+    ExitCode::from(crate::repo::with_process_io(|io| {
+        unit_verb_to(io, cmd, what, unit, verb, apply, note)
+    }))
 }
 
 fn overwatch_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {

@@ -230,7 +230,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
         verbs: &[],
         command: |_| status_cmd::command(),
-        run: |m, _, _| Code::Process(status_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(status_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "top",
@@ -440,7 +440,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "A team of people, each with their own party, machines and agents (design 20)",
         verbs: &["create", "invite", "join", "admit", "remove", "status"],
         command: |_| team_cmd::command(),
-        run: |m, _, _| Code::Process(team_cmd::run(m)),
+        run: |m, _, io| Code::Injected(team_cmd::run(m, io)),
     },
     CommandSpec {
         name: "forge",
@@ -464,7 +464,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Serve the phone page on a private listener",
         verbs: &["run", "pair", "revoke", "status"],
         command: |_| serve_cmd::command(),
-        run: |m, ctx, _| Code::Process(serve_cmd::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(serve_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "prompt-line",
