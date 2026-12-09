@@ -194,6 +194,7 @@ foremain leaf  json:-
 foremain leaf build  json:json  <PAGE> --data= --template= --out= --rebind --json
 foremain leaf check  json:json  <PAGE> --json
 foremain leaf get  json:json  <PAGE> --data --manifest --digest --json
+foremain leaf open  json:json  <PAGE> --phone --timeout= --port= --since= --json
 foremain leaf wait  json:json  <PAGE> --timeout= --since= --any --json
 foremain leaf events  json:json  <PAGE> --since= --follow --state --match= --json
 foremain leaf answer  json:json  <PAGE> <CONTROL[=VALUE]>... --json
