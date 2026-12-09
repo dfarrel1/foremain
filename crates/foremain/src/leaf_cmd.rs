@@ -424,6 +424,18 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
     } else {
         eprintln!("open: {url}  (waiting up to {wait_for} for an answer after seq {since})");
     }
+    await_answer(&ib, since, limit, &rx, wait_for)
+}
+
+/// Wait for a submit after `since`; print it once the listener has answered
+/// the viewer that sent it.
+fn await_answer(
+    ib: &Inbox,
+    since: u64,
+    limit: Duration,
+    rx: &std::sync::mpsc::Receiver<Event>,
+    wait_for: &str,
+) -> ExitCode {
     let start = std::time::Instant::now();
     // The highest seq whose response the listener has written.
     let mut answered = 0;
