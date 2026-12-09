@@ -312,7 +312,7 @@ impl Person {
             .env("HOME", &self.root)
             .env("XDG_STATE_HOME", r("state"))
             .env("XDG_CONFIG_HOME", r("config"))
-            .env("AGENT_OWNER", self.handle)
+            .env("FOREMAIN_OWNER", self.handle)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("OTEL_EXPORTER_OTLP_ENDPOINT", &self.endpoint)
@@ -396,7 +396,7 @@ impl Person {
         if !session.is_empty() {
             c.env("FOREMAIN_SESSION_ID", session)
                 .env("FOREMAIN_HARNESS", self.harness)
-                .env("AGENT_NAME", self.model);
+                .env("FOREMAIN_AGENT_NAME", self.model);
         }
         for (k, v) in extra {
             c.env(k, v);
@@ -1048,7 +1048,7 @@ fn scenario_6_observability_shows_every_hop_with_its_party_and_owner() {
 /// What `fm` sets for a person working by hand, with no harness (design
 /// 32.1): provider `human` and the stable session `human-<owner>`.
 const BY_HAND_D: [(&str, &str); 3] = [
-    ("AGENT_PROVIDER", "human"),
+    ("FOREMAIN_HARNESS", "human"),
     ("FOREMAIN_SESSION_ID", "human-teammate-d"),
     SHARED,
 ];

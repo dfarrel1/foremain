@@ -383,11 +383,7 @@ pub fn upsert(
 
 fn this_session(ctx: &Ctx) -> Option<String> {
     ctx.env
-        .first(&[
-            "CLAUDE_CODE_SESSION_ID",
-            "FOREMAIN_SESSION_ID",
-            "AGENT_SESSION_ID",
-        ])
+        .first(&["CLAUDE_CODE_SESSION_ID", "FOREMAIN_SESSION_ID"])
         .map(str::to_owned)
 }
 

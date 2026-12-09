@@ -91,11 +91,7 @@ fn live_ids(ctx: &Ctx) -> BTreeSet<String> {
 
 fn me(ctx: &Ctx) -> Option<String> {
     ctx.env
-        .first(&[
-            "FOREMAIN_SESSION_ID",
-            "AGENT_SESSION_ID",
-            "CLAUDE_CODE_SESSION_ID",
-        ])
+        .first(&["FOREMAIN_SESSION_ID", "CLAUDE_CODE_SESSION_ID"])
         .map(str::to_owned)
 }
 

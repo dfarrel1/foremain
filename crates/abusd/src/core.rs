@@ -1049,10 +1049,9 @@ mod tests {
         }
     }
 
-    /// Regression: abusd read only `AGENT_BUS_PARTY` and `AGENT_BUS_LEGACY`,
-    /// so with `FOREMAIN_BUS_PARTY` set the CLI wrote one party and the
-    /// daemon signed as another; and without `machine:` a launchd agent on
-    /// macOS was named `machine`. The daemon now reads the CLI's config.
+    /// The daemon reads the CLI's config, so the CLI and the daemon sign as
+    /// the same party, and a launchd agent without `machine:` takes the
+    /// configured machine name.
     #[test]
     fn machine_config_matches_the_cli() {
         let d = tempfile::tempdir().unwrap();

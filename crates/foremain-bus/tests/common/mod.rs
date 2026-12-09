@@ -35,7 +35,7 @@ pub fn sandbox(extra: &[(&str, &str)]) -> Sandbox {
             "XDG_CONFIG_HOME",
             root.join("config").to_string_lossy().into_owned(),
         ),
-        ("AGENT_OWNER", "o".to_string()),
+        ("FOREMAIN_OWNER", "o".to_string()),
     ]);
     for (k, v) in extra {
         env.set(k, v);

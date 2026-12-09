@@ -127,13 +127,13 @@ fn only_declared_buses() {
         Some("flagbus"),
     );
     assert!(out.contains("bus \"flagbus\""), "{out}");
-    sb.env.set("AGENT_BUS", "envbus");
+    sb.env.set("FOREMAIN_BUS", "envbus");
     assert!(run(&sb.env, "s1", "SessionStart", &marker_only).contains("bus \"envbus\""));
-    sb.env.set("AGENT_BUS", "");
+    sb.env.set("FOREMAIN_BUS", "");
 
     // Both files name the same bus and legacy mode is on: the version 1 hook
     // delivers the internal file, so only the shared spaces are delivered.
-    sb.env.set("AGENT_BUS_LEGACY", "1");
+    sb.env.set("FOREMAIN_BUS_LEGACY", "1");
     let both = repo(
         &sb.root,
         "both",
@@ -167,7 +167,7 @@ fn only_declared_buses() {
         "{out}"
     );
     // Legacy mode off (the default): the version 1 hook reads another file.
-    sb.env.set("AGENT_BUS_LEGACY", "");
+    sb.env.set("FOREMAIN_BUS_LEGACY", "");
     let both2 = repo(
         &sb.root,
         "both2",
@@ -510,32 +510,31 @@ fn conflict_is_reported_once() {
 /// that posted.
 #[test]
 fn prefers_explicit_session_id() {
-    for var in ["AGENT_SESSION_ID", "FOREMAIN_SESSION_ID"] {
-        let sb = sandbox(&[(var, "agent-1"), ("AGENT_PROVIDER", "hermes")]);
-        let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: sid\n")]);
-        let b = bus(&sb.env, "sid");
-        let opts = PostOpts {
-            msg: "my own post".into(),
-            level: "warn".into(),
-            ..PostOpts::default()
-        };
-        ops::post(&b, &identity(&sb.env, &repo), &opts).unwrap();
-        add_line(
-            &b,
-            "internal",
-            "info",
-            "other",
-            "for you",
-            0,
-            &["session:agent-1"],
-        );
-        let out = run(&sb.env, "local-0123abcd", "SessionStart", &repo);
-        assert!(!out.contains("my own post"), "{var}: {out}");
-        assert!(
-            out.contains("(ADDRESSED TO THIS SESSION):\n  TO session agent-1: for you"),
-            "{var}: {out}"
-        );
-    }
+    let var = "FOREMAIN_SESSION_ID";
+    let sb = sandbox(&[(var, "agent-1"), ("FOREMAIN_HARNESS", "hermes")]);
+    let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: sid\n")]);
+    let b = bus(&sb.env, "sid");
+    let opts = PostOpts {
+        msg: "my own post".into(),
+        level: "warn".into(),
+        ..PostOpts::default()
+    };
+    ops::post(&b, &identity(&sb.env, &repo), &opts).unwrap();
+    add_line(
+        &b,
+        "internal",
+        "info",
+        "other",
+        "for you",
+        0,
+        &["session:agent-1"],
+    );
+    let out = run(&sb.env, "local-0123abcd", "SessionStart", &repo);
+    assert!(!out.contains("my own post"), "{var}: {out}");
+    assert!(
+        out.contains("(ADDRESSED TO THIS SESSION):\n  TO session agent-1: for you"),
+        "{var}: {out}"
+    );
 }
 
 /// Hermes reads standard output as JSON; `pre_llm_call` adds `context` to

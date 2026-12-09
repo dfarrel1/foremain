@@ -4,9 +4,7 @@
 //!
 //! The wrapper registers the session in the registry (design 4.1), so a
 //! harness without hooks still appears in `foremain top`; sets
-//! `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID` (and today's
-//! `AGENT_PROVIDER` and `AGENT_SESSION_ID`, read by the bus) in the agent's
-//! environment; and exits with the agent's exit code. A red check prints one
+//! `FOREMAIN_HARNESS` and `FOREMAIN_SESSION_ID` in the agent's environment; and exits with the agent's exit code. A red check prints one
 //! line and does not change the exit code. It sees no mid-session events.
 
 use std::io::IsTerminal;
@@ -231,8 +229,6 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         .args(&args)
         .env("FOREMAIN_HARNESS", harness)
         .env("FOREMAIN_SESSION_ID", &id)
-        .env("AGENT_PROVIDER", harness)
-        .env("AGENT_SESSION_ID", &id)
         .status();
     beat(EventKind::SessionEnd);
     let code = match status {

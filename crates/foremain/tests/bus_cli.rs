@@ -26,7 +26,7 @@ fn sandbox() -> Sb {
         ("HOME".into(), root.to_string_lossy().into_owned()),
         ("XDG_STATE_HOME".into(), r("state")),
         ("XDG_CONFIG_HOME".into(), r("config")),
-        ("AGENT_OWNER".into(), "o".into()),
+        ("FOREMAIN_OWNER".into(), "o".into()),
         ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
         ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
         ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
@@ -394,8 +394,8 @@ fn mcp_over_stdio() {
         &sb,
         &repo,
         &[
-            ("AGENT_SESSION_ID", "mcp-1"),
-            ("AGENT_PROVIDER", "gemini-cli"),
+            ("FOREMAIN_SESSION_ID", "mcp-1"),
+            ("FOREMAIN_HARNESS", "gemini-cli"),
         ],
         &[
             init.clone(),
@@ -445,7 +445,7 @@ fn mcp_over_stdio() {
     let resps = rpc_exchange(
         &sb,
         &repo,
-        &[("AGENT_SESSION_ID", "mcp-2")],
+        &[("FOREMAIN_SESSION_ID", "mcp-2")],
         &[
             init,
             initialized,
@@ -628,7 +628,10 @@ fn read_is_bounded_and_paged() {
 fn shared_post_needs_the_persons_approval() {
     let sb = sandbox();
     let repo = sb.repo("repo", &[(".agent-bus.yaml", "bus: shr\n")]);
-    let me = [("FOREMAIN_SESSION_ID", "s1"), ("AGENT_BUS_PARTY", "acme")];
+    let me = [
+        ("FOREMAIN_SESSION_ID", "s1"),
+        ("FOREMAIN_BUS_PARTY", "acme"),
+    ];
     let file = sb.root.join("state/agent-bus/buses/shr/shared/x.jsonl");
 
     let o = sb.run(

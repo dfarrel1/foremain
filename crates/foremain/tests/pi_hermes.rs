@@ -38,7 +38,7 @@ fn cmd(f: &Fixture, cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Command 
         .env("XDG_DATA_HOME", f.root.join("data"))
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("AGENT_OWNER", "o")
+        .env("FOREMAIN_OWNER", "o")
         // Session temp-space checks read the real temp directory; off here.
         .env("FOREMAIN_SCRATCH", "off")
         .stdin(Stdio::piped())

@@ -79,7 +79,7 @@ impl Person {
             ("XDG_STATE_HOME".to_owned(), format!("{h}/state")),
             ("XDG_CONFIG_HOME".into(), format!("{h}/config")),
             ("FOREMAIN_OWNER".into(), self.handle.into()),
-            ("AGENT_OWNER".into(), self.handle.into()),
+            ("FOREMAIN_OWNER".into(), self.handle.into()),
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
             ("PATH".into(), format!("{}:{}", self.bin, self.path)),
             ("FOREMAIN_BUS_SHARED".into(), "1".into()),
@@ -93,7 +93,7 @@ impl Person {
         if !session.is_empty() {
             v.push(("FOREMAIN_SESSION_ID".into(), session.into()));
             v.push(("FOREMAIN_HARNESS".into(), self.harness.into()));
-            v.push(("AGENT_NAME".into(), self.model.into()));
+            v.push(("FOREMAIN_AGENT_NAME".into(), self.model.into()));
         }
         v.extend(self.extra.iter().cloned());
         v

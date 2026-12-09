@@ -26,7 +26,7 @@ fn session_start_and_prompt_deliver_bus_events() {
         .env("XDG_CONFIG_HOME", f.root.join("config"))
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("FOREMAIN_SESSION_ID", "other")
-        .env("AGENT_OWNER", "o")
+        .env("FOREMAIN_OWNER", "o")
         .output()
         .unwrap();
     assert!(

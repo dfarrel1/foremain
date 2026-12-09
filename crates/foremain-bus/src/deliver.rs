@@ -110,24 +110,15 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Defaults, overridden by `FOREMAIN_BUS_*` or `AGENT_BUS_*`.
+    /// Defaults, overridden by `FOREMAIN_BUS_*`.
     pub fn from_env(env: &Env, now_ms: i64) -> Policy {
         Policy {
-            info_cap: env.int(&["FOREMAIN_BUS_INFO_CAP", "AGENT_BUS_INFO_CAP"], 5),
-            catchup_hours: env.int(
-                &["FOREMAIN_BUS_CATCHUP_HOURS", "AGENT_BUS_CATCHUP_HOURS"],
-                24,
-            ),
-            catchup_warn: env.int(&["FOREMAIN_BUS_WARN_CAP", "AGENT_BUS_WARN_CAP"], 8),
-            urgent_cap: env.int(&["FOREMAIN_BUS_URGENT_CAP", "AGENT_BUS_URGENT_CAP"], 20),
-            max_bytes: env.int(
-                &["FOREMAIN_BUS_MAX_BYTES", "AGENT_BUS_MAX_BYTES"],
-                16 * 1024,
-            ),
-            catchup_trunc: env.int(
-                &["FOREMAIN_BUS_CATCHUP_TRUNC", "AGENT_BUS_CATCHUP_TRUNC"],
-                300,
-            ),
+            info_cap: env.int(&["FOREMAIN_BUS_INFO_CAP"], 5),
+            catchup_hours: env.int(&["FOREMAIN_BUS_CATCHUP_HOURS"], 24),
+            catchup_warn: env.int(&["FOREMAIN_BUS_WARN_CAP"], 8),
+            urgent_cap: env.int(&["FOREMAIN_BUS_URGENT_CAP"], 20),
+            max_bytes: env.int(&["FOREMAIN_BUS_MAX_BYTES"], 16 * 1024),
+            catchup_trunc: env.int(&["FOREMAIN_BUS_CATCHUP_TRUNC"], 300),
             now_ms,
         }
     }

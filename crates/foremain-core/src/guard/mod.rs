@@ -84,21 +84,12 @@ impl GuardId {
         }
     }
 
-    /// Override variables of the tools foremAIn replaces, read until 1.0
-    /// (design 8.2). Each counts when set to `1`.
-    pub fn legacy_overrides(self) -> &'static [&'static str] {
+    /// A guard's own override variable besides `FOREMAIN_ALLOW`, counted
+    /// when set to `1`: only the inchworm guard has one, `INCHWORM_OK`.
+    pub fn own_override(self) -> Option<&'static str> {
         match self {
-            GuardId::DestructiveGit => &["AGENT_ALLOW_DESTRUCTIVE_GIT"],
-            GuardId::MainCheckout => &["AGENT_ALLOW_MASTER_GIT_MUTATE", "AGENT_ALLOW_MASTER_WRITE"],
-            GuardId::ContainerVm => &["AGENT_ALLOW_DOCKER_DESKTOP"],
-            GuardId::AgentRefs => &["AGENT_ALLOW_AGENT_REFS"],
-            GuardId::Inchworm => &["INCHWORM_OK"],
-            GuardId::WaitInTurn => &["AGENT_ALLOW_WAIT"],
-            GuardId::IssueClaim
-            | GuardId::HookInput
-            | GuardId::WorktreePath
-            | GuardId::BuildPlacement
-            | GuardId::HomeRoot => &[],
+            GuardId::Inchworm => Some("INCHWORM_OK"),
+            _ => None,
         }
     }
 
@@ -116,7 +107,7 @@ pub fn parse_allow(value: &str) -> Vec<GuardId> {
 }
 
 /// The guards an environment (name, value pairs) overrides: `FOREMAIN_ALLOW`
-/// and the legacy `*_ALLOW_*=1` names.
+/// and `INCHWORM_OK=1`.
 pub fn overrides_in<'a, I>(env: I) -> Vec<GuardId>
 where
     I: IntoIterator<Item = (&'a str, &'a str)>,
@@ -129,7 +120,7 @@ where
             out.extend(
                 GuardId::ALL
                     .into_iter()
-                    .filter(|g| g.legacy_overrides().contains(&k)),
+                    .filter(|g| g.own_override() == Some(k)),
             );
         }
     }
@@ -347,7 +338,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_round_trip_and_legacy_names_map() {
+    fn ids_round_trip_and_overrides_map() {
         for g in GuardId::ALL {
             assert_eq!(GuardId::parse(g.id()), Some(g));
             assert_eq!(GuardId::parse(&format!("guard.{}", g.id())), Some(g));
@@ -356,18 +347,11 @@ mod tests {
             overrides_in([("FOREMAIN_ALLOW", "destructive-git,agent-refs")]),
             vec![GuardId::DestructiveGit, GuardId::AgentRefs]
         );
-        assert_eq!(
-            overrides_in([("AGENT_ALLOW_MASTER_WRITE", "1")]),
-            vec![GuardId::MainCheckout]
-        );
-        assert_eq!(overrides_in([("AGENT_ALLOW_DESTRUCTIVE_GIT", "0")]), vec![]);
+        assert_eq!(overrides_in([("AGENT_ALLOW_MASTER_WRITE", "1")]), vec![]);
+        assert_eq!(overrides_in([("INCHWORM_OK", "0")]), vec![]);
         assert_eq!(
             overrides_in([("INCHWORM_OK", "1")]),
             vec![GuardId::Inchworm]
-        );
-        assert_eq!(
-            overrides_in([("AGENT_ALLOW_WAIT", "1")]),
-            vec![GuardId::WaitInTurn]
         );
         assert_eq!(
             overrides_in([("FOREMAIN_ALLOW", "wait-in-turn")]),

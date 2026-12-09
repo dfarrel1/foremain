@@ -249,11 +249,10 @@ impl Run<'_> {
     }
 
     fn session_id(&self) -> Option<String> {
-        self.event.session_id.clone().or_else(|| {
-            self.env
-                .first(&["FOREMAIN_SESSION_ID", "AGENT_SESSION_ID"])
-                .map(str::to_owned)
-        })
+        self.event
+            .session_id
+            .clone()
+            .or_else(|| self.env.first(&["FOREMAIN_SESSION_ID"]).map(str::to_owned))
     }
 
     /// True when `handler` may still run; past the budget it is skipped
@@ -284,7 +283,7 @@ impl Run<'_> {
         ctx.container_vm = self.container_vm_on();
         ctx.agent_refs = self
             .env
-            .first(&["FOREMAIN_AGENT_REFS", "AGENT_REFERENCE_GUARD"])
+            .first(&["FOREMAIN_AGENT_REFS"])
             .map(str::to_owned)
             .or_else(|| self.marker().and_then(|k| k.agent_refs.clone()))
             .map_or(AgentRefsMode::Off, |m| AgentRefsMode::parse(&m));
@@ -294,47 +293,34 @@ impl Run<'_> {
         ctx
     }
 
-    /// The container-VM guard: the person's environment, then the legacy
-    /// sentinel file, then the repo marker turn it on; an opt-out variable or
+    /// The container-VM guard: the person's environment, then the repo
+    /// marker turn it on; an opt-out variable or
     /// sentinel file turns it off again.
     fn container_vm_on(&self) -> bool {
         let env = self.env;
         let cfg = env.config_dir();
-        let on = match env.first(&["FOREMAIN_CONTAINER_VM_GUARD", "AGENT_DOCKER_DESKTOP_GUARD"]) {
+        let on = match env.get("FOREMAIN_CONTAINER_VM_GUARD") {
             Some(v) => truthy(v),
-            None => {
-                cfg.as_ref()
-                    .is_some_and(|c| c.join("agent-workflow/docker-desktop-guard").is_file())
-                    || self.marker().and_then(|k| k.container_vm).unwrap_or(false)
-            }
+            None => self.marker().and_then(|k| k.container_vm).unwrap_or(false),
         };
         if !on {
             return false;
         }
-        if env
-            .first(&["FOREMAIN_CONTAINER_VM_OK", "AGENT_DOCKER_DESKTOP_OK"])
-            .is_some_and(|v| v == "1")
-        {
+        if env.get("FOREMAIN_CONTAINER_VM_OK") == Some("1") {
             return false;
         }
         let mut sentinels: Vec<PathBuf> = Vec::new();
         if let Some(c) = &cfg {
             sentinels.push(c.join("foremain/container-vm-allowed"));
-            sentinels.push(c.join("agent-workflow/docker-desktop-allowed"));
         }
-        for var in [
-            "FOREMAIN_CONTAINER_VM_SENTINELS",
-            "AGENT_DOCKER_DESKTOP_SENTINELS",
-        ] {
-            for s in env
-                .get(var)
-                .unwrap_or("")
-                .split(':')
-                .filter(|s| !s.is_empty())
-            {
-                if let Some(p) = path::expand_tilde(s, env.home()) {
-                    sentinels.push(PathBuf::from(p));
-                }
+        for s in env
+            .get("FOREMAIN_CONTAINER_VM_SENTINELS")
+            .unwrap_or("")
+            .split(':')
+            .filter(|s| !s.is_empty())
+        {
+            if let Some(p) = path::expand_tilde(s, env.home()) {
+                sentinels.push(PathBuf::from(p));
             }
         }
         !sentinels.iter().any(|p| p.is_file())

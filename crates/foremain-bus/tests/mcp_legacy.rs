@@ -38,9 +38,9 @@ fn tools_match_abus() {
 #[test]
 fn post_and_read() {
     let mut sb = sandbox(&[
-        ("AGENT_BUS_PARTY", "acme"),
-        ("AGENT_SESSION_ID", "mcp-1"),
-        ("AGENT_PROVIDER", "gemini-cli"),
+        ("FOREMAIN_BUS_PARTY", "acme"),
+        ("FOREMAIN_SESSION_ID", "mcp-1"),
+        ("FOREMAIN_HARNESS", "gemini-cli"),
     ]);
     let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: mcp\n")]);
 
@@ -71,7 +71,7 @@ fn post_and_read() {
     );
 
     // Another session reads both namespaces; the shared event is external.
-    sb.env.set("AGENT_SESSION_ID", "mcp-2");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-2");
     let out = server(&sb.env, &repo).read(json!({})).unwrap();
     let evs = out["events"].as_array().unwrap();
     assert_eq!(evs.len(), 2, "{out}");
@@ -97,7 +97,7 @@ fn post_and_read() {
     );
 
     // since reads again without moving the cursor; own events hidden unless asked.
-    sb.env.set("AGENT_SESSION_ID", "mcp-1");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-1");
     let s = server(&sb.env, &repo);
     assert_eq!(
         s.read(json!({"ns": "internal", "since": 0})).unwrap()["events"]
@@ -120,7 +120,7 @@ fn post_and_read() {
     );
 
     // Acknowledge through bus_post with topic ack and ref.
-    sb.env.set("AGENT_SESSION_ID", "mcp-2");
+    sb.env.set("FOREMAIN_SESSION_ID", "mcp-2");
     let first: &Value = &evs[0];
     let reference = first["id"].as_str().unwrap();
     let ack = server(&sb.env, &repo)
@@ -224,7 +224,7 @@ fn import_legacy_plan_and_apply() {
 /// starts at the catch-up window, and every read is paged.
 #[test]
 fn bus_read_is_bounded_and_paged() {
-    let sb = sandbox(&[("AGENT_SESSION_ID", "reader")]);
+    let sb = sandbox(&[("FOREMAIN_SESSION_ID", "reader")]);
     let repo = repo(&sb.root, "repo", &[(".agent-bus.yaml", "bus: big\n")]);
     let b = bus(&sb.env, "big");
     add_line(&b, "internal", "info", "w", "two days old", 48 * 3600, &[]);

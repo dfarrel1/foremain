@@ -23,7 +23,7 @@ fn bus_arg() -> Arg {
     Arg::new("bus")
         .long("bus")
         .value_name("NAME")
-        .help("Bus name [default: FOREMAIN_BUS, AGENT_BUS, then the repository's declaration]")
+        .help("Bus name [default: FOREMAIN_BUS, then the repository's declaration]")
 }
 
 fn ns_arg() -> Arg {

@@ -612,9 +612,8 @@ fn shim_refuses_the_destructive_corpus_from_a_plain_shell() {
         ("allow", "git branch -d feature/merged"),
         (
             "allow",
-            "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
+            "FOREMAIN_ALLOW=destructive-git git push -f origin x",
         ),
-        ("allow", "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git reset --hard"),
         ("allow", "FOREMAIN_ALLOW=destructive-git git reset --hard"),
         ("deny", "git reset --hard origin/main"),
         ("deny", "cd /tmp && git reset --hard HEAD"),
@@ -1084,7 +1083,7 @@ fn run_registers_passes_identity_and_checks_after_exit() {
     write_exe(
         &agent,
         &format!(
-            "#!/bin/sh\necho \"$FOREMAIN_HARNESS $FOREMAIN_SESSION_ID $AGENT_PROVIDER $*\" > '{}'\nexit 3\n",
+            "#!/bin/sh\necho \"$FOREMAIN_HARNESS $FOREMAIN_SESSION_ID $*\" > '{}'\nexit 3\n",
             seen.display()
         ),
     );
@@ -1110,8 +1109,7 @@ fn run_registers_passes_identity_and_checks_after_exit() {
     let parts: Vec<&str> = s.split_whitespace().collect();
     assert_eq!(parts[0], "codex");
     assert!(parts[1].starts_with("run-"));
-    assert_eq!(parts[2], "codex");
-    assert_eq!(&parts[3..], ["exec", "--json"]);
+    assert_eq!(&parts[2..], ["exec", "--json"]);
     assert!(out(&o).contains("CHECK FAILED"), "{}", out(&o));
     let reg = sb
         .state()

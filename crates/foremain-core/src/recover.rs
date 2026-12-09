@@ -44,8 +44,6 @@ pub const CLEARED_ENV_PREFIXES: &[&str] = &[
     "CODEX_",
     "FOREMAIN_SESSION_ID",
     "FOREMAIN_HARNESS",
-    "AGENT_SESSION_ID",
-    "AGENT_PROVIDER",
 ];
 
 /// A session's recorded permission mode.

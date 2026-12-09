@@ -70,11 +70,10 @@ fn coldstart_leave_check_fires_once_and_opt_out() {
     assert_eq!(out.out, "", "fires once");
 
     fx.run_stdin(&r, &["coldstart", "leave"], "## Then\n1. x\n");
-    for var in ["FOREMAIN_COLDSTART", "AGENT_COLDSTART"] {
-        let out = fx.run_env(&r, &["coldstart", "check"], &[(var, "off")]);
-        assert_eq!(out.out, "", "{var}=off prints nothing");
-        assert!(mark.is_file(), "{var}=off leaves the marker");
-    }
+    let var = "FOREMAIN_COLDSTART";
+    let out = fx.run_env(&r, &["coldstart", "check"], &[(var, "off")]);
+    assert_eq!(out.out, "", "{var}=off prints nothing");
+    assert!(mark.is_file(), "{var}=off leaves the marker");
 }
 
 /// Today, case 7: the marker is outside the repository, and every worktree

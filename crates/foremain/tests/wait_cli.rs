@@ -25,7 +25,7 @@ impl Sb {
         c.env("HOME", &self.root)
             .env("XDG_STATE_HOME", r("state"))
             .env("XDG_CONFIG_HOME", r("config"))
-            .env("AGENT_OWNER", "o")
+            .env("FOREMAIN_OWNER", "o")
             .env("FOREMAIN_BUS", "w")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -145,7 +145,7 @@ fn a_bus_wait_ends_on_the_named_sender_only() {
     let post = |who: &str, sid: &str, msg: &str| {
         let o = sb.run(
             &repo,
-            &[("AGENT_NAME", who), ("FOREMAIN_SESSION_ID", sid)],
+            &[("FOREMAIN_AGENT_NAME", who), ("FOREMAIN_SESSION_ID", sid)],
             &["bus", "post", "info", msg],
         );
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

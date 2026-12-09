@@ -255,7 +255,7 @@ impl Event {
         }
         if self.ns != INTERNAL && self.party.is_empty() {
             return Err(format!(
-                "an event in {} needs a party: set party: in the bus config.yaml or AGENT_BUS_PARTY",
+                "an event in {} needs a party: set party: in the bus config.yaml or FOREMAIN_BUS_PARTY",
                 self.ns
             ));
         }

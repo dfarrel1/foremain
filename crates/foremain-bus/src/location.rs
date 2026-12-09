@@ -27,7 +27,7 @@ pub const V1_HOOK_SCRIPT: &str = "session-bus-tail.sh";
 /// Where a bus name came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// `--bus`, `FOREMAIN_BUS` or `AGENT_BUS`.
+    /// `--bus` or `FOREMAIN_BUS`.
     Explicit,
     /// `bus:` in `.foremain.yaml` or `.agent-bus.yaml`.
     Declared,
@@ -93,8 +93,7 @@ pub struct Config {
 }
 
 /// Load `config.yaml` (`party`, `machine`, `legacy`) and apply
-/// `FOREMAIN_BUS_PARTY`/`AGENT_BUS_PARTY` and
-/// `FOREMAIN_BUS_LEGACY`/`AGENT_BUS_LEGACY`.
+/// `FOREMAIN_BUS_PARTY` and `FOREMAIN_BUS_LEGACY`.
 pub fn load_config(env: &Env) -> Result<Config> {
     let p = env.config_dir()?.join("config.yaml");
     let mut c = Config::default();
@@ -103,10 +102,10 @@ pub fn load_config(env: &Env) -> Result<Config> {
         c.machine = read_flat_key(&p, "machine").unwrap_or_default();
         c.legacy = read_flat_key(&p, "legacy").is_some_and(|v| parse_bool(&v, false));
     }
-    if let Some(v) = env.first(&["FOREMAIN_BUS_PARTY", "AGENT_BUS_PARTY"]) {
+    if let Some(v) = env.first(&["FOREMAIN_BUS_PARTY"]) {
         c.party = v.into();
     }
-    if let Some(v) = env.first(&["FOREMAIN_BUS_LEGACY", "AGENT_BUS_LEGACY"]) {
+    if let Some(v) = env.first(&["FOREMAIN_BUS_LEGACY"]) {
         c.legacy = parse_bool(v, false);
     }
     if !c.party.is_empty() && !valid_name(&c.party) {
@@ -207,11 +206,11 @@ pub fn path_hash(master: &Path) -> String {
 }
 
 /// Find the bus for the repository containing `dir`. `explicit` is the
-/// `--bus` value; when empty, `FOREMAIN_BUS` then `AGENT_BUS` are read.
+/// `--bus` value; when empty, `FOREMAIN_BUS` is read.
 pub fn resolve_bus(env: &Env, dir: &Path, explicit: Option<&str>) -> Result<(String, Source)> {
     let explicit = explicit
         .filter(|s| !s.is_empty())
-        .or_else(|| env.first(&["FOREMAIN_BUS", "AGENT_BUS"]));
+        .or_else(|| env.first(&["FOREMAIN_BUS"]));
     if let Some(name) = explicit {
         if !valid_bus(name) {
             bail!("bus name {name:?} must match {NAME_RULE}");

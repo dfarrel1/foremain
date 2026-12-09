@@ -18,7 +18,6 @@ pub const SEEDS: &[&str] = &[
     "git worktree remove --force .claude/worktrees/foo",
     "git stash push -m wip",
     "git -C /repo stash push -m wip",
-    "AGENT_ALLOW_DESTRUCTIVE_GIT=1 git push -f origin x",
     "FOREMAIN_ALLOW=destructive-git git reset --hard",
     "git -C /srv/x/repo/.claude/worktrees/foo commit -m x && git -C /srv/x/repo/.claude/worktrees/foo push",
     "cd .claude/worktrees/foo && git add -A && git commit -m wip",

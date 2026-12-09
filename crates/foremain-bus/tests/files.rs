@@ -48,7 +48,7 @@ fn resolve_bus_order_and_conflicts() {
     let err = resolve_bus(&sb.env, &repo, None).unwrap_err().to_string();
     assert!(err.contains("delivery hook"), "{err}");
 
-    sb.env.set("AGENT_BUS", "env-bus");
+    sb.env.set("FOREMAIN_BUS", "env-bus");
     assert_eq!(
         resolve_bus(&sb.env, &repo, None).unwrap(),
         ("env-bus".into(), Source::Explicit)
@@ -60,7 +60,7 @@ fn resolve_bus_order_and_conflicts() {
         "flag-bus"
     );
     assert!(resolve_bus(&sb.env, &repo, Some("a/b")).is_err());
-    sb.env.set("AGENT_BUS", "");
+    sb.env.set("FOREMAIN_BUS", "");
     sb.env.set("FOREMAIN_BUS", "");
     assert!(
         resolve_bus(&sb.env, &sb.root, None).is_err(),
@@ -154,7 +154,7 @@ fn post(b: &Bus, ns: &str, msg: &str) -> foremain_core::bus::Event {
 }
 
 fn legacy_env() -> Sandbox {
-    sandbox(&[("AGENT_BUS_LEGACY", "1")])
+    sandbox(&[("FOREMAIN_BUS_LEGACY", "1")])
 }
 
 #[test]
@@ -372,9 +372,9 @@ fn config() {
         (c.party.as_str(), c.machine.as_str(), c.legacy),
         ("acme", "box", true)
     );
-    sb.env.set("AGENT_BUS_LEGACY", "0");
+    sb.env.set("FOREMAIN_BUS_LEGACY", "0");
     assert!(!location::load_config(&sb.env).unwrap().legacy);
-    sb.env.set("AGENT_BUS_PARTY", "Bad Party");
+    sb.env.set("FOREMAIN_BUS_PARTY", "Bad Party");
     assert!(
         location::load_config(&sb.env).is_err(),
         "invalid party accepted"
@@ -386,7 +386,7 @@ fn config() {
 #[test]
 fn ops_refuses_shared_posts_without_approval() {
     use foremain_bus::ops::{self, PostOpts};
-    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let sb = sandbox(&[("FOREMAIN_BUS_PARTY", "acme")]);
     let b = bus(&sb.env, "rule");
     let id = Identity {
         owner: "o".into(),
@@ -421,7 +421,7 @@ fn ops_refuses_shared_posts_without_approval() {
 #[test]
 fn a_structured_message_with_recipients_keeps_its_text() {
     use foremain_bus::ops::{self, PostOpts};
-    let sb = sandbox(&[("AGENT_BUS_PARTY", "acme")]);
+    let sb = sandbox(&[("FOREMAIN_BUS_PARTY", "acme")]);
     let b = bus(&sb.env, "structured");
     let id = Identity {
         owner: "o".into(),
