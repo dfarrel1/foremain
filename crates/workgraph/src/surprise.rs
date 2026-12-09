@@ -89,6 +89,28 @@ pub enum Class {
 }
 
 impl Class {
+    /// Every class.
+    pub const ALL: [Class; 13] = [
+        Class::Slow,
+        Class::Overdue,
+        Class::Silent,
+        Class::Unowned,
+        Class::ReadyButRed,
+        Class::MergedOverBlock,
+        Class::RedTwice,
+        Class::RefreshUnprobed,
+        Class::OwnerDown,
+        Class::OrderUnacked,
+        Class::ClaimedNotVerified,
+        Class::LeadDown,
+        Class::UntrackedOrder,
+    ];
+
+    /// The class a status word names.
+    pub fn parse(word: &str) -> Option<Class> {
+        Class::ALL.into_iter().find(|c| c.word() == word)
+    }
+
     /// The word in status lines.
     pub fn word(self) -> &'static str {
         match self {
@@ -220,7 +242,7 @@ pub struct Part {
 }
 
 /// Where every node went: `counted + unscored + waiting + not_verified +
-/// done_before_window = nodes + lead`.
+/// done_before_window = nodes + lead + untracked`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Ledger {
     /// Every node of the status.
@@ -440,13 +462,37 @@ const RUN: usize = 8;
 #[allow(clippy::cast_precision_loss)]
 pub fn trend(lines: &[DriftLine], now: i64, days: i64) -> Trend {
     let from = (now.div_euclid(DAY) - days.max(1) + 1) * DAY;
+    series(lines, from, now, |l| Some(l.bits))
+}
+
+/// One class's share of drift, `excess / counted`, as a daily trend over
+/// `[from, to]`; a line that counted no node says nothing.
+#[allow(clippy::cast_precision_loss)]
+pub fn class_trend(lines: &[DriftLine], class: Class, from: i64, to: i64) -> Trend {
+    series(lines, from, to, |l| {
+        (l.counted > 0).then(|| l.by_class.get(&class).map_or(0.0, |p| p.excess) / l.counted as f64)
+    })
+}
+
+/// The daily means of `value` over the lines in `[from, to]`, with the
+/// individuals chart's limits and signals.
+#[allow(clippy::cast_precision_loss)]
+fn series(
+    lines: &[DriftLine],
+    from: i64,
+    to: i64,
+    value: impl Fn(&DriftLine) -> Option<f64>,
+) -> Trend {
     let mut by_day: BTreeMap<i64, (f64, usize)> = BTreeMap::new();
     for l in lines
         .iter()
-        .filter(|l| l.table_version == TABLE_VERSION && l.at >= from && l.at <= now)
+        .filter(|l| l.table_version == TABLE_VERSION && l.at >= from && l.at <= to)
     {
+        let Some(v) = value(l) else {
+            continue;
+        };
         let e = by_day.entry(l.at.div_euclid(DAY) * DAY).or_default();
-        e.0 += l.bits;
+        e.0 += v;
         e.1 += 1;
     }
     let mut out: Vec<Day> = by_day
@@ -558,6 +604,55 @@ pub struct Report {
     pub calibration: BTreeMap<String, Calibration>,
     /// The daily trend from `drift.jsonl`.
     pub trend: Trend,
+    /// Root-cause items, each with its class's drift before and after.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rootcause: Vec<RootCauseView>,
+}
+
+/// A root-cause item with its class's share of drift: the baseline over
+/// the 7 days before it was filed, and the days since its fix.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RootCauseView {
+    /// The item.
+    pub item: crate::reconcile::RootCause,
+    /// The class's daily drift over the 7 days before it was filed.
+    pub baseline: Trend,
+    /// The class's daily drift since its fix; absent while open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_fix: Option<Trend>,
+    /// Whether the fix worked: every day since it is below the baseline's
+    /// lower limit. Absent while open, with no day since the fix, or with
+    /// no limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked: Option<bool>,
+}
+
+impl RootCauseView {
+    /// The view of an item from the drift lines.
+    pub fn of(item: &crate::reconcile::RootCause, lines: &[DriftLine], now: i64) -> RootCauseView {
+        let baseline = class_trend(
+            lines,
+            item.class,
+            item.opened_at - crate::reconcile::ROOT_CAUSE_WINDOW,
+            item.opened_at - 1,
+        );
+        let since_fix = item
+            .fix
+            .as_ref()
+            .map(|f| class_trend(lines, item.class, f.at, now));
+        let worked = match (&since_fix, baseline.limits) {
+            (Some(t), Some((lo, _))) if !t.days.is_empty() => {
+                Some(t.days.iter().all(|d| d.bits < lo))
+            }
+            _ => None,
+        };
+        RootCauseView {
+            item: item.clone(),
+            baseline,
+            since_fix,
+            worked,
+        }
+    }
 }
 
 /// The counted nodes at or above `d.listed_from` bits, most surprising
@@ -655,6 +750,11 @@ pub fn report(s: &Status, lines: &[DriftLine], days: i64) -> Option<Report> {
             .filter_map(|(k, v)| v.calibration.clone().map(|c| (k.clone(), c)))
             .collect(),
         trend: trend(lines, s.at, days),
+        rootcause: s
+            .rootcause
+            .iter()
+            .map(|i| RootCauseView::of(i, lines, s.at))
+            .collect(),
     })
 }
 
@@ -693,6 +793,43 @@ pub fn render_report(r: &Report) -> String {
             c.sharpness,
             if c.calibrated { "" } else { ", not calibrated" },
         ));
+    }
+    for v in &r.rootcause {
+        let i = &v.item;
+        out.push_str(&format!(
+            "rootcause {}: {} since {} ({}); ",
+            i.class.word(),
+            if i.fix.is_some() { "closed" } else { "open" },
+            utc_seconds(i.opened_at),
+            i.nodes.join(", "),
+        ));
+        if v.baseline.days.is_empty() {
+            out.push_str("no drift lines in the 7 days before");
+        } else {
+            out.push_str(&format!(
+                "baseline {:+.2} over {} days",
+                v.baseline.mean,
+                v.baseline.days.len()
+            ));
+        }
+        if let Some((lo, hi)) = v.baseline.limits {
+            out.push_str(&format!(", limits {lo:+.2} to {hi:+.2}"));
+        }
+        if let (Some(f), Some(t)) = (&i.fix, &v.since_fix) {
+            out.push_str(&format!(
+                "; fix {} by {}: {:+.2} over {} days since{}",
+                f.fix,
+                f.by,
+                t.mean,
+                t.days.len(),
+                match v.worked {
+                    Some(true) => ", below the old lower limit: it worked",
+                    Some(false) => ", not below the old lower limit",
+                    None => "",
+                }
+            ));
+        }
+        out.push('\n');
     }
     let t = &r.trend;
     if t.days.is_empty() {

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use foremain_workgraph::actual::{STAGES, StageClaim, Take};
+use foremain_workgraph::actual::{Fix, STAGES, StageClaim, Take};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
 use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
 use serde::{Deserialize, Serialize};
@@ -337,6 +337,7 @@ pub fn pass(
             c
         },
         takes: read_takes(&dir).map_err(e1)?,
+        fixes: read_fixes(&dir).map_err(e1)?,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -517,6 +518,65 @@ pub fn read_claims(dir: &Path) -> Result<BTreeMap<String, StageClaim>, String> {
     Ok(latest(&claims_text(dir)?, "stage", |c: &StageClaim| {
         (&c.node, &c.claim, c.at)
     }))
+}
+
+/// The latest fix per class in `claims.jsonl`.
+pub fn read_fixes(dir: &Path) -> Result<BTreeMap<String, Fix>, String> {
+    Ok(latest(&claims_text(dir)?, "fix", |f: &Fix| {
+        (&f.class, &f.claim, f.at)
+    }))
+}
+
+/// Close a root-cause item with its fix: a `fix` line in `claims.jsonl` and
+/// the audit log. The next pass closes the open item of that class; it is
+/// refused when the class has none.
+pub fn rootcause_close(
+    file: &Path,
+    state_root: &Path,
+    class: &str,
+    fix: &str,
+    by: &str,
+    now: i64,
+) -> Result<Fix, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    let Some(c) = surprise::Class::parse(class) else {
+        return Err(vec![format!(
+            "{class} is not a class: one of {}",
+            surprise::Class::ALL.map(surprise::Class::word).join(", ")
+        )]);
+    };
+    if fix.trim().is_empty() {
+        return Err(vec![
+            "--fix names the fix: a pull request, commit or document".into(),
+        ]);
+    }
+    let dir = state_dir(state_root, &g.program);
+    let st: State = read_json(&dir.join("state.json")).map_err(|e| vec![e])?;
+    if st.rootcause.get(&c).is_none_or(|i| i.fix.is_some()) {
+        return Err(vec![format!(
+            "{} has no open root-cause item for {class}",
+            g.program
+        )]);
+    }
+    let f = Fix {
+        claim: "fix".into(),
+        class: class.to_owned(),
+        fix: fix.to_owned(),
+        by: by.to_owned(),
+        at: now,
+    };
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: format!("rootcause:{class}"),
+        what: "fix".into(),
+        detail: fix.to_owned(),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&f))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(f)
 }
 
 /// The latest take per node in `claims.jsonl`.
@@ -984,6 +1044,18 @@ pub fn command() -> Command {
                 .arg(Arg::new("node").required(true)),
         )
         .subcommand(
+            Command::new("rootcause")
+                .about("Root-cause items: a class that opened 3 differences in 7 days")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("close")
+                        .about("Close a class's open root-cause item with its fix; dag drift then shows the class's drift against its baseline")
+                        .arg(file_arg())
+                        .arg(Arg::new("class").required(true))
+                        .arg(Arg::new("fix").long("fix").required(true).value_name("REF").help("The fix: a pull request, commit or document")),
+                ),
+        )
+        .subcommand(
             Command::new("approve")
                 .about("Record a manual node's approval by the person running this; refused unless they are its approver")
                 .arg(file_arg())
@@ -1100,6 +1172,10 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         Some(("order", sm)) => order_cmd(sm, &file(sm), sys, io),
         Some(("claim", sm)) => claim_cmd(sm, &file(sm), sys, io),
         Some(("take", sm)) => take_cmd(sm, &file(sm), sys, io),
+        Some(("rootcause", rm)) => match rm.subcommand() {
+            Some(("close", sm)) => rootcause_close_cmd(sm, &file(sm), sys, io),
+            _ => 2,
+        },
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
@@ -1258,6 +1334,34 @@ fn take_cmd(
     ) {
         Ok(t) => {
             crate::say!(io.out, "{}: taken over by {}", t.node, t.by);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
+}
+
+fn rootcause_close_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = sys.cwd.clone();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match rootcause_close(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("class").map_or("", String::as_str),
+        sm.get_one::<String>("fix").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(f) => {
+            crate::say!(io.out, "rootcause:{}: fix {} recorded", f.class, f.fix);
             0
         }
         Err(p) => refused(io.err, &p),
