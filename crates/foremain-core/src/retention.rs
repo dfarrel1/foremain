@@ -118,11 +118,12 @@ impl Source {
 /// `retention.days` from the text of the user config
 /// (`${XDG_CONFIG_HOME}/foremain/config.yaml`): `Ok(None)` when unset.
 pub fn user_days(config_yaml: &str) -> Result<Option<u32>, String> {
-    if config_yaml.trim().is_empty() {
-        return Ok(None);
-    }
-    let v: serde_norway::Value = serde_norway::from_str(config_yaml).map_err(|e| e.to_string())?;
-    match v.get("retention").and_then(|r| r.get("days")) {
+    user_days_in(&crate::user_config::UserConfig::parse(config_yaml)?)
+}
+
+/// `retention.days` from the user config: `Ok(None)` when unset.
+pub fn user_days_in(config: &crate::user_config::UserConfig) -> Result<Option<u32>, String> {
+    match config.section("retention").and_then(|r| r.get("days")) {
         None => Ok(None),
         Some(d) => d
             .as_u64()
