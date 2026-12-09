@@ -235,6 +235,12 @@ pub struct State {
     /// When a worker was last handed a node, by worker name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assigned: BTreeMap<String, i64>,
+    /// When the lead session was first seen down, while it stays down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_down_since: Option<i64>,
+    /// A card was raised for this time the lead is down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lead_raised: bool,
 }
 
 /// What the reconciler does, or suggests.
@@ -425,6 +431,41 @@ pub struct Status {
     /// Mean surprise above what calibrated forecasts give (docs/drift.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<Drift>,
+    /// The graph's lead session, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<LeadStatus>,
+}
+
+/// The lead session as the session view shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeadStatus {
+    /// `session:<name>`, from the graph.
+    pub session: String,
+    /// Its state in this host's session view; `None` when it is not in the
+    /// view (it may run on another host) and is not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// When it was first seen down, while it stays down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down_since: Option<i64>,
+    /// A card was raised for this time it is down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
+    /// `lead_down` at the raise threshold, when it is down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surprise: Option<Surprise>,
+}
+
+impl LeadStatus {
+    /// Its id in the differences: `lead:<name>`, which no node id can be.
+    pub fn id(&self) -> String {
+        format!(
+            "lead:{}",
+            self.session
+                .strip_prefix("session:")
+                .unwrap_or(&self.session)
+        )
+    }
 }
 
 /// The result of one pass.
@@ -810,6 +851,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         }
     }
     st.discovered.extend(found);
+    lead_step(g, &mut st, inp, &mut actions, &mut log);
 
     // Suggestions from the critical path.
     let mut suggestions: Vec<(i64, i64, Action)> = Vec::new();
@@ -854,6 +896,77 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         audit,
         status,
         plan: pl,
+    }
+}
+
+/// The lead session: down starts the clock and raises one card to
+/// `escalate_to` (granted) or suggests it (not); live again clears both. A
+/// lead missing from this host's view changes nothing.
+fn lead_step(
+    g: &WorkGraph,
+    st: &mut State,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(name) = g.lead_session() else {
+        st.lead_down_since = None;
+        st.lead_raised = false;
+        return;
+    };
+    let id = format!("lead:{name}");
+    match worker_named(&inp.workers, name).map(|w| w.state) {
+        None => {}
+        Some(WorkerState::Down) => {
+            let since = *st.lead_down_since.get_or_insert_with(|| {
+                log(
+                    &id,
+                    "lead_down",
+                    format!("session {name} is stalled or stopped"),
+                );
+                inp.now
+            });
+            let route = if g.escalate_to.is_empty() {
+                "self".to_owned()
+            } else {
+                g.escalate_to.clone()
+            };
+            let raise = Action::Raise {
+                node: id.clone(),
+                route: route.clone(),
+                title: format!("{}: the lead session {name} is down", g.program),
+                why: format!(
+                    "The session view shows {name}, the lead of {}, stalled or stopped since {}. \
+                     Orders, merges and escalations from the lanes wait on it.",
+                    g.program,
+                    utc_seconds(since)
+                ),
+                options: vec![
+                    "*I will restart it".into(),
+                    "I will take the lead".into(),
+                    "Name another lead in the graph".into(),
+                ],
+            };
+            if !g.granted(Grant::Raise) {
+                actions.insert(
+                    0,
+                    Action::Suggest {
+                        node: id,
+                        text: format!("raise an ask to {route}: needs the raise grant"),
+                    },
+                );
+            } else if !st.lead_raised {
+                st.lead_raised = true;
+                log(&id, "raise", format!("raise an ask to {route}"));
+                actions.insert(0, raise);
+            }
+        }
+        Some(s) => {
+            if st.lead_down_since.take().is_some() {
+                log(&id, "lead_up", format!("session {name} is {}", s.word()));
+            }
+            st.lead_raised = false;
+        }
     }
 }
 
@@ -1393,7 +1506,26 @@ fn status(
             }
         })
         .collect::<Vec<NodeStatus>>();
-    let drift = surprise::drift(&nodes, surprise::WINDOW_SECS, model.odds[0]);
+    let mut drift = surprise::drift(&nodes, surprise::WINDOW_SECS, model.odds[0]);
+    let lead = g.lead.clone().map(|session| {
+        let state = g
+            .lead_session()
+            .and_then(|n| worker_named(&inp.workers, n))
+            .map(|w| w.state);
+        let surprise = (state == Some(WorkerState::Down))
+            .then(|| Surprise::open(Class::LeadDown, model.odds[2], false));
+        let l = LeadStatus {
+            session,
+            state: state.map(|s| s.word().to_owned()),
+            down_since: st.lead_down_since,
+            raised: st.lead_raised,
+            surprise,
+        };
+        if let Some(x) = &l.surprise {
+            drift.count_lead(&l.id(), x);
+        }
+        l
+    });
     Status {
         schema_version: STATE_SCHEMA_VERSION,
         program: g.program.clone(),
@@ -1428,6 +1560,7 @@ fn status(
             })
             .collect(),
         drift: Some(drift),
+        lead,
     }
 }
 
@@ -2320,6 +2453,74 @@ mod tests {
         i.workers[0].state = WorkerState::Idle;
         let p = reconcile(&g, &State::default(), &i);
         assert!(row(&p, "a").surprise.is_none());
+    }
+
+    #[test]
+    fn a_down_lead_counts_once_at_the_raise_bits_and_raises_one_card() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nlead: \"session:boss\"\ngrants: [wake, reassign, raise]\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        assert!(
+            !crate::validate::problems(&g, "")
+                .iter()
+                .any(|e| e.contains("lead"))
+        );
+        let worker = |name: &str, state| Worker {
+            names: vec![name.into()],
+            state,
+        };
+        let mut i = at(T0);
+        i.workers = vec![
+            worker("w1", WorkerState::Working),
+            worker("boss", WorkerState::Down),
+        ];
+        let p0 = reconcile(&g, &State::default(), &i);
+        let raises: Vec<&Action> = p0
+            .actions
+            .iter()
+            .filter(|a| matches!(a, Action::Raise { .. }))
+            .collect();
+        assert_eq!(raises.len(), 1);
+        assert!(matches!(raises[0], Action::Raise { node, route, .. }
+            if node == "lead:boss" && route == "person:ana"));
+        assert_eq!(p0.state.lead_down_since, Some(T0));
+        let d = p0.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.lead, 1);
+        assert!(d.ledger.balances(), "{:?}", d.ledger);
+        assert_eq!(d.by_class[&Class::LeadDown].n, 1);
+        assert_eq!(d.top[0], "lead:boss");
+        let diffs = surprise::differences(&p0.status, &d);
+        assert_eq!(diffs[0].id, "lead:boss");
+        assert!((diffs[0].surprise.bits - surprise::bits(0.005)).abs() < 1e-12);
+        let text = surprise::explain(&p0.status, "lead:boss").unwrap();
+        assert!(text.contains("never typed into a shell"), "{text}");
+        // Still down: no second card.
+        i.now = T0 + 10 * M;
+        let p1 = reconcile(&g, &p0.state, &i);
+        assert!(!p1.actions.iter().any(|a| matches!(a, Action::Raise { .. })));
+        assert_eq!(p1.status.lead.as_ref().unwrap().down_since, Some(T0));
+        // Live again: cleared, nothing counted.
+        i.workers[1].state = WorkerState::Working;
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert_eq!(p2.state.lead_down_since, None);
+        assert!(!p2.state.lead_raised);
+        assert_eq!(p2.status.drift.as_ref().unwrap().ledger.lead, 0);
+        // Missing from this host's view: not counted.
+        i.workers.truncate(1);
+        let p3 = reconcile(&g, &p2.state, &i);
+        let l = p3.status.lead.clone().unwrap();
+        assert!(l.state.is_none() && l.surprise.is_none());
+    }
+
+    #[test]
+    fn a_lead_that_is_not_a_session_is_refused() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nlead: \"person:ana\"\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let errs = crate::validate::problems(&g, "");
+        assert!(errs.iter().any(|e| e.contains("lead")), "{errs:?}");
     }
 
     #[test]
