@@ -305,6 +305,14 @@ pub fn run(json: bool, ctx: &crate::repo::Ctx) -> ExitCode {
         &env, &cwd,
     )));
     all.push(home_isolation(&env));
+    let user = ctx.user_config();
+    all.push(foremain_core::doctor::check_user_config(
+        &user
+            .path
+            .as_ref()
+            .map_or_else(|| "config.yaml".to_owned(), |p| p.display().to_string()),
+        user.config.as_ref(),
+    ));
     let repo = crate::tools::common::Repo::locate(&cwd).ok();
     all.push(repo_adopted(repo.as_ref()));
     all.push(harness_wired(&crate::adapter_cmd::wired_harnesses(

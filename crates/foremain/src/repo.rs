@@ -29,6 +29,8 @@ pub struct Ctx {
     pub host: String,
     /// Environment variables the commands read.
     pub vars: Vars,
+    /// The user config, read on first use.
+    pub user_config: std::sync::OnceLock<crate::user_config::Loaded>,
 }
 
 impl Ctx {
@@ -44,12 +46,19 @@ impl Ctx {
             now: Timestamp::from_unix(c.now),
             host: c.host,
             vars: c.vars,
+            user_config: std::sync::OnceLock::new(),
         }
     }
 
     /// One environment variable.
     pub fn var(&self, k: &str) -> Option<String> {
         self.vars.raw(k).map(str::to_owned)
+    }
+
+    /// The user config, read once per command.
+    pub fn user_config(&self) -> &crate::user_config::Loaded {
+        self.user_config
+            .get_or_init(|| crate::user_config::load(&self.vars))
     }
 
     /// The variables as a bus environment.
