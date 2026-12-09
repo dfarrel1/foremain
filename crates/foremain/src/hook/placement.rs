@@ -58,8 +58,8 @@ pub struct Config {
 
 /// Parse `placement` (and the bus's `machine:` name) from the user config
 /// text.
-pub fn config(text: &str) -> (Config, Option<String>) {
-    let v: serde_norway::Value = serde_norway::from_str(text).unwrap_or(serde_norway::Value::Null);
+pub fn config(user: &foremain_core::user_config::UserConfig) -> (Config, Option<String>) {
+    let v = user.doc();
     let mut c = Config::default();
     if let Some(serde_norway::Value::Mapping(m)) = v.get("placement").and_then(|p| p.get("roles")) {
         for (k, r) in m {
@@ -115,8 +115,7 @@ pub fn placement(
 
 /// Decide a shell call.
 pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -> Option<Refusal> {
-    let text = std::fs::read_to_string(env.config_dir()?.join("foremain/config.yaml")).ok()?;
-    let (c, named) = config(&text);
+    let (c, named) = config(env.user_config());
     if c.roles.is_empty() {
         return None;
     }
@@ -136,12 +135,13 @@ pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foremain_core::user_config::UserConfig;
 
     const CFG: &str = "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    build-1: build\n    spare: build\n  heavy:\n    - '^make\\b'\n";
 
     #[test]
     fn the_config_names_roles_in_order_and_the_cache_ranks_build_machines() {
-        let (c, m) = config(CFG);
+        let (c, m) = config(&UserConfig::parse(CFG).unwrap());
         assert_eq!(m.as_deref(), Some("laptop"));
         assert_eq!(c.heavy, ["^make\\b"]);
         let mut cache = BTreeMap::new();
@@ -170,6 +170,12 @@ mod tests {
             "a stale reading counts as none"
         );
         assert!(!placement(&c, "build-1", &cache, 1000).interactive);
-        assert_eq!(config("sessions: {}\n").0.roles.len(), 0);
+        assert_eq!(
+            config(&UserConfig::parse("sessions: {}\n").unwrap())
+                .0
+                .roles
+                .len(),
+            0
+        );
     }
 }
