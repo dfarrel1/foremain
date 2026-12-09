@@ -35,7 +35,6 @@ fn readers(root: &Path) -> String {
         "XDG_CONFIG_HOME" => Some(cfg_s.clone()),
         _ => None,
     });
-    let text = fs::read_to_string(&file).unwrap_or_default();
     let loaded = crate::user_config::load(&foremain_sys::ctx::Vars::from_pairs([
         ("HOME", home_s.as_str()),
         ("XDG_CONFIG_HOME", cfg_s.as_str()),
@@ -53,7 +52,10 @@ fn readers(root: &Path) -> String {
     row(
         "context",
         "sessions::budget::Ceilings::read",
-        format!("{:#?}", crate::sessions::budget::Ceilings::read(&cfg)),
+        format!(
+            "{:#?}",
+            crate::sessions::budget::Ceilings::from_config(&user)
+        ),
     );
     row(
         "sessions",
@@ -73,7 +75,7 @@ fn readers(root: &Path) -> String {
     row(
         "placement, machine",
         "hook::placement::config",
-        format!("{:#?}", crate::hook::placement::config(&text)),
+        format!("{:#?}", crate::hook::placement::config(&user)),
     );
     row(
         "peripheral.exec",
