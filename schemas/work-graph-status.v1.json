@@ -660,6 +660,17 @@
             }
           ]
         },
+        "taken": {
+          "description": "Who took it over, and when: the automatic remedies are stopped.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Take"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "title": {
           "description": "Title.",
           "type": "string"
@@ -1054,6 +1065,35 @@
         "bits",
         "excess",
         "class"
+      ]
+    },
+    "Take": {
+      "description": "A person taking a node over, as `foremain dag take` recorded it in\n`claims.jsonl`: they become its owner and the automatic remedies stop\nfor it.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who took it (`person:<handle>`).",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `take`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "by",
+        "at"
       ]
     },
     "UntrackedStatus": {

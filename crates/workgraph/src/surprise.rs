@@ -840,6 +840,13 @@ pub fn explain(s: &Status, id: &str) -> Option<String> {
 /// A node's order, stage claim and merge-queue entry, one line each.
 fn explain_claims(n: &NodeStatus) -> String {
     let mut out = String::new();
+    if let Some(t) = &n.taken {
+        out.push_str(&format!(
+            "  taken:  by {} at {}; no automatic remedy\n",
+            t.by,
+            utc_seconds(t.at)
+        ));
+    }
     if let Some(o) = &n.order {
         let ack = match o.acked_at {
             Some(t) => format!("acknowledged {}", utc_seconds(t)),
@@ -975,6 +982,7 @@ mod tests {
             pr: None,
             order: None,
             claim: None,
+            taken: None,
         }
     }
 
