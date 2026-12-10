@@ -453,6 +453,154 @@ pub fn same_repo(a: &str, b: &str) -> bool {
     !ka.is_empty() && ka == kb
 }
 
+/// The version of [`Move`].
+pub const MOVE_SCHEMA_VERSION: u32 = 1;
+
+/// Where a failover move stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MoveState {
+    /// Proposed, waiting for approval.
+    Proposed,
+    /// Approved and applied: the leases moved.
+    Applied,
+}
+
+/// One lane of a move.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MoveLane {
+    /// The lane.
+    pub lane: String,
+    /// The machine it goes to; `None` when no machine has room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Its repository.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repo: String,
+    /// Its branches, as the lease lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    /// Its pull requests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prs: Vec<u64>,
+    /// The lease's generation when the plan was made; applying refuses a
+    /// lane whose lease changed since.
+    pub generation: u64,
+    /// The last lines of its status log.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status_tail: Vec<String>,
+    /// Its sessions in the severed machine's last heartbeat: label and
+    /// state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_sessions: Vec<String>,
+}
+
+/// A failover move, `moves/<id>.yaml` (`fleet-move.v1`, design 45.5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Move {
+    /// Always 1.
+    pub schema_version: u32,
+    /// `<machine>-<UTC time>`.
+    pub id: String,
+    /// The severed machine.
+    pub machine: String,
+    /// Its last heartbeat (RFC 3339, UTC).
+    pub last_heard: String,
+    /// Proposed or applied.
+    pub state: MoveState,
+    /// The machine that proposed it.
+    pub proposed_by: String,
+    /// When.
+    pub proposed_at: String,
+    /// Who approved it: a person's answer, `auto` for `fleet.auto_approve`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<String>,
+    /// When it was applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_at: Option<String>,
+    /// The ask raised for it on the proposing machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    /// Each lane of the severed machine.
+    pub lanes: Vec<MoveLane>,
+}
+
+/// The id of a move of `machine` proposed at `now`: file-name safe.
+pub fn move_id(machine: &str, now: i64) -> String {
+    let t = crate::time::utc_seconds(now).replace([':', '-'], "");
+    format!("{machine}-{t}")
+}
+
+/// The proposer among the live machines: the one whose name sorts first
+/// (design 45.5).
+pub fn proposer(live: &[&str]) -> Option<String> {
+    live.iter().min().map(|m| (*m).to_owned())
+}
+
+/// The move proposed for `severed`: each lane it holds, placed by
+/// [`place`] on the live machines' capacity.
+#[allow(clippy::too_many_arguments)]
+pub fn plan(
+    severed: &MachineFile,
+    leases: &[Lease],
+    live: &[(String, Capacity)],
+    status_tails: &std::collections::BTreeMap<String, Vec<String>>,
+    proposed_by: &str,
+    now: i64,
+    min_disk_gib: u64,
+    ceiling: f64,
+) -> Move {
+    let held: Vec<&Lease> = leases
+        .iter()
+        .filter(|l| l.owner == severed.machine)
+        .collect();
+    let names: Vec<String> = held.iter().map(|l| l.lane.clone()).collect();
+    let placed = place(&names, live, min_disk_gib, ceiling);
+    let lanes = held
+        .iter()
+        .zip(placed)
+        .map(|(l, (_, to))| MoveLane {
+            lane: l.lane.clone(),
+            to,
+            repo: l.repo.clone(),
+            branches: l.branches.clone(),
+            prs: l.prs.clone(),
+            generation: l.generation,
+            status_tail: status_tails.get(&l.lane).cloned().unwrap_or_default(),
+            last_sessions: severed
+                .top
+                .sessions
+                .iter()
+                .filter(|r| {
+                    r.tab.as_deref() == Some(l.lane.as_str())
+                        || r.label == l.lane
+                        || l.session.as_deref().is_some_and(|s| r.session_id == s)
+                })
+                .map(|r| format!("{} ({})", r.label, r.state.word()))
+                .collect(),
+        })
+        .collect();
+    Move {
+        schema_version: MOVE_SCHEMA_VERSION,
+        id: move_id(&severed.machine, now),
+        machine: severed.machine.clone(),
+        last_heard: crate::time::utc_seconds(severed.at),
+        state: MoveState::Proposed,
+        proposed_by: proposed_by.to_owned(),
+        proposed_at: crate::time::utc_seconds(now),
+        approved_by: None,
+        applied_at: None,
+        ask: None,
+        lanes,
+    }
+}
+
+/// True when a machine last heard at `at` has been severed long enough
+/// for a failover plan at `now` (design 45.5).
+pub fn failover_due(at: i64, now: i64, severed_after: i64, failover_after: i64) -> bool {
+    matches!(liveness(at, now, severed_after), Liveness::Severed(age) if age >= failover_after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,5 +780,59 @@ mod tests {
         assert_eq!(c.account_room(90.0), 70.0);
         c.accounts[0].maxed = true;
         assert_eq!(c.account_room(90.0), 0.0);
+    }
+
+    fn machine_file(machine: &str, at: i64, rows: Vec<crate::session_view::Row>) -> MachineFile {
+        MachineFile {
+            schema_version: 1,
+            machine: machine.into(),
+            at,
+            top: Snapshot {
+                schema_version: 1,
+                machine: machine.into(),
+                sessions: rows,
+                resources: None,
+            },
+            capacity: None,
+        }
+    }
+
+    #[test]
+    fn a_plan_places_each_lane_of_the_severed_machine() {
+        let mut leases = Vec::new();
+        for lane in ["l1", "l2", "other"] {
+            let owner = if lane == "other" { "host-b" } else { "host-c" };
+            leases.push(take(None, owner, lane, &req(), 0, 60).unwrap().0);
+        }
+        let live = vec![
+            ("host-a".to_owned(), cap(1, 0, 10.0, 0.1)),
+            ("host-b".to_owned(), cap(4, 1, 10.0, 0.1)),
+        ];
+        let severed = machine_file("host-c", 1_000, Vec::new());
+        let tails = std::collections::BTreeMap::from([("l1".to_owned(), vec!["did x".to_owned()])]);
+        let m = plan(&severed, &leases, &live, &tails, "host-a", 50_000, 20, 90.0);
+        assert_eq!(m.machine, "host-c");
+        assert_eq!(m.state, MoveState::Proposed);
+        assert_eq!(m.id, "host-c-19700101T135320Z");
+        assert_eq!(m.last_heard, "1970-01-01T00:16:40Z");
+        let lanes: Vec<(&str, Option<&str>)> = m
+            .lanes
+            .iter()
+            .map(|l| (l.lane.as_str(), l.to.as_deref()))
+            .collect();
+        assert_eq!(lanes, vec![("l1", Some("host-b")), ("l2", Some("host-b"))]);
+        assert_eq!(m.lanes[0].status_tail, vec!["did x".to_owned()]);
+        assert_eq!(m.lanes[0].branches, vec!["track/x".to_owned()]);
+        let text = serde_norway::to_string(&m).unwrap();
+        assert_eq!(serde_norway::from_str::<Move>(&text).unwrap(), m);
+    }
+
+    #[test]
+    fn the_first_live_name_proposes_and_failover_waits_for_its_time() {
+        assert_eq!(proposer(&["host-b", "host-a"]).as_deref(), Some("host-a"));
+        assert_eq!(proposer(&[]), None);
+        assert!(!failover_due(0, 900, 900, 43_200));
+        assert!(!failover_due(0, 43_199, 900, 43_200));
+        assert!(failover_due(0, 43_200, 900, 43_200));
     }
 }

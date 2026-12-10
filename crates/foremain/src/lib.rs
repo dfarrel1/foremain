@@ -26,6 +26,7 @@ pub mod doctor;
 pub mod doctor_codex;
 pub mod drive_cmd;
 pub mod fleet_cmd;
+pub mod fleet_failover;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
@@ -446,7 +447,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "fleet",
         area: Area::Team,
         about: "The fleet store: what every machine shares so another can take over its work (design 45)",
-        verbs: &["sync", "path", "status"],
+        verbs: &["sync", "path", "status", "failover"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
     },
