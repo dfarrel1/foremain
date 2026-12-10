@@ -67,6 +67,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         },
         interactive: |_| vec!["codex".into()],
     }),
+    project_instructions: &["AGENTS.md"],
 };
 
 /// The Codex version whose hook format this adapter targets.

@@ -57,6 +57,8 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         },
         interactive: |name| vec!["claude".into(), "--name".into(), name.into()],
     }),
+    // File names, not hosts. no-personal: allow
+    project_instructions: &["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"], // no-personal: allow
 };
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
