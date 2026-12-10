@@ -532,35 +532,51 @@ pub fn answer(dialog: &Dialog, text: &str) -> Option<Vec<Key>> {
     Some(keys)
 }
 
-/// The flags of a session's command line to carry into its resume: every
-/// option and its value, without the program, `--resume`, `--continue`,
-/// `--session-id` (with their values) or a prompt.
-pub fn resume_flags(argv: &[String]) -> Vec<String> {
-    const VALUE: &[&str] = &[
-        "--model",
-        "--fallback-model",
-        "--permission-mode",
-        "--add-dir",
-        "--allowedTools",
-        "--allowed-tools",
-        "--disallowedTools",
-        "--disallowed-tools",
-        "--append-system-prompt",
-        "--system-prompt",
-        "--settings",
-        "--setting-sources",
-        "--mcp-config",
-        "--agents",
-        "--agent",
-        "--name",
-        "--effort",
-        "--output-format",
-        "--input-format",
-        "--max-turns",
-        "--plugin-dir",
-    ];
-    const DROP_WITH_VALUE: &[&str] = &["--resume", "-r", "--session-id"];
-    const DROP: &[&str] = &["--continue", "-c", "--print", "-p"];
+/// Flags of Claude Code that take no value and are carried into a resume.
+const CARRY_BOOL: &[&str] = &[
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+    "--verbose",
+    "--strict-mcp-config",
+    "--ide",
+];
+/// Flags that take one value and are carried with it.
+const CARRY_ONE: &[&str] = &[
+    "--model",
+    "--fallback-model",
+    "--permission-mode",
+    "--append-system-prompt",
+    "--system-prompt",
+    "--settings",
+    "--setting-sources",
+    "--agents",
+    "--agent",
+    "--name",
+    "-n",
+    "--effort",
+    "--plugin-dir",
+];
+/// Flags that take one or more values (every following word that is not a
+/// flag) and are carried with them.
+const CARRY_MANY: &[&str] = &[
+    "--add-dir",
+    "--allowedTools",
+    "--allowed-tools",
+    "--disallowedTools",
+    "--disallowed-tools",
+    "--mcp-config",
+];
+/// Flags a resume replaces or must not repeat, with an optional value
+/// (`--resume`, `--session-id`) or none.
+const DROP_OPT_VALUE: &[&str] = &["--resume", "-r", "--session-id"];
+const DROP: &[&str] = &["--continue", "-c", "--print", "-p", "--fork-session"];
+
+/// The flags of a session's command line to carry into its resume, without
+/// the program, `--resume`, `--continue`, `--session-id`, `--print` or a
+/// prompt. Only flags this function knows are carried; any other flag is
+/// an error, since guessing whether it takes a value could turn the resume
+/// into a different command (a new session, a prompt sent again).
+pub fn resume_flags(argv: &[String]) -> Result<Vec<String>, String> {
     let mut rest = argv.iter().skip(1).peekable();
     // A node or bun launcher: skip the script it runs.
     if argv
@@ -569,27 +585,78 @@ pub fn resume_flags(argv: &[String]) -> Vec<String> {
     {
         rest.next();
     }
+    let is_flag = |a: &str| a.starts_with('-') && a.len() > 1;
     let mut out = Vec::new();
-    let mut takes_values = false;
     while let Some(a) = rest.next() {
-        let name = a.split('=').next().unwrap_or(a);
-        if DROP_WITH_VALUE.contains(&name) {
-            if !a.contains('=') && rest.peek().is_some_and(|n| !n.starts_with('-')) {
+        if !is_flag(a) {
+            // A prompt, which a resume must not send again.
+            continue;
+        }
+        let (name, inline) = match a.split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (a.as_str(), false),
+        };
+        if DROP.contains(&name) {
+        } else if DROP_OPT_VALUE.contains(&name) {
+            if !inline && rest.peek().is_some_and(|n| !is_flag(n)) {
                 rest.next();
             }
-            takes_values = false;
-        } else if DROP.contains(&name) {
-            takes_values = false;
-        } else if a.starts_with('-') {
+        } else if CARRY_BOOL.contains(&name) {
             out.push(a.clone());
-            takes_values = VALUE.contains(&name) && !a.contains('=');
-        } else if takes_values {
+        } else if CARRY_ONE.contains(&name) {
             out.push(a.clone());
-            takes_values = false;
+            if !inline {
+                let v = rest
+                    .next()
+                    .filter(|v| !is_flag(v))
+                    .ok_or_else(|| format!("{name} has no value"))?;
+                out.push(v.clone());
+            }
+        } else if CARRY_MANY.contains(&name) {
+            out.push(a.clone());
+            if !inline {
+                let mut any = false;
+                while let Some(v) = rest.next_if(|v| !is_flag(v)) {
+                    out.push(v.clone());
+                    any = true;
+                }
+                if !any {
+                    return Err(format!("{name} has no value"));
+                }
+            }
+        } else {
+            return Err(format!(
+                "its command line has the flag {name}, which the keeper does not know how to carry"
+            ));
         }
-        // Anything else is a prompt, which a resume must not send again.
     }
-    out
+    Ok(out)
+}
+
+/// Whether a pane shows Claude Code's input prompt and nothing over it:
+/// the `❯` line between the last two horizontal rules (the upper one may
+/// carry the session's name), and no menu footer below them.
+pub fn at_prompt(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let rule = |l: &str| {
+        let t = l.trim();
+        t.chars().count() >= 20 && t.starts_with('─') && t.ends_with('─')
+    };
+    let plain = |l: &str| {
+        let t = l.trim();
+        t.chars().count() >= 20 && t.chars().all(|c| c == '─')
+    };
+    let Some(lower) = lines.iter().rposition(|l| plain(l)) else {
+        return false;
+    };
+    let Some(upper) = lines[..lower].iter().rposition(|l| rule(l)) else {
+        return false;
+    };
+    let input = lines[upper + 1..lower]
+        .iter()
+        .any(|l| l.trim_start().starts_with('❯'));
+    let below = lines[lower + 1..].join("\n").to_lowercase();
+    input && !below.contains("enter to confirm") && !below.contains("esc to cancel")
 }
 
 /// [`resume_line`] carrying the session's own flags.
@@ -896,7 +963,7 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let flags = resume_flags(&argv);
+        let flags = resume_flags(&argv).unwrap();
         assert_eq!(flags, ["--dangerously-skip-permissions", "--model", "opus"]);
         assert_eq!(
             resume_line_with("/h/.claude-acct-b", "s1", false, &flags),
@@ -910,6 +977,76 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        assert_eq!(resume_flags(&node), ["--permission-mode=acceptEdits"]);
+        assert_eq!(
+            resume_flags(&node).unwrap(),
+            ["--permission-mode=acceptEdits"]
+        );
+    }
+
+    fn argv(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_flag_the_keeper_does_not_know_stops_the_move() {
+        // A value flag it does not know would take the next word as its
+        // value: refuse rather than guess.
+        let e = resume_flags(&argv(&[
+            "claude",
+            "--tools",
+            "Bash",
+            "--dangerously-skip-permissions",
+        ]))
+        .unwrap_err();
+        assert!(e.contains("--tools"), "{e}");
+        assert!(resume_flags(&argv(&["claude", "--debug-file", "/x"])).is_err());
+        // Known value flags keep their value; -n before --resume is not
+        // left without one.
+        assert_eq!(
+            resume_flags(&argv(&[
+                "claude",
+                "--dangerously-skip-permissions",
+                "-n",
+                "lead"
+            ]))
+            .unwrap(),
+            ["--dangerously-skip-permissions", "-n", "lead"]
+        );
+        assert!(resume_flags(&argv(&["claude", "-n"])).is_err());
+        // Variadic flags keep every value.
+        assert_eq!(
+            resume_flags(&argv(&["claude", "--add-dir", "/a", "/b", "--verbose"])).unwrap(),
+            ["--add-dir", "/a", "/b", "--verbose"]
+        );
+        // --resume with and without an id, --session-id, --fork-session.
+        assert_eq!(
+            resume_flags(&argv(&[
+                "claude",
+                "-r",
+                "--session-id",
+                "x",
+                "--fork-session"
+            ]))
+            .unwrap(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn the_prompt_is_recognised_only_when_it_shows() {
+        assert!(at_prompt(&dialog("after-copy-prompt")));
+        for d in [
+            "folder-trust",
+            "other-account",
+            "share-confirm",
+            "background-work",
+            "resume-refused-backgrounded",
+        ] {
+            assert!(!at_prompt(&dialog(d)), "{d}");
+        }
+        // An unknown screen after a resume is not a prompt.
+        let login = "Select login method:\n\n ❯ 1. Claude account\n   2. Console account\n\n Enter to confirm · Esc to cancel\n";
+        assert!(!at_prompt(login));
+        assert!(!at_prompt(MENU));
     }
 }
