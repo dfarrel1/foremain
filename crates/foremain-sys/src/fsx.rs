@@ -118,6 +118,18 @@ pub fn write_atomic(
 /// cut at a line boundary. The cut works on bytes, so text of any encoding,
 /// or none, is safe.
 pub fn append_line(path: &Path, line: &str, cap: u64) -> io::Result<()> {
+    let mut f = open_log(path, cap)?;
+    // One write call: appends under the pipe-buffer size do not interleave.
+    let mut buf = line.replace(['\n', '\r'], " ");
+    buf.push('\n');
+    f.write_all(buf.as_bytes())
+}
+
+/// Open a private log for appending, first keeping it near `cap` bytes as
+/// [`append_line`] does: past the cap, the older half is dropped, cut at a
+/// line boundary. For a log another process writes to, such as a child's
+/// redirected output, so it is capped each time it is opened.
+pub fn open_log(path: &Path, cap: u64) -> io::Result<fs::File> {
     ensure_parent(path, Mode::Private)?;
     if fs::metadata(path).is_ok_and(|m| m.len() > cap) {
         let bytes = fs::read(path)?;
@@ -135,11 +147,7 @@ pub fn append_line(path: &Path, line: &str, cap: u64) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(path)?;
-    // One write call: appends under the pipe-buffer size do not interleave.
-    let mut buf = line.replace(['\n', '\r'], " ");
-    buf.push('\n');
-    f.write_all(buf.as_bytes())
+    o.open(path)
 }
 
 /// Read a whole file of at most `max` bytes; a larger file is an
@@ -224,6 +232,31 @@ mod tests {
         assert!(write_atomic(&p, b"x", Mode::Shared, Durability::Atomic).is_err());
         assert_eq!(fs::read_to_string(p.join("inside")).unwrap(), "keep");
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn open_log_caps_a_log_before_another_writer_appends() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("logs/child.log");
+        let text = (0..100).fold(String::new(), |mut t, i| {
+            t.push_str("line ");
+            t.push_str(&i.to_string());
+            t.push('\n');
+            t
+        });
+        {
+            let mut f = open_log(&p, 10_000).unwrap();
+            f.write_all(text.as_bytes()).unwrap();
+        }
+        let before = fs::metadata(&p).unwrap().len();
+        let mut f = open_log(&p, 200).unwrap();
+        f.write_all(b"next\n").unwrap();
+        let after = fs::read_to_string(&p).unwrap();
+        assert!((after.len() as u64) < before);
+        assert!(after.starts_with("line "), "{after}");
+        assert!(after.ends_with("line 99\nnext\n"));
+        #[cfg(unix)]
+        assert_eq!(mode_of(&p) & 0o777, 0o600);
     }
 
     #[test]

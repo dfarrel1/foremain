@@ -552,11 +552,7 @@ pub fn keeper_pass(ctx: &Ctx) -> Option<String> {
     }
     let exe = std::env::current_exe().ok()?;
     let log = ctx.state.join("review-inchworm.log");
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log)
-        .ok()?;
+    let file = crate::hook::state::open_log(&log).ok()?;
     let mut cmd = std::process::Command::new(exe);
     cmd.args(["review", "inchworm"])
         .stdin(std::process::Stdio::null())
