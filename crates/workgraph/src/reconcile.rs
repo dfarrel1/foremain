@@ -268,6 +268,10 @@ pub struct State {
     /// Root-cause items, one per class.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rootcause: BTreeMap<Class, RootCause>,
+    /// The last card raised for a difference, by id:
+    /// `<class>@<episode>`, so each episode is raised once.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub carded: BTreeMap<String, String>,
 }
 
 /// A difference that opened: an id listed under a class it was not listed
@@ -1078,6 +1082,7 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
     actions.extend(suggestions.into_iter().map(|s| s.2));
 
     let mut status = status(g, &st, &pl, inp, &actions, &model);
+    card_step(g, &mut st, &mut status, inp, &mut actions, &mut log);
     rootcause_step(g, &mut st, &mut status, inp, &mut actions, &mut log);
     Pass {
         state: st,
@@ -1085,6 +1090,159 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         audit,
         status,
         plan: pl,
+    }
+}
+
+/// The card a node's difference calls for: its class, the episode it is
+/// raised once for, and why.
+fn node_card(n: &NodeStatus) -> Option<(Class, String, String)> {
+    let Some(x) = &n.surprise else {
+        return None;
+    };
+    let pr = n.pr.as_ref();
+    let finding = |want: fn(&Finding) -> bool| {
+        pr.map_or_default(PrFacts::findings)
+            .into_iter()
+            .find(&want)
+            .map(|f| f.text().to_owned())
+    };
+    let (episode, why) = match x.class {
+        Class::ReadyButRed => {
+            let text =
+                finding(|f| matches!(f, Finding::ReadyButRed(_))).or_else(|| {
+                    n.claim.as_ref().map(|c| {
+                    format!(
+                        "{} claimed green at {} and the required checks there have not all passed",
+                        c.claim.by,
+                        if c.claim.head.is_empty() { "the head" } else { &c.claim.head }
+                    )
+                })
+                });
+            (
+                pr.map_or_else(String::new, |p| p.head.clone()),
+                format!(
+                    "{} ({}): {}. For the claimant and the reviewer: no PASS or green claim stands until every required check at the head passes.",
+                    n.id,
+                    pr.map_or("no pull request", |p| p.pr.as_str()),
+                    text.unwrap_or_else(|| "a claim the pull request does not bear out".into())
+                ),
+            )
+        }
+        Class::ClaimedNotVerified => {
+            let Some(c) = &n.claim else {
+                return None;
+            };
+            (
+                c.claim.at.to_string(),
+                format!(
+                    "{}: {} claimed {} at {}, and the artifacts do not show it. For the claimant: withdraw the claim or produce what shows it.",
+                    n.id,
+                    c.claim.by,
+                    c.claim.stage,
+                    utc_seconds(c.claim.at)
+                ),
+            )
+        }
+        Class::MergedOverBlock => (
+            pr.map_or_else(String::new, |p| p.head.clone()),
+            format!(
+                "{} ({}): {}.",
+                n.id,
+                pr.map_or("no pull request", |p| p.pr.as_str()),
+                finding(|f| matches!(f, Finding::MergedOverBlock(_)))
+                    .unwrap_or_else(|| "merged without a PASS at the merged head".into())
+            ),
+        ),
+        _ => return None,
+    };
+    Some((x.class, episode, why))
+}
+
+/// The card remedies (docs/drift.md): one ask to `escalate_to` per
+/// episode of `ready_but_red` (to the claimant and the reviewer, naming the
+/// failed checks), `claimed_not_verified` (to the claimant),
+/// `merged_over_block` (which also files its root-cause item at once) and
+/// `untracked_order`. Without the raise grant, a suggestion. A node a
+/// person took over gets none.
+fn card_step(
+    g: &WorkGraph,
+    st: &mut State,
+    status: &mut Status,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let mut cards: Vec<(String, String, String, String)> = status
+        .nodes
+        .iter()
+        .filter(|n| n.taken.is_none())
+        .filter_map(|n| {
+            let (class, episode, why) = node_card(n)?;
+            Some((n.id.clone(), class.word().to_owned(), episode, why))
+        })
+        .collect();
+    for u in &status.untracked {
+        cards.push((
+            u.id(),
+            Class::UntrackedOrder.word().to_owned(),
+            u.at.to_string(),
+            format!(
+                "The {} from {} at {} names {}, which {} does not have. Add the node with an owner and a done-test, or drop the {}.",
+                u.what,
+                u.by,
+                utc_seconds(u.at),
+                u.node,
+                g.program,
+                u.what
+            ),
+        ));
+    }
+    for (id, class, episode, why) in cards {
+        if class == Class::MergedOverBlock.word()
+            && st
+                .rootcause
+                .get(&Class::MergedOverBlock)
+                .is_none_or(|i| i.fix.is_some() && !i.nodes.contains(&id))
+        {
+            log(
+                &format!("rootcause:{class}"),
+                "rootcause",
+                format!("filed {class} at once: {id}"),
+            );
+            st.rootcause.insert(
+                Class::MergedOverBlock,
+                RootCause {
+                    class: Class::MergedOverBlock,
+                    nodes: vec![id.clone()],
+                    opened_at: inp.now,
+                    raised: false,
+                    fix: None,
+                },
+            );
+        }
+        let key = format!("{class}@{episode}");
+        if st.carded.get(&id) == Some(&key) {
+            continue;
+        }
+        if g.granted(Grant::Raise) {
+            st.carded.insert(id.clone(), key);
+            log(&id, "raise", format!("card for {class}"));
+            actions.push(Action::Raise {
+                node: id.clone(),
+                route: if g.escalate_to.is_empty() {
+                    "self".to_owned()
+                } else {
+                    g.escalate_to.clone()
+                },
+                title: format!("{}: {id} {class}", g.program),
+                why,
+                options: vec!["*I will see to it".into(), "It is not a difference".into()],
+            });
+        } else {
+            let text = format!("card for {class}: needs the raise grant");
+            status.suggestions.push(format!("{id}: {text}"));
+            actions.push(Action::Suggest { node: id, text });
+        }
     }
 }
 
@@ -3479,6 +3637,152 @@ mod tests {
         inputs.stage_checks.insert("a".into(), check(Verdict::Done));
         let plan = reconcile(&graph, &State::default(), &inputs);
         assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+    fn each_card_class_raises_one_ask_per_episode() {
+        use crate::actual::{PrFacts, StageClaim, Take, Verdict, Word};
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [raise]\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+        )
+        .unwrap();
+        let cards = |p: &Pass| -> Vec<String> {
+            p.actions
+                .iter()
+                .filter_map(|a| match a {
+                    Action::Raise { node, title, .. } if !node.starts_with("rootcause:") => {
+                        Some(title.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let pr = |head: &str, state: &str| PrFacts {
+            pr: "acme/app#7".into(),
+            state: state.into(),
+            head: head.into(),
+            required: Some(vec!["ci".into()]),
+            ..PrFacts::default()
+        };
+        let green = |head: &str| StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: "green".into(),
+            at: T0,
+            by: "session:w1".into(),
+            read: "bus 01J".into(),
+            head: head.into(),
+        };
+        // ready_but_red: a green claim at h1, the head is h2.
+        let mut i = at(T0 + M);
+        i.claims.insert("a".into(), green("h1"));
+        i.prs.insert("a".into(), pr("h2", "OPEN"));
+        let p1 = reconcile(&graph, &State::default(), &i);
+        assert_eq!(cards(&p1), ["k: a ready_but_red"]);
+        // The same episode: no second card. A new head: a new one.
+        assert_eq!(
+            cards(&reconcile(&graph, &p1.state, &i)),
+            Vec::<String>::new()
+        );
+        i.prs.insert("a".into(), pr("h3", "OPEN"));
+        assert_eq!(
+            cards(&reconcile(&graph, &p1.state, &i)),
+            ["k: a ready_but_red"]
+        );
+        // A node a person took over: no card.
+        let mut t = i.clone();
+        t.takes.insert(
+            "a".into(),
+            Take {
+                node: "a".into(),
+                claim: "take".into(),
+                by: "person:bo".into(),
+                at: T0,
+            },
+        );
+        assert_eq!(
+            cards(&reconcile(&graph, &State::default(), &t)),
+            Vec::<String>::new()
+        );
+        // claimed_not_verified: a merged claim on an open pull request.
+        let mut i = at(T0 + M);
+        i.claims.insert(
+            "a".into(),
+            StageClaim {
+                stage: "merged".into(),
+                head: String::new(),
+                ..green("")
+            },
+        );
+        i.prs.insert("a".into(), pr("h2", "OPEN"));
+        let p = reconcile(&graph, &State::default(), &i);
+        assert_eq!(cards(&p), ["k: a claimed_not_verified"]);
+        // merged_over_block: a card and, at once, the root-cause item.
+        let mut i = at(T0 + M);
+        let mut merged = pr("h2", "MERGED");
+        merged.verdicts = vec![Verdict {
+            by: "rev".into(),
+            word: Word::Block,
+            sha: "h2".into(),
+            at: T0,
+        }];
+        i.prs.insert("a".into(), merged);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: super::Verdict::Done,
+                ..Check::default()
+            },
+        );
+        let p = reconcile(&graph, &State::default(), &i);
+        assert_eq!(cards(&p), ["k: a merged_over_block"]);
+        let item = &p.state.rootcause[&Class::MergedOverBlock];
+        assert_eq!(item.nodes, ["a"]);
+        assert!(item.raised, "{item:?}");
+        // untracked_order: a claim for a node the graph lacks.
+        let mut u = at(T0 + M);
+        u.claims.insert(
+            "gone".into(),
+            StageClaim {
+                node: "gone".into(),
+                ..green("h1")
+            },
+        );
+        let p = reconcile(&graph, &State::default(), &u);
+        let ids: Vec<&str> = p
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Raise { node, .. } => Some(node.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, ["untracked:gone"]);
+        assert_eq!(
+            reconcile(&graph, &p.state, &u)
+                .actions
+                .iter()
+                .filter(|a| matches!(a, Action::Raise { .. }))
+                .count(),
+            0
+        );
+        // Without the raise grant: suggestions, nothing remembered.
+        let g = WorkGraph {
+            grants: vec![],
+            ..graph
+        };
+        let p = reconcile(&g, &State::default(), &i);
+        assert_eq!(cards(&p), Vec::<String>::new());
+        assert!(p.state.carded.is_empty());
+        assert!(
+            p.status
+                .suggestions
+                .iter()
+                .any(|s| s == "a: card for merged_over_block: needs the raise grant"),
+            "{:?}",
+            p.status.suggestions
+        );
     }
 
     #[test]

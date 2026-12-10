@@ -38,8 +38,8 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 root-cause items; re-delivery of an unacknowledged order; reassignment
 without a wake for a silent node whose owner is down; `released` and
 `deployed` claims checked against the node's `release` and `deploy`
-predicates. Designed, not built: a missing owner, the remedies beyond the
-ladder and the other
+predicates; the card remedies. Designed, not built: a missing owner and the
+other
 numbers. The build
 order is at the end of this page.
 
@@ -193,13 +193,13 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `order_unacked` | open, an order was delivered and no artifact for the node followed within `ack_within` (`defaults.ack_within`, default 2 min) (written) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` (written) |
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | once silent, the ladder skips the wake for a `down` owner and reassigns by the claim rule when granted (the old owner is told on the bus); no live worker, or no reassignment allowed: card (written) |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
-| `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim's head is not the pull request's head or a required check at it has not passed (written) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
-| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged; or, open or done, `released` or `deployed` while the node's `release` or `deploy` predicate does not hold (written) | reassign (5.6) | card to the claimant |
+| `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim's head is not the pull request's head or a required check at it has not passed (written) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks (written) |
+| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged; or, open or done, `released` or `deployed` while the node's `release` or `deploy` predicate does not hold (written) | reassign (5.6) | card to the claimant (written) |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
-| `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
+| `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once (written) |
 | `lead_down` | the session the graph's `lead: session:<name>` names is stalled or stopped in the session view; counted once for the program as `lead:<name>`, not per node, and the ledger's `lead` is 1 (written) | raise (7.6) | one ask to `escalate_to` while it stays down, a new one after it comes back and falls again; never typed into a shell |
-| `untracked_order` | the latest order or claim for a node id in `claims.jsonl` names an id that is neither in the graph nor discovered; counted once per id as `untracked:<id>`, not per node, and the ledger's `untracked` counts them (written) | wake (3.3) | a suggestion on every pass: add the node with an owner and a done-test, or drop the order (written); a card (designed) |
+| `untracked_order` | the latest order or claim for a node id in `claims.jsonl` names an id that is neither in the graph nor discovered; counted once per id as `untracked:<id>`, not per node, and the ledger's `untracked` counts them (written) | wake (3.3) | a suggestion on every pass: add the node with an owner and a done-test, or drop the order; a card (written) |
 
 The bits are `−log₂` of the threshold, so they follow the graph's own
 `staleness` settings. The table is versioned; its version is recorded with
@@ -282,7 +282,7 @@ grants:
 | re-deliver an order (written): an order unacknowledged past `ack_within` is delivered again once by the wake path and recorded as an order whose `remedy` is `redeliver@<first delivery>`; a re-delivery unacknowledged too raises one card to `escalate_to` (`raise` grant); without the grants, a suggestion | `wake` | an acknowledgement within `ack_within` |
 | the order of `red_twice` or `refresh_unprobed` (written): given to the owner once per latest red head, by the wake path, and recorded in `claims.jsonl` as an order whose `remedy` is `<classes>@<sha>`; without the grant, a suggestion | `wake` | an acknowledgement within `ack_within` (`order_unacked` otherwise), and the next pushed head green |
 | reassign | `reassign` | the new owner's acknowledgement |
-| card | always | a person answers or the difference closes |
+| card (written): one ask to `escalate_to` per episode of `ready_but_red` (per head), `claimed_not_verified` (per claim), `merged_over_block` (per merged head) and `untracked_order` (per line); not for a node a person took over; the state keeps the last episode carded per id (`carded`) | `raise` (else a suggestion) | a person answers or the difference closes |
 
 A remedy that did not take is recorded as such, and the difference moves to a
 card. The reconciler never merges, pushes, deletes or restarts a session.
