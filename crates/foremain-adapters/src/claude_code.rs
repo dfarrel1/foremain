@@ -42,6 +42,21 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         var: "CLAUDE_CONFIG_DIR",
         under_home: ".claude",
     }),
+    launch: Some(crate::harness::Launch {
+        skip_permissions: "--dangerously-skip-permissions",
+        headless: |prompt, max_turns| {
+            vec![
+                "claude".into(),
+                "-p".into(),
+                prompt.into(),
+                "--permission-mode".into(),
+                "bypassPermissions".into(),
+                "--max-turns".into(),
+                max_turns.to_string(),
+            ]
+        },
+        interactive: |name| vec!["claude".into(), "--name".into(), name.into()],
+    }),
 };
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
