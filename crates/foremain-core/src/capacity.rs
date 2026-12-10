@@ -633,6 +633,27 @@ pub fn resume_flags(argv: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// [`resume_flags`] for a command line read from `ps` (macOS), which joins
+/// the words with spaces: a value holding a space cannot be told from the
+/// next word there, so any word after the program that is not a flag stops
+/// the move. Flags written `--flag=value` without spaces still carry.
+pub fn resume_flags_from_ps(argv: &[String]) -> Result<Vec<String>, String> {
+    let launcher = argv
+        .first()
+        .is_some_and(|a| a.ends_with("node") || a.ends_with("bun"));
+    let skip = if launcher { 2 } else { 1 };
+    if let Some(w) = argv
+        .iter()
+        .skip(skip)
+        .find(|a| !(a.starts_with('-') && a.len() > 1))
+    {
+        return Err(format!(
+            "its command line was read from ps, where the word {w:?} cannot be told apart from part of a value with a space; start it with --flag=value forms"
+        ));
+    }
+    resume_flags(argv)
+}
+
 /// Whether a pane shows Claude Code's input prompt and nothing over it:
 /// the `❯` line between the last two horizontal rules (the upper one may
 /// carry the session's name), and no menu footer below them.
@@ -1029,6 +1050,29 @@ mod tests {
             ]))
             .unwrap(),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_command_line_from_ps_carries_only_flags_without_spaces() {
+        // ps output split at spaces: `-n "my lane"` became two words.
+        assert!(resume_flags_from_ps(&argv(&["claude", "-n", "my", "lane"])).is_err());
+        assert!(resume_flags_from_ps(&argv(&["claude", "--model", "opus"])).is_err());
+        assert!(resume_flags_from_ps(&argv(&["claude", "fix", "it"])).is_err());
+        assert_eq!(
+            resume_flags_from_ps(&argv(&[
+                "claude",
+                "--dangerously-skip-permissions",
+                "--model=opus",
+                "-c"
+            ]))
+            .unwrap(),
+            ["--dangerously-skip-permissions", "--model=opus"]
+        );
+        assert_eq!(
+            resume_flags_from_ps(&argv(&["/usr/bin/node", "/opt/claude/cli.js", "--verbose"]))
+                .unwrap(),
+            ["--verbose"]
         );
     }
 

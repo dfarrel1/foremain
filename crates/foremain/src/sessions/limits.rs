@@ -64,6 +64,9 @@ pub struct Live {
     pub cwd: String,
     /// Its command line, whose flags its resume carries.
     pub argv: Vec<String>,
+    /// `argv` is the exact command line (`/proc`), not `ps` output split
+    /// at spaces.
+    pub argv_exact: bool,
 }
 
 /// What the keeper remembers between passes.
@@ -111,8 +114,9 @@ pub enum Done {
     },
     /// A session stopped with nowhere to go.
     Waiting(String, String),
-    /// Something failed.
-    Failed(String, String),
+    /// Something failed. The flag: a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`] for the same session).
+    Failed(String, String, bool),
     /// A move did not reach a prompt on the new account; the session was
     /// put back on its old account, and a person is asked.
     MovedBack {
@@ -314,7 +318,7 @@ fn moved_done(r: Result<Moved, String>, session_id: String, from: String, to: St
             why,
         },
         Ok(Moved::Deferred) => Done::Deferred(session_id, from, false),
-        Err(e) => Done::Failed(session_id, e),
+        Err(e) => Done::Failed(session_id, e, false),
     }
 }
 
@@ -332,7 +336,12 @@ fn move_session(
     o: &Opts,
 ) -> Result<Moved, String> {
     // An unknown flag stops the move before anything is typed.
-    let flags = capacity::resume_flags(&l.argv).map_err(|e| format!("{e}; left as it is"))?;
+    let flags = if l.argv_exact {
+        capacity::resume_flags(&l.argv)
+    } else {
+        capacity::resume_flags_from_ps(&l.argv)
+    }
+    .map_err(|e| format!("{e}; left as it is"))?;
     match exit_to_shell(p, id, at_menu, o) {
         Ok(()) => {}
         Err(NoExit::Busy) => return Ok(Moved::Deferred),
@@ -417,20 +426,24 @@ fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) 
         .collect()
 }
 
-/// A session deferred for its background work while stopped at a limit
-/// gets an ask, at most once per [`ASK_AGAIN_SECS`] (design 31.3.1).
-fn ask_if_deferred_at_limit(done: &mut Done, memo: &mut Memo, o: &Opts) {
-    if let Done::Deferred(sid, _, ask) = done
-        && memo.stopped.contains_key(sid.as_str())
-    {
-        let key = format!("deferred:{sid}");
-        *ask = memo
-            .asked
-            .get(&key)
-            .is_none_or(|t| o.now - t >= ASK_AGAIN_SECS);
-        if *ask {
-            memo.asked.insert(key, o.now);
+/// Whether a session's move result asks a person, at most once per
+/// [`ASK_AGAIN_SECS`] for the same session and kind (design 31.3.1): a
+/// failure always, a deferral for background work only when the session is
+/// stopped at a limit.
+fn mark_ask(done: &mut Done, memo: &mut Memo, o: &Opts) {
+    let (key, ask) = match done {
+        Done::Failed(sid, _, ask) => (format!("failed:{sid}"), ask),
+        Done::Deferred(sid, _, ask) if memo.stopped.contains_key(sid.as_str()) => {
+            (format!("deferred:{sid}"), ask)
         }
+        _ => return,
+    };
+    *ask = memo
+        .asked
+        .get(&key)
+        .is_none_or(|t| o.now - t >= ASK_AGAIN_SECS);
+    if *ask {
+        memo.asked.insert(key, o.now);
     }
 }
 
@@ -498,7 +511,11 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
                 memo.acted.insert(session_id.clone(), o.now);
                 match send_checked(p, &id, &capacity::continue_keys(menu)) {
                     Ok(()) => out.push(Done::Continued(session_id)),
-                    Err(e) => out.push(Done::Failed(session_id, e)),
+                    Err(e) => {
+                        let mut done = Done::Failed(session_id, e, false);
+                        mark_ask(&mut done, memo, o);
+                        out.push(done);
+                    }
                 }
             }
             Action::Resume {
@@ -532,7 +549,7 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
                     o,
                 );
                 let mut done = moved_done(r, session_id, from, to);
-                ask_if_deferred_at_limit(&mut done, memo, o);
+                mark_ask(&mut done, memo, o);
                 out.push(done);
             }
             Action::AskSignIn { from, waiting } => {
@@ -579,7 +596,7 @@ pub fn line(machine: &str, d: &Done) -> String {
             "limit recovery on {machine}: session {} waits for its reset: {why}",
             short(s)
         ),
-        Done::Failed(s, e) => format!(
+        Done::Failed(s, e, _) => format!(
             "limit recovery on {machine}: session {} not recovered: {e}",
             short(s)
         ),
@@ -736,7 +753,7 @@ pub fn spans(
             }
             Done::Ask { waiting, .. } => waiting.iter().for_each(|s| stop(s, "ask", false)),
             Done::Waiting(s, _) => stop(s, "wait", false),
-            Done::Failed(s, _) => stop(s, "failed", true),
+            Done::Failed(s, _, _) => stop(s, "failed", true),
             Done::MovedBack { session_id, .. } => stop(session_id, "moved-back", true),
             Done::Deferred(s, _, _) => stop(s, "deferred", false),
             Done::Unreachable(s, _) => stop(s, "none", false),
@@ -894,21 +911,24 @@ impl Panes for Iterm {
     }
 }
 
-/// A process's command line: `/proc/<pid>/cmdline` where there is one,
-/// else `ps -o args=` split at spaces.
-fn argv_of(pid: i64) -> Vec<String> {
+/// A process's command line and whether it is exact: `/proc/<pid>/cmdline`
+/// where there is one, else `ps -o args=` split at spaces (not exact: a
+/// value holding a space is cut there).
+fn argv_of(pid: i64) -> (Vec<String>, bool) {
     if let Ok(b) = std::fs::read(format!("/proc/{pid}/cmdline")) {
-        return b
+        let argv = b
             .split(|c| *c == 0)
             .filter(|a| !a.is_empty())
             .map(|a| String::from_utf8_lossy(a).into_owned())
             .collect();
+        return (argv, true);
     }
-    run("ps", &["-o", "args=", "-p", &pid.to_string()])
+    let argv = run("ps", &["-o", "args=", "-p", &pid.to_string()])
         .unwrap_or_default()
         .split_whitespace()
         .map(str::to_owned)
-        .collect()
+        .collect();
+    (argv, false)
 }
 
 /// `capacity.policy` from the user config.
@@ -945,10 +965,10 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
             }
         };
     let short: String = match d {
-        Done::Failed(s, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
+        Done::Failed(s, _, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
         _ => String::new(),
     };
-    if let Done::Failed(s, e) = d {
+    if let Done::Failed(s, e, true) = d {
         session_ask(
             s,
             format!("Session {short} on {} was not recovered", ctx.machine),
@@ -1039,13 +1059,15 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
                 .map(|t| t.trim().to_owned())
                 .filter(|t| !t.is_empty() && t != "??")
                 .map_or_default(|t| format!("/dev/{t}"));
+            let (argv, argv_exact) = argv_of(pid);
             Some(Live {
                 session_id: e.session_id.clone(),
                 tty,
                 account: e.account.clone().unwrap_or_else(|| "default".into()),
                 busy: e.status.as_deref() == Some("busy"),
                 cwd: e.cwd.clone(),
-                argv: argv_of(pid),
+                argv,
+                argv_exact,
             })
         })
         .collect();
@@ -1250,6 +1272,7 @@ mod tests {
             busy: false,
             cwd: "/srv/u/src/app".into(),
             argv: vec!["claude".into(), "--dangerously-skip-permissions".into()],
+            argv_exact: true,
         }
     }
 
@@ -1451,7 +1474,7 @@ mod tests {
         f.exits = RefCell::new(1);
         let done = moved(&f);
         assert!(
-            matches!(&done[..], [Done::Failed(_, e)] if e.contains("did not exit")),
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("did not exit")),
             "{done:?}"
         );
         let resumes = texts(&f)
@@ -1488,7 +1511,7 @@ mod tests {
             .scripted(&[("bash", gone.into()), ("bash", gone.into())]);
         let done = moved(&f);
         assert!(
-            matches!(&done[..], [Done::Failed(_, e)] if e.contains("failed too")),
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("failed too")),
             "{done:?}"
         );
     }
@@ -1507,7 +1530,52 @@ mod tests {
             &opts(SignIn::PerDirectory),
         );
         assert!(
-            matches!(&done[..], [Done::Failed(_, e)] if e.contains("--tools")),
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("--tools")),
+            "{done:?}"
+        );
+        assert!(f.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_move_failing_for_the_same_reason_asks_once_per_interval() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "--tools", "Bash"].map(String::from).to_vec();
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let mut memo = Memo::default();
+        let mut o = opts(SignIn::PerDirectory);
+        let asks = |d: &[Done]| {
+            d.iter()
+                .filter(|d| matches!(d, Done::Failed(_, _, true)))
+                .count()
+        };
+        assert_eq!(asks(&pass(&f, &[l.clone()], &rooms, &mut memo, &o)), 1);
+        o.now += ACT_AGAIN_SECS + 1;
+        let again = pass(&f, &[l.clone()], &rooms, &mut memo, &o);
+        assert!(
+            matches!(&again[..], [Done::Failed(_, _, false)]),
+            "{again:?}"
+        );
+        o.now += ASK_AGAIN_SECS;
+        assert_eq!(asks(&pass(&f, &[l], &rooms, &mut memo, &o)), 1);
+    }
+
+    #[test]
+    fn a_command_line_read_from_ps_with_a_value_is_not_moved() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "-n", "my", "lane"].map(String::from).to_vec();
+        l.argv_exact = false;
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let done = pass(
+            &f,
+            &[l],
+            &rooms,
+            &mut Memo::default(),
+            &opts(SignIn::PerDirectory),
+        );
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e, true)] if e.contains("read from ps")),
             "{done:?}"
         );
         assert!(f.sent.borrow().is_empty());
