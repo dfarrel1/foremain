@@ -11,7 +11,9 @@
 //! [`dist`] is the duration model of a kind of work and [`forecast`] the
 //! Monte Carlo forecast (docs/workgraph.md). [`predict`] is the contract a
 //! duration model answers and the bake-off that scores models on a frozen
-//! snapshot of history (docs/predict.md).
+//! snapshot of history (docs/predict.md). [`surprise`] scores each node's
+//! state in bits under that forecast and sums them into drift
+//! (docs/drift.md).
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
@@ -21,6 +23,7 @@ pub mod forecast;
 pub mod plan;
 pub mod predict;
 pub mod reconcile;
+pub mod surprise;
 pub mod validate;
 
 use std::collections::BTreeMap;
@@ -751,6 +754,13 @@ impl foremain_core::schema::Versioned for WorkGraph {
 impl foremain_core::schema::Versioned for reconcile::Status {
     const SCHEMA: &'static str = "work-graph-status";
     const VERSION: u32 = reconcile::STATE_SCHEMA_VERSION;
+}
+
+/// The drift report (docs/drift.md), published as
+/// `schemas/work-graph-drift.v1.json`.
+impl foremain_core::schema::Versioned for surprise::Report {
+    const SCHEMA: &'static str = "work-graph-drift";
+    const VERSION: u32 = surprise::REPORT_SCHEMA_VERSION;
 }
 
 /// The prediction seam's formats (docs/predict.md): the snapshot and report
