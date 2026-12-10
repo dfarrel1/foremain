@@ -34,9 +34,8 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `refresh_unprobed` carry, given by the pass once per red head;
 `foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
 `merged` claims; the merge-queue entry of each open pull request;
-`untracked_order`. Designed,
-not built: a missing owner, claims read
-from the bus, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
+`untracked_order`; claims read from the bus. Designed,
+not built: a missing owner, `released` and `deployed` claims, the remedies beyond the ladder, root-cause items and the other
 numbers. The build
 order is at the end of this page.
 
@@ -120,14 +119,15 @@ the actual layer; it is what the actual layer is checked against.
 | Claim | Recorded from |
 |---|---|
 | `owner <who>`, an order | `foremain dag order <file> <node> --to <owner>`, which also delivers it |
-| `stage <stage>` | `foremain dag claim <file> <node> <stage>` (written); a bus message from the owner `READY FOR REVIEW #<n> head <sha>` (stage `green`: lanes send it only after the head's CI is green, so a red head makes the claim false) or `DONE <node>` (`done`) |
+| `stage <stage>` | `foremain dag claim <file> <node> <stage>` (written); a bus message whose first line is `READY FOR REVIEW #<n> head <sha>` or `READY FOR REVIEW <owner/repo>#<n> head <sha>` (stage `green` at that head: lanes send it only after the head's CI is green, so a red or moved head makes the claim false) or `DONE <node>` (`done`), from the node's owner or a member of its lane (written). A number that more than one node's pull request has, without the repository, names none. Each message is read once and recorded in `claims.jsonl` with `read: bus <id>` |
 | `verdict PASS\|BLOCK <sha>` | the review verdicts above |
 
 Claims are kept in `claims.jsonl` in the program's state folder, one line each
 with the node, the claim, who made it, when, and where it was read. Each
 node in the status carries its latest stage claim and `verified`: `true` or
 `false` as the artifacts show, absent for a stage the pass does not check.
-A `done` claim is checked against the done-predicate, a `queued` claim
+A `done` claim is checked against the done-predicate, a `green` claim
+against the required checks at the head it names, a `queued` claim
 against the merge-queue entry (or the merge), and a `merged` claim against
 the pull request's state (written); the other stages are recorded and
 shown.
@@ -189,7 +189,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `order_unacked` | open, an order was delivered and no artifact for the node followed within `ack_within` (`defaults.ack_within`, default 2 min) (written) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
-| `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
+| `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim's head is not the pull request's head or a required check at it has not passed (written) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
 | `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged (written); a `released` or `deployed` claim whose predicate does not hold (designed) | reassign (5.6) | card to the claimant |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
@@ -349,7 +349,6 @@ repositories:
    queue (written).
 4. Owner liveness, orders and acknowledgement: `owner_down` for a stalled or
    stopped session, `dag order` and `order_unacked`, `lead_down`, `dag claim`
-   and `claimed_not_verified` (written); claims read from the bus
-   (designed).
+   and `claimed_not_verified`, claims read from the bus (written).
 5. Remedies, `dag take` and root-cause items.
 6. The other numbers.
