@@ -173,6 +173,7 @@ fn resources_cmd(m: &ArgMatches) -> ExitCode {
                 ctx.state.join("resources-watch.log"),
             );
             crate::sessions::unit_verb(
+                ctx.env.vars(),
                 "peripheral resources service",
                 "the resource watch",
                 &unit,

@@ -19,6 +19,7 @@ use std::process::Command as Proc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::team::{Invite, JoinRequest, Machine, Person, TeamDirectory};
+use foremain_sys::ctx::Vars;
 use serde_json::Value;
 
 /// Where a state repo keeps the directory.
@@ -64,7 +65,12 @@ fn forge_logins(m: &ArgMatches, person: &mut Person) -> Result<(), String> {
 
 /// Whether `person` is an active member of the directory's organization:
 /// `Ok(None)` when the directory names none.
-fn org_membership(d: &TeamDirectory, person: &Person, dir: &Path) -> Result<Option<bool>, String> {
+fn org_membership(
+    d: &TeamDirectory,
+    person: &Person,
+    dir: &Path,
+    vars: &Vars,
+) -> Result<Option<bool>, String> {
     let Some(o) = &d.organization else {
         return Ok(None);
     };
@@ -75,7 +81,7 @@ fn org_membership(d: &TeamDirectory, person: &Person, dir: &Path) -> Result<Opti
         )
     })?;
     let forge = foremain_forge::for_organization(&o.forge, o.url.as_deref(), &o.name, dir, &|k| {
-        std::env::var(k).ok()
+        vars.get(k).map(str::to_owned)
     })
     .map_err(|e| e.to_string())?;
     forge
@@ -177,20 +183,21 @@ fn s<'a>(m: &'a ArgMatches, k: &str) -> &'a str {
 }
 
 /// Run `foremain team`.
-pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let vars = &ctx.vars;
     let Some((verb, vm)) = m.subcommand() else {
         return 2;
     };
     let r = match verb {
         "create" => create(vm),
         "invite" => invite(vm),
-        "join" => join(vm),
-        "admit" => admit(vm),
-        "remove" => remove(vm),
-        "signers" => signers(vm),
+        "join" => join(vm, vars),
+        "admit" => admit(vm, vars),
+        "remove" => remove(vm, vars),
+        "signers" => signers(vm, vars),
         "status" => status(vm),
         "check-members" => {
-            return match check_members(vm) {
+            return match check_members(vm, vars) {
                 Ok((out, all_members)) => {
                     let _ = write!(io.out, "{out}");
                     u8::from(!all_members)
@@ -471,8 +478,8 @@ fn invite(m: &ArgMatches) -> Result<String, String> {
     }
 }
 
-fn join(m: &ArgMatches) -> Result<String, String> {
-    if let Some(why) = crate::doctor::isolation_refusal("foremain team join") {
+fn join(m: &ArgMatches, vars: &Vars) -> Result<String, String> {
+    if let Some(why) = crate::doctor::isolation_refusal("foremain team join", vars) {
         return Err(why);
     }
     let path = s(m, "invite");
@@ -542,14 +549,14 @@ fn join(m: &ArgMatches) -> Result<String, String> {
     Ok(out)
 }
 
-fn admit(m: &ArgMatches) -> Result<String, String> {
+fn admit(m: &ArgMatches, vars: &Vars) -> Result<String, String> {
     let state = state_dir(m);
     let mut d = read_directory(&state)?;
     let path = s(m, "request");
     let req: JoinRequest =
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?)
             .map_err(|e| format!("{path} is not a join request: {e}"))?;
-    if org_membership(&d, &req.person, &state)? == Some(false) {
+    if org_membership(&d, &req.person, &state, vars)? == Some(false) {
         let o = d
             .organization
             .as_ref()
@@ -560,7 +567,7 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
         ));
     }
     d.admit(&req)?;
-    let signers = follow_signers(&state, &d, &req.person.handle, true)?;
+    let signers = follow_signers(&state, &d, &req.person.handle, true, vars)?;
     let c = commit_with(
         &state,
         &d,
@@ -576,11 +583,11 @@ fn admit(m: &ArgMatches) -> Result<String, String> {
     ))
 }
 
-fn remove(m: &ArgMatches) -> Result<String, String> {
+fn remove(m: &ArgMatches, vars: &Vars) -> Result<String, String> {
     let state = state_dir(m);
     let mut d = read_directory(&state)?;
     let gone = d.remove(s(m, "handle"))?;
-    let signers = follow_signers(&state, &d, &gone.handle, false)?;
+    let signers = follow_signers(&state, &d, &gone.handle, false, vars)?;
     let c = commit_with(
         &state,
         &d,
@@ -686,7 +693,7 @@ fn removed(
 }
 
 /// `team check-members`: every person against the organization.
-fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
+fn check_members(m: &ArgMatches, vars: &Vars) -> Result<(String, bool), String> {
     let (d, dir) = if let Some(st) = m.get_one::<String>("state") {
         let state = PathBuf::from(st);
         (read_directory(&state)?, state)
@@ -712,7 +719,7 @@ fn check_members(m: &ArgMatches) -> Result<(String, bool), String> {
             d.team
         ));
     };
-    let rows = membership(&d, &o, &dir);
+    let rows = membership(&d, &o, &dir, vars);
     let bad = rows.iter().filter(|r| r.state != "member").count();
     let out = if m.get_flag("json") {
         serde_json::json!({
@@ -760,11 +767,12 @@ fn membership(
     d: &TeamDirectory,
     o: &foremain_core::team::Organization,
     dir: &Path,
+    vars: &Vars,
 ) -> Vec<MemberRow> {
     d.people
         .iter()
         .map(|p| {
-            let (state, detail) = match org_membership(d, p, dir) {
+            let (state, detail) = match org_membership(d, p, dir, vars) {
                 Ok(Some(true)) => ("member", String::new()),
                 Ok(_) => ("not a member", String::new()),
                 Err(e) if !p.forge_logins.contains_key(&o.forge) => ("no login", e),
@@ -869,7 +877,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
         return vec![format!("team membership check: {}: {e}", mark.display())];
     }
     let org = format!("{}:{}", o.forge, o.name);
-    let rows = membership(&d, &o, &ctx.home);
+    let rows = membership(&d, &o, &ctx.home, ctx.env.vars());
     let asked_path = ctx.keeper_dir().join("team-members.asked");
     let mut asked: std::collections::BTreeSet<String> = std::fs::read_to_string(&asked_path)
         .ok()
@@ -941,6 +949,7 @@ fn signers_file(state: &Path) -> Result<(String, String), String> {
 fn org_forge(
     d: &TeamDirectory,
     dir: &Path,
+    vars: &Vars,
 ) -> Result<
     (
         Box<dyn foremain_forge::Forge>,
@@ -955,7 +964,7 @@ fn org_forge(
         )
     })?;
     let f = foremain_forge::for_organization(&o.forge, o.url.as_deref(), &o.name, dir, &|k| {
-        std::env::var(k).ok()
+        vars.get(k).map(str::to_owned)
     })
     .map_err(|e| e.to_string())?;
     Ok((f, o))
@@ -1035,13 +1044,14 @@ fn follow_signers(
     d: &TeamDirectory,
     handle: &str,
     admitted: bool,
+    vars: &Vars,
 ) -> Result<Option<(String, String)>, String> {
     let (rel, text) = signers_file(state)?;
     if !foremain_core::team::signers_generated(&text) {
         return Ok(None);
     }
     let keys = if admitted {
-        let (forge, o) = org_forge(d, state)?;
+        let (forge, o) = org_forge(d, state, vars)?;
         let person = d
             .person(handle)
             .ok_or_else(|| format!("{handle} is not in the directory"))?;
@@ -1056,10 +1066,10 @@ fn follow_signers(
 
 /// `team signers`: the allowed signers built from every person's published
 /// keys; written and committed with `--apply`.
-fn signers(m: &ArgMatches) -> Result<String, String> {
+fn signers(m: &ArgMatches, vars: &Vars) -> Result<String, String> {
     let state = state_dir(m);
     let d = read_directory(&state)?;
-    let (forge, o) = org_forge(&d, &state)?;
+    let (forge, o) = org_forge(&d, &state, vars)?;
     let mut people = Vec::new();
     for p in &d.people {
         people.push((p.handle.clone(), published_keys(forge.as_ref(), &o, p)?));

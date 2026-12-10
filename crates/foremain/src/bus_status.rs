@@ -655,7 +655,7 @@ pub fn run_status(env: &Env, m: &ArgMatches) -> ExitCode {
     let degraded = lanes.is_empty() || lanes.iter().any(|h| lane_degraded(h, now));
     if m.get_flag("line") {
         let paint =
-            Paint(std::io::stdout().is_terminal() || std::env::var_os("FOREMAIN_COLOR").is_some());
+            Paint(std::io::stdout().is_terminal() || env.vars().raw("FOREMAIN_COLOR").is_some());
         let bad: Vec<String> = lanes
             .iter()
             .map(|h| short(h, now))

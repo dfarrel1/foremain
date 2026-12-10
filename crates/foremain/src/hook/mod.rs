@@ -747,6 +747,7 @@ fn heartbeat_inner(run: &Run) {
         repo.map(|r| r.tree.toplevel.display().to_string()),
         track,
         identity(run),
+        &run.env.vars,
     ) {
         run.log(names::REGISTRY_HEARTBEAT, &e.to_string());
     }
@@ -771,7 +772,7 @@ fn dispatch(run: &Run) -> Outcome {
                 claim_warnings(run, &k.tracker_dir, &mut out);
             }
             if !run.deferred(&["session-start-coldstart.sh"]) && run.in_budget("coldstart.fire") {
-                let fired = crate::tools::coldstart::fire_for(&run.cwd);
+                let fired = crate::tools::coldstart::fire_for(&run.cwd, &run.env.vars);
                 out.notices.extend(fired.notice);
                 out.context.extend(fired.context);
             }

@@ -27,11 +27,11 @@ pub enum Sandbox {
 }
 
 impl Sandbox {
-    /// The sandbox this machine has.
-    pub fn detect() -> Sandbox {
+    /// The sandbox this machine has, found on the `PATH` in `vars`.
+    pub fn detect(vars: &foremain_sys::ctx::Vars) -> Sandbox {
         let on_path = |p: &str| {
-            std::env::var_os("PATH")
-                .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
+            vars.raw("PATH")
+                .is_some_and(|path| std::env::split_paths(path).any(|d| d.join(p).is_file()))
         };
         if cfg!(target_os = "linux") && on_path("bwrap") {
             Sandbox::Bwrap
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn a_sandboxed_command_cannot_write_or_reach_the_network() {
-        if Sandbox::detect() != Sandbox::Bwrap {
+        if Sandbox::detect(&foremain_sys::ctx::Vars::from_process()) != Sandbox::Bwrap {
             return;
         }
         let t = tempfile::tempdir().unwrap();

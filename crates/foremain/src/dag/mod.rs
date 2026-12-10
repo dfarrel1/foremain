@@ -525,7 +525,7 @@ pub fn real_pass(ctx: &Ctx, cfg: &Config, file: &Path, mode: Mode) -> Result<Rep
         relay_root: cfg.relay_root.as_ref().map(PathBuf::from),
         bus: events,
         reach: live_sessions(ctx),
-        sandbox: Sandbox::detect(),
+        sandbox: Sandbox::detect(ctx.env.vars()),
     };
     let mut fx = act::Real {
         program: program.clone(),
