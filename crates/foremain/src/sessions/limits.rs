@@ -91,11 +91,26 @@ pub const ACT_AGAIN_SECS: i64 = 600;
 /// Seconds before the same account's sign-in ask is raised again.
 pub const ASK_AGAIN_SECS: i64 = 6 * 3600;
 
+/// An account with live sessions at this percent of a window, and no other
+/// account they could move to, is asked about once, before its limit
+/// (design 31.9).
+pub const EARLY_ASK_PCT: f64 = 80.0;
+
 /// One thing a pass did, for the bus and the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
     /// A session continued on the signed-in account.
     Continued(String),
+    /// An account is nearly full and its sessions have nowhere to move: a
+    /// person is asked to sign in to another account before the limit.
+    EarlyAsk {
+        /// The account.
+        account: String,
+        /// Its fullest window's used percent.
+        used: u32,
+        /// Live sessions on it.
+        sessions: usize,
+    },
     /// A session resumed or moved to another account.
     Resumed {
         /// Session id.
@@ -409,6 +424,37 @@ pub fn rooms_sharing(
         .collect()
 }
 
+/// Accounts at [`EARLY_ASK_PCT`] or more, not yet full, with live
+/// sessions and no other account they could move to: none below the
+/// ceiling and the lane cap among the accounts sharing their `projects/`
+/// ([`rooms_sharing`]); with a shared sign-in there is never one.
+pub fn early_asks(
+    rooms: &[Room],
+    sign_in: SignIn,
+    policy: &Policy,
+    projects: impl Fn(&str) -> Option<std::path::PathBuf> + Copy,
+) -> Vec<(String, f64, usize)> {
+    rooms
+        .iter()
+        .filter(|r| r.sessions > 0 && !r.maxed)
+        .filter_map(|r| {
+            r.used_percent
+                .filter(|u| *u >= EARLY_ASK_PCT)
+                .map(|u| (r, u))
+        })
+        .filter(|(r, _)| {
+            sign_in == SignIn::Shared
+                || !rooms_sharing(rooms, &r.name, projects).iter().any(|o| {
+                    o.name != r.name
+                        && !o.maxed
+                        && o.sessions < policy.lane_cap
+                        && o.used_percent.is_some_and(|u| u < policy.ceiling)
+                })
+        })
+        .map(|(r, u)| (r.name.clone(), u, r.sessions))
+        .collect()
+}
+
 /// Plan each group of sessions whose accounts share one `projects/` with
 /// only the rooms of that group ([`rooms_sharing`]).
 fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) -> Vec<Action> {
@@ -445,6 +491,30 @@ fn mark_ask(done: &mut Done, memo: &mut Memo, o: &Opts) {
     if *ask {
         memo.asked.insert(key, o.now);
     }
+}
+
+/// The early asks a pass raises: [`early_asks`], each account at most
+/// once per [`ASK_AGAIN_SECS`].
+fn early_done(rooms: &[Room], memo: &mut Memo, o: &Opts) -> Vec<Done> {
+    let mut out = Vec::new();
+    for (account, used, sessions) in early_asks(rooms, o.sign_in, &o.policy, projects_of) {
+        let key = format!("early:{account}");
+        if memo
+            .asked
+            .get(&key)
+            .is_some_and(|t| o.now - t < ASK_AGAIN_SECS)
+        {
+            continue;
+        }
+        memo.asked.insert(key, o.now);
+        out.push(Done::EarlyAsk {
+            account,
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            used: used.round() as u32,
+            sessions,
+        });
+    }
+    out
 }
 
 /// Each session's pane id and whether a limit menu is open in it.
@@ -569,6 +639,7 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
             }
         }
     }
+    out.extend(early_done(rooms, memo, o));
     out
 }
 
@@ -587,6 +658,13 @@ pub fn line(machine: &str, d: &Done) -> String {
         } => format!(
             "limit recovery on {machine}: session {} moved from account {from} to {to} and continued",
             short(session_id)
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+        } => format!(
+            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s) and no other account has room; sign in to another account before it fills"
         ),
         Done::Ask { from, waiting } => format!(
             "limit recovery on {machine}: account {from} is full and {} session(s) wait; sign in to another account (/login) and the keeper continues them",
@@ -752,6 +830,7 @@ pub fn spans(
                 resumes.push((session_id.clone(), from.clone(), to.clone(), "resume"));
             }
             Done::Ask { waiting, .. } => waiting.iter().for_each(|s| stop(s, "ask", false)),
+            Done::EarlyAsk { .. } => {}
             Done::Waiting(s, _) => stop(s, "wait", false),
             Done::Failed(s, _, _) => stop(s, "failed", true),
             Done::MovedBack { session_id, .. } => stop(session_id, "moved-back", true),
@@ -988,6 +1067,34 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
             vec!["stopped the work".into(), "wait for the reset".into()],
             "the session waits for its reset",
         );
+    }
+    if let Done::EarlyAsk {
+        account,
+        used,
+        sessions,
+    } = d
+    {
+        let r = foremain_core::ask::Raise {
+            harness: "claude-code".into(),
+            session_id: String::new(),
+            session: "limit recovery".into(),
+            machine: ctx.machine.clone(),
+            repo: None,
+            title: format!(
+                "Account {account} is at {used}% on {} and its sessions have nowhere to move",
+                ctx.machine
+            ),
+            why: format!(
+                "{sessions} session(s) run on it and no other signed-in account has room. Add one (foremain sessions accounts add <name>) before the limit, and the keeper moves sessions there. It never chooses usage credits."
+            ),
+            options: vec!["added an account".into(), "wait for the reset".into()],
+            if_silent: "the sessions stop at the limit and wait for the reset".into(),
+            attribution: foremain_core::team::Attribution::default(),
+            route: "self".into(),
+        };
+        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+            eprintln!("keeper: limit recovery ask: {e}");
+        }
     }
     if let Done::Ask { from, waiting } = d {
         let r = foremain_core::ask::Raise {
@@ -1626,6 +1733,54 @@ mod tests {
             ["gov", "new"]
         );
         assert_eq!(names(rooms_sharing(&rooms, "other", projects)).len(), 4);
+    }
+
+    #[test]
+    fn a_nearly_full_account_with_nowhere_to_go_is_asked_about_once_early() {
+        let none = |_: &str| None;
+        let p = Policy::default();
+        // Another account has room: no ask.
+        let rooms = [room("default", 82.0, 3), room("army", 10.0, 0)];
+        assert_eq!(early_asks(&rooms, SignIn::PerDirectory, &p, none), []);
+        // Every other account is past the ceiling, or keeps its own projects/.
+        let rooms = [
+            room("default", 82.0, 3),
+            room("army", 91.0, 1),
+            room("gov", 0.0, 0),
+        ];
+        let split = |d: &str| {
+            Some(std::path::PathBuf::from(if d.ends_with("gov") {
+                "/b"
+            } else {
+                "/a"
+            }))
+        };
+        assert_eq!(
+            early_asks(&rooms, SignIn::PerDirectory, &p, split),
+            // army can still move to default (82% is under the ceiling).
+            [("default".to_owned(), 82.0, 3)]
+        );
+        // Under 80%, or with no sessions: no ask.
+        let rooms = [room("default", 79.0, 3), room("idle", 85.0, 0)];
+        assert_eq!(early_asks(&rooms, SignIn::Shared, &p, none), []);
+        // A shared sign-in has no other account to move to.
+        let rooms = [room("default", 80.0, 2)];
+        assert_eq!(early_asks(&rooms, SignIn::Shared, &p, none).len(), 1);
+        // pass raises it once per ASK_AGAIN_SECS.
+        let f = Fake::new(&[]);
+        let mut memo = Memo::default();
+        let o = opts(SignIn::Shared);
+        let done = pass(&f, &[], &rooms, &mut memo, &o);
+        assert_eq!(
+            done,
+            vec![Done::EarlyAsk {
+                account: "default".into(),
+                used: 80,
+                sessions: 2
+            }]
+        );
+        assert!(line("m", &done[0]).contains("before it fills"));
+        assert_eq!(pass(&f, &[], &rooms, &mut memo, &o), []);
     }
 
     #[test]
