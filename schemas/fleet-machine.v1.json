@@ -9,6 +9,17 @@
       "type": "integer",
       "format": "int64"
     },
+    "capacity": {
+      "description": "What it has room for (45.7).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Capacity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "machine": {
       "description": "The machine that wrote it; the file is named for it.",
       "type": "string"
@@ -31,6 +42,86 @@
     "top"
   ],
   "$defs": {
+    "AccountRoom": {
+      "description": "One account's room in a heartbeat.",
+      "type": "object",
+      "properties": {
+        "maxed": {
+          "description": "A limit is used up.",
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "description": "Its short name (`default`, `<name>` of `~/.claude-acct-<name>`).",
+          "type": "string"
+        },
+        "sessions": {
+          "description": "Live sessions on it.",
+          "type": "integer",
+          "format": "uint",
+          "default": 0,
+          "minimum": 0
+        },
+        "used_percent": {
+          "description": "The fullest limit's used percent, when read.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Capacity": {
+      "description": "What a machine has room for (design 45.7), carried in its heartbeat.",
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "description": "Each harness account and its room (31.2).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccountRoom"
+          }
+        },
+        "critical": {
+          "description": "Its headroom is critical: load, memory or disk (30.8).",
+          "type": "boolean"
+        },
+        "free_disk_gib": {
+          "description": "Free disk under its home directory, GiB.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "lanes": {
+          "description": "Lanes it holds now: its unexpired leases.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "load_per_core": {
+          "description": "Load over 5 minutes per core.",
+          "type": "number",
+          "format": "double"
+        },
+        "slots": {
+          "description": "Lanes it runs at once: `fleet.slots`, or a quarter of its cores.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "slots",
+        "lanes",
+        "free_disk_gib",
+        "critical",
+        "load_per_core"
+      ]
+    },
     "Disk": {
       "description": "One mounted filesystem.",
       "type": "object",

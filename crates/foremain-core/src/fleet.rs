@@ -116,6 +116,9 @@ pub struct MachineFile {
     pub at: i64,
     /// Its sessions and resources, as `top --json` prints them.
     pub top: Snapshot,
+    /// What it has room for (45.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<Capacity>,
 }
 
 /// Whether a machine is heard from (design 45.3).
@@ -135,6 +138,108 @@ pub fn liveness(at: i64, now: i64, severed_after: i64) -> Liveness {
     } else {
         Liveness::Live(age)
     }
+}
+
+/// What a machine has room for (design 45.7), carried in its heartbeat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Capacity {
+    /// Lanes it runs at once: `fleet.slots`, or a quarter of its cores.
+    pub slots: u32,
+    /// Lanes it holds now: its unexpired leases.
+    pub lanes: u32,
+    /// Free disk under its home directory, GiB.
+    pub free_disk_gib: u64,
+    /// Its headroom is critical: load, memory or disk (30.8).
+    pub critical: bool,
+    /// Load over 5 minutes per core.
+    pub load_per_core: f64,
+    /// Each harness account and its room (31.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AccountRoom>,
+}
+
+/// One account's room in a heartbeat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AccountRoom {
+    /// Its short name (`default`, `<name>` of `~/.claude-acct-<name>`).
+    pub name: String,
+    /// The fullest limit's used percent, when read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_percent: Option<f64>,
+    /// A limit is used up.
+    #[serde(default)]
+    pub maxed: bool,
+    /// Live sessions on it.
+    #[serde(default)]
+    pub sessions: usize,
+}
+
+/// The default slot count: a quarter of the cores, at least one.
+pub fn default_slots(cores: u32) -> u32 {
+    (cores / 4).max(1)
+}
+
+impl Capacity {
+    /// Free slots.
+    pub fn free_slots(&self) -> u32 {
+        self.slots.saturating_sub(self.lanes)
+    }
+
+    /// The most room of any account under `ceiling` percent that is not
+    /// maxed: 100 minus its used percent. 0 when none has room or none was
+    /// read.
+    pub fn account_room(&self, ceiling: f64) -> f64 {
+        self.accounts
+            .iter()
+            .filter(|a| !a.maxed)
+            .filter_map(|a| a.used_percent)
+            .filter(|u| *u < ceiling)
+            .map(|u| 100.0 - u)
+            .fold(0.0, f64::max)
+    }
+}
+
+/// Where each lane goes (design 45.7): `(lane, Some(machine))`, or `None`
+/// when no candidate has room. A candidate is live (the caller passes only
+/// live machines), not critical, has `min_disk_gib` free and a free slot.
+/// Each lane goes to the candidate with the most free slots, then the most
+/// account room, then the lowest load per core, then the name; no machine
+/// takes more lanes than it has free slots.
+pub fn place(
+    lanes: &[String],
+    machines: &[(String, Capacity)],
+    min_disk_gib: u64,
+    ceiling: f64,
+) -> Vec<(String, Option<String>)> {
+    let mut free: Vec<(&str, &Capacity, u32)> = machines
+        .iter()
+        .filter(|(_, c)| !c.critical && c.free_disk_gib >= min_disk_gib)
+        .map(|(m, c)| (m.as_str(), c, c.free_slots()))
+        .collect();
+    lanes
+        .iter()
+        .map(|lane| {
+            let best = free.iter_mut().filter(|(_, _, f)| *f > 0).max_by(|a, b| {
+                a.2.cmp(&b.2)
+                    .then(
+                        a.1.account_room(ceiling)
+                            .partial_cmp(&b.1.account_room(ceiling))
+                            .unwrap_or(std::cmp::Ordering::Equal),
+                    )
+                    .then(
+                        b.1.load_per_core
+                            .partial_cmp(&a.1.load_per_core)
+                            .unwrap_or(std::cmp::Ordering::Equal),
+                    )
+                    .then(b.0.cmp(a.0))
+            });
+            let to = best.map(|t| {
+                t.2 -= 1;
+                t.0.to_owned()
+            });
+            (lane.clone(), to)
+        })
+        .collect()
 }
 
 /// The version of [`Lease`].
@@ -442,5 +547,65 @@ mod tests {
         assert!(l.lists_branch("git@example.org:acme/widgets.git", "track/x"));
         assert!(!l.lists_branch("git@example.org:acme/widgets.git", "main"));
         assert!(lane_name_ok("fix-x_2.b") && !lane_name_ok("../x") && !lane_name_ok("a/b"));
+    }
+
+    fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
+        Capacity {
+            slots,
+            lanes,
+            free_disk_gib: 100,
+            critical: false,
+            load_per_core: load,
+            accounts: vec![AccountRoom {
+                name: "default".into(),
+                used_percent: Some(used),
+                maxed: false,
+                sessions: 0,
+            }],
+        }
+    }
+
+    #[test]
+    fn lanes_go_to_free_slots_then_account_room_then_load() {
+        let lanes: Vec<String> = ["l1", "l2", "l3", "l4"].map(String::from).to_vec();
+        let machines = vec![
+            ("host-b".to_owned(), cap(2, 0, 50.0, 0.1)),
+            ("host-c".to_owned(), cap(2, 0, 20.0, 0.9)),
+            ("host-d".to_owned(), cap(1, 1, 0.0, 0.0)),
+        ];
+        let p = place(&lanes, &machines, 20, 90.0);
+        let to: Vec<Option<&str>> = p.iter().map(|(_, m)| m.as_deref()).collect();
+        // Equal free slots: host-c has more account room; then they
+        // alternate as slots fill; host-d has none free; l4 finds no room.
+        assert_eq!(
+            to,
+            vec![
+                Some("host-c"),
+                Some("host-b"),
+                Some("host-c"),
+                Some("host-b")
+            ]
+        );
+        let p = place(&["x".to_owned()], &machines[2..], 20, 90.0);
+        assert_eq!(p[0].1, None);
+    }
+
+    #[test]
+    fn a_critical_or_full_machine_takes_no_lane() {
+        let mut critical = cap(4, 0, 0.0, 0.0);
+        critical.critical = true;
+        let mut full = cap(4, 0, 0.0, 0.0);
+        full.free_disk_gib = 5;
+        let m = vec![("host-b".to_owned(), critical), ("host-c".to_owned(), full)];
+        assert_eq!(place(&["x".to_owned()], &m, 20, 90.0)[0].1, None);
+        assert_eq!(default_slots(48), 12);
+        assert_eq!(default_slots(2), 1);
+        // An account over the ceiling or maxed gives no room.
+        let mut c = cap(1, 0, 95.0, 0.0);
+        assert_eq!(c.account_room(90.0), 0.0);
+        c.accounts[0].used_percent = Some(30.0);
+        assert_eq!(c.account_room(90.0), 70.0);
+        c.accounts[0].maxed = true;
+        assert_eq!(c.account_room(90.0), 0.0);
     }
 }
