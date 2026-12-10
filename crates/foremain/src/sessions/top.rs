@@ -450,11 +450,12 @@ fn job_line(
     Line::from(spans)
 }
 
-/// Accounts on one computer at [`limits::EARLY_ASK_PCT`] or more whose
-/// sessions have no other account with room there: the accounts the
-/// keeper's early ask names (design 31.9). `count` gives the sessions on
-/// an account. Which accounts share `projects/` is not known from here, so
-/// every account counts as a place to move.
+/// Accounts on one computer at [`limits::EARLY_ASK_PCT`] or more, with
+/// sessions, and no other account on that computer under the ceiling and
+/// the lane cap (`limits::early_asks` with per-directory sign-ins). `count`
+/// gives the sessions on an account. The keeper's early ask (design 31.9)
+/// can name more: it knows its computer's sign-in kind (a shared sign-in
+/// has nowhere to move at all) and which accounts share `projects/`.
 fn nowhere_to_move(c: &Cache, count: impl Fn(&str) -> usize) -> std::collections::BTreeSet<String> {
     let rooms = limits::rooms_counted(c, count);
     limits::early_asks(
@@ -1315,8 +1316,6 @@ mod tests {
     const NOW: i64 = 1_800_000_000;
     const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sessions/top");
 
-    /// The recorded fixture: three computers' `top --json` documents, as the
-    /// view reads them over SSH.
     #[test]
     fn the_accounts_table_names_each_accounts_sessions_and_flags_nowhere_to_move() {
         let mut st = fixture();
@@ -1362,6 +1361,8 @@ mod tests {
         assert!(narrow.iter().all(|l| l.chars().count() <= 70), "{narrow:?}");
     }
 
+    /// The recorded fixture: three computers' `top --json` documents, as the
+    /// view reads them over SSH.
     fn fixture() -> TopState {
         let mut st = TopState {
             me: "laptop".into(),
