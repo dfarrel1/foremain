@@ -15,7 +15,6 @@ pub mod collect;
 pub mod diff;
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -295,9 +294,19 @@ pub fn top_habit(md: &str) -> String {
     line.chars().take(300).collect()
 }
 
-fn post(ctx: &Ctx, bus: Option<&str>, level: &str, to: Option<&str>, msg: &str) {
+fn post(
+    err: &mut dyn std::io::Write,
+    ctx: &Ctx,
+    bus: Option<&str>,
+    level: &str,
+    to: Option<&str>,
+    msg: &str,
+) {
     let Some(bus) = bus else {
-        eprintln!("foremain review inchworm: no bus configured; not posted: {msg}");
+        crate::say!(
+            err,
+            "foremain review inchworm: no bus configured; not posted: {msg}"
+        );
         return;
     };
     let r = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)).and_then(|o| {
@@ -315,37 +324,37 @@ fn post(ctx: &Ctx, bus: Option<&str>, level: &str, to: Option<&str>, msg: &str) 
         )
     });
     match r {
-        Ok(ev) => eprintln!("posted {} on bus {bus}", ev.id),
-        Err(e) => eprintln!("foremain review inchworm: bus {bus}: {e}"),
+        Ok(ev) => crate::say!(err, "posted {} on bus {bus}", ev.id),
+        Err(e) => crate::say!(err, "foremain review inchworm: bus {bus}: {e}"),
     }
 }
 
-fn fail(msg: &str) -> ExitCode {
-    eprintln!("foremain review inchworm: {msg}");
-    ExitCode::FAILURE
+fn fail(err: &mut dyn std::io::Write, msg: &str) -> u8 {
+    crate::say!(err, "foremain review inchworm: {msg}");
+    1
 }
 
 /// Run `foremain review`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match m.subcommand() {
-        Some(("inchworm", im)) => inchworm(im),
-        Some(_) => ExitCode::from(2),
-        None => diff::run(m),
+        Some(("inchworm", im)) => inchworm(im, sys, io),
+        Some(_) => 2,
+        None => diff::run(m, sys, io),
     }
 }
 
 #[allow(clippy::too_many_lines)]
-fn inchworm(m: &ArgMatches) -> ExitCode {
-    let ctx = match Ctx::from_process() {
+fn inchworm(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let ctx = match Ctx::from_repo(sys) {
         Ok(c) => c,
-        Err(e) => return fail(&e),
+        Err(e) => return fail(io.err, &e),
     };
     let cfg = match load(
         &crate::user_config::load(ctx.env.vars()),
         m.get_one::<String>("config").map(Path::new),
     ) {
         Ok(c) => c,
-        Err(e) => return fail(&e),
+        Err(e) => return fail(io.err, &e),
     };
     let hours = m
         .get_one::<f64>("hours")
@@ -353,7 +362,7 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         .or(cfg.hours)
         .unwrap_or(24.0);
     if hours.is_nan() || hours <= 0.0 {
-        return fail("--hours must be above 0");
+        return fail(io.err, "--hours must be above 0");
     }
     let date = foremain_core::time::utc_seconds(ctx.now)[..10].to_owned();
     let expand = |p: &str| collect::expand(p, &ctx.home, &date);
@@ -363,7 +372,7 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         .or_else(|| cfg.out_dir.as_deref().map(expand))
         .unwrap_or_else(|| ctx.state.join("review/inchworm"));
     if let Err(e) = std::fs::create_dir_all(&out) {
-        return fail(&format!("{}: {e}", out.display()));
+        return fail(io.err, &format!("{}: {e}", out.display()));
     }
     let bus = cfg.bus.clone().or_else(|| ctx.config.bus.clone());
     #[allow(clippy::cast_possible_truncation)]
@@ -382,9 +391,10 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
     let bundle_path = out.join(format!("bundle-{date}.md"));
     let text = collect::bundle(&sources, &w);
     if let Err(e) = std::fs::write(&bundle_path, &text) {
-        return fail(&format!("{}: {e}", bundle_path.display()));
+        return fail(io.err, &format!("{}: {e}", bundle_path.display()));
     }
-    eprintln!(
+    crate::say!(
+        io.err,
         "bundle {} ({} bytes, {} sources)",
         bundle_path.display(),
         text.len(),
@@ -408,7 +418,7 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
     let harness = cfg.harness.as_deref().unwrap_or("claude-code");
     let argv = match harness_argv(harness, &pr, cfg.max_turns.unwrap_or(80)) {
         Ok(a) => a,
-        Err(e) => return fail(&e),
+        Err(e) => return fail(io.err, &e),
     };
     let chosen = pick_account(&ctx, harness, cfg.ceiling_pct.unwrap_or(90.0));
     let why = match &chosen {
@@ -416,17 +426,19 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         Pick::Use { name, used, .. } => format!("account {name} at {used:.0}%"),
     };
     if m.get_flag("dry-run") {
-        println!("{pr}");
-        eprintln!(
+        crate::say!(io.out, "{pr}");
+        crate::say!(
+            io.err,
             "would run {harness} ({why}); writes {} and {}",
             html.display(),
             md.display()
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
     let to = cfg.notify_to.as_deref();
     if let Pick::Full(w) = &chosen {
         post(
+            io.err,
             &ctx,
             bus.as_deref(),
             "warn",
@@ -437,8 +449,8 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
                 bundle_path.display()
             ),
         );
-        eprintln!("not running: {w}");
-        return ExitCode::from(2);
+        crate::say!(io.err, "not running: {w}");
+        return 2;
     }
     let workdir = cfg.workdir.as_deref().map_or_else(|| out.clone(), expand);
     let mut cmd = foremain_sys::proc::Cmd::new(&argv[0])
@@ -456,7 +468,7 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         };
     }
     let log = out.join(format!("run-{date}.log"));
-    eprintln!("running {harness} ({why}); log {}", log.display());
+    crate::say!(io.err, "running {harness} ({why}); log {}", log.display());
     let (rc, body) = match cmd.run() {
         Outcome::Success(o) => ("0".to_owned(), format!("{}{}", o.stdout, o.stderr)),
         Outcome::Failed(o) => (
@@ -474,11 +486,12 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
         Outcome::Error(e) => ("error".into(), format!("{e}\n")),
     };
     if let Err(e) = std::fs::write(&log, body) {
-        eprintln!("foremain review inchworm: {}: {e}", log.display());
+        crate::say!(io.err, "foremain review inchworm: {}: {e}", log.display());
     }
     let page_md = std::fs::read_to_string(&md).ok();
     if !html.is_file() || page_md.is_none() {
         post(
+            io.err,
             &ctx,
             bus.as_deref(),
             "warn",
@@ -490,12 +503,13 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
                 bundle_path.display()
             ),
         );
-        return fail(&format!(
-            "no page written (exit {rc}); log {}",
-            log.display()
-        ));
+        return fail(
+            io.err,
+            &format!("no page written (exit {rc}); log {}", log.display()),
+        );
     }
     post(
+        io.err,
         &ctx,
         bus.as_deref(),
         "info",
@@ -507,8 +521,8 @@ fn inchworm(m: &ArgMatches) -> ExitCode {
             top_habit(page_md.as_deref().unwrap_or(""))
         ),
     );
-    println!("{}\n{}", html.display(), md.display());
-    ExitCode::SUCCESS
+    crate::say!(io.out, "{}\n{}", html.display(), md.display());
+    0
 }
 
 // ── the keeper's daily start ──

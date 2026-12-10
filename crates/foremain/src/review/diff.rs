@@ -9,8 +9,7 @@
 //! Exit 0 on `verdict: ready` with no `must` finding, 2 on `verdict: not
 //! ready` or a `must`, 1 when the review itself failed or gave no verdict.
 
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::path::Path;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -174,21 +173,21 @@ pub fn argv(
     v
 }
 
-fn refuse(what: &str, why: &str, fix: &str) -> ExitCode {
+fn refuse(err: &mut dyn std::io::Write, what: &str, why: &str, fix: &str) -> u8 {
     let r =
         foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
-    eprintln!("{}", r.render("review"));
-    ExitCode::from(r.exit().code())
+    crate::say!(err, "{}", r.render("review"));
+    r.exit().code()
 }
 
 /// Run `foremain review`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let harness = m
         .get_one::<String>("harness")
         .map_or("codex", String::as_str);
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let Some(tree) = facts::tree_of(&cwd) else {
+    let Some(tree) = facts::tree_of(&sys.cwd) else {
         return refuse(
+            io.err,
             "this directory is not in a git work tree",
             "the review reads the diff of a change",
             "cd into the worktree of the change, then run foremain review again",
@@ -207,6 +206,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         (Ok(s), Ok(d)) => (s, d),
         (Err(e), _) | (_, Err(e)) => {
             return refuse(
+                io.err,
                 &format!("could not diff against {base}"),
                 &e,
                 "name a base that exists: foremain review --base <ref> (fetch it first if it is a remote branch)",
@@ -215,6 +215,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     if diff.trim().is_empty() {
         return refuse(
+            io.err,
             &format!("nothing to review: the work tree does not differ from {base}"),
             "a review compares a change with its spec",
             "commit or make the change first, or pass --base <ref> for an older base",
@@ -236,11 +237,12 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         &p,
     );
     if m.get_flag("dry-run") {
-        println!("{}", serde_json::Value::from(args));
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "{}", serde_json::Value::from(args));
+        return 0;
     }
     let Some(before) = tree_hash(&top) else {
         return refuse(
+            io.err,
             "could not read the work tree's state",
             "the review checks that the reviewer changed nothing, by hashing the tree before and after",
             "run git status in the worktree and fix what it reports",
@@ -253,15 +255,16 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         .run();
     if tree_hash(&top).as_deref() != Some(before.as_str()) {
         if let Outcome::Success(o) | Outcome::Failed(o) = &outcome {
-            print!("{}", o.stdout);
+            let _ = write!(io.out, "{}", o.stdout);
         }
         return refuse(
+            io.err,
             "the reviewer changed the work tree",
             "a review must be read-only; its changes are not reviewed work",
             "inspect with git status and git diff, and discard what the reviewer wrote before going on",
         );
     }
-    report(outcome, &args[0])
+    report(outcome, &args[0], io)
 }
 
 /// The reviewer's verdict: `Some(true)` on a last `verdict: ready` with no
@@ -282,14 +285,15 @@ pub fn verdict(answer: &str) -> Option<bool> {
 }
 
 /// The review turn's result: its findings on success, else what went wrong.
-fn report(outcome: Outcome, program: &str) -> ExitCode {
+fn report(outcome: Outcome, program: &str, io: &mut crate::repo::Io<'_>) -> u8 {
     match outcome {
         Outcome::Success(o) => {
-            print!("{}", o.stdout);
+            let _ = write!(io.out, "{}", o.stdout);
             match verdict(&o.stdout) {
-                Some(true) => ExitCode::SUCCESS,
-                Some(false) => ExitCode::from(NOT_READY),
+                Some(true) => 0,
+                Some(false) => NOT_READY,
                 None => refuse(
+                    io.err,
                     "the review turn gave no verdict",
                     "a review passes only on `verdict: ready` with no `must` finding; anything else is unchecked",
                     "run foremain review again; if the harness keeps answering without a verdict, review the change by hand",
@@ -297,24 +301,28 @@ fn report(outcome: Outcome, program: &str) -> ExitCode {
             }
         }
         Outcome::Failed(o) => {
-            print!("{}", o.stdout);
+            let _ = write!(io.out, "{}", o.stdout);
             refuse(
+                io.err,
                 &format!("the review turn exited {:?}", o.code),
                 o.stderr.trim(),
                 "read the harness's message above; check it is signed in, then run foremain review again",
             )
         }
         Outcome::NotFound => refuse(
+            io.err,
             &format!("{program} was not found"),
             "the review runs in a headless turn of that harness",
             "install it, or pass --program <path>, or use the other --harness",
         ),
         Outcome::TimedOut(_) => refuse(
+            io.err,
             "the review turn ran past 30 minutes and was stopped",
             "a review that long is stuck",
             "review a smaller change, or name the spec with --spec",
         ),
         Outcome::Error(e) => refuse(
+            io.err,
             "the review turn could not start",
             &e.to_string(),
             "run foremain doctor",

@@ -520,7 +520,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Read-only review of this change (design 15.2); model reviews of the day's records against a doctrine (design 15.10)",
         verbs: &["inchworm"],
         command: |_| review::command(),
-        run: |m, _, _| Code::Process(review::run(m)),
+        run: |m, ctx, io| Code::Injected(review::run(m, ctx, io)),
     },
     CommandSpec {
         name: "inchworm",
