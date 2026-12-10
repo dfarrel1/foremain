@@ -4,6 +4,7 @@
 //! catalog file (a pass verifies the entries it checks, a failure marks them
 //! drifted). The claims themselves are never changed by a run.
 
+use foremain_adapters::HarnessExt as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -282,10 +283,9 @@ pub fn run_one(name: &str, ctx: &Ctx) -> Outcome {
 type Check = (Verdict, String, Option<String>);
 
 fn default_transcripts() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(d).join("projects"));
-    }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude").join("projects"))
+    foremain_adapters::Harness::ClaudeCode
+        .config_dir(&|k| std::env::var(k).ok())
+        .map(|d| d.join("projects"))
 }
 
 /// A scratch directory removed on drop.

@@ -55,6 +55,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     transcript: None,
     skills_dir: None,
     scratch_root: None,
+    config_dir: Some(crate::harness::ConfigDir {
+        var: "HERMES_HOME",
+        under_home: ".hermes",
+    }),
 };
 
 /// The Hermes Agent version whose hook format this adapter targets.

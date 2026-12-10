@@ -13,7 +13,7 @@ const ALLOWED: &[(&str, usize)] = &[
     ("adapter_cmd.rs", 12),
     ("adapter_cmd/t3.rs", 1),
     ("bus_status.rs", 1),
-    ("canary_cmd.rs", 2),
+    ("canary_cmd.rs", 1),
     ("config_golden.rs", 1),
     ("dag/read.rs", 2),
     ("doctor.rs", 1),
@@ -23,9 +23,9 @@ const ALLOWED: &[(&str, usize)] = &[
     ("skills_install.rs", 2),
     ("team_cmd.rs", 3),
     ("tools/coldstart.rs", 1),
-    ("tools/scratch.rs", 3),
+    ("tools/scratch.rs", 2),
     ("track_start.rs", 1),
-    ("usage.rs", 2),
+    ("usage.rs", 1),
     ("wait_cmd.rs", 2),
 ];
 
