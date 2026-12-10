@@ -431,16 +431,24 @@ fn store_for_hook(vars: &Vars) -> Option<Store> {
 /// sync; `None` when nothing stands in the way.
 pub fn branch_refusal(vars: &Vars, remote_url: &str, branch: &str) -> Option<String> {
     let store = store_for_hook(vars)?;
-    store
+    let now = i64::try_from(crate::tools::common::now_secs()).unwrap_or(i64::MAX);
+    let l = store
         .leases()
         .into_iter()
-        .find(|l| l.owner != store.machine && l.lists_branch(remote_url, branch))
-        .map(|l| {
-            format!(
-                "lane {} lists {branch}, and {} holds that lane's lease (generation {}, expires {})\nwhy: one machine works a lane at a time; this is the fleet store as of this machine's last sync (design 45.4)\nfix: foremain lane show {}; once the lease has expired, foremain lane take {} takes it here",
-                l.lane, l.owner, l.generation, l.expires_at, l.lane, l.lane
-            )
-        })
+        .find(|l| l.lists_branch(remote_url, branch))?;
+    if l.owner != store.machine {
+        return Some(format!(
+            "lane {} lists {branch}, and {} holds that lane's lease (generation {}, expires {})\nwhy: one machine works a lane at a time; this is the fleet store as of this machine's last sync (design 45.4)\nfix: foremain lane show {}; once the lease has expired, foremain lane take {} takes it here",
+            l.lane, l.owner, l.generation, l.expires_at, l.lane, l.lane
+        ));
+    }
+    if l.expired(now) {
+        return Some(format!(
+            "lane {} lists {branch}, and this machine's lease on it expired at {}\nwhy: while a lease is expired another machine may have taken the lane; a machine checks the lease before it resumes (design 45.4)\nfix: foremain fleet sync, then foremain lane take {} renews it when no other machine took it",
+            l.lane, l.expires_at, l.lane
+        ));
+    }
+    None
 }
 
 /// The refusal of a push whose pre-push standard input is `refs`, to the
@@ -649,14 +657,14 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
 /// A session row as a heartbeat carries it: its text through the
 /// redaction of design 39.6, since the store is a git branch whose history
 /// keeps every version (45.10).
-pub fn redacted(r: foremain_core::session_view::Row) -> foremain_core::session_view::Row {
+pub fn redacted(r: Row) -> Row {
     // Every string, as the phone surface redacts its output (serve), then
     // the fields that name the session rather than describe it put back.
     let Ok(mut v) = serde_json::to_value(&r) else {
         return r;
     };
     foremain_core::redact::json_strings(&mut v, &foremain_core::redact::text);
-    let Ok(mut out) = serde_json::from_value::<foremain_core::session_view::Row>(v) else {
+    let Ok(mut out) = serde_json::from_value::<Row>(v) else {
         return r;
     };
     out.machine = r.machine;
@@ -728,7 +736,7 @@ mod tests {
 
     #[test]
     fn heartbeat_rows_are_redacted() {
-        let row: foremain_core::session_view::Row = serde_json::from_value(serde_json::json!({
+        let row: Row = serde_json::from_value(serde_json::json!({
             "machine": "host-a", "harness": "claude-code", "session_id": "s1",
             "label": "x", "state": "idle", "named": false, "cwd": "/w",
             "active": 0, "spoke": 0,
