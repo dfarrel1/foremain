@@ -9,7 +9,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgMatches, Command};
@@ -349,28 +348,32 @@ pub fn command() -> Command {
         )
 }
 
-pub(crate) fn usage_error(verb: &str, msg: &str) -> ExitCode {
-    eprintln!("foremain wait {verb}: {msg}");
-    ExitCode::from(2)
+fn usage_error(err: &mut dyn std::io::Write, verb: &str, msg: &str) -> u8 {
+    crate::say!(err, "foremain wait {verb}: {msg}");
+    2
 }
 
 /// Run `foremain wait ...`.
-pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
     let Some(limit) = s(vm, "timeout")
         .and_then(foremain_core::inchworm_gate::parse_duration)
         .map(Duration::from_secs)
     else {
-        return usage_error(verb, "--timeout takes a duration such as 90s, 25m or 2h");
+        return usage_error(
+            io.err,
+            verb,
+            "--timeout takes a duration such as 90s, 25m or 2h",
+        );
     };
     let quick = Backoff {
         first: Duration::from_secs(2),
         cap: Duration::from_secs(30),
     };
     let (mut probe, every): (Box<dyn FnMut() -> Result<Seen, String>>, Backoff) = match verb {
-        "pr" => match pr_probe(vm, &sys.vars) {
+        "pr" => match pr_probe(vm, sys, io.err) {
             Ok(p) => (
                 p,
                 Backoff {
@@ -382,7 +385,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
         },
         "job" => {
             let name = s(vm, "name").unwrap_or_default().to_owned();
-            let root = s(vm, "dir").map_or_else(jobs_dir, PathBuf::from);
+            let root = s(vm, "dir").map_or_else(|| jobs_dir(&sys.vars), PathBuf::from);
             let dir = root.join(&name);
             (Box::new(move || Ok(job_seen(&dir, &name))), quick)
         }
@@ -390,49 +393,40 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx) -> ExitCode {
             let path = PathBuf::from(s(vm, "path").unwrap_or_default());
             let re = match s(vm, "match").map(Regex::new).transpose() {
                 Ok(r) => r,
-                Err(e) => return usage_error(verb, &format!("--match: {e}")),
+                Err(e) => return usage_error(io.err, verb, &format!("--match: {e}")),
             };
             (Box::new(move || Ok(file_seen(&path, re.as_ref()))), quick)
         }
         "bus" => match bus_probe(vm) {
             Ok(p) => (p, quick),
-            Err(e) => return usage_error(verb, &e),
+            Err(e) => return usage_error(io.err, verb, &e),
         },
-        _ => return ExitCode::from(2),
+        _ => return 2,
     };
     let end = poll(&mut probe, every, limit, &mut Real(Instant::now()));
     match &end {
-        End::Done(l) | End::Bad(l) => println!("{l}"),
-        End::TimedOut(l) => println!(
+        End::Done(l) | End::Bad(l) => crate::say!(io.out, "{l}"),
+        End::TimedOut(l) => crate::say!(
+            io.out,
             "timed out after {}: {l}",
             s(vm, "timeout").unwrap_or_default()
         ),
-        End::Failed(e) => eprintln!("foremain wait {verb}: {e}"),
+        End::Failed(e) => crate::say!(io.err, "foremain wait {verb}: {e}"),
     }
-    ExitCode::from(end.code())
+    end.code()
 }
 
-fn jobs_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("FOREMAIN_JOBS_DIR").filter(|d| !d.is_empty()) {
+fn jobs_dir(vars: &foremain_sys::ctx::Vars) -> PathBuf {
+    if let Some(d) = vars.get("FOREMAIN_JOBS_DIR") {
         return PathBuf::from(d);
     }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("state/jobs")
+    PathBuf::from(vars.raw("HOME").unwrap_or_default()).join("state/jobs")
 }
 
 pub(crate) type Probe = Box<dyn FnMut() -> Result<Seen, String>>;
 
 /// The forge for `--remote` (else the first remote), or the GitHub
 /// repository `--repo` or `GH_REPO` names, as in `closeout check`.
-pub(crate) fn detect(
-    m: &ArgMatches,
-    verb: &str,
-    vars: &foremain_sys::ctx::Vars,
-) -> Result<Detected, ExitCode> {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    detect_at(m, verb, &cwd, vars, &mut std::io::stderr()).map_err(ExitCode::from)
-}
-
-/// [`detect`] for a command that runs with a `Ctx` and writes to an `Io`.
 pub(crate) fn detect_in(
     m: &ArgMatches,
     verb: &str,
@@ -469,8 +463,12 @@ fn detect_at(
         .map_err(|e| fail(err, &e.to_string()))
 }
 
-fn pr_probe(m: &ArgMatches, vars: &foremain_sys::ctx::Vars) -> Result<Probe, ExitCode> {
-    let d = detect(m, "wait pr", vars)?;
+fn pr_probe(
+    m: &ArgMatches,
+    sys: &crate::repo::Ctx,
+    err: &mut dyn std::io::Write,
+) -> Result<Probe, u8> {
+    let d = detect_in(m, "wait pr", sys, err)?;
     let which = s(m, "pr").unwrap_or_default().to_owned();
     let checks = s(m, "until") == Some("checks");
     let protected = d.forge.support(Op::ProtectionGet) == Support::Full;
