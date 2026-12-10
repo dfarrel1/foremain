@@ -1,0 +1,258 @@
+//! A simulated fleet (design 45, step FL7): three machines share one
+//! fleet store on a local remote, each driven only by its keeper. One
+//! stops writing its heartbeat; the first live machine proposes and (by
+//! policy) applies the move; the leases move; each target starts its lane;
+//! the silent machine returns, stands down, and rescues its unpushed work.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Machine {
+    root: PathBuf,
+}
+
+impl Machine {
+    fn new(base: &Path, name: &str, remote: &Path) -> Self {
+        let root = base.join(name);
+        let config = root.join("config/foremain");
+        std::fs::create_dir_all(&config).unwrap();
+        // Seconds instead of minutes and hours, so the test runs in a few
+        // seconds of real time.
+        std::fs::write(
+            config.join("config.yaml"),
+            format!(
+                "machine: {name}\nfleet:\n  repo: {}\n  heartbeat: 1s\n  severed_after: 3s\n  failover_after: 5s\n  lease_ttl: 30m\n  auto_approve: true\n  launch: false\n  slots: 1\n  min_disk_gib: 0\n",
+                remote.display()
+            ),
+        )
+        .unwrap();
+        let bus = root.join("config/agent-bus");
+        std::fs::create_dir_all(&bus).unwrap();
+        std::fs::write(bus.join("config.yaml"), format!("machine: {name}\n")).unwrap();
+        Self { root }
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let o = Command::new(env!("CARGO_BIN_EXE_foremain"))
+            .args(args)
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("HOME", self.root.join("home"))
+            .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env("XDG_STATE_HOME", self.root.join("state"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        (
+            o.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    }
+
+    /// One keeper pass, as the keeper unit runs it.
+    fn keeper(&self) -> String {
+        let (code, _, err) =
+            self.run(&["sessions", "keeper", "run", "--once", "--terminal", "tmux"]);
+        assert_eq!(code, 0, "{err}");
+        err
+    }
+
+    fn lease(&self, lane: &str) -> String {
+        let (code, out, err) = self.run(&["lane", "show", lane]);
+        assert_eq!(code, 0, "{err}");
+        out
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let o = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn wait_secs(n: u64) {
+    std::thread::sleep(std::time::Duration::from_secs(n));
+}
+
+/// The fleet remote, the lane's project with `track/x` and `track/y`,
+/// three machines, and host-c carrying both lanes with one commit on fix-x
+/// it has not pushed.
+fn fleet(tmp: &tempfile::TempDir) -> (Machine, Machine, Machine, PathBuf) {
+    let remote = tmp.path().join("fleet.git");
+    git(
+        tmp.path(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    let project = tmp.path().join("project.git");
+    git(
+        tmp.path(),
+        &["init", "-q", "--bare", project.to_str().unwrap()],
+    );
+    let seed = tmp.path().join("seed");
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&seed, &["init", "-q", "-b", "main"]);
+    std::fs::write(seed.join("README"), "x\n").unwrap();
+    git(&seed, &["add", "README"]);
+    git(
+        &seed,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "one",
+        ],
+    );
+    git(
+        &seed,
+        &[
+            "push",
+            "-q",
+            project.to_str().unwrap(),
+            "main:main",
+            "main:track/x",
+            "main:track/y",
+        ],
+    );
+    let proj = project.to_str().unwrap();
+
+    let a = Machine::new(tmp.path(), "host-a", &remote);
+    let b = Machine::new(tmp.path(), "host-b", &remote);
+    let c = Machine::new(tmp.path(), "host-c", &remote);
+
+    // host-c carries two lanes and has work on one it has not pushed.
+    for (lane, branch) in [("fix-x", "track/x"), ("fix-y", "track/y")] {
+        let (code, _, err) = c.run(&["lane", "take", lane, "--repo", proj, "--branch", branch]);
+        assert_eq!(code, 0, "{err}");
+    }
+    let (code, _, err) = c.run(&["lane", "start", "fix-x", "--no-launch"]);
+    assert_eq!(code, 0, "{err}");
+    let work = c.root.join("state/foremain/lanes/fix-x");
+    std::fs::write(work.join("done.txt"), "half\n").unwrap();
+    git(&work, &["add", "done.txt"]);
+    git(
+        &work,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "half of the fix",
+        ],
+    );
+
+    (a, b, c, project)
+}
+
+#[test]
+fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_return() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b, c, project) = fleet(&tmp);
+
+    // Every machine's keeper writes its heartbeat.
+    for m in [&c, &a, &b] {
+        m.keeper();
+    }
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert_eq!(out.matches(" live ").count(), 3, "{out}");
+
+    // host-c goes silent. The others' keepers carry on each second: once
+    // host-c has been silent past failover_after, host-a, the first live
+    // name, proposes and applies the move, and each lane goes to a machine
+    // with a free slot.
+    let (mut log_a, mut log_b) = (String::new(), String::new());
+    for _ in 0..8 {
+        wait_secs(1);
+        log_a.push_str(&a.keeper());
+        log_b.push_str(&b.keeper());
+    }
+    assert_eq!(
+        log_a
+            .matches("fleet failover: proposed move host-c-")
+            .count(),
+        1,
+        "{log_a}"
+    );
+    assert!(!log_b.contains("proposed move"), "{log_b}");
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert!(out.contains("host-c") && out.contains("severed"), "{out}");
+    assert!(
+        out.contains("2 lane(s) of host-c") && out.contains("applied"),
+        "{out}"
+    );
+    let mut holders = Vec::new();
+    for lane in ["fix-x", "fix-y"] {
+        let show = a.lease(lane);
+        assert!(show.contains("(generation 2)"), "{show}");
+        assert!(
+            show.contains("moved from  host-c by move host-c-"),
+            "{show}"
+        );
+        let holder = if show.contains("holder      host-a") {
+            "host-a"
+        } else {
+            "host-b"
+        };
+        holders.push((lane, holder));
+    }
+    assert_ne!(holders[0].1, holders[1].1, "{holders:?}");
+
+    // Each target's keeper started its lane: the checkout on its branch
+    // and the launcher with the brief.
+    for (lane, holder) in &holders {
+        let m = if *holder == "host-a" { &a } else { &b };
+        let checkout = m.root.join("state/foremain/lanes").join(lane);
+        assert!(checkout.join("README").is_file(), "{lane} on {holder}");
+        let launcher = m
+            .root
+            .join(format!("state/foremain/sessions/launch/lane-{lane}.sh"));
+        assert!(launcher.is_file(), "{lane} on {holder}");
+    }
+
+    // host-c returns: its keeper stands down from both lanes, starts
+    // neither, and pushes the unpushed work of fix-x to its rescue branch.
+    let log_c = c.keeper();
+    assert!(
+        log_c.contains("lane fix-x:")
+            && log_c.contains("rescued 1 branch(es): rescue/host-c/fix-x"),
+        "{log_c}"
+    );
+    assert!(
+        log_c.contains("lane fix-y: another machine holds it now; stood down, nothing to rescue"),
+        "{log_c}"
+    );
+    let rescued = git(&project, &["log", "--format=%s", "rescue/host-c/fix-x"]);
+    assert!(rescued.starts_with("half of the fix\n"), "{rescued}");
+    assert!(!c.root.join("state/foremain/lanes/fix-y").exists());
+    for lane in ["fix-x", "fix-y"] {
+        assert!(!c.lease(lane).contains("holder      host-c"));
+    }
+
+    // The holder of fix-x sees the rescue after its next sync.
+    let holder = holders.iter().find(|(l, _)| *l == "fix-x").unwrap().1;
+    let m = if holder == "host-a" { &a } else { &b };
+    assert_eq!(m.run(&["fleet", "sync"]).0, 0);
+    let (_, out, _) = m.run(&["fleet", "status"]);
+    assert!(
+        out.contains("rescue rescue/host-c/fix-x: lane fix-x from host-c, 1 commit(s)"),
+        "{out}"
+    );
+}

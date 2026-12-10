@@ -561,6 +561,7 @@ pub fn keeper_pass(
         live.push(store.machine.as_str());
     }
     let moves = store.moves();
+    let leases = store.leases();
     if fleet::proposer(&live).as_deref() == Some(store.machine.as_str()) {
         for f in &files {
             if !fleet::failover_due(f.at, now, d.severed_after, d.failover_after) {
@@ -570,6 +571,7 @@ pub fn keeper_pass(
             if moves
                 .iter()
                 .any(|m| m.machine == f.machine && m.last_heard == heard)
+                || !leases.iter().any(|l| l.owner == f.machine)
             {
                 continue;
             }
@@ -595,7 +597,7 @@ pub fn keeper_pass(
             }
         }
     }
-    log.extend(start_moved_lanes(ctx, store, rows));
+    log.extend(start_moved_lanes(ctx, store, rows, config.launch));
     log
 }
 
@@ -653,7 +655,12 @@ fn propose_and_offer(
 
 /// Start each lane leased here by a move that has no session here yet,
 /// once per lease generation.
-fn start_moved_lanes(ctx: &crate::sessions::ctx::Ctx, store: &Store, rows: &[Row]) -> Vec<String> {
+fn start_moved_lanes(
+    ctx: &crate::sessions::ctx::Ctx,
+    store: &Store,
+    rows: &[Row],
+    launch: bool,
+) -> Vec<String> {
     let mut log = Vec::new();
     let marks = ctx.keeper_dir().join("fleet-started");
     for l in store.leases() {
@@ -668,7 +675,7 @@ fn start_moved_lanes(ctx: &crate::sessions::ctx::Ctx, store: &Store, rows: &[Row
             continue;
         }
         let _ = foremain_sys::fsx::ensure_private_dir(&marks);
-        match start_lane(ctx, store, &l, "claude-code", true) {
+        match start_lane(ctx, store, &l, "claude-code", launch) {
             Ok(s) => {
                 let _ = std::fs::write(&mark, b"");
                 log.push(format!(
