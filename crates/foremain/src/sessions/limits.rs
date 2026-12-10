@@ -1054,134 +1054,115 @@ pub fn early_ask_text(shared: bool) -> (&'static str, &'static str, &'static str
     }
 }
 
-/// The ask a pass's result raises, if any.
-fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
-    let session_ask =
-        |session_id: &str, title: String, why: String, options: Vec<String>, if_silent: &str| {
-            let r = foremain_core::ask::Raise {
-                harness: "claude-code".into(),
+/// The text of the ask one result raises.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AskText {
+    /// The session it is about; empty for an account.
+    pub session_id: String,
+    /// One line.
+    pub title: String,
+    /// What happened and what to do.
+    pub why: String,
+    /// The answers offered.
+    pub options: Vec<String>,
+    /// What happens when nobody answers.
+    pub if_silent: String,
+}
+
+/// The ask a pass's result raises on `machine`, if any.
+pub fn ask_text(machine: &str, d: &Done) -> Option<AskText> {
+    let short = |s: &str| s.chars().take(8).collect::<String>();
+    let ask =
+        |session_id: &str, title: String, why: String, options: [&str; 2], if_silent: String| {
+            Some(AskText {
                 session_id: session_id.to_owned(),
-                session: "limit recovery".into(),
-                machine: ctx.machine.clone(),
-                repo: None,
                 title,
                 why,
-                options,
-                if_silent: if_silent.into(),
-                attribution: foremain_core::team::Attribution::default(),
-                route: "self".into(),
-            };
-            if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-                eprintln!("keeper: limit recovery ask: {e}");
-            }
+                options: options.map(str::to_owned).to_vec(),
+                if_silent,
+            })
         };
-    let short: String = match d {
-        Done::Failed(s, _, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
-        _ => String::new(),
-    };
-    if let Done::Failed(s, e, true) = d {
-        session_ask(
-            s,
-            format!("Session {short} on {} was not recovered", ctx.machine),
-            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
-            vec!["resumed by hand".into(), "leave it".into()],
-            "the session stays where it is",
-        );
-    }
-    if let Done::Deferred(s, from, true) = d {
-        session_ask(
-            s,
+    match d {
+        Done::Ask { from, waiting } => ask(
+            waiting.first().map_or("", String::as_str),
+            format!("Account {from} is full on {machine}: sign in to another account (/login)"),
             format!(
-                "Session {short} on {} is at its limit on account {from} and has background work running",
-                ctx.machine
-            ),
-            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
-            vec!["stopped the work".into(), "wait for the reset".into()],
-            "the session waits for its reset",
-        );
-    }
-    if let Done::EarlyAsk {
-        account,
-        used,
-        sessions,
-        shared,
-    } = d
-    {
-        let (title_end, why_do, done_option) = early_ask_text(*shared);
-        let r = foremain_core::ask::Raise {
-            harness: "claude-code".into(),
-            session_id: String::new(),
-            session: "limit recovery".into(),
-            machine: ctx.machine.clone(),
-            repo: None,
-            title: format!(
-                "Account {account} is at {used}% on {}: {title_end}",
-                ctx.machine
-            ),
-            why: format!(
-                "{sessions} session(s) run on it. {why_do} It never chooses usage credits."
-            ),
-            options: vec![done_option.into(), "wait for the reset".into()],
-            if_silent: "the sessions stop at the limit and wait for the reset".into(),
-            attribution: foremain_core::team::Attribution::default(),
-            route: "self".into(),
-        };
-        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-            eprintln!("keeper: limit recovery ask: {e}");
-        }
-    }
-    if let Done::Ask { from, waiting } = d {
-        let r = foremain_core::ask::Raise {
-            harness: "claude-code".into(),
-            session_id: waiting.first().cloned().unwrap_or_default(),
-            session: "limit recovery".into(),
-            machine: ctx.machine.clone(),
-            repo: None,
-            title: format!(
-                "Account {from} is full on {}: sign in to another account (/login)",
-                ctx.machine
-            ),
-            why: format!(
                 "{} session(s) wait at the limit. Once the signed-in account has room, the keeper closes each limit menu and sends continue. It never chooses usage credits.",
                 waiting.len()
             ),
-            options: vec!["signed in".into(), "wait for the reset".into()],
-            if_silent: "the sessions wait for the reset".into(),
-            attribution: foremain_core::team::Attribution::default(),
-            route: "self".into(),
-        };
-        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-            eprintln!("keeper: limit recovery ask: {e}");
-        }
-    }
-    if let Done::MovedBack {
-        session_id,
-        from,
-        to,
-        why,
-    } = d
-    {
-        let r = foremain_core::ask::Raise {
-            harness: "claude-code".into(),
-            session_id: session_id.clone(),
-            session: "limit recovery".into(),
-            machine: ctx.machine.clone(),
-            repo: None,
-            title: format!(
-                "A session on {} could not move from account {from} to {to}",
-                ctx.machine
-            ),
-            why: format!(
+            ["signed in", "wait for the reset"],
+            "the sessions wait for the reset".into(),
+        ),
+        Done::MovedBack {
+            session_id,
+            from,
+            to,
+            why,
+        } => ask(
+            session_id,
+            format!("A session on {machine} could not move from account {from} to {to}"),
+            format!(
                 "It is back on {from} at its prompt. The move stopped at: {why}. Move it by hand, or leave it on {from}."
             ),
-            options: vec!["moved by hand".into(), "leave it".into()],
-            if_silent: format!("the session stays on {from}"),
-            attribution: foremain_core::team::Attribution::default(),
-            route: "self".into(),
-        };
-        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-            eprintln!("keeper: limit recovery ask: {e}");
+            ["moved by hand", "leave it"],
+            format!("the session stays on {from}"),
+        ),
+        Done::Failed(s, e, true) => ask(
+            s,
+            format!("Session {} on {machine} was not recovered", short(s)),
+            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
+            ["resumed by hand", "leave it"],
+            "the session stays where it is".into(),
+        ),
+        Done::Deferred(s, from, true) => ask(
+            s,
+            format!(
+                "Session {} on {machine} is at its limit on account {from} and has background work running",
+                short(s)
+            ),
+            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
+            ["stopped the work", "wait for the reset"],
+            "the session waits for its reset".into(),
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+            shared,
+        } => {
+            let (title_end, why_do, done_option) = early_ask_text(*shared);
+            ask(
+                "",
+                format!("Account {account} is at {used}% on {machine}: {title_end}"),
+                format!("{sessions} session(s) run on it. {why_do} It never chooses usage credits."),
+                [done_option, "wait for the reset"],
+                "the sessions stop at the limit and wait for the reset".into(),
+            )
         }
+        _ => None,
+    }
+}
+
+/// Raise the ask a pass's result calls for ([`ask_text`]).
+fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
+    let Some(a) = ask_text(&ctx.machine, d) else {
+        return;
+    };
+    let r = foremain_core::ask::Raise {
+        harness: "claude-code".into(),
+        session_id: a.session_id,
+        session: "limit recovery".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: a.title,
+        why: a.why,
+        options: a.options,
+        if_silent: a.if_silent,
+        attribution: foremain_core::team::Attribution::default(),
+        route: "self".into(),
+    };
+    if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+        eprintln!("keeper: limit recovery ask: {e}");
     }
 }
 
@@ -1831,6 +1812,33 @@ mod tests {
         );
         assert!(per_dir.contains("accounts add"), "{per_dir}");
         assert!(!early_ask_text(false).1.contains("/login"));
+        // The asks: one per kind that needs a person, none otherwise.
+        let a = ask_text("m", &done[0]).unwrap();
+        assert!(
+            a.title.contains("/login") || a.why.contains("/login"),
+            "{a:?}"
+        );
+        assert_eq!(a.options, ["signed in", "wait for the reset"]);
+        let failed = ask_text(
+            "m",
+            &Done::Failed("s1".into(), "no input prompt".into(), true),
+        )
+        .unwrap();
+        assert!(
+            failed.why.contains("foremain sessions open s1"),
+            "{failed:?}"
+        );
+        assert!(ask_text("m", &Done::Deferred("s1".into(), "a".into(), true)).is_some());
+        assert_eq!(
+            ask_text("m", &Done::Deferred("s1".into(), "a".into(), false)),
+            None
+        );
+        assert_eq!(ask_text("m", &Done::Continued("s1".into())), None);
+        // A failure already asked about within the interval asks nothing.
+        assert_eq!(
+            ask_text("m", &Done::Failed("s1".into(), "x".into(), false)),
+            None
+        );
         assert_eq!(pass(&f, &[], &rooms, &mut memo, &o), []);
     }
 
