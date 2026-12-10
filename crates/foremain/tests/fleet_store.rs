@@ -124,3 +124,25 @@ fn without_a_repo_the_command_says_how_to_configure_one() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("fleet.repo"), "{err}");
 }
+
+#[test]
+fn a_machine_first_configured_offline_joins_on_its_first_sync_online() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = t.path().join("fleet.git");
+    let a = Machine::new(t.path(), "host-a", &remote);
+    // The remote does not exist yet: the sync fails and leaves no clone.
+    let (code, _, _) = a.run(&["fleet", "sync"]);
+    assert_eq!(code, 1);
+    assert!(!a.clone_dir().join(".git").exists());
+    // Once it exists, the next sync starts the store and pushes.
+    let ok = Command::new("git")
+        .args(["init", "-q", "--bare"])
+        .arg(&remote)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    a.write_own("{\"machine\":\"host-a\"}\n");
+    let (code, _, err) = a.run(&["fleet", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(remote_files(&remote).contains("machines/host-a.json"));
+}
