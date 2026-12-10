@@ -1274,3 +1274,73 @@ fn an_unacked_order_is_typed_again_once_then_raised_once() {
     assert_eq!(typed_again(&fx), 1);
     assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
 }
+
+#[test]
+fn a_silent_node_whose_owner_is_down_goes_to_a_live_lane_member_without_a_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("down.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: down\nescalate_to: person:ana\ngrants: [wake, reassign, raise]\nlanes: {fixers: [\"session:w0\", \"session:w1\"]}\ndefaults: {quiet: 2m}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w0\", lane: fixers, reassign: true, done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut reach = sessions();
+    reach[0].state = WorkerState::Down;
+    reach[0].pane = Some("work:1".into());
+    let mut run = |now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: reach.clone(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, &mut fx, &opts).unwrap()
+    };
+    run(t0);
+    let r = run(t0 + 180);
+    assert_eq!(r.status.nodes[0].owner, "session:w1");
+    assert!(
+        fx.typed.iter().all(|(pane, _)| pane != "work:1"),
+        "nothing typed into the down session: {:?}",
+        fx.typed
+    );
+    assert!(
+        fx.typed
+            .iter()
+            .any(|(pane, text)| pane == "work:2" && text.contains("It is yours now")),
+        "{:?}",
+        fx.typed
+    );
+    // The old owner is told on the bus it was handed over, for when it is
+    // back; it is never woken.
+    let to_w0: Vec<&String> = fx
+        .posts
+        .iter()
+        .filter(|(to, _)| to == "session:w0")
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(to_w0.len(), 1, "{:?}", fx.posts);
+    assert!(to_w0[0].contains("Handed to session:w1"), "{to_w0:?}");
+}
