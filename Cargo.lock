@@ -5538,6 +5538,7 @@ dependencies = [
  "foremain-core",
  "foremain-leaf",
  "foremain-shell",
+ "foremain-sys",
  "foremain-workgraph",
  "regex",
  "schemars 1.2.3",
