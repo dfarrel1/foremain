@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -4163,3 +4163,148 @@ A canary that cannot run here (no agent CLI, no tmux, no record, no pools file) 
 |---|---|
 | `foremain canary list [--catalog <file>] [--entries]` | The canaries, the catalog's entries by state today; `--entries` lists each entry with its state and weight |
 | `foremain canary run [<canary>...] [--catalog <file> [--write]] [--agent <cmd>] [--model <m>] [--transcripts <dir>] [--pools <file>]` | Runs the named canaries, or all of them |
+
+## 45. Fleet failover: healing from a severed machine
+
+**Status:** designed.
+
+When one computer in the fleet loses its network for hours, its sessions stop and the work they carried stays stuck on it. foremAIn keeps what the rest of the fleet needs to carry that work on a branch of the team's git remote: which machines are alive, what each one was running, which machine holds each lane, the lanes' briefs and status, and the shared registers. After a machine has been silent long enough, foremAIn proposes moving each of its lanes to a machine with room; one approval moves them. When the silent machine comes back, it reads who holds its lanes now, does not restart the moved ones, and pushes any work it had not pushed to rescue branches for the new holders.
+
+### 45.1 Terms
+
+| Term | Meaning |
+|---|---|
+| fleet | the computers in `sessions.machines` (8.2) and this computer |
+| lane | a long-running piece of work one session carries: a name, a brief, a status log, a repository, and the pull requests and branches it works on. A lane may follow one track (7); a lane is what failover moves |
+| heartbeat | a machine's own file in the fleet store, rewritten every `fleet.heartbeat` (default 5 min): the time, its sessions and its capacity |
+| severed | a machine whose heartbeat is older than `fleet.severed_after` (default 15 min, three missed heartbeats) |
+| lease | the record of which machine holds a lane, renewed while the lane's session lives; it expires `fleet.lease_ttl` (default 30 min) after its last renewal |
+| move | one approved transfer of a severed machine's lanes, kept as a record |
+| rescue branch | `rescue/<machine>/<lane>`: the work a returning machine had not pushed for a lane another machine now holds |
+
+### 45.2 The fleet store
+
+Everything the fleet shares lives on one branch, `fleet.branch` (default `foremain/fleet`), of one git remote, `fleet.repo`. Every machine keeps its own clone and reads only that, so a silent machine makes nothing hang: there is no network mount of any machine, and no read goes to another machine over SSH.
+
+```
+machines/<machine>.json              heartbeat, session rows, capacity (fleet-machine.v1)
+lanes/<lane>/lease.yaml              the lease (fleet-lease.v1)
+lanes/<lane>/brief.md                the lane's brief
+lanes/<lane>/status.md               the status log, appended by the lease holder
+registers/<register>/<machine>.jsonl a shared register (stalls, failures), one file per writing machine
+moves/<id>.yaml                      a failover move: plan, approval, result (fleet-move.v1)
+rescues/<machine>/<lane>.yaml        what a returning machine rescued (fleet-rescue.v1)
+```
+
+**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move or an expired-lease take (45.4). Two machines therefore never write the same file, and a rejected push only means another machine pushed a different file first.
+
+**Sync.** The clone lives at `${XDG_STATE_HOME}/foremain/fleet/`. The keeper syncs it every 60 seconds: fetch, replay this machine's uncommitted changes as one commit on the fetched tip, push without force, and on a non-fast-forward rejection fetch and replay again, up to three attempts. This is the loop issue claims use without a forge (21.5). `foremain fleet sync` runs one sync now. `foremain fleet path` prints the clone's directory, where a person edits briefs and registers with any editor; the next sync pushes them.
+
+### 45.3 Heartbeats and the fleet in `top`
+
+Every machine's keeper writes `machines/<itself>.json` each `fleet.heartbeat`. The file holds the time, the same session rows `foremain top --json` prints (27.2), the machine's resources (30.8), and its capacity (45.7). `top` reads every file in `machines/` from the local clone, so it shows every machine of the fleet, including the one it runs on, whichever machine a person opens it from.
+
+A machine whose heartbeat is older than `fleet.severed_after` is **severed**. `top` keeps its rows but shows them as a frozen snapshot, under a heading that names the machine and the age (`host-b  severed · last heard 3 h 12 min ago`), and never counts them as live work. A machine in `sessions.machines` with no file yet shows as `never heard`. The SSH read of 27.2 stays only for machines outside the store, such as a remote worker with no access to the remote.
+
+### 45.4 Leases
+
+A lane's lease says which machine may work it. Starting work on a lane, or on a pull request or branch a lane lists, requires holding that lane's lease.
+
+| Field | Meaning |
+|---|---|
+| `lane`, `repo` | the lane and its repository |
+| `owner` | the machine that holds it |
+| `session` | the session reference carrying it (4.5), when one is running |
+| `prs`, `branches` | what the lane works on |
+| `generation` | starts at 1, and goes up by one on each transfer |
+| `taken_at`, `renewed_at`, `expires_at` | RFC 3339 times; `expires_at` is `renewed_at` plus `fleet.lease_ttl` |
+| `moved_from`, `move` | the previous owner and the move that transferred it, after a failover |
+
+**Renewal.** The holder's keeper renews every lease whose lane has a live session, on each heartbeat.
+
+**Taking.** `foremain lane take <lane>` writes the lease when the lane has none, or when its lease has expired. An expired take raises the generation like a transfer does. It refuses when another machine holds an unexpired lease, naming the holder and the expiry.
+
+**Enforcement.** `foremain lane start` takes the lease before it starts a session. The git hook dispatcher (4.4) refuses a push to a branch that a lane leased to another machine lists. `foremain forge pr create` refuses the same way. Each refusal names the lane, the holder and the command that shows the lease.
+
+**Checking before resuming.** A machine whose lease expired checks it before resuming: on the keeper's first sync after the expiry, and before any session restore (36.3). When another machine holds the lease now, or the generation has moved on, the machine stands down (45.6).
+
+### 45.5 The failover offer
+
+When a machine has been severed for `fleet.failover_after` (default 12 h), foremAIn proposes moving its lanes. A person can ask for the same plan sooner with `foremain fleet failover plan <machine>`.
+
+**One proposer.** Only one machine proposes: the live machine whose name sorts first. That keeps the fleet from producing one offer per machine.
+
+**The plan.** For each lane leased to the severed machine, the plan names a target machine chosen by capacity (45.7). It also carries the lane's brief, its open pull requests and branches as the remote shows them, the last lines of its status log, and its last session rows from the severed machine's heartbeat. Lanes with no machine that has room are listed as `no room`. The plan is written to `moves/<id>.yaml` as `proposed` and raised as an ask in the needs-you queue, so it reaches a terminal, lens or the phone (11).
+
+**Approval.** Answering the ask, or running `foremain fleet failover apply <id>`, approves the plan. With `fleet.auto_approve: true`, a plan is approved when it is proposed.
+
+**Applying.** For each lane, the leases move to the targets, each write going through the store's sync, with the generation raised and `moved_from` and `move` set. The move record then becomes `applied`, with who approved it and when. Each target's keeper sees a lease it holds with no live session and starts the lane:
+- a worktree on the lane's branch, fetched from the remote
+- the harness, from its launch spec, with the brief as the first prompt
+- the account with the most room (45.7)
+
+### 45.6 The severed machine's return
+
+When the machine reconnects, its keeper's first successful sync reads the leases before anything else starts. For each lane it held that another machine now holds, the keeper does the following:
+1. It does not restore or restart the lane. Restore at boot (36.3) skips it.
+2. It pushes the lane's unpushed commits and uncommitted work to `rescue/<machine>/<lane>`, as checkpoint does for its own branches (36.4).
+3. It ends the lane's local session, if one is still running.
+4. It writes `rescues/<machine>/<lane>.yaml`: the branch, its commits beyond what the new holder has, and the files that were uncommitted.
+
+The new holder's keeper notices rescue records for its lanes. It tells the lane's session, in the session's next turn, which rescue branch to fold in, and `foremain fleet status` lists each rescue until the new holder marks it folded.
+
+### 45.7 Capacity and accounts
+
+Each heartbeat carries the machine's capacity:
+- `fleet.slots`: how many lanes the machine runs at once (default: a quarter of its cores, at least one), and how many it runs now
+- its headroom grade (30.8) and free disk
+- for each account, its room (31.2)
+
+**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), and it has a free slot. Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4).
+
+### 45.8 Commands
+
+| Command | Does |
+|---|---|
+| `foremain fleet status [--json]` | Every machine: live or severed, heartbeat age, lanes held, free slots, account room; open moves; rescues not yet folded |
+| `foremain fleet sync` | Syncs the fleet store now |
+| `foremain fleet path` | Prints the local clone's directory |
+| `foremain fleet failover plan <machine>` | Proposes moving the machine's lanes now; writes the move as `proposed` and raises the ask |
+| `foremain fleet failover apply <id>` | Approves and applies a proposed move |
+| `foremain lane take <lane>` / `release <lane>` | Takes or gives up a lane's lease |
+| `foremain lane start <lane>` | Takes the lease and starts the lane's session here |
+| `foremain lane show <lane>` | The lease, brief and status log |
+
+### 45.9 Configuration
+
+Section `fleet` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `repo` | none | the git remote that holds the fleet store; failover is off without it |
+| `branch` | `foremain/fleet` | the branch |
+| `heartbeat` | `5m` | how often a machine writes its heartbeat |
+| `severed_after` | `15m` | heartbeat age at which a machine is severed |
+| `lease_ttl` | `30m` | lease lifetime after its last renewal |
+| `failover_after` | `12h` | severed time after which the plan is proposed |
+| `auto_approve` | `false` | approve proposed plans without asking |
+| `slots` | a quarter of the cores, at least 1 | lanes this machine runs at once |
+| `min_disk_gib` | `20` | free disk a target needs |
+
+### 45.10 Trust
+
+The fleet store is trusted as the remote is: whoever can push to `fleet.repo` is part of the fleet. Heartbeats carry the session rows that `top --json` already gives over SSH, with the redaction of 39.6 applied to their text. Commits are signed when git signing is configured. Verifying them against the team's allowed signers (14.6, 22.4) is designed as a later step.
+
+### 45.11 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds |
+|---|---|
+| FL1 | The fleet store: the `fleet` config section, the clone, `fleet sync` and `fleet path`, the keeper's sync pass |
+| FL2 | Heartbeats and the fleet in `top`: `fleet-machine.v1`, the keeper's heartbeat, severed machines as frozen snapshots, `fleet status` |
+| FL3 | Leases: `fleet-lease.v1`, `lane take`, `release`, `show` and `start`, renewal, and the push and pull request refusals |
+| FL4 | Capacity in the heartbeat, and placement with account room |
+| FL5 | The failover offer: `fleet-move.v1`, the plan, the ask, approval and auto-approval, applying the move, and targets starting lanes |
+| FL6 | Return: `fleet-rescue.v1`, the lease check before resuming, standing down, rescue branches and records, and folding a rescue in |
+| FL7 | A simulated fleet test: three machines on one local remote; one stops writing its heartbeat, the plan is proposed and applied, the leases move, the lanes start on the targets, and the silent machine returns, stands down and rescues its unpushed work |
