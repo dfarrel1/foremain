@@ -429,7 +429,7 @@ fn a_stop_on_the_holder_reaches_the_bus_and_the_phone() {
 /// #250: "to session" on the phone's Bus tab takes the bare id the phone
 /// was shown (`d-…`), and the message goes to `session:<id>`.
 #[test]
-#[ignore = "expected to fail until #250 is built: a bare session id gets 502; needs FOREMAIN_PLAYWRIGHT"]
+#[ignore = "needs a browser: FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright"]
 fn a_post_to_a_bare_session_id_reaches_that_session() {
     let h = Holder::start(&[1]);
     let (mut phone, rx) = h.phone("post-bare-id");
