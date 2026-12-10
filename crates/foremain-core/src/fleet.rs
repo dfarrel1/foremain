@@ -30,6 +30,9 @@ pub struct FleetConfig {
     pub slots: Option<u32>,
     /// Free disk, in GiB, a machine needs to take a lane.
     pub min_disk_gib: u64,
+    /// Open a terminal tab for each lane moved here; false prepares the
+    /// checkout and launcher only.
+    pub launch: bool,
 }
 
 impl Default for FleetConfig {
@@ -44,6 +47,7 @@ impl Default for FleetConfig {
             auto_approve: false,
             slots: None,
             min_disk_gib: 20,
+            launch: true,
         }
     }
 }
