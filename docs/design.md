@@ -4262,7 +4262,7 @@ Each heartbeat carries the machine's capacity:
 
 The heartbeat's `capacity` holds the slots, the lanes held now (this machine's unexpired leases), the free disk of the filesystem holding the home directory, whether any headroom item (30.8) is critical, the five-minute load per core, and each account's used percent, whether a limit is used up, and its sessions. `foremain fleet status` shows free slots and free disk per machine.
 
-**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), and it has a free slot. Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4).
+**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), it has a free slot, and at least one of its accounts has room under the ceiling (a machine that read no account's usage stays a candidate). Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4).
 
 ### 45.8 Commands
 
