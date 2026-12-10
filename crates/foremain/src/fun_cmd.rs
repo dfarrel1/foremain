@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -83,34 +82,34 @@ pub fn command() -> Command {
 }
 
 /// Run `foremain fun`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let env = match Env::from_process() {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let env = match Env::from_ctx(&sys.sys()) {
         Ok(e) => e,
         Err(msg) => {
-            eprintln!("foremain fun: {msg}");
-            return ExitCode::from(2);
+            crate::say!(io.err, "foremain fun: {msg}");
+            return 2;
         }
     };
     let result = match m.subcommand() {
-        Some(("deal", dm)) => deal(&env, dm),
-        Some(("check", _)) => check(&env),
-        Some(("weights", wm)) => weights_cmd(&env, wm),
-        Some(("off", _)) => off(&env),
-        Some(("on", _)) => on(&env),
-        Some(("stats", _)) => stats(&env),
-        _ => deal(&env, m),
+        Some(("deal", dm)) => deal(&env, dm, io),
+        Some(("check", _)) => check(&env, io),
+        Some(("weights", wm)) => weights_cmd(&env, wm, io),
+        Some(("off", _)) => off(&env, io),
+        Some(("on", _)) => on(&env, io),
+        Some(("stats", _)) => stats(&env, io),
+        _ => deal(&env, m, io),
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => 0,
         Err(Fail::Usage(msg)) => {
-            eprintln!("foremain fun: {msg}");
-            ExitCode::from(2)
+            crate::say!(io.err, "foremain fun: {msg}");
+            2
         }
         Err(Fail::Io(msg)) => {
-            eprintln!("foremain fun: {msg}");
-            ExitCode::FAILURE
+            crate::say!(io.err, "foremain fun: {msg}");
+            1
         }
-        Err(Fail::Found) => ExitCode::FAILURE,
+        Err(Fail::Found) => 1,
     }
 }
 
@@ -133,10 +132,6 @@ struct Env {
 }
 
 impl Env {
-    fn from_process() -> Result<Env, String> {
-        Env::from_ctx(&foremain_sys::ctx::Ctx::from_process())
-    }
-
     fn from_ctx(ctx: &foremain_sys::ctx::Ctx) -> Result<Env, String> {
         let paths = ctx.paths();
         let config = paths.base(Base::Config).map_err(|e| e.to_string())?;
@@ -200,9 +195,12 @@ struct Entry {
 }
 
 /// Every card of every pack, in pack order, tiers not applied.
-fn load_all(env: &Env) -> Vec<Entry> {
+fn load_all(env: &Env, err: &mut dyn std::io::Write) -> Vec<Entry> {
     let mut out = Vec::new();
-    let mut add = |name: &str, text: &str| match serde_json::from_str::<Pack>(text) {
+    let mut add = |err: &mut dyn std::io::Write, name: &str, text: &str| match serde_json::from_str::<
+        Pack,
+    >(text)
+    {
         Ok(p) => {
             if let Some(deck) = p.deck() {
                 out.extend(p.items.into_iter().enumerate().map(|(index, item)| Entry {
@@ -213,16 +211,16 @@ fn load_all(env: &Env) -> Vec<Entry> {
                 }));
             }
         }
-        Err(e) => eprintln!("foremain fun: {name}: not a card pack ({e}); skipped"),
+        Err(e) => crate::say!(err, "foremain fun: {name}: not a card pack ({e}); skipped"),
     };
     for (name, text) in BUILT_IN {
-        add(name, text);
+        add(err, name, text);
     }
     for dir in &env.pack_dirs {
         let rd = match std::fs::read_dir(dir) {
             Ok(rd) => rd,
             Err(e) => {
-                eprintln!("foremain fun: {}: {e}; skipped", dir.display());
+                crate::say!(err, "foremain fun: {}: {e}; skipped", dir.display());
                 continue;
             }
         };
@@ -233,8 +231,8 @@ fn load_all(env: &Env) -> Vec<Entry> {
         files.sort();
         for f in files {
             match std::fs::read_to_string(&f) {
-                Ok(t) => add(&f.display().to_string(), &t),
-                Err(e) => eprintln!("foremain fun: {}: {e}; skipped", f.display()),
+                Ok(t) => add(err, &f.display().to_string(), &t),
+                Err(e) => crate::say!(err, "foremain fun: {}: {e}; skipped", f.display()),
             }
         }
     }
@@ -276,10 +274,10 @@ fn art_findings(item: &Json) -> Vec<ascii_art::Finding> {
 
 /// Each deck's cards, from every pack, in pack order: `mind` cards within
 /// `fun.max_tier`, and no card whose art breaks a rule of `fun check`.
-fn load(env: &Env) -> BTreeMap<&'static str, Vec<Json>> {
+fn load(env: &Env, err: &mut dyn std::io::Write) -> BTreeMap<&'static str, Vec<Json>> {
     let mut decks: BTreeMap<&'static str, Vec<Json>> =
         fun::fun_decks().map(|d| (d, Vec::new())).collect();
-    for e in load_all(env) {
+    for e in load_all(env, err) {
         if e.deck == "mind" && !fun::within_tier(&e.item, env.max_tier) {
             continue;
         }
@@ -385,7 +383,7 @@ fn fresh_seed() -> u64 {
     low ^ (u64::from(std::process::id()) << 32)
 }
 
-fn deal(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
+fn deal(env: &Env, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
     if let Some(w) = m.get_one::<String>("at-most") {
         let window = parse_window(w)?;
         if env.conf.join("off").exists() {
@@ -399,7 +397,7 @@ fn deal(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
             return Ok(());
         }
     }
-    let decks = load(env);
+    let decks = load(env, io.err);
     let sizes: BTreeMap<String, usize> = decks
         .iter()
         .map(|(d, v)| ((*d).to_owned(), v.len()))
@@ -419,7 +417,8 @@ fn deal(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
             .iter()
             .any(|(d, n)| *n > 0 && only.is_none_or(|o| o == d))
         {
-            eprintln!(
+            crate::say!(
+                io.err,
                 "foremain fun: no cards found. Packs go in {} (see `foremain fun --help`).",
                 env.conf.join("packs").display()
             );
@@ -429,7 +428,8 @@ fn deal(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
     let Some(face) = cards::face(&deck, &decks[deck.as_str()][i]) else {
         return Ok(());
     };
-    println!(
+    crate::say!(
+        io.out,
         "{}",
         frame(
             &rows(&deck, &face),
@@ -528,8 +528,8 @@ fn frame(rows: &[(String, &str)], caption: &str, color: bool) -> String {
     out.join("\n")
 }
 
-fn check(env: &Env) -> Result<(), Fail> {
-    let decks = load(env);
+fn check(env: &Env, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
+    let decks = load(env, io.err);
     let mut tally: BTreeMap<&str, usize> = BTreeMap::new();
     let mut withheld = Vec::new();
     for c in &decks["card"] {
@@ -538,7 +538,8 @@ fn check(env: &Env) -> Result<(), Fail> {
         if matches!(st, CardState::Ok | CardState::Unchecked) {
             continue;
         }
-        println!(
+        crate::say!(
+            io.out,
             "{:<9} {}  ({} {})",
             st.name(),
             js::string_or(c.get("title"), "?"),
@@ -555,20 +556,21 @@ fn check(env: &Env) -> Result<(), Fail> {
         }
     }
     if tally.is_empty() {
-        println!("no flashcards");
+        crate::say!(io.out, "no flashcards");
     } else {
         let parts: Vec<String> = tally.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        println!("{}", parts.join(" "));
+        crate::say!(io.out, "{}", parts.join(" "));
     }
-    let (art, pictures) = art_check(env);
+    let (art, pictures) = art_check(env, io);
     let failed = art.len();
     let doc = serde_json::json!({"schema_version": 1, "checked_at": now_secs(), "cards": withheld, "art": art});
     write_text(&env.state.join("withheld.json"), &doc.to_string())?;
     if failed == 0 {
-        println!("art: {pictures} pictures, all pass");
+        crate::say!(io.out, "art: {pictures} pictures, all pass");
         Ok(())
     } else {
-        println!(
+        crate::say!(
+            io.out,
             "art: FAILED, {failed} of {pictures} pictures break a rule; they are withheld until fixed"
         );
         Err(Fail::Found)
@@ -577,10 +579,10 @@ fn check(env: &Env) -> Result<(), Fail> {
 
 /// Check every card's art; print each failing card and its findings; return
 /// the withheld entries (deck, name, art) and how many cards have art.
-fn art_check(env: &Env) -> (Vec<serde_json::Value>, usize) {
+fn art_check(env: &Env, io: &mut crate::repo::Io<'_>) -> (Vec<serde_json::Value>, usize) {
     let mut held = Vec::new();
     let mut pictures = 0;
-    for e in load_all(env) {
+    for e in load_all(env, io.err) {
         let Some(lines) = art_lines(&e.item) else {
             continue;
         };
@@ -591,9 +593,15 @@ fn art_check(env: &Env) -> (Vec<serde_json::Value>, usize) {
         }
         let name = card_name(e.deck, &e.item);
         let short: String = name.chars().take(60).collect();
-        println!("art FAILED  {}#{}  {} {short:?}", e.pack, e.index, e.deck);
+        crate::say!(
+            io.out,
+            "art FAILED  {}#{}  {} {short:?}",
+            e.pack,
+            e.index,
+            e.deck
+        );
         for f in &fs {
-            println!("    {f}");
+            crate::say!(io.out, "    {f}");
         }
         held.push(serde_json::json!({
             "deck": e.deck,
@@ -605,7 +613,7 @@ fn art_check(env: &Env) -> (Vec<serde_json::Value>, usize) {
     (held, pictures)
 }
 
-fn weights_cmd(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
+fn weights_cmd(env: &Env, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
     let mut odds = weights(env)?;
     let given: Vec<&String> = m
         .get_many::<String>("odds")
@@ -639,35 +647,38 @@ fn weights_cmd(env: &Env, m: &ArgMatches) -> Result<(), Fail> {
         );
         write_text(&env.conf.join("weights.json"), &o.stringify())?;
     }
-    println!("{}", shown.join(" "));
+    crate::say!(io.out, "{}", shown.join(" "));
     Ok(())
 }
 
-fn off(env: &Env) -> Result<(), Fail> {
+fn off(env: &Env, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
     write_text(&env.conf.join("off"), "")?;
-    println!("fun is off here and in lens. `foremain fun on` turns it back on.");
+    crate::say!(
+        io.out,
+        "fun is off here and in lens. `foremain fun on` turns it back on."
+    );
     Ok(())
 }
 
-fn on(env: &Env) -> Result<(), Fail> {
+fn on(env: &Env, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
     let p = env.conf.join("off");
     match std::fs::remove_file(&p) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(Fail::Io(format!("{}: {e}", p.display()))),
     }
-    println!("fun is on, here and in lens.");
+    crate::say!(io.out, "fun is on, here and in lens.");
     Ok(())
 }
 
-fn stats(env: &Env) -> Result<(), Fail> {
-    let decks = load(env);
+fn stats(env: &Env, io: &mut crate::repo::Io<'_>) -> Result<(), Fail> {
+    let decks = load(env, io.err);
     let ds = deals(env)?;
     for d in fun::fun_decks() {
         let n = decks[d].len();
         let left = ds.get(d).map_or(0, |s| s.order.len());
         let left = if left == 0 { n } else { left };
-        println!("{d:<6} {n:>5} cards, {left} before a repeat");
+        crate::say!(io.out, "{d:<6} {n:>5} cards, {left} before a repeat");
     }
     let mut from: Vec<String> = env
         .pack_dirs
@@ -675,7 +686,7 @@ fn stats(env: &Env) -> Result<(), Fail> {
         .map(|p| p.display().to_string())
         .collect();
     from.push("built in".into());
-    println!("packs: {}", from.join(", "));
+    crate::say!(io.out, "packs: {}", from.join(", "));
     Ok(())
 }
 

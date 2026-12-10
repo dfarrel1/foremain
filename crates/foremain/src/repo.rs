@@ -50,6 +50,17 @@ impl Ctx {
         }
     }
 
+    /// The same surroundings as `foremain_sys` holds them.
+    pub fn sys(&self) -> foremain_sys::ctx::Ctx {
+        foremain_sys::ctx::Ctx {
+            vars: self.vars.clone(),
+            cwd: self.cwd.clone(),
+            now: self.now.unix,
+            host: self.host.clone(),
+            ppid: std::os::unix::process::parent_id(),
+        }
+    }
+
     /// One environment variable.
     pub fn var(&self, k: &str) -> Option<String> {
         self.vars.raw(k).map(str::to_owned)
