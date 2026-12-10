@@ -382,6 +382,26 @@ fn a_push_of_a_branch_another_machine_leases_is_refused() {
         "{err}"
     );
 
+    // The holder's own lease, once expired in its clone, refuses too.
+    let lease = a.clone_dir().join("lanes/fix-x/lease.yaml");
+    let text = std::fs::read_to_string(&lease).unwrap();
+    let expired: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("expires_at:") {
+                "expires_at: 2000-01-01T00:00:00Z".to_owned()
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&lease, expired + "\n").unwrap();
+    let (code, _, err) = a.run_in(&work, refs, &["git-hook", "pre-push", "origin", url]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("this machine's lease on it expired"), "{err}");
+    std::fs::write(&lease, text).unwrap();
+
     // The holder, another branch, and another repository all pass.
     assert_eq!(
         a.run_in(&work, refs, &["git-hook", "pre-push", "origin", url])
