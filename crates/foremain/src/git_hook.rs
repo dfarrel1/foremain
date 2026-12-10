@@ -12,7 +12,7 @@
 //! |---|---|
 //! | `pre-commit` | Refuse a commit in a read-only main checkout that is off the trunk |
 //! | `commit-msg` | On `track/<name>` in a linked worktree, warn when the message lacks `[track: <name>]`; refuse agent references when `policies.agent_refs` is on |
-//! | `pre-push` | Run the repo's `check:`; run the configured secret scan (`git config foremain.prePushScan`) |
+//! | `pre-push` | Run the repo's `check:`; refuse a branch a lane leased to another machine lists (design 45.4); run the configured secret scan (`git config foremain.prePushScan`) |
 //! | `post-checkout` | Warn when the main checkout leaves the trunk. Never moves HEAD, the index or the tree |
 //!
 //! The main-checkout checks are skipped while a rebase, bisect, merge,
@@ -346,6 +346,18 @@ fix: raise check_timeout in .foremain.yaml or fix the check; to skip it once: FO
                 );
                 return Verdict::Refuse;
             }
+        }
+    }
+    // Leases (design 45.4): a branch a lane leased to another machine lists.
+    if !env_off(vars, &["FOREMAIN_PRE_PUSH_LEASE"]) {
+        let url = args
+            .get(1)
+            .map_or_else(String::new, |a| a.to_string_lossy().into_owned());
+        if let Some(why) = crate::fleet_cmd::push_refusal(vars, &url, refs) {
+            eprintln!(
+                "pre-push: refusing the push: {why}; to skip it once: FOREMAIN_PRE_PUSH_LEASE=off git push ..."
+            );
+            return Verdict::Refuse;
         }
     }
     // The secret scan hook point: a command named in git config, usually

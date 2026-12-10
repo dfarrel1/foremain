@@ -364,6 +364,11 @@ pub const VARS: &[(&str, Use, &str)] = &[
         "turns the pre-push check off",
     ),
     (
+        "FOREMAIN_PRE_PUSH_LEASE",
+        Use::Read,
+        "turns the pre-push fleet lease check off",
+    ),
+    (
         "FOREMAIN_PRE_PUSH_SCAN",
         Use::Read,
         "turns the pre-push scan off",

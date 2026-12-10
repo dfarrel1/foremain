@@ -23,6 +23,10 @@ impl Machine {
             ),
         )
         .unwrap();
+        // The machine's name comes from the bus config, as on a real machine.
+        let bus = root.join("config/agent-bus");
+        std::fs::create_dir_all(&bus).unwrap();
+        std::fs::write(bus.join("config.yaml"), format!("machine: {name}\n")).unwrap();
         Self { name, root }
     }
 
@@ -219,5 +223,181 @@ fn fleet_status_reads_heartbeats_from_the_store_and_marks_the_severed() {
     assert!(
         text.contains("host-b") && text.contains("severed"),
         "{text}"
+    );
+}
+
+impl Machine {
+    fn run_in(&self, dir: &Path, stdin: &str, args: &[&str]) -> (i32, String, String) {
+        use std::io::Write;
+        let mut c = Command::new(env!("CARGO_BIN_EXE_foremain"))
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("HOME", self.root.join("home"))
+            .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env("XDG_STATE_HOME", self.root.join("state"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        (
+            o.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap();
+    assert!(ok.success(), "git {args:?}");
+}
+
+fn bare_remote(base: &Path) -> PathBuf {
+    let remote = base.join("fleet.git");
+    git(base, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+    remote
+}
+
+#[test]
+fn one_machine_holds_a_lane_and_the_other_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let b = Machine::new(t.path(), "host-b", &remote);
+
+    let (code, out, err) = a.run(&[
+        "lane",
+        "take",
+        "fix-x",
+        "--repo",
+        "acme/widgets",
+        "--branch",
+        "track/x",
+        "--pr",
+        "7",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("lane fix-x: taken by host-a (generation 1)"),
+        "{out}"
+    );
+    assert!(remote_files(&remote).contains("lanes/fix-x/lease.yaml"));
+
+    // host-b sees the lease after its sync and is refused, with the holder.
+    let (code, _, err) = b.run(&["lane", "take", "fix-x"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("host-a holds lane fix-x until"), "{err}");
+    let (code, out, _) = b.run(&["lane", "list"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("fix-x") && out.contains("host-a"), "{out}");
+    let (code, out, _) = b.run(&["lane", "list", "--json"]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["lanes"][0]["owner"], "host-a");
+    assert_eq!(v["lanes"][0]["expired"], false);
+
+    // Only the holder releases it; then host-b takes it.
+    let (code, _, err) = b.run(&["lane", "release", "fix-x"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("only the holder"), "{err}");
+    let (code, _, err) = a.run(&["lane", "release", "fix-x"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = b.run(&["lane", "take", "fix-x"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("taken by host-b (generation 1)"), "{out}");
+}
+
+#[test]
+fn when_two_machines_take_one_lane_at_once_the_first_push_holds_it() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let b = Machine::new(t.path(), "host-b", &remote);
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+
+    // host-b writes its lease in its clone but has not pushed it yet ...
+    let lease = b.clone_dir().join("lanes/fix-y/lease.yaml");
+    std::fs::create_dir_all(lease.parent().unwrap()).unwrap();
+    std::fs::write(
+        &lease,
+        "schema_version: 1\nlane: fix-y\nowner: host-b\ngeneration: 1\ntaken_at: 2026-01-01T00:00:00Z\nrenewed_at: 2026-01-01T00:00:00Z\nexpires_at: 2999-01-01T00:00:00Z\n",
+    )
+    .unwrap();
+    git(&b.clone_dir(), &["add", "-A"]);
+    git(&b.clone_dir(), &["commit", "-q", "-m", "fleet: host-b"]);
+    // ... when host-a takes the same lane and pushes first.
+    let (code, _, err) = a.run(&["lane", "take", "fix-y"]);
+    assert_eq!(code, 0, "{err}");
+
+    // host-b's sync settles the conflict for the remote: host-a holds it.
+    let (code, _, err) = b.run(&["fleet", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    let text = std::fs::read_to_string(&lease).unwrap();
+    assert!(text.contains("owner: host-a"), "{text}");
+    let (code, _, err) = b.run(&["lane", "take", "fix-y"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("host-a holds lane fix-y"), "{err}");
+}
+
+#[test]
+fn a_push_of_a_branch_another_machine_leases_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let b = Machine::new(t.path(), "host-b", &remote);
+    let (code, _, err) = a.run(&[
+        "lane",
+        "take",
+        "fix-x",
+        "--repo",
+        "acme/widgets",
+        "--branch",
+        "track/x",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+
+    let work = t.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q"]);
+    let url = "git@example.org:acme/widgets.git";
+    let refs = "refs/heads/track/x 1111111111111111111111111111111111111111 refs/heads/track/x 0000000000000000000000000000000000000000\n";
+    let (code, _, err) = b.run_in(&work, refs, &["git-hook", "pre-push", "origin", url]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains("lane fix-x lists track/x, and host-a holds"),
+        "{err}"
+    );
+
+    // The holder, another branch, and another repository all pass.
+    assert_eq!(
+        a.run_in(&work, refs, &["git-hook", "pre-push", "origin", url])
+            .0,
+        0
+    );
+    let other = refs.replace("track/x", "track/y");
+    assert_eq!(
+        b.run_in(&work, &other, &["git-hook", "pre-push", "origin", url])
+            .0,
+        0
+    );
+    let elsewhere = "git@example.org:acme/gadgets.git";
+    assert_eq!(
+        b.run_in(&work, refs, &["git-hook", "pre-push", "origin", elsewhere])
+            .0,
+        0
     );
 }
