@@ -61,6 +61,11 @@ fn readers(root: &Path) -> String {
         format!("{:#?}", crate::sessions::limits::policy_words(&user)),
     );
     row(
+        "capacity.sign_in",
+        "sessions::limits::sign_in_kind",
+        format!("{:#?}", crate::sessions::limits::sign_in_kind(&user)),
+    );
+    row(
         "context",
         "sessions::budget::Ceilings::read",
         command(&loaded, crate::sessions::budget::Ceilings::from_config),

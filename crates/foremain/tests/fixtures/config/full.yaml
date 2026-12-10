@@ -3,6 +3,7 @@
 machine: host-a
 capacity:
   policy: [sonnet-first, keep-one-free]
+  sign_in: per-directory
 context:
   ceiling: 160000
   roles:

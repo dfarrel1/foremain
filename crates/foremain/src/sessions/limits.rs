@@ -1155,6 +1155,21 @@ pub fn ask_text(machine: &str, d: &Done) -> Option<AskText> {
     }
 }
 
+/// `capacity.sign_in` from the user config: `per-directory` or `shared`
+/// (design 31.9); `None` when absent or anything else, and the keeper then
+/// follows the operating system (shared on macOS).
+pub fn sign_in_kind(c: &foremain_core::user_config::UserConfig) -> Option<SignIn> {
+    match c
+        .section("capacity")
+        .and_then(|c| c.get("sign_in"))
+        .and_then(serde_norway::Value::as_str)
+    {
+        Some("per-directory") => Some(SignIn::PerDirectory),
+        Some("shared") => Some(SignIn::Shared),
+        _ => None,
+    }
+}
+
 /// Raise the ask a pass's result calls for ([`ask_text`]).
 fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
     let Some(a) = ask_text(&ctx.machine, d) else {
@@ -1176,6 +1191,17 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
     if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
         eprintln!("keeper: limit recovery ask: {e}");
     }
+}
+
+/// This computer's sign-in kind: `capacity.sign_in`, else shared on macOS
+/// and per directory elsewhere.
+fn sign_in_here(ctx: &super::ctx::Ctx) -> SignIn {
+    let os = if cfg!(target_os = "macos") {
+        SignIn::Shared
+    } else {
+        SignIn::PerDirectory
+    };
+    sign_in_kind(&crate::user_config::load(ctx.env.vars()).or_default()).unwrap_or(os)
 }
 
 /// One keeper pass on this computer: read the accounts and every live
@@ -1212,11 +1238,7 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let o = Opts {
-        sign_in: if cfg!(target_os = "macos") {
-            SignIn::Shared
-        } else {
-            SignIn::PerDirectory
-        },
+        sign_in: sign_in_here(ctx),
         policy: Policy::default(),
         balance: words.iter().any(|w| w == "balance-accounts"),
         now: ctx.now,
