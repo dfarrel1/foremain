@@ -168,6 +168,22 @@ pub struct Take {
     pub at: i64,
 }
 
+/// A root-cause item closed with its fix, as `foremain dag rootcause close`
+/// recorded it in `claims.jsonl`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Fix {
+    /// Always `fix`.
+    pub claim: String,
+    /// The class it fixes, as its status word.
+    pub class: String,
+    /// The fix: a pull request, commit or document.
+    pub fix: String,
+    /// Who closed it.
+    pub by: String,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
 /// The stages a claim may name, in order; `done` is outside the order.
 pub const STAGES: &[&str] = &[
     "waiting", "ready", "working", "review", "green", "queued", "merged", "released", "deployed",
