@@ -143,6 +143,7 @@ pub fn command() -> Command {
                         .arg(remote_arg())
                         .arg(json_flag()),
                 )
+                .subcommand(held_command())
                 .subcommand(
                     Command::new("checks")
                         .about("Checks on a pull request's head, required ones marked; exit 1 unless every required check passed")
@@ -225,6 +226,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Some(("pr", pm)) => match pm.subcommand() {
             Some(("create", cm)) => pr_create(cm),
             Some(("list", lm)) => pr_list(lm),
+            Some(("held", hm)) => pr_held(hm),
             Some(("checks", cm)) => pr_checks(cm),
             Some(("reviews", rm)) => pr_reviews(rm),
             _ => ExitCode::from(2),
@@ -484,6 +486,129 @@ fn pr_list(m: &ArgMatches) -> ExitCode {
     }
 }
 
+/// `forge pr held`.
+fn held_command() -> Command {
+    Command::new("held")
+        .about("Open pull requests whose merge waits on a person, with their age; a hold of 24 hours or more is an ASK, listed first")
+        .long_about(
+            "A pull request is held when its body has a line `Held on: <what>` \
+             (one per hold), or when a job on its head waits for a person to approve \
+             its environment. Age counts from the pull request's opening, or from the \
+             job's start. Exit 0 with or without holds.",
+        )
+        .arg(
+            Arg::new("now")
+                .long("now")
+                .value_name("RFC3339")
+                .help("Count ages from this time [default: now]"),
+        )
+        .arg(remote_arg())
+        .arg(json_flag())
+}
+
+/// Open pull requests held on a person, asks first, then oldest first.
+fn pr_held(m: &ArgMatches) -> ExitCode {
+    let now = if let Some(t) = s(m, "now") {
+        let Some(ts) = foremain_core::time::Timestamp::parse(t) else {
+            eprintln!("pr held: --now {t} is not an RFC 3339 time");
+            return ExitCode::from(2);
+        };
+        ts.unix
+    } else {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    };
+    let (_repo, _remote, d) = match open("pr held", m) {
+        Ok(x) => x,
+        Err(c) => return c,
+    };
+    match d
+        .forge
+        .pr_list(&PrQuery::new(StateFilter::Open).limit(1000).holds())
+    {
+        Ok(prs) => {
+            let rows = held_rows(&prs, now);
+            if m.get_flag("json") {
+                let out: Vec<_> = rows
+                    .iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "number": r.pr.number, "title": r.pr.title, "url": r.pr.url,
+                            "kind": r.hold.kind, "what": r.hold.what, "since": r.hold.since,
+                            "age_hours": r.age, "ask": r.ask,
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "ask_after_hours": foremain_forge::ASK_AFTER_HOURS, "holds": out,
+                    }))
+                    .unwrap_or_default()
+                );
+            } else {
+                print!("{}", held_text(&rows));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail("pr held", &e),
+    }
+}
+
+/// One hold of one pull request, with its age at `now`.
+struct HeldRow<'a> {
+    pr: &'a Pr,
+    hold: &'a foremain_forge::Hold,
+    age: Option<i64>,
+    ask: bool,
+}
+
+fn held_rows(prs: &[Pr], now: i64) -> Vec<HeldRow<'_>> {
+    let mut rows: Vec<HeldRow<'_>> = prs
+        .iter()
+        .flat_map(|pr| {
+            pr.holds.iter().map(move |hold| HeldRow {
+                pr,
+                hold,
+                age: hold.age_hours(now),
+                ask: hold.is_ask(now),
+            })
+        })
+        .collect();
+    rows.sort_by_key(|r| (!r.ask, std::cmp::Reverse(r.age.unwrap_or(-1)), r.pr.number));
+    rows
+}
+
+fn held_text(rows: &[HeldRow<'_>]) -> String {
+    let asks = rows.iter().filter(|r| r.ask).count();
+    let mut out = format!(
+        "HELD ON A PERSON  {} held · {asks} over {} h\n",
+        rows.len(),
+        foremain_forge::ASK_AFTER_HOURS
+    );
+    if rows.is_empty() {
+        out.push_str("  none\n");
+    }
+    for r in rows {
+        let age = r
+            .age
+            .map_or_else(|| "?".to_owned(), |h| format!("{}d{:02}h", h / 24, h % 24));
+        let state = if r.ask { "ASK" } else { "HELD" };
+        out.push_str(&format!(
+            "  {state:<5} #{:<6} {age:>7}  {}\n",
+            r.pr.number, r.hold.what
+        ));
+        if r.ask {
+            out.push_str(&format!(
+                "  {:<5} {:<7} {:>7}  ask whoever holds it: {}\n",
+                "", "", "", r.hold.what
+            ));
+        }
+    }
+    out
+}
+
 /// A pull request by number, or the open one from a branch.
 fn find_pr(d: &Detected, which: &str) -> Result<Pr, ForgeError> {
     if let Ok(n) = which.trim_start_matches('#').parse::<u64>()
@@ -677,4 +802,67 @@ fn note(m: &ArgMatches, kind: NoteKind) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foremain_forge::{Hold, HoldKind};
+
+    fn pr(number: u64, holds: &[(&str, Option<&str>)]) -> Pr {
+        Pr {
+            number,
+            title: format!("pull request {number}"),
+            state: PrState::Open,
+            head: "h".into(),
+            head_sha: None,
+            base: "main".into(),
+            url: None,
+            author: None,
+            mergeable: None,
+            merge_commit: None,
+            created_at: None,
+            holds: holds
+                .iter()
+                .map(|(what, since)| Hold {
+                    kind: HoldKind::Body,
+                    what: (*what).to_owned(),
+                    since: since.map(str::to_owned),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn asks_come_first_then_the_oldest_hold() {
+        let now = foremain_core::time::Timestamp::parse("2026-12-10T12:00:00Z")
+            .unwrap()
+            .unix;
+        let prs = [
+            pr(1, &[("a decision", Some("2026-12-10T06:00:00Z"))]),
+            pr(2, &[("an older decision", Some("2026-12-01T00:00:00Z"))]),
+            pr(3, &[("a decision with no start", None)]),
+            pr(4, &[]),
+            pr(
+                5,
+                &[("a slightly older decision", Some("2026-12-10T02:00:00Z"))],
+            ),
+        ];
+        let rows = held_rows(&prs, now);
+        let order: Vec<u64> = rows.iter().map(|r| r.pr.number).collect();
+        assert_eq!(order, [2, 5, 1, 3]);
+        let text = held_text(&rows);
+        assert!(text.starts_with("HELD ON A PERSON  4 held · 1 over 24 h\n"));
+        assert!(text.contains("ASK   #2"));
+        assert!(text.contains("ask whoever holds it: an older decision"));
+        assert!(text.contains("HELD  #3            ?  a decision with no start"));
+    }
+
+    #[test]
+    fn no_holds_says_none() {
+        assert_eq!(
+            held_text(&[]),
+            "HELD ON A PERSON  0 held · 0 over 24 h\n  none\n"
+        );
+    }
 }

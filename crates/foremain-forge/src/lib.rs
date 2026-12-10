@@ -284,6 +284,82 @@ pub struct Pr {
     pub mergeable: Option<bool>,
     /// The merge commit, for a merged pull request.
     pub merge_commit: Option<String>,
+    /// When it was opened (RFC 3339), when the forge says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// What holds its merge for a person; read only when the query asks
+    /// ([`PrQuery::holds`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<Hold>,
+}
+
+/// A hold older than this many hours is an ask: the person it waits on is
+/// asked, not left to notice.
+pub const ASK_AFTER_HOURS: i64 = 24;
+
+/// What a pull request's merge waits on: a person, never a machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Hold {
+    /// Where the hold was read.
+    pub kind: HoldKind,
+    /// What it waits on, in the author's words or the job's name.
+    pub what: String,
+    /// When it started (RFC 3339): the pull request's opening for a body
+    /// line, the job's start for an environment approval.
+    pub since: Option<String>,
+}
+
+/// Where a [`Hold`] was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoldKind {
+    /// A `Held on: <what>` line in the pull request's body.
+    Body,
+    /// A job on the head waiting for a person to approve its environment.
+    Environment,
+}
+
+impl Hold {
+    /// Whole hours since the hold started, or `None` when its start is unknown.
+    pub fn age_hours(&self, now_unix: i64) -> Option<i64> {
+        let since = foremain_core::time::Timestamp::parse(self.since.as_deref()?)?.unix;
+        Some((now_unix - since).max(0) / 3600)
+    }
+
+    /// Whether the hold is old enough to ask about ([`ASK_AFTER_HOURS`]).
+    pub fn is_ask(&self, now_unix: i64) -> bool {
+        self.age_hours(now_unix)
+            .is_some_and(|h| h >= ASK_AFTER_HOURS)
+    }
+}
+
+/// The holds a pull request's body names: one per line of the form
+/// `Held on: <what>` (case ignored; a list marker, quote or bold label around
+/// it is fine; the colon is required, so prose such as "held on the
+/// registry" is not a hold).
+pub fn body_holds(body: &str, since: Option<&str>) -> Vec<Hold> {
+    body.lines()
+        .filter_map(|line| {
+            let l = line.trim_start_matches(|c: char| {
+                c.is_whitespace() || matches!(c, '>' | '*' | '_' | '-')
+            });
+            let head = l.get(..7)?;
+            if !head.eq_ignore_ascii_case("held on") {
+                return None;
+            }
+            let rest = l[7..].trim_start_matches(['*', '_']).trim_start();
+            let what = rest
+                .strip_prefix(':')?
+                .trim()
+                .trim_matches(['*', '_'])
+                .trim();
+            (!what.is_empty()).then(|| Hold {
+                kind: HoldKind::Body,
+                what: what.to_owned(),
+                since: since.map(str::to_owned),
+            })
+        })
+        .collect()
 }
 
 /// What to list.
@@ -297,6 +373,8 @@ pub struct PrQuery {
     pub mine: bool,
     /// At most this many.
     pub limit: u32,
+    /// Also read what holds each one for a person ([`Pr::holds`]).
+    pub holds: bool,
 }
 
 impl PrQuery {
@@ -307,6 +385,7 @@ impl PrQuery {
             head: None,
             mine: false,
             limit: 100,
+            holds: false,
         }
     }
 
@@ -328,6 +407,14 @@ impl PrQuery {
     #[must_use]
     pub fn limit(mut self, n: u32) -> Self {
         self.limit = n;
+        self
+    }
+
+    /// Also read each one's holds ([`Pr::holds`]): the body and the head's
+    /// waiting jobs, which a plain list does not fetch.
+    #[must_use]
+    pub fn holds(mut self) -> Self {
+        self.holds = true;
         self
     }
 }
@@ -1019,5 +1106,62 @@ mod tests {
         assert_eq!(CheckState::parse("in_progress"), Some(CheckState::Pending));
         assert_eq!(CheckState::parse("cancelled"), Some(CheckState::Error));
         assert_eq!(CheckState::parse("whatever"), None);
+    }
+
+    #[test]
+    fn a_held_on_line_is_a_hold_and_prose_is_not() {
+        let body = "## What\n\n**Held on:** ADR 1278 accepted\n- Held on: environment approval for release\n> held on : a person\nHeld on the registry, where intents carry no ports.\nHeld on:\n";
+        let holds = body_holds(body, Some("2026-12-09T12:00:00Z"));
+        let what: Vec<&str> = holds.iter().map(|h| h.what.as_str()).collect();
+        assert_eq!(
+            what,
+            [
+                "ADR 1278 accepted",
+                "environment approval for release",
+                "a person"
+            ]
+        );
+        assert!(holds.iter().all(
+            |h| h.kind == HoldKind::Body && h.since.as_deref() == Some("2026-12-09T12:00:00Z")
+        ));
+    }
+
+    #[test]
+    fn a_hold_is_an_ask_from_24_hours() {
+        let now = unix("2026-12-10T12:00:00Z");
+        let hold = |since: Option<&str>| Hold {
+            kind: HoldKind::Body,
+            what: "x".into(),
+            since: since.map(str::to_owned),
+        };
+        assert_eq!(hold(Some("2026-12-10T06:00:00Z")).age_hours(now), Some(6));
+        assert!(!hold(Some("2026-12-09T12:00:01Z")).is_ask(now));
+        assert!(hold(Some("2026-12-09T12:00:00Z")).is_ask(now));
+        assert_eq!(hold(None).age_hours(now), None);
+        assert!(!hold(None).is_ask(now));
+    }
+
+    fn unix(t: &str) -> i64 {
+        foremain_core::time::Timestamp::parse(t).unwrap().unix
+    }
+
+    #[test]
+    fn holds_are_left_out_of_json_when_there_are_none() {
+        let pr = Pr {
+            number: 1,
+            title: "t".into(),
+            state: PrState::Open,
+            head: "h".into(),
+            head_sha: None,
+            base: "main".into(),
+            url: None,
+            author: None,
+            mergeable: None,
+            merge_commit: None,
+            created_at: None,
+            holds: Vec::new(),
+        };
+        let v = serde_json::to_value(&pr).unwrap();
+        assert!(v.get("holds").is_none() && v.get("created_at").is_none());
     }
 }

@@ -566,6 +566,8 @@ impl Forge for PlainGit {
                 author: None,
                 mergeable: None,
                 merge_commit: None,
+                created_at: None,
+                holds: Vec::new(),
             })
             .collect();
         out.truncate(q.limit as usize);

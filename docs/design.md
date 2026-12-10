@@ -2742,10 +2742,13 @@ The verbs and flags this section adds. Everything else in 32.1 runs unchanged.
 | `lock release <name>` | Name; `--note` (claim `reason`) | `released lock <name>` | `claim::claim_event` |
 | `lock list` | `--all` adds expired | Name, holder, note, until; `lock-hold.v1` | `claim::fold_at` |
 | `forge pr list --checks` | Flag | Adds a CI column: passed, failed (with the first failing check), running, none | `forge pr checks` per listed PR |
+| `forge pr held` | `--now <RFC 3339>`, `--json` | Open pull requests whose merge waits on a person, one line per hold, with its age; a hold of 24 hours or more is an ASK, listed first with whom to ask; JSON `{ask_after_hours, holds}`. Built | GitHub: one GraphQL read per 25 open pull requests (body, opening time, the head's checks and `checkRunCountsByState`); Forgejo: the body only; plain git: none |
 | `notify on\|off` | `--desktop` or `--phone` (default: phone when `serve` has a paired device, else desktop) | `notify.addressed` set in the foremain `config.yaml` | Keys and senders of `foremain serve` (11.4) |
 | `notify test\|status` | none | One test notice; or channel, state, last error; `notify-status.v1` | `foremain_serve::push::send`; `osascript` on macOS, `notify-send` on Linux |
 
 A reference (`<ref>`) is a full event id, its last 4 or more characters (case ignored), or an event's `ts`. `Bus::find` gains the suffix form and searches every namespace when none is named.
+
+A pull request is held on a person when its body has a line `Held on: <what>` (one per hold; the colon is required, so prose such as "held on the registry" is not a hold), or when a job on its head waits for a person to approve its environment (check run status `WAITING`). A body hold's age counts from the pull request's opening, an environment hold's from the job's start. A head with more than 100 checks is counted with `checkRunCountsByState`, so a waiting job past the first 100 is still listed, with no start time.
 
 `lock take` folds the lock's claims first and refuses when another person holds it and it has not expired. Two takes that race are both posted; `Held::conflict` shows both holders in `lock list`, oldest first, and the newer holder is told to release. `lock release` of another person's lock is refused; there is no force flag.
 

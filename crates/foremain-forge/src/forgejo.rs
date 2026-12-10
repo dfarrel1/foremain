@@ -10,7 +10,7 @@ use crate::http::{Http, Method, Request};
 use crate::{
     Check, CheckState, Created, ErrorKind, Forge, ForgeError, Issue, Kind, MergedProof, NewPr, Op,
     Pr, PrQuery, PrState, Protection, Result, Review, ReviewState, Source, StateFilter, Support,
-    mark_required,
+    body_holds, mark_required,
 };
 
 /// The environment variable a token is read from when the marker names none.
@@ -209,6 +209,8 @@ fn pr_from(v: &Value) -> Pr {
         author: s(&v["user"]["login"]),
         mergeable: v["mergeable"].as_bool(),
         merge_commit: s(&v["merge_commit_sha"]),
+        created_at: s(&v["created_at"]),
+        holds: Vec::new(),
     }
 }
 
@@ -284,7 +286,18 @@ impl Forge for Forgejo {
         )?;
         let mut out: Vec<Pr> = items
             .iter()
-            .map(pr_from)
+            .map(|v| {
+                let mut p = pr_from(v);
+                // Forgejo reports no job waiting for a person, so a hold is
+                // a body line only.
+                if q.holds {
+                    p.holds = body_holds(
+                        v["body"].as_str().unwrap_or_default(),
+                        p.created_at.as_deref(),
+                    );
+                }
+                p
+            })
             .filter(|p| q.state.admits(p.state))
             .filter(|p| q.head.as_ref().is_none_or(|h| &p.head == h))
             .filter(|p| me.as_ref().is_none_or(|m| p.author.as_ref() == Some(m)))

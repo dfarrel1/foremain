@@ -9,15 +9,20 @@ use foremain_git::Outcome;
 use serde_json::Value;
 
 use crate::{
-    Check, CheckState, Created, ErrorKind, Forge, ForgeError, Issue, Kind, MergedProof, NewPr, Op,
-    Pr, PrQuery, PrState, Protection, Result, Review, ReviewState, Source, StateFilter, Support,
-    mark_required,
+    Check, CheckState, Created, ErrorKind, Forge, ForgeError, Hold, HoldKind, Issue, Kind,
+    MergedProof, NewPr, Op, Pr, PrQuery, PrState, Protection, Result, Review, ReviewState, Source,
+    StateFilter, Support, body_holds, mark_required,
 };
 
 const ISSUE_FIELDS: &str = "number,title,state,labels,assignees,updatedAt,url";
 
-const PR_FIELDS: &str =
-    "number,title,state,headRefName,headRefOid,baseRefName,url,author,mergeable,mergeCommit";
+const PR_FIELDS: &str = "number,title,state,headRefName,headRefOid,baseRefName,url,author,mergeable,mergeCommit,createdAt";
+
+/// The open pull requests' holds, 25 to a page: a list that also asks for
+/// every body and every head's checks times out at GitHub's gateway.
+/// `checkRunCountsByState` says when a waiting job lies past the first 100
+/// checks of a head.
+const HOLDS_QUERY: &str = "query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:25,after:$cursor){pageInfo{hasNextPage endCursor} nodes{number createdAt body commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){checkRunCountsByState{state count} nodes{... on CheckRun{name status startedAt}}}}}}}}}}}";
 
 /// A GitHub repository, asked through `gh`.
 #[derive(Debug, Clone)]
@@ -110,6 +115,38 @@ impl GitHub {
         })
     }
 
+    /// Every open pull request's holds, by number ([`HOLDS_QUERY`]).
+    fn open_holds(&self) -> Result<std::collections::HashMap<u64, Vec<Hold>>> {
+        let (owner, name) = self.slug.split_once('/').unwrap_or((&self.slug, ""));
+        let mut out = std::collections::HashMap::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut args = vec![
+                "api".to_owned(),
+                "graphql".to_owned(),
+                "-f".to_owned(),
+                format!("query={HOLDS_QUERY}"),
+                "-f".to_owned(),
+                format!("owner={owner}"),
+                "-f".to_owned(),
+                format!("name={name}"),
+            ];
+            if let Some(c) = &cursor {
+                args.extend(["-f".to_owned(), format!("cursor={c}")]);
+            }
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let page = self.json(&refs)?;
+            let conn = &page["data"]["repository"]["pullRequests"];
+            for v in conn["nodes"].as_array().map_or(&[][..], Vec::as_slice) {
+                out.insert(v["number"].as_u64().unwrap_or(0), holds_of(v));
+            }
+            if conn["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
+                return Ok(out);
+            }
+            cursor = conn["pageInfo"]["endCursor"].as_str().map(str::to_owned);
+        }
+    }
+
     fn list(&self, args: &[&str]) -> Result<Vec<Value>> {
         match self.json(args)? {
             Value::Array(a) => Ok(a),
@@ -155,7 +192,56 @@ fn pr_from(v: &Value) -> Pr {
             _ => None,
         },
         merge_commit: s(&v["mergeCommit"]["oid"]),
+        created_at: s(&v["createdAt"]),
+        holds: Vec::new(),
     }
+}
+
+/// The jobs in a `statusCheckRollup` list that wait for a person to approve
+/// their environment (check run status `WAITING`).
+fn waiting_holds(rollup: &Value) -> Vec<Hold> {
+    rollup.as_array().map_or_default(|a| {
+        a.iter()
+            .filter(|c| c["status"].as_str() == Some("WAITING"))
+            .map(|c| Hold {
+                kind: HoldKind::Environment,
+                what: format!(
+                    "environment approval for {}",
+                    c["name"].as_str().unwrap_or("a job")
+                ),
+                since: c["startedAt"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+            })
+            .collect()
+    })
+}
+
+/// One pull request's holds from a [`HOLDS_QUERY`] node: its `Held on:`
+/// lines, its head's waiting jobs, and one more per waiting job the count
+/// shows past the first 100 checks.
+fn holds_of(v: &Value) -> Vec<Hold> {
+    let created = v["createdAt"].as_str().filter(|s| !s.is_empty());
+    let mut holds = body_holds(v["body"].as_str().unwrap_or_default(), created);
+    let contexts = &v["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    let seen = waiting_holds(&contexts["nodes"]);
+    let counted: u64 = contexts["checkRunCountsByState"].as_array().map_or(0, |a| {
+        a.iter()
+            .filter(|c| c["state"].as_str() == Some("WAITING"))
+            .filter_map(|c| c["count"].as_u64())
+            .sum()
+    });
+    let hidden = counted.saturating_sub(seen.len() as u64);
+    holds.extend(seen);
+    for _ in 0..hidden {
+        holds.push(Hold {
+            kind: HoldKind::Environment,
+            what: "environment approval for a job past the first 100 checks".to_owned(),
+            since: None,
+        });
+    }
+    holds
 }
 
 fn issue_from(v: &Value) -> Issue {
@@ -276,10 +362,20 @@ impl Forge for GitHub {
         }
         args.extend(["--limit", &limit, "--json", PR_FIELDS]);
         let items = self.list(&args)?;
-        Ok(items
+        let mut holds = if q.holds {
+            self.open_holds()?
+        } else {
+            std::collections::HashMap::new()
+        };
+        items
             .iter()
-            .map(pr_from)
-            .map(|mut p| {
+            .map(|v| {
+                let mut p = pr_from(v);
+                p.holds = holds.remove(&p.number).unwrap_or_default();
+                Ok(p)
+            })
+            .map(|p: Result<Pr>| {
+                let mut p = p?;
                 // A list filtered to one state reports in that state even
                 // when gh leaves the field out.
                 match q.state {
@@ -287,9 +383,9 @@ impl Forge for GitHub {
                     StateFilter::Closed => p.state = PrState::Closed,
                     _ => {}
                 }
-                p
+                Ok(p)
             })
-            .collect())
+            .collect()
     }
 
     fn pr_get(&self, number: u64) -> Result<Pr> {
@@ -563,6 +659,50 @@ mod tests {
         assert_eq!(p.merge_commit.as_deref(), Some("m"));
         let sparse = pr_from(&serde_json::json!({"number": 1, "headRefName": "x"}));
         assert_eq!((sparse.state, sparse.head_sha), (PrState::Open, None));
+    }
+
+    #[test]
+    fn waiting_jobs_are_environment_holds() {
+        let rollup = serde_json::json!([
+            {"__typename": "CheckRun", "name": "release", "status": "WAITING", "startedAt": "2026-12-09T10:00:00Z"},
+            {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "startedAt": "2026-12-09T10:00:00Z"},
+            {"__typename": "StatusContext", "context": "ci", "state": "SUCCESS"}
+        ]);
+        let holds = waiting_holds(&rollup);
+        assert_eq!(holds.len(), 1);
+        assert_eq!(holds[0].kind, HoldKind::Environment);
+        assert_eq!(holds[0].what, "environment approval for release");
+        assert_eq!(holds[0].since.as_deref(), Some("2026-12-09T10:00:00Z"));
+        assert_eq!(waiting_holds(&Value::Null), Vec::<Hold>::new());
+    }
+
+    #[test]
+    fn a_node_gives_body_lines_waiting_jobs_and_jobs_past_the_first_page() {
+        let v = serde_json::json!({"number": 7, "createdAt": "2026-12-09T08:00:00Z",
+            "body": "Held on: ADR 1278 accepted\nHeld on the registry.",
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+                "checkRunCountsByState": [{"state": "SUCCESS", "count": 160}, {"state": "WAITING", "count": 2}],
+                "nodes": [{"name": "release", "status": "WAITING", "startedAt": "2026-12-09T10:00:00Z"}, {}]}}}}]}});
+        let what: Vec<String> = holds_of(&v).into_iter().map(|h| h.what).collect();
+        assert_eq!(
+            what,
+            [
+                "ADR 1278 accepted",
+                "environment approval for release",
+                "environment approval for a job past the first 100 checks",
+            ]
+        );
+        assert_eq!(
+            holds_of(&serde_json::json!({"number": 8})),
+            Vec::<Hold>::new()
+        );
+    }
+
+    #[test]
+    fn created_at_is_read() {
+        let p = pr_from(&serde_json::json!({"number": 1, "createdAt": "2026-12-09T10:00:00Z"}));
+        assert_eq!(p.created_at.as_deref(), Some("2026-12-09T10:00:00Z"));
+        assert_eq!(p.holds, Vec::<Hold>::new());
     }
 
     #[test]
