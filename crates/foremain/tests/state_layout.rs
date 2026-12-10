@@ -7,8 +7,9 @@
 //! records each step's exit code, then every file and directory under the
 //! home, state, config and temp directories and the repository's work tree
 //! (no `.git` internals), with its permission bits less group write (the
-//! umask decides that one). Long digit and hex runs
-//! in names (times, ids) read `#`. The steps that move paths or modes (C1,
+//! umask decides that one). The golden assumes a umask of 022 or 002: on a
+//! host with 077 the bits for others differ and this test fails. Long digit
+//! and hex runs in names (times, ids) read `#`. The steps that move paths or modes (C1,
 //! C2, C7, E1) edit this file in the same pull request.
 //! `FOREMAIN_UPDATE_GOLDEN=1` accepts a deliberate change.
 
