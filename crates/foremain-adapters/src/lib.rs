@@ -17,7 +17,10 @@ pub mod pi;
 pub mod t3code;
 pub mod transcripts;
 
-pub use harness::{Harness, HarnessExt, HarnessSpec, PLANNED, TranscriptKind, parse_named, spec};
+pub use harness::{
+    Harness, HarnessExt, HarnessSpec, PLANNED, TranscriptKind, parse_named, program_for, spec,
+    startable,
+};
 
 /// What a hook prints and how it exits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

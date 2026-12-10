@@ -101,6 +101,23 @@ pub fn spec(h: Harness) -> &'static HarnessSpec {
     }
 }
 
+/// The program foremAIn starts for `harness`: a built adapter's, or a
+/// planned harness's.
+pub fn program_for(harness: &str) -> Option<&'static str> {
+    Harness::parse(harness)
+        .map(|h| spec(h).program)
+        .or_else(|| PLANNED.iter().find(|(h, _)| *h == harness).map(|(_, p)| *p))
+}
+
+/// Every harness name foremAIn can start, built adapters first.
+pub fn startable() -> Vec<&'static str> {
+    Harness::ALL
+        .map(Harness::name)
+        .into_iter()
+        .chain(PLANNED.iter().map(|(h, _)| *h))
+        .collect()
+}
+
 /// Which reader understands a harness's own session files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptKind {
@@ -243,6 +260,17 @@ mod tests {
             Some(PathBuf::from("/h/.codex"))
         );
         assert_eq!(Harness::Pi.config_dir(&env(&[("HOME", "/h")])), None);
+    }
+
+    #[test]
+    fn programs_cover_built_and_planned_harnesses() {
+        assert_eq!(program_for("claude-code"), Some("claude"));
+        assert_eq!(program_for("hermes"), Some("hermes"));
+        assert_eq!(program_for("cursor"), Some("cursor-agent"));
+        assert_eq!(program_for("nope"), None);
+        let names = startable();
+        assert_eq!(names.len(), Harness::ALL.len() + PLANNED.len());
+        assert!(names.iter().all(|n| program_for(n).is_some()));
     }
 
     #[test]
