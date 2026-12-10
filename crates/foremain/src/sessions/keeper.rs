@@ -294,21 +294,17 @@ pub fn disable(ctx: &Ctx) -> Result<(), String> {
 
 /// Overwatch's start command for `harness`.
 pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = match harness {
-        "claude-code" => vec!["claude".into(), "--name".into(), "overwatch".into()],
-        "codex" => vec!["codex".into()],
-        other => {
-            return Err(format!(
-                "Overwatch in {other} is {}\nwhy: foremAIn starts Overwatch in claude-code or codex so far\nfix: foremain sessions overwatch enable --harness claude-code",
-                foremain_core::NOT_BUILT
-            ));
-        }
+    let Some(launch) =
+        foremain_adapters::Harness::parse(harness).and_then(|h| foremain_adapters::spec(h).launch)
+    else {
+        return Err(format!(
+            "Overwatch in {harness} is {}\nwhy: foremAIn starts Overwatch in claude-code or codex so far\nfix: foremain sessions overwatch enable --harness claude-code",
+            foremain_core::NOT_BUILT
+        ));
     };
+    let mut v = (launch.interactive)("overwatch");
     if skip {
-        v.push(match harness {
-            "codex" => "--dangerously-bypass-approvals-and-sandbox".into(),
-            _ => "--dangerously-skip-permissions".into(),
-        });
+        v.push(launch.skip_permissions.into());
     }
     v.push(OVERWATCH_PROMPT.into());
     Ok(v)
