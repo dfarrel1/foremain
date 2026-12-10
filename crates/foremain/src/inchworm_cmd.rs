@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Proc, ExitCode};
+use std::process::Command as Proc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::inchworm_gate::{self as g, Decision, Fix, Git, Job, Opts, Records};
@@ -108,14 +108,13 @@ pub fn command() -> Command {
 }
 
 /// Run `foremain inchworm <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let code = match m.subcommand() {
-        Some(("check", cm)) => check(cm),
-        Some(("fix", fm)) => fix(fm),
-        Some(("status", sm)) => status(sm),
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+    match m.subcommand() {
+        Some(("check", cm)) => check(cm, io),
+        Some(("fix", fm)) => fix(fm, io),
+        Some(("status", sm)) => status(sm, io),
         _ => 2,
-    };
-    ExitCode::from(code)
+    }
 }
 
 fn now() -> String {
@@ -168,13 +167,17 @@ fn append(p: &Path, line: &str) -> std::io::Result<()> {
     writeln!(f, "{line}")
 }
 
-fn check(m: &ArgMatches) -> u8 {
+fn check(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let script_path = PathBuf::from(m.get_one::<String>("script").map_or("", String::as_str));
     let root = PathBuf::from(m.get_one::<String>("root").map_or(".", String::as_str));
     let script = match fs::read_to_string(&script_path) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("foremain inchworm check: {}: {e}", script_path.display());
+            crate::say!(
+                io.err,
+                "foremain inchworm check: {}: {e}",
+                script_path.display()
+            );
             return 2;
         }
     };
@@ -187,14 +190,17 @@ fn check(m: &ArgMatches) -> u8 {
         .get_one::<String>("long-after")
         .and_then(|s| g::parse_duration(s))
     else {
-        eprintln!("foremain inchworm check: --long-after: not a duration (90s, 25m, 3h)");
+        crate::say!(
+            io.err,
+            "foremain inchworm check: --long-after: not a duration (90s, 25m, 3h)"
+        );
         return 2;
     };
     let class = g::class_of(&name);
     let records = match read_records(&root, &class) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("foremain inchworm check: {e}");
+            crate::say!(io.err, "foremain inchworm check: {e}");
             return 2;
         }
     };
@@ -214,10 +220,11 @@ fn check(m: &ArgMatches) -> u8 {
     };
     let d = g::check(&job, &records, &git, &opts);
     let line = d.line();
-    println!("{line}");
+    crate::say!(io.out, "{line}");
     if let Decision::Hold { needs } = &d {
         for n in needs {
-            println!(
+            crate::say!(
+                io.out,
                 "  need {} (step {}, seen in {}): {}{}",
                 n.fingerprint,
                 n.step,
@@ -233,7 +240,8 @@ fn check(m: &ArgMatches) -> u8 {
         return d.exit_code();
     }
     if let Err(e) = record(&root, &job, &d, &opts.now, &line) {
-        eprintln!(
+        crate::say!(
+            io.err,
             "foremain inchworm check: writing records under {}: {e}",
             root.display()
         );
@@ -311,7 +319,7 @@ fn decision_word(d: &Decision) -> &'static str {
     }
 }
 
-fn fix(m: &ArgMatches) -> u8 {
+fn fix(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let root = PathBuf::from(m.get_one::<String>("root").map_or(".", String::as_str));
     let get = |k: &str| m.get_one::<String>(k).cloned().unwrap_or_default();
     let x = Fix {
@@ -329,14 +337,14 @@ fn fix(m: &ArgMatches) -> u8 {
     if let Err(e) =
         fs::create_dir_all(&root).and_then(|()| append(&root.join("fixes.tsv"), &g::fix_line(&x)))
     {
-        eprintln!("foremain inchworm fix: {}: {e}", root.display());
+        crate::say!(io.err, "foremain inchworm fix: {}: {e}", root.display());
         return 2;
     }
-    println!("{}", g::fix_line(&x));
+    crate::say!(io.out, "{}", g::fix_line(&x));
     0
 }
 
-fn status(m: &ArgMatches) -> u8 {
+fn status(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let root = PathBuf::from(m.get_one::<String>("root").map_or(".", String::as_str));
     let mut held: Vec<(String, String)> = fs::read_dir(root.join("held")).map_or_else(
         |_| Vec::new(),
@@ -373,11 +381,11 @@ fn status(m: &ArgMatches) -> u8 {
                 })
             })
             .collect();
-        println!("{}", serde_json::Value::Array(v));
+        crate::say!(io.out, "{}", serde_json::Value::Array(v));
         return 0;
     }
     if held.is_empty() {
-        println!("inchworm: no job held");
+        crate::say!(io.out, "inchworm: no job held");
     }
     for (name, text) in &held {
         let since = text
@@ -388,9 +396,9 @@ fn status(m: &ArgMatches) -> u8 {
             .lines()
             .find_map(|l| l.strip_prefix("step: "))
             .unwrap_or("3");
-        println!("{name}  held at step {step} since {since}");
+        crate::say!(io.out, "{name}  held at step {step} since {since}");
         for n in text.lines().filter_map(|l| l.strip_prefix("need: ")) {
-            println!("  need: {n}");
+            crate::say!(io.out, "  need: {n}");
         }
     }
     0
