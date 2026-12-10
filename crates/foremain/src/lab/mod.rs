@@ -26,7 +26,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -99,19 +98,24 @@ pub fn command() -> Command {
         )
 }
 
+/// Send one progress line from a worker to the thread that writes them.
+fn say_to(said: &std::sync::mpsc::Sender<String>, line: String) {
+    let _ = said.send(line);
+}
+
 /// Run `foremain lab ...`.
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx) -> ExitCode {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let r = match m.subcommand() {
-        Some(("plan", pm)) => plan_cmd(pm),
-        Some(("run", rm)) => run_cmd(rm, ctx),
-        Some(("report", rm)) => report_cmd(rm),
-        _ => return ExitCode::from(2),
+        Some(("plan", pm)) => plan_cmd(pm, io),
+        Some(("run", rm)) => run_cmd(rm, ctx, io),
+        Some(("report", rm)) => report_cmd(rm, io),
+        _ => return 2,
     };
     match r {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => 0,
         Err(e) => {
-            eprintln!("foremain lab: {e}");
-            ExitCode::FAILURE
+            crate::say!(io.err, "foremain lab: {e}");
+            1
         }
     }
 }
@@ -220,22 +224,24 @@ pub fn config_dest(out_dir: &Path, rel: &str) -> PathBuf {
     dst
 }
 
-fn plan_cmd(m: &ArgMatches) -> Result<(), String> {
+fn plan_cmd(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> Result<(), String> {
     let l = load(Path::new(
         m.get_one::<String>("experiment").expect("required"),
     ))?;
     let plan = l.exp.plan(&l.tasks.tasks);
     for (arm, (def, id, _)) in &l.arms {
-        println!("arm {arm}: team {} ({id})", def.name);
+        crate::say!(io.out, "arm {arm}: team {} ({id})", def.name);
     }
-    println!(
+    crate::say!(
+        io.out,
         "{} runs, task set {} v{}",
         plan.len(),
         l.tasks.name,
         l.tasks.version
     );
     for (i, r) in plan.iter().enumerate() {
-        println!(
+        crate::say!(
+            io.out,
             "{:>4}  {}  {:<10} {:<24} rep {}",
             i + 1,
             r.run_id,
@@ -258,7 +264,11 @@ fn git_commit_of(dir: &Path, file: &str) -> String {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
+fn run_cmd(
+    m: &ArgMatches,
+    ctx: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> Result<(), String> {
     let path = PathBuf::from(m.get_one::<String>("experiment").expect("required"));
     let l = Arc::new(load(&path)?);
     let out_dir = PathBuf::from(m.get_one::<String>("out").expect("required")).join(&l.exp.name);
@@ -328,8 +338,11 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
     let n_workers = (*m.get_one::<usize>("parallel").unwrap_or(&4)).max(1);
     let budget_micro = (l.exp.budget_usd * 1e6) as u64;
     let total = plan.len();
+    // Workers report progress here; this thread writes it to io.err.
+    let (said, heard) = std::sync::mpsc::channel::<String>();
     let mut handles = Vec::new();
     for _ in 0..n_workers {
+        let said = said.clone();
         let (l, backend, queue, spent, done_runs, traces, completed, skipped, export_errors) = (
             l.clone(),
             backend.clone(),
@@ -391,7 +404,7 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
                 let out = match result {
                     Ok(o) => o,
                     Err(e) => {
-                        eprintln!("run {} failed: {e}", p.run_id);
+                        say_to(&said, format!("run {} failed: {e}", p.run_id));
                         if let Ok(mut s) = skipped.lock() {
                             s.push(p.run_id.clone());
                         }
@@ -415,7 +428,7 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
                     all.extend(delivered);
                     if foremain_core::lab::chopsbuster::harm_tripped(all) && !s.contains(&p.arm) {
                         s.push(p.arm.clone());
-                        eprintln!("harm rule: arm {} stops after {} rated delivered remarks", p.arm, all.len());
+                        say_to(&said, format!("harm rule: arm {} stops after {} rated delivered remarks", p.arm, all.len()));
                     }
                 }
                 let category = if l.tasks.kind == Kind::Probe { l.tasks.key(&p.task).map(|k| k.category).unwrap_or_default() } else { String::new() };
@@ -448,7 +461,7 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
                     && let Err(e) = s.post("/v1/traces", &body)
                 {
                     export_errors.fetch_add(1, Ordering::SeqCst);
-                    eprintln!("export {}: {e}", p.run_id);
+                    say_to(&said, format!("export {}: {e}", p.run_id));
                 }
                 let rd = out_dir.join("runs").join(&p.run_id);
                 let _ = fs::create_dir_all(&rd);
@@ -460,7 +473,7 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
                     c.push(p.run_id.clone());
                 }
                 let m = out.record.metrics();
-                eprintln!(
+                say_to(&said, format!(
                     "[{k}/{total}] {} {:<10} {:<22} done={} fitness={:.2} remarks={} cost=${:.3} total=${:.2}",
                     p.run_id,
                     p.arm,
@@ -470,9 +483,13 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
                     m.get("remarks").copied().unwrap_or(0.0),
                     out.cost_usd,
                     spent.load(Ordering::SeqCst) as f64 / 1e6
-                );
+                ));
             }
         }));
+    }
+    drop(said);
+    for line in heard {
+        crate::say!(io.err, "{line}");
     }
     for h in handles {
         let _ = h.join();
@@ -510,7 +527,8 @@ fn run_cmd(m: &ArgMatches, ctx: &crate::repo::Ctx) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     write_human_sample(&out_dir, l.exp.seed)?;
-    println!(
+    crate::say!(
+        io.out,
         "{}: {} of {} runs, {} skipped, ${cost:.2}; results in {}",
         l.exp.name,
         completed.len(),
@@ -570,7 +588,7 @@ pub fn write_human_sample(out_dir: &Path, seed: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn report_cmd(m: &ArgMatches) -> Result<(), String> {
+fn report_cmd(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> Result<(), String> {
     let iters = *m.get_one::<usize>("iters").unwrap_or(&10_000);
     let (rows, dir) = if let Some(url) = m.get_one::<String>("clickhouse") {
         let exp = m
@@ -601,9 +619,9 @@ fn report_cmd(m: &ArgMatches) -> Result<(), String> {
         );
     }
     if m.get_flag("json") {
-        crate::output::emit_json(&r);
+        crate::output::write_json(io.out, &r);
     } else {
-        print!("{}", report::render(&r));
+        let _ = write!(io.out, "{}", report::render(&r));
     }
     Ok(())
 }
