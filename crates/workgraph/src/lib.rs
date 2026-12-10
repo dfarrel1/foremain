@@ -270,6 +270,14 @@ pub struct Node {
     /// The done-predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done: Option<Predicate>,
+    /// What shows it released (a tag, a release record), for checking a
+    /// `released` claim (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Predicate>,
+    /// What shows it deployed (a relay job, a deploy record, a command
+    /// that checks the running version), for checking a `deployed` claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy: Option<Predicate>,
     /// Expected length, overriding the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect: Option<String>,
