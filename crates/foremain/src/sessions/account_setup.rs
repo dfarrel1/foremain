@@ -66,7 +66,8 @@ fn quoted(v: &str) -> Option<String> {
 }
 
 /// The account directories on this computer: `~/.claude` and every
-/// `~/.claude-acct-<name>`.
+/// `~/.claude-acct-<name>` whose name [`valid_name`] takes (a renamed
+/// `.claude-acct-x.old` is not one).
 pub fn account_dirs(home: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = std::fs::read_dir(home)
         .into_iter()
@@ -75,9 +76,9 @@ pub fn account_dirs(home: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| {
             p.is_dir()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n == ".claude" || n.starts_with(".claude-acct-"))
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n == ".claude" || n.strip_prefix(".claude-acct-").is_some_and(valid_name)
+                })
         })
         .collect();
     out.sort();
@@ -91,28 +92,36 @@ pub struct Measurement {
     pub keychain_read: bool,
     /// Claude Code's keychain items, by name.
     pub items: Vec<Item>,
-    /// Each account directory and whether it holds a `.credentials.json`.
-    pub dirs: Vec<(String, bool)>,
+    /// Each account directory, whether it holds a `.credentials.json`, and
+    /// whether it is signed in with a subscription ([`signed_in`]).
+    pub dirs: Vec<(String, bool, bool)>,
     /// `per-directory`, `shared` or `unknown`.
     pub reading: &'static str,
 }
 
-/// Read the measurement from a keychain dump and the account directories.
-pub fn measure(dump: Option<&str>, home: &Path) -> Measurement {
+/// Read the measurement from a keychain dump and the account directories;
+/// only directories `is_signed_in` accepts count toward the reading, so a
+/// directory never signed in does not look like a shared sign-in.
+pub fn measure(
+    dump: Option<&str>,
+    home: &Path,
+    is_signed_in: impl Fn(&Path) -> bool,
+) -> Measurement {
     let items = dump.map_or_default(parse_dump);
-    let dirs: Vec<(String, bool)> = account_dirs(home)
+    let dirs: Vec<(String, bool, bool)> = account_dirs(home)
         .into_iter()
         .map(|d| {
             let file = d.join(".credentials.json").is_file();
-            (d.display().to_string(), file)
+            (d.display().to_string(), file, is_signed_in(&d))
         })
         .collect();
+    let signed: Vec<bool> = dirs.iter().filter(|d| d.2).map(|d| d.1).collect();
     let services: std::collections::BTreeSet<&str> =
         items.iter().map(|i| i.service.as_str()).collect();
     let reading =
-        if dirs.len() >= 2 && (services.len() >= dirs.len() || dirs.iter().all(|(_, f)| *f)) {
+        if signed.len() >= 2 && (services.len() >= signed.len() || signed.iter().all(|f| *f)) {
             "per-directory"
-        } else if dirs.len() >= 2 && services.len() == 1 {
+        } else if signed.len() >= 2 && services.len() == 1 {
             "shared"
         } else {
             "unknown"
@@ -125,20 +134,26 @@ pub fn measure(dump: Option<&str>, home: &Path) -> Measurement {
     }
 }
 
-/// `foremain sessions accounts keychain`: run `security dump-keychain`
-/// (names only) and print the measurement.
-pub fn keychain(ctx: &Ctx, json: bool) {
-    // No `security` (not macOS) or a locked keychain: the measurement still
-    // reads each directory's `.credentials.json`.
-    let dump = Command::new("security")
+/// `<security> dump-keychain`: item attributes only (never `-d`), or
+/// `None` when it cannot run or fails.
+pub fn keychain_dump(security: &str) -> Option<String> {
+    Command::new(security)
         .arg("dump-keychain")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-    let m = measure(dump.as_deref(), &ctx.home);
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// `foremain sessions accounts keychain`: run `security dump-keychain`
+/// (names only) and print the measurement.
+pub fn keychain(ctx: &Ctx, json: bool) {
+    // No `security` (not macOS) or a locked keychain: the measurement still
+    // reads each directory's `.credentials.json`.
+    let dump = keychain_dump("security");
+    let m = measure(dump.as_deref(), &ctx.home, |d| signed_in("claude", d));
     if json {
         crate::output::emit_json(&m);
         return;
@@ -152,8 +167,16 @@ pub fn keychain(ctx: &Ctx, json: bool) {
         println!("  {}  account {}", i.service, i.account);
     }
     println!("Account directories ({}):", m.dirs.len());
-    for (d, f) in &m.dirs {
-        println!("  {d}{}", if *f { "  .credentials.json" } else { "" });
+    for (d, f, signed) in &m.dirs {
+        println!(
+            "  {d}{}{}",
+            if *f { "  .credentials.json" } else { "" },
+            if *signed {
+                "  signed in"
+            } else {
+                "  not signed in"
+            }
+        );
     }
     println!("Reading: {}", m.reading);
     match m.reading {
@@ -186,19 +209,37 @@ pub fn valid_name(name: &str) -> bool {
 pub const SHARED: &[&str] = &["projects", "sessions"];
 
 /// Link each of [`SHARED`] in `dir` to the same entry of `base`, where
-/// `base` has it and `dir` does not.
+/// `base` has it and `dir` does not. An entry `dir` already has must be
+/// that same directory: one of its own is refused, since the keeper
+/// cannot move a session to an account whose `projects/` is its own.
 pub fn link_shared(dir: &Path, base: &Path) -> Result<(), String> {
     for name in SHARED {
         let (link, target) = (dir.join(name), base.join(name));
-        if target.is_dir() && link.symlink_metadata().is_err() {
+        if !target.is_dir() {
+            continue;
+        }
+        if link.symlink_metadata().is_err() {
             std::os::unix::fs::symlink(&target, &link)
                 .map_err(|e| format!("{}: {e}", link.display()))?;
+        } else if std::fs::canonicalize(&link).ok() != std::fs::canonicalize(&target).ok() {
+            return Err(format!(
+                "{} is its own directory, not {}\nwhy: the keeper moves a session only between accounts that share {name}/ (design 31.3.1)\nfix: move what it holds into {} and replace it with a link to it, then run this again",
+                link.display(),
+                target.display(),
+                target.display()
+            ));
         }
     }
     Ok(())
 }
 
-/// Whether `<program> auth status` under `dir` reports a sign-in.
+/// The `authMethod` `claude auth status` reports for a subscription
+/// sign-in: the name of its sign-in method, not a host.
+pub const SUBSCRIPTION: &str = "claude.ai"; // no-personal: allow
+
+/// Whether `<program> auth status` under `dir` reports a subscription
+/// sign-in (`authMethod` [`SUBSCRIPTION`]): an API-key or Console sign-in
+/// bills per use, so it is never a rotation target.
 pub fn signed_in(program: &str, dir: &Path) -> bool {
     Command::new(program)
         .args(["auth", "status"])
@@ -208,8 +249,10 @@ pub fn signed_in(program: &str, dir: &Path) -> bool {
         .output()
         .ok()
         .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
-        .and_then(|v| v.get("loggedIn").and_then(serde_json::Value::as_bool))
-        .unwrap_or(false)
+        .is_some_and(|v| {
+            v.get("loggedIn").and_then(serde_json::Value::as_bool) == Some(true)
+                && v.get("authMethod").and_then(serde_json::Value::as_str) == Some(SUBSCRIPTION)
+        })
 }
 
 /// `foremain sessions accounts add <name>`: make `~/.claude-acct-<name>`
@@ -293,23 +336,31 @@ attributes:
 
     #[test]
     fn the_reading_follows_items_and_credential_files() {
+        let all = |_: &Path| true;
         let t = tempfile::tempdir().unwrap();
         for d in [".claude", ".claude-acct-work"] {
             std::fs::create_dir_all(t.path().join(d)).unwrap();
         }
-        assert_eq!(measure(Some(DUMP), t.path()).reading, "per-directory");
+        assert_eq!(measure(Some(DUMP), t.path(), all).reading, "per-directory");
         let one = "class: \"genp\"\n    \"svce\"<blob>=\"Claude Code-credentials\"\n";
-        assert_eq!(measure(Some(one), t.path()).reading, "shared");
+        assert_eq!(measure(Some(one), t.path(), all).reading, "shared");
         std::fs::write(t.path().join(".claude/.credentials.json"), "{}").unwrap();
         std::fs::write(t.path().join(".claude-acct-work/.credentials.json"), "{}").unwrap();
-        assert_eq!(measure(Some(one), t.path()).reading, "per-directory");
+        assert_eq!(measure(Some(one), t.path(), all).reading, "per-directory");
         let lone = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(lone.path().join(".claude")).unwrap();
-        assert_eq!(measure(Some(one), lone.path()).reading, "unknown");
+        assert_eq!(measure(Some(one), lone.path(), all).reading, "unknown");
         // No keychain (Linux): each directory's .credentials.json decides.
-        let linux = measure(None, t.path());
+        let linux = measure(None, t.path(), all);
         assert!(!linux.keychain_read);
         assert_eq!(linux.reading, "per-directory");
+        // A directory never signed in (a failed add) is not a second
+        // sign-in, so one item does not read as shared.
+        let first_only = |d: &Path| d.ends_with(".claude");
+        assert_eq!(measure(Some(one), t.path(), first_only).reading, "unknown");
+        // A renamed directory is not an account directory.
+        std::fs::create_dir_all(t.path().join(".claude-acct-x.wrong-account-old")).unwrap();
+        assert_eq!(account_dirs(t.path()).len(), 2);
     }
 
     #[test]
@@ -325,7 +376,7 @@ attributes:
         let prog = t.path().join("claude");
         std::fs::write(
             &prog,
-            "#!/bin/sh\nif [ -f \"$CLAUDE_CONFIG_DIR/in\" ]; then echo '{\"loggedIn\": true}'; else echo '{\"loggedIn\": false}'; fi\n",
+            "#!/bin/sh\nif [ -f \"$CLAUDE_CONFIG_DIR/in\" ]; then echo \"{\\\"loggedIn\\\": true, \\\"authMethod\\\": \\\"$(cat \"$CLAUDE_CONFIG_DIR/in\")\\\"}\"; else echo '{\"loggedIn\": false}'; fi\n",
         )
         .unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -342,9 +393,48 @@ attributes:
         link_shared(&dir, &home.join(".claude")).unwrap();
         let p = prog.to_str().unwrap();
         assert!(!signed_in(p, &dir));
-        std::fs::write(dir.join("in"), "").unwrap();
+        std::fs::write(dir.join("in"), SUBSCRIPTION).unwrap();
         assert!(signed_in(p, &dir));
+        // An API-key or Console sign-in bills per use: not a target.
+        std::fs::write(dir.join("in"), "console").unwrap();
+        assert!(!signed_in(p, &dir));
         assert!(!signed_in("/nonexistent/claude", &dir));
+    }
+
+    #[test]
+    fn a_directory_with_its_own_projects_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let base = t.path().join(".claude");
+        for d in SHARED {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        let own = t.path().join(".claude-acct-own");
+        std::fs::create_dir_all(own.join("projects")).unwrap();
+        let e = link_shared(&own, &base).unwrap_err();
+        assert!(e.contains("is its own directory"), "{e}");
+    }
+
+    #[test]
+    fn the_keychain_is_read_with_security_and_names_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        // A fake `security`: prints the dump only for `dump-keychain` with
+        // no other argument (never `-d`).
+        let fake = t.path().join("security");
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\n[ \"$*\" = dump-keychain ] || exit 9\ncat <<'X'\n{DUMP}X\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dump = keychain_dump(fake.to_str().unwrap()).unwrap();
+        assert_eq!(parse_dump(&dump).len(), 2);
+        // A locked keychain (the command fails) or no `security` at all.
+        let locked = t.path().join("locked");
+        std::fs::write(&locked, "#!/bin/sh\nexit 51\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(keychain_dump(locked.to_str().unwrap()), None);
+        assert_eq!(keychain_dump("/nonexistent/security"), None);
     }
 
     #[test]
