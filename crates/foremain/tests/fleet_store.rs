@@ -691,7 +691,9 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
     // host-c works the lane: one commit it has not pushed, one file it has
     // not committed.
     let p = project.to_str().unwrap();
-    let (code, _, err) = c.run(&["lane", "take", "fix-x", "--repo", p, "--branch", "track/x"]);
+    let (code, _, err) = c.run(&[
+        "lane", "take", "fix-x", "--repo", p, "--branch", "track/x", "--branch", "side",
+    ]);
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = c.run(&["lane", "start", "fix-x", "--no-launch"]);
     assert_eq!(code, 0, "{err}");
@@ -734,6 +736,8 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
             "side work",
         ],
     );
+    // Another lane's branch in the same clone: not this lane's to rescue.
+    git(&work, &["branch", "other", "HEAD"]);
     // An earlier rescue on the remote that must not be overwritten.
     let earlier = git_out(
         &work,
@@ -817,6 +821,7 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
         files.contains("notes.txt") && files.contains("done.txt"),
         "{files}"
     );
+    assert!(!record.contains("local: other"), "{record}");
     // A file named like a credential is left out, and recorded.
     assert!(!files.contains(".env"), "{files}");
     assert!(record.contains("left_out:\n  - .env"), "{record}");
