@@ -204,20 +204,27 @@ pub fn restore(
             Step::Resume(_) => {}
         }
     }
-    // Lanes another machine took while this one was away (design 45.6).
+    // Lanes another machine took while this one was away, and lanes whose
+    // lease this machine has not checked since (design 45.6): restore runs
+    // at boot, before the keeper's first sync, so it trusts only a lease the
+    // clone shows held here and unexpired.
     if let Some((store, _)) = crate::fleet_cmd::store_for_top(ctx) {
         let down = store.stood_down();
         let lanes_dir = crate::fleet_failover::lanes_dir(&store);
         resume.retain(|e| {
-            let name = tab_name(e);
-            let in_lane = Path::new(&e.cwd)
+            let lane = Path::new(&e.cwd)
                 .strip_prefix(&lanes_dir)
                 .ok()
                 .and_then(|r| r.components().next())
-                .is_some_and(|c| down.contains(c.as_os_str().to_string_lossy().as_ref()));
-            if down.contains(&name) || in_lane {
+                .map_or_else(|| tab_name(e), |c| c.as_os_str().to_string_lossy().into_owned());
+            let unchecked = store
+                .read_lease(&lane)
+                .ok()
+                .flatten()
+                .is_some_and(|l| l.owner != store.machine || l.expired(ctx.now));
+            if down.contains(&lane) || unchecked {
                 lines.push(format!(
-                    "skip {}: its lane moved to another machine (foremain lane list)",
+                    "skip {}: lane {lane} is held elsewhere or its lease is not checked yet (foremain fleet sync)",
                     clip(&e.session_id, 8)
                 ));
                 return false;
