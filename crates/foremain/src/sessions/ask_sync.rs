@@ -243,8 +243,9 @@ mod tests {
     /// absolute `HOME` there is no place at all.
     #[test]
     fn directory_path_ignores_a_relative_config_home() {
+        type Case<'a> = (&'a [(&'a str, &'a str)], Option<String>);
         let tail = "foremain/converged/team/directory.json";
-        let cases: &[(&[(&str, &str)], Option<String>)] = &[
+        let cases: &[Case] = &[
             (
                 &[("HOME", "/h"), ("XDG_CONFIG_HOME", "/c")],
                 Some(format!("/c/{tail}")),

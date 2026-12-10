@@ -287,8 +287,7 @@ pub fn audit(o: &Opts) -> Receipt {
     let roles = o
         .state_home
         .as_deref()
-        .map(crate::sessions::budget::recorded_roles_in)
-        .unwrap_or_default();
+        .map_or_else(Default::default, crate::sessions::budget::recorded_roles_in);
     let over_budget_by_role =
         crate::sessions::budget::by_role(&current, &roles, rules::CONTEXT_BUDGET)
             .into_iter()
