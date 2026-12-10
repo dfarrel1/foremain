@@ -20,10 +20,16 @@ pub enum Harness {
     Pi,
     /// Hermes Agent.
     Hermes,
+    /// A test-only harness that speaks Claude Code's hook format; it exists
+    /// only with the `probe-harness` feature, to prove the adapter contract
+    /// holds for a harness added the documented way.
+    #[cfg(feature = "probe-harness")]
+    Probe,
 }
 
 impl Harness {
     /// Every built harness, in the order help text lists them.
+    #[cfg(not(feature = "probe-harness"))]
     pub const ALL: [Harness; 6] = [
         Harness::ClaudeCode,
         Harness::Codex,
@@ -31,6 +37,18 @@ impl Harness {
         Harness::Antigravity,
         Harness::Pi,
         Harness::Hermes,
+    ];
+
+    /// Every built harness and the test-only probe.
+    #[cfg(feature = "probe-harness")]
+    pub const ALL: [Harness; 7] = [
+        Harness::ClaudeCode,
+        Harness::Codex,
+        Harness::Gemini,
+        Harness::Antigravity,
+        Harness::Pi,
+        Harness::Hermes,
+        Harness::Probe,
     ];
 
     /// The name on the command line (`--harness <name>`) and in records.
@@ -42,6 +60,8 @@ impl Harness {
             Harness::Antigravity => "antigravity",
             Harness::Pi => "pi",
             Harness::Hermes => "hermes",
+            #[cfg(feature = "probe-harness")]
+            Harness::Probe => "probe",
         }
     }
 

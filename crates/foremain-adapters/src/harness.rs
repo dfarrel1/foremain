@@ -98,6 +98,8 @@ pub fn spec(h: Harness) -> &'static HarnessSpec {
         Harness::Antigravity => &antigravity::SPEC,
         Harness::Pi => &pi::SPEC,
         Harness::Hermes => &hermes::SPEC,
+        #[cfg(feature = "probe-harness")]
+        Harness::Probe => &crate::probe::SPEC,
     }
 }
 

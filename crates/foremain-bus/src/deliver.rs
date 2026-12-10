@@ -167,6 +167,12 @@ pub fn deliver(
     }
     d.output = match harness {
         Harness::ClaudeCode | Harness::Codex | Harness::Pi => text,
+        #[cfg(feature = "probe-harness")]
+        Harness::Probe => {
+            d.errors
+                .push("deliver: the probe harness has no delivery hook format".into());
+            return d;
+        }
         Harness::Antigravity => {
             d.errors
                 .push("deliver: antigravity has no delivery hook format".into());

@@ -24,5 +24,9 @@ rmcp = { version = "3.12.0", default-features = false, features = ["base64", "se
 [dev-dependencies]
 tempfile.workspace = true
 
+[features]
+# Matches foremain-core's test-only probe harness when a build turns it on.
+probe-harness = ["foremain-core/probe-harness"]
+
 [lints]
 workspace = true

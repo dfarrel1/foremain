@@ -16,5 +16,9 @@ serde_json.workspace = true
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 serde_norway.workspace = true
 
+[features]
+# The test-only seventh harness (refactor plan step A5).
+probe-harness = ["foremain-core/probe-harness"]
+
 [lints]
 workspace = true

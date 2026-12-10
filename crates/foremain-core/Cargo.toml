@@ -18,5 +18,10 @@ base64.workspace = true
 ed25519-dalek.workspace = true
 sha2.workspace = true
 
+[features]
+# A seventh, test-only harness that proves adding one is one enum arm, one
+# adapter module and one spec arm (refactor plan step A5). Test builds only.
+probe-harness = []
+
 [lints]
 workspace = true

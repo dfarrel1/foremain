@@ -67,6 +67,8 @@ jobs:
       - name: redaction misses per category, in the job summary (design 39.6)
         shell: bash
         run: FOREMAIN_REDACTION_SUMMARY="$GITHUB_STEP_SUMMARY" cargo test --locked -p foremain-core --test redaction_corpus
+      - name: adapter contract over a seventh, test-only harness (refactor plan A5)
+        run: cargo test --locked -p foremain-adapters --features probe-harness --lib
 
   wasm:
     runs-on: ubuntu-24.04

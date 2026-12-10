@@ -14,6 +14,8 @@ pub mod gemini;
 pub mod harness;
 pub mod hermes;
 pub mod pi;
+#[cfg(feature = "probe-harness")]
+pub mod probe;
 pub mod t3code;
 pub mod transcripts;
 
