@@ -461,6 +461,22 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     store.sync().err().map(|e| format!("fleet: {e}"))
 }
 
+/// A session row as a heartbeat carries it: its text through the
+/// redaction of design 39.6, since the store is a git branch whose history
+/// keeps every version (45.10).
+pub fn redacted(mut r: foremain_core::session_view::Row) -> foremain_core::session_view::Row {
+    let red = foremain_core::redact::text;
+    r.label = red(&r.label);
+    r.last_prompt = red(&r.last_prompt);
+    r.last_said = red(&r.last_said);
+    for f in [&mut r.waiting_for, &mut r.note, &mut r.tab, &mut r.holds] {
+        if let Some(t) = f.as_mut() {
+            *t = red(t);
+        }
+    }
+    r
+}
+
 /// The store and `fleet.severed_after` for `top`; `None` when the store
 /// is not configured or the config does not parse.
 pub fn store_for_top(ctx: &crate::sessions::ctx::Ctx) -> Option<(Store, i64)> {
@@ -483,7 +499,10 @@ pub fn heartbeat_of(ctx: &crate::sessions::ctx::Ctx) -> MachineFile {
         top: foremain_core::session_view::Snapshot {
             schema_version: foremain_core::session_view::SCHEMA_VERSION,
             machine: ctx.machine.clone(),
-            sessions: crate::sessions::top::local_rows(ctx, cache.as_ref()),
+            sessions: crate::sessions::top::local_rows(ctx, cache.as_ref())
+                .into_iter()
+                .map(redacted)
+                .collect(),
             resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
         },
     }
@@ -516,5 +535,23 @@ mod tests {
         let s = Store::from_config(&some, &vars, "host-a").unwrap().unwrap();
         assert_eq!(s.dir, PathBuf::from("/h/.local/state/foremain/fleet"));
         assert!(Store::from_config(&some, &vars, "../x").is_err());
+    }
+
+    #[test]
+    fn heartbeat_rows_are_redacted() {
+        let row: foremain_core::session_view::Row = serde_json::from_value(serde_json::json!({
+            "machine": "host-a", "harness": "claude-code", "session_id": "s1",
+            "label": "x", "state": "idle", "named": false, "cwd": "/w",
+            "active": 0, "spoke": 0,
+            "last_prompt": "use token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB please",
+            "last_said": "ok"
+        }))
+        .unwrap();
+        let r = redacted(row);
+        assert!(
+            !r.last_prompt.contains("ghp_0123456789"),
+            "{}",
+            r.last_prompt
+        );
     }
 }
