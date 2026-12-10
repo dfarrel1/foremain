@@ -464,17 +464,21 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
 /// A session row as a heartbeat carries it: its text through the
 /// redaction of design 39.6, since the store is a git branch whose history
 /// keeps every version (45.10).
-pub fn redacted(mut r: foremain_core::session_view::Row) -> foremain_core::session_view::Row {
-    let red = foremain_core::redact::text;
-    r.label = red(&r.label);
-    r.last_prompt = red(&r.last_prompt);
-    r.last_said = red(&r.last_said);
-    for f in [&mut r.waiting_for, &mut r.note, &mut r.tab, &mut r.holds] {
-        if let Some(t) = f.as_mut() {
-            *t = red(t);
-        }
-    }
-    r
+pub fn redacted(r: foremain_core::session_view::Row) -> foremain_core::session_view::Row {
+    // Every string, as the phone surface redacts its output (serve), then
+    // the fields that name the session rather than describe it put back.
+    let Ok(mut v) = serde_json::to_value(&r) else {
+        return r;
+    };
+    foremain_core::redact::json_strings(&mut v, &foremain_core::redact::text);
+    let Ok(mut out) = serde_json::from_value::<foremain_core::session_view::Row>(v) else {
+        return r;
+    };
+    out.machine = r.machine;
+    out.harness = r.harness;
+    out.session_id = r.session_id;
+    out.account = r.account;
+    out
 }
 
 /// The store and `fleet.severed_after` for `top`; `None` when the store
@@ -547,7 +551,23 @@ mod tests {
             "last_said": "ok"
         }))
         .unwrap();
+        let mut row = row;
+        row.waits = vec![
+            serde_json::from_value(serde_json::json!({
+                "on": "your answer: paste ghp_0123456789abcdefghijklmnopqrstuvwxyzAB"
+            }))
+            .unwrap(),
+        ];
         let r = redacted(row);
+        assert_eq!(
+            (r.machine.as_str(), r.session_id.as_str()),
+            ("host-a", "s1")
+        );
+        assert!(
+            !r.waits[0].on.contains("ghp_0123456789"),
+            "{}",
+            r.waits[0].on
+        );
         assert!(
             !r.last_prompt.contains("ghp_0123456789"),
             "{}",
