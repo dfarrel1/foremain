@@ -272,6 +272,41 @@ pub fn load_config(user: &crate::user_config::Loaded) -> Result<SessionsConfig, 
 }
 
 impl Ctx {
+    /// The unit that runs `bin` as `svc` on this computer (launchd when
+    /// `macos`, else systemd), writing standard error to `log`.
+    pub fn service_unit(
+        &self,
+        svc: &foremain_sys::service::Service,
+        macos: bool,
+        bin: &Path,
+        uid: u32,
+        log: PathBuf,
+    ) -> foremain_sys::service::Unit {
+        use foremain_sys::service::{Manager, Place};
+        let config = self
+            .env
+            .get("XDG_CONFIG_HOME")
+            .filter(|s| s.starts_with('/'))
+            .map_or_else(|| self.home.join(".config"), PathBuf::from);
+        let uid = uid.to_string();
+        foremain_sys::service::unit(
+            svc,
+            if macos {
+                Manager::Launchd
+            } else {
+                Manager::Systemd
+            },
+            bin,
+            log,
+            &Place {
+                home: &self.home,
+                config: &config,
+                uid: &uid,
+            },
+            |k| self.env.get(k).map(str::to_owned),
+        )
+    }
+
     /// The process's own surroundings.
     pub fn from_process() -> Result<Ctx, String> {
         Ctx::from_sys(&foremain_sys::ctx::Ctx::from_process())

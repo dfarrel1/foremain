@@ -713,14 +713,12 @@ fn ssh_host(env: &Env, peer: &str, given: Option<&String>) -> String {
         .unwrap_or_else(|| peer.to_owned())
 }
 
-/// Restarts whichever abusd user unit is installed, on this computer or (as
-/// a shell command run over ssh) on another: the foremain unit or the
-/// agent-bus one, whatever its name.
-pub const RESTART_SCRIPT: &str = r#"for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/*abusd*.service; do [ -e "$f" ] || continue; u=$(basename "$f"); systemctl --user restart "$u" && echo "restarted $u (systemd)" && exit 0; done; for f in "$HOME"/Library/LaunchAgents/*abusd*.plist; do [ -e "$f" ] || continue; l=$(basename "$f" .plist); launchctl kickstart -k "gui/$(id -u)/$l" && echo "restarted $l (launchd)" && exit 0; done; echo "no abusd unit installed" >&2; exit 1"#;
-
 fn restart_local() -> Result<String> {
     let o = std::process::Command::new("sh")
-        .args(["-c", RESTART_SCRIPT])
+        .args([
+            "-c",
+            &foremain_sys::service::restart_script(&foremain_sys::service::ABUSD),
+        ])
         .output()?;
     if o.status.success() {
         Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
@@ -733,7 +731,7 @@ fn restart_remote(host: &str) -> Result<String> {
     let out = foremain_bus::syncssh::remote_run(
         &foremain_bus::syncssh::ssh_program(),
         host,
-        RESTART_SCRIPT,
+        &foremain_sys::service::restart_script(&foremain_sys::service::ABUSD),
         None,
     )?;
     Ok(String::from_utf8_lossy(&out).trim().to_owned())

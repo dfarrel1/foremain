@@ -331,18 +331,12 @@ fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths, io: &mut crate::r
         |_| ctx.state.join("serve/serve.log"),
         |s| s.join("serve/serve.log"),
     );
-    let unit = keeper::user_unit(
-        &ctx,
+    let unit = ctx.service_unit(
+        &foremain_sys::service::SERVE,
         macos,
         &bin,
         crate::sessions::uid(),
-        &keeper::UnitSpec {
-            label: "foremain.serve",
-            systemd: "foremain-serve.service",
-            args: &["serve"],
-            description: "foremAIn phone page (foremain serve)",
-            log,
-        },
+        log,
     );
     let apply = vm
         .try_get_one::<bool>("apply")

@@ -1079,7 +1079,7 @@ pub(crate) fn unit_verb_to(
     io: &mut crate::repo::Io<'_>,
     cmd: &str,
     what: &str,
-    unit: &keeper::Unit,
+    unit: &foremain_sys::service::Unit,
     verb: &str,
     apply: bool,
     note: &str,
@@ -1188,7 +1188,7 @@ pub(crate) fn unit_verb_to(
 pub(crate) fn unit_verb(
     cmd: &str,
     what: &str,
-    unit: &keeper::Unit,
+    unit: &foremain_sys::service::Unit,
     verb: &str,
     apply: bool,
     note: &str,

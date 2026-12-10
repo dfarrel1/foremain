@@ -23,184 +23,27 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use foremain_core::recover;
+use foremain_sys::service::{self, Unit};
 
 use super::ctx::Ctx;
 use super::terminal::{Tab, Terminal};
 use crate::hook::state;
 
-/// The launchd label.
-pub const LAUNCHD_LABEL: &str = "foremain.sessions-keeper";
-/// The systemd user unit.
-pub const SYSTEMD_UNIT: &str = "foremain-sessions-keeper.service";
 /// Overwatch's tab name.
 pub const OVERWATCH_TAB: &str = "◉ OVERWATCH";
 
 /// The prompt Overwatch starts with.
 pub const OVERWATCH_PROMPT: &str = "You are Overwatch for this person's agent sessions. Watch the needs-you queue (`foremain asks list`) and the work map (`foremain map`), and the session view (`foremain top --json`). Point out asks that wait, sessions that are stuck or duplicate each other, and what needs the person next. Do not answer asks on the person's behalf and do not change other sessions' work.";
 
-/// A unit file and the commands that load, unload and inspect it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unit {
-    /// Where it goes.
-    pub path: PathBuf,
-    /// Its text.
-    pub text: String,
-    /// Load and start.
-    pub start: Vec<Vec<String>>,
-    /// Stop and unload.
-    pub stop: Vec<Vec<String>>,
-    /// Success means running.
-    pub status: Vec<String>,
-}
-
-fn xml(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// A systemd argument: bare when it needs no quoting.
-fn sd_arg(s: &str) -> String {
-    if !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:=".contains(c))
-    {
-        s.to_owned()
-    } else {
-        sd_quote(s)
-    }
-}
-
-fn sd_quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// What a user unit runs: the foremain binary with `args`, under a launchd
-/// label or a systemd unit name.
-#[derive(Debug, Clone)]
-pub struct UnitSpec<'a> {
-    /// The launchd label.
-    pub label: &'a str,
-    /// The systemd user unit's file name.
-    pub systemd: &'a str,
-    /// Arguments after the binary.
-    pub args: &'a [&'a str],
-    /// The systemd description.
-    pub description: &'a str,
-    /// Where standard error goes.
-    pub log: PathBuf,
-}
-
 /// The keeper unit for `bin` (the foremain binary).
 pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
-    user_unit(
-        ctx,
+    ctx.service_unit(
+        &service::KEEPER,
         macos,
         bin,
         uid,
-        &UnitSpec {
-            label: LAUNCHD_LABEL,
-            systemd: SYSTEMD_UNIT,
-            args: &["sessions", "keeper", "run"],
-            description: "foremAIn session keeper (tab names, opt-in Overwatch, session summaries)",
-            log: ctx.state.join("sessions-keeper.log"),
-        },
+        ctx.state.join("sessions-keeper.log"),
     )
-}
-
-/// A launchd agent (macOS) or systemd user unit that runs `bin` with
-/// `spec.args`, restarted on failure.
-#[allow(clippy::format_collect)]
-pub fn user_unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32, spec: &UnitSpec<'_>) -> Unit {
-    let log = &spec.log;
-    let (label, systemd) = (spec.label, spec.systemd);
-    let passed: Vec<(&str, String)> = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "PATH"]
-        .into_iter()
-        .filter_map(|k| ctx.env.get(k).map(|v| (k, v.to_owned())))
-        .collect();
-    let b = bin.display().to_string();
-    if macos {
-        let envs: String = passed
-            .iter()
-            .map(|(k, v)| format!("\t\t<key>{k}</key>\n\t\t<string>{}</string>\n", xml(v)))
-            .collect();
-        let env_block = if envs.is_empty() {
-            String::new()
-        } else {
-            format!("\t<key>EnvironmentVariables</key>\n\t<dict>\n{envs}\t</dict>\n")
-        };
-        let text = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{}</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n{}\t</array>\n{env_block}\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>ThrottleInterval</key>\n\t<integer>30</integer>\n\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n</dict>\n</plist>\n", // no-personal: allow (the plist DTD URL)
-            xml(label),
-            xml(&b),
-            spec.args
-                .iter()
-                .map(|a| format!("\t\t<string>{}</string>\n", xml(a)))
-                .collect::<String>(),
-            xml(&log.display().to_string())
-        );
-        let domain = format!("gui/{uid}");
-        let path = ctx
-            .home
-            .join("Library/LaunchAgents")
-            .join(format!("{label}.plist"));
-        Unit {
-            start: vec![vec![
-                "launchctl".into(),
-                "bootstrap".into(),
-                domain.clone(),
-                path.display().to_string(),
-            ]],
-            stop: vec![vec![
-                "launchctl".into(),
-                "bootout".into(),
-                format!("{domain}/{label}"),
-            ]],
-            status: vec![
-                "launchctl".into(),
-                "print".into(),
-                format!("{domain}/{label}"),
-            ],
-            path,
-            text,
-        }
-    } else {
-        let envs: String = passed
-            .iter()
-            .map(|(k, v)| format!("Environment={}\n", sd_quote(&format!("{k}={v}"))))
-            .collect();
-        let text = format!(
-            "[Unit]\nDescription={}\n\n[Service]\nExecStart={} {}\n{envs}Restart=on-failure\nRestartSec=30\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
-            spec.description,
-            sd_quote(&b),
-            spec.args
-                .iter()
-                .map(|a| sd_arg(a))
-                .collect::<Vec<_>>()
-                .join(" "),
-            log.display()
-        );
-        let config = ctx
-            .env
-            .get("XDG_CONFIG_HOME")
-            .filter(|s| s.starts_with('/'))
-            .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-        let sc = |a: &[&str]| -> Vec<String> {
-            ["systemctl", "--user"]
-                .iter()
-                .chain(a.iter())
-                .map(|s| (*s).to_owned())
-                .collect()
-        };
-        Unit {
-            path: config.join("systemd/user").join(systemd),
-            text,
-            start: vec![sc(&["daemon-reload"]), sc(&["enable", "--now", systemd])],
-            stop: vec![sc(&["disable", "--now", systemd])],
-            status: sc(&["is-active", "--quiet", systemd]),
-        }
-    }
 }
 
 /// Run a list of argv commands; the first failure is the error.
@@ -543,5 +386,98 @@ mod tests {
                 .contains(&"--dangerously-skip-permissions".to_owned())
         );
         assert!(overwatch_argv("pi", false).unwrap_err().contains("fix:"));
+    }
+
+    /// Every service unit foremAIn writes (abusd, keeper, serve, resource
+    /// watch), for both managers, against
+    /// `tests/fixtures/service-units.txt`. Refresh a deliberate change with
+    /// `FOREMAIN_UPDATE_GOLDEN=1`.
+    #[test]
+    fn service_units_golden() {
+        use foremain_bus::Env;
+        use foremain_sys::service::Manager;
+        let env = Env::from_pairs([
+            ("HOME", "/h"),
+            ("XDG_CONFIG_HOME", "/c"),
+            ("XDG_STATE_HOME", "/s"),
+            ("PATH", "/usr/bin:/bin"),
+        ]);
+        let ctx = Ctx {
+            home: PathBuf::from("/h"),
+            state: PathBuf::from("/s/foremain"),
+            env: env.clone(),
+            now: 0,
+            machine: "m".into(),
+            config: super::super::ctx::SessionsConfig::default(),
+            probe: Box::new(super::super::ctx::System),
+        };
+        let bin = Path::new("/opt/fore main/foremain");
+        let mut out = String::new();
+        for (macos, mgr, name) in [
+            (false, Manager::Systemd, "systemd"),
+            (true, Manager::Launchd, "launchd"),
+        ] {
+            let log = |f: &str| ctx.state.join(f);
+            let units = [
+                (
+                    "abusd",
+                    crate::bus::abusd_unit(&env, mgr, Path::new("/opt/a&b/abusd"), "501").unwrap(),
+                ),
+                ("keeper", unit(&ctx, macos, bin, 501)),
+                (
+                    "serve",
+                    ctx.service_unit(&service::SERVE, macos, bin, 501, log("serve/serve.log")),
+                ),
+                (
+                    "resources watch",
+                    ctx.service_unit(
+                        &service::RESOURCES_WATCH,
+                        macos,
+                        bin,
+                        501,
+                        log("resources-watch.log"),
+                    ),
+                ),
+            ];
+            for (what, u) in units {
+                let argv = |v: &[String]| v.join(" ");
+                out.push_str(&format!(
+                    "== {what} ({name})\npath: {}\nstart: {}\nstop: {}\nstatus: {}\n{}",
+                    u.path.display(),
+                    u.start
+                        .iter()
+                        .map(|c| argv(c))
+                        .collect::<Vec<_>>()
+                        .join(" ; "),
+                    u.stop
+                        .iter()
+                        .map(|c| argv(c))
+                        .collect::<Vec<_>>()
+                        .join(" ; "),
+                    argv(&u.status),
+                    u.text
+                ));
+            }
+        }
+        // The plist DTD URL is the same in every agent; a token keeps it out
+        // of the fixture.
+        let out = out.replace(
+            "http://www.apple.com/DTDs/PropertyList-1.0.dtd", // no-personal: allow (the plist DTD URL)
+            "<plist-dtd>",
+        );
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/service-units.txt");
+        if std::env::var_os("FOREMAIN_UPDATE_GOLDEN").is_some() {
+            fs::write(&golden, &out).unwrap();
+        }
+        let want = fs::read_to_string(&golden).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1",
+                golden.display()
+            )
+        });
+        assert_eq!(
+            out, want,
+            "run with FOREMAIN_UPDATE_GOLDEN=1 to accept a deliberate change"
+        );
     }
 }

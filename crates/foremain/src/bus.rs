@@ -14,10 +14,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_bus::deliver;
 use foremain_bus::file::{Record, system_clock};
 use foremain_bus::ops::{self, FRAMING, PostOpts};
-use foremain_bus::service::{self, Manager};
 use foremain_bus::{Env, mcp};
 use foremain_core::bus::{INTERNAL, LEVELS, validate_ns};
 use foremain_sys::fsx;
+use foremain_sys::service::{self, Manager, Place, Unit};
 
 fn bus_arg() -> Arg {
     Arg::new("bus")
@@ -541,6 +541,52 @@ fn manager() -> Result<Manager> {
     })
 }
 
+/// Home and the config directory abusd's unit goes under, as this
+/// environment names them.
+fn abusd_place(env: &Env) -> Result<(PathBuf, PathBuf)> {
+    let home = env.home()?;
+    let config = env
+        .get("XDG_CONFIG_HOME")
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    Ok((home, config))
+}
+
+/// The unit for `abusd` at `abusd`, for user `uid`.
+pub(crate) fn abusd_unit(env: &Env, mgr: Manager, abusd: &Path, uid: &str) -> Result<Unit> {
+    let (home, config) = abusd_place(env)?;
+    let state = env
+        .get("XDG_STATE_HOME")
+        .map_or_else(|| home.join(".local").join("state"), PathBuf::from);
+    Ok(service::unit(
+        &service::ABUSD,
+        mgr,
+        abusd,
+        state.join("foremain").join("abusd.log"),
+        &Place {
+            home: &home,
+            config: &config,
+            uid,
+        },
+        |k| env.get(k).map(str::to_owned),
+    ))
+}
+
+/// Other unit files on this computer that look like they run `abusd`.
+fn other_abusd_units(env: &Env, mgr: Manager) -> Vec<PathBuf> {
+    let Ok((home, config)) = abusd_place(env) else {
+        return vec![];
+    };
+    service::other_units(
+        &service::ABUSD,
+        mgr,
+        &Place {
+            home: &home,
+            config: &config,
+            uid: "",
+        },
+    )
+}
+
 fn service_cmd(env: &Env, m: &ArgMatches) -> Result<()> {
     let Some((verb, vm)) = m.subcommand() else {
         bail!("service needs install, uninstall or status");
@@ -564,8 +610,8 @@ fn service_install(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Resul
     };
     let abusd =
         std::fs::canonicalize(&abusd).with_context(|| format!("abusd at {}", abusd.display()))?;
-    let unit = service::unit(env, mgr, &abusd, uid)?;
-    let others = service::other_units(env, mgr);
+    let unit = abusd_unit(env, mgr, &abusd, uid)?;
+    let others = other_abusd_units(env, mgr);
     let cfg = env.config_dir()?.join("abusd.json");
     if vm.get_flag("apply")
         && let Some(why) = crate::doctor::isolation_refusal("foremain bus service install --apply")
@@ -638,7 +684,7 @@ fn service_install(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Resul
 }
 
 fn service_uninstall(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Result<()> {
-    let unit = service::unit(env, mgr, Path::new("abusd"), uid)?;
+    let unit = abusd_unit(env, mgr, Path::new("abusd"), uid)?;
     if !unit.path.exists() {
         println!("{} is not installed; nothing to do", unit.path.display());
         return Ok(());
@@ -663,7 +709,7 @@ fn service_uninstall(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Res
 }
 
 fn service_status(env: &Env, mgr: Manager, uid: &str) -> Result<()> {
-    let unit = service::unit(env, mgr, Path::new("abusd"), uid)?;
+    let unit = abusd_unit(env, mgr, Path::new("abusd"), uid)?;
     let installed = unit.path.exists();
     println!(
         "unit:    {} ({})",
@@ -683,7 +729,7 @@ fn service_status(env: &Env, mgr: Manager, uid: &str) -> Result<()> {
         cfg.display(),
         if cfg.exists() { "present" } else { "absent" }
     );
-    for o in service::other_units(env, mgr) {
+    for o in other_abusd_units(env, mgr) {
         println!("other:   {} (another abusd unit)", o.display());
     }
     Ok(())
