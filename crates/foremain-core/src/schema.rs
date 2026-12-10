@@ -49,6 +49,7 @@ versioned! {
     drive::GrantFile => "drive-grants", drive::SCHEMA_VERSION;
     drive::Request => "drive-request", drive::SCHEMA_VERSION;
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;
+    fleet::Lease => "fleet-lease", fleet::LEASE_SCHEMA_VERSION;
     fleet::MachineFile => "fleet-machine", fleet::MACHINE_SCHEMA_VERSION;
     fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
@@ -87,6 +88,8 @@ pub enum Output {
     NoPersonal,
     /// `foremain fleet status --json`.
     FleetStatus,
+    /// `foremain lane list --json`.
+    LaneList,
     /// `foremain peripheral fleet --json`.
     PeripheralFleet,
     /// `foremain scratch report --json`.
@@ -107,13 +110,14 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
         Self::NextId,
         Self::NoPersonal,
         Self::FleetStatus,
+        Self::LaneList,
         Self::PeripheralFleet,
         Self::ScratchReport,
         Self::ScratchSweep,
@@ -133,6 +137,7 @@ impl Output {
             Self::NextId => "next-id",
             Self::NoPersonal => "no-personal-report",
             Self::FleetStatus => "fleet-status",
+            Self::LaneList => "lane-list",
             Self::PeripheralFleet => "peripheral-fleet",
             Self::ScratchReport => "scratch-report",
             Self::ScratchSweep => "scratch-sweep",
@@ -153,6 +158,7 @@ impl Output {
             | Self::NextId
             | Self::NoPersonal
             | Self::FleetStatus
+            | Self::LaneList
             | Self::PeripheralFleet
             | Self::ScratchReport
             | Self::ScratchSweep

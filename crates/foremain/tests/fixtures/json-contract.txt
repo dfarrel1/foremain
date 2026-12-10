@@ -37,6 +37,7 @@ foremain scan  exit:0  json  schema_version:no
 foremain converge  exit:1  empty  schema_version:no
 foremain converge status  exit:1  empty  schema_version:no
 foremain fleet status  exit:1  empty  schema_version:no
+foremain lane list  exit:1  empty  schema_version:no
 foremain team check-members  exit:1  empty  schema_version:no
 foremain team status  exit:1  empty  schema_version:no
 foremain forge status  exit:0  json  schema_version:no

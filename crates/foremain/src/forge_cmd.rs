@@ -366,7 +366,7 @@ fn pr_line(p: &Pr) -> String {
 }
 
 fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
-    let (repo, _remote, d) = match open("pr create", m, sys, io) {
+    let (repo, remote, d) = match open("pr create", m, sys, io) {
         Ok(x) => x,
         Err(c) => return c,
     };
@@ -386,6 +386,12 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_
             ),
         );
     };
+    let url = crate::tools::common::git_t(&repo.top, &["remote", "get-url", &remote], GIT_TIMEOUT)
+        .map_or_else(|_| String::new(), |u| u.trim().to_owned());
+    if let Some(why) = crate::fleet_cmd::branch_refusal(&sys.vars, &url, &head) {
+        crate::say!(io.err, "foremain forge pr create: refusing: {why}");
+        return 1;
+    }
     let new = NewPr {
         head,
         base: s(m, "base").map_or_else(|| repo.trunk(), str::to_owned),

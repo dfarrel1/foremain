@@ -65,6 +65,7 @@ Peripheral awareness:
 
 Team mode:
   fleet        The fleet store: what every machine shares so another can take over its work
+  lane         Lanes and their leases in the fleet store: which machine may work each lane
   team         A team of people, each with their own party, machines and agents
 
 Phone page:

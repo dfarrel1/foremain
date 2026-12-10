@@ -131,6 +131,11 @@ foremain fleet  json:-
 foremain fleet sync  json:-
 foremain fleet path  json:-
 foremain fleet status  json:json  --json
+foremain lane  json:-
+foremain lane take  json:-  <LANE> --repo= --branch= --pr= --session=
+foremain lane release  json:-  <LANE>
+foremain lane show  json:-  <LANE>
+foremain lane list  json:json  --json
 foremain team  json:-
 foremain team create  json:-  <NAME> --state= --endpoint= --organization= --organization-url= --forge-login=
 foremain team invite  json:-  <HANDLE> --state= --out=

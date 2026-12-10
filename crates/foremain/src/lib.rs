@@ -34,6 +34,7 @@ pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
 pub mod lab;
+pub mod lane_cmd;
 pub mod leaf_cmd;
 pub mod loop_cmd;
 pub mod no_personal;
@@ -448,6 +449,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["sync", "path", "status"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "lane",
+        area: Area::Team,
+        about: "Lanes and their leases in the fleet store: which machine may work each lane (design 45.4)",
+        verbs: &["take", "release", "show", "list"],
+        command: |_| lane_cmd::command(),
+        run: |m, ctx, io| Code::Injected(lane_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "team",

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lease",
+  "description": "A lane's lease, `lanes/<lane>/lease.yaml` in the fleet store\n(`fleet-lease.v1`, design 45.4): which machine may work the lane.",
+  "type": "object",
+  "properties": {
+    "branches": {
+      "description": "The branches the lane works on.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expires_at": {
+      "description": "`renewed_at` plus `fleet.lease_ttl`.",
+      "type": "string"
+    },
+    "generation": {
+      "description": "1 when first taken; one more on each transfer.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "lane": {
+      "description": "The lane.",
+      "type": "string"
+    },
+    "move": {
+      "description": "The failover move that transferred it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "moved_from": {
+      "description": "The previous owner, after a transfer.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "owner": {
+      "description": "The machine that holds it.",
+      "type": "string"
+    },
+    "prs": {
+      "description": "The pull requests the lane works on.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "renewed_at": {
+      "description": "When it was last renewed.",
+      "type": "string"
+    },
+    "repo": {
+      "description": "Its repository: a remote URL or `owner/name`; empty when the lane\nnames none.",
+      "type": "string",
+      "default": ""
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session": {
+      "description": "The session carrying it, when one runs: its session id, or its tab\nname.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "taken_at": {
+      "description": "When the current owner took it (RFC 3339, UTC).",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "lane",
+    "owner",
+    "generation",
+    "taken_at",
+    "renewed_at",
+    "expires_at"
+  ]
+}
