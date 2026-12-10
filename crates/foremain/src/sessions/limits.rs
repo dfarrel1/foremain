@@ -110,6 +110,9 @@ pub enum Done {
         used: u32,
         /// Live sessions on it.
         sessions: usize,
+        /// The machine's sign-in is shared: the remedy is `/login`, not
+        /// another account directory.
+        shared: bool,
     },
     /// A session resumed or moved to another account.
     Resumed {
@@ -512,6 +515,7 @@ fn early_done(rooms: &[Room], memo: &mut Memo, o: &Opts) -> Vec<Done> {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             used: used.round() as u32,
             sessions,
+            shared: o.sign_in == SignIn::Shared,
         });
     }
     out
@@ -663,8 +667,17 @@ pub fn line(machine: &str, d: &Done) -> String {
             account,
             used,
             sessions,
+            shared: false,
         } => format!(
-            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s) and no other account has room; sign in to another account before it fills"
+            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s) and no other account has room; add one (foremain sessions accounts add <name>) before it fills and the keeper moves sessions there"
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+            shared: true,
+        } => format!(
+            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s); sign in to another account (/login) before it fills and the keeper continues the sessions there"
         ),
         Done::Ask { from, waiting } => format!(
             "limit recovery on {machine}: account {from} is full and {} session(s) wait; sign in to another account (/login) and the keeper continues them",
@@ -1022,6 +1035,25 @@ pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
         })
 }
 
+/// The early ask's title ending, what to do, and the option that says it
+/// was done. With a shared sign-in the keeper never moves a session, so the
+/// remedy is `/login`; otherwise another account directory.
+pub fn early_ask_text(shared: bool) -> (&'static str, &'static str, &'static str) {
+    if shared {
+        (
+            "sign in to another account before the limit",
+            "Sign in to another account (/login) before the limit, and the keeper continues the sessions there.",
+            "signed in",
+        )
+    } else {
+        (
+            "its sessions have nowhere to move",
+            "No other signed-in account has room. Add one (foremain sessions accounts add <name>) before the limit, and the keeper moves sessions there.",
+            "added an account",
+        )
+    }
+}
+
 /// The ask a pass's result raises, if any.
 fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
     let session_ask =
@@ -1072,8 +1104,10 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
         account,
         used,
         sessions,
+        shared,
     } = d
     {
+        let (title_end, why_do, done_option) = early_ask_text(*shared);
         let r = foremain_core::ask::Raise {
             harness: "claude-code".into(),
             session_id: String::new(),
@@ -1081,13 +1115,13 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
             machine: ctx.machine.clone(),
             repo: None,
             title: format!(
-                "Account {account} is at {used}% on {} and its sessions have nowhere to move",
+                "Account {account} is at {used}% on {}: {title_end}",
                 ctx.machine
             ),
             why: format!(
-                "{sessions} session(s) run on it and no other signed-in account has room. Add one (foremain sessions accounts add <name>) before the limit, and the keeper moves sessions there. It never chooses usage credits."
+                "{sessions} session(s) run on it. {why_do} It never chooses usage credits."
             ),
-            options: vec!["added an account".into(), "wait for the reset".into()],
+            options: vec![done_option.into(), "wait for the reset".into()],
             if_silent: "the sessions stop at the limit and wait for the reset".into(),
             attribution: foremain_core::team::Attribution::default(),
             route: "self".into(),
@@ -1776,10 +1810,27 @@ mod tests {
             vec![Done::EarlyAsk {
                 account: "default".into(),
                 used: 80,
-                sessions: 2
+                sessions: 2,
+                shared: true
             }]
         );
-        assert!(line("m", &done[0]).contains("before it fills"));
+        // A shared sign-in: /login, never another account directory.
+        let shared = line("m", &done[0]);
+        assert!(shared.contains("(/login) before it fills"), "{shared}");
+        assert!(!shared.contains("accounts add"), "{shared}");
+        assert!(early_ask_text(true).1.contains("/login"));
+        assert_eq!(early_ask_text(true).2, "signed in");
+        let per_dir = line(
+            "m",
+            &Done::EarlyAsk {
+                account: "default".into(),
+                used: 80,
+                sessions: 2,
+                shared: false,
+            },
+        );
+        assert!(per_dir.contains("accounts add"), "{per_dir}");
+        assert!(!early_ask_text(false).1.contains("/login"));
         assert_eq!(pass(&f, &[], &rooms, &mut memo, &o), []);
     }
 
