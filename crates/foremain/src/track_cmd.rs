@@ -228,8 +228,7 @@ fn o(m: &ArgMatches, k: &str) -> Option<String> {
 /// (`config.yaml` `party`, or its environment override); empty when none is
 /// set or the configuration does not load.
 pub fn party(ctx: &Ctx) -> String {
-    let env =
-        foremain_bus::env::Env::from_pairs(ctx.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let env = ctx.bus_env();
     foremain_bus::location::load_config(&env).map_or_else(|_| String::new(), |c| c.party)
 }
 

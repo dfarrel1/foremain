@@ -21,7 +21,7 @@ use foremain_core::cards::{self, CardState, Deal};
 use foremain_core::fun::{self, Pack, PyRandom};
 use foremain_core::js::{self, Json};
 use foremain_git::Outcome;
-use foremain_sys::paths::{Base, Paths};
+use foremain_sys::paths::Base;
 
 use crate::ascii_art;
 use unicode_width::UnicodeWidthStr;
@@ -134,20 +134,26 @@ struct Env {
 
 impl Env {
     fn from_process() -> Result<Env, String> {
-        let paths = Paths::from_process();
+        Env::from_ctx(&foremain_sys::ctx::Ctx::from_process())
+    }
+
+    fn from_ctx(ctx: &foremain_sys::ctx::Ctx) -> Result<Env, String> {
+        let paths = ctx.paths();
         let config = paths.base(Base::Config).map_err(|e| e.to_string())?;
         let state = paths.base(Base::State).map_err(|e| e.to_string())?;
         let conf = config.join("fun");
-        let mut pack_dirs: Vec<PathBuf> = std::env::var("FUN_PACKS")
+        let mut pack_dirs: Vec<PathBuf> = ctx
+            .vars
+            .raw("FUN_PACKS")
             .unwrap_or_default()
             .split(':')
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .collect();
         pack_dirs.push(conf.join("packs"));
-        let src = match std::env::var_os("FUN_SRC") {
-            Some(s) if !s.is_empty() => PathBuf::from(s),
-            _ => paths
+        let src = match ctx.var("FUN_SRC") {
+            Some(s) => PathBuf::from(s),
+            None => paths
                 .home()
                 .ok_or("HOME is not an absolute path")?
                 .join("src/github.com"),
@@ -158,7 +164,7 @@ impl Env {
             pack_dirs: pack_dirs.into_iter().filter(|d| d.is_dir()).collect(),
             conf,
             src,
-            color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+            color: std::io::stdout().is_terminal() && ctx.vars.raw("NO_COLOR").is_none(),
             max_tier,
         })
     }
