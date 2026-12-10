@@ -13,7 +13,6 @@ pub mod read;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -651,56 +650,58 @@ pub fn command() -> Command {
         )
 }
 
-fn ctx_or_exit() -> Result<(Ctx, Config), ExitCode> {
-    let ctx = Ctx::from_process().map_err(|e| {
-        eprintln!("dag: {e}");
-        ExitCode::from(1)
+fn ctx_or_exit(sys: &crate::repo::Ctx, err: &mut dyn std::io::Write) -> Result<(Ctx, Config), u8> {
+    let ctx = Ctx::from_repo(sys).map_err(|e| {
+        crate::say!(err, "dag: {e}");
+        1
     })?;
     let cfg = load_config(&ctx).map_err(|e| {
-        eprintln!("dag: {e}");
-        ExitCode::from(1)
+        crate::say!(err, "dag: {e}");
+        1
     })?;
     Ok((ctx, cfg))
 }
 
-fn print(r: &Report, json: bool) {
+fn print(r: &Report, json: bool, io: &mut crate::repo::Io<'_>) {
     if json {
-        println!(
+        crate::say!(
+            io.out,
             "{}",
             serde_json::to_string_pretty(&r.status).unwrap_or_default()
         );
         return;
     }
-    print!("{}", reconcile::render(&r.status));
+    let _ = write!(io.out, "{}", reconcile::render(&r.status));
     for d in &r.done {
-        println!("did: {d}");
+        crate::say!(io.out, "did: {d}");
     }
 }
 
 /// Run `foremain dag <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let file =
         |sm: &ArgMatches| PathBuf::from(sm.get_one::<String>("file").map_or("", String::as_str));
     match m.subcommand() {
         Some(("validate", sm)) => match load_graph(&file(sm)) {
             Ok(l) => {
-                println!(
+                crate::say!(
+                    io.out,
                     "{}: valid, {} nodes ({})",
                     l.graph.program,
                     l.graph.nodes.len(),
                     l.hash
                 );
-                ExitCode::SUCCESS
+                0
             }
             Err(p) => {
                 for l in p {
-                    eprintln!("dag validate: {l}");
+                    crate::say!(io.err, "dag validate: {l}");
                 }
-                ExitCode::from(1)
+                1
             }
         },
         Some(("status", sm)) => {
-            let (ctx, cfg) = match ctx_or_exit() {
+            let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
                 Ok(c) => c,
                 Err(c) => return c,
             };
@@ -714,16 +715,16 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 },
             ) {
                 Ok(r) => {
-                    print(&r, sm.get_flag("json"));
-                    ExitCode::SUCCESS
+                    print(&r, sm.get_flag("json"), io);
+                    0
                 }
-                Err(p) => refused(&p),
+                Err(p) => refused(io.err, &p),
             }
         }
         Some(("reconcile", sm)) => {
             let dry = sm.get_flag("dry-run");
             loop {
-                let (ctx, cfg) = match ctx_or_exit() {
+                let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
                     Ok(c) => c,
                     Err(c) => return c,
                 };
@@ -739,17 +740,17 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                     },
                 ) {
                     Ok(r) => {
-                        print(&r, sm.get_flag("json"));
+                        print(&r, sm.get_flag("json"), io);
                         if dry {
                             for a in &r.planned {
-                                println!("would: {a}");
+                                crate::say!(io.out, "would: {a}");
                             }
                         }
                     }
-                    Err(p) => return refused(&p),
+                    Err(p) => return refused(io.err, &p),
                 }
                 if sm.get_flag("once") {
-                    return ExitCode::SUCCESS;
+                    return 0;
                 }
                 std::thread::sleep(Duration::from_secs(cfg.every().unsigned_abs()));
             }
@@ -757,47 +758,58 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
+            sys,
+            io,
         ),
-        _ => ExitCode::from(2),
+        _ => 2,
     }
 }
 
-fn refused(p: &[String]) -> ExitCode {
+fn refused(err: &mut dyn std::io::Write, p: &[String]) -> u8 {
     for l in p {
-        eprintln!("dag: {l}");
+        crate::say!(err, "dag: {l}");
     }
-    ExitCode::from(1)
+    1
 }
 
-fn approve(file: &Path, node: &str) -> ExitCode {
-    let (ctx, _) = match ctx_or_exit() {
+fn approve(file: &Path, node: &str, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
         Ok(c) => c,
         Err(c) => return c,
     };
     let l = match load_graph(file) {
         Ok(l) => l,
-        Err(p) => return refused(&p),
+        Err(p) => return refused(io.err, &p),
     };
     let Some(n) = l.graph.node(node) else {
-        return refused(&[format!("{node} is not a node of {}", l.graph.program)]);
+        return refused(
+            io.err,
+            &[format!("{node} is not a node of {}", l.graph.program)],
+        );
     };
     let Some(Predicate::Manual { approver }) = &n.done else {
-        return refused(&[format!(
-            "{node} is not a manual node; its predicate decides it"
-        )]);
+        return refused(
+            io.err,
+            &[format!(
+                "{node} is not a manual node; its predicate decides it"
+            )],
+        );
     };
-    let cwd = std::env::current_dir().unwrap_or_else(|_| ctx.home.clone());
+    let cwd = sys.cwd.clone();
     let me = foremain_bus::identity::owner(&ctx.env, &cwd);
     if approver.strip_prefix("person:") != Some(me.as_str()) {
-        return refused(&[format!(
-            "{node} is approved by {approver}; you are person:{me} (the owner handle in your foremain config)"
-        )]);
+        return refused(
+            io.err,
+            &[format!(
+                "{node} is approved by {approver}; you are person:{me} (the owner handle in your foremain config)"
+            )],
+        );
     }
     let dir = state_dir(&ctx.state, &l.graph.program);
     let p = dir.join("approvals.json");
     let mut all: BTreeMap<String, Approval> = match read_json(&p) {
         Ok(a) => a,
-        Err(e) => return refused(&[e]),
+        Err(e) => return refused(io.err, &[e]),
     };
     all.insert(
         node.to_owned(),
@@ -819,8 +831,8 @@ fn approve(file: &Path, node: &str) -> ExitCode {
         .and_then(|()| write_json(&p, &all))
         .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
     {
-        return refused(&[e]);
+        return refused(io.err, &[e]);
     }
-    println!("{node}: approved by person:{me}");
-    ExitCode::SUCCESS
+    crate::say!(io.out, "{node}: approved by person:{me}");
+    0
 }

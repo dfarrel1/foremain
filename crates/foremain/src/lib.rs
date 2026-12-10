@@ -528,7 +528,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "The inchworm gate for runs over 30 minutes (design 38)",
         verbs: &["check", "fix", "status"],
         command: |_| inchworm_cmd::command(),
-        run: |m, _, _| Code::Process(inchworm_cmd::run(m)),
+        run: |m, _, io| Code::Injected(inchworm_cmd::run(m, io)),
     },
     CommandSpec {
         name: "dag",
@@ -536,7 +536,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "The work graph: expected work as data, reconciled against what can be observed (design 43)",
         verbs: &["validate", "status", "reconcile", "approve"],
         command: |_| dag::command(),
-        run: |m, _, _| Code::Process(dag::run(m)),
+        run: |m, ctx, io| Code::Injected(dag::run(m, ctx, io)),
     },
     CommandSpec {
         name: "canary",
@@ -544,7 +544,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)",
         verbs: &["list", "run"],
         command: |_| canary_cmd::command(),
-        run: |m, _, _| Code::Process(canary_cmd::run(m)),
+        run: |m, _, io| Code::Injected(canary_cmd::run(m, io)),
     },
     CommandSpec {
         name: "lab",

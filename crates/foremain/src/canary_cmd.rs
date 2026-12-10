@@ -8,7 +8,7 @@ use foremain_adapters::HarnessExt as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command as Proc, ExitCode, Output, Stdio};
+use std::process::{Command as Proc, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -79,13 +79,12 @@ pub fn command() -> Command {
 }
 
 /// Run `foremain canary <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let code = match m.subcommand() {
-        Some(("list", lm)) => list(lm),
-        Some(("run", rm)) => run_canaries(rm),
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+    match m.subcommand() {
+        Some(("list", lm)) => list(lm, io),
+        Some(("run", rm)) => run_canaries(rm, io),
         _ => 2,
-    };
-    ExitCode::from(code)
+    }
 }
 
 fn load(m: &ArgMatches) -> Result<Catalog, String> {
@@ -112,23 +111,24 @@ fn today() -> (String, i64) {
     )
 }
 
-fn list(m: &ArgMatches) -> u8 {
+fn list(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let c = match load(m) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("foremain canary list: {e}");
+            crate::say!(io.err, "foremain canary list: {e}");
             return 2;
         }
     };
     let (date, day) = today();
-    println!("canaries ({}):", CANARIES.len());
+    crate::say!(io.out, "canaries ({}):", CANARIES.len());
     for k in CANARIES {
         let n = c
             .entries
             .iter()
             .filter(|e| e.canary.as_deref() == Some(k.name))
             .count();
-        println!(
+        crate::say!(
+            io.out,
             "  {:<26} {:<3} {:<7} {} entr{}: {}",
             k.name,
             k.behaviour,
@@ -146,7 +146,8 @@ fn list(m: &ArgMatches) -> u8 {
             rp::State::Drifted => 2,
         }] += 1;
     }
-    println!(
+    crate::say!(
+        io.out,
         "catalog on {date}: {} entries, {} current, {} stale, {} drifted",
         c.entries.len(),
         counts[0],
@@ -155,7 +156,8 @@ fn list(m: &ArgMatches) -> u8 {
     );
     if m.get_flag("entries") {
         for e in &c.entries {
-            println!(
+            crate::say!(
+                io.out,
                 "  {:<3} {:<22} {:<7} w={:.2} verified {} by {:?}{}  {}",
                 e.id,
                 e.component,
@@ -188,11 +190,11 @@ pub struct Ctx {
     pub foremain: PathBuf,
 }
 
-fn run_canaries(m: &ArgMatches) -> u8 {
+fn run_canaries(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let mut c = match load(m) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("foremain canary run: {e}");
+            crate::say!(io.err, "foremain canary run: {e}");
             return 2;
         }
     };
@@ -202,7 +204,8 @@ fn run_canaries(m: &ArgMatches) -> u8 {
     );
     if let Some(bad) = names.iter().find(|n| rp::canary(n).is_none()) {
         let known: Vec<&str> = CANARIES.iter().map(|k| k.name).collect();
-        eprintln!(
+        crate::say!(
+            io.err,
             "foremain canary run: no canary named {bad}\nfix: one of {}",
             known.join(", ")
         );
@@ -230,7 +233,8 @@ fn run_canaries(m: &ArgMatches) -> u8 {
     for name in &names {
         let o = run_one(name, &ctx);
         failed |= o.verdict == Verdict::Fail;
-        println!(
+        crate::say!(
+            io.out,
             "{:<4} {:<26} {}{}",
             o.verdict.as_str(),
             o.canary,
@@ -244,10 +248,10 @@ fn run_canaries(m: &ArgMatches) -> u8 {
     if m.get_flag("write") {
         let p = m.get_one::<String>("catalog").map_or("", String::as_str);
         if let Err(e) = fs::write(p, c.to_file_text()) {
-            eprintln!("foremain canary run: {p}: {e}");
+            crate::say!(io.err, "foremain canary run: {p}: {e}");
             return 2;
         }
-        println!("wrote {changed} entry change(s) to {p}");
+        crate::say!(io.out, "wrote {changed} entry change(s) to {p}");
     }
     u8::from(failed)
 }
