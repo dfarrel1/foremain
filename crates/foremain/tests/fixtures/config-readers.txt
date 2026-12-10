@@ -42,6 +42,9 @@ Ok(
         bus: Some(
             "/srv/bus",
         ),
+        severed_after: Some(
+            "2h",
+        ),
         publish_text: true,
         claude_agents: true,
         overwatch_harness: Some(
@@ -263,6 +266,7 @@ Ok(
         accounts: None,
         terminal: None,
         bus: None,
+        severed_after: None,
         publish_text: false,
         claude_agents: false,
         overwatch_harness: None,

@@ -14,6 +14,7 @@ pub mod budget;
 pub mod checkpoint;
 pub mod collect;
 pub mod ctx;
+pub mod fleet;
 pub mod handoff;
 pub mod keeper;
 pub mod ledger;

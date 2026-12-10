@@ -18,6 +18,7 @@ sessions:
   accounts: true
   terminal: tmux
   bus: /srv/bus
+  severed_after: 2h
   publish_text: true
   claude_agents: true
   overwatch_harness: codex

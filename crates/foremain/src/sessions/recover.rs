@@ -383,6 +383,21 @@ pub fn publish_once(ctx: &Ctx, bus: &str, verbose: bool) -> Result<usize, String
         .unwrap_or_default();
     let dir = ctx.home.clone();
     let opened = foremain_bus::ops::open(&ctx.env, &dir, Some(bus)).map_err(|e| e.to_string())?;
+    // The heartbeat goes out on every call, changed or not: it is how other
+    // computers tell this one is still here (design 27.8).
+    let beat = super::fleet::Heartbeat::new(&ctx.machine, ctx.now, rows.len());
+    foremain_bus::ops::post(
+        &opened.bus,
+        &opened.identity,
+        &foremain_bus::ops::PostOpts {
+            level: "info".into(),
+            topic: super::fleet::TOPIC.into(),
+            msg: serde_json::to_string(&beat).map_err(|e| e.to_string())?,
+            force: true,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
     let mut n = 0;
     for r in &rows {
         let key = format!("{}/{}", r.harness, r.session_id);
@@ -440,22 +455,31 @@ pub fn add_published(
     added
 }
 
-/// Other computers' sessions published on the bus in the last 40 minutes,
-/// the latest summary per session; this computer's own are left out.
-pub fn published_rows(ctx: &Ctx, bus: &str) -> Vec<session_view::Row> {
-    const WINDOW: i64 = 40 * 60;
+/// What the bus says about other computers: their heartbeats and the
+/// newest summary of each of their sessions (design 27.8); this computer's
+/// own are left out.
+pub fn heard(ctx: &Ctx, bus: &str) -> super::fleet::Heard {
+    let mut heard = super::fleet::Heard::default();
     let Ok(opened) = foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)) else {
-        return Vec::new();
+        return heard;
     };
     let size = opened.bus.size(foremain_core::bus::INTERNAL).unwrap_or(0);
     let Ok((recs, _)) = opened.bus.read(
         foremain_core::bus::INTERNAL,
         size.saturating_sub(512 * 1024),
     ) else {
-        return Vec::new();
+        return heard;
     };
-    let mut latest: BTreeMap<(String, String), session_view::Row> = BTreeMap::new();
     for r in recs {
+        let posted = collect::iso_secs(Some(&r.event.ts));
+        if r.event.topic == super::fleet::TOPIC {
+            if let Ok(b) = serde_json::from_str::<super::fleet::Heartbeat>(&r.event.msg)
+                && b.machine != ctx.machine
+            {
+                heard.beat(&b.machine, posted);
+            }
+            continue;
+        }
         if r.event.topic != "session" {
             continue;
         }
@@ -465,15 +489,20 @@ pub fn published_rows(ctx: &Ctx, bus: &str) -> Vec<session_view::Row> {
         if s.machine == ctx.machine {
             continue;
         }
-        let posted = collect::iso_secs(Some(&r.event.ts));
-        if ctx.now - posted > WINDOW {
-            continue;
-        }
-        let row = recover::row_of(&s);
-        latest.insert((s.machine.clone(), s.session_id.clone()), row);
+        heard.session(posted, recover::row_of(&s));
     }
-    latest.into_values().collect()
+    heard
 }
+
+/// Other computers' sessions published on the bus: a live computer's from
+/// the last 40 minutes, a severed computer's last ones however old (design
+/// 27.8), the latest summary per session; this computer's own are left out.
+pub fn published_rows(ctx: &Ctx, bus: &str) -> Vec<session_view::Row> {
+    heard(ctx, bus).rows(ctx.now, PUBLISHED_WINDOW, ctx.severed_after())
+}
+
+/// How long a live computer's published session summary is shown.
+pub const PUBLISHED_WINDOW: i64 = 40 * 60;
 
 #[cfg(test)]
 mod tests {

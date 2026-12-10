@@ -86,6 +86,9 @@ pub struct TopState {
     pub named: (i64, Vec<(i64, String)>),
     /// Rows that matter per computer in the last peripheral fleet check.
     pub drift: BTreeMap<String, usize>,
+    /// Each computer's liveness from its heartbeats and direct reads
+    /// (27.8); a severed computer's rows are a frozen snapshot.
+    pub fleet: BTreeMap<String, super::fleet::Liveness>,
 }
 
 impl TopState {
@@ -95,6 +98,7 @@ impl TopState {
                 .iter()
                 .map(|r| r.machine.clone())
                 .chain(self.hosts.iter().cloned())
+                .chain(self.fleet.keys().cloned())
                 .chain(self.accounts.iter().map(|c| c.machine.clone())),
             &self.me,
         )
@@ -353,6 +357,12 @@ fn session_line(
         what.to_owned()
     } else {
         format!("{progress}  {what}")
+    };
+    let what = match st.fleet.get(&r.machine) {
+        Some(super::fleet::Liveness::Severed { last }) => {
+            format!("[{}]  {what}", super::fleet::frozen_label(st.now, *last))
+        }
+        _ => what,
     };
     let what_style = match g {
         Group::NeedsYou => Style::new().fg(Color::Magenta),
@@ -652,7 +662,12 @@ pub fn render(f: &mut Frame, st: &TopState) {
                 " {n} · {fresh}{}",
                 if *m == st.me { " (this computer)" } else { "" }
             ),
-            if fresh.contains("exit") || fresh.contains("no route") || fresh.contains("timed out") {
+            if fresh.starts_with("SEVERED") {
+                Style::new().fg(Color::Red).add_modifier(bold)
+            } else if fresh.contains("exit")
+                || fresh.contains("no route")
+                || fresh.contains("timed out")
+            {
                 Style::new().fg(Color::Red)
             } else {
                 dim()
@@ -772,6 +787,12 @@ pub fn render(f: &mut Frame, st: &TopState) {
                         format!("{} sessions on account {a}: {note}", names.len())
                     }
                     _ => format!("{} sessions: {note}", names.len()),
+                };
+                let text = match st.fleet.get(machine) {
+                    Some(super::fleet::Liveness::Severed { last }) => {
+                        format!("[{}]  {text}", super::fleet::frozen_label(st.now, *last))
+                    }
+                    _ => text,
                 };
                 body.push(Line::from(vec![
                     Span::raw("  "),
@@ -970,6 +991,32 @@ pub fn local_rows(ctx: &Ctx, cache: Option<&Cache>) -> Vec<Row> {
     rows
 }
 
+/// A severed computer's freshness says so, with the age of what is shown;
+/// a configured computer never heard from says that (27.8).
+fn mark_severed(
+    fresh: &mut BTreeMap<String, String>,
+    fleet: &BTreeMap<String, super::fleet::Liveness>,
+    now: i64,
+) {
+    use super::fleet::Liveness;
+    for (m, l) in fleet {
+        match l {
+            Liveness::Severed { last } => {
+                fresh.insert(
+                    m.clone(),
+                    format!("SEVERED · {}", super::fleet::frozen_label(now, *last)),
+                );
+            }
+            Liveness::Unheard => {
+                fresh
+                    .entry(m.clone())
+                    .or_insert_with(|| "not heard yet".into());
+            }
+            Liveness::Live { .. } => {}
+        }
+    }
+}
+
 /// Gather a full state: local sessions, remote ones, accounts, buses, maps
 /// and the digest.
 pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote>>)]) {
@@ -990,8 +1037,10 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
         ctx.machine.clone(),
         crate::peripheral::resources::sample(&ctx.state, ctx.now),
     );
+    let mut read_at: BTreeMap<String, i64> = BTreeMap::new();
     for (host, r) in remotes {
         let r = r.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        read_at.insert(host.clone(), r.at);
         rows.extend(r.doc.rows.iter().cloned());
         st.accounts.extend(r.doc.accounts.iter().cloned());
         st.buses
@@ -1009,14 +1058,27 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
         }
         st.fresh.insert(host.clone(), f);
     }
+    let after = ctx.severed_after();
+    let mut beats = BTreeMap::new();
     if let Some(bus) = &ctx.config.bus {
-        let published = super::recover::published_rows(ctx, bus);
+        let heard = super::recover::heard(ctx, bus);
+        beats.clone_from(&heard.beats);
+        let published = heard.rows(ctx.now, super::recover::PUBLISHED_WINDOW, after);
         for m in super::recover::add_published(&mut rows, published) {
             st.fresh
                 .entry(m)
                 .or_insert_with(|| format!("via bus {bus}"));
         }
     }
+    st.fleet = super::fleet::judge(
+        &ctx.machine,
+        &ctx.config.machines,
+        &beats,
+        &read_at,
+        ctx.now,
+        after,
+    );
+    mark_severed(&mut st.fresh, &st.fleet, ctx.now);
     session_view::reconcile_limits(&mut rows, &accounts::states(&st.accounts, ctx.now));
     session_view::settle(&mut rows, ctx.now);
     if ctx.now - st.named.0 >= NAMED_EVERY_SECS {
@@ -1375,6 +1437,62 @@ mod tests {
         s.iter()
             .position(|l| l.contains(needle))
             .unwrap_or_else(|| panic!("{needle} not on screen:\n{}", s.join("\n")))
+    }
+
+    /// A computer silent past `sessions.severed_after` is marked severed on
+    /// its chip, and every row it last published says it is a frozen
+    /// snapshot and how old (27.8); a configured computer never heard says
+    /// so; live computers' rows carry no label.
+    #[test]
+    fn a_severed_computer_is_marked_and_its_rows_are_labelled_frozen() {
+        use super::super::fleet::{Liveness, judge};
+        let mut st = fixture();
+        st.hosts.push("spare".into());
+        let beats = BTreeMap::from([("buildbox".to_owned(), NOW - 3 * 3600)]);
+        let read_at = BTreeMap::from([("runner".to_owned(), NOW - 4)]);
+        st.fleet = judge(
+            "laptop",
+            &["buildbox".into(), "runner".into(), "spare".into()],
+            &beats,
+            &read_at,
+            NOW,
+            super::super::fleet::SEVERED_AFTER_SECS,
+        );
+        assert_eq!(
+            st.fleet["buildbox"],
+            Liveness::Severed {
+                last: NOW - 3 * 3600
+            }
+        );
+        mark_severed(&mut st.fresh, &st.fleet, NOW);
+        let s = screen(&st, 160, 44);
+        let all = s.join("\n");
+        let chip = all
+            .split("▌buildbox")
+            .nth(1)
+            .and_then(|r| r.split(['▌', '\n']).next())
+            .unwrap();
+        assert!(chip.contains("SEVERED · frozen snapshot, 3h"), "{chip}");
+        assert!(
+            all.contains("▌spare") && all.contains("not heard yet"),
+            "{all}"
+        );
+        // Session rows: two spaces, a state mark, then the computer.
+        let is_row_of = |l: &str, m: &str| {
+            l.chars().nth(2).is_some_and(|c| "◆●○!✓⏸?".contains(c))
+                && l.chars().skip(4).collect::<String>().starts_with(m)
+        };
+        let rows: Vec<&String> = s.iter().filter(|l| is_row_of(l, "buildbox")).collect();
+        assert!(!rows.is_empty(), "{all}");
+        for l in &rows {
+            assert!(l.contains("[frozen snapshot, 3h"), "{l}");
+        }
+        assert!(
+            s.iter()
+                .filter(|l| is_row_of(l, "laptop") || is_row_of(l, "runner"))
+                .all(|l| !l.contains("frozen snapshot")),
+            "{all}"
+        );
     }
 
     #[test]

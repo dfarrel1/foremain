@@ -171,6 +171,10 @@ pub struct SessionsConfig {
     pub terminal: Option<String>,
     /// The bus `sessions publish` posts to and `top` reads other computers from.
     pub bus: Option<String>,
+    /// How long a computer may go unheard (no heartbeat on the bus, no
+    /// successful direct read) before `top` marks it severed: `15m`, `2h`
+    /// (design 27.8). Unset: 15 minutes.
+    pub severed_after: Option<String>,
     /// Put prompt and reply text in published summaries.
     pub publish_text: bool,
     /// Also read `claude agents --json` (starts a `claude` process per refresh).
@@ -355,6 +359,17 @@ impl Ctx {
                     .as_deref(),
                 Some("off" | "0" | "false" | "no")
             )
+    }
+
+    /// Seconds a computer may go unheard before `top` marks it severed:
+    /// `sessions.severed_after`, else 15 minutes (design 27.8).
+    pub fn severed_after(&self) -> i64 {
+        self.config
+            .severed_after
+            .as_deref()
+            .and_then(foremain_core::inchworm_gate::parse_duration)
+            .and_then(|s| i64::try_from(s).ok())
+            .unwrap_or(super::fleet::SEVERED_AFTER_SECS)
     }
 
     /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
