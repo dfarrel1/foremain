@@ -132,12 +132,17 @@ pub fn propose(
         .filter(|(m, _)| m != machine)
         .collect();
     let leases = store.leases();
+    if !leases.iter().any(|l| l.owner == machine) {
+        return Err(format!(
+            "{machine} holds no lane's lease: there is nothing to move\nfix: foremain lane list"
+        ));
+    }
     let tails: BTreeMap<String, Vec<String>> = leases
         .iter()
         .filter(|l| l.owner == machine)
         .map(|l| (l.lane.clone(), store.status_tail(&l.lane, PLAN_TAIL)))
         .collect();
-    Ok(fleet::plan(
+    let mut m = fleet::plan(
         severed,
         &leases,
         &live,
@@ -146,7 +151,45 @@ pub fn propose(
         now,
         config.min_disk_gib,
         ceiling(),
-    ))
+    );
+    for ml in &mut m.lanes {
+        let brief =
+            std::fs::read_to_string(store.lane_dir(&ml.lane).join("brief.md")).unwrap_or_default();
+        brief.trim_end().clone_into(&mut ml.brief);
+        ml.branches_on_remote = remote_branches(store, &ml.repo).map(|heads| {
+            ml.branches
+                .iter()
+                .filter(|b| heads.contains(*b))
+                .cloned()
+                .collect()
+        });
+    }
+    Ok(m)
+}
+
+/// The branch names the repository's remote has, read with `git ls-remote`;
+/// `None` when the repository names no remote or it cannot be read.
+fn remote_branches(store: &Store, repo: &str) -> Option<Vec<String>> {
+    let repo = repo.trim();
+    if repo.is_empty() || !(repo.contains(':') || repo.starts_with('/')) {
+        return None;
+    }
+    let out = crate::tools::common::git_t(
+        &store.dir,
+        &["ls-remote", "--heads", repo],
+        Duration::from_secs(30),
+    )
+    .ok()?;
+    Some(
+        out.lines()
+            .filter_map(|l| {
+                l.split_whitespace()
+                    .nth(1)?
+                    .strip_prefix("refs/heads/")
+                    .map(str::to_owned)
+            })
+            .collect(),
+    )
 }
 
 /// The lines that describe a move.
@@ -183,6 +226,14 @@ pub fn describe(m: &Move) -> Vec<String> {
                 format!(" · {}", prs.join(", "))
             }
         ));
+        if let Some(on) = &l.branches_on_remote {
+            for b in l.branches.iter().filter(|b| !on.contains(*b)) {
+                out.push(format!("      branch {b} is not on the remote"));
+            }
+        }
+        if let Some(first) = l.brief.lines().find(|x| !x.trim().is_empty()) {
+            out.push(format!("      brief: {first}"));
+        }
         for s in &l.last_sessions {
             out.push(format!("      last session: {s}"));
         }
@@ -212,6 +263,21 @@ pub fn apply(
             m.approved_by.as_deref().unwrap_or("?")
         ));
     }
+    if let Some(f) = store
+        .machines()
+        .into_iter()
+        .find(|f| f.machine == m.machine)
+        && f.at > foremain_core::time::parse_utc_seconds(&m.last_heard).unwrap_or(i64::MIN)
+    {
+        return Err(format!(
+            "{} has written a heartbeat since move {id} was proposed (last heard {}, plan read {})\nwhy: the machine is back, and moving its lanes now would leave two machines working them (design 45.5)\nfix: foremain fleet status; propose again with foremain fleet failover plan {} if it falls silent again",
+            m.machine,
+            foremain_core::time::utc_seconds(f.at),
+            m.last_heard,
+            m.machine
+        ));
+    }
+    let proposed = foremain_core::time::parse_utc_seconds(&m.proposed_at).unwrap_or(i64::MAX);
     let mut notes = Vec::new();
     for ml in &m.lanes {
         let Some(to) = &ml.to else {
@@ -222,6 +288,16 @@ pub fn apply(
             continue;
         };
         match store.read_lease(&ml.lane)? {
+            Some(l)
+                if l.owner == m.machine
+                    && foremain_core::time::parse_utc_seconds(&l.renewed_at)
+                        .is_some_and(|r| r > proposed) =>
+            {
+                notes.push(format!(
+                    "{}: skipped, {} renewed its lease at {} after the plan",
+                    ml.lane, m.machine, l.renewed_at
+                ));
+            }
             Some(mut l) if l.owner == m.machine && l.generation == ml.generation => {
                 l.transfer(to, Some(&m.id), now, ttl);
                 store.write_lease(&l)?;
@@ -295,6 +371,56 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     crate::tools::common::git_t(dir, args, GIT_TIMEOUT)
 }
 
+/// The lane's checkout, cloned or fetched, on its first branch; returns the
+/// checkout and the branch.
+fn prepare_checkout(
+    store: &Store,
+    lease: &Lease,
+    repo: &str,
+) -> Result<(PathBuf, Option<String>), String> {
+    let dir = checkout_dir(store, &lease.lane);
+    if dir.join(".git").exists() {
+        git(&dir, &["fetch", "-q", "origin"])?;
+    } else {
+        let parent = dir.parent().unwrap_or(&dir);
+        foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
+        let target = dir.to_string_lossy().into_owned();
+        git(parent, &["clone", "-q", repo, &target])?;
+    }
+    let branch = lease.branches.first().cloned();
+    if let Some(b) = &branch {
+        // A branch already here keeps its commits: it moves forward to the
+        // remote only when that is a fast-forward (design 45.5).
+        let remote = format!("origin/{b}");
+        let on_remote = git(
+            &dir,
+            &[
+                "rev-parse",
+                "-q",
+                "--verify",
+                &format!("refs/remotes/{remote}"),
+            ],
+        )
+        .is_ok();
+        let local = git(
+            &dir,
+            &["rev-parse", "-q", "--verify", &format!("refs/heads/{b}")],
+        )
+        .is_ok();
+        if local {
+            git(&dir, &["checkout", "-q", b])?;
+            if on_remote {
+                let _ = git(&dir, &["merge", "-q", "--ff-only", &remote]);
+            }
+        } else if on_remote {
+            git(&dir, &["checkout", "-q", "-b", b, &remote])?;
+        } else {
+            git(&dir, &["checkout", "-q", "-b", b])?;
+        }
+    }
+    Ok((dir, branch))
+}
+
 /// What starting a lane made.
 #[derive(Debug, Clone)]
 pub struct Started {
@@ -338,24 +464,7 @@ pub fn start_lane(
             lease.lane, lease.lane
         ));
     }
-    let dir = checkout_dir(store, &lease.lane);
-    if dir.join(".git").exists() {
-        git(&dir, &["fetch", "-q", "origin"])?;
-    } else {
-        let parent = dir.parent().unwrap_or(&dir);
-        foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
-        let target = dir.to_string_lossy().into_owned();
-        git(parent, &["clone", "-q", repo, &target])?;
-    }
-    let branch = lease.branches.first().cloned();
-    if let Some(b) = &branch {
-        let remote = format!("refs/remotes/origin/{b}");
-        if git(&dir, &["rev-parse", "-q", "--verify", &remote]).is_ok() {
-            git(&dir, &["checkout", "-q", "-B", b, &format!("origin/{b}")])?;
-        } else {
-            git(&dir, &["checkout", "-q", "-B", b])?;
-        }
-    }
+    let (dir, branch) = prepare_checkout(store, lease, repo)?;
     let brief =
         std::fs::read_to_string(store.lane_dir(&lease.lane).join("brief.md")).unwrap_or_default();
     let from = lease.moved_from.as_deref().map_or_else(String::new, |f| {
@@ -485,6 +594,31 @@ pub fn keeper_pass(
     log
 }
 
+/// Raise an ask for a moved lane that did not start here.
+fn raise_start_failed(
+    ctx: &crate::sessions::ctx::Ctx,
+    l: &Lease,
+    e: &str,
+) -> Result<String, String> {
+    let r = foremain_core::ask::Raise {
+        harness: "foremain".into(),
+        session_id: format!("fleet-start-{}", l.lane),
+        session: "fleet failover".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: format!("Lane {} moved here but did not start", l.lane),
+        why: e.to_owned(),
+        options: vec!["fixed".into(), "release it".into()],
+        if_silent: format!(
+            "the keeper keeps trying; foremain lane start {} starts it by hand, foremain lane release {} gives it up",
+            l.lane, l.lane
+        ),
+        attribution: foremain_core::team::Attribution::default(),
+        route: "self".into(),
+    };
+    crate::sessions::asks::raise(&ctx.asks(), &r, ctx.now * 1000).map(|a| a.id)
+}
+
 /// Propose a move for `machine`, write it, and raise its ask or apply it.
 fn propose_and_offer(
     ctx: &crate::sessions::ctx::Ctx,
@@ -529,14 +663,27 @@ fn start_moved_lanes(ctx: &crate::sessions::ctx::Ctx, store: &Store, rows: &[Row
             continue;
         }
         let _ = foremain_sys::fsx::ensure_private_dir(&marks);
-        let _ = std::fs::write(&mark, b"");
         match start_lane(ctx, store, &l, "claude-code", true) {
-            Ok(s) => log.push(format!(
-                "fleet: started lane {} in {}",
-                l.lane,
-                s.checkout.display()
-            )),
-            Err(e) => log.push(format!("fleet: lane {} did not start: {e}", l.lane)),
+            Ok(s) => {
+                let _ = std::fs::write(&mark, b"");
+                log.push(format!(
+                    "fleet: started lane {} in {}",
+                    l.lane,
+                    s.checkout.display()
+                ));
+            }
+            Err(e) => {
+                // Tried again on each pass; a person hears of it once per
+                // lease generation.
+                log.push(format!(
+                    "fleet: lane {} did not start, trying again: {e}",
+                    l.lane
+                ));
+                let asked = marks.join(format!("{}-{}.asked", l.lane, l.generation));
+                if !asked.exists() && raise_start_failed(ctx, &l, &e).is_ok() {
+                    let _ = std::fs::write(&asked, b"");
+                }
+            }
         }
     }
     log

@@ -85,6 +85,20 @@
             "type": "string"
           }
         },
+        "branches_on_remote": {
+          "description": "The lane's branches the repository's remote has, when it was read;\n`None` when it could not be read.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "brief": {
+          "description": "The lane's brief, as the store holds it.",
+          "type": "string"
+        },
         "generation": {
           "description": "The lease's generation when the plan was made; applying refuses a\nlane whose lease changed since.",
           "type": "integer",

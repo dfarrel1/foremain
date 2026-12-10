@@ -72,6 +72,8 @@ pub struct Synced {
     pub pushed: bool,
     /// Push attempts used (0 when there was nothing to push).
     pub attempts: usize,
+    /// Files whose local change lost to another machine's version.
+    pub dropped: Vec<String>,
 }
 
 impl Store {
@@ -180,21 +182,22 @@ impl Store {
             let msg = format!("fleet: {}", self.machine);
             self.git(&["commit", "-q", "-m", &msg])?;
         }
+        let mut dropped: Vec<String> = Vec::new();
         for attempt in 1..=ATTEMPTS {
             let on_remote = self.fetch()?;
             if on_remote {
                 let base = self.remote_ref();
-                if let Err(e) = self.rebase_onto(&base) {
-                    return Err(format!(
-                        "{e}\nwhy: another machine changed a file this machine also changed; each machine writes only its own files (design 45.2)\nfix: look at the conflict in {} and remove this machine's change to the other machine's file",
-                        self.dir.display()
-                    ));
+                for d in self.rebase_onto(&base)? {
+                    if !dropped.contains(&d) {
+                        dropped.push(d);
+                    }
                 }
                 let ahead = self.git(&["rev-list", "--count", &format!("{base}..HEAD")])?;
                 if ahead.trim() == "0" {
                     return Ok(Synced {
                         pushed: false,
                         attempts: attempt - 1,
+                        dropped,
                     });
                 }
             }
@@ -208,6 +211,7 @@ impl Store {
                     return Ok(Synced {
                         pushed: true,
                         attempts: attempt,
+                        dropped,
                     });
                 }
                 Outcome::Failed(o) if rejected(&o.stderr) && attempt < ATTEMPTS => {}
@@ -222,30 +226,52 @@ impl Store {
 }
 
 impl Store {
-    /// Replay this machine's commits on `base`. A conflict on lease files
-    /// alone is settled for the remote's version: the machine that pushed
-    /// first holds the lease (design 45.4). Any other conflict aborts the
-    /// replay.
-    fn rebase_onto(&self, base: &str) -> Result<(), String> {
+    /// Replay this machine's commits on `base`, settling every conflict
+    /// (design 45.2): the remote's version of the file wins, so the
+    /// machine that pushed first keeps its write, except that of two
+    /// versions of a move record an applied one wins over a proposed one.
+    /// A replay never stops half done, so one conflict never wedges later
+    /// syncs. Returns the files whose local change was dropped.
+    fn rebase_onto(&self, base: &str) -> Result<Vec<String>, String> {
+        let mut dropped = Vec::new();
         let mut step = self.git(&["rebase", "-q", base]);
-        for _ in 0..64 {
+        for _ in 0..256 {
             let Err(e) = step else {
-                return Ok(());
+                return Ok(dropped);
             };
             let conflicted = self
                 .git(&["diff", "--name-only", "--diff-filter=U"])
                 .unwrap_or_default();
-            let paths: Vec<&str> = conflicted.lines().filter(|l| !l.is_empty()).collect();
-            if paths.is_empty() || !paths.iter().all(|p| is_lease_path(p)) {
+            let paths: Vec<String> = conflicted
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if paths.is_empty() {
                 let _ = self.git(&["rebase", "--abort"]);
                 return Err(e);
             }
-            for p in paths {
-                // During a rebase "ours" is the remote's side.
-                if self.git(&["checkout", "--ours", "--", p]).is_ok() {
+            for p in &paths {
+                // During a rebase, stage 2 ("ours") is the remote's side and
+                // stage 3 ("theirs") this machine's commit.
+                let keep_local = p.starts_with("moves/") && {
+                    let state = |stage: &str| {
+                        self.git(&["show", &format!(":{stage}:{p}")])
+                            .ok()
+                            .and_then(|t| serde_norway::from_str::<fleet::Move>(&t).ok())
+                            .map(|m| m.state)
+                    };
+                    state("3") == Some(fleet::MoveState::Applied)
+                        && state("2") == Some(fleet::MoveState::Proposed)
+                };
+                let side = if keep_local { "--theirs" } else { "--ours" };
+                if self.git(&["checkout", side, "--", p]).is_ok() {
                     self.git(&["add", "--", p])?;
                 } else {
                     self.git(&["rm", "-q", "--", p])?;
+                }
+                if !keep_local {
+                    dropped.push(p.clone());
                 }
             }
             let staged = self.git(&["diff", "--cached", "--name-only"])?;
@@ -387,15 +413,6 @@ pub fn lane_has_session(l: &Lease, rows: &[Row]) -> bool {
             || r.tab.as_deref() == Some(l.lane.as_str())
             || r.label == l.lane
     })
-}
-
-/// True when `path` is a lease file of the store.
-fn is_lease_path(path: &str) -> bool {
-    let mut parts = path.split('/');
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("lanes"), Some(_), Some("lease.yaml"), None)
-    )
 }
 
 /// True when a push was refused because the remote moved on.
@@ -684,17 +701,23 @@ fn run_verb(m: &ArgMatches, store: &Store, io: &mut Io<'_>) -> u8 {
             0
         }
         Some("sync") => match store.sync() {
-            Ok(s) if s.pushed => {
-                say!(
-                    io.out,
-                    "fleet: pushed to {} ({} attempt(s))",
-                    store.branch,
-                    s.attempts
-                );
-                0
-            }
-            Ok(_) => {
-                say!(io.out, "fleet: up to date with {}", store.branch);
+            Ok(s) => {
+                for d in &s.dropped {
+                    say!(
+                        io.out,
+                        "fleet: another machine's version of {d} won; this machine's change to it was dropped"
+                    );
+                }
+                if s.pushed {
+                    say!(
+                        io.out,
+                        "fleet: pushed to {} ({} attempt(s))",
+                        store.branch,
+                        s.attempts
+                    );
+                } else {
+                    say!(io.out, "fleet: up to date with {}", store.branch);
+                }
                 0
             }
             Err(e) => {
