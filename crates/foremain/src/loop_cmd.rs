@@ -9,7 +9,6 @@
 //! away work that was there before the loop.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -78,11 +77,11 @@ pub fn command() -> Command {
         )
 }
 
-fn refuse(verb: &str, what: &str, why: &str, fix: &str) -> ExitCode {
+fn refuse(err: &mut dyn std::io::Write, verb: &str, what: &str, why: &str, fix: &str) -> u8 {
     let r =
         foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
-    eprintln!("{}", r.render(&format!("loop {verb}")));
-    ExitCode::from(r.exit().code())
+    crate::say!(err, "{}", r.render(&format!("loop {verb}")));
+    r.exit().code()
 }
 
 struct Paths {
@@ -114,22 +113,23 @@ fn alive(pid: u32) -> bool {
 }
 
 /// Run `foremain loop <verb>`.
-pub fn run(m: &ArgMatches) -> ExitCode {
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
     let name = vm.get_one::<String>("name").map_or("", String::as_str);
     if !loops::valid_name(name) {
         return refuse(
+            io.err,
             verb,
             &format!("`{name}` is not a loop name"),
             "the name becomes a file name under .foremain/loops/",
             "use letters, digits, - and _ only",
         );
     }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let Some(tree) = facts::tree_of(&cwd) else {
+    let Some(tree) = facts::tree_of(&sys.cwd) else {
         return refuse(
+            io.err,
             verb,
             "this directory is not in a git work tree",
             "a loop commits and restores files with git",
@@ -138,13 +138,14 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     };
     let p = paths(&tree.toplevel, name);
     match verb {
-        "new" => new(&p, name),
+        "new" => new(&p, name, io),
         "stop" => match std::fs::write(&p.stop, b"") {
             Ok(()) => {
-                println!("loop {name}: stopping after the current iteration");
-                ExitCode::SUCCESS
+                crate::say!(io.out, "loop {name}: stopping after the current iteration");
+                0
             }
             Err(e) => refuse(
+                io.err,
                 verb,
                 &format!("could not write {}: {e}", p.stop.display()),
                 "a running loop checks for that file before each iteration",
@@ -158,6 +159,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 Ok(t) => t,
                 Err(e) => {
                     return refuse(
+                        io.err,
                         verb,
                         &format!("cannot read {}: {e}", p.rel.program),
                         "the program file holds the loop's scope, metric and caps",
@@ -169,6 +171,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                 Ok(pr) => pr,
                 Err(bad) => {
                     return refuse(
+                        io.err,
                         verb,
                         &format!(
                             "{} is not a valid program:\n  {}",
@@ -182,11 +185,12 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             };
             let rows = loops::rows(&std::fs::read_to_string(&p.results).unwrap_or_default());
             match verb {
-                "status" => status(&p, &program, name, rows, vm.get_flag("json")),
-                "finish" => finish(&p, name, &rows),
+                "status" => status(&p, &program, name, rows, vm.get_flag("json"), io),
+                "finish" => finish(&p, name, &rows, io),
                 _ => {
                     if tree.toplevel == tree.main {
                         return refuse(
+                            io.err,
                             verb,
                             "this is the repository's main checkout",
                             "the loop restores files after every iteration; it runs in its own worktree so a restore never touches shared work",
@@ -202,16 +206,17 @@ pub fn run(m: &ArgMatches) -> ExitCode {
                         name: name.to_owned(),
                         rows,
                     }
-                    .go(vm)
+                    .go(vm, io)
                 }
             }
         }
     }
 }
 
-fn new(p: &Paths, name: &str) -> ExitCode {
+fn new(p: &Paths, name: &str, io: &mut crate::repo::Io<'_>) -> u8 {
     if p.program.exists() {
         return refuse(
+            io.err,
             "new",
             &format!("{} already exists", p.rel.program),
             "a program file is the person's; the loop never overwrites it",
@@ -225,13 +230,15 @@ fn new(p: &Paths, name: &str) -> ExitCode {
         .and_then(|()| std::fs::write(&p.program, loops::template()));
     match written {
         Ok(()) => {
-            println!(
+            crate::say!(
+                io.out,
                 "wrote {}: set editable, metric, direction, guard and the caps, then run foremain loop run {name} in the loop's own worktree",
                 p.rel.program
             );
-            ExitCode::SUCCESS
+            0
         }
         Err(e) => refuse(
+            io.err,
             "new",
             &format!("could not write {}: {e}", p.rel.program),
             "the program file lives in the work tree",
@@ -249,15 +256,23 @@ fn table(rows: &[Row]) -> String {
     s
 }
 
-fn status(p: &Paths, program: &Program, name: &str, rows: Vec<Row>, json: bool) -> ExitCode {
+fn status(
+    p: &Paths,
+    program: &Program,
+    name: &str,
+    rows: Vec<Row>,
+    json: bool,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let read = |path: &Path| std::fs::read_to_string(path).ok();
     let state = loops::state(read(&p.lock).as_deref(), p.stop.exists(), alive);
     let v = loops::view(name, program, rows, state);
     if json {
         match serde_json::to_string_pretty(&v) {
-            Ok(t) => println!("{t}"),
+            Ok(t) => crate::say!(io.out, "{t}"),
             Err(e) => {
                 return refuse(
+                    io.err,
                     "status",
                     &e.to_string(),
                     "loop.v1 failed to serialize",
@@ -265,7 +280,7 @@ fn status(p: &Paths, program: &Program, name: &str, rows: Vec<Row>, json: bool) 
                 );
             }
         }
-        return ExitCode::SUCCESS;
+        return 0;
     }
     print!("{}", table(&v.rows));
     let best = v
@@ -287,17 +302,20 @@ fn status(p: &Paths, program: &Program, name: &str, rows: Vec<Row>, json: bool) 
         ),
         _ => "not running".to_owned(),
     };
-    println!(
+    crate::say!(
+        io.out,
         "loop {name}: {state}; best {best}; iterations {} of {cap}; runner {}",
-        v.iterations, v.runner
+        v.iterations,
+        v.runner
     );
-    ExitCode::SUCCESS
+    0
 }
 
-fn finish(p: &Paths, name: &str, rows: &[Row]) -> ExitCode {
+fn finish(p: &Paths, name: &str, rows: &[Row], io: &mut crate::repo::Io<'_>) -> u8 {
     print!("{}", table(rows));
     let Some(base) = rows.iter().find(|r| r.outcome == Outcome::Baseline) else {
         return refuse(
+            io.err,
             "finish",
             "no baseline row",
             "the kept commits are the ones after the baseline's commit",
@@ -310,7 +328,8 @@ fn finish(p: &Paths, name: &str, rows: &[Row]) -> ExitCode {
         &["log", "--oneline", &format!("{}..HEAD", base.commit)],
     )
     .unwrap_or_default();
-    println!(
+    crate::say!(
+        io.out,
         "\nkept commits on {} (from {}):\n{}",
         branch.trim(),
         base.commit,
@@ -320,10 +339,11 @@ fn finish(p: &Paths, name: &str, rows: &[Row]) -> ExitCode {
             log.trim_end()
         }
     );
-    println!(
+    crate::say!(
+        io.out,
         "\nThe branch is the loop's result. Open a pull request from it when you have read the table; the loop does not open one or merge."
     );
-    ExitCode::SUCCESS
+    0
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -472,19 +492,22 @@ impl Run {
         None
     }
 
-    fn go(mut self, m: &ArgMatches) -> ExitCode {
+    fn go(mut self, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
         let started = Instant::now();
-        let fail = |what: &str, why: &str, fix: &str| refuse("run", what, why, fix);
+        let fail = |err: &mut dyn std::io::Write, what: &str, why: &str, fix: &str| {
+            refuse(err, "run", what, why, fix)
+        };
         let headless = matches!(self.program.runner, Runner::Headless(_));
         if headless && m.get_flag("dry-run") {
             let argv = self.argv(m.get_one::<String>("program").map(String::as_str));
-            println!("{}", serde_json::Value::from(argv));
-            return ExitCode::SUCCESS;
+            crate::say!(io.out, "{}", serde_json::Value::from(argv));
+            return 0;
         }
         let _lock = match Lock::take(&self.p.lock, &self.name) {
             Ok(l) => l,
             Err((what, fix)) => {
                 return fail(
+                    io.err,
                     &what,
                     "one loop runs at a time in a worktree; two would restore each other's changes",
                     &fix,
@@ -492,17 +515,18 @@ impl Run {
             }
         };
         if self.rows.is_empty() {
-            if let Err(e) = self.baseline() {
-                return fail(&e.0, &e.1, &e.2);
+            if let Err(e) = self.baseline(io) {
+                return fail(io.err, &e.0, &e.1, &e.2);
             }
             if !headless {
-                return ExitCode::SUCCESS;
+                return 0;
             }
         }
         if !headless {
             let idea = m.get_one::<String>("idea").cloned().unwrap_or_default();
             if let Some(why) = self.cap_reached(started) {
                 return fail(
+                    io.err,
                     &why,
                     "the person set the cap in the program file",
                     &format!(
@@ -513,10 +537,11 @@ impl Run {
             }
             return match self.score(&idea) {
                 Ok(line) => {
-                    println!("{line}");
-                    ExitCode::SUCCESS
+                    crate::say!(io.out, "{line}");
+                    0
                 }
                 Err(e) => fail(
+                    io.err,
                     &e,
                     "the iteration could not be scored or restored",
                     "run git status in the loop's worktree and fix what it reports",
@@ -526,27 +551,34 @@ impl Run {
         let _ = std::fs::remove_file(&self.p.stop);
         loop {
             if let Some(why) = self.cap_reached(started) {
-                println!("loop {}: {why}; best {}", self.name, best_text(&self.rows));
-                return ExitCode::SUCCESS;
+                crate::say!(
+                    io.out,
+                    "loop {}: {why}; best {}",
+                    self.name,
+                    best_text(&self.rows)
+                );
+                return 0;
             }
             if self.p.stop.exists() {
                 let _ = std::fs::remove_file(&self.p.stop);
-                println!(
+                crate::say!(
+                    io.out,
                     "loop {}: stopped; best {}",
                     self.name,
                     best_text(&self.rows)
                 );
-                return ExitCode::SUCCESS;
+                return 0;
             }
             let argv = self.argv(m.get_one::<String>("program").map(String::as_str));
-            let answer = match self.turn(&argv) {
+            let answer = match self.turn(&argv, io) {
                 Ok(a) => a,
                 Err(code) => return code,
             };
             match self.score(&idea(&answer)) {
-                Ok(line) => println!("{line}"),
+                Ok(line) => crate::say!(io.out, "{line}"),
                 Err(e) => {
                     return fail(
+                        io.err,
                         &e,
                         "the iteration could not be scored or restored",
                         "run git status in the loop's worktree and fix what it reports",
@@ -559,7 +591,7 @@ impl Run {
     /// One headless turn. A turn that fails restores the tree, records the
     /// row and stops the loop: a runner that fails once (signed out, not
     /// installed, past its timebox) fails the same way next time.
-    fn turn(&mut self, argv: &[String]) -> Result<String, ExitCode> {
+    fn turn(&mut self, argv: &[String], io: &mut crate::repo::Io<'_>) -> Result<String, u8> {
         let why = match Cmd::new(&argv[0])
             .args(&argv[1..])
             .dir(Some(&self.p.top))
@@ -591,6 +623,7 @@ impl Run {
             fix = format!("{fix}; the row was not recorded ({e})");
         }
         Err(refuse(
+            io.err,
             "run",
             &format!("the runner {why}"),
             "a runner that fails once will fail again; the loop stops rather than spend the budget",
@@ -626,7 +659,7 @@ impl Run {
         }
     }
 
-    fn baseline(&mut self) -> Result<(), (String, String, String)> {
+    fn baseline(&mut self, io: &mut crate::repo::Io<'_>) -> Result<(), (String, String, String)> {
         let changed = self.changed().map_err(|e| {
             (
                 e,
@@ -692,7 +725,7 @@ impl Run {
                 "check .foremain/loops is writable".to_owned(),
             )
         })?;
-        println!("loop {}: baseline {score}", self.name);
+        crate::say!(io.out, "loop {}: baseline {score}", self.name);
         Ok(())
     }
 

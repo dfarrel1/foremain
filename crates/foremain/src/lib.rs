@@ -400,7 +400,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Draw a card; check flashcards against their source docs",
         verbs: &["deal", "check", "weights", "off", "on", "stats"],
         command: |_| fun_cmd::command(),
-        run: |m, _, _| Code::Process(fun_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(fun_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "loop",
@@ -408,7 +408,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "The keep/discard loop",
         verbs: &["new", "run", "status", "stop", "finish"],
         command: |_| loop_cmd::command(),
-        run: |m, _, _| Code::Process(loop_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(loop_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "code-claims",
