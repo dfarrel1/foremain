@@ -1,8 +1,8 @@
 //! `foremain adapter`: Codex CLI wiring: `.codex/hooks.json` and the `AGENTS.md` block.
 
 use super::{
-    ExitCode, FileChange, Path, PathBuf, Value, agents_change, agents_status, apply_change,
-    home_dir, refuse, show,
+    FileChange, Path, PathBuf, Value, agents_change, agents_status, apply_change, home_dir, refuse,
+    show,
 };
 
 pub(super) const CODEX_HOOKS: &str = ".codex/hooks.json";
@@ -88,12 +88,12 @@ pub(super) fn codex_changes(root: Option<&Path>, install: bool) -> Result<Vec<Fi
     Ok(changes)
 }
 
-pub(super) fn codex_status(root: Option<&Path>) -> ExitCode {
+pub(super) fn codex_status(root: Option<&Path>, io: &mut crate::repo::Io<'_>) -> u8 {
     let hooks_path = match codex_hooks_path(root) {
         Ok(p) => p,
         Err(e) => {
-            println!("codex: {e}");
-            return ExitCode::from(1);
+            crate::say!(io.out, "codex: {e}");
+            return 1;
         }
     };
     let mut ok = true;
@@ -101,7 +101,8 @@ pub(super) fn codex_status(root: Option<&Path>) -> ExitCode {
         Ok(Some(t)) => match parse_hooks(&hooks_path, &t) {
             Ok(doc) => {
                 let (have, lack) = foremain_adapters::codex::wired_events(&doc);
-                println!(
+                crate::say!(
+                    io.out,
                     "{}: {} of {} events wired{}",
                     hooks_path.display(),
                     have.len(),
@@ -115,32 +116,29 @@ pub(super) fn codex_status(root: Option<&Path>) -> ExitCode {
                 ok &= lack.is_empty();
             }
             Err(e) => {
-                println!("{e}");
+                crate::say!(io.out, "{e}");
                 ok = false;
             }
         },
         Ok(None) => {
-            println!("{}: absent", hooks_path.display());
+            crate::say!(io.out, "{}: absent", hooks_path.display());
             ok = false;
         }
         Err(e) => {
-            println!("{e}");
+            crate::say!(io.out, "{e}");
             ok = false;
         }
     }
     if let Some(r) = root {
-        ok &= agents_status(r, "codex");
+        ok &= agents_status(r, "codex", io);
     }
-    println!(
+    crate::say!(
+        io.out,
         "codex: hook format targeted: Codex {}; {}",
         foremain_adapters::codex::TARGET_VERSION,
         CODEX_TRUST_NOTE
     );
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!ok)
 }
 
 pub(super) fn run_changes(
@@ -149,27 +147,38 @@ pub(super) fn run_changes(
     changes: &[FileChange],
     apply: bool,
     after_note: &str,
-) -> ExitCode {
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let todo: Vec<&FileChange> = changes.iter().filter(|c| c.changed()).collect();
     if todo.is_empty() {
-        println!("foremain adapter {cmd} {harness}: nothing to change");
-        return ExitCode::SUCCESS;
+        crate::say!(
+            io.out,
+            "foremain adapter {cmd} {harness}: nothing to change"
+        );
+        return 0;
     }
     for c in &todo {
-        show(c);
+        show(c, io);
     }
     if !apply {
-        println!(
+        crate::say!(
+            io.out,
             "\ndry run: nothing was changed. To make this change: foremain adapter {cmd} {harness} --apply"
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
     for c in &todo {
         match apply_change(c) {
-            Ok(Some(kept)) => println!("previous {} kept at {}", c.path.display(), kept.display()),
+            Ok(Some(kept)) => crate::say!(
+                io.out,
+                "previous {} kept at {}",
+                c.path.display(),
+                kept.display()
+            ),
             Ok(None) => {}
             Err(e) => {
                 return refuse(
+                    io.err,
                     cmd,
                     &format!("could not write {}", c.path.display()),
                     &e.to_string(),
@@ -178,6 +187,6 @@ pub(super) fn run_changes(
             }
         }
     }
-    println!("done.{after_note}");
-    ExitCode::SUCCESS
+    crate::say!(io.out, "done.{after_note}");
+    0
 }

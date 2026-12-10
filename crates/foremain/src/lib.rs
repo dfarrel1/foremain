@@ -160,7 +160,12 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Write, remove or show one harness's wiring; dry run by default",
         verbs: &["install", "uninstall", "status"],
         command: |_| adapter_cmd::command(),
-        run: |m, _, _| Code::Process(adapter_cmd::run(m)),
+        // skills_install still prints to standard output (#140 changes it).
+        run: |m, _, _| {
+            Code::Process(ExitCode::from(repo::with_process_io(|io| {
+                adapter_cmd::run(m, io)
+            })))
+        },
     },
     CommandSpec {
         name: "run",

@@ -14,7 +14,6 @@
 //! without a restart. Uninstall removes exactly these.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use clap::ArgMatches;
 use foremain_adapters::t3code;
@@ -102,11 +101,12 @@ fn changes(vm: &ArgMatches, install: bool) -> Result<Vec<FileChange>, String> {
     ])
 }
 
-fn status(vm: &ArgMatches) -> ExitCode {
+fn status(vm: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let (dir, settings) = match (plugin_dir(), t3_home(vm)) {
         (Ok(d), Ok(h)) => (d, settings_path(&h)),
         (Err(e), _) | (_, Err(e)) => {
             return refuse(
+                io.err,
                 "status",
                 &e,
                 "the plugin directory and T3 Code's home come from HOME",
@@ -120,7 +120,8 @@ fn status(vm: &ArgMatches) -> ExitCode {
     let current = manifest.as_deref() == Some(t3code::manifest(env!("CARGO_PKG_VERSION")).as_str())
         && hooks.as_deref() == Some(t3code::HOOKS_JSON)
         && mcp.as_deref() == Some(t3code::MCP_JSON);
-    println!(
+    crate::say!(
+        io.out,
         "{}: plugin {}",
         dir.display(),
         match (&manifest, current) {
@@ -136,13 +137,15 @@ fn status(vm: &ArgMatches) -> ExitCode {
         .unwrap_or(Value::Null);
     let rows = t3code::status(&doc, &dir.display().to_string());
     if rows.is_empty() {
-        println!(
+        crate::say!(
+            io.out,
             "{}: no Claude instance names the plugin",
             settings.display()
         );
     }
     for (id, on) in &rows {
-        println!(
+        crate::say!(
+            io.out,
             "{}: Claude instance {id}: {}",
             settings.display(),
             if *on {
@@ -152,17 +155,13 @@ fn status(vm: &ArgMatches) -> ExitCode {
             }
         );
     }
-    if current && !rows.is_empty() && rows.iter().all(|(_, on)| *on) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!(current && !rows.is_empty() && rows.iter().all(|(_, on)| *on)))
 }
 
 /// Run `adapter <verb> t3code`.
-pub(super) fn run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
+pub(super) fn run(verb: &str, vm: &ArgMatches, apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
     if verb == "status" {
-        return status(vm);
+        return status(vm, io);
     }
     let install = verb == "install";
     match changes(vm, install) {
@@ -172,8 +171,10 @@ pub(super) fn run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
             &ch,
             apply,
             if install { CODEX_NOTE } else { "" },
+            io,
         ),
         Err(e) => refuse(
+            io.err,
             verb,
             &e,
             "foremAIn changes only files it can parse and its own plugin directory, and never replaces one",

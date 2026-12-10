@@ -150,11 +150,11 @@ impl FileChange {
     }
 }
 
-fn refuse(cmd: &str, what: &str, why: &str, fix: &str) -> ExitCode {
+fn refuse(err: &mut dyn std::io::Write, cmd: &str, what: &str, why: &str, fix: &str) -> u8 {
     let r =
         foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
-    eprintln!("{}", r.render(&format!("adapter {cmd}")));
-    ExitCode::from(r.exit().code())
+    crate::say!(err, "{}", r.render(&format!("adapter {cmd}")));
+    r.exit().code()
 }
 
 #[allow(clippy::many_single_char_names)]
@@ -218,16 +218,16 @@ pub fn diff(a: &str, b: &str) -> String {
     out
 }
 
-fn show(c: &FileChange) {
+fn show(c: &FileChange, io: &mut crate::repo::Io<'_>) {
     match (&c.before, &c.after) {
         (None, Some(a)) => {
-            println!("create {}:", c.path.display());
-            print!("{}", diff("", a));
+            crate::say!(io.out, "create {}:", c.path.display());
+            let _ = write!(io.out, "{}", diff("", a));
         }
-        (Some(_), None) => println!("remove {}", c.path.display()),
+        (Some(_), None) => crate::say!(io.out, "remove {}", c.path.display()),
         (Some(b), Some(a)) => {
-            println!("change {}:", c.path.display());
-            print!("{}", diff(b, a));
+            crate::say!(io.out, "change {}:", c.path.display());
+            let _ = write!(io.out, "{}", diff(b, a));
         }
         (None, None) => {}
     }
@@ -312,7 +312,8 @@ fn run_gemini_like(
     vm: &ArgMatches,
     apply: bool,
     user: bool,
-) -> ExitCode {
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let root = if user {
         None
     } else {
@@ -325,6 +326,7 @@ fn run_gemini_like(
                     "Antigravity project hooks and AGENTS.md live at a repository's root"
                 };
                 return refuse(
+                    io.err,
                     verb,
                     &e,
                     why,
@@ -335,9 +337,9 @@ fn run_gemini_like(
     };
     if verb == "status" {
         return if harness == "gemini" {
-            gemini_status(root.as_deref())
+            gemini_status(root.as_deref(), io)
         } else {
-            antigravity_status(root.as_deref())
+            antigravity_status(root.as_deref(), io)
         };
     }
     let install = verb == "install";
@@ -357,11 +359,12 @@ fn run_gemini_like(
             // Said on every install, dry run or not, changed or not, so a
             // person whose hooks are off hears it each time.
             if !note.is_empty() {
-                println!("{}", note.trim_start());
+                crate::say!(io.out, "{}", note.trim_start());
             }
-            run_changes(verb, harness, &ch, apply, "")
+            run_changes(verb, harness, &ch, apply, "", io)
         }
         Err(e) => refuse(
+            io.err,
             verb,
             &e,
             "foremAIn changes only files it can parse, and never replaces one",
@@ -373,14 +376,14 @@ fn run_gemini_like(
 /// Run `foremain adapter <verb> <harness>`: the harness's wiring, then, for
 /// harnesses that read a user skills directory, the skills
 /// ([`crate::skills_install`]).
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let code = run_wiring(m);
+pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+    let code = run_wiring(m, io);
     let Some((verb, vm)) = m.subcommand() else {
         return code;
     };
     let harness = vm.get_one::<String>("harness").map_or("", String::as_str);
     if crate::skills_install::target(harness, Path::new("/")).is_none()
-        || (verb != "status" && code != ExitCode::SUCCESS)
+        || (verb != "status" && code != 0)
     {
         return code;
     }
@@ -390,20 +393,17 @@ pub fn run(m: &ArgMatches) -> ExitCode {
         .flatten()
         .copied()
         .unwrap_or(false);
-    let skills = crate::skills_install::run(harness, verb, apply);
-    if harness == "t3code" && verb == "uninstall" && apply && skills == ExitCode::SUCCESS {
+    // skills_install prints to standard output itself and exits 0 or 1.
+    let skills = u8::from(crate::skills_install::run(harness, verb, apply) != ExitCode::SUCCESS);
+    if harness == "t3code" && verb == "uninstall" && apply && skills == 0 {
         t3::remove_empty_dirs();
     }
-    if code == ExitCode::SUCCESS {
-        skills
-    } else {
-        code
-    }
+    if code == 0 { skills } else { code }
 }
 
-fn run_wiring(m: &ArgMatches) -> ExitCode {
+fn run_wiring(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
-        return ExitCode::from(2);
+        return 2;
     };
     let harness = vm.get_one::<String>("harness").map_or("", String::as_str);
     let apply = vm
@@ -420,20 +420,21 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
         .unwrap_or(false);
     match harness {
         "claude-code" => {
-            println!(
+            crate::say!(
+                io.out,
                 "claude-code: foremAIn is a Claude Code plugin rooted at the repository (.claude-plugin/, hooks in adapters/claude-code/plugin/hooks/, skills in skills/); enable it with Claude Code's /plugin command. `adapter {verb}` writes nothing for it."
             );
-            ExitCode::SUCCESS
+            0
         }
         "git" => match verb {
-            "install" => git_install(apply),
-            "uninstall" => git_uninstall(apply),
-            _ => git_status(),
+            "install" => git_install(apply, io),
+            "uninstall" => git_uninstall(apply, io),
+            _ => git_status(io),
         },
-        "pi" => pi_run(verb, vm, apply),
-        "t3code" => t3::run(verb, vm, apply),
-        "hermes" => hermes_run(verb, vm, apply),
-        "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user),
+        "pi" => pi_run(verb, vm, apply, io),
+        "t3code" => t3::run(verb, vm, apply, io),
+        "hermes" => hermes_run(verb, vm, apply, io),
+        "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user, io),
         "codex" => {
             let root = if user {
                 None
@@ -442,6 +443,7 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
                     Ok(r) => Some(r),
                     Err(e) => {
                         return refuse(
+                            io.err,
                             verb,
                             &e,
                             "Codex project hooks and AGENTS.md live at a repository's root",
@@ -451,13 +453,21 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
                 }
             };
             if verb == "status" {
-                return codex_status(root.as_deref());
+                return codex_status(root.as_deref(), io);
             }
             let install = verb == "install";
             let note = format!("\n{CODEX_TRUST_NOTE}");
             match codex_changes(root.as_deref(), install) {
-                Ok(ch) => run_changes(verb, "codex", &ch, apply, if install { &note } else { "" }),
+                Ok(ch) => run_changes(
+                    verb,
+                    "codex",
+                    &ch,
+                    apply,
+                    if install { &note } else { "" },
+                    io,
+                ),
                 Err(e) => refuse(
+                    io.err,
                     verb,
                     &e,
                     "foremAIn changes only files it can parse, and never replaces one",
@@ -465,7 +475,7 @@ fn run_wiring(m: &ArgMatches) -> ExitCode {
                 ),
             }
         }
-        _ => ExitCode::from(2),
+        _ => 2,
     }
 }
 

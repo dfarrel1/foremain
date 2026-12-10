@@ -1,6 +1,6 @@
 //! `foremain adapter`: The git fallback: the `git` shim and the repository's git hooks.
 
-use super::{ExitCode, Path, PathBuf, git_hook, refuse, shim};
+use super::{Path, PathBuf, git_hook, refuse, shim};
 
 /// The paths `adapter install git` manages.
 #[derive(Debug)]
@@ -95,9 +95,10 @@ pub(super) fn write_git_files(
 
 // One linear plan-then-apply sequence; each refusal is spelled out in full.
 #[allow(clippy::too_many_lines)]
-pub(super) fn git_install(apply: bool) -> ExitCode {
+pub(super) fn git_install(apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some(p) = git_paths() else {
         return refuse(
+            io.err,
             "install git",
             "no data directory",
             "neither XDG_DATA_HOME nor HOME is set",
@@ -108,6 +109,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
         Ok(e) => e,
         Err(e) => {
             return refuse(
+                io.err,
                 "install git",
                 "cannot find this binary's path",
                 &e.to_string(),
@@ -121,6 +123,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
         && *c != hooks_dir
     {
         return refuse(
+            io.err,
             "install git",
             &format!("the global core.hooksPath is already {c}"),
             "foremAIn never replaces another hook manager's setting",
@@ -132,6 +135,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
     if !link_ok {
         if p.shim.symlink_metadata().is_ok() && !link_target_is_foremain(&p.shim) {
             return refuse(
+                io.err,
                 "install git",
                 &format!("{} exists and is not foremAIn's link", p.shim.display()),
                 "foremAIn writes only its own files",
@@ -144,6 +148,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
         Ok(w) => w,
         Err(f) => {
             return refuse(
+                io.err,
                 "install git",
                 &format!("{} exists and is not foremAIn's", f.display()),
                 "foremAIn writes only its own files",
@@ -160,13 +165,14 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
     let (on_path, first) = shim_on_path_first(&p.shim_dir);
     let path_line = format!("export PATH=\"{}:$PATH\"", p.shim_dir.display());
     if plan.is_empty() {
-        println!("foremain adapter install git: nothing to change");
+        crate::say!(io.out, "foremain adapter install git: nothing to change");
     } else {
         for l in &plan {
-            println!("{l}");
+            crate::say!(io.out, "{l}");
         }
         if !apply {
-            println!(
+            crate::say!(
+                io.out,
                 "\ndry run: nothing was changed. To make this change: foremain adapter install git --apply"
             );
         }
@@ -175,6 +181,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
         let res = write_git_files(&p, &exe, link_ok, &hook_writes);
         if let Err(e) = res {
             return refuse(
+                io.err,
                 "install git",
                 "could not write the shim or hook files",
                 &e.to_string(),
@@ -190,6 +197,7 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
                 foremain_git::Outcome::Success(_) => {}
                 o => {
                     return refuse(
+                        io.err,
                         "install git",
                         "could not set the global core.hooksPath",
                         &format!("{o:?}"),
@@ -198,10 +206,11 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
                 }
             }
         }
-        println!("done.");
+        crate::say!(io.out, "done.");
     }
     if !first {
-        println!(
+        crate::say!(
+            io.out,
             "\nthe git shim is active only where its directory comes first on PATH{}; add this line to your shell profile:\n  {path_line}",
             if on_path {
                 " (it is on PATH, but after another git)"
@@ -210,16 +219,17 @@ pub(super) fn git_install(apply: bool) -> ExitCode {
             }
         );
     }
-    ExitCode::SUCCESS
+    0
 }
 
 pub(super) fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
-pub(super) fn git_uninstall(apply: bool) -> ExitCode {
+pub(super) fn git_uninstall(apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some(p) = git_paths() else {
         return refuse(
+            io.err,
             "uninstall git",
             "no data directory",
             "neither XDG_DATA_HOME nor HOME is set",
@@ -233,7 +243,7 @@ pub(super) fn git_uninstall(apply: bool) -> ExitCode {
     if unset {
         plan.push("git config --global --unset core.hooksPath".to_owned());
     } else if let Some(c) = &cur {
-        println!("core.hooksPath is {c}, not foremAIn's; left alone");
+        crate::say!(io.out, "core.hooksPath is {c}, not foremAIn's; left alone");
     }
     let ours: Vec<PathBuf> = git_hook::HOOK_NAMES
         .iter()
@@ -254,17 +264,18 @@ pub(super) fn git_uninstall(apply: bool) -> ExitCode {
         plan.push(format!("remove {}", p.shim.display()));
     }
     if plan.is_empty() {
-        println!("foremain adapter uninstall git: nothing to change");
-        return ExitCode::SUCCESS;
+        crate::say!(io.out, "foremain adapter uninstall git: nothing to change");
+        return 0;
     }
     for l in &plan {
-        println!("{l}");
+        crate::say!(io.out, "{l}");
     }
     if !apply {
-        println!(
+        crate::say!(
+            io.out,
             "\ndry run: nothing was changed. To make this change: foremain adapter uninstall git --apply"
         );
-        return ExitCode::SUCCESS;
+        return 0;
     }
     if unset
         && !matches!(
@@ -277,6 +288,7 @@ pub(super) fn git_uninstall(apply: bool) -> ExitCode {
         )
     {
         return refuse(
+            io.err,
             "uninstall git",
             "could not unset the global core.hooksPath",
             "git config failed",
@@ -291,19 +303,23 @@ pub(super) fn git_uninstall(apply: bool) -> ExitCode {
         let _ = std::fs::remove_file(&p.shim);
         let _ = std::fs::remove_dir(&p.shim_dir);
     }
-    println!("done. Remove the shim directory from PATH in your shell profile if you added it.");
-    ExitCode::SUCCESS
+    crate::say!(
+        io.out,
+        "done. Remove the shim directory from PATH in your shell profile if you added it."
+    );
+    0
 }
 
-pub(super) fn git_status() -> ExitCode {
+pub(super) fn git_status(io: &mut crate::repo::Io<'_>) -> u8 {
     let Some(p) = git_paths() else {
-        println!("git: no data directory (HOME unset)");
-        return ExitCode::from(1);
+        crate::say!(io.out, "git: no data directory (HOME unset)");
+        return 1;
     };
     let hooks_dir = p.hooks_dir.display().to_string();
     let cur = global_hooks_path();
     let hooks_ok = cur.as_deref() == Some(hooks_dir.as_str());
-    println!(
+    crate::say!(
+        io.out,
         "core.hooksPath: {}",
         match &cur {
             Some(c) if hooks_ok => format!("{c} (foremAIn's)"),
@@ -318,14 +334,16 @@ pub(super) fn git_status() -> ExitCode {
                 .is_ok_and(|t| t.contains(git_hook::HOOK_FILE_MARKER))
         })
         .count();
-    println!(
+    crate::say!(
+        io.out,
         "hook files: {n} of {} in {}",
         git_hook::HOOK_NAMES.len(),
         p.hooks_dir.display()
     );
     let link = link_target_is_foremain(&p.shim);
     let (on_path, first) = shim_on_path_first(&p.shim_dir);
-    println!(
+    crate::say!(
+        io.out,
         "git shim: {} ({})",
         if link {
             p.shim.display().to_string()
@@ -340,9 +358,5 @@ pub(super) fn git_status() -> ExitCode {
             "not on PATH"
         }
     );
-    if hooks_ok && n == git_hook::HOOK_NAMES.len() && link && first {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!(hooks_ok && n == git_hook::HOOK_NAMES.len() && link && first))
 }
