@@ -90,10 +90,30 @@ impl Store {
 
     /// Clone the store when this machine has none; start the branch when
     /// the remote has none.
+    ///
+    /// A clone counts as made only when its HEAD resolves to a commit. A
+    /// directory left by a start that failed (the remote unreachable at the
+    /// first fetch) is removed and the clone made again, so a machine first
+    /// configured while offline joins the fleet on its first sync online.
     pub fn ensure(&self) -> Result<(), String> {
         if self.dir.join(".git").is_dir() {
-            return Ok(());
+            if self
+                .git(&["rev-parse", "-q", "--verify", "HEAD^{commit}"])
+                .is_ok()
+            {
+                return Ok(());
+            }
+            std::fs::remove_dir_all(&self.dir)
+                .map_err(|e| format!("{}: {e}", self.dir.display()))?;
         }
+        let r = self.start_clone();
+        if r.is_err() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+        r
+    }
+
+    fn start_clone(&self) -> Result<(), String> {
         foremain_sys::fsx::ensure_private_dir(&self.dir)
             .map_err(|e| format!("{}: {e}", self.dir.display()))?;
         self.git(&["init", "-q"])?;
