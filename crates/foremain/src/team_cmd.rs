@@ -995,8 +995,9 @@ fn own_signing_key(state: &Path, vars: &Vars) -> Result<String, String> {
     }
     let path = match v.strip_prefix("~/") {
         Some(rest) => vars
-            .get("HOME")
-            .map_or_else(|| PathBuf::from(&v), |h| Path::new(h).join(rest)),
+            .paths()
+            .home()
+            .map_or_else(|| PathBuf::from(&v), |h| h.join(rest)),
         None => PathBuf::from(&v),
     };
     let read = |p: &Path| std::fs::read_to_string(p).ok();
