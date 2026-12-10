@@ -164,6 +164,10 @@ fn run_experiment_with(
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr)
     );
+    // Each worker's progress line reaches standard error through the
+    // command's writer.
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.lines().any(|l| l.starts_with("[1/")), "{err}");
     let dir = out.join(format!("e2e-{kind}"));
     (tmp, dir)
 }
