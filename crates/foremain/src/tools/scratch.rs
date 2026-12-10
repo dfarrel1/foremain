@@ -71,13 +71,18 @@ fn root(m: &ArgMatches) -> PathBuf {
     default_root()
 }
 
-/// Claude Code's temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
+/// Claude Code's temp root (`Harness::scratch_root`), with symbolic links
+/// in its base directory resolved, so `/tmp` on macOS reads as the
+/// `/private/tmp` the harness reports.
 pub fn default_root() -> PathBuf {
-    let base =
-        std::env::var_os("CLAUDE_CODE_TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
-    let base = fs::canonicalize(&base).unwrap_or(base);
     let uid = rustix::process::getuid().as_raw();
-    base.join(format!("claude-{uid}"))
+    let root = foremain_adapters::Harness::ClaudeCode
+        .scratch_root(&|k| std::env::var(k).ok(), uid)
+        .expect("Claude Code has a scratch root");
+    match (root.parent(), root.file_name()) {
+        (Some(base), Some(name)) => fs::canonicalize(base).map_or(root.clone(), |b| b.join(name)),
+        _ => root,
+    }
 }
 
 fn mtime(p: &Path) -> Option<u64> {
