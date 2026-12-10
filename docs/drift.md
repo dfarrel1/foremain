@@ -36,8 +36,10 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `merged` claims; the merge-queue entry of each open pull request;
 `untracked_order`; claims read from the bus; `foremain dag take`;
 root-cause items; re-delivery of an unacknowledged order; reassignment
-without a wake for a silent node whose owner is down. Designed, not built: a missing owner, `released` and
-`deployed` claims, the remedies beyond the ladder and the other
+without a wake for a silent node whose owner is down; `released` and
+`deployed` claims checked against the node's `release` and `deploy`
+predicates. Designed, not built: a missing owner, the remedies beyond the
+ladder and the other
 numbers. The build
 order is at the end of this page.
 
@@ -90,8 +92,8 @@ done-predicate, and a `done` claim is compared with that predicate only.
 | `green` | every required check at the head passed |
 | `queued` | the pull request is in the merge queue |
 | `merged` | merged |
-| `released` | a `release` predicate holds: a tag, or a release record |
-| `deployed` | a `deploy` predicate holds: a relay job, a deploy record or a command that checks the running version |
+| `released` | the node's `release` predicate holds: a tag, or a release record (written: the field, and the check of a `released` claim) |
+| `deployed` | the node's `deploy` predicate holds: a relay job, a deploy record or a command that checks the running version (written: the field, and the check of a `deployed` claim) |
 
 **Required checks** are read from two sources, in order: the repository's
 rulesets for the base branch (`gh api repos/<repo>/rules/branches/<base>`,
@@ -192,7 +194,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | once silent, the ladder skips the wake for a `down` owner and reassigns by the claim rule when granted (the old owner is told on the bus); no live worker, or no reassignment allowed: card (written) |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim's head is not the pull request's head or a required check at it has not passed (written) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
-| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged (written); a `released` or `deployed` claim whose predicate does not hold (designed) | reassign (5.6) | card to the claimant |
+| `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged; or, open or done, `released` or `deployed` while the node's `release` or `deploy` predicate does not hold (written) | reassign (5.6) | card to the claimant |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
 | `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |

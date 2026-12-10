@@ -261,7 +261,16 @@ pub fn pass(
         },
         &w.bus,
     );
-    let (checks, artifacts, probes, history, prs) = {
+    let claims = {
+        let mut c = read_claims(&dir).map_err(e1)?;
+        for p in &posted {
+            if c.get(&p.node).is_none_or(|e| e.at <= p.at) {
+                c.insert(p.node.clone(), p.clone());
+            }
+        }
+        c
+    };
+    let (checks, artifacts, probes, history, prs, stage_checks) = {
         let mut src = Sources {
             gh: Gh::new(w.api, &mut cache, o.now, o.ttl, o.budget),
             relay_root: w.relay_root.clone(),
@@ -326,7 +335,15 @@ pub fn pass(
             .iter()
             .map(|(name, k)| (name.clone(), read::history(&mut src, k)))
             .collect();
-        (checks, artifacts, probes, history, prs)
+        // A `released` or `deployed` claim: the node's predicate for it.
+        let stage_checks: BTreeMap<String, reconcile::Check> = claims
+            .values()
+            .filter_map(|c| {
+                let n = g.node(&c.node)?;
+                Some((c.node.clone(), read::stage_check(&mut src, n, &c.stage)?))
+            })
+            .collect();
+        (checks, artifacts, probes, history, prs, stage_checks)
     };
     let inputs = Inputs {
         now: o.now,
@@ -341,15 +358,8 @@ pub fn pass(
         probes,
         prs,
         orders: read_orders(&dir).map_err(e1)?,
-        claims: {
-            let mut c = read_claims(&dir).map_err(e1)?;
-            for p in &posted {
-                if c.get(&p.node).is_none_or(|e| e.at <= p.at) {
-                    c.insert(p.node.clone(), p.clone());
-                }
-            }
-            c
-        },
+        claims,
+        stage_checks,
         takes: read_takes(&dir).map_err(e1)?,
         fixes: read_fixes(&dir).map_err(e1)?,
     };

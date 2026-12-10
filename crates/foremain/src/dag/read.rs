@@ -311,9 +311,25 @@ fn verdict(done: bool) -> Verdict {
 
 /// Evaluate one node's predicate. Manual nodes are decided by approvals,
 /// not here.
-#[allow(clippy::too_many_lines)]
 pub fn check(src: &mut Sources<'_>, n: &Node) -> Option<Check> {
-    let p = n.done.as_ref()?;
+    check_predicate(src, n.done.as_ref()?)
+}
+
+/// Whether the artifacts bear out a `released` or `deployed` claim: the
+/// node's `release` or `deploy` predicate, evaluated like a done-predicate.
+/// `None` for another stage or a node without that predicate.
+pub fn stage_check(src: &mut Sources<'_>, n: &Node, stage: &str) -> Option<Check> {
+    let p = match stage {
+        "released" => n.release.as_ref()?,
+        "deployed" => n.deploy.as_ref()?,
+        _ => return None,
+    };
+    check_predicate(src, p)
+}
+
+/// Evaluate a predicate.
+#[allow(clippy::too_many_lines)]
+pub fn check_predicate(src: &mut Sources<'_>, p: &Predicate) -> Option<Check> {
     Some(match p {
         Predicate::PrMerged { pr } | Predicate::PrGreenApproved { pr } => {
             let r = PrRef::parse(pr)?;
