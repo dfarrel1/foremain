@@ -20,12 +20,15 @@ A person runs `foremain dag drift` and reads every current difference, worst
 first, with its evidence and its remedy, without asking an agent to look.
 
 **Status:** written: surprise per node, calibration per kind and drift with
-its ledger in `foremain dag status` and `work-graph-status.v1`, from what the
-reconciler already reads; `drift.jsonl`, appended by every writing pass, and
-`foremain dag drift` with the daily trend (`crates/workgraph/src/surprise.rs`,
-`work-graph-drift.v1`). Designed, not built: the actual layer's
-pull-request, verdict and owner readers, claims and orders, the remedies
-beyond the ladder, root-cause items and the other numbers. The build
+its ledger in `foremain dag status` and `work-graph-status.v1`;
+`drift.jsonl`, appended by every writing pass, and `foremain dag drift` with
+the daily trend (`crates/workgraph/src/surprise.rs`, `work-graph-drift.v1`);
+the actual layer's pull-request reader: opening time, head, required checks
+from rulesets and branch protection, their results at the head, review
+verdicts, and the classes `ready_but_red` and `merged_over_block`
+(`crates/workgraph/src/actual.rs`, `crates/foremain/src/dag/read.rs`).
+Designed, not built: the merge queue, owner liveness, claims and orders, the
+remedies beyond the ladder, root-cause items and the other numbers. The build
 order is at the end of this page.
 
 ## One node, two layers
@@ -76,12 +79,14 @@ empty answer from a readable source means none are required. A non-required
 check that is red or running does not keep a node out of `green`, and a
 required one that is missing does.
 
-**Review verdicts.** A verdict is a GitHub review whose `commit_id` is the
-head, or a comment by someone other than the author whose first line is
-`<reviewer>: PASS at <sha>`, `<reviewer>: BLOCK at <sha>` or
-`<reviewer>: PENDING at <sha>`, with the full 40-hex-digit sha. A verdict
-counts only for the sha it names; one naming an earlier head is shown as
-stale. `PENDING` is shown and is not a claim.
+**Review verdicts.** A verdict is a GitHub review on a commit (`APPROVED`
+is a `PASS`, `CHANGES_REQUESTED` a `BLOCK`), or a comment whose first line
+is `<reviewer>: PASS at <sha>`, `<reviewer>: BLOCK at <sha>` or
+`<reviewer>: PENDING at <sha>`, with the full 40-hex-digit sha; the reviewer
+is the name before the colon, since lanes may share one forge account. A
+verdict counts only for the sha it names; one naming an earlier head is
+stale. `PENDING` is shown and is not a claim. A reviewer's current claim is
+their latest `PASS` or `BLOCK`.
 
 ### Claims and orders
 
@@ -131,11 +136,9 @@ finished node and `bits` for an open one. Excess is the zero-based measure
 drift averages. A node that finished faster than typical has negative excess.
 
 The node's start is when its dependencies were done, or when the reconciler
-first saw the graph. A finished node whose start is the first sighting is
-not scored, since its true duration is unknown. Until the pull-request
-reader of step 3 supplies the pull request's opening time, an open node
-first seen late is scored from the first sighting, which understates its
-age.
+first saw the graph. When the start is the first sighting and the node's
+pull request was opened earlier, the opening time is the start. A finished
+node with neither is not scored, since its true duration is unknown.
 
 A node without a kind has no distribution; it scores only through the fixed
 classes below, and `silent` at the rung it has reached.
@@ -150,9 +153,9 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `order_unacked` | an order was delivered and no acknowledgement followed within `ack_within` (default 2 min) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
 | `owner_down` | the owner's session is `down` or `missing` | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
-| `ready_but_red` | a `stage green` claim or a `PASS` names sha H, and the actual head is not H, or a required check at H failed | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
+| `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
 | `claimed_not_verified` | a `released` or `deployed` claim whose predicate does not hold, or a `done` claim whose done-predicate does not hold | reassign (5.6) | card to the claimant |
-| `merged_over_block` | merged while a `BLOCK` named the merged head, or with no `PASS` naming it | raise (7.6) | card; files its root-cause item at once |
+| `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
 | `lead_down` | `owner_down` for the session `escalate_to` names | raise (7.6) | card on every surface; never typed into a shell |
 | `untracked_order` | a claim or order names a node id the graph does not have | wake (3.3) | card: add the node with owner and done-test, or drop the order |
 
@@ -271,7 +274,8 @@ Under `${XDG_STATE_HOME}/foremain/dag/<program>/`, beside `state.json`:
 | `rootcause.json` | root-cause items |
 
 `work-graph-status.v1` gains, all optional: per node `surprise {bits,
-excess, class, provisional}`; per kind `calibration {coverage, sharpness,
+excess, class, provisional}` and `pr {pr, state, opened_at, head, base,
+required, required_error, failed, pending, verdicts}`; per kind `calibration {coverage, sharpness,
 calibrated}`; per program `drift {bits, mean_bits, by_class, top,
 provisional, ledger, window, listed_from, table_version}`.
 
@@ -296,8 +300,9 @@ repositories:
 2. Surprise per node, calibration per kind and drift in the status, from what
    the reconciler already reads; `drift.jsonl` and `foremain dag drift` with
    the trend (written).
-3. The actual layer for pull requests: required checks, verdicts, the merge
-   queue; `ready_but_red`, `merged_over_block`.
+3. The actual layer for pull requests: opening time, required checks,
+   verdicts; `ready_but_red`, `merged_over_block` (written). The merge queue
+   follows.
 4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
    `order_unacked`, `owner_down`, `lead_down`.
 5. Remedies, `dag take` and root-cause items.
