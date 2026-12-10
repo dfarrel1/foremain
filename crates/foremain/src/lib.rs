@@ -456,7 +456,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Start, prompt and stop sessions on the computer that holds the accounts",
         verbs: drive_cmd::BUILT,
         command: |_| drive_cmd::command(),
-        run: |m, _, _| Code::Process(drive_cmd::run(m)),
+        run: |m, ctx, io| Code::Injected(drive_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "serve",
@@ -488,7 +488,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Wait in the shell for a pull request, job, bus message or file, then print one line",
         verbs: &["pr", "job", "bus", "file"],
         command: |_| wait_cmd::command(),
-        run: |m, ctx, _| Code::Process(wait_cmd::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(wait_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "usage",

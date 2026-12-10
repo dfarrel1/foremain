@@ -31,7 +31,6 @@ const ALLOWED: &[(&str, usize)] = &[
     ("tools/scratch.rs", 2),
     ("track_start.rs", 1),
     ("usage.rs", 1),
-    ("wait_cmd.rs", 2),
 ];
 
 fn count(dir: &Path, root: &Path, out: &mut BTreeMap<String, usize>) {
