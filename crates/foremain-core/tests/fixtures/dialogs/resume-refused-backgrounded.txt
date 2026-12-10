@@ -1,0 +1,4 @@
+That session is running in the background. Run `claude agents` to find it and open it, or stop it there first to resume it here. Add --fork-session to branch
+off a copy instead.
+user@host:/srv/u/src/app$
+

@@ -2639,7 +2639,7 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 
 | Rule | Where it is enforced |
 |---|---|
-| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line and a fixed continue text; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and the actuator sends nothing it refuses |
+| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line, a fixed continue text, and the arrows that answer one of the four move dialogs of 31.3.1; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and `capacity::answer` gives arrows only for a recognised dialog whose text names nothing paid |
 | Keep headroom for leads and reviewers | Leads move last; an account is a target only below the ceiling (default 90%) and under the lane cap (default 12 live sessions) |
 | Balance before the limit, not at it | Sessions leave an account at the pre-emption line (default 95%) at their next quiet moment |
 | Name the bottleneck; add no lanes upstream of it | The planner (31.4) does not add coding lanes while their reviewer's queue is at its cap; it proposes relieving the constraint instead |
@@ -2663,6 +2663,21 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 | One per config directory (`~/.claude-acct-<name>`, Linux) | Escape closes the menu (never an option), `/exit` ends the client, and the same session id resumes under the account with the most room below the ceiling and under the lane cap (`export CLAUDE_CONFIG_DIR=<dir>; claude --resume <id>`); then the continue text. No account with room: the session waits for its reset and the keeper says so once | written |
 | Shared (the macOS keychain) | One ask to the person per full account ("account X is full; sign in to another account"); when the signed-in account has room again, Escape and the continue text to each stopped session | written |
 | Before the limit | Sessions on an account at 95% or more move to an account with room at their next quiet moment, workers before leads (only with `balance-accounts`) | written |
+
+#### 31.3.1 Moving a session between accounts
+
+A move ends the client, resumes the session under the target directory with the flags of its own command line (`--dangerously-skip-permissions`, `--model`, `--permission-mode` and the like, read from `/proc/<pid>/cmdline` or `ps`; never `--resume`, `--continue`, `--print` or a prompt), answers the dialogs below by their text, and then checks that the client is in the foreground with no dialog and no limit menu showing. A move that does not reach that prompt is put back the same way on the session's old account, and one ask names where it stopped; a lane is not left at a shell while either account can take it. Written (`capacity::detect_dialog`, `capacity::answer`, `capacity::resume_flags`, `sessions/limits.rs`).
+
+Measured with Claude Code 2.1.341 on Linux, recorded in `crates/foremain-core/tests/fixtures/dialogs/`:
+
+| Dialog (its text) | When | Default option | The keeper's answer |
+|---|---|---|---|
+| "Background work is running" (Exit and stop tasks / Move to background and exit / Stay) | `/exit` while a background shell or agent runs | Exit and stop tasks | Stay; the move waits for a later pass (`Done::Deferred`). "Move to background and exit" keeps the whole session running detached (`claude agents`), and a resume under another directory is then refused: "That session is running in the background … stop it there first". `claude stop` on that session leaves its shell tasks running |
+| Folder trust ("Accessing workspace: <path>" … "Yes, I trust this folder") | The first resume in a folder the target directory has not trusted; it comes first | No, exit | "Yes, I trust this folder" only when the path is the session's own working directory and the dialog does not say it is the home folder; otherwise the move is put back |
+| "This session belongs to another account" (Exit Claude Code / Change login / Copy to <account> and continue) | A resume of a session started under another sign-in | Exit Claude Code | Copy to <account> and continue |
+| "Copy this session to <account>?" (Continue / Go Back) | After the copy is chosen | Go Back | Continue (an arrow up, then Enter) |
+
+The copy continues under a new session id; `sessions/<pid>.json` lists the old id under `formerNames`, and the original transcript stays with the account that started it. A resume finds a session only in the `projects/` it was written to: a directory whose `projects/` is its own (not linked to the session's) answers "No conversation found", so a move only targets accounts that share the session's `projects/` (`limits::rooms_sharing`). A dialog is read only below the pane's last horizontal rule and only when that region ends in the menu footer ("enter to confirm"), so a transcript quoting a dialog's words is never answered.
 
 The continue text: "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing."
 

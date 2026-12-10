@@ -1,0 +1,26 @@
+
+ ▐▛███▛█   Claude Code v2.1.341
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   /srv/u/src/app
+
+❯ Run the shell command 'sleep 900' with the Bash tool in the background (run_in_background true), then reply only: started
+
+  Ran 1 shell command
+
+● started
+
+✻ Worked for 2s · done 12:17 PM
+
+● Background shell command didn't finish before the previous session ended
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    another account
+  Logged in as  work@example.com
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to work@example.com and continue
+
+  enter to confirm · esc to exit

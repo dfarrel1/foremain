@@ -34,7 +34,7 @@ Each subscription has usage limits per window (for example per five hours and pe
 
 On macOS, Claude Code keeps one sign-in in the keychain for every config directory, so the keeper cannot switch accounts there. It asks you once per full account to sign in to another, then sends each stopped session a continue message.
 
-The keeper sends a stopped session only Escape, Enter, `/exit`, the resume command and a fixed continue text. `capacity::keys_are_free` refuses any keystroke that picks a menu option or text naming credits, funds, upgrades or purchases, so it can never accept a paid add-on.
+The keeper sends a stopped session only Escape, Enter, `/exit`, the resume command (with the flags the session was started with) and a fixed continue text, plus the arrows that answer the four dialogs a move between accounts shows: folder trust for the session's own folder, copy to the new account, its confirmation, and Stay when background work is running (the move then waits). `capacity::keys_are_free` refuses any keystroke that picks a menu option or text naming credits, funds, upgrades or purchases, and a dialog whose text names any of them is not answered, so it can never accept a paid add-on. A move that does not reach the prompt is put back on the old account and you are asked once. Each account directory must link `projects/` to the same directory as the others, or a resume there cannot find the session.
 
 ## GitHub identities
 

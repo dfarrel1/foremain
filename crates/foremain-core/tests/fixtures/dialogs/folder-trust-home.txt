@@ -1,0 +1,20 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /srv/u
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not,
+ take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.
+
+ These will apply without asking. Only proceed if you trust this configuration.
+
+ Trusting this folder loads .claude/settings.json (runs commands and sets environment variables).
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
