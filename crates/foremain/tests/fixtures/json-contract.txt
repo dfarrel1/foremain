@@ -19,6 +19,7 @@ foremain sessions scan  exit:0  json  schema_version:no
 foremain sessions resolve  needs <ref>
 foremain sessions context  exit:0  json  schema_version:no
 foremain sessions accounts  exit:0  json  schema_version:no
+foremain sessions accounts keychain  exit:0  json  schema_version:no
 foremain sessions ledger list  exit:0  json  schema_version:no
 foremain worktree reap  exit:0  json  schema_version:yes
 foremain coldstart check  exit:0  empty  schema_version:no

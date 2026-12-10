@@ -630,6 +630,32 @@ pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
         })
 }
 
+/// `capacity.sign_in` from the user config: `per-directory` or `shared`
+/// (design 31.9); `None` when absent or anything else, and the keeper then
+/// follows the operating system (shared on macOS).
+pub fn sign_in_kind(c: &foremain_core::user_config::UserConfig) -> Option<SignIn> {
+    match c
+        .section("capacity")
+        .and_then(|c| c.get("sign_in"))
+        .and_then(serde_norway::Value::as_str)
+    {
+        Some("per-directory") => Some(SignIn::PerDirectory),
+        Some("shared") => Some(SignIn::Shared),
+        _ => None,
+    }
+}
+
+/// This computer's sign-in kind: `capacity.sign_in`, else shared on macOS
+/// and per directory elsewhere.
+fn sign_in_here(ctx: &super::ctx::Ctx) -> SignIn {
+    let os = if cfg!(target_os = "macos") {
+        SignIn::Shared
+    } else {
+        SignIn::PerDirectory
+    };
+    sign_in_kind(&crate::user_config::load(ctx.env.vars()).or_default()).unwrap_or(os)
+}
+
 /// One keeper pass on this computer: read the accounts and every live
 /// Claude Code session's pane, recover what is stopped, raise the sign-in
 /// ask, post a bus line per thing done. Returns the lines.
@@ -660,11 +686,7 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let o = Opts {
-        sign_in: if cfg!(target_os = "macos") {
-            SignIn::Shared
-        } else {
-            SignIn::PerDirectory
-        },
+        sign_in: sign_in_here(ctx),
         policy: Policy::default(),
         balance: words.iter().any(|w| w == "balance-accounts"),
         now: ctx.now,

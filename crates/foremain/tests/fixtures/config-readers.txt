@@ -4,6 +4,10 @@ capacity.policy  (sessions::limits::policy_words)
     "sonnet-first",
     "keep-one-free",
 ]
+capacity.sign_in  (sessions::limits::sign_in_kind)
+Some(
+    PerDirectory,
+)
 context  (sessions::budget::Ceilings::read)
 Ceilings {
     default: 160000,
@@ -195,6 +199,8 @@ true
 === malformed
 capacity.policy  (sessions::limits::policy_words)
 []
+capacity.sign_in  (sessions::limits::sign_in_kind)
+None
 context  (sessions::budget::Ceilings::read)
 Ceilings {
     default: 150000,
@@ -248,6 +254,8 @@ false
 === no file
 capacity.policy  (sessions::limits::policy_words)
 []
+capacity.sign_in  (sessions::limits::sign_in_kind)
+None
 context  (sessions::budget::Ceilings::read)
 Ceilings {
     default: 150000,

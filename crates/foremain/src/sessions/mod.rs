@@ -6,6 +6,7 @@
 //! `map`) and the transcript readers in `foremain-adapters`; these modules
 //! gather facts and act.
 
+pub mod account_setup;
 pub mod accounts;
 pub mod ask_sync;
 pub mod asks;
@@ -169,7 +170,18 @@ fn sessions_command() -> Command {
             Command::new("accounts")
                 .about("Each harness account on this computer: its sessions, usage per limit with reset times, MAXED")
                 .arg(flag("refresh", "Collect now instead of reading the cache (at most every 10 minutes otherwise)"))
-                .arg(json()),
+                .arg(json())
+                .subcommand(
+                    Command::new("add")
+                        .about("Make ~/.claude-acct-<NAME> and start Claude Code in it for its one sign-in (design 31.9)")
+                        .arg(Arg::new("name").value_name("NAME").required(true))
+                        .arg(Arg::new("program").long("program").value_name("PATH").default_value("claude").help("The Claude Code program")),
+                )
+                .subcommand(
+                    Command::new("keychain")
+                        .about("Claude Code's login-keychain items by name (never a secret), each account directory, and whether sign-ins are per directory or shared (macOS, design 31.9)")
+                        .arg(json()),
+                ),
         )
         .subcommand(handoff::command())
         .subcommand(ledger::command())
@@ -948,6 +960,26 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             } else {
                 print!("{}", refs::describe(e));
             }
+            ExitCode::SUCCESS
+        }
+        "accounts" if m.subcommand_matches("add").is_some() => {
+            let am = m.subcommand_matches("add").unwrap_or(m);
+            let name = s(am, "name").unwrap_or_default();
+            let program = s(am, "program").unwrap_or("claude");
+            match account_setup::add(ctx, name, program) {
+                Ok(dir) => {
+                    println!(
+                        "Account directory {} is signed in; the keeper uses it from its next pass.",
+                        dir.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail("sessions accounts add", &e),
+            }
+        }
+        "accounts" if m.subcommand_matches("keychain").is_some() => {
+            let km = m.subcommand_matches("keychain").unwrap_or(m);
+            account_setup::keychain(ctx, km.get_flag("json"));
             ExitCode::SUCCESS
         }
         "accounts" => match accounts::refresh(ctx, m.get_flag("refresh")) {

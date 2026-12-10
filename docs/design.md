@@ -2709,6 +2709,41 @@ An account directory's usage belongs to the account signed in when it was read. 
 | CA5 | Capacity gauges, the idle-capacity signal, `top` headroom, review report sections | designed |
 | CA6 | Cut-over: `acct-rotate.sh` retired after the keeper has recovered one limit on every computer | designed |
 
+### 31.9 Account rotation on macOS
+
+**Status:** measured: Claude Code on macOS keeps one sign-in per config directory. `capacity.sign_in` and `sessions accounts add` and `keychain` are written (MR1); MR2 is designed; MR3 is not built.
+
+On Linux each account directory holds its own sign-in, so the keeper moves a session to the account with the most room with nobody involved (31.3). On macOS the keeper assumed every account directory shares the one sign-in in the login keychain, so all it could do at a limit was ask the person to sign in to another account.
+
+**Measured (macOS, 10 Dec 2026).** A second config directory signed in created its own login-keychain item, `Claude Code-credentials-<8 hex digits>`, beside `Claude Code-credentials` (the one for `~/.claude`), and `claude auth status` with `CLAUDE_CONFIG_DIR` set to that directory shows the second account. Sign-ins are per directory, so the keeper rotates on macOS exactly as on Linux once `capacity.sign_in: per-directory` is set, with the same move (31.3).
+
+**The sign-in kind is configuration.** `capacity.sign_in` is `per-directory` or `shared` (`limits::sign_in_kind`). When absent it follows the operating system: `shared` on macOS, `per-directory` elsewhere. A Mac whose measurement shows per-directory sign-ins sets `per-directory`, and the keeper then rotates there exactly as on Linux, through iTerm2 panes: `/exit`, then resume the same session id under the other directory.
+
+**The measurement.** With two account directories each signed in once:
+1. `foremain sessions accounts keychain` lists the login keychain's generic-password items whose service name starts with `Claude Code-credentials`, giving each item's service and account names.
+2. It also says, for each account directory, whether it holds a `.credentials.json`.
+
+The command reads names with `security dump-keychain` (attributes only, never `-d`) and never asks for an item's secret. A separate item per directory, or a `.credentials.json` per directory, means per-directory. One item shared by both means shared. It prints the reading and the `capacity.sign_in` value that follows from it, so a new Mac is checked in one command.
+
+**Adding an account.** `foremain sessions accounts add <name>` creates `~/.claude-acct-<name>` with mode 0700 and starts `claude` in that directory in the person's terminal for its one interactive sign-in. The accounts view (27.4) finds the directory by its name, and the keeper uses it from its next pass.
+
+**When the sign-in is shared (MR3, not built: the measurement shows per-directory sign-ins).** After each sign-in, `accounts add` copies the active `Claude Code-credentials` item to an item of its own, `Claude Code-credentials-<name>`. To move sessions to another account, the keeper:
+1. copies that account's item over the active one,
+2. restarts each session on the full account at its next quiet moment (`/exit`, then resume),
+3. records which account is active.
+
+A credential passes between items only through the standard input of `security -i`. It never appears in a command line, a log, a bus line or a file of foremAIn's.
+
+**Seeing it before the limit.** The accounts table in `top` (27.4) shows every account on every computer with its week and five-hour use and the sessions on it. When an account reaches 80% of a window and no other signed-in account has room, the keeper raises one ask, early, instead of at the limit.
+
+| Step | Builds | Status |
+|---|---|---|
+| MR1 | `capacity.sign_in`, `sessions accounts keychain` (names only), `sessions accounts add` | written |
+| MR2 | The 80% ask when no other account has room; the accounts table's use and sessions per account | designed |
+| MR3 | The keychain copy and swap for a shared sign-in | not built: sign-ins are per directory (measured) |
+
+Tests use fake panes and a fake `security` on `PATH`.
+
 ## 32. Working by hand
 
 Some people on a team work without an AI session: their own editor, their own terminal, no harness. They need the same standing on the bus as an agent, with short commands and plain output, and nothing to configure beyond joining the team. This section adds no second implementation for them. It adds a few verbs and flags to existing commands where people need them, and a front door, `fm`, that is a fixed rewrite onto those commands.

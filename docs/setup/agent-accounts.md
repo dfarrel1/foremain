@@ -15,7 +15,7 @@ An agent account is your sign-in to an agent tool: Claude Code, Codex CLI, Gemin
 
 | Tool | Sign in | Where the sign-in is kept |
 |---|---|---|
-| Claude Code | `claude`, then `/login` with a Claude subscription | macOS keychain; on Linux `~/.claude/.credentials.json` |
+| Claude Code | `claude`, then `/login` with a Claude subscription | macOS keychain, one item per config directory; on Linux `.credentials.json` in the config directory |
 | Codex CLI | `codex login` with a ChatGPT plan | `~/.codex/auth.json` |
 | Gemini CLI, Antigravity | Sign in with a Google account when the tool asks | The tool's config directory under your home |
 | pi, Hermes | An account with a provider, or none when pointed at a local model | The tool's config directory |
@@ -28,11 +28,11 @@ Each subscription has usage limits per window (for example per five hours and pe
 
 | Step | Do |
 |---|---|
-| 1 | Keep each account in its own config directory: `~/.claude-acct-<name>`. Sign in once in each: `CLAUDE_CONFIG_DIR=~/.claude-acct-<name> claude`, then `/login` |
+| 1 | Keep each account in its own config directory: `foremain sessions accounts add <name>` makes `~/.claude-acct-<name>` and starts Claude Code in it; sign in there once with `/login`, then quit |
 | 2 | Start or resume a session under an account: `CLAUDE_CONFIG_DIR=~/.claude-acct-<name> claude --resume <session id>` |
 | 3 | `foremain sessions keeper install --apply`: when a session stops at a limit, the keeper ends it and resumes the same session under the account with the most room below 90 percent (written, design 31.3) |
 
-On macOS, Claude Code keeps one sign-in in the keychain for every config directory, so the keeper cannot switch accounts there. It asks you once per full account to sign in to another, then sends each stopped session a continue message.
+On macOS, Claude Code keeps a separate keychain item for each config directory, so the keeper switches accounts there the same way once `capacity.sign_in: per-directory` is in `config.yaml`. `foremain sessions accounts keychain` lists those items by name (never a secret) and prints the setting that matches this Mac. Without the setting, macOS is treated as one shared sign-in: the keeper asks you once per full account to sign in to another, then sends each stopped session a continue message.
 
 The keeper sends a stopped session only Escape, Enter, `/exit`, the resume command and a fixed continue text. `capacity::keys_are_free` refuses any keystroke that picks a menu option or text naming credits, funds, upgrades or purchases, so it can never accept a paid add-on.
 
