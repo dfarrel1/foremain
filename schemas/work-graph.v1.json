@@ -74,6 +74,13 @@
       },
       "default": {}
     },
+    "lead": {
+      "description": "The session that leads the program, `session:<name>`. When the\nsession view shows it stalled or stopped, the pass counts\n`lead_down` and raises one card to `escalate_to`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "nodes": {
       "description": "The work.",
       "type": "array",
