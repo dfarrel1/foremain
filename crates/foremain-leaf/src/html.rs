@@ -256,7 +256,8 @@ pub fn decode(s: &str) -> String {
     while let Some(k) = rest.find('&') {
         out.push_str(&rest[..k]);
         rest = &rest[k..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        // A reference is at most 12 bytes; cut there on a char boundary.
+        let Some(semi) = rest[..rest.floor_char_boundary(12)].find(';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -446,5 +447,12 @@ mod tests {
     #[test]
     fn references_decode() {
         assert_eq!(decode("a &lt;b&gt; &#65;&#x42; & c"), "a <b> AB & c");
+    }
+
+    #[test]
+    fn decode_cuts_its_window_on_a_char_boundary() {
+        // '&', ten ASCII bytes, then a two-byte char at bytes 11..13.
+        assert_eq!(decode("&aaaaaaaaaa\u{6bb};"), "&aaaaaaaaaa\u{6bb};");
+        assert_eq!(decode("&amp;\u{6bb}"), "&\u{6bb}");
     }
 }
