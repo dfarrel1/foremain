@@ -55,6 +55,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     transcript: None,
     skills_dir: Some(".gemini/config/skills"),
     scratch_root: None,
+    config_dir: None,
 };
 
 /// The agy version whose hook reference and tool names this adapter follows.

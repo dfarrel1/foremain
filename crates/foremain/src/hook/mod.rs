@@ -178,10 +178,7 @@ fn claude_event(kind: EventKind) -> &'static str {
 /// `.claude/settings*.json` arrives with a clone and must never be able to
 /// switch a foremAIn guard off.
 fn user_hook_commands(env: &HookEnv, event: &str) -> Vec<String> {
-    let dir = env
-        .get("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| env.home().map(|h| Path::new(h).join(".claude")));
+    let dir = Harness::ClaudeCode.config_dir(&|k| env.get(k).map(str::to_owned));
     let Some(text) = dir.and_then(|d| std::fs::read_to_string(d.join(CLAUDE_USER_SETTINGS)).ok())
     else {
         return Vec::new();

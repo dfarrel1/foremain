@@ -15,6 +15,7 @@
 //! Nothing is estimated: a harness whose record is not read here shows no
 //! lines, and the summary says which harnesses it has read.
 
+use foremain_adapters::HarnessExt as _;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write as _};
@@ -889,9 +890,7 @@ pub fn command() -> Command {
 
 /// The Claude Code configuration directory.
 pub fn claude_dir() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
+    foremain_adapters::Harness::ClaudeCode.config_dir(&|k| std::env::var(k).ok())
 }
 
 /// This computer's name.

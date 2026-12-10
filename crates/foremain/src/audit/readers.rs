@@ -3,6 +3,7 @@
 //! [`Session`]. Discovery finds the files and says which stores were found,
 //! read or skipped.
 
+use foremain_adapters::{Harness, HarnessExt as _};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -684,11 +685,14 @@ impl Homes {
     /// From these variables.
     pub fn from_vars(vars: &foremain_sys::ctx::Vars) -> Option<Self> {
         let home = PathBuf::from(vars.raw("HOME")?);
-        let env = |k: &str| vars.get(k).map(PathBuf::from);
+        let dir = |h: Harness, under: &str| {
+            h.config_dir(&|k| vars.get(k).map(str::to_owned))
+                .unwrap_or_else(|| home.join(under))
+        };
         Some(Self {
-            claude: env("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
-            codex: env("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
-            hermes: env("HERMES_HOME").unwrap_or_else(|| home.join(".hermes")),
+            claude: dir(Harness::ClaudeCode, ".claude"),
+            codex: dir(Harness::Codex, ".codex"),
+            hermes: dir(Harness::Hermes, ".hermes"),
             home,
         })
     }
