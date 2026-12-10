@@ -1002,6 +1002,7 @@ fn restore_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         dry_run: m.get_flag("dry-run"),
         only: s(m, "only").map(str::to_owned),
         max_idle_secs: (hours > 0).then(|| i64::from(hours) * 3600),
+        fleet_checked: false,
     };
     let term = if o.dry_run {
         None

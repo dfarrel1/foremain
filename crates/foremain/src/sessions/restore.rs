@@ -32,6 +32,9 @@ pub struct Opts {
     pub only: Option<String>,
     /// Leave sessions idle longer than this to a person.
     pub max_idle_secs: Option<i64>,
+    /// The fleet store was synced and checked just before this restore
+    /// (the keeper's retry of deferred sessions); do not sync it again.
+    pub fleet_checked: bool,
 }
 
 /// This computer, as the plan sees it.
@@ -204,13 +207,31 @@ pub fn restore(
             Step::Resume(_) => {}
         }
     }
+    fleet_filter(ctx, o, &mut resume, &mut lines);
+    if resume.is_empty() {
+        lines.push("nothing to resume".into());
+        return Ok((lines, failed));
+    }
+    resume_entries(ctx, o, term, &resume, &mut lines)?;
+    Ok((lines, failed))
+}
+
+/// Drop from `resume` the sessions of lanes this machine stood down from
+/// or another machine holds, and defer those of lanes held here whose
+/// lease the clone shows expired until the lease is checked (design 45.6).
+fn fleet_filter(ctx: &Ctx, o: &Opts, resume: &mut Vec<Entry>, lines: &mut Vec<String>) {
     // Lanes another machine took while this one was away are skipped. A
     // lane held here whose lease the clone shows expired waits for the
     // lease check: restore runs at boot, before the keeper's first sync,
     // so when the store cannot be synced now its sessions are deferred and
     // the keeper restores them once a sync and check succeed (design 45.6).
     if let Some((store, _)) = crate::fleet_cmd::store_for_top(ctx) {
-        let checked = crate::fleet_return::check_now(ctx, &store);
+        // A dry run changes nothing: no sync, no stand-down, no deferral.
+        let checked = if o.dry_run {
+            false
+        } else {
+            o.fleet_checked || crate::fleet_return::check_now(ctx, &store)
+        };
         let down = store.stood_down();
         let lanes_dir = crate::fleet_failover::lanes_dir(&store);
         let mut deferred = store.deferred();
@@ -237,6 +258,13 @@ pub fn restore(
                 return false;
             }
             if !checked && lease.as_ref().is_some_and(|l| l.expired(ctx.now)) {
+                if o.dry_run {
+                    lines.push(format!(
+                        "would wait {}: lane {lane}'s lease is expired here; a restore checks it first",
+                        clip(&e.session_id, 8)
+                    ));
+                    return false;
+                }
                 deferred.insert(e.session_id.clone());
                 lines.push(format!(
                     "wait {}: lane {lane}'s lease is checked first; restored after the fleet store syncs",
@@ -246,16 +274,12 @@ pub fn restore(
             }
             true
         });
-        if let Err(e) = store.set_deferred(&deferred) {
+        if !o.dry_run
+            && let Err(e) = store.set_deferred(&deferred)
+        {
             lines.push(format!("fleet: {e}"));
         }
     }
-    if resume.is_empty() {
-        lines.push("nothing to resume".into());
-        return Ok((lines, failed));
-    }
-    resume_entries(ctx, o, term, &resume, &mut lines)?;
-    Ok((lines, failed))
 }
 
 /// Reopen `resume` through `sessions open`, each launcher set to its
@@ -406,11 +430,17 @@ fn retry_deferred(ctx: &Ctx, term: &dyn Terminal) -> Option<Vec<String>> {
         return None;
     }
     let _ = state::write_private(&mark, b"");
+    // One sync and check for every deferred session; while the store is
+    // unreachable, nothing is restored.
+    if !crate::fleet_return::check_now(ctx, &store) {
+        return None;
+    }
     let mut lines = Vec::new();
     for id in ids {
         let o = Opts {
             only: Some(id.clone()),
             max_idle_secs: Some(72 * 3600),
+            fleet_checked: true,
             ..Opts::default()
         };
         match restore(ctx, &o, Some(term)) {
