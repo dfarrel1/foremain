@@ -697,6 +697,7 @@ impl Backend for Local {
             "drive": {
                 "briefs": crate::drive_cmd::briefs(&foremain_bus::env::Env::from_process()),
                 "phones": crate::drive_cmd::phone_grants(&foremain_bus::env::Env::from_process()),
+                "sessions": crate::drive_cmd::phone_sessions(&foremain_bus::env::Env::from_process()),
             },
         });
         // Everything the phone is shown, and every push made from it, is
@@ -783,6 +784,16 @@ impl Backend for Local {
         };
         let env = foremain_bus::env::Env::from_process();
         crate::drive_cmd::phone_start(&env, &self.cwd, self.bus.as_deref(), device, &p)
+    }
+
+    fn drive_steer(
+        &self,
+        device: &str,
+        session: &str,
+        text: Option<&str>,
+    ) -> Result<String, String> {
+        let env = foremain_bus::env::Env::from_process();
+        crate::drive_cmd::phone_steer(&env, &self.cwd, self.bus.as_deref(), device, session, text)
     }
 
     fn send_push(&self, req: &foremain_serve::webpush::PushRequest) -> Result<u16, String> {

@@ -13,6 +13,7 @@
 //!   `foremain` binary implements from the session registry, asks and bus.
 //! - [`web`]: the app shell, embedded in the binary.
 
+pub mod cards;
 pub mod devices;
 pub mod gate;
 pub mod listen;

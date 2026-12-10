@@ -78,6 +78,22 @@ impl Backend for Fake {
             Ok("started d-1".into())
         }
     }
+    fn drive_steer(
+        &self,
+        device: &str,
+        session: &str,
+        text: Option<&str>,
+    ) -> Result<String, String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("steer {device} {session} {text:?}"));
+        if session == "d-ended" {
+            Err("drive: refused (SessionEnded)".into())
+        } else {
+            Ok(format!("sent to {session}"))
+        }
+    }
     fn send_push(&self, req: &PushRequest) -> Result<u16, String> {
         self.pushes.lock().unwrap().push(req.clone());
         Ok(if req.endpoint.contains("/gone") {
@@ -634,6 +650,63 @@ async fn a_phone_starts_a_session_with_names_only_behind_the_write_checks() {
     let log = std::fs::read_to_string(t.dir.join("actions.log")).unwrap();
     assert!(
         log.contains("\"action\":\"drive start\"") && log.contains("drive start refused"),
+        "{log}"
+    );
+}
+
+/// Design 42.5: a phone sends text to, or stops, a session it started.
+/// Both routes sit behind the write checks; a send needs text, a stop
+/// takes none, the session is an id, and a refusal is a 403 with its
+/// reason.
+#[tokio::test]
+async fn a_phone_sends_to_and_stops_its_session_behind_the_write_checks() {
+    let t = T::new();
+    let send = json!({"session": "d-1", "text": "also run the linter"});
+    let (s, _, _) = t.send(t.post("/api/drive/send", "not-a-key", &send)).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "an unpaired phone");
+    let key = t.paired().await;
+    let mut r = t.post("/api/drive/stop", &key, &json!({"session": "d-1"}));
+    r.headers_mut()
+        .insert("origin", "https://evil.example.com".parse().unwrap());
+    assert_eq!(t.send(r).await.0, StatusCode::FORBIDDEN, "another origin");
+    for (path, bad) in [
+        ("/api/drive/send", json!({"session": "d-1", "text": "  "})),
+        ("/api/drive/send", json!({"session": "d-1"})),
+        (
+            "/api/drive/send",
+            json!({"session": "../d-1", "text": "hi"}),
+        ),
+        ("/api/drive/stop", json!({"session": "d-1", "text": "hi"})),
+    ] {
+        let (s, v, _) = t.send(t.post(path, &key, &bad)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{path} {bad} {v}");
+    }
+    let (s, v, _) = t.send(t.post("/api/drive/send", &key, &send)).await;
+    assert_eq!((s, v["ok"].as_str()), (StatusCode::OK, Some("sent to d-1")));
+    let (s, _, _) = t
+        .send(t.post("/api/drive/stop", &key, &json!({"session": "d-1"})))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v, _) = t
+        .send(t.post("/api/drive/stop", &key, &json!({"session": "d-ended"})))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("SessionEnded"), "{v}");
+    let calls: Vec<String> = t
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("steer"))
+        .collect();
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert!(
+        calls[0].ends_with(" d-1 Some(\"also run the linter\")") && calls[1].ends_with(" d-1 None"),
+        "{calls:?}"
+    );
+    let log = std::fs::read_to_string(t.dir.join("actions.log")).unwrap();
+    assert!(
+        log.contains("\"action\":\"drive send\"")
+            && log.contains("\"action\":\"drive stop\"")
+            && log.contains("drive stop refused"),
         "{log}"
     );
 }

@@ -58,56 +58,52 @@ function act(button, fn) {
   return button;
 }
 
+// One card the server built (design 11.2, 42.5): title, meta, notes, one-tap options, then a
+// field with buttons; each posts its body to its path, one marked `text` adds the typed text.
+function card(k) {
+  const c = el("div", null, "card"), opts = el("div", null, "options"), row = el("div", null, "row"), input = el("input");
+  if (k.dom_id) c.id = k.dom_id;
+  if (k.session) c.dataset.driveSession = k.session;
+  c.append(el("h2", k.title), el("div", k.meta, "meta"));
+  for (const n of k.notes) c.append(el("p", n.text, n.cls));
+  for (const o of k.options) {
+    const b = act(el("button", o.name, o.cls), () => call(o.path, o.body));
+    if (o.title) b.title = o.title;
+    opts.append(b);
+  }
+  if (k.options.length) c.append(opts);
+  if (!k.field) return c;
+  input.placeholder = k.field.placeholder;
+  input.setAttribute("aria-label", k.field.label);
+  input.maxLength = 1000;
+  const send = (b) => call(b.path, b.text ? Object.assign({ text: input.value }, b.body) : b.body);
+  row.append(input, ...k.buttons.map((b) => act(el("button", b.name), () => send(b))));
+  c.append(row);
+  return c;
+}
+
+// A card being typed in is not redrawn by the refresh.
 function renderAsks(asks, skipped) {
   const s = $("asks");
-  s.replaceChildren();
   $("asks-count").textContent = asks.length ? "(" + asks.length + ")" : "";
+  if (s.contains(document.activeElement)) return;
+  s.replaceChildren(...asks.map(card));
   if (!asks.length) s.append(el("p", "Nothing needs you right now.", "meta"));
-  for (const a of asks) {
-    const c = el("div", null, "card"), path = "/api/asks/" + encodeURIComponent(a.id);
-    c.id = "ask-" + a.id;
-    c.append(el("h2", a.title), el("div", [a.session || a.session_id, a.harness, a.machine, a.remote && "via bus " + a.remote.bus].filter(Boolean).join(" · "), "meta"));
-    if (a.why) c.append(el("p", a.why, "why"));
-    if (a.if_silent) c.append(el("p", "If silent: " + a.if_silent, "meta"));
-    const opts = el("div", null, "options");
-    (a.options || []).forEach((o, i) => {
-      const b = el("button", o.name, o.recommended ? "rec" : "");
-      if (o.consequence) b.title = o.consequence;
-      opts.append(act(b, () => call(path + "/answer", { text: String(i + 1) })));
-    });
-    const row = el("div", null, "row"), input = el("input");
-    input.placeholder = "typed answer";
-    input.maxLength = 1000;
-    row.append(input, act(el("button", "Answer"), () => {
-      if (!input.value.trim()) throw new Error("type an answer first");
-      return call(path + "/answer", { text: input.value });
-    }), act(el("button", "Dismiss"), () => call(path + "/dismiss", { reason: "dismissed from phone" })));
-    c.append(opts, row);
-    s.append(c);
-  }
   for (const k of skipped) s.append(el("p", "Not read: " + k, "warn"));
   const m = location.hash.match(/^#ask=(.+)$/), target = m && $("ask-" + decodeURIComponent(m[1]));
   if (target) { show("asks"); target.classList.add("focus"); target.scrollIntoView(); history.replaceState(null, "", "/"); }
 }
 
-function renderSessions(rows, now) {
-  const s = $("session-list");
-  s.replaceChildren();
-  if (!rows.length) { s.append(el("p", "No sessions.", "meta")); return; }
-  for (const r of rows) {
-    const c = el("div", null, "card");
-    c.append(el("h2", r.label || r.session_id), el("div", [r.state, r.harness, r.machine, r.active ? ago(now - r.active) : ""].filter(Boolean).join(" · "), "meta"));
-    if (r.waiting_for) c.append(el("p", "Waiting: " + r.waiting_for, "warn"));
-    if (r.repo || r.cwd) c.append(el("div", r.repo || r.cwd, "meta"));
-    if (r.last_said) c.append(el("p", r.last_said, "why"));
-    s.append(c);
-  }
+function renderSessions(cards) {
+  $("session-list").replaceChildren(...cards.map(card));
+  if (!cards.length) $("session-list").append(el("p", "No sessions.", "meta"));
 }
 
 // Start a session from a brief saved on the computer (design 42.5): names only, from this device's grant.
 function fill(id, names) { const sel = $(id), keep = sel.value; sel.replaceChildren(...names.map((n) => el("option", n))); if (names.includes(keep)) sel.value = keep; }
-function renderDrive(d, device) {
+function renderDrive(d, device, driven) {
   const g = d && device && (d.phones || {})["phone:" + device.id], briefs = (d && d.briefs) || [], f = $("drive");
+  if (!$("driven").contains(document.activeElement)) $("driven").replaceChildren(...driven.map(card));
   f.hidden = !g || !briefs.length;
   if (f.hidden) return;
   fill("drive-brief", briefs); fill("drive-repo", g.repos || []); fill("drive-harness", g.harnesses || []); fill("drive-account", g.accounts || []);
@@ -135,10 +131,10 @@ function renderStatus(status, loops) {
 }
 
 function render(v, fetchedAt) {
-  const now = v.now || Math.floor(Date.now() / 1000);
-  renderAsks(v.asks || [], v.asks_skipped || []);
-  renderSessions(v.sessions || [], now);
-  renderDrive(v.drive, v.device);
+  const cards = v.cards || {};
+  renderAsks(cards.asks || [], v.asks_skipped || []);
+  renderSessions(cards.sessions || []);
+  renderDrive(v.drive, v.device, cards.driven || []);
   renderBus(v.bus);
   renderStatus(v.status, v.loops);
   if (online) { if (!failed) banner((v.device ? v.device.name + " · " : "") + "updated " + new Date(fetchedAt).toLocaleTimeString(), false); }

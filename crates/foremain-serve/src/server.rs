@@ -7,6 +7,8 @@
 //! | `GET /api/state` | a paired device | sessions, asks, bus, status |
 //! | `POST /api/asks/{id}/answer`, `/dismiss` | a paired device | answer or dismiss an ask |
 //! | `POST /api/bus` | a paired device | post `info` or `warn`; `to` is a bus recipient, a bare session id meaning `session:<id>` |
+//! | `POST /api/drive/start` | a paired device with a drive grant | start a session from a saved brief (design 42.5) |
+//! | `POST /api/drive/send`, `/stop` | a paired device with a drive grant | send text to, or stop, a session it started; a stop leaves the grant |
 //! | `GET /api/push` | a paired device | whether Web Push is on, and the VAPID public key |
 //! | `POST /api/push/subscribe`, `/unsubscribe` | a paired device | store or drop this browser's push subscription |
 //!
@@ -63,6 +65,18 @@ pub trait Backend: Send + Sync + 'static {
     fn drive_start(&self, device: &str, start: &DriveStart) -> Result<String, String> {
         let _ = (device, start);
         Err("starting sessions is not available on this server".into())
+    }
+    /// Send text to a session the device started (`Some`), or stop it
+    /// (`None`), under the device's drive grant (design 42.5); returns a
+    /// one-line result.
+    fn drive_steer(
+        &self,
+        device: &str,
+        session: &str,
+        text: Option<&str>,
+    ) -> Result<String, String> {
+        let _ = (device, session, text);
+        Err("sending to and stopping sessions is not available on this server".into())
     }
 }
 
@@ -290,7 +304,13 @@ async fn state(State(app): State<Shared>, h: HeaderMap) -> Response {
     let a = app.clone();
     match blocking(move || a.backend.state()).await {
         Ok(mut v) => {
+            let cards = crate::cards::build(&v, &d.id, (app.now)());
+            // The driven sessions reach a device only as its own cards.
+            if let Some(drive) = v.get_mut("drive").and_then(Value::as_object_mut) {
+                drive.remove("sessions");
+            }
             if let Some(o) = v.as_object_mut() {
+                o.insert("cards".into(), cards);
                 o.insert("device".into(), json!({ "id": d.id, "name": d.name }));
                 o.insert("now".into(), json!((app.now)()));
             }
@@ -396,6 +416,66 @@ async fn drive_start(
         }
         Ok(Err(e)) => {
             app.log_action(&d, "drive start refused", &start.brief, &e);
+            fail(StatusCode::FORBIDDEN, &e)
+        }
+        Err(f) => f.into_response(),
+    }
+}
+
+/// What a phone sends to a session it started: its id and, for a send,
+/// the text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DriveSteer {
+    session: String,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+async fn drive_send(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    body: axum::Json<DriveSteer>,
+) -> Response {
+    drive_steer(app, &h, body.0, true).await
+}
+
+async fn drive_stop(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    body: axum::Json<DriveSteer>,
+) -> Response {
+    drive_steer(app, &h, body.0, false).await
+}
+
+async fn drive_steer(app: Shared, headers: &HeaderMap, req: DriveSteer, send: bool) -> Response {
+    let device = match app.writer(headers) {
+        Ok(d) => d,
+        Err(f) => return f.into_response(),
+    };
+    if !plain_name(&req.session) {
+        return fail(StatusCode::BAD_REQUEST, "session is a session id");
+    }
+    let (session, text) = match (send, req.text) {
+        (true, Some(t)) if !t.trim().is_empty() => (req.session, Some(t)),
+        (true, _) => return fail(StatusCode::BAD_REQUEST, "type a message first"),
+        (false, None) => (req.session, None),
+        (false, Some(_)) => return fail(StatusCode::BAD_REQUEST, "stop takes no text"),
+    };
+    let what = if send { "drive send" } else { "drive stop" };
+    let (app2, id, s2, t2) = (
+        app.clone(),
+        device.id.clone(),
+        session.clone(),
+        text.clone(),
+    );
+    match blocking(move || app2.backend.drive_steer(&id, &s2, t2.as_deref())).await {
+        Ok(Ok(msg)) => {
+            app.record(&device, what, &session, &msg);
+            axum::Json(json!({ "ok": msg })).into_response()
+        }
+        Ok(Err(e)) => {
+            app.log_action(&device, &format!("{what} refused"), &session, &e);
             fail(StatusCode::FORBIDDEN, &e)
         }
         Err(f) => f.into_response(),
@@ -595,6 +675,8 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         .route("/api/asks/{id}/dismiss", post(dismiss))
         .route("/api/bus", post(bus_post))
         .route("/api/drive/start", post(drive_start))
+        .route("/api/drive/send", post(drive_send))
+        .route("/api/drive/stop", post(drive_stop))
         .route("/api/push", get(push_info))
         .route("/api/push/subscribe", post(push_subscribe))
         .route("/api/push/unsubscribe", post(push_unsubscribe))
