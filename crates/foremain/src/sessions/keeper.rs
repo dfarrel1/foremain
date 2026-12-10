@@ -36,7 +36,7 @@ pub const OVERWATCH_TAB: &str = "◉ OVERWATCH";
 pub const OVERWATCH_PROMPT: &str = "You are Overwatch for this person's agent sessions. Watch the needs-you queue (`foremain asks list`) and the work map (`foremain map`), and the session view (`foremain top --json`). Point out asks that wait, sessions that are stuck or duplicate each other, and what needs the person next. Do not answer asks on the person's behalf and do not change other sessions' work.";
 
 /// The keeper unit for `bin` (the foremain binary).
-pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Unit {
+pub fn unit(ctx: &Ctx, macos: bool, bin: &Path, uid: u32) -> Result<Unit, String> {
     ctx.service_unit(
         &service::KEEPER,
         macos,
@@ -423,10 +423,11 @@ mod tests {
                     "abusd",
                     crate::bus::abusd_unit(&env, mgr, Path::new("/opt/a&b/abusd"), "501").unwrap(),
                 ),
-                ("keeper", unit(&ctx, macos, bin, 501)),
+                ("keeper", unit(&ctx, macos, bin, 501).unwrap()),
                 (
                     "serve",
-                    ctx.service_unit(&service::SERVE, macos, bin, 501, log("serve/serve.log")),
+                    ctx.service_unit(&service::SERVE, macos, bin, 501, log("serve/serve.log"))
+                        .unwrap(),
                 ),
                 (
                     "resources watch",
@@ -436,7 +437,8 @@ mod tests {
                         bin,
                         501,
                         log("resources-watch.log"),
-                    ),
+                    )
+                    .unwrap(),
                 ),
             ];
             for (what, u) in units {

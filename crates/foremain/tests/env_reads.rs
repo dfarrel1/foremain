@@ -17,13 +17,10 @@ const ALLOWED: &[(&str, usize)] = &[
     ("adapter_cmd/hermes.rs", 2),
     ("adapter_cmd/pi.rs", 2),
     ("adapter_cmd/t3.rs", 1),
-    ("canary_cmd.rs", 1),
     ("config_golden.rs", 1),
     ("dag/read.rs", 1),
-    ("scan_cmd.rs", 4),
     ("sessions/keeper.rs", 1),
     ("skills_install.rs", 2),
-    ("team_cmd.rs", 1),
     ("tools/scratch.rs", 2),
     ("usage.rs", 1),
 ];

@@ -17,6 +17,7 @@ use foremain_bus::ops::{self, FRAMING, PostOpts};
 use foremain_bus::{Env, mcp};
 use foremain_core::bus::{INTERNAL, LEVELS, validate_ns};
 use foremain_sys::fsx;
+use foremain_sys::paths::Base;
 use foremain_sys::service::{self, Manager, Place, Unit};
 
 fn bus_arg() -> Arg {
@@ -546,22 +547,22 @@ fn manager() -> Result<Manager> {
 fn abusd_place(env: &Env) -> Result<(PathBuf, PathBuf)> {
     let home = env.home()?;
     let config = env
-        .get("XDG_CONFIG_HOME")
-        .map_or_else(|| home.join(".config"), PathBuf::from);
+        .paths()
+        .base(Base::Config)
+        .map_err(|e| anyhow!("{e}"))?
+        .to_path_buf();
     Ok((home, config))
 }
 
 /// The unit for `abusd` at `abusd`, for user `uid`.
 pub(crate) fn abusd_unit(env: &Env, mgr: Manager, abusd: &Path, uid: &str) -> Result<Unit> {
     let (home, config) = abusd_place(env)?;
-    let state = env
-        .get("XDG_STATE_HOME")
-        .map_or_else(|| home.join(".local").join("state"), PathBuf::from);
+    let state = env.paths().state().map_err(|e| anyhow!("{e}"))?;
     Ok(service::unit(
         &service::ABUSD,
         mgr,
         abusd,
-        state.join("foremain").join("abusd.log"),
+        state.join("abusd.log"),
         &Place {
             home: &home,
             config: &config,

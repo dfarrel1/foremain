@@ -1058,7 +1058,10 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
         Ok(b) => b,
         Err(e) => return fail("sessions keeper", &e),
     };
-    let unit = keeper::unit(ctx, macos, &bin, uid());
+    let unit = match keeper::unit(ctx, macos, &bin, uid()) {
+        Ok(u) => u,
+        Err(e) => return fail("sessions keeper", &e),
+    };
     unit_verb(
         ctx.env.vars(),
         "sessions keeper",

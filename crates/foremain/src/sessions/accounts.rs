@@ -20,6 +20,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use foremain_adapters::{Harness, HarnessExt as _};
 use foremain_sys::fsx::mtime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -540,11 +541,9 @@ pub fn collect(ctx: &Ctx) -> Cache {
         }
         accounts.push(a);
     }
-    let codex_home = ctx
-        .env
-        .get("CODEX_HOME")
-        .map_or_else(|| ctx.home.join(".codex"), PathBuf::from);
-    accounts.extend(codex_account(&codex_home, ctx.now));
+    if let Some(codex_home) = Harness::Codex.config_dir(&|k| ctx.env.get(k).map(str::to_owned)) {
+        accounts.extend(codex_account(&codex_home, ctx.now));
+    }
     Cache {
         schema: SCHEMA.into(),
         machine: ctx.machine.clone(),

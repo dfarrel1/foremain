@@ -385,7 +385,11 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         },
         "job" => {
             let name = s(vm, "name").unwrap_or_default().to_owned();
-            let root = s(vm, "dir").map_or_else(|| jobs_dir(&sys.vars), PathBuf::from);
+            let root =
+                match s(vm, "dir").map_or_else(|| jobs_dir(&sys.vars), |d| Ok(PathBuf::from(d))) {
+                    Ok(r) => r,
+                    Err(e) => return usage_error(io.err, verb, &e),
+                };
             let dir = root.join(&name);
             (Box::new(move || Ok(job_seen(&dir, &name))), quick)
         }
@@ -416,11 +420,18 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     end.code()
 }
 
-fn jobs_dir(vars: &foremain_sys::ctx::Vars) -> PathBuf {
+/// `FOREMAIN_JOBS_DIR`, else `~/state/jobs`; an error when neither is set
+/// and HOME is not an absolute path.
+fn jobs_dir(vars: &foremain_sys::ctx::Vars) -> Result<PathBuf, String> {
     if let Some(d) = vars.get("FOREMAIN_JOBS_DIR") {
-        return PathBuf::from(d);
+        return Ok(PathBuf::from(d));
     }
-    PathBuf::from(vars.raw("HOME").unwrap_or_default()).join("state/jobs")
+    vars.paths()
+        .home()
+        .map(|h| h.join("state/jobs"))
+        .ok_or_else(|| {
+            "no jobs folder: HOME is not an absolute path\nfix: set HOME or FOREMAIN_JOBS_DIR, or pass --dir".to_owned()
+        })
 }
 
 pub(crate) type Probe = Box<dyn FnMut() -> Result<Seen, String>>;

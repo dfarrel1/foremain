@@ -26,13 +26,13 @@ pub struct Team {
 }
 
 /// Where convergence applies the team directory:
-/// `${XDG_CONFIG_HOME:-~/.config}/foremain/converged/team/directory.json`.
+/// `${XDG_CONFIG_HOME:-~/.config}/foremain/converged/team/directory.json`;
+/// `None` when there is no config directory.
 pub fn directory_path(env: &Env) -> Option<PathBuf> {
-    let config = match env.get("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        Some(c) => PathBuf::from(c),
-        None => env.home().ok()?.join(".config"),
-    };
-    Some(config.join("foremain/converged/team/directory.json"))
+    env.paths()
+        .config()
+        .ok()
+        .map(|c| c.join("converged/team/directory.json"))
 }
 
 /// The applied team directory: `None` when this machine has none. A file
@@ -232,4 +232,42 @@ pub fn open(env: &Env, dir: &Path) -> Result<Option<Opened>, String> {
     ops::open(env, dir, None)
         .map(Some)
         .map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The team directory's place follows the XDG rule: a relative
+    /// `XDG_CONFIG_HOME` is ignored for `$HOME/.config`, and with no
+    /// absolute `HOME` there is no place at all.
+    #[test]
+    fn directory_path_ignores_a_relative_config_home() {
+        type Case<'a> = (&'a [(&'a str, &'a str)], Option<String>);
+        let tail = "foremain/converged/team/directory.json";
+        let cases: &[Case] = &[
+            (
+                &[("HOME", "/h"), ("XDG_CONFIG_HOME", "/c")],
+                Some(format!("/c/{tail}")),
+            ),
+            (
+                &[("HOME", "/h"), ("XDG_CONFIG_HOME", "rel/config")],
+                Some(format!("/h/.config/{tail}")),
+            ),
+            (
+                &[("HOME", "/h"), ("XDG_CONFIG_HOME", "")],
+                Some(format!("/h/.config/{tail}")),
+            ),
+            (&[("XDG_CONFIG_HOME", "rel/config")], None),
+            (&[("HOME", "rel-home"), ("XDG_CONFIG_HOME", "rel")], None),
+        ];
+        for (vars, want) in cases {
+            let env = Env::from_pairs(vars.iter().copied());
+            assert_eq!(
+                directory_path(&env),
+                want.as_deref().map(PathBuf::from),
+                "{vars:?}"
+            );
+        }
+    }
 }

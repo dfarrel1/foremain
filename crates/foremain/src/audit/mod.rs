@@ -77,7 +77,8 @@ pub struct Opts {
     pub offset: i64,
     /// Show a progress line on standard error.
     pub progress: bool,
-    /// `XDG_STATE_HOME`, when set.
+    /// The XDG state base (`${XDG_STATE_HOME:-$HOME/.local/state}`), by
+    /// the `foremain_sys::paths` rule; `None` when there is none.
     pub state_home: Option<PathBuf>,
 }
 
@@ -203,14 +204,11 @@ fn subscription(h: &Homes) -> bool {
         || has(h.codex.join("auth.json"), "\"tokens\"")
 }
 
-fn state_dir(o: &Opts) -> PathBuf {
-    o.state_home
-        .clone()
-        .unwrap_or_else(|| o.homes.home.join(".local/state"))
-}
+/// The history file, under the state base.
+const HISTORY: &str = "foremain/audit/history.jsonl";
 
-fn history_path(o: &Opts) -> PathBuf {
-    state_dir(o).join("foremain/audit/history.jsonl")
+fn history_path(o: &Opts) -> Option<PathBuf> {
+    o.state_home.as_ref().map(|s| s.join(HISTORY))
 }
 
 fn from_history(path: &Path, before: i64) -> Option<(Totals, Option<f64>)> {
@@ -286,15 +284,15 @@ pub fn audit(o: &Opts) -> Receipt {
     let (sessions, counts) = gather(&stores, o.since - len - rules::IDLE_MAX, o.progress);
     let current = clipped(&sessions, o.since, o.now);
     let m = rules::measure(&current, o.offset);
-    let state = state_dir(o);
-    let over_budget_by_role = crate::sessions::budget::by_role(
-        &current,
-        &crate::sessions::budget::recorded_roles_in(&state),
-        rules::CONTEXT_BUDGET,
-    )
-    .into_iter()
-    .filter(|r| r.calls_over > 0)
-    .collect();
+    let roles = o
+        .state_home
+        .as_deref()
+        .map_or_else(Default::default, crate::sessions::budget::recorded_roles_in);
+    let over_budget_by_role =
+        crate::sessions::budget::by_role(&current, &roles, rules::CONTEXT_BUDGET)
+            .into_iter()
+            .filter(|r| r.calls_over > 0)
+            .collect();
     let reaches_back = sessions
         .iter()
         .any(|s| s.calls.first().is_some_and(|c| c.ts < o.since - len / 2));
@@ -307,11 +305,13 @@ pub fn audit(o: &Opts) -> Receipt {
             work_share: (sp.weighted > 0.0).then_some(sp.work),
         })
     } else {
-        from_history(&history_path(o), o.since + 3600).map(|(t, w)| Previous {
-            totals: t,
-            from: "history",
-            work_share: w,
-        })
+        history_path(o)
+            .and_then(|p| from_history(&p, o.since + 3600))
+            .map(|(t, w)| Previous {
+                totals: t,
+                from: "history",
+                work_share: w,
+            })
     };
     let harnesses = counts
         .iter()
@@ -535,6 +535,15 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         crate::say!(io.err, "foremain audit: HOME is not set");
         return 2;
     };
+    // `--home` stands in for HOME, as it does for the stores.
+    let mut vars = ctx.vars.clone();
+    if let Some(h) = m.get_one::<String>("home") {
+        vars.set("HOME", h);
+    }
+    let state_home = vars
+        .paths()
+        .base(foremain_sys::paths::Base::State)
+        .map(Path::to_path_buf);
     let offset = m
         .get_one::<String>("tz-offset")
         .and_then(|s| s.parse().ok())
@@ -546,7 +555,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         since,
         offset,
         progress,
-        state_home: ctx.vars.get("XDG_STATE_HOME").map(PathBuf::from),
+        state_home: state_home.clone().ok(),
     };
     let r = audit(&o);
     if m.get_flag("json") {
@@ -564,7 +573,9 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         return code;
     }
     if !m.get_flag("no-save")
-        && let Err(e) = save_history(&history_path(&o), &r, now)
+        && let Err(e) = state_home
+            .map_err(|e| e.to_string())
+            .and_then(|s| save_history(&s.join(HISTORY), &r, now).map_err(|e| e.to_string()))
     {
         crate::say!(
             io.err,
