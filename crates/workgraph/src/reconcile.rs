@@ -130,6 +130,10 @@ pub struct Inputs {
     pub takes: BTreeMap<String, Take>,
     /// The latest fix per class word, from `claims.jsonl`.
     pub fixes: BTreeMap<String, Fix>,
+    /// For a node whose latest claim is `released` or `deployed`: its
+    /// `release` or `deploy` predicate as read this pass. A node missing
+    /// has no such predicate or was not read.
+    pub stage_checks: BTreeMap<String, Check>,
 }
 
 /// How a node stands.
@@ -1981,7 +1985,7 @@ fn status(
                     ready_base,
                     inp.prs.get(id),
                     unacked(g, n, r, inp.orders.get(id), now),
-                    claim_false(r, inp.claims.get(id), inp.prs.get(id)).then(|| {
+                    claim_false(r, inp.claims.get(id), inp, id).then(|| {
                         if inp.claims.get(id).is_some_and(|c| c.stage == "green") {
                             Class::ReadyButRed
                         } else {
@@ -2000,7 +2004,7 @@ fn status(
                 taken: inp.takes.get(id).cloned(),
                 claim: inp.claims.get(id).map(|c| ClaimStatus {
                     claim: c.clone(),
-                    verified: c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
+                    verified: claim_verified(r, c, inp, id),
                 }),
             }
         })
@@ -2121,6 +2125,10 @@ fn node_surprise(
     match r.outcome {
         Outcome::Waiting => return None,
         Outcome::Done => {
+            // A `released` or `deployed` claim is checked after done too.
+            if let Some(c) = claim_false {
+                take(Surprise::open(c, reassign, false));
+            }
             // A node done when first seen has no ready time: its start is
             // the first sighting, and the pull request may say more.
             let since = r.ready_since.unwrap_or(st.started);
@@ -2196,8 +2204,22 @@ pub struct ClaimStatus {
 }
 
 /// A stage claim the artifacts read this pass contradict.
-fn claim_false(r: &NodeRun, c: Option<&StageClaim>, pr: Option<&PrFacts>) -> bool {
-    c.and_then(|c| c.verified(r.outcome == Outcome::Done, pr)) == Some(false)
+fn claim_false(r: &NodeRun, c: Option<&StageClaim>, inp: &Inputs, id: &str) -> bool {
+    c.and_then(|c| claim_verified(r, c, inp, id)) == Some(false)
+}
+
+/// Whether the artifacts bear a stage claim out: `released` and `deployed`
+/// by the node's `release` or `deploy` predicate, the rest by
+/// [`StageClaim::verified`].
+fn claim_verified(r: &NodeRun, c: &StageClaim, inp: &Inputs, id: &str) -> Option<bool> {
+    match c.stage.as_str() {
+        "released" | "deployed" => inp.stage_checks.get(id).and_then(|k| match k.verdict {
+            Verdict::Done => Some(true),
+            Verdict::NotDone => Some(false),
+            Verdict::Unknown => None,
+        }),
+        _ => c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
+    }
 }
 
 /// When an order was acknowledged: the node's latest artifact, when it is
@@ -3411,6 +3433,66 @@ mod tests {
         };
         assert_eq!(q.verified(false, Some(&queued)), Some(true));
         assert_eq!(q.verified(true, Some(&pr("MERGED"))), Some(true));
+    }
+
+    #[test]
+    fn a_released_claim_is_checked_by_the_release_predicate_even_after_done() {
+        use crate::actual::StageClaim;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}, release: {kind: tag_exists, repo: acme/app, tag: v1}}\n",
+        )
+        .unwrap();
+        assert_eq!(crate::validate::problems(&graph, ""), Vec::<String>::new());
+        let mut inputs = at(T0 + M);
+        inputs.approvals.insert("a".into(), ("person:p".into(), T0));
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "released".into(),
+                at: T0,
+                by: "session:w1".into(),
+                read: "foremain dag claim".into(),
+                head: String::new(),
+            },
+        );
+        // Not read: shown, not checked.
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, None);
+        // The tag is missing: claimed_not_verified on a done node.
+        let check = |verdict| Check {
+            verdict,
+            ..Check::default()
+        };
+        inputs
+            .stage_checks
+            .insert("a".into(), check(Verdict::NotDone));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").outcome, Outcome::Done);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+        assert_eq!(
+            row(&plan, "a").surprise.clone().unwrap().class,
+            Class::ClaimedNotVerified
+        );
+        // The tag exists: borne out.
+        inputs.stage_checks.insert("a".into(), check(Verdict::Done));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+    }
+
+    #[test]
+    fn a_manual_release_predicate_is_refused() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}, deploy: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let errs = crate::validate::problems(&g, "");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("release or deploy predicate")),
+            "{errs:?}"
+        );
     }
 
     #[test]
