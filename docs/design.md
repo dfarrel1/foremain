@@ -4196,15 +4196,15 @@ moves/<id>.yaml                      a failover move: plan, approval, result (fl
 rescues/<machine>/<lane>.yaml        what a returning machine rescued (fleet-rescue.v1)
 ```
 
-**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move or an expired-lease take (45.4). Two machines therefore never write the same file, and a rejected push only means another machine pushed a different file first.
+**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move or an expired-lease take (45.4). Most files therefore have one writer. Two files can have two: a lease, when two machines take it at once or a move transfers it, and a move record, which the proposer writes and whichever machine approves it rewrites.
 
-**Sync.** The clone lives at `${XDG_STATE_HOME}/foremain/fleet/`. The keeper syncs it every 60 seconds: fetch, replay this machine's uncommitted changes as one commit on the fetched tip, push without force, and on a non-fast-forward rejection fetch and replay again, up to three attempts. This is the loop issue claims use without a forge (21.5). `foremain fleet sync` runs one sync now. `foremain fleet path` prints the clone's directory, where a person edits briefs and registers with any editor; the next sync pushes them.
+**Sync.** The clone lives at `${XDG_STATE_HOME}/foremain/fleet/`. The keeper syncs it every 60 seconds: fetch, replay this machine's uncommitted changes as one commit on the fetched tip, push without force, and on a non-fast-forward rejection fetch and replay again, up to three attempts. This is the loop issue claims use without a forge (21.5). A replay that conflicts is settled, never left half done: the remote's version of the file wins, so the machine that pushed first keeps its write, with one exception: of two versions of a move record, an applied one wins over a proposed one. The sync names each file whose local change it dropped. No conflict leaves a commit in the clone that cannot be replayed, so one conflict never stops a machine's later syncs. `foremain fleet sync` runs one sync now. `foremain fleet path` prints the clone's directory, where a person edits briefs and registers with any editor; the next sync pushes them.
 
 ### 45.3 Heartbeats and the fleet in `top`
 
 Every machine's keeper writes `machines/<itself>.json` each `fleet.heartbeat`. The file holds the time, the same session rows `foremain top --json` prints (27.2), the machine's resources (30.8), and its capacity (45.7). `top` reads every file in `machines/` from the local clone, so it shows every machine of the fleet, including the one it runs on, whichever machine a person opens it from.
 
-A machine whose heartbeat is older than `fleet.severed_after` is **severed**. `top` keeps its rows but shows them as a frozen snapshot, under a heading that names the machine and the age (`host-b  severed · last heard 3 h 12 min ago`), and never counts them as live work. A machine in `sessions.machines` with no file yet shows as `never heard`. The SSH read of 27.2 stays only for machines outside the store, such as a remote worker with no access to the remote.
+A machine whose heartbeat is older than `fleet.severed_after` is **severed**. `top` keeps its rows but shows them as a frozen snapshot, under a heading that names the machine and the age (`host-b  severed · last heard 3 h 12 min ago`), and never counts them as live work. A machine in `sessions.machines` with no file yet shows as `never heard`. The SSH read of 27.2 stays: a machine whose SSH read is fresh shows its live rows, and the store fills in every machine whose SSH read is stale or that `sessions.machines` does not list.
 
 ### 45.4 Leases
 
@@ -4236,7 +4236,7 @@ When a machine has been severed for `fleet.failover_after` (default 12 h), forem
 
 **The plan.** For each lane leased to the severed machine, the plan names a target machine chosen by capacity (45.7). It also carries the lane's brief, its open pull requests and branches as the remote shows them, the last lines of its status log, and its last session rows from the severed machine's heartbeat. Lanes with no machine that has room are listed as `no room`. The plan is written to `moves/<id>.yaml` as `proposed` and raised as an ask in the needs-you queue, so it reaches a terminal, lens or the phone (11).
 
-**Approval.** Answering the ask, or running `foremain fleet failover apply <id>`, approves the plan. With `fleet.auto_approve: true`, a plan is approved when it is proposed.
+**Approval.** Answering the ask, or running `foremain fleet failover apply <id>`, approves the plan. With `fleet.auto_approve: true`, a plan is approved when it is proposed. An approval can come hours after the plan, so applying checks the machine again: when it has written a heartbeat newer than the one the plan read, the move is refused as stale; a lane whose lease was renewed after the plan was proposed, or whose owner or generation changed, is skipped and named.
 
 **Applying.** For each lane, the leases move to the targets, each write going through the store's sync, with the generation raised and `moved_from` and `move` set. The move record then becomes `applied`, with who approved it and when. Each target's keeper sees a lease it holds with no live session and starts the lane:
 - a worktree on the lane's branch, fetched from the remote
@@ -4256,7 +4256,7 @@ The new holder's keeper notices rescue records for its lanes. It tells the lane'
 ### 45.7 Capacity and accounts
 
 Each heartbeat carries the machine's capacity:
-- `fleet.slots`: how many lanes the machine runs at once (default: a quarter of its cores, at least one), and how many it runs now
+- `fleet.slots`: how many lanes the machine runs at once (default: a quarter of its cores, at least one), and how many it runs now. A lane's builds run inside its slot, so lane slots stand for the machine's build slots
 - its headroom grade (30.8) and free disk
 - for each account, its room (31.2)
 
