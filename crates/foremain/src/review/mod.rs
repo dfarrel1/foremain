@@ -270,29 +270,15 @@ fn pick_account(ctx: &Ctx, harness: &str, ceiling: f64) -> Pick {
 
 /// The harness's argv for a headless run.
 pub fn harness_argv(harness: &str, prompt: &str, max_turns: u32) -> Result<Vec<String>, String> {
-    Ok(match harness {
-        "claude-code" => vec![
-            "claude".into(),
-            "-p".into(),
-            prompt.into(),
-            "--permission-mode".into(),
-            "bypassPermissions".into(),
-            "--max-turns".into(),
-            max_turns.to_string(),
-        ],
-        "codex" => vec![
-            "codex".into(),
-            "exec".into(),
-            "--dangerously-bypass-approvals-and-sandbox".into(),
-            prompt.into(),
-        ],
-        other => {
-            return Err(format!(
-                "harness `{other}` is {}\nwhy: the review runs headless in claude-code or codex so far\nfix: set review.inchworm.harness to claude-code or codex",
+    foremain_adapters::Harness::parse(harness)
+        .and_then(|h| foremain_adapters::spec(h).launch)
+        .map(|launch| (launch.headless)(prompt, max_turns))
+        .ok_or_else(|| {
+            format!(
+                "harness `{harness}` is {}\nwhy: the review runs headless in claude-code or codex so far\nfix: set review.inchworm.harness to claude-code or codex",
                 foremain_core::NOT_BUILT
-            ));
-        }
-    })
+            )
+        })
 }
 
 /// The `Top habit:` line of the Markdown, else its first line of text.

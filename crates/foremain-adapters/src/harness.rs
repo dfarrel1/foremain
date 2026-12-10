@@ -32,6 +32,20 @@ pub struct ConfigDir {
     pub under_home: &'static str,
 }
 
+/// How foremAIn starts the harness itself, for Overwatch and headless
+/// reviews.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch {
+    /// The flag that skips the harness's permission prompts.
+    pub skip_permissions: &'static str,
+    /// The argv of a headless run of a prompt, with a turn limit where the
+    /// harness takes one.
+    pub headless: fn(&str, u32) -> Vec<String>,
+    /// The argv of an interactive session with a name, where the harness
+    /// names sessions.
+    pub interactive: fn(&str) -> Vec<String>,
+}
+
 /// A harness's per-session temp root from a variable lookup and the user id.
 pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
 
@@ -69,6 +83,8 @@ pub struct HarnessSpec {
     /// Where the harness keeps its configuration; `None` where foremAIn
     /// does not read it.
     pub config_dir: Option<ConfigDir>,
+    /// How foremAIn starts the harness; `None` where it does not yet.
+    pub launch: Option<Launch>,
 }
 
 /// The spec of `h`'s adapter.
