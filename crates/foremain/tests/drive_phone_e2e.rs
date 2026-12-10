@@ -377,8 +377,13 @@ fn next(rx: &std::sync::mpsc::Receiver<Value>, field: &str, limit: Duration) -> 
     }
 }
 
+/// Whether `pid` still runs. A zombie has stopped: the server that started
+/// the harness reaps it only later (#148).
 fn alive(pid: u32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| s.rsplit_once(") ").map(|(_, r)| !r.starts_with('Z')))
+        .unwrap_or(false)
 }
 
 /// #249: the holder stops a session the phone started, and the stop is on
