@@ -43,6 +43,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     skills_dir: Some(".agents/skills"),
     scratch_root: None,
     config_dir: None,
+    launch: None,
 };
 
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)

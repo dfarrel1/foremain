@@ -55,6 +55,18 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         var: "CODEX_HOME",
         under_home: ".codex",
     }),
+    launch: Some(crate::harness::Launch {
+        skip_permissions: "--dangerously-bypass-approvals-and-sandbox",
+        headless: |prompt, _| {
+            vec![
+                "codex".into(),
+                "exec".into(),
+                "--dangerously-bypass-approvals-and-sandbox".into(),
+                prompt.into(),
+            ]
+        },
+        interactive: |_| vec!["codex".into()],
+    }),
 };
 
 /// The Codex version whose hook format this adapter targets.

@@ -47,6 +47,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     skills_dir: Some(".agents/skills"),
     scratch_root: None,
     config_dir: None,
+    launch: None,
 };
 
 /// The pi version whose extension API this adapter targets.
