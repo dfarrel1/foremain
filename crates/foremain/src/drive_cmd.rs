@@ -840,7 +840,9 @@ fn act(env: &Env, a: &Allowed, bus: Option<&str>) -> Result<serde_json::Value, S
             let Some(d) = ss.iter_mut().find(|d| d.id == id) else {
                 return Ok(json!({"ok": false, "code": "SessionNotOwned"}));
             };
-            if d.harness == "claude-code" {
+            if d.state != "running" {
+                json!({"ok": false, "code": "SessionEnded", "why": format!("session {id} is {}", d.state)})
+            } else if d.harness == "claude-code" {
                 d.queue.push(a.brief.clone().unwrap_or_default());
                 json!({"ok": true, "session": id, "queued": d.queue.len()})
             } else {
@@ -849,12 +851,18 @@ fn act(env: &Env, a: &Allowed, bus: Option<&str>) -> Result<serde_json::Value, S
         }
         Verb::Stop => {
             let id = a.session.clone().unwrap_or_default();
-            if let Some(d) = ss.iter_mut().find(|d| d.id == id) {
-                stop_group(d.pid);
-                d.state = "stopped".into();
-                d.queue.clear();
+            match ss.iter_mut().find(|d| d.id == id) {
+                Some(d) if d.state == "running" => {
+                    stop_group(d.pid);
+                    d.state = "stopped".into();
+                    d.queue.clear();
+                    json!({"ok": true, "session": id, "state": "stopped", "by": "stop"})
+                }
+                Some(d) => {
+                    json!({"ok": false, "code": "SessionEnded", "why": format!("session {id} is {}", d.state)})
+                }
+                None => json!({"ok": false, "code": "SessionNotOwned"}),
             }
-            json!({"ok": true, "session": id, "state": "stopped", "by": "stop"})
         }
     };
     write_json(&p, &ss)?;
@@ -1174,6 +1182,20 @@ pub fn phone_grants(env: &Env) -> serde_json::Value {
     serde_json::Value::Object(m)
 }
 
+/// The running sessions phones started, for their cards on the phone page.
+pub fn phone_sessions(env: &Env) -> serde_json::Value {
+    let Ok(sd) = state_dir(env) else {
+        return json!([]);
+    };
+    let ss: Vec<Driven> = read_json(&sd.join("sessions.json"));
+    ss.iter()
+        .filter(|d| d.principal.starts_with("phone:") && d.state == "running")
+        .map(|d| {
+            json!({"session": d.id, "principal": d.principal, "repo": d.repo, "harness": d.harness, "queued": d.queue.len()})
+        })
+        .collect()
+}
+
 /// Start a session for a phone `foremain serve` authenticated: the request
 /// is built here from the saved brief and decided as `phone:<device>`.
 pub fn phone_start(
@@ -1211,12 +1233,83 @@ pub fn phone_start(
         session: None,
         brief: Some(text),
     };
-    let body = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    phone_request(
+        env,
+        dir,
+        bus,
+        device,
+        &cfg,
+        &req,
+        now,
+        &json!({"brief": p.brief}),
+    )
+}
+
+/// What a phone asks of a session it started (design 42.5): text to send
+/// it, or `None` to stop it. Decided as `phone:<device>` like a start, so
+/// the grant must still stand and the session must be the phone's own;
+/// stopping leaves the grant in place.
+pub fn phone_steer(
+    env: &Env,
+    dir: &Path,
+    bus: Option<&str>,
+    device: &str,
+    session: &str,
+    text: Option<&str>,
+) -> Result<String, String> {
+    let now = now();
+    let cfg = foremain_bus::location::load_config(env).map_err(|e| format!("drive: {e}"))?;
+    let req = Request {
+        schema_version: drive::SCHEMA_VERSION,
+        nonce: nonce()?,
+        verb: if text.is_some() {
+            Verb::Send
+        } else {
+            Verb::Stop
+        },
+        holder: cfg.machine.clone(),
+        issued: utc_seconds(now),
+        expires: utc_seconds(now + 60),
+        repo: None,
+        harness: None,
+        account: None,
+        mode: None,
+        max_turns: None,
+        max_budget_usd: None,
+        session: Some(session.to_owned()),
+        brief: text.map(str::to_owned),
+    };
+    phone_request(
+        env,
+        dir,
+        bus,
+        device,
+        &cfg,
+        &req,
+        now,
+        &json!({"session": session}),
+    )
+}
+
+/// Decide a phone's request as `phone:<device>`, act, post the outcome and
+/// write the audit line; `about` names what it was about, never its text.
+#[allow(clippy::too_many_arguments)]
+fn phone_request(
+    env: &Env,
+    dir: &Path,
+    bus: Option<&str>,
+    device: &str,
+    cfg: &foremain_bus::location::Config,
+    req: &Request,
+    now: i64,
+    about: &serde_json::Value,
+) -> Result<String, String> {
+    let body = serde_json::to_string(req).map_err(|e| e.to_string())?;
     let grants = load_grants(env)?;
     let principal = format!("phone:{device}");
-    let outcome = match decide_from(env, &cfg, &grants, None, Some(device), &body, now)? {
+    let outcome = match decide_from(env, cfg, &grants, None, Some(device), &body, now)? {
         Err(r) => json!({"ok": false, "code": format!("{:?}", r.code), "why": r.why}),
-        Ok(a) if a.ask_first => {
+        Ok(a) if a.verb == Verb::Start && a.ask_first => {
             json!({"ok": false, "code": "AskFirst", "why": "this phone's grant asks the person first; start it on the computer"})
         }
         Ok(a) => act(env, &a, bus)?,
@@ -1227,15 +1320,18 @@ pub fn phone_start(
     // The outcome goes on the bus when this computer has one; the audit line
     // is written either way.
     let _ = post(env, dir, bus, RESULT_TOPIC, &msg.to_string());
-    audit(
-        env,
-        &json!({"ts": utc_seconds(now), "kind": "drive", "principal": principal, "nonce": req.nonce, "brief": p.brief, "outcome": outcome}),
-    );
+    let mut line = json!({"ts": utc_seconds(now), "kind": "drive", "principal": principal, "nonce": req.nonce, "verb": req.verb, "outcome": outcome});
+    if let (Some(l), Some(a)) = (line.as_object_mut(), about.as_object()) {
+        l.extend(a.clone());
+    }
+    audit(env, &line);
     if outcome["ok"] == json!(true) {
-        Ok(format!(
-            "started {}",
-            outcome["session"].as_str().unwrap_or("")
-        ))
+        let id = outcome["session"].as_str().unwrap_or("");
+        Ok(match req.verb {
+            Verb::Start => format!("started {id}"),
+            Verb::Send => format!("sent to {id}; it reads the message when its current run ends"),
+            Verb::Stop => format!("stopped {id}"),
+        })
     } else {
         Err(format!(
             "drive: refused ({}): {}",

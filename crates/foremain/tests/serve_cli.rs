@@ -539,99 +539,132 @@ fn the_redaction_corpus_reaches_neither_the_bus_file_nor_the_phone() {
     );
 }
 
+/// A holder for the phone drive scenarios (design 42.5): a repository
+/// `widgets`, a saved brief `fix-tests`, an account `work`, a stand-in
+/// `claude` running `claude_sh`, and a running server with one paired
+/// phone. `grant` gives that phone a drive grant.
+struct PhoneHolder {
+    _dir: tempfile::TempDir,
+    home: std::path::PathBuf,
+    repo: std::path::PathBuf,
+    acct: std::path::PathBuf,
+    server: Server,
+    device: String,
+}
+
+impl PhoneHolder {
+    fn new(claude_sh: &str) -> PhoneHolder {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let repo = home.join("widgets");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec![
+                "commit",
+                "-q",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "-m",
+                "init",
+            ],
+        ] {
+            let o = Command::new("git")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .arg("-C")
+                .arg(&repo)
+                .args(&args)
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        }
+        let cfg = home.join("config/agent-bus");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("config.yaml"), "party: p1\nmachine: holder\n").unwrap();
+        let brief_dir = home.join("config/foremain/briefs");
+        std::fs::create_dir_all(&brief_dir).unwrap();
+        std::fs::write(
+            brief_dir.join("fix-tests.md"),
+            "Fix the flaky widget test.\n",
+        )
+        .unwrap();
+        let acct = home.join(".claude-acct-work");
+        std::fs::create_dir_all(&acct).unwrap();
+        std::fs::write(
+            acct.join(".credentials.json"),
+            "{\"token\":\"CANARY-phone-account\"}",
+        )
+        .unwrap();
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), claude_sh).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let server = Server::start(&home, &[]);
+        let device = server.state()["device"]["id"].as_str().unwrap().to_owned();
+        PhoneHolder {
+            _dir: dir,
+            home,
+            repo,
+            acct,
+            server,
+            device,
+        }
+    }
+
+    fn grant(&self) {
+        let expires = foremain_core::time::utc_seconds(i64::try_from(unix_now()).unwrap() + 3600);
+        let o = run(
+            &self.home,
+            &[
+                "drive",
+                "grant",
+                &format!("phone:{}", self.device),
+                "--repo",
+                &format!("widgets={}", self.repo.display()),
+                "--harness",
+                "claude-code",
+                "--account",
+                "work",
+                "--max-mode",
+                "ask",
+                "--max-turns",
+                "3",
+                "--max-budget-usd",
+                "0.5",
+                "--expires",
+                &expires,
+            ],
+        );
+        assert!(o.status.success(), "{}", text(&o));
+    }
+}
+
+fn phone_start_body() -> serde_json::Value {
+    serde_json::json!({"brief": "fix-tests", "repo": "widgets", "harness": "claude-code", "account": "work"})
+}
+
 /// Design 42.5, through the running server: a paired phone starts a session
 /// from a brief saved on this computer, within its grant, under the
 /// account's own config directory; outside its grant nothing starts.
 #[test]
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one scenario, read top to bottom
 fn a_phone_starts_a_session_from_a_saved_brief_within_its_grant() {
-    use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().unwrap();
-    let home = std::fs::canonicalize(t.path()).unwrap();
-    let repo = home.join("widgets");
-    std::fs::create_dir_all(&repo).unwrap();
-    for args in [
-        vec!["init", "-q", "-b", "main"],
-        vec![
-            "commit",
-            "-q",
-            "--allow-empty",
-            "--no-gpg-sign",
-            "-m",
-            "init",
-        ],
-    ] {
-        let o = Command::new("git")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@example.com")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@example.com")
-            .arg("-C")
-            .arg(&repo)
-            .args(&args)
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    }
-    let cfg = home.join("config/agent-bus");
-    std::fs::create_dir_all(&cfg).unwrap();
-    std::fs::write(cfg.join("config.yaml"), "party: p1\nmachine: holder\n").unwrap();
-    let brief_dir = home.join("config/foremain/briefs");
-    std::fs::create_dir_all(&brief_dir).unwrap();
-    std::fs::write(
-        brief_dir.join("fix-tests.md"),
-        "Fix the flaky widget test.\n",
-    )
-    .unwrap();
-    let acct = home.join(".claude-acct-work");
-    std::fs::create_dir_all(&acct).unwrap();
-    std::fs::write(
-        acct.join(".credentials.json"),
-        "{\"token\":\"CANARY-phone-account\"}",
-    )
-    .unwrap();
-    let bin = home.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(
-        bin.join("claude"),
+    let h = PhoneHolder::new(
         "#!/bin/sh\n{ echo \"config=$CLAUDE_CONFIG_DIR\"; echo \"by=$FOREMAIN_DRIVEN_BY\"; echo \"args=$*\"; } >> \"$HOME/fake-claude.log\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    let server = Server::start(&home, &[]);
-    let device = server.state()["device"]["id"].as_str().unwrap().to_owned();
-    let start = serde_json::json!({"brief": "fix-tests", "repo": "widgets", "harness": "claude-code", "account": "work"});
+    );
+    let (home, acct, server, device) = (&h.home, &h.acct, &h.server, &h.device);
+    let start = phone_start_body();
 
     // No grant: nothing starts.
     let (status, v) = server.post("/api/drive/start", &start);
     assert!(status.contains("403"), "{status} {v}");
 
-    let expires = foremain_core::time::utc_seconds(i64::try_from(unix_now()).unwrap() + 3600);
-    let o = run(
-        &home,
-        &[
-            "drive",
-            "grant",
-            &format!("phone:{device}"),
-            "--repo",
-            &format!("widgets={}", repo.display()),
-            "--harness",
-            "claude-code",
-            "--account",
-            "work",
-            "--max-mode",
-            "ask",
-            "--max-turns",
-            "3",
-            "--max-budget-usd",
-            "0.5",
-            "--expires",
-            &expires,
-        ],
-    );
-    assert!(o.status.success(), "{}", text(&o));
+    h.grant();
     let s = server.state();
     assert_eq!(
         s["drive"]["briefs"],
@@ -678,4 +711,89 @@ fn a_phone_starts_a_session_from_a_saved_brief_within_its_grant() {
         "{audit}"
     );
     assert!(!audit.contains("CANARY-phone-account"), "{audit}");
+}
+
+/// Design 42.5, through the running server: the phone sees the session it
+/// started, sends it a message, and stops it; the process ends, the grant
+/// stays, and a send to the stopped session is refused with its reason.
+#[test]
+fn a_phone_sends_to_and_stops_a_session_it_started() {
+    let h = PhoneHolder::new("#!/bin/sh\necho $$ > \"$HOME/claude.pid\"\nexec sleep 300\n");
+    h.grant();
+    let (status, v) = h.server.post("/api/drive/start", &phone_start_body());
+    assert!(status.contains("200"), "{status} {v}");
+    let pid_file = h.home.join("claude.pid");
+    let t0 = Instant::now();
+    let pid = loop {
+        if let Some(p) = std::fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|p| p.trim().parse::<i32>().ok())
+        {
+            break p;
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "the stand-in never ran"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // The server does not reap the stand-in, so a stopped one is a zombie.
+    let alive = || {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|st| {
+            st.rsplit(')')
+                .next()
+                .is_some_and(|r| !r.trim_start().starts_with('Z'))
+        })
+    };
+
+    let s = h.server.state();
+    assert!(s["drive"].get("sessions").is_none(), "{s}");
+    let cards = s["cards"]["driven"].as_array().cloned().unwrap_or_default();
+    assert_eq!(cards.len(), 1, "{s}");
+    assert_eq!(cards[0]["meta"], "widgets · claude-code");
+    let session = cards[0]["session"].as_str().unwrap().to_owned();
+
+    let (status, v) = h.server.post(
+        "/api/drive/send",
+        &serde_json::json!({"session": session, "text": "also run the linter"}),
+    );
+    assert!(status.contains("200"), "{status} {v}");
+    assert_eq!(
+        h.server.state()["cards"]["driven"][0]["meta"],
+        "widgets · claude-code · 1 queued"
+    );
+
+    let (status, v) = h
+        .server
+        .post("/api/drive/stop", &serde_json::json!({"session": session}));
+    assert!(status.contains("200"), "{status} {v}");
+    let t0 = Instant::now();
+    while alive() {
+        assert!(
+            t0.elapsed() < Duration::from_secs(10),
+            "pid {pid} still runs after stop"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(h.server.state()["cards"]["driven"], serde_json::json!([]));
+    let o = run(&h.home, &["drive", "list"]);
+    assert!(
+        o.status.success() && text(&o).contains(&format!("grant phone:{}", h.device)),
+        "{}",
+        text(&o)
+    );
+
+    let (status, v) = h.server.post(
+        "/api/drive/send",
+        &serde_json::json!({"session": session, "text": "are you there"}),
+    );
+    assert!(
+        status.contains("403") && v.to_string().contains("SessionEnded"),
+        "{status} {v}"
+    );
+    let audit = std::fs::read_to_string(h.home.join("state/foremain/audit.jsonl")).unwrap();
+    assert!(
+        audit.contains("\"verb\":\"stop\"") && !audit.contains("also run the linter"),
+        "{audit}"
+    );
 }

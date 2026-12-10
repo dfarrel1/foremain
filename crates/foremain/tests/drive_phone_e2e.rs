@@ -3,13 +3,12 @@
 //! browser (`tests/drive_phone/phone.mjs`), a stand-in `claude` that logs
 //! how it was started, and the holder's bus.
 //!
-//! Each case is the acceptance test of one issue and fails until that issue
-//! is built, so each is ignored with the issue's number. When a case is
-//! built, its PR drops the `#[ignore]` reason's "expected to fail" part,
-//! adds the case to the CI job `leaf-phone`'s browser step and moves the
-//! row in `docs/commands.md` from written to built. Run them with
-//! `FOREMAIN_PLAYWRIGHT=<dir with node_modules/playwright> cargo test -p
-//! foremain --test drive_phone_e2e -- --ignored`.
+//! Each case is the acceptance test of one issue (#249, #250, #248); all
+//! three are built, and each is ignored only because it needs a browser.
+//! The stand-in `claude` keeps the drive and phone rows of
+//! `docs/commands.md` at written until a run with the real harness. Run
+//! them with `FOREMAIN_PLAYWRIGHT=<dir with node_modules/playwright> cargo
+//! test -p foremain --test drive_phone_e2e -- --ignored --test-threads 1`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -389,7 +388,7 @@ fn alive(pid: u32) -> bool {
 /// #249: the holder stops a session the phone started, and the stop is on
 /// the bus, so `drive follow` and the phone's Bus tab both show it ended.
 #[test]
-#[ignore = "expected to fail until #249 is built: a stop posts nothing on the bus; needs FOREMAIN_PLAYWRIGHT"]
+#[ignore = "needs a browser: FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright"]
 fn a_stop_on_the_holder_reaches_the_bus_and_the_phone() {
     let h = Holder::start(&[60]);
     let (mut phone, rx) = h.phone("stop-on-bus");
@@ -462,7 +461,7 @@ fn a_post_to_a_bare_session_id_reaches_that_session() {
 /// and the buttons Send and Stop; the routes are `POST /api/drive/send`
 /// (`session`, `text`) and `POST /api/drive/stop` (`session`).
 #[test]
-#[ignore = "expected to fail until #248 is built: the phone has no drive send or stop; needs FOREMAIN_PLAYWRIGHT"]
+#[ignore = "needs a browser: FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright"]
 fn a_phone_sends_to_and_stops_its_driven_session() {
     let h = Holder::start(&[3, 60]);
     let (mut phone, rx) = h.phone("send-and-stop");
