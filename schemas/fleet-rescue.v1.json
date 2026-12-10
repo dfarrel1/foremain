@@ -54,23 +54,27 @@
       "description": "One rescue branch.",
       "type": "object",
       "properties": {
-        "base": {
-          "description": "The remote branch its commits were counted from, when it has one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "branch": {
           "description": "`rescue/<machine>/<lane>`, with `-2`, `-3` for further checkouts.",
           "type": "string"
         },
         "commits": {
-          "description": "Its commits beyond `base` (or beyond every remote branch), `<sha> <subject>`.",
+          "description": "Its commits that no remote branch has, `<sha> <subject>`.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "left_out": {
+          "description": "Uncommitted files left out, as checkpoint leaves them out (36.4):\nnames that look like credentials, and files over 10 MB.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "local": {
+          "description": "The local branch it rescues.",
+          "type": "string"
         },
         "sha": {
           "description": "The commit pushed.",
@@ -87,6 +91,7 @@
       "required": [
         "branch",
         "sha",
+        "local",
         "commits"
       ]
     }

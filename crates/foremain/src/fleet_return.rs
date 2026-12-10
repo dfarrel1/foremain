@@ -22,9 +22,9 @@ impl Store {
             .map_or_else(|| self.dir.join(name), |p| p.join(name))
     }
 
-    /// The lanes this machine held at its last sync, with their
-    /// generations (kept outside the clone).
-    pub fn held(&self) -> BTreeMap<String, u64> {
+    /// The lanes this machine held at its last sync, with their generation
+    /// and session (kept outside the clone).
+    pub fn held(&self) -> BTreeMap<String, Held> {
         std::fs::read(self.beside_clone("fleet-held.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -32,7 +32,7 @@ impl Store {
     }
 
     /// Record the lanes this machine holds.
-    pub fn set_held(&self, held: &BTreeMap<String, u64>) -> Result<(), String> {
+    pub fn set_held(&self, held: &BTreeMap<String, Held>) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(held).map_err(|e| e.to_string())?;
         crate::hook::state::write_private(&self.beside_clone("fleet-held.json"), &text)
             .map_err(|e| e.to_string())
@@ -46,14 +46,25 @@ impl Store {
             .unwrap_or_default()
     }
 
+    fn set_stood_down(&self, s: &BTreeSet<String>) -> Result<(), String> {
+        let text = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+        crate::hook::state::write_private(&self.beside_clone("fleet-stood-down.json"), &text)
+            .map_err(|e| e.to_string())
+    }
+
     fn add_stood_down(&self, lane: &str) -> Result<(), String> {
         let mut s = self.stood_down();
         if s.insert(lane.to_owned()) {
-            let text = serde_json::to_vec_pretty(&s).map_err(|e| e.to_string())?;
-            crate::hook::state::write_private(&self.beside_clone("fleet-stood-down.json"), &text)
-                .map_err(|e| e.to_string())?;
+            self.set_stood_down(&s)?;
         }
         Ok(())
+    }
+
+    /// The rescue record of `lane` from `machine` in this clone.
+    fn read_rescue(&self, machine: &str, lane: &str) -> Option<Rescue> {
+        std::fs::read_to_string(self.rescue_path(machine, lane))
+            .ok()
+            .and_then(|t| serde_norway::from_str(&t).ok())
     }
 
     fn rescue_path(&self, machine: &str, lane: &str) -> PathBuf {
@@ -169,40 +180,81 @@ fn toplevel(dir: &Path) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Rescue one checkout: its commits and uncommitted work beyond the
-/// remote, pushed to `branch`. `None` when there is nothing to rescue.
-fn rescue_checkout(
-    dir: &Path,
-    machine: &str,
-    lane_branch: Option<&str>,
-    branch: &str,
-) -> Result<Option<Rescued>, String> {
-    let head = git(dir, &["rev-parse", "HEAD"], &[])?;
-    let uncommitted: Vec<String> = git(
+/// A lane this machine held at its last sync.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Held {
+    /// The lease generation.
+    pub generation: u64,
+    /// The lease's session (session id or tab name), when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// A snapshot of uncommitted work: the commit, the files it carries and
+/// the files left out.
+type Snapshot = (String, Vec<String>, Vec<String>);
+
+/// One local branch's work that no remote branch has.
+struct Work {
+    name: String,
+    sha: String,
+    commits: Vec<String>,
+    uncommitted: Vec<String>,
+    left_out: Vec<String>,
+}
+
+/// Snapshot the work tree into a commit on `head` without touching the
+/// checkout's index or files, leaving out what checkpoint leaves out
+/// (36.4). Returns the commit, the files carried and the files left out;
+/// `None` when nothing is uncommitted.
+fn snapshot(dir: &Path, machine: &str, head: &str) -> Result<Option<Snapshot>, String> {
+    let dirty = git(
         dir,
         &["status", "--porcelain", "--untracked-files=all"],
         &[],
-    )?
-    .lines()
-    .filter_map(|l| l.get(3..))
-    .map(str::to_owned)
-    .collect();
-    let name = format!("user.name={machine}");
-    let email = format!("user.email={machine}@fleet.foremain.invalid");
-    let sha = if uncommitted.is_empty() {
-        head.clone()
-    } else {
-        // Snapshot the work tree into a commit without touching the
-        // checkout's own index or files.
-        let git_dir = PathBuf::from(git(dir, &["rev-parse", "--absolute-git-dir"], &[])?);
-        let index = git_dir.join("foremain-rescue-index");
-        let env = [("GIT_INDEX_FILE", index.as_path())];
-        git(dir, &["read-tree", "HEAD"], &env)?;
+    )?;
+    if dirty.trim().is_empty() {
+        return Ok(None);
+    }
+    let git_dir = PathBuf::from(git(dir, &["rev-parse", "--absolute-git-dir"], &[])?);
+    let index = git_dir.join("foremain-rescue-index");
+    let env = [("GIT_INDEX_FILE", index.as_path())];
+    let r = (|| {
+        git(dir, &["read-tree", head], &env)?;
         git(dir, &["add", "-A"], &env)?;
+        let changed: Vec<String> = git(
+            dir,
+            &["diff", "--cached", "--name-only", "--no-renames", head],
+            &env,
+        )?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+        let mut carried = Vec::new();
+        let mut left_out = Vec::new();
+        for f in changed {
+            let size = std::fs::metadata(dir.join(&f)).map_or(0, |m| m.len());
+            if crate::sessions::checkpoint::looks_secret(&f)
+                || size > crate::sessions::checkpoint::MAX_FILE_BYTES
+            {
+                git(
+                    dir,
+                    &["rm", "-q", "--cached", "--ignore-unmatch", "--", &f],
+                    &env,
+                )?;
+                left_out.push(f);
+            } else {
+                carried.push(f);
+            }
+        }
+        if carried.is_empty() {
+            return Ok(None);
+        }
         let tree = git(dir, &["write-tree"], &env)?;
-        let _ = std::fs::remove_file(&index);
         let msg = format!("rescue: uncommitted work on {machine}");
-        git(
+        let name = format!("user.name={machine}");
+        let email = format!("user.email={machine}@fleet.foremain.invalid");
+        let sha = git(
             dir,
             &[
                 "-c",
@@ -212,54 +264,111 @@ fn rescue_checkout(
                 "commit-tree",
                 &tree,
                 "-p",
-                &head,
+                head,
                 "-m",
                 &msg,
             ],
             &[],
-        )?
-    };
+        )?;
+        Ok(Some((sha, carried, left_out)))
+    })();
+    let _ = std::fs::remove_file(&index);
+    r
+}
+
+/// Every local branch of a checkout with work no remote branch has: its
+/// commits, and for the checked-out branch its uncommitted work.
+fn unpushed(dir: &Path, machine: &str) -> Result<Vec<Work>, String> {
     let _ = crate::tools::common::git_t(dir, &["fetch", "-q", "origin"], PUSH_TIMEOUT);
-    let base = lane_branch
-        .map(|b| format!("origin/{b}"))
-        .filter(|b| git(dir, &["rev-parse", "-q", "--verify", b], &[]).is_ok());
-    let range: Vec<String> = match &base {
-        Some(b) => vec![format!("{b}..{sha}")],
-        None => vec![sha.clone(), "--not".into(), "--remotes=origin".into()],
-    };
-    let mut args = vec!["log", "--format=%h %s"];
-    args.extend(range.iter().map(String::as_str));
-    let commits: Vec<String> = git(dir, &args, &[])?.lines().map(str::to_owned).collect();
-    if commits.is_empty() {
-        return Ok(None);
+    let current = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"], &[]).unwrap_or_default();
+    let mut out = Vec::new();
+    for local in git(
+        dir,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        &[],
+    )?
+    .lines()
+    {
+        let tip = git(dir, &["rev-parse", local], &[])?;
+        let (sha, uncommitted, left_out) = if local == current {
+            match snapshot(dir, machine, &tip)? {
+                Some((sha, carried, left)) => (sha, carried, left),
+                None => (tip, Vec::new(), Vec::new()),
+            }
+        } else {
+            (tip, Vec::new(), Vec::new())
+        };
+        let commits: Vec<String> = git(
+            dir,
+            &["log", "--format=%h %s", &sha, "--not", "--remotes=origin"],
+            &[],
+        )?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+        if !commits.is_empty() {
+            out.push(Work {
+                name: local.to_owned(),
+                sha,
+                commits,
+                uncommitted,
+                left_out,
+            });
+        }
     }
-    let dest = format!("{sha}:refs/heads/{branch}");
-    crate::tools::common::git_t(dir, &["push", "-q", "-f", "origin", &dest], PUSH_TIMEOUT)?;
-    Ok(Some(Rescued {
-        branch: branch.to_owned(),
-        sha,
-        base,
-        commits,
-        uncommitted,
-    }))
+    Ok(out)
 }
 
-/// True when `r` carries `lane`.
-fn row_of_lane(r: &Row, lane: &str) -> bool {
-    r.tab.as_deref() == Some(lane) || r.label == lane
+/// Push `sha` to the first rescue branch name from `next` on that is free
+/// or that `sha` fast-forwards: an earlier rescue is never overwritten.
+fn push_rescue(
+    dir: &Path,
+    machine: &str,
+    lane: &str,
+    sha: &str,
+    next: &mut usize,
+) -> Result<String, String> {
+    for _ in 0..32 {
+        let name = fleet::rescue_branch(machine, lane, *next);
+        *next += 1;
+        let dest = format!("{sha}:refs/heads/{name}");
+        match foremain_git::git(["push", "-q", "origin", &dest], Some(dir), PUSH_TIMEOUT) {
+            foremain_git::Outcome::Success(_) => return Ok(name),
+            foremain_git::Outcome::Failed(o)
+                if o.stderr.contains("rejected")
+                    || o.stderr.contains("non-fast-forward")
+                    || o.stderr.contains("fetch first") => {}
+            other => return Err(crate::tools::common::describe("git push", &other)),
+        }
+    }
+    Err(format!("no free rescue branch name for lane {lane}"))
 }
 
-/// Stand down from `lane` (design 45.6): end its session here, push its
-/// unpushed work to rescue branches, and record the rescue. `Ok(None)`
-/// when there was nothing to rescue.
+/// True when `r` carries the lane: its tab or label is the lane's name, or
+/// it is the session the lease named, as lease renewal matches (45.4).
+fn row_of_lane(r: &Row, lane: &str, session: Option<&str>) -> bool {
+    r.tab.as_deref() == Some(lane)
+        || r.label == lane
+        || session.is_some_and(|s| r.session_id == s || r.tab.as_deref() == Some(s))
+}
+
+/// Stand down from `lane` (design 45.6): end its session here, push the
+/// unpushed work of each of its checkouts to rescue branches, and record
+/// the rescue. `Ok(None)` when there was nothing to rescue.
 fn stand_down_lane(
     store: &Store,
     lane: &str,
+    held: &Held,
     rows: &[Row],
     now: i64,
 ) -> Result<Option<Rescue>, String> {
     store.add_stood_down(lane)?;
-    for r in rows.iter().filter(|r| row_of_lane(r, lane)) {
+    let session = held.session.as_deref();
+    let carrying: Vec<&Row> = rows
+        .iter()
+        .filter(|r| row_of_lane(r, lane, session))
+        .collect();
+    for r in &carrying {
         if let Some(pid) = r.pid {
             let _ = Command::new("kill")
                 .arg("-TERM")
@@ -268,68 +377,89 @@ fn stand_down_lane(
         }
     }
     let lease = store.read_lease(lane)?;
-    let lane_branch = lease.as_ref().and_then(|l| l.branches.first().cloned());
     let mut dirs: Vec<PathBuf> = Vec::new();
-    let candidates = std::iter::once(crate::fleet_failover::checkout_dir(store, lane)).chain(
-        rows.iter()
-            .filter(|r| row_of_lane(r, lane))
-            .map(|r| PathBuf::from(&r.cwd)),
-    );
+    let candidates = std::iter::once(crate::fleet_failover::checkout_dir(store, lane))
+        .chain(carrying.iter().map(|r| PathBuf::from(&r.cwd)));
     for d in candidates {
         if let Some(top) = toplevel(&d).filter(|t| !dirs.contains(t)) {
             dirs.push(top);
         }
     }
-    let mut branches = Vec::new();
+    let mut record = store
+        .read_rescue(&store.machine, lane)
+        .unwrap_or_else(|| Rescue {
+            schema_version: fleet::RESCUE_SCHEMA_VERSION,
+            machine: store.machine.clone(),
+            lane: lane.to_owned(),
+            new_owner: String::new(),
+            generation: 0,
+            at: String::new(),
+            branches: Vec::new(),
+        });
+    let mut next = record.branches.len();
+    let mut added = 0;
     for d in &dirs {
-        let name = fleet::rescue_branch(&store.machine, lane, branches.len());
-        if let Some(r) = rescue_checkout(d, &store.machine, lane_branch.as_deref(), &name)? {
-            branches.push(r);
+        for w in unpushed(d, &store.machine)? {
+            let branch = push_rescue(d, &store.machine, lane, &w.sha, &mut next)?;
+            record.branches.push(Rescued {
+                branch,
+                sha: w.sha,
+                local: w.name,
+                commits: w.commits,
+                uncommitted: w.uncommitted,
+                left_out: w.left_out,
+            });
+            added += 1;
         }
     }
-    if branches.is_empty() {
+    if added == 0 {
         return Ok(None);
     }
-    let r = Rescue {
-        schema_version: fleet::RESCUE_SCHEMA_VERSION,
-        machine: store.machine.clone(),
-        lane: lane.to_owned(),
-        new_owner: lease.as_ref().map_or_else(String::new, |l| l.owner.clone()),
-        generation: lease.as_ref().map_or(0, |l| l.generation),
-        at: foremain_core::time::utc_seconds(now),
-        branches,
+    record.new_owner = lease.as_ref().map_or_else(String::new, |l| l.owner.clone());
+    record.generation = lease.as_ref().map_or(0, |l| l.generation);
+    record.at = foremain_core::time::utc_seconds(now);
+    let n = record.branches.len();
+    let fresh = Rescue {
+        branches: record.branches[n - added..].to_vec(),
+        ..record.clone()
     };
-    store.write_rescue(&r)?;
-    Ok(Some(r))
+    store.write_rescue(&record)?;
+    Ok(Some(fresh))
 }
 
 /// The lanes this machine holds as its record and its clone say, before
 /// a sync (design 45.6).
-pub fn held_before_sync(store: &Store) -> BTreeMap<String, u64> {
+pub fn held_before_sync(store: &Store) -> BTreeMap<String, Held> {
     let mut before = store.held();
     for l in store.leases() {
         if l.owner == store.machine {
-            before.entry(l.lane.clone()).or_insert(l.generation);
+            before.entry(l.lane.clone()).or_insert(Held {
+                generation: l.generation,
+                session: l.session.clone(),
+            });
         }
     }
     before
 }
 
 /// The return check after a sync (design 45.6): stand down from each lane
-/// of `before` another machine holds now, and record the lanes held now.
-/// Returns a line per lane stood down. A lane whose rescue fails stays on
-/// the record and is tried again on the next sync.
+/// of `before` that another machine holds now or that has no lease, and
+/// record the lanes held now. A lane held here again leaves the stood-down
+/// set. Returns a line per lane stood down. A lane whose rescue fails stays
+/// on the record and is tried again on the next sync.
 pub fn check_after_sync(
     store: &Store,
-    before: &BTreeMap<String, u64>,
+    before: &BTreeMap<String, Held>,
     rows: &[Row],
     now: i64,
 ) -> Result<Vec<String>, String> {
     let leases = store.leases();
     let mut lines = Vec::new();
-    let mut pending: BTreeMap<String, u64> = BTreeMap::new();
-    for lane in fleet::stand_down(&store.machine, before, &leases) {
-        match stand_down_lane(store, &lane, rows, now) {
+    let mut pending: BTreeMap<String, Held> = BTreeMap::new();
+    let names: Vec<String> = before.keys().cloned().collect();
+    for lane in fleet::stand_down(&store.machine, &names, &leases) {
+        let held = before.get(&lane).cloned().unwrap_or_default();
+        match stand_down_lane(store, &lane, &held, rows, now) {
             Ok(Some(r)) => lines.push(format!(
                 "lane {lane}: {} holds it now; stood down and rescued {} branch(es): {}",
                 if r.new_owner.is_empty() {
@@ -351,15 +481,28 @@ pub fn check_after_sync(
                 lines.push(format!(
                     "lane {lane}: stood down; the rescue failed and is tried again: {e}"
                 ));
-                pending.insert(lane.clone(), before[&lane]);
+                pending.insert(lane.clone(), held);
             }
         }
     }
-    let mut held: BTreeMap<String, u64> = leases
+    let mut held: BTreeMap<String, Held> = leases
         .iter()
         .filter(|l| l.owner == store.machine)
-        .map(|l| (l.lane.clone(), l.generation))
+        .map(|l| {
+            (
+                l.lane.clone(),
+                Held {
+                    generation: l.generation,
+                    session: l.session.clone(),
+                },
+            )
+        })
         .collect();
+    let mut down = store.stood_down();
+    if down.iter().any(|l| held.contains_key(l)) {
+        down.retain(|l| !held.contains_key(l));
+        store.set_stood_down(&down)?;
+    }
     held.extend(pending);
     store.set_held(&held)?;
     if !lines.is_empty() {

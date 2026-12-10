@@ -640,14 +640,17 @@ pub struct Rescued {
     pub branch: String,
     /// The commit pushed.
     pub sha: String,
-    /// The remote branch its commits were counted from, when it has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base: Option<String>,
-    /// Its commits beyond `base` (or beyond every remote branch), `<sha> <subject>`.
+    /// The local branch it rescues.
+    pub local: String,
+    /// Its commits that no remote branch has, `<sha> <subject>`.
     pub commits: Vec<String>,
     /// Files that were not committed, carried in the last commit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncommitted: Vec<String>,
+    /// Uncommitted files left out, as checkpoint leaves them out (36.4):
+    /// names that look like credentials, and files over 10 MB.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
 }
 
 /// The rescue branch of the `n`th checkout (0-based) of `lane` on `machine`.
@@ -659,23 +662,20 @@ pub fn rescue_branch(machine: &str, lane: &str, n: usize) -> String {
     }
 }
 
-/// The lanes `before` held here that this machine must stand down from:
-/// each whose lease is now another machine's, or gone, or at a newer
-/// generation that this machine did not take (design 45.6).
-pub fn stand_down(
-    me: &str,
-    before: &std::collections::BTreeMap<String, u64>,
-    now_leases: &[Lease],
-) -> Vec<String> {
+/// The lanes of `before`, held here at the last sync, that this machine
+/// must stand down from: each whose lease is now another machine's, or
+/// gone (design 45.6). A lane this machine holds now is never one, whatever
+/// its generation.
+pub fn stand_down(me: &str, before: &[String], now_leases: &[Lease]) -> Vec<String> {
     before
         .iter()
-        .filter(|(lane, generation)| {
+        .filter(|lane| {
             now_leases
                 .iter()
                 .find(|l| &l.lane == *lane)
-                .is_none_or(|l| l.owner != me || l.generation < **generation)
+                .is_none_or(|l| l.owner != me)
         })
-        .map(|(lane, _)| lane.clone())
+        .cloned()
         .collect()
 }
 
@@ -917,15 +917,11 @@ mod tests {
     #[test]
     fn a_returning_machine_stands_down_from_lanes_others_hold() {
         let mut mine = take(None, "host-c", "kept", &req(), 0, 60).unwrap().0;
-        mine.generation = 3;
+        mine.generation = 1;
         let moved = take(None, "host-b", "moved", &req(), 0, 60).unwrap().0;
-        let before = std::collections::BTreeMap::from([
-            ("kept".to_owned(), 3),
-            ("moved".to_owned(), 1),
-            ("gone".to_owned(), 1),
-        ]);
+        let before: Vec<String> = ["kept", "moved", "gone"].map(String::from).to_vec();
         let out = stand_down("host-c", &before, &[mine, moved]);
-        assert_eq!(out, vec!["gone".to_owned(), "moved".to_owned()]);
+        assert_eq!(out, vec!["moved".to_owned(), "gone".to_owned()]);
         assert_eq!(rescue_branch("host-c", "x", 0), "rescue/host-c/x");
         assert_eq!(rescue_branch("host-c", "x", 1), "rescue/host-c/x-2");
     }

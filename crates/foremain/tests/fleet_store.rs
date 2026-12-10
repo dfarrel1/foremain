@@ -680,6 +680,7 @@ fn project(base: &Path) -> PathBuf {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // one return, silence to fold, read top to bottom
 fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in() {
     let t = tempfile::tempdir().unwrap();
     let remote = bare_remote(t.path());
@@ -711,6 +712,51 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
         ],
     );
     std::fs::write(work.join("notes.txt"), "the rest\n").unwrap();
+    std::fs::write(work.join(".env"), "TOKEN=x\n").unwrap();
+    // A second local branch with its own unpushed commit.
+    git(&work, &["branch", "side", "HEAD~1"]);
+    let side = work.join("../side-wt");
+    git(
+        &work,
+        &["worktree", "add", "-q", side.to_str().unwrap(), "side"],
+    );
+    std::fs::write(side.join("side.txt"), "s\n").unwrap();
+    git(&side, &["add", "side.txt"]);
+    git(
+        &side,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "side work",
+        ],
+    );
+    // An earlier rescue on the remote that must not be overwritten.
+    let earlier = git_out(
+        &work,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit-tree",
+            "HEAD^{tree}",
+            "-m",
+            "earlier rescue",
+        ],
+    );
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{}:refs/heads/rescue/host-c/fix-x", earlier.trim()),
+        ],
+    );
 
     // host-c falls silent; host-a moves the lane to itself.
     c.write_own(&heartbeat("host-c", now() - 13 * 3600));
@@ -732,22 +778,48 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
     let (code, out, err) = c.run(&["fleet", "sync"]);
     assert_eq!(code, 0, "{err}");
     assert!(
-        out.contains("lane fix-x: host-a holds it now; stood down and rescued 1 branch(es): rescue/host-c/fix-x"),
+        out.contains("lane fix-x: host-a holds it now; stood down and rescued 2 branch(es)"),
         "{out}"
     );
-    let log = git_out(&project, &["log", "--format=%s", "rescue/host-c/fix-x"]);
-    assert!(
-        log.starts_with("rescue: uncommitted work on host-c\nhalf of the fix\n"),
-        "{log}"
-    );
-    let files = git_out(
+    // The earlier rescue branch still has its commit; this machine's
+    // branches went to the next free names, side and track/x alike.
+    let earlier = git_out(
         &project,
-        &["ls-tree", "-r", "--name-only", "rescue/host-c/fix-x"],
+        &["log", "-1", "--format=%s", "rescue/host-c/fix-x"],
     );
+    assert_eq!(earlier.trim(), "earlier rescue");
+    let record = std::fs::read_to_string(c.clone_dir().join("rescues/host-c/fix-x.yaml")).unwrap();
+    let mut track_branch = String::new();
+    for part in record.split("- branch: ").skip(1) {
+        let branch = part.lines().next().unwrap().to_owned();
+        let local = part
+            .split("local: ")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned();
+        let log = git_out(&project, &["log", "--format=%s", &branch]);
+        if local == "track/x" {
+            assert!(
+                log.starts_with("rescue: uncommitted work on host-c\nhalf of the fix\n"),
+                "{log}"
+            );
+            track_branch = branch;
+        } else {
+            assert_eq!(local, "side");
+            assert!(log.starts_with("side work\n"), "{log}");
+        }
+    }
+    let files = git_out(&project, &["ls-tree", "-r", "--name-only", &track_branch]);
     assert!(
         files.contains("notes.txt") && files.contains("done.txt"),
         "{files}"
     );
+    // A file named like a credential is left out, and recorded.
+    assert!(!files.contains(".env"), "{files}");
+    assert!(record.contains("left_out:\n  - .env"), "{record}");
     let down =
         std::fs::read_to_string(c.root.join("state/foremain/fleet-stood-down.json")).unwrap();
     assert!(down.contains("fix-x"), "{down}");
@@ -761,7 +833,7 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
     assert_eq!(a.run(&["fleet", "sync"]).0, 0);
     let (_, out, _) = a.run(&["fleet", "status"]);
     assert!(
-        out.contains("rescue rescue/host-c/fix-x: lane fix-x from host-c, 2 commit(s), not folded in by host-a"),
+        out.contains("lane fix-x from host-c, 2 commit(s), not folded in by host-a"),
         "{out}"
     );
     let (code, _, err) = c.run(&["lane", "fold", "fix-x"]);
@@ -769,7 +841,16 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
     assert!(err.contains("host-a holds lane fix-x"), "{err}");
     let (code, out, err) = a.run(&["lane", "fold", "fix-x"]);
     assert_eq!(code, 0, "{err}");
-    assert!(out.contains("1 rescue branch(es) marked folded"), "{out}");
+    assert!(out.contains("2 rescue branch(es) marked folded"), "{out}");
     let (_, out, _) = a.run(&["fleet", "status"]);
     assert!(!out.contains("rescue rescue/"), "{out}");
+
+    // The lane comes back to host-c: it is no longer stood down.
+    assert_eq!(a.run(&["lane", "release", "fix-x"]).0, 0);
+    let (code, _, err) = c.run(&["lane", "take", "fix-x"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(c.run(&["fleet", "sync"]).0, 0);
+    let down =
+        std::fs::read_to_string(c.root.join("state/foremain/fleet-stood-down.json")).unwrap();
+    assert!(!down.contains("fix-x"), "{down}");
 }
