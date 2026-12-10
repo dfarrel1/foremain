@@ -490,19 +490,14 @@ fn send_spans(ctx: &super::ctx::Ctx, spans: &[crate::otel::span::Span]) {
     if spans.is_empty() {
         return;
     }
-    let config_dir = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), std::path::PathBuf::from);
-    let Some(base) = crate::otel::send::endpoint(
-        |k| ctx.env.get(k).map(str::to_owned),
-        Some(&config_dir.join("foremain")),
-    ) else {
+    let config_dir = ctx.env.paths().config().ok();
+    let Some(base) =
+        crate::otel::send::endpoint(|k| ctx.env.get(k).map(str::to_owned), config_dir.as_deref())
+    else {
         return;
     };
-    let party = foremain_bus::location::load_config(&foremain_bus::Env::from_process())
-        .map_or_else(|_| String::new(), |c| c.party);
+    let party =
+        foremain_bus::location::load_config(&ctx.env).map_or_else(|_| String::new(), |c| c.party);
     let sender = crate::otel::send::Sender::new(&base, Duration::from_secs(10));
     if let Err(e) = sender.post(
         "/v1/traces",

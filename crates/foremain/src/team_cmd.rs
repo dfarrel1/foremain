@@ -840,11 +840,6 @@ fn departure_ask(
 /// person who removes them from the directory, or who rejoins the
 /// organization, clears it. Returns the lines for the keeper's log.
 pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
-    let config_dir = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
     if !membership_check_on(&crate::user_config::load(ctx.env.vars()).or_default()) {
         return Vec::new();
     }
@@ -853,8 +848,8 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
     if std::fs::read_to_string(&mark).is_ok_and(|t| t.trim() == today) {
         return Vec::new();
     }
-    let Ok(text) =
-        std::fs::read_to_string(config_dir.join("foremain/converged/team/directory.json"))
+    let Some(text) = crate::sessions::ask_sync::directory_path(&ctx.env)
+        .and_then(|p| std::fs::read_to_string(p).ok())
     else {
         return Vec::new();
     };
@@ -988,8 +983,9 @@ fn published_keys(
     })
 }
 
-/// The public key this checkout signs commits with (`user.signingkey`).
-fn own_signing_key(state: &Path) -> Result<String, String> {
+/// The public key this checkout signs commits with (`user.signingkey`); a
+/// `~/` path is under `HOME` in `vars`.
+fn own_signing_key(state: &Path, vars: &Vars) -> Result<String, String> {
     let v = git(state, &["config", "user.signingkey"]).map_err(|_| {
         "no user.signingkey in this checkout's git config, so nothing here can sign the change\n  fix: git config gpg.format ssh; git config user.signingkey <key>".to_owned()
     })?;
@@ -998,9 +994,9 @@ fn own_signing_key(state: &Path) -> Result<String, String> {
         return Ok(k);
     }
     let path = match v.strip_prefix("~/") {
-        Some(rest) => {
-            std::env::var("HOME").map_or_else(|_| PathBuf::from(&v), |h| Path::new(&h).join(rest))
-        }
+        Some(rest) => vars
+            .get("HOME")
+            .map_or_else(|| PathBuf::from(&v), |h| Path::new(h).join(rest)),
         None => PathBuf::from(&v),
     };
     let read = |p: &Path| std::fs::read_to_string(p).ok();
@@ -1021,8 +1017,8 @@ fn own_signing_key(state: &Path) -> Result<String, String> {
 
 /// Refuse a signers file that would not hold this checkout's own signing
 /// key: the next change to the state repo could not be verified.
-fn keeps_own_key(state: &Path, text: &str) -> Result<(), String> {
-    let mine = own_signing_key(state)?;
+fn keeps_own_key(state: &Path, text: &str, vars: &Vars) -> Result<(), String> {
+    let mine = own_signing_key(state, vars)?;
     if foremain_core::team::signer_keys(text)
         .values()
         .any(|ks| ks.contains(&mine))
@@ -1060,7 +1056,7 @@ fn follow_signers(
         Vec::new()
     };
     let new = foremain_core::team::signers_with(&text, handle, &keys);
-    keeps_own_key(state, &new)?;
+    keeps_own_key(state, &new, vars)?;
     Ok(Some((rel, new)))
 }
 
@@ -1107,7 +1103,7 @@ fn signers(m: &ArgMatches, vars: &Vars) -> Result<String, String> {
             ));
         }
     }
-    keeps_own_key(&state, &new)?;
+    keeps_own_key(&state, &new, vars)?;
     if old == new {
         out.push_str("  unchanged\n");
         return Ok(out);

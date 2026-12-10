@@ -273,7 +273,9 @@ pub fn load_config(user: &crate::user_config::Loaded) -> Result<SessionsConfig, 
 
 impl Ctx {
     /// The unit that runs `bin` as `svc` on this computer (launchd when
-    /// `macos`, else systemd), writing standard error to `log`.
+    /// `macos`, else systemd), writing standard error to `log`. Fails when
+    /// there is no config directory (neither `XDG_CONFIG_HOME` nor `HOME` is
+    /// an absolute path).
     pub fn service_unit(
         &self,
         svc: &foremain_sys::service::Service,
@@ -281,15 +283,14 @@ impl Ctx {
         bin: &Path,
         uid: u32,
         log: PathBuf,
-    ) -> foremain_sys::service::Unit {
+    ) -> Result<foremain_sys::service::Unit, String> {
         use foremain_sys::service::{Manager, Place};
-        let config = self
-            .env
-            .get("XDG_CONFIG_HOME")
-            .filter(|s| s.starts_with('/'))
-            .map_or_else(|| self.home.join(".config"), PathBuf::from);
+        let paths = self.env.paths();
+        let config = paths
+            .base(foremain_sys::paths::Base::Config)
+            .map_err(|e| e.to_string())?;
         let uid = uid.to_string();
-        foremain_sys::service::unit(
+        Ok(foremain_sys::service::unit(
             svc,
             if macos {
                 Manager::Launchd
@@ -300,11 +301,11 @@ impl Ctx {
             log,
             &Place {
                 home: &self.home,
-                config: &config,
+                config,
                 uid: &uid,
             },
             |k| self.env.get(k).map(str::to_owned),
-        )
+        ))
     }
 
     /// The process's own surroundings.

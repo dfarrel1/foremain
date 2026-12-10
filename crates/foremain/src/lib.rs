@@ -430,7 +430,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Scan agent configuration of every installed harness",
         verbs: &[],
         command: |_| scan_cmd::command(),
-        run: |m, _, io| Code::Injected(scan_cmd::run(m, io)),
+        run: |m, ctx, io| Code::Injected(scan_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "converge",
@@ -558,7 +558,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Check the runtime priors catalog against the agent CLIs, tools and layers it describes (design 44)",
         verbs: &["list", "run"],
         command: |_| canary_cmd::command(),
-        run: |m, _, io| Code::Injected(canary_cmd::run(m, io)),
+        run: |m, ctx, io| Code::Injected(canary_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "lab",

@@ -219,12 +219,10 @@ fn audit(
 /// in the user config or the applied team directory, remove what is older
 /// and write the audit line. Returns the line for the keeper's log.
 pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
-    let config = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from)
-        .join("foremain");
+    // No config directory: no period can be set, so nothing to do.
+    let Ok(config) = ctx.env.paths().config() else {
+        return None;
+    };
     let found = period(None, &crate::user_config::load(ctx.env.vars()), &config);
     if matches!(found, Ok(None)) {
         return None;

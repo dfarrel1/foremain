@@ -332,13 +332,16 @@ fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths, io: &mut crate::r
         |_| ctx.state.join("serve/serve.log"),
         |s| s.join("serve/serve.log"),
     );
-    let unit = ctx.service_unit(
+    let unit = match ctx.service_unit(
         &foremain_sys::service::SERVE,
         macos,
         &bin,
         crate::sessions::uid(),
         log,
-    );
+    ) {
+        Ok(u) => u,
+        Err(e) => return fail(io.err, " service", &e),
+    };
     let apply = vm
         .try_get_one::<bool>("apply")
         .ok()

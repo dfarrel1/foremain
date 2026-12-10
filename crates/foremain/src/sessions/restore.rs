@@ -284,12 +284,8 @@ fn resume_entries(
 /// 36.5): `${XDG_CONFIG_HOME}/foremain/op-service-account.token`, used only
 /// when no one but its owner can read it.
 pub fn op_token_file(ctx: &Ctx, notes: &mut Vec<String>) -> Option<String> {
-    let base = ctx
-        .env
-        .first(&["XDG_CONFIG_HOME"])
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
-    usable_token(&base.join("foremain/op-service-account.token"), notes)
+    let config = ctx.env.paths().config().ok()?;
+    usable_token(&config.join("op-service-account.token"), notes)
 }
 
 /// `f` when it exists and no one but its owner can read it.

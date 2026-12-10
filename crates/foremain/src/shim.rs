@@ -11,6 +11,7 @@
 //! a missing command.
 
 use foremain_sys::ctx::Vars;
+use foremain_sys::paths::{self, Base};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,13 +27,12 @@ fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// `${XDG_DATA_HOME:-$HOME/.local/share}/foremain`.
+/// `${XDG_DATA_HOME:-$HOME/.local/share}/foremain`, by the
+/// `foremain_sys::paths` rule: a relative value of either is ignored.
 pub fn data_dir(xdg_data: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    match (xdg_data.filter(|s| s.starts_with('/')), home) {
-        (Some(x), _) => Some(Path::new(x).join("foremain")),
-        (None, Some(h)) if !h.is_empty() => Some(Path::new(h).join(".local/share/foremain")),
-        _ => None,
-    }
+    paths::resolve(Base::Data, xdg_data, home)
+        .path
+        .map(|d| d.join(paths::APP))
 }
 
 /// The shim directory for the process's environment.
@@ -42,7 +42,7 @@ pub fn shim_dir() -> Option<PathBuf> {
 
 /// The shim directory these variables name.
 pub fn shim_dir_in(vars: &Vars) -> Option<PathBuf> {
-    data_dir(vars.raw("XDG_DATA_HOME"), vars.raw("HOME")).map(|d| d.join("shim"))
+    vars.paths().data().ok().map(|d| d.join("shim"))
 }
 
 fn is_executable(p: &Path) -> bool {
@@ -245,5 +245,6 @@ mod tests {
             Some(PathBuf::from("/h/.local/share/foremain"))
         );
         assert_eq!(data_dir(None, None), None);
+        assert_eq!(data_dir(None, Some("rel-home")), None);
     }
 }

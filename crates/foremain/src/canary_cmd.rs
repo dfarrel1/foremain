@@ -79,10 +79,10 @@ pub fn command() -> Command {
 }
 
 /// Run `foremain canary <verb>`.
-pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+pub fn run(m: &ArgMatches, rctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match m.subcommand() {
         Some(("list", lm)) => list(lm, io),
-        Some(("run", rm)) => run_canaries(rm, io),
+        Some(("run", rm)) => run_canaries(rm, &rctx.vars, io),
         _ => 2,
     }
 }
@@ -190,7 +190,11 @@ pub struct Ctx {
     pub foremain: PathBuf,
 }
 
-fn run_canaries(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+fn run_canaries(
+    m: &ArgMatches,
+    vars: &foremain_sys::ctx::Vars,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let mut c = match load(m) {
         Ok(c) => c,
         Err(e) => {
@@ -223,7 +227,7 @@ fn run_canaries(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
         transcripts: m
             .get_one::<String>("transcripts")
             .map(PathBuf::from)
-            .or_else(default_transcripts),
+            .or_else(|| default_transcripts(vars)),
         pools: m.get_one::<String>("pools").map(PathBuf::from),
         foremain: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("foremain")),
     };
@@ -286,9 +290,9 @@ pub fn run_one(name: &str, ctx: &Ctx) -> Outcome {
 
 type Check = (Verdict, String, Option<String>);
 
-fn default_transcripts() -> Option<PathBuf> {
+fn default_transcripts(vars: &foremain_sys::ctx::Vars) -> Option<PathBuf> {
     foremain_adapters::Harness::ClaudeCode
-        .config_dir(&|k| std::env::var(k).ok())
+        .config_dir(&|k| vars.get(k).map(str::to_owned))
         .map(|d| d.join("projects"))
 }
 

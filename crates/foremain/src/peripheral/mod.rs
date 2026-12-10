@@ -165,13 +165,19 @@ fn resources_cmd(m: &ArgMatches) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            let unit = ctx.service_unit(
+            let unit = match ctx.service_unit(
                 &foremain_sys::service::RESOURCES_WATCH,
                 cfg!(target_os = "macos"),
                 &bin,
                 crate::sessions::uid(),
                 ctx.state.join("resources-watch.log"),
-            );
+            ) {
+                Ok(u) => u,
+                Err(e) => {
+                    eprintln!("foremain peripheral resources service: {e}");
+                    return ExitCode::from(2);
+                }
+            };
             crate::sessions::unit_verb(
                 ctx.env.vars(),
                 "peripheral resources service",
@@ -368,11 +374,7 @@ pub fn run_fleet(
     otel: bool,
 ) -> Result<FleetRun, String> {
     let ctx = crate::sessions::ctx::Ctx::from_process()?;
-    let config_dir = ctx
-        .env
-        .get("XDG_CONFIG_HOME")
-        .filter(|s| s.starts_with('/'))
-        .map_or_else(|| ctx.home.join(".config"), PathBuf::from);
+    let config_dir = ctx.env.paths().config().ok();
     let mut exec = exec_targets(&crate::user_config::load(ctx.env.vars()).or_default());
     for e in extra_exec {
         let (k, v) = e
@@ -398,7 +400,7 @@ pub fn run_fleet(
     if otel
         && let Some(base) = crate::otel::send::endpoint(
             |k| ctx.env.get(k).map(str::to_owned),
-            Some(&config_dir.join("foremain")),
+            config_dir.as_deref(),
         )
     {
         let taken: Vec<telemetry::Taken<'_>> = got
@@ -413,7 +415,7 @@ pub fn run_fleet(
             })
             .collect();
         let now_ns = u64::try_from(ctx.now).unwrap_or(0) * 1_000_000_000;
-        let party = foremain_bus::location::load_config(&foremain_bus::Env::from_process())
+        let party = foremain_bus::location::load_config(&ctx.env)
             .map_or_else(|_| String::new(), |c| c.party);
         let sender = crate::otel::send::Sender::new(&base, Duration::from_secs(10));
         let sent = sender

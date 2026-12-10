@@ -13,6 +13,7 @@ use clap::{Arg, ArgMatches, Command};
 use std::collections::BTreeMap;
 
 use foremain_core::config_scan::{self, Finding, Origin, Pins, Scope};
+use foremain_sys::paths::Paths;
 
 use crate::hook::facts;
 
@@ -61,20 +62,11 @@ const USER: &[&str] = &[
 const PROJECT_SKILLS: &[&str] = &[".claude/skills", ".agents/skills"];
 const USER_SKILLS: &[&str] = &[".claude/skills", ".agents/skills", ".gemini/config/skills"];
 
-/// foremAIn's config directory: `$XDG_CONFIG_HOME/foremain`, else
-/// `~/.config/foremain`.
-fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .map(|c| c.join("foremain"))
-}
-
-/// The person's pins. No file pins nothing; a file that cannot be read or
-/// parsed is an error, so a broken lock never passes as an empty one.
-fn load_pins() -> Result<Pins, String> {
-    let Some(path) = config_dir().map(|d| d.join(config_scan::SKILLS_LOCK)) else {
+/// The person's pins, in foremAIn's config directory. No file (or no
+/// config directory) pins nothing; a file that cannot be read or parsed is an
+/// error, so a broken lock never passes as an empty one.
+fn load_pins(paths: &Paths) -> Result<Pins, String> {
+    let Ok(path) = paths.config().map(|d| d.join(config_scan::SKILLS_LOCK)) else {
         return Ok(Pins::new());
     };
     match std::fs::read_to_string(&path) {
@@ -123,15 +115,14 @@ fn origin(dir: &Path, name: &str, hash: &str) -> Origin {
 
 /// The skill-unpinned findings for every skill installed where a harness
 /// loads skills.
-fn unpinned(pins: &Pins) -> Vec<Finding> {
+fn unpinned(pins: &Pins, cwd: &Path, home: Option<&Path>) -> Vec<Finding> {
     let mut roots: Vec<(PathBuf, String)> = Vec::new();
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if let Some(tree) = facts::tree_of(&cwd) {
+    if let Some(tree) = facts::tree_of(cwd) {
         for rel in PROJECT_SKILLS {
             roots.push((tree.toplevel.join(rel), (*rel).to_owned()));
         }
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = home {
         for rel in USER_SKILLS {
             roots.push((home.join(rel), format!("~/{rel}")));
         }
@@ -208,7 +199,7 @@ fn expand(path: &Path, shown: &str, scope: Scope, out: &mut Vec<Target>) {
     }
 }
 
-fn targets(paths: &[String]) -> Vec<Target> {
+fn targets(paths: &[String], cwd: &Path, home: Option<&Path>) -> Vec<Target> {
     let mut out = Vec::new();
     if !paths.is_empty() {
         for p in paths {
@@ -216,13 +207,12 @@ fn targets(paths: &[String]) -> Vec<Target> {
         }
         return out;
     }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if let Some(tree) = facts::tree_of(&cwd) {
+    if let Some(tree) = facts::tree_of(cwd) {
         for rel in PROJECT {
             expand(&tree.toplevel.join(rel), rel, Scope::Project, &mut out);
         }
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = home {
         for rel in USER {
             expand(&home.join(rel), &format!("~/{rel}"), Scope::User, &mut out);
         }
@@ -231,7 +221,9 @@ fn targets(paths: &[String]) -> Vec<Target> {
 }
 
 /// Run `foremain scan`.
-pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let xdg = ctx.vars.paths();
+    let home = xdg.home();
     let paths: Vec<String> = m
         .get_many::<String>("paths")
         .map_or_else(Vec::new, |v| v.cloned().collect());
@@ -245,7 +237,7 @@ pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
         }
     }
     let pins = if paths.is_empty() {
-        match load_pins() {
+        match load_pins(&xdg) {
             Ok(p) => Some(p),
             Err(e) => {
                 crate::say!(
@@ -258,7 +250,7 @@ pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     } else {
         None
     };
-    let targets = targets(&paths);
+    let targets = targets(&paths, &ctx.cwd, home);
     let mut findings: Vec<Finding> = Vec::new();
     let mut read = 0;
     for t in &targets {
@@ -276,7 +268,7 @@ pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
         findings.extend(config_scan::scan(&t.shown, &text, t.scope));
     }
     if let Some(pins) = &pins {
-        findings.extend(unpinned(pins));
+        findings.extend(unpinned(pins, &ctx.cwd, home));
     }
     if m.get_flag("json") {
         match serde_json::to_string_pretty(&findings) {

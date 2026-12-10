@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use foremain_adapters::codex;
+use foremain_adapters::{Harness, HarnessExt as _, codex};
 use foremain_core::doctor::{Check, Status};
 use serde_json::Value;
 
@@ -201,10 +201,8 @@ pub fn facts(env: &dyn Fn(&str) -> Option<String>, cwd: &Path) -> Facts {
     if version.is_none() {
         return Facts::default();
     }
-    let home = env("CODEX_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".codex")))
+    let home = Harness::Codex
+        .config_dir(env)
         .unwrap_or_else(|| PathBuf::from(".codex"));
     let user = home.join("hooks.json");
     let repo_hooks = crate::hook::facts::tree_of(cwd).map(|t| {
