@@ -85,6 +85,8 @@ pub struct HarnessSpec {
     pub config_dir: Option<ConfigDir>,
     /// How foremAIn starts the harness; `None` where it does not yet.
     pub launch: Option<Launch>,
+    /// The instruction files the harness loads from a project folder.
+    pub project_instructions: &'static [&'static str],
 }
 
 /// The spec of `h`'s adapter.
