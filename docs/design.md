@@ -3953,7 +3953,7 @@ The session keeper, each pass, and `foremain drive tick` read requests (topic `d
 | Command | Does |
 |---|---|
 | `foremain drive grant <principal> --repo <name> --harness <h> --account <name> --max-mode <m> --max-turns <n> --max-budget-usd <x> --max-sessions <n> --expires <time>` | Writes a grant on the holder; an audit line |
-| `foremain drive revoke <principal> [--stop]` | Removes the grant; `--stop` also stops that principal's running sessions |
+| `foremain drive revoke <principal> [--stop]` | Removes the grant; `--stop` also stops that principal's running sessions and posts each stop on `drive-result` (`state: stopped`, `by: revoke`) |
 | `foremain drive list` | The grants and the driven sessions |
 | `foremain drive start --on <holder> --repo <name> --harness <h> --account <name> --brief <file\|->` | Sends a signed `start` |
 | `foremain drive send <session> <text>`, `foremain drive stop <session>` | Sends a signed `send` or `stop` |
@@ -3969,11 +3969,11 @@ What the written holder does, and the choices it makes where 42.2 leaves room:
 | On the bus | A request is posted byte for byte (it carries nothing redaction would change: `check_text`); outcomes and state changes are posted through the bus's redaction |
 | Start | `foremain track start d-<nonce> --no-launch` in the granted repository, then `claude -p --session-id <id> --permission-mode plan\|default\|acceptEdits --max-turns N --max-budget-usd X` with `CLAUDE_CONFIG_DIR` set to the account's directory (`~/.claude` for `default`, `~/.claude-acct-<name>`), or `codex exec --sandbox read-only\|workspace-write -C <worktree>` with `CODEX_HOME`; the process runs in its own process group with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` removed from its environment |
 | Send | Claude Code only: the text waits until the current run ends, then `claude -p --resume <id>` runs it with the same caps |
-| Stop and revoke | `TERM` to the session's process group; `revoke --stop` does so for every running session of the principal |
+| Stop and revoke | `TERM` to the session's process group; `revoke --stop` does so for every running session of the principal. Every end of a session is a `drive-result` line: `exited` when the harness ends by itself, `stopped` with `by: stop` or `by: revoke` when it is stopped |
 | Ask first | A start from a grant with `ask_first`, or from another party, is held until `foremain drive approve <request id>` on the holder, which decides it again against the grant as it is then |
 | Audit | One `audit.jsonl` line per request (`kind: drive`, the principal, the request's SHA-256, the outcome), per grant and per revoke |
 
-The two-computer test runs two `abusd` daemons of one party over mutual TLS on 127.0.0.1 and a stand-in `claude`: no grant, nothing starts; with a grant the session starts under the account's directory in a track worktree with the requested caps; the account file's content and the account directory's name are on neither bus; the outcome reaches the sender; a resent envelope is refused as a replay; `revoke --stop` ends the session and later requests start nothing.
+The two-computer test runs two `abusd` daemons of one party over mutual TLS on 127.0.0.1 and a stand-in `claude`: no grant, nothing starts; with a grant the session starts under the account's directory in a track worktree with the requested caps; the account file's content and the account directory's name are on neither bus; the outcome reaches the sender; a resent envelope is refused as a replay; `revoke --stop` ends the session, the stop reaches the sender's `drive follow`, and later requests start nothing.
 
 ### 42.5 From a phone
 

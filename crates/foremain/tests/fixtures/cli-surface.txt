@@ -149,7 +149,7 @@ foremain forge note review  json:-  <COMMIT> --state= --push --remote=
 foremain forge note check  json:-  <COMMIT> --name= --state= --push --remote=
 foremain drive  json:-
 foremain drive grant  json:-  <principal> --repo= --harness= --account= --max-mode= --max-turns= --max-budget-usd= --max-sessions= --expires= --ask-first
-foremain drive revoke  json:-  <principal> --stop
+foremain drive revoke  json:-  <principal> --stop --bus=
 foremain drive list  json:-
 foremain drive start  json:-  --on= --repo= --harness= --account= --brief= --mode= --max-turns= --max-budget-usd= --bus=
 foremain drive send  json:-  --on= <session> <text> --bus=
