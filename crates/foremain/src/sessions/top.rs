@@ -25,6 +25,7 @@ use foremain_core::peripheral_resources::{Level, Resources};
 
 use super::accounts::{self, Cache};
 use super::ctx::{Ctx, SessionsConfig};
+use super::limits;
 
 /// The palette, one colour per computer in display order.
 pub const PALETTE: [Color; 5] = [
@@ -449,6 +450,46 @@ fn job_line(
     Line::from(spans)
 }
 
+/// Accounts on one computer at [`limits::EARLY_ASK_PCT`] or more whose
+/// sessions have no other account with room there: the accounts the
+/// keeper's early ask names (design 31.9). `count` gives the sessions on
+/// an account. Which accounts share `projects/` is not known from here, so
+/// every account counts as a place to move.
+fn nowhere_to_move(c: &Cache, count: impl Fn(&str) -> usize) -> std::collections::BTreeSet<String> {
+    let rooms = limits::rooms_counted(c, count);
+    limits::early_asks(
+        &rooms,
+        foremain_core::capacity::SignIn::PerDirectory,
+        &foremain_core::capacity::Policy::default(),
+        |_| None,
+    )
+    .into_iter()
+    .map(|(name, _, _)| name)
+    .collect()
+}
+
+/// A session's name in the accounts table: its label, else the start of
+/// its id.
+fn row_name(r: &Row) -> String {
+    if r.label.is_empty() {
+        r.session_id.chars().take(8).collect()
+    } else {
+        r.label.clone()
+    }
+}
+
+/// `text` cut to `w` characters, the last one `…` when cut.
+fn fit(text: &str, w: usize) -> String {
+    if text.chars().count() <= w {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(w.saturating_sub(1)).collect();
+    if w > 0 {
+        out.push('…');
+    }
+    out
+}
+
 /// The accounts table: one line per account, every computer, sessions
 /// counted from the rows on screen; a used-up limit in red with its reset.
 #[allow(clippy::too_many_lines)]
@@ -505,6 +546,13 @@ fn account_lines(st: &TopState, colors: &BTreeMap<String, Color>, w: usize) -> V
         .max()
         .unwrap_or(10);
     for c in caches {
+        let rows_on = |name: &str| -> Vec<&Row> {
+            st.rows
+                .iter()
+                .filter(|r| r.machine == c.machine && r.account.as_deref() == Some(name))
+                .collect()
+        };
+        let nowhere = nowhere_to_move(c, |name| rows_on(name).len());
         if c.accounts.is_empty() {
             out.push(Line::from(vec![
                 Span::raw("    "),
@@ -517,17 +565,15 @@ fn account_lines(st: &TopState, colors: &BTreeMap<String, Color>, w: usize) -> V
             continue;
         }
         for a in &c.accounts {
-            let n = st
-                .rows
-                .iter()
-                .filter(|r| r.machine == c.machine && r.account.as_deref() == Some(a.name.as_str()))
-                .count();
+            let on = rows_on(&a.name);
+            let n = on.len();
             let maxed = accounts::maxed_reason(a);
             let usage = usage_of(a);
+            let names: Vec<String> = on.iter().map(|r| row_name(r)).collect();
             let sessions = match n {
                 0 => "no sessions".to_owned(),
-                1 => "1 session".to_owned(),
-                n => format!("{n} sessions"),
+                1 => format!("1 session: {}", names.join(", ")),
+                n => format!("{n} sessions: {}", names.join(", ")),
             };
             let uw = usage_w
                 .min(w.saturating_sub(4 + mw + 2 + nw + 2 + 2 + 12))
@@ -560,8 +606,22 @@ fn account_lines(st: &TopState, colors: &BTreeMap<String, Color>, w: usize) -> V
                 Span::raw("  "),
                 Span::styled(pad(&usage, uw), style),
                 Span::raw("  "),
-                Span::styled(sessions, dim()),
             ]));
+            let used = 4 + mw + 2 + nw + 2 + uw + 2;
+            let room = w.saturating_sub(used);
+            let last = out.last_mut().expect("the line just pushed");
+            if nowhere.contains(&a.name) {
+                let flag = format!("{}%+ · nowhere to move  ", limits::EARLY_ASK_PCT);
+                let flag = fit(&flag, room);
+                let left = room.saturating_sub(flag.chars().count());
+                last.spans.push(Span::styled(
+                    flag,
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                ));
+                last.spans.push(Span::styled(fit(&sessions, left), dim()));
+            } else {
+                last.spans.push(Span::styled(fit(&sessions, room), dim()));
+            }
         }
     }
     out
@@ -1257,6 +1317,51 @@ mod tests {
 
     /// The recorded fixture: three computers' `top --json` documents, as the
     /// view reads them over SSH.
+    #[test]
+    fn the_accounts_table_names_each_accounts_sessions_and_flags_nowhere_to_move() {
+        let mut st = fixture();
+        st.accounts = vec![serde_json::from_str(r#"{"schema":"accounts.v1","machine":"laptop","collected_at":1,"accounts":[
+            {"harness":"claude-code","account":"a@example.com","home":"/h/.claude","sessions":[],"name":"default","usage_at":1,
+             "limits":[{"name":"5h","used_percent":40.0,"maxed":false,"resets":"","seen_at":1},{"name":"week","used_percent":85.0,"maxed":false,"resets":"","seen_at":1}]},
+            {"harness":"claude-code","account":"b@example.com","home":"/h/.claude-acct-b","sessions":[],"name":"b","usage_at":1,
+             "limits":[{"name":"5h","used_percent":10.0,"maxed":false,"resets":"","seen_at":1},{"name":"week","used_percent":93.0,"maxed":false,"resets":"","seen_at":1}]}]}"#).unwrap()];
+        // The fixture's laptop sessions run on `default`.
+        let names: Vec<String> = st
+            .rows
+            .iter()
+            .filter(|r| r.machine == "laptop" && r.account.as_deref() == Some("default"))
+            .map(row_name)
+            .collect();
+        assert!(names.len() >= 2, "{names:?}");
+        let text: Vec<String> = account_lines(&st, &BTreeMap::new(), 240)
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        let default = text.iter().find(|l| l.contains("default")).unwrap();
+        // Week and 5-hour use, the sessions by name, and the early-ask flag:
+        // b is past the ceiling (90%), so default's sessions have nowhere to go.
+        assert!(
+            default.contains("85") && default.contains("40"),
+            "{default}"
+        );
+        assert!(
+            default.contains(&format!("{} sessions: ", names.len())),
+            "{default}"
+        );
+        for n in &names {
+            assert!(default.contains(n.as_str()), "{n} in {default}");
+        }
+        assert!(default.contains("nowhere to move"), "{default}");
+        let b = text.iter().find(|l| l.contains(" b ")).unwrap();
+        assert!(b.contains("no sessions") && !b.contains("nowhere"), "{b}");
+        // A narrow terminal cuts the list, never the line's start.
+        let narrow: Vec<String> = account_lines(&st, &BTreeMap::new(), 70)
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        assert!(narrow.iter().all(|l| l.chars().count() <= 70), "{narrow:?}");
+    }
+
     fn fixture() -> TopState {
         let mut st = TopState {
             me: "laptop".into(),

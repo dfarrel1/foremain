@@ -2708,7 +2708,8 @@ An account directory's usage belongs to the account signed in when it was read. 
 | Gauges `foremain.capacity.used` and `foremain.capacity.available` | Per account, provider and runner, at each keeper pass | designed |
 | Idle capacity while unblocked backlog exists | A gauge, and one bus line when it lasts 30 minutes | designed |
 | Review reports | Utilization, the named bottleneck and time lost to limits, in the 24-hour and 1-week reports beside token use (24) and drift (30.5) | designed |
-| `foremain top` | Headroom per account and runner in the accounts table; a flag on a computer whose capacity is idle while ready work waits | designed |
+| `foremain top` | The accounts table (`u`): every account on every computer with each window's use (five-hour, week), the sessions on it by name, and "80%+ · nowhere to move" on an account the keeper's early ask names (31.9) | written |
+| `foremain top`, runners | Headroom per runner; a flag on a computer whose capacity is idle while ready work waits | designed |
 | Bus | One line per resume, continue, wait and sign-in ask, topic `capacity` | written |
 
 ### 31.8 Build order
