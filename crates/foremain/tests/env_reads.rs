@@ -25,6 +25,7 @@ const ALLOWED: &[(&str, usize)] = &[
     ("hook/state.rs", 1),
     ("review/collect.rs", 1),
     ("scan_cmd.rs", 4),
+    ("sessions/keeper.rs", 1),
     ("skills_install.rs", 2),
     ("team_cmd.rs", 3),
     ("tools/coldstart.rs", 1),
