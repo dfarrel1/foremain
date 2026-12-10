@@ -437,6 +437,7 @@ fn heartbeat_with_room(machine: &str, at: i64, slots: u32) -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // one move, proposal to start, read top to bottom
 fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
     let t = tempfile::tempdir().unwrap();
     let remote = bare_remote(t.path());
@@ -510,6 +511,8 @@ fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
     let (code, out, err) = a.run(&["fleet", "failover", "plan", "host-c"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("fix-x -> host-b · track/x · #7"), "{out}");
+    assert!(out.contains("brief: Fix x."), "{out}");
+    assert!(!out.contains("is not on the remote"), "{out}");
     assert!(out.contains("approve: answer ask"), "{out}");
     let id = out
         .split_whitespace()
@@ -521,6 +524,27 @@ fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
         .unwrap()
         .count();
     assert_eq!(asks, 1);
+
+    // host-c comes back before anyone approves: the plan is stale.
+    let (code, out2, err) = a.run(&["fleet", "failover", "plan", "host-c"]);
+    assert_eq!(code, 0, "{err}");
+    let stale = out2
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .trim_end_matches(':')
+        .to_owned();
+    let saved = std::fs::read_to_string(c.clone_dir().join("machines/host-c.json")).unwrap();
+    c.write_own(&heartbeat("host-c", now()));
+    assert_eq!(c.run(&["fleet", "sync"]).0, 0);
+    let (code, _, err) = b.run(&["fleet", "failover", "apply", &stale]);
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("host-c has written a heartbeat since move"),
+        "{err}"
+    );
+    c.write_own(&saved);
+    assert_eq!(c.run(&["fleet", "sync"]).0, 0);
 
     // host-b approves; the lease moves, once.
     let (code, out, err) = b.run(&["fleet", "failover", "apply", &id]);
@@ -552,4 +576,57 @@ fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
     let prompt = std::fs::read_to_string(launch.join("lane-fix-x.prompt.md")).unwrap();
     assert!(prompt.starts_with("Fix x."), "{prompt}");
     assert!(prompt.contains("It ran on host-c"), "{prompt}");
+
+    // Starting it again keeps the branch's commits that are not pushed.
+    git(
+        &checkout,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "unpushed work",
+        ],
+    );
+    let (code, _, err) = b.run(&["lane", "start", "fix-x", "--no-launch"]);
+    assert_eq!(code, 0, "{err}");
+    let head = String::from_utf8(
+        Command::new("git")
+            .args(["log", "-1", "--format=%s"])
+            .current_dir(&checkout)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(head.trim(), "unpushed work");
+
+    // Two machines writing one move record: the sync settles it, and the
+    // next one is clean.
+    let mv = a.clone_dir().join(format!("moves/{id}.yaml"));
+    let text = std::fs::read_to_string(&mv).unwrap().replace(
+        "approved_by: foremain fleet failover apply on host-b",
+        "approved_by: someone else",
+    );
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    std::fs::write(&mv, &text).unwrap();
+    git(&a.clone_dir(), &["commit", "-qam", "fleet: host-a"]);
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+    std::fs::write(
+        b.clone_dir().join("moves").join(format!("{id}.yaml")),
+        text.replace("someone else", "a third"),
+    )
+    .unwrap();
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+    let (code, out, err) = a.run(&["fleet", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!("another machine's version of moves/{id}.yaml won")),
+        "{out}"
+    );
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
 }

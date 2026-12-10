@@ -483,6 +483,13 @@ pub struct MoveLane {
     /// Its pull requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prs: Vec<u64>,
+    /// The lane's brief, as the store holds it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub brief: String,
+    /// The lane's branches the repository's remote has, when it was read;
+    /// `None` when it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches_on_remote: Option<Vec<String>>,
     /// The lease's generation when the plan was made; applying refuses a
     /// lane whose lease changed since.
     pub generation: u64,
@@ -565,6 +572,8 @@ pub fn plan(
             repo: l.repo.clone(),
             branches: l.branches.clone(),
             prs: l.prs.clone(),
+            brief: String::new(),
+            branches_on_remote: None,
             generation: l.generation,
             status_tail: status_tails.get(&l.lane).cloned().unwrap_or_default(),
             last_sessions: severed
