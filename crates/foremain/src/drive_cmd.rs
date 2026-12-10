@@ -982,11 +982,7 @@ fn spawn(
     log: &Path,
 ) -> Result<u32, String> {
     use std::os::unix::process::CommandExt;
-    let logf = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)
-        .map_err(|e| format!("{}: {e}", log.display()))?;
+    let logf = state::open_log(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let errf = logf.try_clone().map_err(|e| e.to_string())?;
     let mut c = std::process::Command::new(&argv[0]);
     c.args(&argv[1..])
