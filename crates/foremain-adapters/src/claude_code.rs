@@ -38,6 +38,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     transcript: Some(crate::TranscriptKind::Claude),
     skills_dir: None,
     scratch_root: Some(scratch_root),
+    config_dir: Some(crate::harness::ConfigDir {
+        var: "CLAUDE_CONFIG_DIR",
+        under_home: ".claude",
+    }),
 };
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.

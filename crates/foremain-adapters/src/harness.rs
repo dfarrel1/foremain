@@ -22,6 +22,16 @@ pub const PLANNED: &[(&str, &str)] = &[
     ("aider", "aider"),
 ];
 
+/// Where a harness keeps its configuration: a variable that names the
+/// directory, else a directory under the home directory.
+#[derive(Debug, Clone, Copy)]
+pub struct ConfigDir {
+    /// The variable (`CLAUDE_CONFIG_DIR`); empty counts as unset.
+    pub var: &'static str,
+    /// The default under `HOME` (`.claude`).
+    pub under_home: &'static str,
+}
+
 /// A harness's per-session temp root from a variable lookup and the user id.
 pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
 
@@ -56,6 +66,9 @@ pub struct HarnessSpec {
     /// The harness's per-session temp root, where it has one, from a
     /// variable lookup and the user id.
     pub scratch_root: Option<ScratchRoot>,
+    /// Where the harness keeps its configuration; `None` where foremAIn
+    /// does not read it.
+    pub config_dir: Option<ConfigDir>,
 }
 
 /// The spec of `h`'s adapter.
@@ -111,6 +124,10 @@ pub trait HarnessExt: Copy {
     /// The harness's per-session temp root, where it has one: Claude Code's
     /// `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`. `env` looks a variable up.
     fn scratch_root(self, env: &dyn Fn(&str) -> Option<String>, uid: u32) -> Option<PathBuf>;
+    /// The harness's configuration directory: its variable when set and not
+    /// empty, else its directory under `HOME`. `env` looks a variable up;
+    /// `None` when neither is known.
+    fn config_dir(self, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf>;
 }
 
 impl HarnessExt for Harness {
@@ -153,6 +170,14 @@ impl HarnessExt for Harness {
     fn scratch_root(self, env: &dyn Fn(&str) -> Option<String>, uid: u32) -> Option<PathBuf> {
         spec(self).scratch_root.map(|f| f(env, uid))
     }
+
+    fn config_dir(self, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+        let c = spec(self).config_dir?;
+        let set = |k: &str| env(k).filter(|v| !v.is_empty());
+        set(c.var)
+            .map(PathBuf::from)
+            .or_else(|| set("HOME").map(|h| Path::new(&h).join(c.under_home)))
+    }
 }
 
 /// The harness named `s`, or why there is none: a planned adapter is
@@ -174,6 +199,33 @@ pub fn parse_named(s: &str) -> Result<Harness, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_dir_prefers_its_variable_then_home() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        let c = Harness::ClaudeCode;
+        assert_eq!(
+            c.config_dir(&env(&[("CLAUDE_CONFIG_DIR", "/c"), ("HOME", "/h")])),
+            Some(PathBuf::from("/c"))
+        );
+        assert_eq!(
+            c.config_dir(&env(&[("CLAUDE_CONFIG_DIR", ""), ("HOME", "/h")])),
+            Some(PathBuf::from("/h/.claude"))
+        );
+        assert_eq!(c.config_dir(&env(&[])), None);
+        assert_eq!(
+            Harness::Codex.config_dir(&env(&[("HOME", "/h")])),
+            Some(PathBuf::from("/h/.codex"))
+        );
+        assert_eq!(Harness::Pi.config_dir(&env(&[("HOME", "/h")])), None);
+    }
 
     #[test]
     fn each_spec_belongs_to_its_harness() {

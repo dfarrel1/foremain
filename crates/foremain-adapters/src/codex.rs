@@ -51,6 +51,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     transcript: Some(crate::TranscriptKind::Codex),
     skills_dir: Some(".agents/skills"),
     scratch_root: None,
+    config_dir: Some(crate::harness::ConfigDir {
+        var: "CODEX_HOME",
+        under_home: ".codex",
+    }),
 };
 
 /// The Codex version whose hook format this adapter targets.
