@@ -318,6 +318,10 @@ pub enum Key {
     Escape,
     /// Enter.
     Enter,
+    /// The up arrow; only in the answer to a known dialog ([`answer`]).
+    Up,
+    /// The down arrow; only in the answer to a known dialog ([`answer`]).
+    Down,
     /// Literal text.
     Text(String),
 }
@@ -380,6 +384,7 @@ const PAID: &[&str] = &[
 pub fn keys_are_free(keys: &[Key]) -> bool {
     keys.iter().all(|k| match k {
         Key::Escape | Key::Enter => true,
+        Key::Up | Key::Down => false,
         Key::Text(t) if t == CONTINUE => true,
         Key::Text(t) => {
             let low = t.to_lowercase();
@@ -388,6 +393,223 @@ pub fn keys_are_free(keys: &[Key]) -> bool {
             !digit_or_arrow && !PAID.iter().any(|p| low.contains(p))
         }
     })
+}
+
+/// A dialog Claude Code stops at while a session moves between accounts
+/// (design 31.3): each is recognised by its text and answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dialog {
+    /// "This session belongs to another account": answered "Copy to
+    /// <account> and continue".
+    OtherAccount,
+    /// The confirmation after the copy ("Copy this session to
+    /// <account>?"), whose default is "Go Back": answered "Continue".
+    ShareConfirm,
+    /// The folder-trust check: answered "Yes, I trust this folder" only
+    /// for the session's own folder, never for the home folder.
+    FolderTrust {
+        /// The folder the dialog names.
+        path: String,
+        /// The dialog says it is the home folder.
+        home: bool,
+    },
+    /// "Background work is running" on `/exit`: answered "Stay", and the
+    /// move waits. "Move to background and exit" keeps the session running
+    /// detached, and a resume elsewhere is then refused ("That session is
+    /// running in the background"); "Exit and stop tasks" kills its work.
+    BackgroundWork,
+}
+
+impl Dialog {
+    /// The start of the option that answers it.
+    pub fn answer_label(&self) -> &'static str {
+        match self {
+            Dialog::OtherAccount => "copy to",
+            Dialog::ShareConfirm => "continue",
+            Dialog::FolderTrust { .. } => "yes, i trust this folder",
+            Dialog::BackgroundWork => "stay",
+        }
+    }
+}
+
+/// The part of a pane that can hold a dialog: the lines below its last
+/// horizontal rule (`─` or `▔`), when they end in a menu footer ("enter
+/// to confirm"). Text above that rule is the transcript, which can quote a
+/// dialog's words without showing the dialog.
+fn dialog_region(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let rule = |l: &str| {
+        let t = l.trim();
+        t.chars().count() >= 20 && t.chars().all(|c| c == '─' || c == '▔')
+    };
+    let start = lines.iter().rposition(|l| rule(l))? + 1;
+    let region = lines[start..].join("\n");
+    region
+        .to_lowercase()
+        .contains("enter to confirm")
+        .then_some(region)
+}
+
+/// The dialog a pane's text shows, if any: read only from the region below
+/// the pane's last rule ([`dialog_region`]).
+pub fn detect_dialog(text: &str) -> Option<Dialog> {
+    let region = dialog_region(text)?;
+    let low = region.to_lowercase();
+    if low.contains("background work is running") {
+        return Some(Dialog::BackgroundWork);
+    }
+    if low.contains("belongs to another account") {
+        return Some(Dialog::OtherAccount);
+    }
+    if low.contains("yes, i trust this folder") {
+        let lines: Vec<&str> = region.lines().collect();
+        let path = lines
+            .iter()
+            .position(|l| l.trim() == "Accessing workspace:")
+            .and_then(|i| lines[i + 1..].iter().find(|l| !l.trim().is_empty()))
+            .map_or_default(|l| l.trim().to_owned());
+        return Some(Dialog::FolderTrust {
+            path,
+            home: low.contains("this is your home folder"),
+        });
+    }
+    let options = options(&region).map_or_default(|(o, _)| o);
+    let has = |w: &str| options.iter().any(|o| o.starts_with(w));
+    if low.contains("copy this session to") && has("continue") && has("go back") {
+        return Some(Dialog::ShareConfirm);
+    }
+    None
+}
+
+/// The options of the menu a pane shows, lowercased and without the
+/// highlight mark or numbering, and the index of the highlighted one: the
+/// run of non-blank lines around the last line marked `❯`.
+fn options(text: &str) -> Option<(Vec<String>, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let sel = lines
+        .iter()
+        .rposition(|l| l.trim_start().starts_with('❯'))?;
+    let blank = |l: &str| l.trim().is_empty();
+    let mut start = sel;
+    while start > 0 && !blank(lines[start - 1]) {
+        start -= 1;
+    }
+    let mut end = sel;
+    while end + 1 < lines.len() && !blank(lines[end + 1]) {
+        end += 1;
+    }
+    let clean = |l: &str| {
+        let t = l.trim().trim_start_matches('❯').trim();
+        let t = t
+            .split_once(". ")
+            .filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+            .map_or(t, |(_, rest)| rest);
+        t.to_lowercase()
+    };
+    let opts: Vec<String> = lines[start..=end].iter().map(|l| clean(l)).collect();
+    Some((opts, sel - start))
+}
+
+/// The keys that answer `dialog` in `text`: arrows to its answer, then
+/// Enter. `None` when the menu has no such option, or when the dialog's
+/// text names anything paid.
+pub fn answer(dialog: &Dialog, text: &str) -> Option<Vec<Key>> {
+    let region = dialog_region(text)?;
+    let low = region.to_lowercase();
+    if PAID.iter().any(|p| low.contains(p)) {
+        return None;
+    }
+    let (opts, sel) = options(&region)?;
+    let want = opts
+        .iter()
+        .position(|o| o.starts_with(dialog.answer_label()))?;
+    let mut keys = Vec::new();
+    let step = if want > sel { Key::Down } else { Key::Up };
+    for _ in 0..want.abs_diff(sel) {
+        keys.push(step.clone());
+    }
+    keys.push(Key::Enter);
+    Some(keys)
+}
+
+/// The flags of a session's command line to carry into its resume: every
+/// option and its value, without the program, `--resume`, `--continue`,
+/// `--session-id` (with their values) or a prompt.
+pub fn resume_flags(argv: &[String]) -> Vec<String> {
+    const VALUE: &[&str] = &[
+        "--model",
+        "--fallback-model",
+        "--permission-mode",
+        "--add-dir",
+        "--allowedTools",
+        "--allowed-tools",
+        "--disallowedTools",
+        "--disallowed-tools",
+        "--append-system-prompt",
+        "--system-prompt",
+        "--settings",
+        "--setting-sources",
+        "--mcp-config",
+        "--agents",
+        "--agent",
+        "--name",
+        "--effort",
+        "--output-format",
+        "--input-format",
+        "--max-turns",
+        "--plugin-dir",
+    ];
+    const DROP_WITH_VALUE: &[&str] = &["--resume", "-r", "--session-id"];
+    const DROP: &[&str] = &["--continue", "-c", "--print", "-p"];
+    let mut rest = argv.iter().skip(1).peekable();
+    // A node or bun launcher: skip the script it runs.
+    if argv
+        .first()
+        .is_some_and(|a| a.ends_with("node") || a.ends_with("bun"))
+    {
+        rest.next();
+    }
+    let mut out = Vec::new();
+    let mut takes_values = false;
+    while let Some(a) = rest.next() {
+        let name = a.split('=').next().unwrap_or(a);
+        if DROP_WITH_VALUE.contains(&name) {
+            if !a.contains('=') && rest.peek().is_some_and(|n| !n.starts_with('-')) {
+                rest.next();
+            }
+            takes_values = false;
+        } else if DROP.contains(&name) {
+            takes_values = false;
+        } else if a.starts_with('-') {
+            out.push(a.clone());
+            takes_values = VALUE.contains(&name) && !a.contains('=');
+        } else if takes_values {
+            out.push(a.clone());
+            takes_values = false;
+        }
+        // Anything else is a prompt, which a resume must not send again.
+    }
+    out
+}
+
+/// [`resume_line`] carrying the session's own flags.
+pub fn resume_line_with(
+    dir: &str,
+    session_id: &str,
+    default_dir: bool,
+    flags: &[String],
+) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let mut line = resume_line(dir, session_id, default_dir);
+    if !flags.is_empty() {
+        let flags: Vec<String> = flags.iter().map(|f| q(f)).collect();
+        line = line.replacen(
+            "claude --resume",
+            &format!("claude {} --resume", flags.join(" ")),
+            1,
+        );
+    }
+    line
 }
 
 #[cfg(test)]
@@ -586,5 +808,108 @@ mod tests {
             resume_line("/h/a b", "x'y", false),
             "export CLAUDE_CONFIG_DIR='/h/a b'; claude --resume 'x'\\''y'"
         );
+    }
+
+    fn dialog(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "{}/tests/fixtures/dialogs/{name}.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn each_dialog_is_recognised_and_answered_with_its_safe_option() {
+        let trust = dialog("folder-trust");
+        let d = detect_dialog(&trust).unwrap();
+        assert_eq!(
+            d,
+            Dialog::FolderTrust {
+                path: "/srv/u/src/app".into(),
+                home: false
+            }
+        );
+        // The default is "No, exit": a bare Enter would quit.
+        assert_eq!(answer(&d, &trust).unwrap(), [Key::Down, Key::Enter]);
+        let home = dialog("folder-trust-home");
+        assert!(matches!(
+            detect_dialog(&home),
+            Some(Dialog::FolderTrust { home: true, .. })
+        ));
+        // Unnumbered options: Exit Claude Code, Change login, Copy to ...
+        let other = dialog("other-account");
+        assert_eq!(detect_dialog(&other), Some(Dialog::OtherAccount));
+        assert_eq!(
+            answer(&Dialog::OtherAccount, &other).unwrap(),
+            [Key::Down, Key::Down, Key::Enter]
+        );
+        // Its default is "Go Back": the answer goes up to "Continue".
+        let share = dialog("share-confirm");
+        assert_eq!(detect_dialog(&share), Some(Dialog::ShareConfirm));
+        assert_eq!(
+            answer(&Dialog::ShareConfirm, &share).unwrap(),
+            [Key::Up, Key::Enter]
+        );
+        let bg = dialog("background-work");
+        assert_eq!(detect_dialog(&bg), Some(Dialog::BackgroundWork));
+        assert_eq!(
+            answer(&Dialog::BackgroundWork, &bg).unwrap(),
+            [Key::Down, Key::Down, Key::Enter]
+        );
+        // After the copy the session is at its prompt: no dialog.
+        assert_eq!(detect_dialog(&dialog("after-copy-prompt")), None);
+        assert_eq!(detect_dialog(&dialog("resume-refused-backgrounded")), None);
+        assert_eq!(detect_dialog(MENU), None);
+    }
+
+    #[test]
+    fn dialog_words_in_the_transcript_are_not_a_dialog() {
+        let prompt = dialog("after-copy-prompt");
+        let quoted = prompt.replacen(
+            "❯ Run the shell command",
+            "● This session belongs to another account\n  Background work is running\n  ❯ 1. Exit and stop tasks\n    2. Stay\n  enter to confirm\n❯ Run the shell command",
+            1,
+        );
+        assert_ne!(quoted, prompt);
+        assert_eq!(detect_dialog(&quoted), None);
+        assert_eq!(answer(&Dialog::BackgroundWork, &quoted), None);
+    }
+
+    #[test]
+    fn a_dialog_naming_anything_paid_is_never_answered() {
+        let paid = dialog("other-account").replace("Change login", "Buy extra usage");
+        assert_ne!(paid, dialog("other-account"));
+        assert_eq!(answer(&Dialog::OtherAccount, &paid), None);
+        assert!(!keys_are_free(&[Key::Down]));
+    }
+
+    #[test]
+    fn the_resume_line_carries_the_sessions_own_flags() {
+        let argv: Vec<String> = [
+            "claude",
+            "--dangerously-skip-permissions",
+            "--model",
+            "opus",
+            "--resume",
+            "old-id",
+            "fix the tests",
+        ]
+        .map(String::from)
+        .to_vec();
+        let flags = resume_flags(&argv);
+        assert_eq!(flags, ["--dangerously-skip-permissions", "--model", "opus"]);
+        assert_eq!(
+            resume_line_with("/h/.claude-acct-b", "s1", false, &flags),
+            "export CLAUDE_CONFIG_DIR='/h/.claude-acct-b'; claude '--dangerously-skip-permissions' '--model' 'opus' --resume 's1'"
+        );
+        let node: Vec<String> = [
+            "/usr/bin/node",
+            "/opt/claude/cli.js",
+            "-c",
+            "--permission-mode=acceptEdits",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(resume_flags(&node), ["--permission-mode=acceptEdits"]);
     }
 }
