@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::Stdio;
 
 use base64::Engine;
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -168,9 +168,9 @@ pub fn command() -> Command {
 }
 
 /// Run a `drive` verb.
-pub fn run(m: &ArgMatches) -> ExitCode {
-    let env = Env::from_process();
-    let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let env = sys.bus_env();
+    let dir = sys.cwd.clone();
     let now = now();
     let r = match m.subcommand() {
         Some(("grant", a)) => grant(&env, a, now),
@@ -189,13 +189,13 @@ pub fn run(m: &ArgMatches) -> ExitCode {
     match r {
         Ok(out) => {
             if !out.is_empty() {
-                println!("{out}");
+                crate::say!(io.out, "{out}");
             }
-            ExitCode::SUCCESS
+            0
         }
         Err(e) => {
-            eprintln!("{e}");
-            ExitCode::from(1)
+            crate::say!(io.err, "{e}");
+            1
         }
     }
 }
