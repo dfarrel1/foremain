@@ -630,3 +630,146 @@ fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
     );
     assert_eq!(a.run(&["fleet", "sync"]).0, 0);
 }
+
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let o = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+/// A project repository with `main` and `track/x` on a bare remote.
+fn project(base: &Path) -> PathBuf {
+    let project = base.join("project.git");
+    git(base, &["init", "-q", "--bare", project.to_str().unwrap()]);
+    let seed = base.join("seed");
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&seed, &["init", "-q", "-b", "main"]);
+    std::fs::write(seed.join("README"), "x\n").unwrap();
+    git(&seed, &["add", "README"]);
+    git(
+        &seed,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "one",
+        ],
+    );
+    git(
+        &seed,
+        &[
+            "push",
+            "-q",
+            project.to_str().unwrap(),
+            "main:main",
+            "main:track/x",
+        ],
+    );
+    project
+}
+
+#[test]
+fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let c = Machine::new(t.path(), "host-c", &remote);
+    let project = project(t.path());
+
+    // host-c works the lane: one commit it has not pushed, one file it has
+    // not committed.
+    let p = project.to_str().unwrap();
+    let (code, _, err) = c.run(&["lane", "take", "fix-x", "--repo", p, "--branch", "track/x"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = c.run(&["lane", "start", "fix-x", "--no-launch"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(c.run(&["fleet", "sync"]).0, 0);
+    let work = c.root.join("state/foremain/lanes/fix-x");
+    std::fs::write(work.join("done.txt"), "half\n").unwrap();
+    git(&work, &["add", "done.txt"]);
+    git(
+        &work,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "half of the fix",
+        ],
+    );
+    std::fs::write(work.join("notes.txt"), "the rest\n").unwrap();
+
+    // host-c falls silent; host-a moves the lane to itself.
+    c.write_own(&heartbeat("host-c", now() - 13 * 3600));
+    assert_eq!(c.run(&["fleet", "sync"]).0, 0);
+    a.write_own(&heartbeat_with_room("host-a", now(), 2));
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    let (code, out, err) = a.run(&["fleet", "failover", "plan", "host-c"]);
+    assert_eq!(code, 0, "{err}");
+    let id = out
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .trim_end_matches(':')
+        .to_owned();
+    let (code, _, err) = a.run(&["fleet", "failover", "apply", &id]);
+    assert_eq!(code, 0, "{err}");
+
+    // host-c returns: it stands down and pushes its work to a rescue branch.
+    let (code, out, err) = c.run(&["fleet", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("lane fix-x: host-a holds it now; stood down and rescued 1 branch(es): rescue/host-c/fix-x"),
+        "{out}"
+    );
+    let log = git_out(&project, &["log", "--format=%s", "rescue/host-c/fix-x"]);
+    assert!(
+        log.starts_with("rescue: uncommitted work on host-c\nhalf of the fix\n"),
+        "{log}"
+    );
+    let files = git_out(
+        &project,
+        &["ls-tree", "-r", "--name-only", "rescue/host-c/fix-x"],
+    );
+    assert!(
+        files.contains("notes.txt") && files.contains("done.txt"),
+        "{files}"
+    );
+    let down =
+        std::fs::read_to_string(c.root.join("state/foremain/fleet-stood-down.json")).unwrap();
+    assert!(down.contains("fix-x"), "{down}");
+    // The checkout itself is untouched, and the next sync stands down from
+    // nothing.
+    assert!(work.join("notes.txt").is_file());
+    let (_, out, _) = c.run(&["fleet", "sync"]);
+    assert!(!out.contains("stood down"), "{out}");
+
+    // The holder sees the rescue after its next sync, until it folds it in.
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert!(
+        out.contains("rescue rescue/host-c/fix-x: lane fix-x from host-c, 2 commit(s), not folded in by host-a"),
+        "{out}"
+    );
+    let (code, _, err) = c.run(&["lane", "fold", "fix-x"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("host-a holds lane fix-x"), "{err}");
+    let (code, out, err) = a.run(&["lane", "fold", "fix-x"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("1 rescue branch(es) marked folded"), "{out}");
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert!(!out.contains("rescue rescue/"), "{out}");
+}

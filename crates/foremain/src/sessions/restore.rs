@@ -204,6 +204,27 @@ pub fn restore(
             Step::Resume(_) => {}
         }
     }
+    // Lanes another machine took while this one was away (design 45.6).
+    if let Some((store, _)) = crate::fleet_cmd::store_for_top(ctx) {
+        let down = store.stood_down();
+        let lanes_dir = crate::fleet_failover::lanes_dir(&store);
+        resume.retain(|e| {
+            let name = tab_name(e);
+            let in_lane = Path::new(&e.cwd)
+                .strip_prefix(&lanes_dir)
+                .ok()
+                .and_then(|r| r.components().next())
+                .is_some_and(|c| down.contains(c.as_os_str().to_string_lossy().as_ref()));
+            if down.contains(&name) || in_lane {
+                lines.push(format!(
+                    "skip {}: its lane moved to another machine (foremain lane list)",
+                    clip(&e.session_id, 8)
+                ));
+                return false;
+            }
+            true
+        });
+    }
     if resume.is_empty() {
         lines.push("nothing to resume".into());
         return Ok((lines, failed));

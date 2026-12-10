@@ -358,13 +358,18 @@ fn ask_answer(ctx: &crate::sessions::ctx::Ctx, ask_id: &str) -> Option<String> {
 /// The harnesses a moved lane can start in, with the program each runs.
 pub const HARNESSES: &[(&str, &str)] = &[("claude-code", "claude"), ("codex", "codex")];
 
-/// Where a lane's checkout lives on this machine.
-pub fn checkout_dir(store: &Store, lane: &str) -> PathBuf {
+/// Where moved lanes' checkouts live on this machine:
+/// `${XDG_STATE_HOME}/foremain/lanes`.
+pub fn lanes_dir(store: &Store) -> PathBuf {
     store
         .dir
         .parent()
         .map_or_else(|| store.dir.join("lanes-work"), |p| p.join("lanes"))
-        .join(lane)
+}
+
+/// Where a lane's checkout lives on this machine.
+pub fn checkout_dir(store: &Store, lane: &str) -> PathBuf {
+    lanes_dir(store).join(lane)
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {

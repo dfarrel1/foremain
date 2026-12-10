@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rescue",
+  "description": "What a returning machine rescued for one lane another machine now\nholds, `rescues/<machine>/<lane>.yaml` (`fleet-rescue.v1`, design 45.6).",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "When it was rescued (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "branches": {
+      "description": "Each rescue branch pushed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Rescued"
+      }
+    },
+    "generation": {
+      "description": "The lease generation the new owner holds.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "lane": {
+      "description": "The lane.",
+      "type": "string"
+    },
+    "machine": {
+      "description": "The returning machine.",
+      "type": "string"
+    },
+    "new_owner": {
+      "description": "Who holds the lane now.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "schema_version",
+    "machine",
+    "lane",
+    "new_owner",
+    "generation",
+    "at",
+    "branches"
+  ],
+  "$defs": {
+    "Rescued": {
+      "description": "One rescue branch.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The remote branch its commits were counted from, when it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "`rescue/<machine>/<lane>`, with `-2`, `-3` for further checkouts.",
+          "type": "string"
+        },
+        "commits": {
+          "description": "Its commits beyond `base` (or beyond every remote branch), `<sha> <subject>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha": {
+          "description": "The commit pushed.",
+          "type": "string"
+        },
+        "uncommitted": {
+          "description": "Files that were not committed, carried in the last commit.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "branch",
+        "sha",
+        "commits"
+      ]
+    }
+  }
+}

@@ -52,6 +52,7 @@ versioned! {
     fleet::Lease => "fleet-lease", fleet::LEASE_SCHEMA_VERSION;
     fleet::MachineFile => "fleet-machine", fleet::MACHINE_SCHEMA_VERSION;
     fleet::Move => "fleet-move", fleet::MOVE_SCHEMA_VERSION;
+    fleet::Rescue => "fleet-rescue", fleet::RESCUE_SCHEMA_VERSION;
     fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     loops::LoopView => "loop", loops::SCHEMA_VERSION;
