@@ -476,6 +476,8 @@ struct MachineStatus {
     state: &'static str,
     heard_secs_ago: Option<i64>,
     sessions: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capacity: Option<fleet::Capacity>,
 }
 
 /// The fleet as this clone sees it: every machine with a heartbeat, and
@@ -499,6 +501,7 @@ fn fleet_status(
                 state,
                 heard_secs_ago: Some(age),
                 sessions: f.top.sessions.len(),
+                capacity: f.capacity.clone(),
             }
         })
         .collect();
@@ -509,6 +512,7 @@ fn fleet_status(
                 state: "never heard",
                 heard_secs_ago: None,
                 sessions: 0,
+                capacity: None,
             });
         }
     }
@@ -557,9 +561,22 @@ fn status_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
                 )
             },
         );
+        let room = r.capacity.as_ref().map_or_else(String::new, |c| {
+            format!(
+                " · {} of {} slot(s) free · {} GiB free{}",
+                c.free_slots(),
+                c.slots,
+                c.free_disk_gib,
+                if c.critical {
+                    " · headroom critical"
+                } else {
+                    ""
+                }
+            )
+        });
         say!(
             io.out,
-            "{:<16} {:<11} {heard} · {} session(s)",
+            "{:<16} {:<11} {heard} · {} session(s){room}",
             r.machine,
             r.state,
             r.sessions
@@ -643,7 +660,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
         if let Err(e) = store.sync() {
             return Some(format!("fleet: {e}"));
         }
-        let file = heartbeat_of(ctx);
+        let file = heartbeat_of(ctx, &config, &store);
         if let Err(e) = store.write_heartbeat(&file) {
             return Some(format!("fleet: {e}"));
         }
@@ -686,9 +703,39 @@ pub fn store_for_top(ctx: &crate::sessions::ctx::Ctx) -> Option<(Store, i64)> {
     Some((store, severed_after))
 }
 
-/// This machine's heartbeat now: what `top --json` prints here.
-pub fn heartbeat_of(ctx: &crate::sessions::ctx::Ctx) -> MachineFile {
+/// This machine's heartbeat now: what `top --json` prints here, and its
+/// capacity.
+pub fn heartbeat_of(
+    ctx: &crate::sessions::ctx::Ctx,
+    config: &FleetConfig,
+    store: &Store,
+) -> MachineFile {
     let cache = crate::sessions::accounts::read(ctx);
+    let sessions: Vec<_> = crate::sessions::top::local_rows(ctx, cache.as_ref())
+        .into_iter()
+        .map(redacted)
+        .collect();
+    let resources = crate::peripheral::resources::sample(&ctx.state, ctx.now);
+    let lanes = store
+        .leases()
+        .iter()
+        .filter(|l| l.owner == store.machine && !l.expired(ctx.now))
+        .count();
+    let accounts = cache.as_ref().map_or_else(Vec::new, |c| {
+        crate::sessions::limits::rooms(c, &[])
+            .into_iter()
+            .map(|r| fleet::AccountRoom {
+                sessions: sessions
+                    .iter()
+                    .filter(|s| s.account.as_deref() == Some(r.name.as_str()))
+                    .count(),
+                name: r.name,
+                used_percent: r.used_percent,
+                maxed: r.maxed,
+            })
+            .collect()
+    });
+    let capacity = capacity_of(&resources, &ctx.home, config.slots, lanes, accounts);
     MachineFile {
         schema_version: fleet::MACHINE_SCHEMA_VERSION,
         machine: ctx.machine.clone(),
@@ -696,12 +743,42 @@ pub fn heartbeat_of(ctx: &crate::sessions::ctx::Ctx) -> MachineFile {
         top: foremain_core::session_view::Snapshot {
             schema_version: foremain_core::session_view::SCHEMA_VERSION,
             machine: ctx.machine.clone(),
-            sessions: crate::sessions::top::local_rows(ctx, cache.as_ref())
-                .into_iter()
-                .map(redacted)
-                .collect(),
-            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
+            sessions,
+            resources: Some(resources),
         },
+        capacity: Some(capacity),
+    }
+}
+
+/// A machine's capacity from its resources (design 45.7): the slots
+/// configured or a quarter of its cores, the lanes it holds, the free disk
+/// of the filesystem holding `home`, and whether any headroom item is
+/// critical.
+pub fn capacity_of(
+    res: &foremain_core::peripheral_resources::Resources,
+    home: &Path,
+    slots: Option<u32>,
+    lanes: usize,
+    accounts: Vec<fleet::AccountRoom>,
+) -> fleet::Capacity {
+    use foremain_core::peripheral_resources::Level;
+    let home = home.to_string_lossy();
+    let disk = res
+        .disks
+        .iter()
+        .filter(|d| d.mount == "/" || home == d.mount || home.starts_with(&format!("{}/", d.mount)))
+        .max_by_key(|d| d.mount.len());
+    fleet::Capacity {
+        slots: slots.unwrap_or_else(|| fleet::default_slots(res.cores)),
+        lanes: u32::try_from(lanes).unwrap_or(u32::MAX),
+        free_disk_gib: disk.map_or(0, |d| d.available >> 30),
+        critical: res.headroom().iter().any(|i| i.level == Level::Critical),
+        load_per_core: if res.cores > 0 {
+            res.load5 / f64::from(res.cores)
+        } else {
+            0.0
+        },
+        accounts,
     }
 }
 
@@ -766,5 +843,28 @@ mod tests {
             "{}",
             r.last_prompt
         );
+    }
+
+    #[test]
+    fn capacity_reads_the_disk_under_home_and_a_quarter_of_the_cores() {
+        use foremain_core::peripheral_resources::{Disk, Resources};
+        let disk = |mount: &str, gib: u64| Disk {
+            mount: mount.into(),
+            total: 1000 << 30,
+            available: gib << 30,
+            ..Disk::default()
+        };
+        let res = Resources {
+            cores: 16,
+            load5: 4.0,
+            disks: vec![disk("/", 50), disk("/data", 300), disk("/database", 1)],
+            ..Resources::default()
+        };
+        let c = capacity_of(&res, Path::new("/data/alice"), None, 1, Vec::new());
+        assert_eq!((c.slots, c.lanes, c.free_slots()), (4, 1, 3));
+        assert_eq!(c.free_disk_gib, 300);
+        assert!((c.load_per_core - 0.25).abs() < 1e-9);
+        let c = capacity_of(&res, Path::new("/srv"), Some(2), 0, Vec::new());
+        assert_eq!((c.slots, c.free_disk_gib), (2, 50));
     }
 }
