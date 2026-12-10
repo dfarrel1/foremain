@@ -358,3 +358,61 @@ fn every_pass_records_drift_and_dag_drift_lists_the_silent_node_until_it_is_done
         String::from_utf8_lossy(&o.stdout)
     );
 }
+
+#[test]
+fn a_done_claim_counts_until_the_predicate_bears_it_out() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let claim = |h: &Home| -> Value {
+        let v: Value =
+            serde_json::from_str(&h.ok(&["dag", "status", "--json", graph.as_str()])).unwrap();
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "build")
+            .unwrap()
+            .clone()
+    };
+
+    // Refused: a node the graph lacks, a word that is not a stage.
+    assert!(
+        !h.foremain(&["dag", "claim", &graph, "nope", "done"])
+            .status
+            .success()
+    );
+    assert!(
+        !h.foremain(&["dag", "claim", &graph, "build", "finished"])
+            .status
+            .success()
+    );
+
+    // The session says build is done before the tag exists.
+    let out = h.ok(&["dag", "claim", &graph, "build", "done"]);
+    assert!(out.contains("build: claim stage done recorded"), "{out}");
+    let claims = fs::read_to_string(h.root.join("state/foremain/dag/rel/claims.jsonl")).unwrap();
+    let line: Value = serde_json::from_str(claims.lines().next().unwrap()).unwrap();
+    assert_eq!(line["claim"], "stage");
+    assert_eq!(line["stage"], "done");
+    assert_eq!(line["by"], "person:lead");
+    assert!(h.audit().contains("\"what\":\"claim\""), "{}", h.audit());
+
+    // A pass checks it: the tag is missing, so the claim counts at no less
+    // than the reassign bits, and `dag drift --node` names it.
+    h.pass();
+    let n = claim(&h);
+    assert_eq!(n["claim"]["verified"], false, "{n}");
+    assert!(n["surprise"]["bits"].as_f64().unwrap() >= 5.6, "{n}");
+    let text = h.ok(&["dag", "drift", &graph, "--node", "build"]);
+    assert!(
+        text.contains("claim:  stage done") && text.contains("card to the claimant"),
+        "{text}"
+    );
+
+    // The tag lands: the claim is borne out.
+    h.git(&["tag", "v1"]);
+    h.pass();
+    let n = claim(&h);
+    assert_eq!(n["claim"]["verified"], true, "{n}");
+    assert_eq!(n["outcome"], "done");
+}

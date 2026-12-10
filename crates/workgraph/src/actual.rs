@@ -134,6 +134,44 @@ impl Order {
     }
 }
 
+/// The stages a claim may name, in order; `done` is outside the order.
+pub const STAGES: &[&str] = &[
+    "waiting", "ready", "working", "review", "green", "queued", "merged", "released", "deployed",
+    "done",
+];
+
+/// A stage claim, as `foremain dag claim` recorded it in `claims.jsonl`:
+/// what someone said a node reached, checked against the artifacts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StageClaim {
+    /// The node.
+    pub node: String,
+    /// Always `stage`.
+    pub claim: String,
+    /// The stage claimed, one of [`STAGES`].
+    pub stage: String,
+    /// When it was made (Unix seconds).
+    pub at: i64,
+    /// Who made it.
+    pub by: String,
+    /// Where it was read: `foremain dag claim`, or the bus message.
+    pub read: String,
+}
+
+impl StageClaim {
+    /// Whether the artifacts bear the claim out: `Some(false)` for a `done`
+    /// claim on a node whose done-predicate does not hold, or a `merged`
+    /// claim on a pull request read as not merged; `None` for a stage the
+    /// pass does not check, or a `merged` claim with no pull request read.
+    pub fn verified(&self, done: bool, pr: Option<&PrFacts>) -> Option<bool> {
+        match self.stage.as_str() {
+            "done" => Some(done),
+            "merged" => pr.map(|p| p.state == "MERGED"),
+            _ => None,
+        }
+    }
+}
+
 /// CI at one pushed head: what the workflow runs for that sha show.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HeadRun {
