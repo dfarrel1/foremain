@@ -61,14 +61,12 @@ impl std::fmt::Debug for Inputs {
     }
 }
 
-/// Instruction file names each harness loads in a project folder.
+/// Instruction file names each harness loads in a project folder, from its
+/// adapter's spec; `AGENTS.md` for a harness with no adapter.
 fn project_files(harness: &str) -> &'static [&'static str] {
-    match harness {
-        // A file name, not a host. no-personal: allow
-        "claude-code" => &["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"], // no-personal: allow
-        "gemini" => &["GEMINI.md"],
-        _ => &["AGENTS.md"],
-    }
+    foremain_adapters::Harness::parse(harness).map_or(&["AGENTS.md"], |h| {
+        foremain_adapters::spec(h).project_instructions
+    })
 }
 
 /// Take the fingerprint.
