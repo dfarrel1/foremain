@@ -48,6 +48,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     scratch_root: None,
     config_dir: None,
     launch: None,
+    project_instructions: &["AGENTS.md"],
 };
 
 /// The pi version whose extension API this adapter targets.
