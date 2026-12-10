@@ -279,13 +279,7 @@ impl Ctx {
 
     /// The surroundings a command was given.
     pub fn from_repo(c: &crate::repo::Ctx) -> Result<Ctx, String> {
-        Ctx::from_sys(&foremain_sys::ctx::Ctx {
-            vars: c.vars.clone(),
-            cwd: c.cwd.clone(),
-            now: c.now.unix,
-            host: c.host.clone(),
-            ppid: std::os::unix::process::parent_id(),
-        })
+        Ctx::from_sys(&c.sys())
     }
 
     /// A command's surroundings as `foremain_sys` reads them.
