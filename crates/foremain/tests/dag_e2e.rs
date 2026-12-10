@@ -1004,3 +1004,107 @@ fn a_down_lead_raises_one_card_and_nothing_is_typed_into_its_pane() {
     let _ = run(t0 + 1800, reach, &mut fx);
     assert_eq!(fx.raised.len(), 2, "{:?}", fx.raised);
 }
+
+#[test]
+fn a_green_pull_request_in_the_merge_queue_bears_out_a_queued_claim() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let head = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{head}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"SUCCESS"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let queue_key = format!(
+        "api graphql -f query={} -F owner=acme -F name=app -F n=7",
+        foremain::dag::gh::QUEUE_QUERY
+    );
+    gh.answers.insert(
+        queue_key.clone(),
+        Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":null}}}}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut run = |gh: &mut FakeGh, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+
+    // The owner says it is queued; GitHub shows no entry.
+    foremain::dag::claim(&graph, &state, "fix", "queued", "session:w1", t0).unwrap();
+    let r = run(&mut gh, t0 + 1);
+    let fix = &r.status.nodes[0];
+    assert!(fix.pr.as_ref().unwrap().queue.is_none(), "{fix:?}");
+    assert_eq!(fix.claim.as_ref().unwrap().verified, Some(false));
+    assert_eq!(
+        fix.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::ClaimedNotVerified
+    );
+
+    // Queued: the entry is in the facts and `dag drift --node` names it.
+    gh.answers.insert(
+        queue_key,
+        Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":{"position":2,"state":"AWAITING_CHECKS","enqueuedAt":"2027-01-15T01:00:00Z"}}}}}"#.into()),
+    );
+    let r = run(&mut gh, t0 + 600);
+    let fix = &r.status.nodes[0];
+    let q = fix
+        .pr
+        .as_ref()
+        .unwrap()
+        .queue
+        .clone()
+        .expect("the queue entry");
+    assert_eq!((q.position, q.state.as_str()), (2, "AWAITING_CHECKS"));
+    assert_eq!(fix.claim.as_ref().unwrap().verified, Some(true));
+    assert!(
+        fix.surprise
+            .as_ref()
+            .is_none_or(|s| s.class != foremain_workgraph::surprise::Class::ClaimedNotVerified)
+    );
+    let text = foremain_workgraph::surprise::explain(&r.status, "fix").unwrap();
+    assert!(
+        text.contains("queue:  acme/app#7 at position 2 (AWAITING_CHECKS)"),
+        "{text}"
+    );
+}
