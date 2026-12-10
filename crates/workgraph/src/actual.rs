@@ -103,6 +103,33 @@ pub struct PrFacts {
     pub checks_error: String,
 }
 
+/// An order to a node's owner, as `foremain dag order` recorded it in
+/// `claims.jsonl`. It is a claim: what was asked, never evidence.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Order {
+    /// The node.
+    pub node: String,
+    /// Always `order`.
+    pub claim: String,
+    /// Who it went to (`session:w1`, `lane:fixers`, `person:ana`).
+    pub to: String,
+    /// When it was delivered (Unix seconds).
+    pub at: i64,
+    /// Who gave it.
+    pub by: String,
+    /// The text delivered.
+    pub text: String,
+    /// What delivery reported: the wake path's result, or `failed: <why>`.
+    pub delivery: String,
+}
+
+impl Order {
+    /// Whether delivery reported success.
+    pub fn delivered(&self) -> bool {
+        !self.delivery.starts_with("failed")
+    }
+}
+
 /// CI at one pushed head: what the workflow runs for that sha show.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HeadRun {
