@@ -6,7 +6,7 @@
 //! | `POST /api/pair` | a phone holding a pairing code | returns its device key |
 //! | `GET /api/state` | a paired device | sessions, asks, bus, status |
 //! | `POST /api/asks/{id}/answer`, `/dismiss` | a paired device | answer or dismiss an ask |
-//! | `POST /api/bus` | a paired device | post `info` or `warn` |
+//! | `POST /api/bus` | a paired device | post `info` or `warn`; `to` is a bus recipient, a bare session id meaning `session:<id>` |
 //! | `GET /api/push` | a paired device | whether Web Push is on, and the VAPID public key |
 //! | `POST /api/push/subscribe`, `/unsubscribe` | a paired device | store or drop this browser's push subscription |
 //!
@@ -422,7 +422,13 @@ async fn bus_post(State(app): State<Shared>, h: HeaderMap, body: axum::Json<Post
     if msg.trim().is_empty() {
         return fail(StatusCode::BAD_REQUEST, "empty message");
     }
-    let to = to.filter(|t| !t.trim().is_empty());
+    let to = match to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        None => None,
+        Some(t) => match recipient(t) {
+            Ok(r) => Some(r),
+            Err(e) => return fail(StatusCode::BAD_REQUEST, &e),
+        },
+    };
     let (a, by, l2, m2, t2) = (
         app.clone(),
         format!("phone:{}", d.id),
@@ -444,6 +450,19 @@ async fn bus_post(State(app): State<Shared>, h: HeaderMap, body: axum::Json<Post
         Ok(Err(e)) => fail(StatusCode::BAD_GATEWAY, &e),
         Err(f) => f.into_response(),
     }
+}
+
+/// The page's "to session" field: a bare session id, such as the `d-…` id a
+/// phone is shown after starting a driven session, is `session:<id>`; any
+/// other entry is a bus recipient, `<kind>:<value>`.
+fn recipient(t: &str) -> Result<String, String> {
+    let r = if t.contains(':') {
+        t.to_owned()
+    } else {
+        format!("session:{t}")
+    };
+    foremain_core::bus::validate_recipient(&r)?;
+    Ok(r)
 }
 
 fn web_push(app: &App) -> Option<&crate::push::Web> {

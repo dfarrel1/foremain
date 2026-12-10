@@ -294,6 +294,27 @@ async fn bodies_over_4_kb_and_bad_levels_are_refused() {
             .iter()
             .any(|c| c.starts_with("post warn holding main Some(\"session:s1\") phone:"))
     );
+    // A bare session id, as the phone is shown after a drive start, is a
+    // session recipient.
+    let bare = json!({"level": "info", "msg": "hello", "to": "d-0add4545c888"});
+    let (s, v, _) = t.send(t.post("/api/bus", &key, &bare)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        t.calls()
+            .iter()
+            .any(|c| c.starts_with("post info hello Some(\"session:d-0add4545c888\") phone:"))
+    );
+    // A recipient the bus would refuse is refused here, with the reason.
+    let wrong = json!({"level": "info", "msg": "hello", "to": "machine:x"});
+    let (s, v, _) = t.send(t.post("/api/bus", &key, &wrong)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("session, track, agent or party"),
+        "{v}"
+    );
 }
 
 #[tokio::test]

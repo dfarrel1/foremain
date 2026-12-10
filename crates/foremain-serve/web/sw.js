@@ -3,7 +3,7 @@
 // never cached here; the page keeps its own last state and shows its age.
 "use strict";
 
-const SHELL = "foremain-shell-v4";
+const SHELL = "foremain-shell-v5";
 const FILES = ["/", "/app.js", "/app.css", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
