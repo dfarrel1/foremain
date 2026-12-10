@@ -588,6 +588,24 @@ fn status_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
             say!(io.out, "{first}");
         }
     }
+    for r in store.unfolded() {
+        let folded = store.folded(&r.lane);
+        for b in r.branches.iter().filter(|b| !folded.contains(&b.sha)) {
+            say!(
+                io.out,
+                "rescue {}: lane {} from {}, {} commit(s), not folded in by {}",
+                b.branch,
+                r.lane,
+                r.machine,
+                b.commits.len(),
+                if r.new_owner.is_empty() {
+                    "its holder"
+                } else {
+                    r.new_owner.as_str()
+                }
+            );
+        }
+    }
     for r in &rows {
         let heard = r.heard_secs_ago.map_or_else(
             || "never heard".to_owned(),
@@ -690,17 +708,47 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     match m.subcommand() {
         Some(("status", sm)) => status_cmd(sm, ctx, &store, io),
         Some(("failover", fm)) => failover_cmd(fm, ctx, &store, io),
+        Some(("sync", _)) => sync_cmd(ctx, &store, io),
         _ => run_verb(m, &store, io),
     }
 }
 
+/// `fleet sync`: one sync, with the return check around it (design 45.6).
+fn sync_cmd(ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
+    let before = crate::fleet_return::held_before_sync(store);
+    let code = run_verb_named("sync-plain", store, io);
+    if code != 0 {
+        return code;
+    }
+    let rows = crate::sessions::ctx::Ctx::from_repo(ctx).map_or_else(
+        |_| Vec::new(),
+        |s| crate::sessions::top::local_rows(&s, crate::sessions::accounts::read(&s).as_ref()),
+    );
+    match crate::fleet_return::check_after_sync(store, &before, &rows, ctx.now.unix) {
+        Ok(lines) => {
+            for l in lines {
+                say!(io.out, "{l}");
+            }
+            0
+        }
+        Err(e) => {
+            say!(io.err, "foremain fleet sync: {e}");
+            1
+        }
+    }
+}
+
 fn run_verb(m: &ArgMatches, store: &Store, io: &mut Io<'_>) -> u8 {
-    match m.subcommand_name() {
-        Some("path") => {
+    run_verb_named(m.subcommand_name().unwrap_or(""), store, io)
+}
+
+fn run_verb_named(verb: &str, store: &Store, io: &mut Io<'_>) -> u8 {
+    match verb {
+        "path" => {
             say!(io.out, "{}", store.dir.display());
             0
         }
-        Some("sync") => match store.sync() {
+        "sync-plain" => match store.sync() {
             Ok(s) => {
                 for d in &s.dropped {
                     say!(
@@ -757,8 +805,15 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     {
         // Leases are renewed as the remote has them, so a lease another
         // machine took while this one was away is not renewed here.
+        let before = crate::fleet_return::held_before_sync(&store);
         if let Err(e) = store.sync() {
             return Some(format!("fleet: {e}"));
+        }
+        let cache = crate::sessions::accounts::read(ctx);
+        let rows = crate::sessions::top::local_rows(ctx, cache.as_ref());
+        match crate::fleet_return::check_after_sync(&store, &before, &rows, ctx.now) {
+            Ok(lines) => lines.iter().for_each(|l| eprintln!("keeper: fleet: {l}")),
+            Err(e) => return Some(format!("fleet: {e}")),
         }
         let file = heartbeat_of(ctx, &config, &store);
         if let Err(e) = store.write_heartbeat(&file) {
@@ -768,6 +823,9 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
             return Some(format!("fleet: {e}"));
         }
         for l in crate::fleet_failover::keeper_pass(ctx, &config, &store, &file.top.sessions) {
+            eprintln!("keeper: {l}");
+        }
+        for l in crate::fleet_return::notify_holders(ctx, &store, &file.top.sessions) {
             eprintln!("keeper: {l}");
         }
     }

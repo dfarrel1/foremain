@@ -610,6 +610,75 @@ pub fn failover_due(at: i64, now: i64, severed_after: i64, failover_after: i64) 
     matches!(liveness(at, now, severed_after), Liveness::Severed(age) if age >= failover_after)
 }
 
+/// The version of [`Rescue`].
+pub const RESCUE_SCHEMA_VERSION: u32 = 1;
+
+/// What a returning machine rescued for one lane another machine now
+/// holds, `rescues/<machine>/<lane>.yaml` (`fleet-rescue.v1`, design 45.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Rescue {
+    /// Always 1.
+    pub schema_version: u32,
+    /// The returning machine.
+    pub machine: String,
+    /// The lane.
+    pub lane: String,
+    /// Who holds the lane now.
+    pub new_owner: String,
+    /// The lease generation the new owner holds.
+    pub generation: u64,
+    /// When it was rescued (RFC 3339, UTC).
+    pub at: String,
+    /// Each rescue branch pushed.
+    pub branches: Vec<Rescued>,
+}
+
+/// One rescue branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Rescued {
+    /// `rescue/<machine>/<lane>`, with `-2`, `-3` for further checkouts.
+    pub branch: String,
+    /// The commit pushed.
+    pub sha: String,
+    /// The remote branch its commits were counted from, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// Its commits beyond `base` (or beyond every remote branch), `<sha> <subject>`.
+    pub commits: Vec<String>,
+    /// Files that were not committed, carried in the last commit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uncommitted: Vec<String>,
+}
+
+/// The rescue branch of the `n`th checkout (0-based) of `lane` on `machine`.
+pub fn rescue_branch(machine: &str, lane: &str, n: usize) -> String {
+    if n == 0 {
+        format!("rescue/{machine}/{lane}")
+    } else {
+        format!("rescue/{machine}/{lane}-{}", n + 1)
+    }
+}
+
+/// The lanes `before` held here that this machine must stand down from:
+/// each whose lease is now another machine's, or gone, or at a newer
+/// generation that this machine did not take (design 45.6).
+pub fn stand_down(
+    me: &str,
+    before: &std::collections::BTreeMap<String, u64>,
+    now_leases: &[Lease],
+) -> Vec<String> {
+    before
+        .iter()
+        .filter(|(lane, generation)| {
+            now_leases
+                .iter()
+                .find(|l| &l.lane == *lane)
+                .is_none_or(|l| l.owner != me || l.generation < **generation)
+        })
+        .map(|(lane, _)| lane.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -843,5 +912,21 @@ mod tests {
         assert!(!failover_due(0, 900, 900, 43_200));
         assert!(!failover_due(0, 43_199, 900, 43_200));
         assert!(failover_due(0, 43_200, 900, 43_200));
+    }
+
+    #[test]
+    fn a_returning_machine_stands_down_from_lanes_others_hold() {
+        let mut mine = take(None, "host-c", "kept", &req(), 0, 60).unwrap().0;
+        mine.generation = 3;
+        let moved = take(None, "host-b", "moved", &req(), 0, 60).unwrap().0;
+        let before = std::collections::BTreeMap::from([
+            ("kept".to_owned(), 3),
+            ("moved".to_owned(), 1),
+            ("gone".to_owned(), 1),
+        ]);
+        let out = stand_down("host-c", &before, &[mine, moved]);
+        assert_eq!(out, vec!["gone".to_owned(), "moved".to_owned()]);
+        assert_eq!(rescue_branch("host-c", "x", 0), "rescue/host-c/x");
+        assert_eq!(rescue_branch("host-c", "x", 1), "rescue/host-c/x-2");
     }
 }

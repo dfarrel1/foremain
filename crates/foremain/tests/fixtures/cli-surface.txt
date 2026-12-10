@@ -138,6 +138,7 @@ foremain lane  json:-
 foremain lane take  json:-  <LANE> --repo= --branch= --pr= --session=
 foremain lane start  json:-  <LANE> --harness= --no-launch
 foremain lane release  json:-  <LANE>
+foremain lane fold  json:-  <LANE>
 foremain lane show  json:-  <LANE>
 foremain lane list  json:json  --json
 foremain team  json:-

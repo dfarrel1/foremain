@@ -27,6 +27,7 @@ pub mod doctor_codex;
 pub mod drive_cmd;
 pub mod fleet_cmd;
 pub mod fleet_failover;
+pub mod fleet_return;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
@@ -455,7 +456,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "lane",
         area: Area::Team,
         about: "Lanes and their leases in the fleet store: which machine may work each lane (design 45.4)",
-        verbs: &["take", "release", "show", "list"],
+        verbs: &["take", "start", "release", "fold", "show", "list"],
         command: |_| lane_cmd::command(),
         run: |m, ctx, io| Code::Injected(lane_cmd::run(m, ctx, io)),
     },

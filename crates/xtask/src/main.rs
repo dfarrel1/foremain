@@ -192,6 +192,7 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<foremain_core::fleet::Lease>(),
         entry::<foremain_core::fleet::MachineFile>(),
         entry::<foremain_core::fleet::Move>(),
+        entry::<foremain_core::fleet::Rescue>(),
         entry::<foremain_core::fun::Pack>(),
         entry::<foremain_core::map::WorkMap>(),
         entry::<MarkerV2>(),
