@@ -39,6 +39,19 @@ pub fn command() -> Command {
                 .arg(Arg::new("session").long("session").value_name("ID").help("The session carrying the lane: its session id or tab name")),
         )
         .subcommand(
+            Command::new("start")
+                .about("Take a lane's lease and start it here: its checkout on its branch, and a session with its brief")
+                .arg(lane_arg())
+                .arg(
+                    Arg::new("harness")
+                        .long("harness")
+                        .value_name("HARNESS")
+                        .default_value("claude-code")
+                        .value_parser(["claude-code", "codex"]),
+                )
+                .arg(Arg::new("no-launch").long("no-launch").action(ArgAction::SetTrue).help("Prepare the checkout and launcher; open no terminal tab")),
+        )
+        .subcommand(
             Command::new("release")
                 .about("Give up a lane's lease this machine holds")
                 .arg(lane_arg()),
@@ -88,6 +101,7 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     }
     let r = match verb {
         "take" => take(sm, &store, lane, now, ttl, io),
+        "start" => start(sm, ctx, &store, lane, now, ttl, io),
         "release" => release(&store, lane, io),
         "show" => show(&store, lane, now, io),
         _ => return 2,
@@ -110,13 +124,17 @@ fn take(
     io: &mut Io<'_>,
 ) -> Result<(), String> {
     let req = TakeRequest {
-        repo: m.get_one::<String>("repo").cloned(),
-        session: m.get_one::<String>("session").cloned(),
+        repo: m.try_get_one::<String>("repo").ok().flatten().cloned(),
+        session: m.try_get_one::<String>("session").ok().flatten().cloned(),
         prs: m
-            .get_many::<u64>("pr")
+            .try_get_many::<u64>("pr")
+            .ok()
+            .flatten()
             .map_or_else(Vec::new, |v| v.copied().collect()),
         branches: m
-            .get_many::<String>("branch")
+            .try_get_many::<String>("branch")
+            .ok()
+            .flatten()
             .map_or_else(Vec::new, |v| v.cloned().collect()),
     };
     store.sync().map_err(|e| unreachable_store(&e))?;
@@ -146,6 +164,36 @@ fn take(
         lease.generation,
         lease.expires_at
     );
+    Ok(())
+}
+
+fn start(
+    m: &ArgMatches,
+    ctx: &Ctx,
+    store: &Store,
+    lane: &str,
+    now: i64,
+    ttl: i64,
+    io: &mut Io<'_>,
+) -> Result<(), String> {
+    take(m, store, lane, now, ttl, io)?;
+    let lease = store
+        .read_lease(lane)?
+        .ok_or_else(|| format!("lane {lane} has no lease after the take"))?;
+    let sctx = crate::sessions::ctx::Ctx::from_repo(ctx)?;
+    let harness = m
+        .get_one::<String>("harness")
+        .map_or("claude-code", String::as_str);
+    let s =
+        crate::fleet_failover::start_lane(&sctx, store, &lease, harness, !m.get_flag("no-launch"))?;
+    say!(io.out, "checkout  {}", s.checkout.display());
+    if let Some(b) = &s.branch {
+        say!(io.out, "branch    {b}");
+    }
+    if let Some(a) = &s.account {
+        say!(io.out, "account   {a}");
+    }
+    say!(io.out, "launcher  {}", s.script.display());
     Ok(())
 }
 

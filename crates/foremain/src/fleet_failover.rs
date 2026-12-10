@@ -1,0 +1,543 @@
+//! Fleet failover (design 45.5): proposing the move of a severed
+//! machine's lanes, approving and applying it, and starting moved lanes on
+//! the machines that now hold them.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use foremain_core::fleet::{self, Capacity, FleetConfig, Lease, Liveness, Move, MoveState};
+use foremain_core::session_view::Row;
+
+use crate::fleet_cmd::Store;
+
+/// How many status lines a plan carries per lane.
+const PLAN_TAIL: usize = 5;
+
+/// How long one git command for a lane's checkout may run.
+const GIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The answer that approves a move's ask.
+pub const APPROVE: &str = "approve";
+
+fn ceiling() -> f64 {
+    foremain_core::capacity::Policy::default().ceiling
+}
+
+fn id_ok(id: &str) -> bool {
+    fleet::lane_name_ok(id)
+}
+
+impl Store {
+    fn move_path(&self, id: &str) -> PathBuf {
+        self.dir.join("moves").join(format!("{id}.yaml"))
+    }
+
+    /// A move in this clone.
+    pub fn read_move(&self, id: &str) -> Result<Move, String> {
+        if !id_ok(id) {
+            return Err(format!(
+                "{id:?} is not a move id\nfix: foremain fleet status lists the moves"
+            ));
+        }
+        let path = self.move_path(id);
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            format!("no move {id}: {e}\nfix: foremain fleet sync, then foremain fleet status lists the moves")
+        })?;
+        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Write a move into the clone (the next sync pushes it).
+    pub fn write_move(&self, m: &Move) -> Result<(), String> {
+        let path = self.move_path(&m.id);
+        let text = serde_norway::to_string(m).map_err(|e| e.to_string())?;
+        foremain_sys::fsx::ensure_private_dir(&self.dir.join("moves"))
+            .map_err(|e| e.to_string())?;
+        foremain_sys::fsx::write_atomic(
+            &path,
+            text.as_bytes(),
+            foremain_sys::fsx::Mode::Private,
+            foremain_sys::fsx::Durability::Atomic,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Every move in this clone, oldest id first; a file that does not
+    /// parse is skipped.
+    pub fn moves(&self) -> Vec<Move> {
+        let Ok(rd) = std::fs::read_dir(self.dir.join("moves")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Move> = rd
+            .flatten()
+            .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+            .filter_map(|t| serde_norway::from_str::<Move>(&t).ok())
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
+    /// The last `n` lines of a lane's status log.
+    pub fn status_tail(&self, lane: &str, n: usize) -> Vec<String> {
+        let Ok(t) = std::fs::read_to_string(self.lane_dir(lane).join("status.md")) else {
+            return Vec::new();
+        };
+        let lines: Vec<String> = t
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_owned)
+            .collect();
+        lines[lines.len().saturating_sub(n)..].to_vec()
+    }
+}
+
+/// The live machines with a capacity, by name, as this clone sees them.
+fn live_capacity(store: &Store, now: i64, severed_after: i64) -> Vec<(String, Capacity)> {
+    store
+        .machines()
+        .into_iter()
+        .filter(|f| matches!(fleet::liveness(f.at, now, severed_after), Liveness::Live(_)))
+        .filter_map(|f| Some((f.machine, f.capacity?)))
+        .collect()
+}
+
+/// The plan for `machine` from this clone (design 45.5). Refused when the
+/// machine is this one, has no heartbeat, or is not severed.
+pub fn propose(
+    store: &Store,
+    config: &FleetConfig,
+    machine: &str,
+    now: i64,
+) -> Result<Move, String> {
+    let d = config.durations()?;
+    if machine == store.machine {
+        return Err(format!(
+            "{machine} is this machine\nwhy: a failover plan moves a severed machine's lanes to the others (design 45.5)\nfix: run it on another machine of the fleet"
+        ));
+    }
+    let files = store.machines();
+    let Some(severed) = files.iter().find(|f| f.machine == machine) else {
+        return Err(format!(
+            "{machine} has no heartbeat in the fleet store\nfix: foremain fleet status lists the machines"
+        ));
+    };
+    if let Liveness::Live(age) = fleet::liveness(severed.at, now, d.severed_after) {
+        return Err(format!(
+            "{machine} is live: heard {} ago\nwhy: only a severed machine's lanes move (heartbeat older than fleet.severed_after)\nfix: foremain fleet status",
+            foremain_core::session_view::ago(now, now - age)
+        ));
+    }
+    let live: Vec<(String, Capacity)> = live_capacity(store, now, d.severed_after)
+        .into_iter()
+        .filter(|(m, _)| m != machine)
+        .collect();
+    let leases = store.leases();
+    let tails: BTreeMap<String, Vec<String>> = leases
+        .iter()
+        .filter(|l| l.owner == machine)
+        .map(|l| (l.lane.clone(), store.status_tail(&l.lane, PLAN_TAIL)))
+        .collect();
+    Ok(fleet::plan(
+        severed,
+        &leases,
+        &live,
+        &tails,
+        &store.machine,
+        now,
+        config.min_disk_gib,
+        ceiling(),
+    ))
+}
+
+/// The lines that describe a move.
+pub fn describe(m: &Move) -> Vec<String> {
+    let mut out = vec![format!(
+        "move {}: {} lane(s) of {} (last heard {}), {}",
+        m.id,
+        m.lanes.len(),
+        m.machine,
+        m.last_heard,
+        match m.state {
+            MoveState::Proposed => "proposed".to_owned(),
+            MoveState::Applied => format!(
+                "applied {} by {}",
+                m.applied_at.as_deref().unwrap_or("?"),
+                m.approved_by.as_deref().unwrap_or("?")
+            ),
+        }
+    )];
+    for l in &m.lanes {
+        let to = l.to.as_deref().unwrap_or("no room");
+        let prs: Vec<String> = l.prs.iter().map(|p| format!("#{p}")).collect();
+        out.push(format!(
+            "  {} -> {to}{}{}",
+            l.lane,
+            if l.branches.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", l.branches.join(", "))
+            },
+            if prs.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", prs.join(", "))
+            }
+        ));
+        for s in &l.last_sessions {
+            out.push(format!("      last session: {s}"));
+        }
+        for s in &l.status_tail {
+            out.push(format!("      status: {s}"));
+        }
+    }
+    out
+}
+
+/// Apply a proposed move (design 45.5): each lane whose lease still has the
+/// severed machine as owner, at the generation the plan read, moves to its
+/// target. Returns the move and a line per lane.
+pub fn apply(
+    store: &Store,
+    config: &FleetConfig,
+    id: &str,
+    approved_by: &str,
+    now: i64,
+) -> Result<(Move, Vec<String>), String> {
+    let ttl = config.durations()?.lease_ttl;
+    let mut m = store.read_move(id)?;
+    if m.state == MoveState::Applied {
+        return Err(format!(
+            "move {id} was applied {} by {}\nfix: foremain lane list shows who holds each lane now",
+            m.applied_at.as_deref().unwrap_or("?"),
+            m.approved_by.as_deref().unwrap_or("?")
+        ));
+    }
+    let mut notes = Vec::new();
+    for ml in &m.lanes {
+        let Some(to) = &ml.to else {
+            notes.push(format!(
+                "{}: no machine has room; it stays with {}",
+                ml.lane, m.machine
+            ));
+            continue;
+        };
+        match store.read_lease(&ml.lane)? {
+            Some(mut l) if l.owner == m.machine && l.generation == ml.generation => {
+                l.transfer(to, Some(&m.id), now, ttl);
+                store.write_lease(&l)?;
+                notes.push(format!(
+                    "{}: {} -> {to} (generation {})",
+                    ml.lane, m.machine, l.generation
+                ));
+            }
+            Some(l) => notes.push(format!(
+                "{}: skipped, the lease changed since the plan: {} holds it at generation {}",
+                ml.lane, l.owner, l.generation
+            )),
+            None => notes.push(format!("{}: skipped, the lane has no lease now", ml.lane)),
+        }
+    }
+    m.state = MoveState::Applied;
+    m.approved_by = Some(approved_by.to_owned());
+    m.applied_at = Some(foremain_core::time::utc_seconds(now));
+    store.write_move(&m)?;
+    Ok((m, notes))
+}
+
+/// Raise the ask for a proposed move in the needs-you queue; returns its id.
+pub fn raise_ask(ctx: &crate::sessions::ctx::Ctx, m: &Move) -> Result<String, String> {
+    let moved = m.lanes.iter().filter(|l| l.to.is_some()).count();
+    let r = foremain_core::ask::Raise {
+        harness: "foremain".into(),
+        session_id: format!("fleet-{}", m.id),
+        session: "fleet failover".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: format!(
+            "Move {moved} lane(s) of {} to the rest of the fleet?",
+            m.machine
+        ),
+        why: describe(m).join("\n"),
+        options: vec![format!("*{APPROVE}"), "leave them".into()],
+        if_silent: format!(
+            "the lanes stay with {}; foremain fleet failover apply {} moves them",
+            m.machine, m.id
+        ),
+        attribution: foremain_core::team::Attribution::default(),
+        route: "self".into(),
+    };
+    crate::sessions::asks::raise(&ctx.asks(), &r, ctx.now * 1000).map(|a| a.id)
+}
+
+/// The answer to a move's ask on this machine, when a person gave one.
+fn ask_answer(ctx: &crate::sessions::ctx::Ctx, ask_id: &str) -> Option<String> {
+    let mut skipped = Vec::new();
+    crate::sessions::asks::load_dir(&ctx.asks(), &mut skipped)
+        .into_iter()
+        .find(|l| l.ask.id == ask_id)
+        .filter(|l| l.ask.status == foremain_core::ask::AskStatus::Answered)
+        .and_then(|l| l.ask.answer)
+}
+
+/// The harnesses a moved lane can start in, with the program each runs.
+pub const HARNESSES: &[(&str, &str)] = &[("claude-code", "claude"), ("codex", "codex")];
+
+/// Where a lane's checkout lives on this machine.
+pub fn checkout_dir(store: &Store, lane: &str) -> PathBuf {
+    store
+        .dir
+        .parent()
+        .map_or_else(|| store.dir.join("lanes-work"), |p| p.join("lanes"))
+        .join(lane)
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    crate::tools::common::git_t(dir, args, GIT_TIMEOUT)
+}
+
+/// What starting a lane made.
+#[derive(Debug, Clone)]
+pub struct Started {
+    /// The lane's checkout.
+    pub checkout: PathBuf,
+    /// The branch checked out.
+    pub branch: Option<String>,
+    /// The launcher script.
+    pub script: PathBuf,
+    /// The account directory the session starts under, when one has room.
+    pub account: Option<String>,
+}
+
+/// Prepare a lane to run here (design 45.5): its checkout, fetched from the
+/// lane's repository, on its first branch; its first prompt, the brief with
+/// where the lane came from; its launcher script on the account with the
+/// most room. Opens it in a terminal tab named after the lane when
+/// `launch` is set.
+pub fn start_lane(
+    ctx: &crate::sessions::ctx::Ctx,
+    store: &Store,
+    lease: &Lease,
+    harness: &str,
+    launch: bool,
+) -> Result<Started, String> {
+    let Some((_, program)) = HARNESSES.iter().find(|(h, _)| *h == harness) else {
+        return Err(format!(
+            "harness {harness:?} cannot start a lane yet\nfix: use one of {}",
+            HARNESSES
+                .iter()
+                .map(|(h, _)| *h)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    };
+    let repo = lease.repo.trim();
+    let cloneable = repo.contains("://") || repo.contains(':') || repo.starts_with('/');
+    if !cloneable {
+        return Err(format!(
+            "lane {} names no repository foremAIn can clone ({repo:?})\nwhy: a moved lane is started from its repository's remote (design 45.5)\nfix: foremain lane take {} --repo <remote URL or path>",
+            lease.lane, lease.lane
+        ));
+    }
+    let dir = checkout_dir(store, &lease.lane);
+    if dir.join(".git").exists() {
+        git(&dir, &["fetch", "-q", "origin"])?;
+    } else {
+        let parent = dir.parent().unwrap_or(&dir);
+        foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
+        let target = dir.to_string_lossy().into_owned();
+        git(parent, &["clone", "-q", repo, &target])?;
+    }
+    let branch = lease.branches.first().cloned();
+    if let Some(b) = &branch {
+        let remote = format!("refs/remotes/origin/{b}");
+        if git(&dir, &["rev-parse", "-q", "--verify", &remote]).is_ok() {
+            git(&dir, &["checkout", "-q", "-B", b, &format!("origin/{b}")])?;
+        } else {
+            git(&dir, &["checkout", "-q", "-B", b])?;
+        }
+    }
+    let brief =
+        std::fs::read_to_string(store.lane_dir(&lease.lane).join("brief.md")).unwrap_or_default();
+    let from = lease.moved_from.as_deref().map_or_else(String::new, |f| {
+        format!(
+            " It ran on {f} until that machine went silent{}; any rescue branch rescue/{f}/{} holds work it had not pushed.",
+            lease.move_id.as_deref().map_or_else(String::new, |m| format!(" (move {m})")),
+            lease.lane
+        )
+    });
+    let prompt = format!(
+        "{}\n\nYou carry lane {} on {}, generation {} of its lease.{from} Run `foremain lane show {}` for its lease and status log before you start.\n",
+        brief.trim_end(),
+        lease.lane,
+        store.machine,
+        lease.generation,
+        lease.lane
+    );
+    let launch_dir = ctx.launch_dir();
+    foremain_sys::fsx::ensure_private_dir(&launch_dir).map_err(|e| e.to_string())?;
+    let prompt_path = launch_dir.join(format!("lane-{}.prompt.md", lease.lane));
+    std::fs::write(&prompt_path, prompt).map_err(|e| format!("{}: {e}", prompt_path.display()))?;
+    let account = (harness == "claude-code")
+        .then(|| crate::sessions::accounts::read(ctx))
+        .flatten()
+        .and_then(|cache| {
+            let rooms = crate::sessions::limits::rooms(&cache, &[]);
+            foremain_core::capacity::most_room(&rooms, &foremain_core::capacity::Policy::default())
+                .map(|r| r.dir.clone())
+        });
+    let script = foremain_core::recover::launcher_script(
+        &dir.to_string_lossy(),
+        &[(*program).to_owned()],
+        Some(&prompt_path.to_string_lossy()),
+        account.as_deref(),
+    );
+    let script_path = launch_dir.join(format!("lane-{}.sh", lease.lane));
+    crate::hook::state::write_private(&script_path, script.as_bytes())
+        .map_err(|e| format!("{}: {e}", script_path.display()))?;
+    if launch {
+        let in_tmux = ctx.env.get("TMUX").is_some();
+        let term = crate::sessions::terminal::pick(
+            None,
+            ctx.config.terminal.as_deref(),
+            &ctx.home,
+            in_tmux,
+        )?;
+        term.open(&[crate::sessions::terminal::Tab {
+            script: script_path.clone(),
+            name: lease.lane.clone(),
+        }])?;
+    }
+    Ok(Started {
+        checkout: dir,
+        branch,
+        script: script_path,
+        account,
+    })
+}
+
+/// The keeper's failover pass (design 45.5), on each heartbeat after the
+/// sync: as the proposer, propose a move for each machine severed past
+/// `fleet.failover_after` that has none for its last heartbeat, raising
+/// the ask or, with `fleet.auto_approve`, applying it; apply proposed moves
+/// whose ask a person approved; and start each lane moved here that has no
+/// session yet. Returns lines for the keeper's log.
+pub fn keeper_pass(
+    ctx: &crate::sessions::ctx::Ctx,
+    config: &FleetConfig,
+    store: &Store,
+    rows: &[Row],
+) -> Vec<String> {
+    let mut log = Vec::new();
+    let Ok(d) = config.durations() else {
+        return log;
+    };
+    let now = ctx.now;
+    let files = store.machines();
+    let mut live: Vec<&str> = files
+        .iter()
+        .filter(|f| {
+            matches!(
+                fleet::liveness(f.at, now, d.severed_after),
+                Liveness::Live(_)
+            )
+        })
+        .map(|f| f.machine.as_str())
+        .collect();
+    if !live.contains(&store.machine.as_str()) {
+        live.push(store.machine.as_str());
+    }
+    let moves = store.moves();
+    if fleet::proposer(&live).as_deref() == Some(store.machine.as_str()) {
+        for f in &files {
+            if !fleet::failover_due(f.at, now, d.severed_after, d.failover_after) {
+                continue;
+            }
+            let heard = foremain_core::time::utc_seconds(f.at);
+            if moves
+                .iter()
+                .any(|m| m.machine == f.machine && m.last_heard == heard)
+            {
+                continue;
+            }
+            match propose_and_offer(ctx, config, store, &f.machine) {
+                Ok(lines) => log.extend(lines),
+                Err(e) => log.push(format!("fleet failover {}: {e}", f.machine)),
+            }
+        }
+    }
+    for m in store.moves() {
+        if m.state != MoveState::Proposed || m.proposed_by != store.machine {
+            continue;
+        }
+        let Some(ask) = &m.ask else { continue };
+        if ask_answer(ctx, ask).is_some_and(|a| a.trim().eq_ignore_ascii_case(APPROVE)) {
+            match apply(store, config, &m.id, &format!("answer to ask {ask}"), now) {
+                Ok((_, notes)) => log.extend(
+                    notes
+                        .into_iter()
+                        .map(|n| format!("fleet move {}: {n}", m.id)),
+                ),
+                Err(e) => log.push(format!("fleet move {}: {e}", m.id)),
+            }
+        }
+    }
+    log.extend(start_moved_lanes(ctx, store, rows));
+    log
+}
+
+/// Propose a move for `machine`, write it, and raise its ask or apply it.
+fn propose_and_offer(
+    ctx: &crate::sessions::ctx::Ctx,
+    config: &FleetConfig,
+    store: &Store,
+    machine: &str,
+) -> Result<Vec<String>, String> {
+    let mut m = propose(store, config, machine, ctx.now)?;
+    let mut log = vec![format!(
+        "fleet failover: proposed move {} for {machine}",
+        m.id
+    )];
+    if config.auto_approve {
+        store.write_move(&m)?;
+        let (_, notes) = apply(store, config, &m.id, "auto", ctx.now)?;
+        log.extend(
+            notes
+                .into_iter()
+                .map(|n| format!("fleet move {}: {n}", m.id)),
+        );
+    } else {
+        m.ask = Some(raise_ask(ctx, &m)?);
+        store.write_move(&m)?;
+    }
+    Ok(log)
+}
+
+/// Start each lane leased here by a move that has no session here yet,
+/// once per lease generation.
+fn start_moved_lanes(ctx: &crate::sessions::ctx::Ctx, store: &Store, rows: &[Row]) -> Vec<String> {
+    let mut log = Vec::new();
+    let marks = ctx.keeper_dir().join("fleet-started");
+    for l in store.leases() {
+        if l.owner != store.machine
+            || l.move_id.is_none()
+            || crate::fleet_cmd::lane_has_session(&l, rows)
+        {
+            continue;
+        }
+        let mark = marks.join(format!("{}-{}", l.lane, l.generation));
+        if mark.exists() {
+            continue;
+        }
+        let _ = foremain_sys::fsx::ensure_private_dir(&marks);
+        let _ = std::fs::write(&mark, b"");
+        match start_lane(ctx, store, &l, "claude-code", true) {
+            Ok(s) => log.push(format!(
+                "fleet: started lane {} in {}",
+                l.lane,
+                s.checkout.display()
+            )),
+            Err(e) => log.push(format!("fleet: lane {} did not start: {e}", l.lane)),
+        }
+    }
+    log
+}

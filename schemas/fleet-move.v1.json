@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Move",
+  "description": "A failover move, `moves/<id>.yaml` (`fleet-move.v1`, design 45.5).",
+  "type": "object",
+  "properties": {
+    "applied_at": {
+      "description": "When it was applied.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "approved_by": {
+      "description": "Who approved it: a person's answer, `auto` for `fleet.auto_approve`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ask": {
+      "description": "The ask raised for it on the proposing machine.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "`<machine>-<UTC time>`.",
+      "type": "string"
+    },
+    "lanes": {
+      "description": "Each lane of the severed machine.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MoveLane"
+      }
+    },
+    "last_heard": {
+      "description": "Its last heartbeat (RFC 3339, UTC).",
+      "type": "string"
+    },
+    "machine": {
+      "description": "The severed machine.",
+      "type": "string"
+    },
+    "proposed_at": {
+      "description": "When.",
+      "type": "string"
+    },
+    "proposed_by": {
+      "description": "The machine that proposed it.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "state": {
+      "description": "Proposed or applied.",
+      "$ref": "#/$defs/MoveState"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "machine",
+    "last_heard",
+    "state",
+    "proposed_by",
+    "proposed_at",
+    "lanes"
+  ],
+  "$defs": {
+    "MoveLane": {
+      "description": "One lane of a move.",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "Its branches, as the lease lists them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "generation": {
+          "description": "The lease's generation when the plan was made; applying refuses a\nlane whose lease changed since.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "lane": {
+          "description": "The lane.",
+          "type": "string"
+        },
+        "last_sessions": {
+          "description": "Its sessions in the severed machine's last heartbeat: label and\nstate.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prs": {
+          "description": "Its pull requests.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "repo": {
+          "description": "Its repository.",
+          "type": "string"
+        },
+        "status_tail": {
+          "description": "The last lines of its status log.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "to": {
+          "description": "The machine it goes to; `None` when no machine has room.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lane",
+        "generation"
+      ]
+    },
+    "MoveState": {
+      "description": "Where a failover move stands.",
+      "oneOf": [
+        {
+          "description": "Proposed, waiting for approval.",
+          "type": "string",
+          "const": "proposed"
+        },
+        {
+          "description": "Approved and applied: the leases moved.",
+          "type": "string",
+          "const": "applied"
+        }
+      ]
+    }
+  }
+}

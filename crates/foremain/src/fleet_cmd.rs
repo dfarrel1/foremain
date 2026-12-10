@@ -31,6 +31,21 @@ pub fn command() -> Command {
         .subcommand(Command::new("sync").about("Fetch the fleet store, add this machine's changes and push them"))
         .subcommand(Command::new("path").about("Print the directory of this machine's clone of the fleet store"))
         .subcommand(
+            Command::new("failover")
+                .about("Move a severed machine's lanes to the machines with room (design 45.5)")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("plan")
+                        .about("Propose moving a severed machine's lanes now; writes the move and raises the ask")
+                        .arg(clap::Arg::new("machine").required(true).value_name("MACHINE")),
+                )
+                .subcommand(
+                    Command::new("apply")
+                        .about("Approve a proposed move and move its leases to their targets")
+                        .arg(clap::Arg::new("id").required(true).value_name("ID")),
+                ),
+        )
+        .subcommand(
             Command::new("status")
                 .about("Every machine of the fleet: heard from or severed, the heartbeat's age, its sessions")
                 .arg(crate::output::json_flag()),
@@ -551,6 +566,11 @@ fn status_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
     if rows.is_empty() {
         say!(io.out, "fleet: no machine has written a heartbeat yet");
     }
+    for mv in store.moves() {
+        if let Some(first) = crate::fleet_failover::describe(&mv).first() {
+            say!(io.out, "{first}");
+        }
+    }
     for r in &rows {
         let heard = r.heard_secs_ago.map_or_else(
             || "never heard".to_owned(),
@@ -585,6 +605,62 @@ fn status_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
     0
 }
 
+fn failover_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
+    let r = (|| -> Result<Vec<String>, String> {
+        let config = config_of(ctx)?;
+        let sctx = crate::sessions::ctx::Ctx::from_repo(ctx)?;
+        store.sync()?;
+        let out = match m.subcommand() {
+            Some(("plan", pm)) => {
+                let machine = pm.get_one::<String>("machine").map_or("", String::as_str);
+                let mut mv = crate::fleet_failover::propose(store, &config, machine, ctx.now.unix)?;
+                let mut lines = Vec::new();
+                if config.auto_approve {
+                    store.write_move(&mv)?;
+                    let (applied, notes) =
+                        crate::fleet_failover::apply(store, &config, &mv.id, "auto", ctx.now.unix)?;
+                    lines.extend(crate::fleet_failover::describe(&applied));
+                    lines.extend(notes);
+                } else {
+                    mv.ask = Some(crate::fleet_failover::raise_ask(&sctx, &mv)?);
+                    store.write_move(&mv)?;
+                    lines.extend(crate::fleet_failover::describe(&mv));
+                    lines.push(format!(
+                        "approve: answer ask {} with approve, or run foremain fleet failover apply {}",
+                        mv.ask.as_deref().unwrap_or("?"),
+                        mv.id
+                    ));
+                }
+                lines
+            }
+            Some(("apply", am)) => {
+                let id = am.get_one::<String>("id").map_or("", String::as_str);
+                let by = format!("foremain fleet failover apply on {}", store.machine);
+                let (applied, notes) =
+                    crate::fleet_failover::apply(store, &config, id, &by, ctx.now.unix)?;
+                let mut lines = crate::fleet_failover::describe(&applied);
+                lines.extend(notes);
+                lines
+            }
+            _ => return Err("a verb: plan or apply".into()),
+        };
+        store.sync()?;
+        Ok(out)
+    })();
+    match r {
+        Ok(lines) => {
+            for l in lines {
+                say!(io.out, "{l}");
+            }
+            0
+        }
+        Err(e) => {
+            say!(io.err, "foremain fleet failover: {e}");
+            1
+        }
+    }
+}
+
 /// Run `foremain fleet <verb>`.
 pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let store = match store_of(ctx) {
@@ -596,6 +672,7 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     };
     match m.subcommand() {
         Some(("status", sm)) => status_cmd(sm, ctx, &store, io),
+        Some(("failover", fm)) => failover_cmd(fm, ctx, &store, io),
         _ => run_verb(m, &store, io),
     }
 }
@@ -666,6 +743,9 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
         }
         if let Err(e) = store.renew_leases(&file.top.sessions, ctx.now, d.lease_ttl) {
             return Some(format!("fleet: {e}"));
+        }
+        for l in crate::fleet_failover::keeper_pass(ctx, &config, &store, &file.top.sessions) {
+            eprintln!("keeper: {l}");
         }
     }
     store.sync().err().map(|e| format!("fleet: {e}"))
