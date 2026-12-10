@@ -126,8 +126,10 @@ pub enum Done {
         why: String,
     },
     /// Not moved because its background work is running; it stays at its
-    /// prompt on this account and a later pass tries again.
-    Deferred(String, String),
+    /// prompt on this account and a later pass tries again. The flag: it is
+    /// stopped at a limit and a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`]).
+    Deferred(String, String, bool),
     /// Stopped at a limit (read from its transcript) in a terminal the
     /// keeper cannot read or type into.
     Unreachable(String, String),
@@ -182,7 +184,9 @@ pub struct Opts {
 /// each is answered by its own safe option; the folder-trust check only
 /// for the session's own folder, never the home folder.
 fn answer_dialogs(p: &dyn Panes, id: &str, cwd: &str, o: &Opts) -> Result<(), String> {
-    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    let same = |a: &str, b: &str| {
+        !a.is_empty() && !b.is_empty() && a.trim_end_matches('/') == b.trim_end_matches('/')
+    };
     for _ in 0..8 {
         let text = p.text(id);
         let Some(d) = capacity::detect_dialog(&text) else {
@@ -250,18 +254,21 @@ fn exit_to_shell(p: &dyn Panes, id: &str, at_menu: bool, o: &Opts) -> Result<(),
 }
 
 /// Resume the session under `dir` from the shell, answer its dialogs and
-/// check it reached a prompt there: the client in the foreground with no
-/// dialog and no limit menu showing.
+/// check it reached a prompt there: the client in the foreground showing
+/// its input prompt ([`capacity::at_prompt`]) with no dialog and no limit
+/// menu. Nothing is typed unless the pane is at its shell.
 fn start_on(
     p: &dyn Panes,
     id: &str,
-    dir: &str,
-    default_dir: bool,
+    (dir, default_dir): (&str, bool),
+    flags: &[String],
     l: &Live,
     o: &Opts,
 ) -> Result<(), String> {
-    let flags = capacity::resume_flags(&l.argv);
-    let line = capacity::resume_line_with(dir, &l.session_id, default_dir, &flags);
+    if p.foreground(id).is_none_or(|c| is_client(&c)) {
+        return Err("the pane is not at its shell; no resume typed".into());
+    }
+    let line = capacity::resume_line_with(dir, &l.session_id, default_dir, flags);
     send_checked(p, id, &[Key::Text(line), Key::Enter])?;
     std::thread::sleep(o.settle);
     answer_dialogs(p, id, &l.cwd, o)?;
@@ -275,6 +282,9 @@ fn start_on(
     }
     if capacity::detect(&text).is_some() {
         return Err("at a limit menu after the resume".into());
+    }
+    if !capacity::at_prompt(&text) {
+        return Err("no input prompt on screen after the resume".into());
     }
     Ok(())
 }
@@ -303,7 +313,7 @@ fn moved_done(r: Result<Moved, String>, session_id: String, from: String, to: St
             to,
             why,
         },
-        Ok(Moved::Deferred) => Done::Deferred(session_id, from),
+        Ok(Moved::Deferred) => Done::Deferred(session_id, from, false),
         Err(e) => Done::Failed(session_id, e),
     }
 }
@@ -321,22 +331,36 @@ fn move_session(
     l: &Live,
     o: &Opts,
 ) -> Result<Moved, String> {
+    // An unknown flag stops the move before anything is typed.
+    let flags = capacity::resume_flags(&l.argv).map_err(|e| format!("{e}; left as it is"))?;
     match exit_to_shell(p, id, at_menu, o) {
         Ok(()) => {}
         Err(NoExit::Busy) => return Ok(Moved::Deferred),
         Err(NoExit::Failed(e)) => return Err(format!("{e}; left as it is")),
     }
-    match start_on(p, id, to.0, to.1, l, o) {
+    match start_on(p, id, to, &flags, l, o) {
         Ok(()) => {
             send_checked(p, id, &capacity::continue_keys(false))?;
             Ok(Moved::There)
         }
         Err(why) => {
+            // Put it back only from the shell: a client the failed move
+            // started must exit first, or the resume line would be typed
+            // into it.
             if p.foreground(id).is_some_and(|c| is_client(&c)) {
-                // A client the failed move started has no background work.
-                let _ = exit_to_shell(p, id, false, o);
+                // Escape first: it closes a dialog or menu the client may
+                // still show, and does nothing at a prompt.
+                if let Err(e) = exit_to_shell(p, id, true, o) {
+                    let e = match e {
+                        NoExit::Busy => "it has background work running".to_owned(),
+                        NoExit::Failed(e) => e,
+                    };
+                    return Err(format!(
+                        "{why}; the client on the new account did not exit ({e}), so it was not put back"
+                    ));
+                }
             }
-            match start_on(p, id, from.0, from.1, l, o) {
+            match start_on(p, id, from, &flags, l, o) {
                 Ok(()) => Ok(Moved::Back(why)),
                 Err(back) => Err(format!(
                     "{why}; putting it back on its old account failed too: {back}"
@@ -391,6 +415,23 @@ fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) 
         .iter()
         .flat_map(|(r, ls)| capacity::plan(ls, r, o.sign_in, has_room, &o.policy))
         .collect()
+}
+
+/// A session deferred for its background work while stopped at a limit
+/// gets an ask, at most once per [`ASK_AGAIN_SECS`] (design 31.3.1).
+fn ask_if_deferred_at_limit(done: &mut Done, memo: &mut Memo, o: &Opts) {
+    if let Done::Deferred(sid, _, ask) = done
+        && memo.stopped.contains_key(sid.as_str())
+    {
+        let key = format!("deferred:{sid}");
+        *ask = memo
+            .asked
+            .get(&key)
+            .is_none_or(|t| o.now - t >= ASK_AGAIN_SECS);
+        if *ask {
+            memo.asked.insert(key, o.now);
+        }
+    }
 }
 
 /// Each session's pane id and whether a limit menu is open in it.
@@ -490,7 +531,9 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
                     l,
                     o,
                 );
-                out.push(moved_done(r, session_id, from, to));
+                let mut done = moved_done(r, session_id, from, to);
+                ask_if_deferred_at_limit(&mut done, memo, o);
+                out.push(done);
             }
             Action::AskSignIn { from, waiting } => {
                 if memo
@@ -549,7 +592,7 @@ pub fn line(machine: &str, d: &Done) -> String {
             "limit recovery on {machine}: session {} did not reach a prompt on account {to} ({why}); it is back on {from}",
             short(session_id)
         ),
-        Done::Deferred(s, from) => format!(
+        Done::Deferred(s, from, _) => format!(
             "limit recovery on {machine}: session {} has background work running; it stays at its prompt on account {from} and the move is tried again later",
             short(s)
         ),
@@ -695,7 +738,7 @@ pub fn spans(
             Done::Waiting(s, _) => stop(s, "wait", false),
             Done::Failed(s, _) => stop(s, "failed", true),
             Done::MovedBack { session_id, .. } => stop(session_id, "moved-back", true),
-            Done::Deferred(s, _) => stop(s, "deferred", false),
+            Done::Deferred(s, _, _) => stop(s, "deferred", false),
             Done::Unreachable(s, _) => stop(s, "none", false),
         }
     }
@@ -882,6 +925,50 @@ pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
 
 /// The ask a pass's result raises, if any.
 fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
+    let session_ask =
+        |session_id: &str, title: String, why: String, options: Vec<String>, if_silent: &str| {
+            let r = foremain_core::ask::Raise {
+                harness: "claude-code".into(),
+                session_id: session_id.to_owned(),
+                session: "limit recovery".into(),
+                machine: ctx.machine.clone(),
+                repo: None,
+                title,
+                why,
+                options,
+                if_silent: if_silent.into(),
+                attribution: foremain_core::team::Attribution::default(),
+                route: "self".into(),
+            };
+            if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+                eprintln!("keeper: limit recovery ask: {e}");
+            }
+        };
+    let short: String = match d {
+        Done::Failed(s, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
+        _ => String::new(),
+    };
+    if let Done::Failed(s, e) = d {
+        session_ask(
+            s,
+            format!("Session {short} on {} was not recovered", ctx.machine),
+            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
+            vec!["resumed by hand".into(), "leave it".into()],
+            "the session stays where it is",
+        );
+    }
+    if let Done::Deferred(s, from, true) = d {
+        session_ask(
+            s,
+            format!(
+                "Session {short} on {} is at its limit on account {from} and has background work running",
+                ctx.machine
+            ),
+            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
+            vec!["stopped the work".into(), "wait for the reset".into()],
+            "the session waits for its reset",
+        );
+    }
     if let Done::Ask { from, waiting } = d {
         let r = foremain_core::ask::Raise {
             harness: "claude-code".into(),
@@ -1043,6 +1130,8 @@ mod tests {
         armed: RefCell<bool>,
         on_exit: Option<String>,
         exiting: RefCell<bool>,
+        /// How many `/exit`s end the client.
+        exits: RefCell<u32>,
     }
 
     const PROMPT: &str = "────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ⏵⏵ bypass permissions on\n";
@@ -1074,6 +1163,7 @@ mod tests {
                 armed: RefCell::new(false),
                 on_exit: None,
                 exiting: RefCell::new(false),
+                exits: RefCell::new(u32::MAX),
             }
         }
 
@@ -1112,10 +1202,18 @@ mod tests {
         }
         fn send(&self, id: &str, key: &Key) -> Result<(), String> {
             let p = self.panes.iter().find(|p| p.0 == id).unwrap();
+            // /exit ends whatever screen the script was walking through.
+            if matches!(key, Key::Text(t) if t == "/exit") {
+                *self.armed.borrow_mut() = false;
+            }
             match key {
                 Key::Text(t) if t == "/exit" => match &self.on_exit {
                     Some(_) => *self.exiting.borrow_mut() = true,
-                    None => *p.3.borrow_mut() = "bash".into(),
+                    None if *self.exits.borrow() > 0 => {
+                        *self.exits.borrow_mut() -= 1;
+                        *p.3.borrow_mut() = "bash".into();
+                    }
+                    None => {}
                 },
                 Key::Enter if *self.exiting.borrow() => {
                     *self.exiting.borrow_mut() = false;
@@ -1346,11 +1444,85 @@ mod tests {
     }
 
     #[test]
+    fn a_client_that_does_not_exit_is_never_typed_into() {
+        // The resume lands at a limit menu and /exit does not end it: no
+        // put-back line is typed into the running client.
+        let mut f = Fake::new(&[("%1", "/dev/pts/1", MENU)]).scripted(&[("claude", MENU.into())]);
+        f.exits = RefCell::new(1);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e)] if e.contains("did not exit")),
+            "{done:?}"
+        );
+        let resumes = texts(&f)
+            .iter()
+            .filter(|x| x.starts_with("export") || x.starts_with("unset"))
+            .count();
+        assert_eq!(resumes, 1);
+    }
+
+    #[test]
+    fn an_unknown_screen_after_the_resume_is_not_a_prompt() {
+        let login = "Select login method:\n\n ❯ 1. Claude account\n   2. Console account\n\n Enter to confirm · Esc to cancel\n";
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+            .scripted(&[("claude", login.into()), ("claude", PROMPT.into())]);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::MovedBack { why, .. }] if why.contains("no input prompt")),
+            "{done:?}"
+        );
+        // The continue text went only to the session back at its prompt.
+        assert_eq!(
+            texts(&f)
+                .iter()
+                .filter(|x| x.starts_with("You stopped at a usage limit"))
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_move_and_put_back_that_both_fail_end_failed() {
+        let gone = "No conversation found with session ID: s1\n$ ";
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+            .scripted(&[("bash", gone.into()), ("bash", gone.into())]);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e)] if e.contains("failed too")),
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_flag_leaves_the_session_untouched() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "--tools", "Bash"].map(String::from).to_vec();
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let done = pass(
+            &f,
+            &[l],
+            &rooms,
+            &mut Memo::default(),
+            &opts(SignIn::PerDirectory),
+        );
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e)] if e.contains("--tools")),
+            "{done:?}"
+        );
+        assert!(f.sent.borrow().is_empty());
+    }
+
+    #[test]
     fn a_session_with_background_work_stays_at_its_prompt() {
         let mut f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
         f.on_exit = Some(screen("background-work"));
         let done = moved(&f);
-        assert_eq!(done, vec![Done::Deferred("s1".into(), "default".into())]);
+        // Stopped at its limit: deferred, and a person is asked once.
+        assert_eq!(
+            done,
+            vec![Done::Deferred("s1".into(), "default".into(), true)]
+        );
         let t = texts(&f);
         // "Stay", the third option; no resume line.
         assert_eq!(t[t.len() - 3..], ["<down>", "<down>", "<enter>"]);
