@@ -4,6 +4,7 @@
 //! `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<project path, non-alphanumerics as ->/memory`;
 //! `--dir` names any other.
 
+use foremain_adapters::HarnessExt as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -97,15 +98,8 @@ fn memory_dir(m: &ArgMatches, sys: &crate::repo::Ctx) -> Result<PathBuf, String>
         Some(p) => fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?,
         None => Repo::locate(&sys.cwd)?.main,
     };
-    let config = sys
-        .vars
-        .raw("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            sys.vars
-                .raw("HOME")
-                .map(|h| PathBuf::from(h).join(".claude"))
-        })
+    let config = foremain_adapters::Harness::ClaudeCode
+        .config_dir(&|k| sys.vars.get(k).map(str::to_owned))
         .ok_or("HOME is not set")?;
     Ok(config
         .join("projects")

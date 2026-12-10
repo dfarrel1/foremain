@@ -20,6 +20,7 @@
 //! embedded in this binary into the harness's user skills directory, and
 //! uninstall removes exactly them ([`crate::skills_install`]).
 
+use foremain_adapters::HarnessExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -1553,9 +1554,8 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     use foremain_adapters::{antigravity, codex, gemini, hermes, pi};
     let home = home_dir().ok();
     let mut out = Vec::new();
-    let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
+    let claude_dir = foremain_adapters::Harness::ClaudeCode
+        .config_dir(&|k| std::env::var(k).ok())
         .or_else(|| home.as_ref().map(|h| h.join(".claude")));
     let mut claude = claude_dir
         .map(|d| d.join("settings.json"))

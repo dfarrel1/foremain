@@ -5,6 +5,7 @@
 //! transcripts at `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<project>/<session-id>.jsonl`
 //! and live sessions registered at `${CLAUDE_CONFIG_DIR:-~/.claude}/sessions/<pid>.json`.
 
+use foremain_adapters::HarnessExt as _;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,9 +61,7 @@ pub fn command(verb: &str) -> Command {
 }
 
 fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
+    foremain_adapters::Harness::ClaudeCode.config_dir(&|k| std::env::var(k).ok())
 }
 
 fn root(m: &ArgMatches) -> PathBuf {
