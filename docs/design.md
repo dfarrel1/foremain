@@ -2721,11 +2721,11 @@ On Linux each account directory holds its own sign-in, so the keeper moves a ses
 
 **The measurement.** With two account directories each signed in once:
 1. `foremain sessions accounts keychain` lists the login keychain's generic-password items whose service name starts with `Claude Code-credentials`, giving each item's service and account names.
-2. It also says, for each account directory, whether it holds a `.credentials.json`.
+2. It also says, for each account directory (`~/.claude` and each `~/.claude-acct-<name>`; a renamed one is not counted), whether it holds a `.credentials.json` and whether it is signed in with a subscription. Only signed-in directories count toward the reading.
 
 The command reads names with `security dump-keychain` (attributes only, never `-d`) and never asks for an item's secret. A separate item per directory, or a `.credentials.json` per directory, means per-directory. One item shared by both means shared. It prints the reading and the `capacity.sign_in` value that follows from it, so a new Mac is checked in one command.
 
-**Adding an account.** `foremain sessions accounts add <name>` creates `~/.claude-acct-<name>` with mode 0700 and starts `claude` in that directory in the person's terminal for its one interactive sign-in. The accounts view (27.4) finds the directory by its name, and the keeper uses it from its next pass.
+**Adding an account.** `foremain sessions accounts add <name>` creates `~/.claude-acct-<name>` with mode 0700, links its `projects/` and `sessions/` to those of `~/.claude` (a resume finds a session only in the `projects/` it was written to), starts `claude` in that directory in the person's terminal for its one interactive sign-in, and checks with `claude auth status` that it is signed in with a subscription (its `authMethod` is the subscription sign-in, `account_setup::SUBSCRIPTION`; an API-key or Console sign-in bills per use and is refused). An existing directory whose `projects/` or `sessions/` is its own is refused with the steps to link it, since the keeper could not move sessions there. The accounts view (27.4) finds the directory by its name, and the keeper uses it from its next pass.
 
 **When the sign-in is shared (MR3, not built: the measurement shows per-directory sign-ins).** After each sign-in, `accounts add` copies the active `Claude Code-credentials` item to an item of its own, `Claude Code-credentials-<name>`. To move sessions to another account, the keeper:
 1. copies that account's item over the active one,
@@ -2742,7 +2742,7 @@ A credential passes between items only through the standard input of `security -
 | MR2 | The 80% ask when no other account has room; the accounts table's use and sessions per account | designed |
 | MR3 | The keychain copy and swap for a shared sign-in | not built: sign-ins are per directory (measured) |
 
-Tests use fake panes and a fake `security` on `PATH`.
+Tests use a fake `security` (listing, a locked keychain, none at all) and a fake `claude` (`auth status` signed in, not signed in, a Console sign-in).
 
 ## 32. Working by hand
 
