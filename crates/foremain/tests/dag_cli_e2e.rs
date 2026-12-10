@@ -547,3 +547,49 @@ nodes:
     assert_eq!(v["rootcause"][0]["item"]["class"], "silent");
     assert_eq!(v["rootcause"][0]["item"]["fix"]["fix"], "acme/app#9");
 }
+
+#[test]
+fn a_released_claim_waits_on_the_release_tag() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let text = fs::read_to_string(&h.graph).unwrap();
+    let tag = format!(
+        "    done: {{kind: tag_exists, repo: {}, tag: v1}}\n",
+        h.repo.display()
+    );
+    assert!(text.contains(&tag), "{text}");
+    fs::write(
+        &h.graph,
+        text.replace(
+            &tag,
+            &format!(
+                "{tag}    release: {{kind: tag_exists, repo: {}, tag: release-v1}}\n",
+                h.repo.display()
+            ),
+        ),
+    )
+    .unwrap();
+    h.ok(&["dag", "validate", &graph]);
+    h.git(&["tag", "v1"]);
+    h.pass();
+    h.ok(&["dag", "claim", &graph, "build", "released"]);
+    let build = |h: &Home| -> Value {
+        let v: Value =
+            serde_json::from_str(&h.ok(&["dag", "status", "--json", graph.as_str()])).unwrap();
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "build")
+            .unwrap()
+            .clone()
+    };
+    h.pass();
+    let n = build(&h);
+    assert_eq!(n["outcome"], "done");
+    assert_eq!(n["claim"]["verified"], false, "{n}");
+    assert_eq!(n["surprise"]["class"], "claimed_not_verified", "{n}");
+    h.git(&["tag", "release-v1"]);
+    h.pass();
+    assert_eq!(build(&h)["claim"]["verified"], true);
+}

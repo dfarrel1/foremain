@@ -89,6 +89,15 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
             None => out.push(format!("node {id}: no done-predicate")),
             Some(p) => predicate(id, p, &mut out),
         }
+        for p in [&n.release, &n.deploy].into_iter().flatten() {
+            if matches!(p, Predicate::Manual { .. }) {
+                out.push(format!(
+                    "node {id}: a release or deploy predicate is read from artifacts, not approved"
+                ));
+            } else {
+                predicate(id, p, &mut out);
+            }
+        }
         probe(g, n, &mut out);
         for p in &n.watch.prs {
             if PrRef::parse(p).is_none() {

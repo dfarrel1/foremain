@@ -4009,6 +4009,7 @@ One file per program, YAML (or JSON), schema `work-graph.v1` (`schemas/work-grap
 | `owner` | `person:<handle>`, `session:<name>` (a session's name, tab name or id prefix), `lane:<name>`, or `unassigned`. Required: an unowned node says so |
 | `depends_on` | Node ids |
 | `done` | The done-predicate (43.2). Required |
+| `release`, `deploy` | Optional predicates of the same kinds as `done`, but not `manual`: what shows the node released or deployed. A pass reads one only to check a `released` or `deployed` claim (docs/drift.md) |
 | `expect`, `quiet` | Override the defaults for this node |
 | `next` | The artifact expected next: `pr`, `commit`, `ci_run`, `relay_job`, `bus`, `any`. Default from the predicate: `pr` for the pull-request kinds, `ci_run`, `relay_job`, `commit` for a file or a tag, `any` for a command or manual node |
 | `step` | The exact next step, one line, sent in a wake. Default: the predicate in words |
