@@ -84,6 +84,10 @@ jobs:
       - name: an agent makes a page, a Pixel 7 browser answers it, the agent reads the typed event
         shell: bash
         run: FOREMAIN_PLAYWRIGHT="$RUNNER_TEMP/pw" cargo test --locked -p foremain --test leaf_phone_e2e -- --ignored
+      # The phone drives a session on the account-holding computer (design 42.5).
+      - name: a Pixel 7 browser starts, follows, messages, posts to and stops a driven session
+        shell: bash
+        run: FOREMAIN_PLAYWRIGHT="$RUNNER_TEMP/pw" cargo test --locked -p foremain --test drive_phone_e2e -- --ignored --test-threads 1
 
   wasm:
     runs-on: ubuntu-24.04
