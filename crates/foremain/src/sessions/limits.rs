@@ -159,6 +159,14 @@ pub enum Done {
 
 /// The account rooms from an accounts cache and the live sessions.
 pub fn rooms(cache: &Cache, live: &[Live]) -> Vec<Room> {
+    rooms_counted(cache, |name| {
+        live.iter().filter(|l| l.account == name).count()
+    })
+}
+
+/// [`rooms`] with the live sessions on each account counted by `count`
+/// (its name in, its session count out): `top` counts its rows.
+pub fn rooms_counted(cache: &Cache, count: impl Fn(&str) -> usize) -> Vec<Room> {
     cache
         .accounts
         .iter()
@@ -173,7 +181,7 @@ pub fn rooms(cache: &Cache, live: &[Live]) -> Vec<Room> {
                     .fold(0.0, f64::max)
             }),
             maxed: a.maxed(),
-            sessions: live.iter().filter(|l| l.account == a.name).count(),
+            sessions: count(&a.name),
         })
         .collect()
 }
