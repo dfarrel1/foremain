@@ -60,6 +60,21 @@ impl Store {
         Ok(())
     }
 
+    /// Sessions whose restore waits for the lease check (design 45.6).
+    pub fn deferred(&self) -> BTreeSet<String> {
+        std::fs::read(self.beside_clone("fleet-restore-deferred.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Record the sessions whose restore waits for the lease check.
+    pub fn set_deferred(&self, ids: &BTreeSet<String>) -> Result<(), String> {
+        let text = serde_json::to_vec_pretty(ids).map_err(|e| e.to_string())?;
+        crate::hook::state::write_private(&self.beside_clone("fleet-restore-deferred.json"), &text)
+            .map_err(|e| e.to_string())
+    }
+
     /// The rescue record of `lane` from `machine` in this clone.
     fn read_rescue(&self, machine: &str, lane: &str) -> Option<Rescue> {
         std::fs::read_to_string(self.rescue_path(machine, lane))
@@ -188,6 +203,9 @@ pub struct Held {
     /// The lease's session (session id or tab name), when it named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The lease's branches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
 }
 
 /// A snapshot of uncommitted work: the commit, the files it carries and
@@ -277,8 +295,11 @@ fn snapshot(dir: &Path, machine: &str, head: &str) -> Result<Option<Snapshot>, S
 }
 
 /// Every local branch of a checkout with work no remote branch has: its
-/// commits, and for the checked-out branch its uncommitted work.
-fn unpushed(dir: &Path, machine: &str) -> Result<Vec<Work>, String> {
+/// commits, and for the checked-out branch its uncommitted work. Only the
+/// lane's branches are taken (those its lease lists, and the branch
+/// checked out in a directory that carries the lane): a shared clone's
+/// worktree lists every lane's branches.
+fn unpushed(dir: &Path, machine: &str, lane_branches: &[String]) -> Result<Vec<Work>, String> {
     let _ = crate::tools::common::git_t(dir, &["fetch", "-q", "origin"], PUSH_TIMEOUT);
     let current = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"], &[]).unwrap_or_default();
     let mut out = Vec::new();
@@ -288,6 +309,7 @@ fn unpushed(dir: &Path, machine: &str) -> Result<Vec<Work>, String> {
         &[],
     )?
     .lines()
+    .filter(|b| *b == current || lane_branches.iter().any(|l| l == b))
     {
         let tip = git(dir, &["rev-parse", local], &[])?;
         let (sha, uncommitted, left_out) = if local == current {
@@ -399,7 +421,7 @@ fn stand_down_lane(
     let mut next = record.branches.len();
     let mut added = 0;
     for d in &dirs {
-        for w in unpushed(d, &store.machine)? {
+        for w in unpushed(d, &store.machine, &held.branches)? {
             let branch = push_rescue(d, &store.machine, lane, &w.sha, &mut next)?;
             record.branches.push(Rescued {
                 branch,
@@ -436,6 +458,7 @@ pub fn held_before_sync(store: &Store) -> BTreeMap<String, Held> {
             before.entry(l.lane.clone()).or_insert(Held {
                 generation: l.generation,
                 session: l.session.clone(),
+                branches: l.branches.clone(),
             });
         }
     }
@@ -494,6 +517,7 @@ pub fn check_after_sync(
                 Held {
                     generation: l.generation,
                     session: l.session.clone(),
+                    branches: l.branches.clone(),
                 },
             )
         })
@@ -509,6 +533,26 @@ pub fn check_after_sync(
         store.sync()?;
     }
     Ok(lines)
+}
+
+/// Sync the store and run the return check now (design 45.6); false when
+/// the store could not be synced or checked.
+pub fn check_now(ctx: &crate::sessions::ctx::Ctx, store: &Store) -> bool {
+    let before = held_before_sync(store);
+    if store.sync().is_err() {
+        return false;
+    }
+    let cache = crate::sessions::accounts::read(ctx);
+    let rows = crate::sessions::top::local_rows(ctx, cache.as_ref());
+    match check_after_sync(store, &before, &rows, ctx.now) {
+        Ok(lines) => {
+            for l in lines {
+                eprintln!("keeper: fleet: {l}");
+            }
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Tell the sessions carrying lanes held here about rescues not yet folded

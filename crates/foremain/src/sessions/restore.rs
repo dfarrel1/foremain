@@ -204,33 +204,51 @@ pub fn restore(
             Step::Resume(_) => {}
         }
     }
-    // Lanes another machine took while this one was away, and lanes whose
-    // lease this machine has not checked since (design 45.6): restore runs
-    // at boot, before the keeper's first sync, so it trusts only a lease the
-    // clone shows held here and unexpired.
+    // Lanes another machine took while this one was away are skipped. A
+    // lane held here whose lease the clone shows expired waits for the
+    // lease check: restore runs at boot, before the keeper's first sync,
+    // so when the store cannot be synced now its sessions are deferred and
+    // the keeper restores them once a sync and check succeed (design 45.6).
     if let Some((store, _)) = crate::fleet_cmd::store_for_top(ctx) {
+        let checked = crate::fleet_return::check_now(ctx, &store);
         let down = store.stood_down();
         let lanes_dir = crate::fleet_failover::lanes_dir(&store);
+        let mut deferred = store.deferred();
+        if checked {
+            match &o.only {
+                Some(id) => {
+                    deferred.remove(id);
+                }
+                None => deferred.clear(),
+            }
+        }
         resume.retain(|e| {
             let lane = Path::new(&e.cwd)
                 .strip_prefix(&lanes_dir)
                 .ok()
                 .and_then(|r| r.components().next())
                 .map_or_else(|| tab_name(e), |c| c.as_os_str().to_string_lossy().into_owned());
-            let unchecked = store
-                .read_lease(&lane)
-                .ok()
-                .flatten()
-                .is_some_and(|l| l.owner != store.machine || l.expired(ctx.now));
-            if down.contains(&lane) || unchecked {
+            let lease = store.read_lease(&lane).ok().flatten();
+            if down.contains(&lane) || lease.as_ref().is_some_and(|l| l.owner != store.machine) {
                 lines.push(format!(
-                    "skip {}: lane {lane} is held elsewhere or its lease is not checked yet (foremain fleet sync)",
+                    "skip {}: lane {lane} moved to another machine (foremain lane list)",
+                    clip(&e.session_id, 8)
+                ));
+                return false;
+            }
+            if !checked && lease.as_ref().is_some_and(|l| l.expired(ctx.now)) {
+                deferred.insert(e.session_id.clone());
+                lines.push(format!(
+                    "wait {}: lane {lane}'s lease is checked first; restored after the fleet store syncs",
                     clip(&e.session_id, 8)
                 ));
                 return false;
             }
             true
         });
+        if let Err(e) = store.set_deferred(&deferred) {
+            lines.push(format!("fleet: {e}"));
+        }
     }
     if resume.is_empty() {
         lines.push("nothing to resume".into());
@@ -343,6 +361,9 @@ fn usable_token(f: &Path, notes: &mut Vec<String>) -> Option<String> {
 /// restore once after each boot. The boot is told apart by its start time,
 /// kept in the keeper's folder.
 pub fn keeper_pass(ctx: &Ctx, term: &dyn Terminal) -> Option<Vec<String>> {
+    if let Some(lines) = retry_deferred(ctx, term) {
+        return Some(lines);
+    }
     if !ctx.config.restore_at_boot {
         return None;
     }
@@ -365,6 +386,39 @@ pub fn keeper_pass(ctx: &Ctx, term: &dyn Terminal) -> Option<Vec<String>> {
         Ok((lines, _)) => lines.into_iter().map(|l| format!("restore: {l}")).collect(),
         Err(e) => vec![format!("restore: {e}")],
     })
+}
+
+/// Restore the sessions deferred for the lease check, at most once a
+/// minute, each once a sync and check succeed (design 45.6).
+fn retry_deferred(ctx: &Ctx, term: &dyn Terminal) -> Option<Vec<String>> {
+    let (store, _) = crate::fleet_cmd::store_for_top(ctx)?;
+    let ids = store.deferred();
+    if ids.is_empty() {
+        return None;
+    }
+    let mark = ctx.keeper_dir().join("fleet-deferred-tried");
+    let recent = fs::metadata(&mark)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(60));
+    if recent {
+        return None;
+    }
+    let _ = state::write_private(&mark, b"");
+    let mut lines = Vec::new();
+    for id in ids {
+        let o = Opts {
+            only: Some(id.clone()),
+            max_idle_secs: Some(72 * 3600),
+            ..Opts::default()
+        };
+        match restore(ctx, &o, Some(term)) {
+            Ok((l, _)) => lines.extend(l.into_iter().map(|l| format!("restore: {l}"))),
+            Err(e) => lines.push(format!("restore {}: {e}", clip(&id, 8))),
+        }
+    }
+    Some(lines)
 }
 
 #[cfg(test)]
