@@ -1,8 +1,7 @@
 //! `foremain adapter`: Gemini CLI and Antigravity wiring: their settings hooks and instruction files.
 
 use super::{
-    AGENTS_MD, ExitCode, FileChange, Path, PathBuf, Value, instructions, parse_hooks, pretty,
-    read_opt,
+    AGENTS_MD, FileChange, Path, PathBuf, Value, instructions, parse_hooks, pretty, read_opt,
 };
 
 pub(super) const GEMINI_SETTINGS: &str = ".gemini/settings.json";
@@ -98,14 +97,14 @@ pub(super) fn gemini_changes(
     Ok(changes)
 }
 
-pub(super) fn gemini_status(root: Option<&Path>) -> ExitCode {
+pub(super) fn gemini_status(root: Option<&Path>, io: &mut crate::repo::Io<'_>) -> u8 {
     let settings_path = match root {
         Some(r) => r.join(GEMINI_SETTINGS),
         None => match home_dir() {
             Ok(h) => h.join(GEMINI_SETTINGS),
             Err(e) => {
-                println!("gemini: {e}");
-                return ExitCode::from(1);
+                crate::say!(io.out, "gemini: {e}");
+                return 1;
             }
         },
     };
@@ -114,7 +113,8 @@ pub(super) fn gemini_status(root: Option<&Path>) -> ExitCode {
         Ok(Some(t)) => match parse_json_or_empty(&settings_path, &t) {
             Ok(doc) => {
                 let (have, lack) = foremain_adapters::gemini::wired_events(&doc);
-                println!(
+                crate::say!(
+                    io.out,
                     "{}: {} of {} events wired{}",
                     settings_path.display(),
                     have.len(),
@@ -128,16 +128,16 @@ pub(super) fn gemini_status(root: Option<&Path>) -> ExitCode {
                 ok &= lack.is_empty();
             }
             Err(e) => {
-                println!("{e}");
+                crate::say!(io.out, "{e}");
                 ok = false;
             }
         },
         Ok(None) => {
-            println!("{}: absent", settings_path.display());
+            crate::say!(io.out, "{}: absent", settings_path.display());
             ok = false;
         }
         Err(e) => {
-            println!("{e}");
+            crate::say!(io.out, "{e}");
             ok = false;
         }
     }
@@ -154,13 +154,9 @@ pub(super) fn gemini_status(root: Option<&Path>) -> ExitCode {
             None => "absent",
         };
         ok &= line == "managed block current";
-        println!("{}: {line}", md.display());
+        crate::say!(io.out, "{}: {line}", md.display());
     }
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!ok)
 }
 
 /// The text `install` prints about a person's `"enabled": false`.
@@ -240,14 +236,14 @@ pub(super) fn antigravity_changes(
     Ok((changes, note))
 }
 
-pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
+pub(super) fn antigravity_status(root: Option<&Path>, io: &mut crate::repo::Io<'_>) -> u8 {
     let hooks_path = match root {
         Some(r) => r.join(ANTIGRAVITY_HOOKS),
         None => match home_dir() {
             Ok(h) => h.join(".gemini/config/hooks.json"),
             Err(e) => {
-                println!("antigravity: {e}");
-                return ExitCode::from(1);
+                crate::say!(io.out, "antigravity: {e}");
+                return 1;
             }
         },
     };
@@ -256,7 +252,8 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
         Ok(Some(t)) => match parse_json_or_empty(&hooks_path, &t) {
             Ok(doc) => {
                 let (have, lack) = foremain_adapters::antigravity::wired_events(&doc);
-                println!(
+                crate::say!(
+                    io.out,
                     "{}: {} of {} events wired{}",
                     hooks_path.display(),
                     have.len(),
@@ -270,7 +267,8 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
                 ok &= lack.is_empty();
                 if foremain_adapters::antigravity::enabled(&doc) == Some(false) {
                     let scope = if root.is_none() { " --user" } else { "" };
-                    println!(
+                    crate::say!(
+                        io.out,
                         "{}: turned off (\"enabled\": false): agy runs none of foremAIn's hooks\nfix: foremain adapter install antigravity{scope} --force-enable --apply",
                         hooks_path.display()
                     );
@@ -278,16 +276,16 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
                 }
             }
             Err(e) => {
-                println!("{e}");
+                crate::say!(io.out, "{e}");
                 ok = false;
             }
         },
         Ok(None) => {
-            println!("{}: absent", hooks_path.display());
+            crate::say!(io.out, "{}: absent", hooks_path.display());
             ok = false;
         }
         Err(e) => {
-            println!("{e}");
+            crate::say!(io.out, "{e}");
             ok = false;
         }
     }
@@ -304,7 +302,7 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
             None => "absent",
         };
         ok &= line == "managed block current";
-        println!("{}: {line}", md.display());
+        crate::say!(io.out, "{}: {line}", md.display());
     } else if let Ok(h) = home_dir() {
         let mcp_path = h.join(".gemini/config/mcp_config.json");
         let wired = read_opt(&mcp_path)
@@ -312,7 +310,8 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
             .flatten()
             .and_then(|t| parse_json_or_empty(&mcp_path, &t).ok())
             .is_some_and(|d| foremain_adapters::antigravity::mcp_wired(&d));
-        println!(
+        crate::say!(
+            io.out,
             "{}: {}",
             mcp_path.display(),
             if wired {
@@ -323,9 +322,5 @@ pub(super) fn antigravity_status(root: Option<&Path>) -> ExitCode {
         );
         ok &= wired;
     }
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!ok)
 }

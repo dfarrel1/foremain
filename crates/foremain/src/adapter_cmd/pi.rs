@@ -1,8 +1,8 @@
 //! `foremain adapter`: pi wiring: the shipped extension in pi's agent directory.
 
 use super::{
-    ArgMatches, ExitCode, FileChange, Path, PathBuf, agents_change, agents_status, read_opt,
-    refuse, repo_root, run_changes,
+    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, read_opt, refuse,
+    repo_root, run_changes,
 };
 
 /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
@@ -61,56 +61,62 @@ pub(super) fn pi_legacy_note(ext_dir: &Path) -> String {
     }
 }
 
-pub(super) fn pi_status(ext_dir: &Path, root: Option<&Path>) -> ExitCode {
+pub(super) fn pi_status(ext_dir: &Path, root: Option<&Path>, io: &mut crate::repo::Io<'_>) -> u8 {
     use foremain_adapters::pi;
     let ext = ext_dir.join(pi::EXTENSION_FILE);
     let mut ok = match read_opt(&ext) {
         Ok(Some(t)) if t == pi::EXTENSION => {
-            println!("{}: current", ext.display());
+            crate::say!(io.out, "{}: current", ext.display());
             true
         }
         Ok(Some(t)) if pi::is_ours(&t) => {
-            println!(
+            crate::say!(
+                io.out,
                 "{}: out of date (re-run: foremain adapter install pi --apply)",
                 ext.display()
             );
             false
         }
         Ok(Some(_)) => {
-            println!("{}: not foremAIn's extension", ext.display());
+            crate::say!(io.out, "{}: not foremAIn's extension", ext.display());
             false
         }
         Ok(None) => {
-            println!("{}: absent", ext.display());
+            crate::say!(io.out, "{}: absent", ext.display());
             false
         }
         Err(e) => {
-            println!("{e}");
+            crate::say!(io.out, "{e}");
             false
         }
     };
     match root {
-        Some(r) => ok &= agents_status(r, "pi"),
-        None => println!("AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)"),
+        Some(r) => ok &= agents_status(r, "pi", io),
+        None => crate::say!(
+            io.out,
+            "AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)"
+        ),
     }
-    print!("{}", pi_legacy_note(ext_dir).trim_start_matches('\n'));
+    let _ = write!(
+        io.out,
+        "{}",
+        pi_legacy_note(ext_dir).trim_start_matches('\n')
+    );
     if !pi_legacy_note(ext_dir).is_empty() {
-        println!();
+        crate::say!(io.out,);
     }
-    println!(
+    crate::say!(
+        io.out,
         "pi: extension API targeted: pi {}; the git shim covers git run outside pi's bash tool (foremain adapter install git)",
         pi::TARGET_VERSION
     );
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!ok)
 }
 
-pub(super) fn pi_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
+pub(super) fn pi_run(verb: &str, vm: &ArgMatches, apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some(agent_dir) = pi_agent_dir() else {
         return refuse(
+            io.err,
             verb,
             "no pi agent directory",
             "neither PI_CODING_AGENT_DIR nor HOME is set",
@@ -124,6 +130,7 @@ pub(super) fn pi_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
         Err(_) if vm.get_one::<String>("repo").is_none() => None,
         Err(e) => {
             return refuse(
+                io.err,
                 verb,
                 &e,
                 "AGENTS.md lives at a repository's root",
@@ -132,13 +139,14 @@ pub(super) fn pi_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
         }
     };
     if verb == "status" {
-        return pi_status(&ext_dir, root.as_deref());
+        return pi_status(&ext_dir, root.as_deref(), io);
     }
     let install = verb == "install";
     match pi_changes(&ext_dir, root.as_deref(), install) {
         Ok(ch) => {
             if root.is_none() {
-                println!(
+                crate::say!(
+                    io.out,
                     "not in a repository: AGENTS.md (the skills index) is left alone; run this inside each repository pi works in, or pass --repo <dir>"
                 );
             }
@@ -150,9 +158,10 @@ pub(super) fn pi_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
             } else {
                 String::new()
             };
-            run_changes(verb, "pi", &ch, apply, &note)
+            run_changes(verb, "pi", &ch, apply, &note, io)
         }
         Err(e) => refuse(
+            io.err,
             verb,
             &e,
             "foremAIn writes only its own files, and never replaces one",

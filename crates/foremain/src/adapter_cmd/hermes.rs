@@ -1,8 +1,8 @@
 //! `foremain adapter`: Hermes wiring: the tagged hook and MCP lines in the profile's `config.yaml`.
 
 use super::{
-    ArgMatches, ExitCode, FileChange, Path, PathBuf, agents_change, agents_status, read_opt,
-    refuse, repo_root, run_changes,
+    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, read_opt, refuse,
+    repo_root, run_changes,
 };
 
 /// Everything `adapter <verb> hermes` works from.
@@ -94,63 +94,69 @@ pub(super) fn hermes_notes(p: &HermesPlan, text: &str) -> String {
     n
 }
 
-pub(super) fn hermes_status(p: &HermesPlan, root: &Path) -> ExitCode {
+pub(super) fn hermes_status(p: &HermesPlan, root: &Path, io: &mut crate::repo::Io<'_>) -> u8 {
     use foremain_adapters::hermes;
     let text = read_opt(&p.config);
     let mut ok = match &text {
         Ok(Some(t)) => match hermes::state(t, &p.params) {
             Some(true) => {
-                println!("{}: foremAIn's entries current", p.config.display());
+                crate::say!(io.out, "{}: foremAIn's entries current", p.config.display());
                 true
             }
             Some(false) => {
-                println!(
+                crate::say!(
+                    io.out,
                     "{}: foremAIn's entries out of date or for another repo, bus or session (re-run: foremain adapter install hermes --apply)",
                     p.config.display()
                 );
                 false
             }
             None => {
-                println!("{}: no foremAIn entries", p.config.display());
+                crate::say!(io.out, "{}: no foremAIn entries", p.config.display());
                 false
             }
         },
         Ok(None) => {
-            println!("{}: absent", p.config.display());
+            crate::say!(io.out, "{}: absent", p.config.display());
             false
         }
         Err(e) => {
-            println!("{e}");
+            crate::say!(io.out, "{e}");
             false
         }
     };
-    ok &= agents_status(root, "hermes");
-    println!(
+    ok &= agents_status(root, "hermes", io);
+    crate::say!(
+        io.out,
         "hermes: profile {} is session {}; bus: {}",
         p.profile,
         p.params.session,
         p.params.bus.as_deref().unwrap_or("none")
     );
-    print!(
+    let _ = write!(
+        io.out,
         "{}",
         hermes_notes(p, text.ok().flatten().as_deref().unwrap_or("")).trim_start_matches('\n')
     );
-    println!(
+    crate::say!(
+        io.out,
         "\nhermes: hook format targeted: Hermes Agent {}; a version without pre_tool_call skips it, and the git shim and git hooks guard instead (foremain adapter install git)",
         hermes::TARGET_VERSION
     );
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    u8::from(!ok)
 }
 
-pub(super) fn hermes_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
+pub(super) fn hermes_run(
+    verb: &str,
+    vm: &ArgMatches,
+    apply: bool,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let root = match repo_root(vm) {
         Ok(r) => r,
         Err(e) => {
             return refuse(
+                io.err,
                 verb,
                 &e,
                 "Hermes hooks run outside the project, so each names the repository its sessions work in",
@@ -160,10 +166,10 @@ pub(super) fn hermes_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
     };
     let p = match hermes_plan(vm, &root) {
         Ok(p) => p,
-        Err((what, why, fix)) => return refuse(verb, &what, &why, &fix),
+        Err((what, why, fix)) => return refuse(io.err, verb, &what, &why, &fix),
     };
     if verb == "status" {
-        return hermes_status(&p, &root);
+        return hermes_status(&p, &root, io);
     }
     let install = verb == "install";
     match hermes_changes(&p, &root, install) {
@@ -180,9 +186,10 @@ pub(super) fn hermes_run(verb: &str, vm: &ArgMatches, apply: bool) -> ExitCode {
             } else {
                 String::new()
             };
-            run_changes(verb, "hermes", &ch, apply, &note)
+            run_changes(verb, "hermes", &ch, apply, &note, io)
         }
         Err(e) => refuse(
+            io.err,
             verb,
             &e,
             "foremAIn changes only files it can extend line by line, and never replaces one",
