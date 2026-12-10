@@ -117,7 +117,8 @@ pub fn command() -> Command {
                         .long("stop")
                         .action(ArgAction::SetTrue)
                         .help("Also stop its running sessions"),
-                ),
+                )
+                .arg(bus_arg()),
         )
         .subcommand(Command::new("list").about("On the holder: the grants and the driven sessions"))
         .subcommand(
@@ -174,7 +175,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     let now = now();
     let r = match m.subcommand() {
         Some(("grant", a)) => grant(&env, a, now),
-        Some(("revoke", a)) => revoke(&env, a),
+        Some(("revoke", a)) => revoke(&env, &dir, a),
         Some(("list", _)) => list(&env),
         Some(("start" | "send" | "stop", a)) => {
             send_request(&env, &dir, m.subcommand_name().unwrap_or(""), a, now)
@@ -294,6 +295,10 @@ pub struct Driven {
     pub max_turns: u32,
     /// Budget cap.
     pub max_budget_usd: f64,
+    /// The bus its request and outcome were on, where its end is posted;
+    /// `None` is the default bus.
+    #[serde(default)]
+    pub bus: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -353,12 +358,13 @@ fn grant(env: &Env, a: &ArgMatches, now: i64) -> Result<String, String> {
     Ok(format!("drive: granted {principal}"))
 }
 
-fn revoke(env: &Env, a: &ArgMatches) -> Result<String, String> {
+fn revoke(env: &Env, dir: &Path, a: &ArgMatches) -> Result<String, String> {
     let principal = s(a, "principal").unwrap_or_default();
     let mut g = load_grants(env)?;
     let before = g.grants.len();
     g.grants.retain(|x| x.principal != principal);
     save_grants(env, &g)?;
+    let mut unposted = Vec::new();
     let mut out = vec![format!(
         "drive: revoked {principal} ({} grant)",
         before - g.grants.len()
@@ -366,6 +372,7 @@ fn revoke(env: &Env, a: &ArgMatches) -> Result<String, String> {
     if a.get_flag("stop") {
         let p = state_dir(env)?.join("sessions.json");
         let mut ss: Vec<Driven> = read_json(&p);
+        let mut stopped: Vec<(String, Option<String>)> = Vec::new();
         for d in ss
             .iter_mut()
             .filter(|d| d.principal == principal && d.state == "running")
@@ -374,14 +381,31 @@ fn revoke(env: &Env, a: &ArgMatches) -> Result<String, String> {
             d.state = "stopped".into();
             d.queue.clear();
             out.push(format!("drive: stopped {}", d.id));
+            stopped.push((d.id.clone(), d.bus.clone().or_else(|| s(a, "bus"))));
         }
         write_json(&p, &ss)?;
+        // Followers see the session end, on the bus its start was on:
+        // `poll` reports only running sessions.
+        for (id, bus) in stopped {
+            let msg =
+                json!({"session": id, "state": "stopped", "signer_id": principal, "by": "revoke"});
+            if let Err(e) = post(env, dir, bus.as_deref(), RESULT_TOPIC, &msg.to_string()) {
+                unposted.push(format!(
+                    "drive: {id} is stopped, but its stop is not on the bus: {e}"
+                ));
+            }
+        }
     }
     audit(
         env,
         &json!({"ts": utc_seconds(now()), "kind": "drive-revoke", "principal": principal, "stop": a.get_flag("stop")}),
     );
-    Ok(out.join("\n"))
+    if unposted.is_empty() {
+        Ok(out.join("\n"))
+    } else {
+        out.extend(unposted);
+        Err(out.join("\n"))
+    }
 }
 
 fn list(env: &Env) -> Result<String, String> {
@@ -699,7 +723,7 @@ fn handle(
             write_json(&p, &h)?;
             json!({"ok": true, "held": true, "why": format!("held for this computer's person: foremain drive approve {}", a.nonce)})
         }
-        Ok(a) => act(env, &a)?,
+        Ok(a) => act(env, &a, bus)?,
     };
     let nonce = serde_json::from_str::<serde_json::Value>(&signed.body)
         .ok()
@@ -761,7 +785,7 @@ fn approve(env: &Env, dir: &Path, a: &ArgMatches, now: i64) -> Result<String, St
         &ctx,
     )
     .map_err(|r| r.to_string())?;
-    let outcome = act(env, &allowed)?;
+    let outcome = act(env, &allowed, s(a, "bus").as_deref())?;
     let mut msg = outcome.clone();
     msg["request_id"] = json!(n);
     msg["signer_id"] = json!(signed.signer);
@@ -797,13 +821,14 @@ fn account_dir(env: &Env, harness: &str, account: &str) -> Result<PathBuf, Strin
     Ok(p)
 }
 
-fn act(env: &Env, a: &Allowed) -> Result<serde_json::Value, String> {
+fn act(env: &Env, a: &Allowed, bus: Option<&str>) -> Result<serde_json::Value, String> {
     let sd = state_dir(env)?;
     let p = sd.join("sessions.json");
     let mut ss: Vec<Driven> = read_json(&p);
     let r = match a.verb {
         Verb::Start => match start(env, a, &sd) {
-            Ok(d) => {
+            Ok(mut d) => {
+                d.bus = bus.map(str::to_owned);
                 let v = json!({"ok": true, "session": d.id, "state": "running"});
                 ss.push(d);
                 v
@@ -829,7 +854,7 @@ fn act(env: &Env, a: &Allowed) -> Result<serde_json::Value, String> {
                 d.state = "stopped".into();
                 d.queue.clear();
             }
-            json!({"ok": true, "session": id, "state": "stopped"})
+            json!({"ok": true, "session": id, "state": "stopped", "by": "stop"})
         }
     };
     write_json(&p, &ss)?;
@@ -918,6 +943,7 @@ fn start(env: &Env, a: &Allowed, sd: &Path) -> Result<Driven, String> {
         mode: mode.as_str().into(),
         max_turns: turns,
         max_budget_usd: budget,
+        bus: None,
     })
 }
 
@@ -1041,7 +1067,13 @@ fn poll(env: &Env, dir: &Path, bus: Option<&str>) -> Result<Vec<String>, String>
         if d.queue.is_empty() {
             d.state = "exited".into();
             let msg = json!({"session": d.id, "state": "exited", "signer_id": d.principal});
-            post(env, dir, bus, RESULT_TOPIC, &msg.to_string())?;
+            post(
+                env,
+                dir,
+                d.bus.as_deref().or(bus),
+                RESULT_TOPIC,
+                &msg.to_string(),
+            )?;
             lines.push(format!("drive: {msg}"));
             continue;
         }
@@ -1187,7 +1219,7 @@ pub fn phone_start(
         Ok(a) if a.ask_first => {
             json!({"ok": false, "code": "AskFirst", "why": "this phone's grant asks the person first; start it on the computer"})
         }
-        Ok(a) => act(env, &a)?,
+        Ok(a) => act(env, &a, bus)?,
     };
     let mut msg = outcome.clone();
     msg["request_id"] = json!(req.nonce);

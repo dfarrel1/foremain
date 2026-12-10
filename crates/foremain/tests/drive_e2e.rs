@@ -4,7 +4,8 @@
 //! sender asks the holder to start a session; the holder decides, starts a
 //! stand-in `claude` under the account's config directory in a track
 //! worktree, and reports back. The account's files never reach the bus, a
-//! replayed request is refused, and `revoke --stop` ends the session.
+//! replayed request is refused, and `revoke --stop` ends the session and posts
+//! the stop where the sender follows it.
 
 use std::fs;
 use std::net::TcpListener;
@@ -514,6 +515,23 @@ fn a_sender_drives_a_session_on_the_holder_and_no_account_file_crosses() {
         || !pid_alive(),
         "the session to stop",
         || holder.ok(&["drive", "list"]),
+    );
+    // The stop is on the bus, so a follower on the other computer sees the
+    // session end.
+    let id = out
+        .lines()
+        .find_map(|l| l.strip_prefix("drive: stopped "))
+        .unwrap()
+        .to_owned();
+    wait_until(
+        || {
+            sender
+                .ok(&["drive", "follow", &id])
+                .lines()
+                .any(|l| l.contains("\"state\":\"stopped\"") && l.contains("\"by\":\"revoke\""))
+        },
+        "the stop on the sender",
+        || sender.ok(&["drive", "follow"]),
     );
     start(&sender);
     wait_until(
