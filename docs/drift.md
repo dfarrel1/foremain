@@ -164,7 +164,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | Class | Holds when | Bits | Remedy |
 |---|---|---|---|
 | `order_unacked` | an order was delivered and no acknowledgement followed within `ack_within` (default 2 min) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
-| `owner_down` | the owner's session is `down` or `missing` | reassign (5.6) | reassign by the claim rule when granted; else card |
+| `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim does the same (designed) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
 | `claimed_not_verified` | a `released` or `deployed` claim whose predicate does not hold, or a `done` claim whose done-predicate does not hold | reassign (5.6) | card to the claimant |
@@ -320,7 +320,8 @@ repositories:
    verdicts; `ready_but_red`, `merged_over_block` (written). CI at the
    pushed heads and pin moves; `red_twice`, `refresh_unprobed` (written).
    The merge queue follows.
-4. Owner liveness, orders and acknowledgement; `dag order`, `dag claim`;
+4. Owner liveness, orders and acknowledgement (`owner_down` for a stalled or
+   stopped session written); `dag order`, `dag claim`;
    `order_unacked`, `owner_down`, `lead_down`.
 5. Remedies, `dag take` and root-cause items.
 6. The other numbers.
