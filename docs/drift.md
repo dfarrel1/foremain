@@ -35,7 +35,7 @@ session; `foremain dag order` with `claims.jsonl` and `order_unacked`;
 `foremain dag claim` and `claimed_not_verified` for `done`, `queued` and
 `merged` claims; the merge-queue entry of each open pull request;
 `untracked_order`; claims read from the bus; `foremain dag take`;
-root-cause items. Designed, not built: a missing owner, `released` and
+root-cause items; re-delivery of an unacknowledged order. Designed, not built: a missing owner, `released` and
 `deployed` claims, the remedies beyond the ladder and the other
 numbers. The build
 order is at the end of this page.
@@ -187,7 +187,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 
 | Class | Holds when | Bits | Remedy |
 |---|---|---|---|
-| `order_unacked` | open, an order was delivered and no artifact for the node followed within `ack_within` (`defaults.ack_within`, default 2 min) (written) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` |
+| `order_unacked` | open, an order was delivered and no artifact for the node followed within `ack_within` (`defaults.ack_within`, default 2 min) (written) | wake (3.3) | re-deliver once and require the ack; still none: card to `escalate_to` (written) |
 | `owner_down` | open, and the owner's session is `down`: stalled or stopped in the session view (written); or `missing` (designed: a session absent from this host's view may live on another) | reassign (5.6) | reassign by the claim rule when granted; else card |
 | `unowned` | ready or later, and the owner is `unassigned` or names no session, lane or person that exists | reassign (5.6) | the claim rule; no eligible worker: card |
 | `ready_but_red` | open, and a reviewer's current claim is a `PASS` naming sha H, and the head is not H or a required check at H failed (written); or a `stage green` claim's head is not the pull request's head or a required check at it has not passed (written) | reassign (5.6) | card to the claimant and the reviewer, naming the failed checks |
@@ -276,7 +276,7 @@ grants:
 | Remedy | Grant | Verified by |
 |---|---|---|
 | wake | `wake` | the owner's session leaves `idle`, or an artifact, within `ack_within` |
-| re-deliver an order | `wake` | an acknowledgement within `ack_within` |
+| re-deliver an order (written): an order unacknowledged past `ack_within` is delivered again once by the wake path and recorded as an order whose `remedy` is `redeliver@<first delivery>`; a re-delivery unacknowledged too raises one card to `escalate_to` (`raise` grant); without the grants, a suggestion | `wake` | an acknowledgement within `ack_within` |
 | the order of `red_twice` or `refresh_unprobed` (written): given to the owner once per latest red head, by the wake path, and recorded in `claims.jsonl` as an order whose `remedy` is `<classes>@<sha>`; without the grant, a suggestion | `wake` | an acknowledgement within `ack_within` (`order_unacked` otherwise), and the next pushed head green |
 | reassign | `reassign` | the new owner's acknowledgement |
 | card | always | a person answers or the difference closes |
