@@ -1654,14 +1654,30 @@ fn ladder(
     };
     match run.rung {
         0 => {
-            if *owner == Owner::Unassigned {
+            // A wake cannot reach an owner that is not there: an unassigned
+            // node, or one whose session the view shows stalled or stopped,
+            // goes straight to the claim rule.
+            let down = matches!(owner, Owner::Session(name)
+                if worker_named(&inp.workers, name).is_some_and(|w| w.state == WorkerState::Down));
+            if *owner == Owner::Unassigned || down {
                 run.rung = 2;
                 run.rung_at = Some(now);
+                if down {
+                    log(
+                        &n.id,
+                        "rung",
+                        format!("wake skipped: {} is down", owner_word(owner)),
+                    );
+                }
                 if !try_reassign(run, assigned, actions, log) {
                     run.rung = 3;
                     granted(
                         Grant::Raise,
-                        raise("unassigned, and no live worker to hand it to"),
+                        raise(if down {
+                            "its owner's session is down, and no live worker to hand it to"
+                        } else {
+                            "unassigned, and no live worker to hand it to"
+                        }),
                         actions,
                         log,
                     );
@@ -2674,6 +2690,38 @@ mod tests {
         lines.push(line(25 * D + 3600, 4.0));
         let v = RootCauseView::of(&item, &lines, 26 * D);
         assert_eq!(v.worked, Some(false));
+    }
+
+    #[test]
+    fn a_silent_node_whose_owner_is_down_is_reassigned_without_a_wake() {
+        let g = graph("");
+        let down = |now: i64| {
+            let mut i = at(now);
+            i.workers[0].state = WorkerState::Down;
+            i
+        };
+        let p0 = reconcile(&g, &State::default(), &down(T0));
+        let p1 = reconcile(&g, &p0.state, &down(T0 + 31 * M));
+        assert_eq!(kinds(&p1), ["reassign"]);
+        assert_eq!(p1.state.nodes["fix"].owner.as_deref(), Some("session:w2"));
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.detail == "wake skipped: session:w0 is down"),
+            "{:?}",
+            p1.audit
+        );
+        // No live worker to hand it to: the card, still no wake.
+        let mut i = down(T0 + 31 * M);
+        i.workers.truncate(1);
+        let p = reconcile(&g, &p0.state, &i);
+        assert_eq!(kinds(&p), ["raise"]);
+        match &p.actions[0] {
+            Action::Raise { why, .. } => {
+                assert!(why.contains("its owner's session is down"), "{why}");
+            }
+            a => panic!("{a:?}"),
+        }
     }
 
     #[test]
