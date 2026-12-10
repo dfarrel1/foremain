@@ -44,6 +44,12 @@ pub fn append_log(path: &Path, line: &str) -> std::io::Result<()> {
     fsx::append_line(path, line, LOG_CAP)
 }
 
+/// Open a private log capped at [`LOG_CAP`] for another writer, such as a
+/// child process's redirected output.
+pub fn open_log(path: &Path) -> std::io::Result<fs::File> {
+    fsx::open_log(path, LOG_CAP)
+}
+
 /// Append one redacted harness-neutral lens activity event for this session.
 pub fn record_lens_event(state: &Path, ev: &foremain_core::lens::LensEvent) -> std::io::Result<()> {
     let Some(base) = session::file_name(&ev.harness, &ev.session_id) else {
