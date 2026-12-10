@@ -557,7 +557,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "Controlled experiments on teams of agents (docs/experiments.md)",
         verbs: &["plan", "run", "report"],
         command: |_| lab::command(),
-        run: |m, ctx, _| Code::Process(lab::run(m, ctx)),
+        run: |m, ctx, io| Code::Injected(lab::run(m, ctx, io)),
     },
     CommandSpec {
         name: "peripheral",
