@@ -23,17 +23,6 @@ use crate::track_cmd;
 
 const TOOL: &str = "foremain track";
 
-/// The command each harness starts with in a worktree.
-const LAUNCH: &[(&str, &str)] = &[
-    ("claude-code", "claude"),
-    ("codex", "codex"),
-    ("gemini", "gemini"),
-    ("antigravity", "agy"),
-    ("opencode", "opencode"),
-    ("pi", "pi"),
-    ("aider", "aider"),
-];
-
 /// `track start`.
 pub fn start_command() -> Command {
     Command::new("start")
@@ -44,7 +33,7 @@ pub fn start_command() -> Command {
                 .long("harness")
                 .value_name("HARNESS")
                 .default_value("claude-code")
-                .value_parser(LAUNCH.iter().map(|(h, _)| *h).collect::<Vec<_>>())
+                .value_parser(foremain_adapters::startable())
                 .help("The harness to launch in the worktree"),
         )
         .arg(Arg::new("no-launch").long("no-launch").action(ArgAction::SetTrue).help("Prepare the worktree and print it; do not launch"))
@@ -327,10 +316,7 @@ fn start_inner(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String>
         say!(io.err, "baseline: {result} at {commit}");
         base = Some(result);
     }
-    let launch = LAUNCH
-        .iter()
-        .find(|(h, _)| *h == harness)
-        .map_or("claude", |(_, c)| *c);
+    let launch = foremain_adapters::program_for(&harness).unwrap_or("claude");
     if m.get_flag("json") {
         say!(
             io.out,
