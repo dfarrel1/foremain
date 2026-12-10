@@ -478,11 +478,8 @@ fn a_phone_sends_to_and_stops_its_driven_session() {
     );
     let pid = h.run_pid(2, Duration::from_secs(30));
     let log = h.log();
-    let resumed = log
-        .lines()
-        .filter(|l| l.starts_with("args="))
-        .nth(1)
-        .unwrap_or_default();
+    // The second run's whole record: the framed message spans several lines.
+    let resumed = log.split("\nrun=").nth(1).unwrap_or_default();
     assert!(
         resumed.contains("--resume") && resumed.contains("also run the widget tests"),
         "the message did not resume the session:\n{log}"
