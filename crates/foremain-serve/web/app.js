@@ -46,11 +46,12 @@ async function pairFromHash() {
 }
 
 function banner(text, warn) { const b = $("banner"); b.textContent = text; b.className = warn ? "offline" : ""; }
+let failed = false; function failure(text) { failed = true; banner(text, true); } // stays until the next action, not the next refresh
 
 function act(button, fn) {
   button.addEventListener("click", async () => {
     button.disabled = true;
-    try { await fn(); await refresh(); } catch (e) { banner(e.message, true); }
+    failed = false; try { await fn(); await refresh(); } catch (e) { failure(e.message); }
     button.disabled = !online;
   });
   button.disabled = !online;
@@ -140,7 +141,7 @@ function render(v, fetchedAt) {
   renderDrive(v.drive, v.device);
   renderBus(v.bus);
   renderStatus(v.status, v.loops);
-  if (online) banner((v.device ? v.device.name + " · " : "") + "updated " + new Date(fetchedAt).toLocaleTimeString(), false);
+  if (online) { if (!failed) banner((v.device ? v.device.name + " · " : "") + "updated " + new Date(fetchedAt).toLocaleTimeString(), false); }
   else banner("Offline: showing the state from " + ago((Date.now() - fetchedAt) / 1000) + "; actions are off", true);
 }
 
@@ -182,16 +183,16 @@ function show(tab) {
 document.addEventListener("DOMContentLoaded", async () => {
   for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.tab));
   $("post").addEventListener("submit", async (e) => {
-    e.preventDefault();
+    e.preventDefault(); failed = false;
     try {
       await call("/api/bus", { level: $("post-level").value, msg: $("post-msg").value, to: $("post-to").value || null });
       $("post-msg").value = "";
       await refresh();
-    } catch (err) { banner(err.message, true); }
+    } catch (err) { failure(err.message); }
   });
-  $("drive").addEventListener("submit", (e) => { e.preventDefault(); const v = (id) => $("drive-" + id).value;
-    call("/api/drive/start", { brief: v("brief"), repo: v("repo"), harness: v("harness"), account: v("account") }).then((r) => { banner(r.ok, false); return refresh(); }).catch((err) => banner(err.message, true)); });
-  $("notify").addEventListener("click", () => notifications().catch((e) => banner(e.message, true)));
+  $("drive").addEventListener("submit", (e) => { e.preventDefault(); failed = false; const v = (id) => $("drive-" + id).value;
+    call("/api/drive/start", { brief: v("brief"), repo: v("repo"), harness: v("harness"), account: v("account") }).then((r) => { banner(r.ok, false); return refresh(); }).catch((err) => failure(err.message)); });
+  $("notify").addEventListener("click", () => { failed = false; notifications().catch((e) => failure(e.message)); });
   window.addEventListener("hashchange", refresh);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   await pairFromHash();

@@ -12,6 +12,7 @@ publish.workspace = true
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 base64.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+foremain-core.workspace = true
 foremain-sys.workspace = true
 getrandom.workspace = true
 hex.workspace = true
