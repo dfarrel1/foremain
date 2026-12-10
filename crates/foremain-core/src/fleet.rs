@@ -185,6 +185,13 @@ impl Capacity {
         self.slots.saturating_sub(self.lanes)
     }
 
+    /// False when the machine read its accounts and none has room under
+    /// `ceiling`: lanes started there would stop at the limit. A machine
+    /// with no account read stays a candidate.
+    pub fn has_account_room(&self, ceiling: f64) -> bool {
+        self.accounts.iter().all(|a| a.used_percent.is_none()) || self.account_room(ceiling) > 0.0
+    }
+
     /// The most room of any account under `ceiling` percent that is not
     /// maxed: 100 minus its used percent. 0 when none has room or none was
     /// read.
@@ -213,7 +220,9 @@ pub fn place(
 ) -> Vec<(String, Option<String>)> {
     let mut free: Vec<(&str, &Capacity, u32)> = machines
         .iter()
-        .filter(|(_, c)| !c.critical && c.free_disk_gib >= min_disk_gib)
+        .filter(|(_, c)| {
+            !c.critical && c.free_disk_gib >= min_disk_gib && c.has_account_room(ceiling)
+        })
         .map(|(m, c)| (m.as_str(), c, c.free_slots()))
         .collect();
     lanes
@@ -598,6 +607,22 @@ mod tests {
         full.free_disk_gib = 5;
         let m = vec![("host-b".to_owned(), critical), ("host-c".to_owned(), full)];
         assert_eq!(place(&["x".to_owned()], &m, 20, 90.0)[0].1, None);
+        // Every read account full: no lane, even with the most free slots.
+        let m = vec![
+            ("host-b".to_owned(), cap(8, 0, 95.0, 0.0)),
+            ("host-c".to_owned(), cap(1, 0, 50.0, 0.0)),
+        ];
+        assert_eq!(
+            place(&["x".to_owned()], &m, 20, 90.0)[0].1.as_deref(),
+            Some("host-c")
+        );
+        let mut unread = cap(1, 0, 0.0, 0.0);
+        unread.accounts[0].used_percent = None;
+        let m = vec![("host-d".to_owned(), unread)];
+        assert_eq!(
+            place(&["x".to_owned()], &m, 20, 90.0)[0].1.as_deref(),
+            Some("host-d")
+        );
         assert_eq!(default_slots(48), 12);
         assert_eq!(default_slots(2), 1);
         // An account over the ceiling or maxed gives no room.
