@@ -310,6 +310,17 @@ pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> 
     Ok(v)
 }
 
+/// The fleet store's sync (design 45.2), every 60 seconds with
+/// `fleet.repo` set.
+fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
+    if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+        *last = Some(Instant::now());
+        if let Some(l) = crate::fleet_cmd::keeper_pass(ctx.env.vars(), &ctx.machine) {
+            eprintln!("keeper: {l}");
+        }
+    }
+}
+
 /// The Overwatch launcher: records its pid while the harness runs.
 pub fn overwatch_script(ctx: &Ctx, argv: &[String]) -> String {
     let dir = ctx
@@ -432,6 +443,7 @@ pub fn run(
     let mut last_checkpoint: Option<Instant> = None;
     let mut last_dag: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
+    let mut last_fleet_store: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
     loop {
@@ -505,6 +517,7 @@ pub fn run(
                         eprintln!("keeper: {l}");
                     }
                 }
+                fleet_store_tick(&ctx, &mut last_fleet_store);
                 // Retention once a day while a period is set (design 39.10).
                 if last_retention.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
                     last_retention = Some(Instant::now());

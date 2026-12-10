@@ -25,6 +25,7 @@ pub mod dag;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod drive_cmd;
+pub mod fleet_cmd;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
@@ -439,6 +440,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["init", "status", "service"],
         command: |_| converge_cmd::command(),
         run: |m, ctx, io| Code::Injected(converge_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "fleet",
+        area: Area::Team,
+        about: "The fleet store: what every machine shares so another can take over its work (design 45)",
+        verbs: &["sync", "path"],
+        command: |_| fleet_cmd::command(),
+        run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "team",

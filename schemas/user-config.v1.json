@@ -13,6 +13,9 @@
     "dag": {
       "description": "Dag: the work graph's sources and approvals."
     },
+    "fleet": {
+      "description": "Fleet: the store, heartbeats and failover."
+    },
     "fun": {
       "description": "Fun: the highest tier shown."
     },

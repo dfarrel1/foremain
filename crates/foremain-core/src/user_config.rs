@@ -20,6 +20,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("capacity", "sessions: which model a new session starts on"),
     ("context", "sessions: context-window ceilings per role"),
     ("dag", "dag: the work graph's sources and approvals"),
+    ("fleet", "fleet: the store, heartbeats and failover"),
     ("fun", "fun: the highest tier shown"),
     (
         "inchworm",
@@ -62,6 +63,9 @@ pub struct UserConfigFile {
     /// Dag: the work graph's sources and approvals.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dag: Option<serde_json::Value>,
+    /// Fleet: the store, heartbeats and failover.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fleet: Option<serde_json::Value>,
     /// Fun: the highest tier shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fun: Option<serde_json::Value>,

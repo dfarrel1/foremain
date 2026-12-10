@@ -127,6 +127,9 @@ foremain scan  json:json  <PATH>... --json
 foremain converge  json:json  --apply --fix-drift --to= --json
 foremain converge init  json:-  <REPO> --signers= --branch= --machine= --replace
 foremain converge status  json:json  --json
+foremain fleet  json:-
+foremain fleet sync  json:-
+foremain fleet path  json:-
 foremain team  json:-
 foremain team create  json:-  <NAME> --state= --endpoint= --organization= --organization-url= --forge-login=
 foremain team invite  json:-  <HANDLE> --state= --out=
