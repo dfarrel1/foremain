@@ -32,7 +32,7 @@ pub(super) fn agents_change(
 }
 
 /// One status line for the `AGENTS.md` block; true when current.
-pub(super) fn agents_status(root: &Path, harness: &str) -> bool {
+pub(super) fn agents_status(root: &Path, harness: &str, io: &mut crate::repo::Io<'_>) -> bool {
     let agents = root.join(AGENTS_MD);
     let want = instructions::block(harness);
     let text = read_opt(&agents).ok().flatten();
@@ -44,6 +44,6 @@ pub(super) fn agents_status(root: &Path, harness: &str) -> bool {
         Some(None) => "no managed block",
         None => "absent",
     };
-    println!("{}: {line}", agents.display());
+    crate::say!(io.out, "{}: {line}", agents.display());
     line == "managed block current"
 }
