@@ -1,7 +1,10 @@
-//! Fleet failover (design 45): the `fleet` section of the user config.
-//! The store, heartbeats, leases and moves build on it in later steps.
+//! Fleet failover (design 45): the `fleet` section of the user config,
+//! and the heartbeat each machine writes to the fleet store.
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::session_view::Snapshot;
 
 use crate::track_rules::parse_duration;
 
@@ -97,6 +100,43 @@ pub struct Durations {
     pub failover_after: i64,
 }
 
+/// The version of [`MachineFile`].
+pub const MACHINE_SCHEMA_VERSION: u32 = 1;
+
+/// A machine's heartbeat, `machines/<machine>.json` in the fleet store
+/// (`fleet-machine.v1`, design 45.3): when it was written and what
+/// `foremain top --json` printed on that machine then.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MachineFile {
+    /// Always 1.
+    pub schema_version: u32,
+    /// The machine that wrote it; the file is named for it.
+    pub machine: String,
+    /// When it was written, Unix seconds.
+    pub at: i64,
+    /// Its sessions and resources, as `top --json` prints them.
+    pub top: Snapshot,
+}
+
+/// Whether a machine is heard from (design 45.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Liveness {
+    /// Its heartbeat is this many seconds old, within `severed_after`.
+    Live(i64),
+    /// Its heartbeat is this many seconds old, past `severed_after`.
+    Severed(i64),
+}
+
+/// The liveness of a heartbeat written at `at`, at `now`.
+pub fn liveness(at: i64, now: i64, severed_after: i64) -> Liveness {
+    let age = (now - at).max(0);
+    if age > severed_after {
+        Liveness::Severed(age)
+    } else {
+        Liveness::Live(age)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +170,13 @@ mod tests {
         assert!(c.branch().is_err());
         let c: Result<FleetConfig, _> = serde_norway::from_str("repo: x\nbogus: 1\n");
         assert!(c.is_err());
+    }
+
+    #[test]
+    fn a_machine_is_severed_past_the_threshold() {
+        assert_eq!(liveness(1000, 1600, 900), Liveness::Live(600));
+        assert_eq!(liveness(1000, 1900, 900), Liveness::Live(900));
+        assert_eq!(liveness(1000, 1901, 900), Liveness::Severed(901));
+        assert_eq!(liveness(2000, 1000, 900), Liveness::Live(0));
     }
 }

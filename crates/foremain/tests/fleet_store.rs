@@ -17,7 +17,10 @@ impl Machine {
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(
             config.join("config.yaml"),
-            format!("machine: {name}\nfleet:\n  repo: {}\n", remote.display()),
+            format!(
+                "machine: {name}\nfleet:\n  repo: {}\nsessions:\n  machines: [host-a, host-b, host-c]\n",
+                remote.display()
+            ),
         )
         .unwrap();
         Self { name, root }
@@ -145,4 +148,76 @@ fn a_machine_first_configured_offline_joins_on_its_first_sync_online() {
     let (code, _, err) = a.run(&["fleet", "sync"]);
     assert_eq!(code, 0, "{err}");
     assert!(remote_files(&remote).contains("machines/host-a.json"));
+}
+
+fn heartbeat(machine: &str, at: i64) -> String {
+    serde_json::json!({
+        "schema_version": 1,
+        "machine": machine,
+        "at": at,
+        "top": {"schema_version": 1, "machine": machine, "sessions": []}
+    })
+    .to_string()
+}
+
+fn now() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn fleet_status_reads_heartbeats_from_the_store_and_marks_the_severed() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = t.path().join("fleet.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "-q", "--bare"])
+            .arg(&remote)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let b = Machine::new(t.path(), "host-b", &remote);
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+
+    // host-b heard a minute ago: live.
+    b.write_own(&heartbeat("host-b", now() - 60));
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    let status = |m: &Machine| -> serde_json::Value {
+        let (code, out, err) = m.run(&["fleet", "status", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str(&out).unwrap()
+    };
+    let v = status(&a);
+    assert_eq!(v["schema_version"], 1);
+    let state = |v: &serde_json::Value, m: &str| -> String {
+        v["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["machine"] == m)
+            .map_or_else(String::new, |x| x["state"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(state(&v, "host-b"), "live");
+    // host-c is in sessions.machines and has never written one.
+    assert_eq!(state(&v, "host-c"), "never heard");
+
+    // host-b's last heartbeat is three hours old: severed.
+    b.write_own(&heartbeat("host-b", now() - 3 * 3600));
+    assert_eq!(b.run(&["fleet", "sync"]).0, 0);
+    assert_eq!(a.run(&["fleet", "sync"]).0, 0);
+    assert_eq!(state(&status(&a), "host-b"), "severed");
+    let (_, text, _) = a.run(&["fleet", "status"]);
+    assert!(
+        text.contains("host-b") && text.contains("severed"),
+        "{text}"
+    );
 }

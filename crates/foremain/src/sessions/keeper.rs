@@ -315,7 +315,7 @@ pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> 
 fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
     if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
         *last = Some(Instant::now());
-        if let Some(l) = crate::fleet_cmd::keeper_pass(ctx.env.vars(), &ctx.machine) {
+        if let Some(l) = crate::fleet_cmd::keeper_pass(ctx) {
             eprintln!("keeper: {l}");
         }
     }

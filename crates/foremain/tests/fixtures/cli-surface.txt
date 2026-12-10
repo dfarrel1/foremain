@@ -130,6 +130,7 @@ foremain converge status  json:json  --json
 foremain fleet  json:-
 foremain fleet sync  json:-
 foremain fleet path  json:-
+foremain fleet status  json:json  --json
 foremain team  json:-
 foremain team create  json:-  <NAME> --state= --endpoint= --organization= --organization-url= --forge-login=
 foremain team invite  json:-  <HANDLE> --state= --out=

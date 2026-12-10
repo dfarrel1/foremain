@@ -652,7 +652,11 @@ pub fn render(f: &mut Frame, st: &TopState) {
                 " {n} · {fresh}{}",
                 if *m == st.me { " (this computer)" } else { "" }
             ),
-            if fresh.contains("exit") || fresh.contains("no route") || fresh.contains("timed out") {
+            if fresh.contains("exit")
+                || fresh.contains("no route")
+                || fresh.contains("timed out")
+                || fresh.starts_with("severed")
+            {
                 Style::new().fg(Color::Red)
             } else {
                 dim()
@@ -1008,6 +1012,45 @@ pub fn gather(ctx: &Ctx, st: &mut TopState, remotes: &[(String, Arc<Mutex<Remote
             f.push_str(&format!(" ({})", r.err));
         }
         st.fresh.insert(host.clone(), f);
+    }
+    // Machines from the fleet store (design 45.3): a machine read over SSH
+    // within `fleet.severed_after` keeps its live rows; any other machine's
+    // rows come from its heartbeat, marked severed when it is too old.
+    if let Some((store, severed_after)) = crate::fleet_cmd::store_for_top(ctx) {
+        for f in store.machines() {
+            if f.machine == ctx.machine {
+                continue;
+            }
+            let ssh_fresh = remotes.iter().any(|(h, r)| {
+                h == &f.machine
+                    && r.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .at
+                        .checked_sub(ctx.now - severed_after)
+                        .is_some_and(|d| d >= 0)
+            });
+            if ssh_fresh {
+                continue;
+            }
+            rows.retain(|r| r.machine != f.machine);
+            rows.extend(f.top.sessions.iter().cloned().map(|mut r| {
+                if r.machine.is_empty() {
+                    r.machine.clone_from(&f.machine);
+                }
+                r
+            }));
+            if let Some(res) = &f.top.resources {
+                st.resources.insert(f.machine.clone(), res.clone());
+            }
+            let heard = session_view::ago(ctx.now, f.at);
+            let fresh = match foremain_core::fleet::liveness(f.at, ctx.now, severed_after) {
+                foremain_core::fleet::Liveness::Live(_) => format!("{heard} ago via fleet store"),
+                foremain_core::fleet::Liveness::Severed(_) => {
+                    format!("severed · last heard {heard} ago, frozen snapshot")
+                }
+            };
+            st.fresh.insert(f.machine.clone(), fresh);
+        }
     }
     if let Some(bus) = &ctx.config.bus {
         let published = super::recover::published_rows(ctx, bus);

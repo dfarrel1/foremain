@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{ArgMatches, Command};
-use foremain_core::fleet::FleetConfig;
+use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
 use foremain_git::Outcome;
 use foremain_sys::ctx::Vars;
 use foremain_sys::paths::Base;
@@ -29,6 +29,11 @@ pub fn command() -> Command {
         .subcommand_required(true)
         .subcommand(Command::new("sync").about("Fetch the fleet store, add this machine's changes and push them"))
         .subcommand(Command::new("path").about("Print the directory of this machine's clone of the fleet store"))
+        .subcommand(
+            Command::new("status")
+                .about("Every machine of the fleet: heard from or severed, the heartbeat's age, its sessions")
+                .arg(crate::output::json_flag()),
+        )
 }
 
 /// One machine's clone of the fleet store.
@@ -201,6 +206,51 @@ impl Store {
     }
 }
 
+impl Store {
+    /// `machines/<machine>.json` in this clone.
+    fn machine_path(&self, machine: &str) -> PathBuf {
+        self.dir.join("machines").join(format!("{machine}.json"))
+    }
+
+    /// Write this machine's heartbeat into the clone (the next sync pushes
+    /// it).
+    pub fn write_heartbeat(&self, file: &MachineFile) -> Result<(), String> {
+        let path = self.machine_path(&self.machine);
+        let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())? + "\n";
+        foremain_sys::fsx::ensure_private_dir(path.parent().unwrap_or(&self.dir))
+            .map_err(|e| e.to_string())?;
+        foremain_sys::fsx::write_atomic(
+            &path,
+            text.as_bytes(),
+            foremain_sys::fsx::Mode::Private,
+            foremain_sys::fsx::Durability::Atomic,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Every machine's heartbeat in this clone, by name; a file that does
+    /// not parse is skipped.
+    pub fn machines(&self) -> Vec<MachineFile> {
+        let Ok(rd) = std::fs::read_dir(self.dir.join("machines")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<MachineFile> = rd
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| std::fs::read(e.path()).ok())
+            .filter_map(|b| serde_json::from_slice::<MachineFile>(&b).ok())
+            .collect();
+        out.sort_by(|a, b| a.machine.cmp(&b.machine));
+        out
+    }
+
+    /// This machine's own heartbeat time, when it has written one.
+    pub fn own_heartbeat_at(&self) -> Option<i64> {
+        let b = std::fs::read(self.machine_path(&self.machine)).ok()?;
+        serde_json::from_slice::<MachineFile>(&b).ok().map(|f| f.at)
+    }
+}
+
 /// True when a push was refused because the remote moved on.
 fn rejected(stderr: &str) -> bool {
     [
@@ -219,15 +269,118 @@ fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
 
 /// The store the command's surroundings configure, or the refusal.
 fn store_of(ctx: &Ctx) -> Result<Store, String> {
-    let config = ctx
-        .user_config()
-        .required()?
-        .parse_section::<FleetConfig>("fleet")?
-        .unwrap_or_default();
+    let config = config_of(ctx)?;
     let machine = crate::sessions::ctx::machine_name(&ctx.bus_env());
     Store::from_config(&config, &ctx.vars, &machine)?.ok_or_else(|| {
         "the fleet store is not configured\nwhy: fleet.repo names the git remote that holds it (design 45.9)\nfix: set fleet.repo in config.yaml to a remote every machine can push to".to_owned()
     })
+}
+
+fn config_of(ctx: &Ctx) -> Result<FleetConfig, String> {
+    Ok(ctx
+        .user_config()
+        .required()?
+        .parse_section::<FleetConfig>("fleet")?
+        .unwrap_or_default())
+}
+
+/// One machine's line in `fleet status`.
+#[derive(Debug, Clone, serde::Serialize)]
+struct MachineStatus {
+    machine: String,
+    state: &'static str,
+    heard_secs_ago: Option<i64>,
+    sessions: usize,
+}
+
+/// The fleet as this clone sees it: every machine with a heartbeat, and
+/// every machine of `sessions.machines` that has none (`never heard`).
+fn fleet_status(
+    store: &Store,
+    configured: &[String],
+    now: i64,
+    severed_after: i64,
+) -> Vec<MachineStatus> {
+    let files = store.machines();
+    let mut out: Vec<MachineStatus> = files
+        .iter()
+        .map(|f| {
+            let (state, age) = match fleet::liveness(f.at, now, severed_after) {
+                Liveness::Live(a) => ("live", a),
+                Liveness::Severed(a) => ("severed", a),
+            };
+            MachineStatus {
+                machine: f.machine.clone(),
+                state,
+                heard_secs_ago: Some(age),
+                sessions: f.top.sessions.len(),
+            }
+        })
+        .collect();
+    for m in configured {
+        if !files.iter().any(|f| &f.machine == m) {
+            out.push(MachineStatus {
+                machine: m.clone(),
+                state: "never heard",
+                heard_secs_ago: None,
+                sessions: 0,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.machine.cmp(&b.machine));
+    out
+}
+
+fn status_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
+    let config = match config_of(ctx) {
+        Ok(c) => c,
+        Err(e) => {
+            say!(io.err, "foremain fleet status: {e}");
+            return 1;
+        }
+    };
+    let severed_after = match config.durations() {
+        Ok(d) => d.severed_after,
+        Err(e) => {
+            say!(io.err, "foremain fleet status: {e}");
+            return 1;
+        }
+    };
+    let configured =
+        crate::sessions::ctx::load_config(ctx.user_config()).map_or_default(|c| c.machines);
+    let rows = fleet_status(store, &configured, ctx.now.unix, severed_after);
+    if m.get_flag("json") {
+        crate::output::write_json(
+            io.out,
+            &crate::output::stamped(
+                foremain_core::schema::Output::FleetStatus,
+                &serde_json::json!({ "machines": rows }),
+            ),
+        );
+        return 0;
+    }
+    if rows.is_empty() {
+        say!(io.out, "fleet: no machine has written a heartbeat yet");
+    }
+    for r in &rows {
+        let heard = r.heard_secs_ago.map_or_else(
+            || "never heard".to_owned(),
+            |a| {
+                format!(
+                    "heard {} ago",
+                    foremain_core::session_view::ago(ctx.now.unix, ctx.now.unix - a)
+                )
+            },
+        );
+        say!(
+            io.out,
+            "{:<16} {:<11} {heard} · {} session(s)",
+            r.machine,
+            r.state,
+            r.sessions
+        );
+    }
+    0
 }
 
 /// Run `foremain fleet <verb>`.
@@ -239,6 +392,13 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
             return 1;
         }
     };
+    match m.subcommand() {
+        Some(("status", sm)) => status_cmd(sm, ctx, &store, io),
+        _ => run_verb(m, &store, io),
+    }
+}
+
+fn run_verb(m: &ArgMatches, store: &Store, io: &mut Io<'_>) -> u8 {
     match m.subcommand_name() {
         Some("path") => {
             say!(io.out, "{}", store.dir.display());
@@ -267,18 +427,65 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     }
 }
 
-/// The keeper's sync pass (design 45.2): every 60 seconds when the store
-/// is configured. Returns a line for the keeper's log when it failed.
-pub fn keeper_pass(vars: &Vars, machine: &str) -> Option<String> {
-    let loaded = crate::user_config::load(vars);
+/// The keeper's pass (design 45.2, 45.3), every 60 seconds when the
+/// store is configured: write this machine's heartbeat when the last one
+/// is `fleet.heartbeat` old, then sync. Returns a line for the keeper's
+/// log when something failed.
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    let loaded = crate::user_config::load(ctx.env.vars());
     let config = match loaded.or_default().parse_section::<FleetConfig>("fleet") {
         Ok(c) => c.unwrap_or_default(),
         Err(e) => return Some(format!("fleet: {e}")),
     };
-    match Store::from_config(&config, vars, machine) {
-        Ok(Some(store)) => store.sync().err().map(|e| format!("fleet: {e}")),
-        Ok(None) => None,
-        Err(e) => Some(format!("fleet: {e}")),
+    let store = match Store::from_config(&config, ctx.env.vars(), &ctx.machine) {
+        Ok(Some(s)) => s,
+        Ok(None) => return None,
+        Err(e) => return Some(format!("fleet: {e}")),
+    };
+    let every = match config.durations() {
+        Ok(d) => d.heartbeat,
+        Err(e) => return Some(format!("fleet: {e}")),
+    };
+    if let Err(e) = store.ensure() {
+        return Some(format!("fleet: {e}"));
+    }
+    if store
+        .own_heartbeat_at()
+        .is_none_or(|at| ctx.now - at >= every)
+    {
+        let file = heartbeat_of(ctx);
+        if let Err(e) = store.write_heartbeat(&file) {
+            return Some(format!("fleet: {e}"));
+        }
+    }
+    store.sync().err().map(|e| format!("fleet: {e}"))
+}
+
+/// The store and `fleet.severed_after` for `top`; `None` when the store
+/// is not configured or the config does not parse.
+pub fn store_for_top(ctx: &crate::sessions::ctx::Ctx) -> Option<(Store, i64)> {
+    let config = crate::user_config::load(ctx.env.vars())
+        .or_default()
+        .parse_section::<FleetConfig>("fleet")
+        .ok()??;
+    let severed_after = config.durations().ok()?.severed_after;
+    let store = Store::from_config(&config, ctx.env.vars(), &ctx.machine).ok()??;
+    Some((store, severed_after))
+}
+
+/// This machine's heartbeat now: what `top --json` prints here.
+pub fn heartbeat_of(ctx: &crate::sessions::ctx::Ctx) -> MachineFile {
+    let cache = crate::sessions::accounts::read(ctx);
+    MachineFile {
+        schema_version: fleet::MACHINE_SCHEMA_VERSION,
+        machine: ctx.machine.clone(),
+        at: ctx.now,
+        top: foremain_core::session_view::Snapshot {
+            schema_version: foremain_core::session_view::SCHEMA_VERSION,
+            machine: ctx.machine.clone(),
+            sessions: crate::sessions::top::local_rows(ctx, cache.as_ref()),
+            resources: Some(crate::peripheral::resources::sample(&ctx.state, ctx.now)),
+        },
     }
 }
 
