@@ -112,6 +112,7 @@ fn http(port: u16, req: &str) -> (String, String) {
 
 impl Holder {
     /// `sleeps`: how long each stand-in run lasts, in seconds.
+    #[allow(clippy::too_many_lines)] // the holder's setup, read top to bottom
     fn start(sleeps: &[u32]) -> Holder {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
@@ -159,7 +160,12 @@ impl Holder {
         .unwrap();
         write(
             &home.join("claude-sleeps"),
-            &sleeps.iter().map(|s| format!("{s}\n")).collect::<String>(),
+            &(sleeps
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n"),
         );
         ok(
             &home,
@@ -292,7 +298,14 @@ impl Holder {
     fn phone(&self, mode: &str) -> (Child, std::sync::mpsc::Receiver<Value>) {
         let playwright = std::env::var("FOREMAIN_PLAYWRIGHT")
             .expect("FOREMAIN_PLAYWRIGHT names a directory whose node_modules holds playwright");
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/drive_phone/phone.mjs");
+        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/drive_phone/phone.mjs");
+        // Run elsewhere than it was built (FOREMAIN_TEST_BIN), the script is
+        // found from the crate directory the test runs in.
+        let script = if built.exists() {
+            built
+        } else {
+            PathBuf::from("tests/drive_phone/phone.mjs")
+        };
         std::fs::create_dir_all(self.sync()).unwrap();
         let mut child = Command::new("node")
             .arg(script)
