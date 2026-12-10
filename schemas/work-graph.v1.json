@@ -74,6 +74,13 @@
       },
       "default": {}
     },
+    "lead": {
+      "description": "The session that leads the program, `session:<name>`. When the\nsession view shows it stalled or stopped, the pass counts\n`lead_down` and raises one card to `escalate_to`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "nodes": {
       "description": "The work.",
       "type": "array",
@@ -173,6 +180,13 @@
       "description": "Defaults for every node.",
       "type": "object",
       "properties": {
+        "ack_within": {
+          "description": "Time an owner has to acknowledge a delivered order (`2m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "discover": {
           "description": "Add a node for a pull request an artifact names and no node does.",
           "type": "boolean",
@@ -332,6 +346,17 @@
             "type": "string"
           }
         },
+        "deploy": {
+          "description": "What shows it deployed (a relay job, a deploy record, a command\nthat checks the running version), for checking a `deployed` claim.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Predicate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "done": {
           "description": "The done-predicate.",
           "anyOf": [
@@ -406,6 +431,17 @@
           "description": "The ladder may hand the node to a worker of its lane.",
           "type": "boolean",
           "default": false
+        },
+        "release": {
+          "description": "What shows it released (a tag, a release record), for checking a\n`released` claim (docs/drift.md).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Predicate"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "step": {
           "description": "The exact next step, sent in a wake.",

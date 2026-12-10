@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_workgraph::actual::{Fix, STAGES, StageClaim, Take};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
-use foremain_workgraph::{Owner, Predicate, WorkGraph, validate};
+use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
@@ -234,7 +235,28 @@ pub fn pass(
             state: r.state,
         })
         .collect();
-    let (checks, artifacts, probes, history) = {
+    // Stage claims the owners posted on the bus since the last pass; each
+    // message is read once, so each is recorded once.
+    let posted = read::bus_claims(
+        &g,
+        &|n| {
+            st.nodes
+                .get(&n.id)
+                .and_then(|r| r.owner.clone())
+                .unwrap_or_else(|| n.owner.clone())
+        },
+        &w.bus,
+    );
+    let claims = {
+        let mut c = read_claims(&dir).map_err(e1)?;
+        for p in &posted {
+            if c.get(&p.node).is_none_or(|e| e.at <= p.at) {
+                c.insert(p.node.clone(), p.clone());
+            }
+        }
+        c
+    };
+    let (checks, artifacts, probes, history, prs, stage_checks) = {
         let mut src = Sources {
             gh: Gh::new(w.api, &mut cache, o.now, o.ttl, o.budget),
             relay_root: w.relay_root.clone(),
@@ -288,6 +310,10 @@ pub fn pass(
             let name = Owner::parse(&owner).map_or_default(|o| o.name().to_owned());
             artifacts.insert(n.id.clone(), read::artifacts(&mut src, &g, n, &name));
         }
+        // The actual layer's pull requests (docs/drift.md): every node
+        // whose predicate names one. Merged ones are cached for good, and
+        // open ones were read for the predicate this pass.
+        let prs = read::pr_facts(&mut src, &g);
         // History last, so predicates and artifacts come first in the
         // GitHub budget.
         let history: BTreeMap<String, Vec<f64>> = g
@@ -295,7 +321,15 @@ pub fn pass(
             .iter()
             .map(|(name, k)| (name.clone(), read::history(&mut src, k)))
             .collect();
-        (checks, artifacts, probes, history)
+        // A `released` or `deployed` claim: the node's predicate for it.
+        let stage_checks: BTreeMap<String, reconcile::Check> = claims
+            .values()
+            .filter_map(|c| {
+                let n = g.node(&c.node)?;
+                Some((c.node.clone(), read::stage_check(&mut src, n, &c.stage)?))
+            })
+            .collect();
+        (checks, artifacts, probes, history, prs, stage_checks)
     };
     let inputs = Inputs {
         now: o.now,
@@ -308,6 +342,12 @@ pub fn pass(
             .collect(),
         history,
         probes,
+        prs,
+        orders: read_orders(&dir).map_err(e1)?,
+        claims,
+        stage_checks,
+        takes: read_takes(&dir).map_err(e1)?,
+        fixes: read_fixes(&dir).map_err(e1)?,
     };
     let p = reconcile::reconcile(&g, &st, &inputs);
     let by = format!("{} {} {hash}", o.by, file.display());
@@ -321,6 +361,7 @@ pub fn pass(
         })
         .collect();
     let mut done = Vec::new();
+    let mut orders: Vec<foremain_workgraph::actual::Order> = Vec::new();
     if o.act {
         for a in &p.actions {
             if matches!(a, reconcile::Action::Suggest { .. }) {
@@ -330,6 +371,24 @@ pub fn pass(
                 Ok(r) => r,
                 Err(e) => format!("failed: {e}"),
             };
+            if let reconcile::Action::Order {
+                node,
+                to,
+                text,
+                remedy,
+            } = a
+            {
+                orders.push(foremain_workgraph::actual::Order {
+                    node: node.clone(),
+                    claim: "order".into(),
+                    to: to.clone(),
+                    at: o.now,
+                    by: o.by.clone(),
+                    text: text.clone(),
+                    delivery: line.clone(),
+                    remedy: Some(remedy.clone()),
+                });
+            }
             audit.push(AuditLine {
                 at: foremain_core::time::utc_seconds(o.now),
                 program: g.program.clone(),
@@ -362,6 +421,15 @@ pub fn pass(
         write_json(&dir.join("status.json"), &p.status).map_err(e1)?;
         write_json(&dir.join("cache.json"), &cache).map_err(e1)?;
         append_audit(&dir.join("audit.jsonl"), &audit).map_err(e1)?;
+        append_jsonl(&dir.join("claims.jsonl"), &orders).map_err(e1)?;
+        append_jsonl(&dir.join("claims.jsonl"), &posted).map_err(e1)?;
+        if let Some(d) = &p.status.drift {
+            append_jsonl(
+                &dir.join("drift.jsonl"),
+                &[surprise::DriftLine::of(d, o.now)],
+            )
+            .map_err(e1)?;
+        }
     }
     let planned = p
         .actions
@@ -385,11 +453,324 @@ pub fn describe(a: &reconcile::Action) -> String {
             format!("{node}: reassign {from} -> {to}")
         }
         reconcile::Action::Raise { node, route, .. } => format!("{node}: raise an ask to {route}"),
+        reconcile::Action::Order {
+            node, to, remedy, ..
+        } => {
+            format!("{node}: order {to} ({remedy})")
+        }
         reconcile::Action::Suggest { node, text } => format!("{node}: suggest {text}"),
     }
 }
 
 fn append_audit(p: &Path, lines: &[AuditLine]) -> Result<(), String> {
+    append_jsonl(p, lines)
+}
+
+/// The drift lines of a program; a line that does not parse is skipped.
+pub fn read_drift_lines(dir: &Path) -> Result<Vec<surprise::DriftLine>, String> {
+    let p = dir.join("drift.jsonl");
+    match std::fs::read_to_string(&p) {
+        Ok(t) => Ok(t
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+/// `claims.jsonl` of a program, empty when there is none.
+fn claims_text(dir: &Path) -> Result<String, String> {
+    let p = dir.join("claims.jsonl");
+    match std::fs::read_to_string(&p) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+/// The latest line per node of one claim kind, keyed by node; lines of
+/// other kinds are passed over.
+fn latest<T: serde::de::DeserializeOwned>(
+    text: &str,
+    kind: &str,
+    key: impl Fn(&T) -> (&str, &str, i64),
+) -> BTreeMap<String, T> {
+    let mut out: BTreeMap<String, T> = BTreeMap::new();
+    for c in text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<T>(l).ok())
+    {
+        let (node, claim, at) = key(&c);
+        if claim != kind {
+            continue;
+        }
+        if out.get(node).is_none_or(|e| key(e).2 <= at) {
+            out.insert(node.to_owned(), c);
+        }
+    }
+    out
+}
+
+/// The latest order per node in `claims.jsonl`.
+pub fn read_orders(
+    dir: &Path,
+) -> Result<BTreeMap<String, foremain_workgraph::actual::Order>, String> {
+    Ok(latest(
+        &claims_text(dir)?,
+        "order",
+        |o: &foremain_workgraph::actual::Order| (&o.node, &o.claim, o.at),
+    ))
+}
+
+/// The latest stage claim per node in `claims.jsonl`.
+pub fn read_claims(dir: &Path) -> Result<BTreeMap<String, StageClaim>, String> {
+    Ok(latest(&claims_text(dir)?, "stage", |c: &StageClaim| {
+        (&c.node, &c.claim, c.at)
+    }))
+}
+
+/// The latest fix per class in `claims.jsonl`.
+pub fn read_fixes(dir: &Path) -> Result<BTreeMap<String, Fix>, String> {
+    Ok(latest(&claims_text(dir)?, "fix", |f: &Fix| {
+        (&f.class, &f.claim, f.at)
+    }))
+}
+
+/// Close a root-cause item with its fix: a `fix` line in `claims.jsonl` and
+/// the audit log. The next pass closes the open item of that class; it is
+/// refused when the class has none.
+pub fn rootcause_close(
+    file: &Path,
+    state_root: &Path,
+    class: &str,
+    fix: &str,
+    by: &str,
+    now: i64,
+) -> Result<Fix, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    let Some(c) = surprise::Class::parse(class) else {
+        return Err(vec![format!(
+            "{class} is not a class: one of {}",
+            surprise::Class::ALL.map(surprise::Class::word).join(", ")
+        )]);
+    };
+    if fix.trim().is_empty() {
+        return Err(vec![
+            "--fix names the fix: a pull request, commit or document".into(),
+        ]);
+    }
+    let dir = state_dir(state_root, &g.program);
+    let st: State = read_json(&dir.join("state.json")).map_err(|e| vec![e])?;
+    if st.rootcause.get(&c).is_none_or(|i| i.fix.is_some()) {
+        return Err(vec![format!(
+            "{} has no open root-cause item for {class}",
+            g.program
+        )]);
+    }
+    let f = Fix {
+        claim: "fix".into(),
+        class: class.to_owned(),
+        fix: fix.to_owned(),
+        by: by.to_owned(),
+        at: now,
+    };
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: format!("rootcause:{class}"),
+        what: "fix".into(),
+        detail: fix.to_owned(),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&f))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(f)
+}
+
+/// The latest take per node in `claims.jsonl`.
+pub fn read_takes(dir: &Path) -> Result<BTreeMap<String, Take>, String> {
+    Ok(latest(&claims_text(dir)?, "take", |t: &Take| {
+        (&t.node, &t.claim, t.at)
+    }))
+}
+
+/// Record that a person takes a node over, in `claims.jsonl` and the audit
+/// log. From the next pass they are its owner and the automatic remedies
+/// stop for it.
+pub fn take(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    by: &str,
+    now: i64,
+) -> Result<Take, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    if g.node(node).is_none() {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
+    }
+    let t = Take {
+        node: node.to_owned(),
+        claim: "take".into(),
+        by: by.to_owned(),
+        at: now,
+    };
+    let dir = state_dir(state_root, &g.program);
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "take".into(),
+        detail: format!("{by} takes it over"),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&t)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(t)
+}
+
+/// Record a stage claim for a node in `claims.jsonl` and the audit log.
+/// The next pass checks it against the artifacts: a `done` or `merged`
+/// claim they do not bear out counts as `claimed_not_verified`.
+pub fn claim(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    stage: &str,
+    by: &str,
+    now: i64,
+) -> Result<StageClaim, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    if g.node(node).is_none() {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
+    }
+    if !STAGES.contains(&stage) {
+        return Err(vec![format!(
+            "{stage} is not a stage: one of {}",
+            STAGES.join(", ")
+        )]);
+    }
+    let c = StageClaim {
+        node: node.to_owned(),
+        claim: "stage".into(),
+        stage: stage.to_owned(),
+        at: now,
+        by: by.to_owned(),
+        read: "foremain dag claim".into(),
+        head: String::new(),
+    };
+    let dir = state_dir(state_root, &g.program);
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "claim".into(),
+        detail: format!("stage {stage}"),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&c)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    Ok(c)
+}
+
+/// Give a node's owner an order (docs/drift.md, claims and orders): deliver
+/// it by the wake path and record it, with what delivery reported, in
+/// `claims.jsonl` and the audit log. `to` defaults to the node's current
+/// owner. A failed delivery is recorded too, and returned as an error.
+#[allow(clippy::too_many_arguments)]
+pub fn order(
+    file: &Path,
+    state_root: &Path,
+    node: &str,
+    to: Option<&str>,
+    text: Option<&str>,
+    by: &str,
+    now: i64,
+    reach: &[Reach],
+    fx: &mut dyn Effects,
+) -> Result<foremain_workgraph::actual::Order, Vec<String>> {
+    let Loaded { graph: g, hash } = load_graph(file)?;
+    let Some(n) = g.node(node) else {
+        return Err(vec![format!("{node} is not a node of {}", g.program)]);
+    };
+    let dir = state_dir(state_root, &g.program);
+    let st: State = read_json(&dir.join("state.json")).map_err(|e| vec![e])?;
+    let to = to.map_or_else(
+        || {
+            st.nodes
+                .get(node)
+                .and_then(|r| r.owner.clone())
+                .unwrap_or_else(|| n.owner.clone())
+        },
+        str::to_owned,
+    );
+    if let Err(e) = Owner::parse(&to) {
+        return Err(vec![format!("--to {to}: {e}")]);
+    }
+    let text = text.map_or_else(
+        || {
+            format!(
+                "[dag {}] Order for {node}{}. Acknowledge by naming {node} on the bus.",
+                g.program,
+                if n.title.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", n.title)
+                }
+            )
+        },
+        str::to_owned,
+    );
+    let action = reconcile::Action::Wake {
+        node: node.to_owned(),
+        to: to.clone(),
+        text: text.clone(),
+    };
+    let delivery = match act::execute(fx, reach, &g.lanes, &action) {
+        Ok(r) => r,
+        Err(e) => format!("failed: {e}"),
+    };
+    let o = foremain_workgraph::actual::Order {
+        node: node.to_owned(),
+        claim: "order".into(),
+        to,
+        at: now,
+        by: by.to_owned(),
+        text,
+        delivery,
+        remedy: None,
+    };
+    let line = AuditLine {
+        at: foremain_core::time::utc_seconds(now),
+        program: g.program.clone(),
+        node: node.to_owned(),
+        what: "order".into(),
+        detail: format!("to {}: {}", o.to, o.delivery),
+        by: format!("{by} {} {hash}", file.display()),
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| append_jsonl(&dir.join("claims.jsonl"), std::slice::from_ref(&o)))
+        .and_then(|()| append_audit(&dir.join("audit.jsonl"), &[line]))
+        .map_err(|e| vec![e])?;
+    if o.delivered() {
+        Ok(o)
+    } else {
+        Err(vec![format!(
+            "{node}: order to {} recorded, {}",
+            o.to, o.delivery
+        )])
+    }
+}
+
+fn append_jsonl<T: Serialize>(p: &Path, lines: &[T]) -> Result<(), String> {
     use std::io::Write as _;
     if lines.is_empty() {
         return Ok(());
@@ -634,6 +1015,15 @@ pub fn command() -> Command {
                 .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
         )
         .subcommand(
+            Command::new("drift")
+                .about("Drift and the differences worst first, each kind's calibration and the daily trend; exit 0 when nothing differs, 2 when something does (docs/drift.md)")
+                .arg(file_arg())
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the report as JSON (work-graph-drift.v1)"))
+                .arg(Arg::new("node").long("node").value_name("ID").help("Explain one node: the plan, what was read, its surprise"))
+                .arg(Arg::new("days").long("days").value_name("N").value_parser(clap::value_parser!(i64).range(1..=366)).default_value("28").help("Days of trend"))
+                .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
+        )
+        .subcommand(
             Command::new("reconcile")
                 .about("Run passes: read, decide, carry out the granted actions, write the state and audit log")
                 .arg(file_arg())
@@ -641,6 +1031,39 @@ pub fn command() -> Command {
                 .arg(Arg::new("dry-run").long("dry-run").action(ArgAction::SetTrue).help("Print the actions; carry out and write nothing"))
                 .arg(Arg::new("recheck").long("recheck").action(ArgAction::SetTrue).help("Evaluate done nodes again"))
                 .arg(json_arg()),
+        )
+        .subcommand(
+            Command::new("order")
+                .about("Give a node's owner an order: deliver it by the wake path and record it in claims.jsonl; a pass counts it as order_unacked when nothing for the node follows within ack_within")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true))
+                .arg(Arg::new("to").long("to").value_name("OWNER").help("session:<name>, lane:<name> or person:<handle>; default the node's current owner"))
+                .arg(Arg::new("text").long("text").value_name("TEXT").help("The order; default names the node and asks for the acknowledgement")),
+        )
+        .subcommand(
+            Command::new("claim")
+                .about("Record that a node reached a stage; a pass counts a done or merged claim the artifacts do not bear out as claimed_not_verified")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true))
+                .arg(Arg::new("stage").required(true).value_parser(clap::builder::PossibleValuesParser::new(STAGES))),
+        )
+        .subcommand(
+            Command::new("take")
+                .about("Take a node over: you become its owner and the automatic remedies (wake, reassign, raise, orders) stop for it")
+                .arg(file_arg())
+                .arg(Arg::new("node").required(true)),
+        )
+        .subcommand(
+            Command::new("rootcause")
+                .about("Root-cause items: a class that opened 3 differences in 7 days")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("close")
+                        .about("Close a class's open root-cause item with its fix; dag drift then shows the class's drift against its baseline")
+                        .arg(file_arg())
+                        .arg(Arg::new("class").required(true))
+                        .arg(Arg::new("fix").long("fix").required(true).value_name("REF").help("The fix: a pull request, commit or document")),
+                ),
         )
         .subcommand(
             Command::new("approve")
@@ -721,6 +1144,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 Err(p) => refused(io.err, &p),
             }
         }
+        Some(("drift", sm)) => drift_cmd(sm, &file(sm), sys, io),
         Some(("reconcile", sm)) => {
             let dry = sm.get_flag("dry-run");
             loop {
@@ -755,6 +1179,13 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 std::thread::sleep(Duration::from_secs(cfg.every().unsigned_abs()));
             }
         }
+        Some(("order", sm)) => order_cmd(sm, &file(sm), sys, io),
+        Some(("claim", sm)) => claim_cmd(sm, &file(sm), sys, io),
+        Some(("take", sm)) => take_cmd(sm, &file(sm), sys, io),
+        Some(("rootcause", rm)) => match rm.subcommand() {
+            Some(("close", sm)) => rootcause_close_cmd(sm, &file(sm), sys, io),
+            _ => 2,
+        },
         Some(("approve", sm)) => approve(
             &file(sm),
             sm.get_one::<String>("node").map_or("", String::as_str),
@@ -762,6 +1193,188 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             io,
         ),
         _ => 2,
+    }
+}
+
+fn drift_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let r = match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline: sm.get_flag("offline"),
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => r,
+        Err(p) => return refused(io.err, &p),
+    };
+    if let Some(id) = sm.get_one::<String>("node") {
+        return match surprise::explain(&r.status, id) {
+            Some(t) => {
+                let _ = write!(io.out, "{t}");
+                0
+            }
+            None => refused(io.err, &[format!("no node {id} in {}", r.status.program)]),
+        };
+    }
+    let dir = state_dir(&ctx.state, &r.status.program);
+    let lines = match read_drift_lines(&dir) {
+        Ok(l) => l,
+        Err(e) => return refused(io.err, &[e]),
+    };
+    let days = sm.get_one::<i64>("days").copied().unwrap_or(28);
+    let Some(rep) = surprise::report(&r.status, &lines, days) else {
+        return refused(io.err, &["the status carries no drift".to_owned()]);
+    };
+    if sm.get_flag("json") {
+        crate::say!(
+            io.out,
+            "{}",
+            serde_json::to_string_pretty(&rep).unwrap_or_default()
+        );
+    } else {
+        let _ = write!(io.out, "{}", surprise::render_report(&rep));
+    }
+    if rep.differences.is_empty() { 0 } else { 2 }
+}
+
+fn order_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let program = match load_graph(file) {
+        Ok(l) => l.graph.program,
+        Err(p) => return refused(io.err, &p),
+    };
+    let cwd = sys.cwd.clone();
+    let bus = foremain_bus::ops::open(&ctx.env, &cwd, cfg.bus.as_deref()).ok();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    let mut fx = act::Real {
+        program: program.clone(),
+        bus: bus.map(|mut b| {
+            b.identity.agent = format!("dag-{program}");
+            b
+        }),
+        asks: ctx.asks(),
+        machine: ctx.machine.clone(),
+        env: ctx.env.clone(),
+        now: ctx.now,
+    };
+    match order(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        sm.get_one::<String>("to").map(String::as_str),
+        sm.get_one::<String>("text").map(String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+        &live_sessions(&ctx),
+        &mut fx,
+    ) {
+        Ok(o) => {
+            crate::say!(io.out, "{}: order to {}: {}", o.node, o.to, o.delivery);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
+}
+
+fn claim_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = sys.cwd.clone();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match claim(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        sm.get_one::<String>("stage").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(c) => {
+            crate::say!(io.out, "{}: claim stage {} recorded", c.node, c.stage);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
+}
+
+fn take_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = sys.cwd.clone();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match take(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("node").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(t) => {
+            crate::say!(io.out, "{}: taken over by {}", t.node, t.by);
+            0
+        }
+        Err(p) => refused(io.err, &p),
+    }
+}
+
+fn rootcause_close_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, _) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let cwd = sys.cwd.clone();
+    let me = foremain_bus::identity::owner(&ctx.env, &cwd);
+    match rootcause_close(
+        file,
+        &ctx.state,
+        sm.get_one::<String>("class").map_or("", String::as_str),
+        sm.get_one::<String>("fix").map_or("", String::as_str),
+        &format!("person:{me}"),
+        ctx.now,
+    ) {
+        Ok(f) => {
+            crate::say!(io.out, "rootcause:{}: fix {} recorded", f.class, f.fix);
+            0
+        }
+        Err(p) => refused(io.err, &p),
     }
 }
 

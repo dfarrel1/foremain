@@ -7,9 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::actual::{Finding, Fix, Order, PrFacts, StageClaim, Take};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
+use super::surprise::{self, Calibration, Class, Drift, Surprise};
 use super::{ArtifactKind, Grant, Node, Owner, Predicate, WorkGraph};
 use foremain_core::time::utc_seconds;
 
@@ -117,6 +119,21 @@ pub struct Inputs {
     /// Probes evaluated this pass, by node: when the probe last passed, or
     /// `None` when it has not. A node missing was not evaluated.
     pub probes: BTreeMap<String, Option<i64>>,
+    /// The pull request each node's predicate names, as read this pass
+    /// (docs/drift.md). A node missing was not read.
+    pub prs: BTreeMap<String, PrFacts>,
+    /// The latest order per node, from `claims.jsonl`.
+    pub orders: BTreeMap<String, Order>,
+    /// The latest stage claim per node, from `claims.jsonl`.
+    pub claims: BTreeMap<String, StageClaim>,
+    /// The latest take per node, from `claims.jsonl`.
+    pub takes: BTreeMap<String, Take>,
+    /// The latest fix per class word, from `claims.jsonl`.
+    pub fixes: BTreeMap<String, Fix>,
+    /// For a node whose latest claim is `released` or `deployed`: its
+    /// `release` or `deploy` predicate as read this pass. A node missing
+    /// has no such predicate or was not read.
+    pub stage_checks: BTreeMap<String, Check>,
 }
 
 /// How a node stands.
@@ -193,6 +210,14 @@ pub struct NodeRun {
     /// The owner was asked to run the probe again after the overrun.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overrun_asked: bool,
+    /// The last remedy order given, `<classes>@<red head sha>`: one order
+    /// per red head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remedy: Option<String>,
+    /// When the unacknowledged order last acted on was delivered: it was
+    /// re-delivered, or, a re-delivery itself, raised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ack_remedy: Option<i64>,
 }
 
 /// A node added because an artifact named a pull request no node names.
@@ -228,7 +253,64 @@ pub struct State {
     /// When a worker was last handed a node, by worker name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assigned: BTreeMap<String, i64>,
+    /// When the lead session was first seen down, while it stays down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_down_since: Option<i64>,
+    /// A card was raised for this time the lead is down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lead_raised: bool,
+    /// The class of each difference listed last pass, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub listed: BTreeMap<String, Class>,
+    /// Differences opened in the last [`ROOT_CAUSE_WINDOW`] seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opened: Vec<Opened>,
+    /// Root-cause items, one per class.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rootcause: BTreeMap<Class, RootCause>,
 }
+
+/// A difference that opened: an id listed under a class it was not listed
+/// under the pass before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Opened {
+    /// The class.
+    pub class: Class,
+    /// The node, `lead:<name>` or `untracked:<id>`.
+    pub id: String,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
+/// A root-cause item (docs/drift.md): a class that keeps opening
+/// differences, for a durable fix to the mechanism.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RootCause {
+    /// The class.
+    pub class: Class,
+    /// The ids whose differences filed it, oldest first.
+    pub nodes: Vec<String>,
+    /// When it was filed or last reopened (Unix seconds).
+    pub opened_at: i64,
+    /// It was raised to `escalate_to`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
+    /// The fix it was closed with; absent while open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
+}
+
+impl RootCause {
+    /// Its id in actions and the audit log: `rootcause:<class>`.
+    pub fn id(&self) -> String {
+        format!("rootcause:{}", self.class.word())
+    }
+}
+
+/// The window root-cause items count openings over: 7 days.
+pub const ROOT_CAUSE_WINDOW: i64 = 7 * 86_400;
+/// Openings in the window that file a root-cause item.
+pub const ROOT_CAUSE_OPENINGS: usize = 3;
 
 /// What the reconciler does, or suggests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -267,6 +349,18 @@ pub enum Action {
         /// Offered answers.
         options: Vec<String>,
     },
+    /// Give the owner an order, by the wake path, and record it in
+    /// `claims.jsonl` so its acknowledgement is measured.
+    Order {
+        /// Node.
+        node: String,
+        /// The owner: `session:<name>`, `lane:<name>` or `person:<handle>`.
+        to: String,
+        /// The order.
+        text: String,
+        /// The classes and red head it answers.
+        remedy: String,
+    },
     /// Shown, never executed.
     Suggest {
         /// Node.
@@ -283,6 +377,7 @@ impl Action {
             Action::Wake { node, .. }
             | Action::Reassign { node, .. }
             | Action::Raise { node, .. }
+            | Action::Order { node, .. }
             | Action::Suggest { node, .. } => node,
         }
     }
@@ -359,6 +454,22 @@ pub struct NodeStatus {
     /// The probe: `none`, `needed` or `passed <time>` (nodes with a kind).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<String>,
+    /// How unlikely its state is under the forecast (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surprise: Option<Surprise>,
+    /// Its pull request as read this pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<PrFacts>,
+    /// The latest order given for it, and whether it was acknowledged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<OrderStatus>,
+    /// The latest stage claim made for it, and whether the artifacts bear
+    /// it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<ClaimStatus>,
+    /// Who took it over, and when: the automatic remedies are stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<Take>,
 }
 
 /// One kind of work in the status.
@@ -372,6 +483,9 @@ pub struct KindStatus {
     pub p50: i64,
     /// Predictive 90th percentile, seconds.
     pub p90: i64,
+    /// How well the kind's forecasts held on its own samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<Calibration>,
 }
 
 /// `work-graph-status.v1`: one pass's status of a program.
@@ -403,6 +517,110 @@ pub struct Status {
     /// Each kind of work's fitted durations.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kinds: BTreeMap<String, KindStatus>,
+    /// Mean surprise above what calibrated forecasts give (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<Drift>,
+    /// The graph's lead session, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<LeadStatus>,
+    /// Orders and claims in `claims.jsonl` that name a node id the graph
+    /// does not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untracked: Vec<UntrackedStatus>,
+    /// Root-cause items, open and closed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rootcause: Vec<RootCause>,
+}
+
+/// The lead session as the session view shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeadStatus {
+    /// `session:<name>`, from the graph.
+    pub session: String,
+    /// Its state in this host's session view; `None` when it is not in the
+    /// view (it may run on another host) and is not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// When it was first seen down, while it stays down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down_since: Option<i64>,
+    /// A card was raised for this time it is down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
+    /// `lead_down` at the raise threshold, when it is down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surprise: Option<Surprise>,
+}
+
+impl LeadStatus {
+    /// Its id in the differences: `lead:<name>`, which no node id can be.
+    pub fn id(&self) -> String {
+        format!(
+            "lead:{}",
+            self.session
+                .strip_prefix("session:")
+                .unwrap_or(&self.session)
+        )
+    }
+}
+
+/// An order or claim naming a node id the graph does not have.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UntrackedStatus {
+    /// The node id it names.
+    pub node: String,
+    /// `order` or `claim`: the latest line for the id.
+    pub what: String,
+    /// Who gave or made it.
+    pub by: String,
+    /// When (Unix seconds).
+    pub at: i64,
+    /// `untracked_order` at the wake threshold.
+    pub surprise: Surprise,
+}
+
+impl UntrackedStatus {
+    /// Its id in the differences: `untracked:<node>`, which no node id can
+    /// be.
+    pub fn id(&self) -> String {
+        format!("untracked:{}", self.node)
+    }
+}
+
+/// The orders and claims whose node id is neither in the graph nor
+/// discovered, the latest line per id.
+fn untracked(g: &WorkGraph, st: &State, inp: &Inputs, wake: f64) -> Vec<UntrackedStatus> {
+    let known = |id: &str| g.node(id).is_some() || st.discovered.iter().any(|d| d.id == id);
+    let mut out: BTreeMap<String, UntrackedStatus> = BTreeMap::new();
+    let lines = inp
+        .orders
+        .values()
+        .map(|o| (o.node.as_str(), "order", o.by.as_str(), o.at))
+        .chain(
+            inp.claims
+                .values()
+                .map(|c| (c.node.as_str(), "claim", c.by.as_str(), c.at)),
+        )
+        .chain(
+            inp.takes
+                .values()
+                .map(|t| (t.node.as_str(), "take", t.by.as_str(), t.at)),
+        );
+    for (node, what, by, at) in lines.filter(|l| !known(l.0)) {
+        if out.get(node).is_none_or(|u| u.at <= at) {
+            out.insert(
+                node.to_owned(),
+                UntrackedStatus {
+                    node: node.to_owned(),
+                    what: what.to_owned(),
+                    by: by.to_owned(),
+                    at,
+                    surprise: Surprise::open(Class::UntrackedOrder, wake, false),
+                },
+            );
+        }
+    }
+    out.into_values().collect()
 }
 
 /// The result of one pass.
@@ -424,6 +642,8 @@ pub struct Pass {
 #[derive(Debug, Clone)]
 struct Model {
     fits: BTreeMap<String, Fit>,
+    /// Each kind's calibration on its own samples.
+    calib: BTreeMap<String, Calibration>,
     /// `[wake, reassign, raise]`.
     odds: [f64; 3],
     long_after: i64,
@@ -449,6 +669,7 @@ impl Model {
     /// graph was first seen is left out, its true start being unknown).
     fn new(g: &WorkGraph, st: &State, history: &BTreeMap<String, Vec<f64>>) -> Model {
         let mut fits = BTreeMap::new();
+        let mut calib = BTreeMap::new();
         for (name, k) in &g.kinds {
             let Some(prior) = WorkGraph::prior_fit(k) else {
                 continue;
@@ -464,9 +685,11 @@ impl Model {
                 }
             }
             fits.insert(name.clone(), prior.update(&xs));
+            calib.insert(name.clone(), surprise::calibrate(&prior, &xs));
         }
         Model {
             fits,
+            calib,
             odds: g.staleness(),
             long_after: g.long_after(),
         }
@@ -629,6 +852,18 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         .collect();
     let pl = plan_with(g, &done, &ready, now, &remaining_of);
 
+    // A node a person took over is theirs.
+    for (id, t) in &inp.takes {
+        if let Some(r) = st.nodes.get_mut(id)
+            && r.owner.as_deref() != Some(t.by.as_str())
+        {
+            r.owner = Some(t.by.clone());
+            r.rung = 0;
+            r.rung_at = None;
+            log(id, "take", format!("{} took it over", t.by));
+        }
+    }
+
     // Nodes held by an owner this pass, for the claim rule.
     let mut holding: BTreeSet<String> = BTreeSet::new();
     for n in &g.nodes {
@@ -670,7 +905,12 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         };
         let owner = owner_of(n, run);
         let expected = run.expected.unwrap_or_else(|| WorkGraph::expected_kind(n));
-        probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
+        // No automatic remedy for a node a person took over.
+        let taken = inp.takes.contains_key(&n.id);
+        if !taken {
+            probe_step(g, n, run, &owner, &model, inp, &mut actions, &mut log);
+            remedy_step(g, n, run, &owner, inp, &mut actions, &mut log);
+        }
 
         // New artifacts: newer than the newest seen.
         let seen = run.last.as_ref().map_or(i64::MIN, |a| a.at);
@@ -757,6 +997,8 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
                 if !matches!(run.outcome, Outcome::OnTrack | Outcome::Diverged) {
                     run.outcome = Outcome::OnTrack;
                 }
+            } else if taken {
+                run.outcome = Outcome::Silent;
             } else {
                 run.outcome = Outcome::Silent;
                 ladder(
@@ -774,6 +1016,11 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
                 );
             }
         }
+        // After this pass's artifacts, so one that acknowledges the order
+        // is seen.
+        if !taken {
+            ack_step(g, n, run, inp, &mut actions, &mut log);
+        }
         if run.outcome != before {
             log(
                 &n.id,
@@ -783,6 +1030,16 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         }
     }
     st.discovered.extend(found);
+    lead_step(g, &mut st, inp, &mut actions, &mut log);
+    for u in untracked(g, &st, inp, g.staleness()[0]) {
+        actions.push(Action::Suggest {
+            node: u.id(),
+            text: format!(
+                "the {} from {} names {}, which {} does not have: add the node with an owner and a done-test, or drop the {}",
+                u.what, u.by, u.node, g.program, u.what
+            ),
+        });
+    }
 
     // Suggestions from the critical path.
     let mut suggestions: Vec<(i64, i64, Action)> = Vec::new();
@@ -820,13 +1077,370 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
     suggestions.sort_by(|a, b| (a.0, a.1, a.2.node()).cmp(&(b.0, b.1, b.2.node())));
     actions.extend(suggestions.into_iter().map(|s| s.2));
 
-    let status = status(g, &st, &pl, inp, &actions, &model);
+    let mut status = status(g, &st, &pl, inp, &actions, &model);
+    rootcause_step(g, &mut st, &mut status, inp, &mut actions, &mut log);
     Pass {
         state: st,
         actions,
         audit,
         status,
         plan: pl,
+    }
+}
+
+/// Root-cause items (docs/drift.md): record the differences that opened
+/// this pass, file an item for a class that opened
+/// [`ROOT_CAUSE_OPENINGS`] in [`ROOT_CAUSE_WINDOW`] (counting only those
+/// after its fix when it was closed), raise it once to `escalate_to`, and
+/// close it on a fix recorded after it was filed.
+fn rootcause_step(
+    g: &WorkGraph,
+    st: &mut State,
+    status: &mut Status,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let now = inp.now;
+    let listed: BTreeMap<String, Class> = status.drift.as_ref().map_or_default(|d| {
+        surprise::differences(status, d)
+            .into_iter()
+            .map(|x| (x.id, x.surprise.class))
+            .collect()
+    });
+    for (id, c) in &listed {
+        if st.listed.get(id) != Some(c) {
+            st.opened.push(Opened {
+                class: *c,
+                id: id.clone(),
+                at: now,
+            });
+        }
+    }
+    st.listed = listed;
+    st.opened.retain(|o| now - o.at < ROOT_CAUSE_WINDOW);
+
+    for item in st.rootcause.values_mut() {
+        if item.fix.is_none()
+            && let Some(f) = inp.fixes.get(item.class.word())
+            && f.at >= item.opened_at
+        {
+            log(
+                &item.id(),
+                "rootcause",
+                format!("closed by {}: {}", f.by, f.fix),
+            );
+            item.fix = Some(f.clone());
+        }
+    }
+    for class in Class::ALL {
+        let item = st.rootcause.get(&class);
+        if item.is_some_and(|i| i.fix.is_none()) {
+            continue;
+        }
+        let after = item.and_then(|i| i.fix.as_ref()).map_or(i64::MIN, |f| f.at);
+        let ids: Vec<String> = st
+            .opened
+            .iter()
+            .filter(|o| o.class == class && o.at > after)
+            .map(|o| o.id.clone())
+            .collect();
+        if ids.len() < ROOT_CAUSE_OPENINGS {
+            continue;
+        }
+        let reopen = item.is_some();
+        let new = RootCause {
+            class,
+            nodes: ids,
+            opened_at: now,
+            raised: false,
+            fix: None,
+        };
+        log(
+            &new.id(),
+            "rootcause",
+            format!(
+                "{} {}: {} opened {} in 7 days ({})",
+                if reopen { "reopened" } else { "filed" },
+                class.word(),
+                class.word(),
+                new.nodes.len(),
+                new.nodes.join(", ")
+            ),
+        );
+        st.rootcause.insert(class, new);
+    }
+    rootcause_raise(g, st, status, actions);
+    status.rootcause = st.rootcause.values().cloned().collect();
+}
+
+/// Raise each open root-cause item once to `escalate_to`; without the
+/// raise grant, suggest it on every pass.
+fn rootcause_raise(g: &WorkGraph, st: &mut State, status: &mut Status, actions: &mut Vec<Action>) {
+    for item in st.rootcause.values_mut().filter(|i| i.fix.is_none()) {
+        let why = format!(
+            "{} opened {} differences in 7 days ({}). Fix the mechanism, not the instances; close it with `foremain dag rootcause close <file> {} --fix <ref>`.",
+            item.class.word(),
+            item.nodes.len(),
+            item.nodes.join(", "),
+            item.class.word()
+        );
+        if item.raised {
+            continue;
+        }
+        if g.granted(Grant::Raise) {
+            actions.push(Action::Raise {
+                node: item.id(),
+                route: if g.escalate_to.is_empty() {
+                    "self".to_owned()
+                } else {
+                    g.escalate_to.clone()
+                },
+                title: format!("{}: root cause of {}", g.program, item.class.word()),
+                why,
+                options: vec![
+                    "*I will fix the mechanism".into(),
+                    "Someone else owns it".into(),
+                ],
+            });
+            item.raised = true;
+        } else {
+            let text = format!("{why} Raising it needs the raise grant.");
+            status.suggestions.push(format!("{}: {text}", item.id()));
+            actions.push(Action::Suggest {
+                node: item.id(),
+                text,
+            });
+        }
+    }
+}
+
+/// The order `red_twice` and `refresh_unprobed` carry as their remedy
+/// (docs/drift.md): given to the owner once per latest red head, by the wake
+/// path, and recorded as an order so `order_unacked` measures the
+/// acknowledgement. Without the wake grant it is a suggestion.
+fn remedy_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    owner: &Owner,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(p) = inp.prs.get(&n.id) else {
+        return;
+    };
+    let found: Vec<Finding> = p
+        .findings()
+        .into_iter()
+        .filter(|f| matches!(f, Finding::RedTwice(_) | Finding::RefreshUnprobed(_)))
+        .collect();
+    let (Some(red), false, false) = (
+        p.heads.last(),
+        found.is_empty(),
+        *owner == Owner::Unassigned,
+    ) else {
+        return;
+    };
+    let classes: Vec<&str> = found
+        .iter()
+        .map(|f| match f {
+            Finding::RedTwice(_) => "red_twice",
+            _ => "refresh_unprobed",
+        })
+        .collect();
+    let key = format!("{}@{}", classes.join("+"), red.sha);
+    if run.remedy.as_deref() == Some(key.as_str()) {
+        return;
+    }
+    let to = owner_word(owner);
+    let mut text = format!("[dag {}] Order for {} ({}):", g.program, n.id, p.pr);
+    for f in &found {
+        match f {
+            Finding::RedTwice(t) => text.push_str(&format!(
+                " it is {t}. No push until every required check has run locally, together, \
+                 on a merge with {}.",
+                p.base
+            )),
+            _ => text.push_str(&format!(
+                " it {}. Before the next commit, assemble, render and run the security checks \
+                 at the target ref.",
+                f.text()
+            )),
+        }
+    }
+    text.push_str(&format!(" Acknowledge by naming {} on the bus.", n.id));
+    if g.granted(Grant::Wake) {
+        run.remedy = Some(key.clone());
+        log(&n.id, "order", format!("{key} to {to}"));
+        actions.push(Action::Order {
+            node: n.id.clone(),
+            to,
+            text,
+            remedy: key,
+        });
+    } else {
+        actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!("order {to} ({key}): needs the wake grant"),
+        });
+    }
+}
+
+/// The remedy of `order_unacked` (docs/drift.md): an order not
+/// acknowledged within `ack_within` is re-delivered once by the wake path
+/// and recorded as an order whose `remedy` is `redeliver@<first delivery>`;
+/// a re-delivery not acknowledged either is raised once to `escalate_to`.
+/// Without the grant, a suggestion.
+fn ack_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(o) = inp.orders.get(&n.id) else {
+        return;
+    };
+    if !unacked(g, n, run, Some(o), inp.now)
+        || run.ack_remedy == Some(o.at)
+        || actions
+            .iter()
+            .any(|a| matches!(a, Action::Order { node, .. } if *node == n.id))
+    {
+        return;
+    }
+    let first = o
+        .remedy
+        .as_deref()
+        .and_then(|r| r.strip_prefix("redeliver@"))
+        .and_then(|t| t.parse::<i64>().ok());
+    match first {
+        None if g.granted(Grant::Wake) => {
+            run.ack_remedy = Some(o.at);
+            log(&n.id, "order", format!("redeliver to {}", o.to));
+            actions.push(Action::Order {
+                node: n.id.clone(),
+                to: o.to.clone(),
+                text: format!(
+                    "[dag {}] Not acknowledged since {}, delivered again: {}",
+                    g.program,
+                    utc_seconds(o.at),
+                    o.text
+                ),
+                remedy: format!("redeliver@{}", o.at),
+            });
+        }
+        None => actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!("re-deliver the order to {}: needs the wake grant", o.to),
+        }),
+        Some(first) if g.granted(Grant::Raise) => {
+            run.ack_remedy = Some(o.at);
+            log(&n.id, "raise", format!("order to {} not acknowledged", o.to));
+            actions.push(Action::Raise {
+                node: n.id.clone(),
+                route: if g.escalate_to.is_empty() {
+                    "self".to_owned()
+                } else {
+                    g.escalate_to.clone()
+                },
+                title: format!("{}: {} order not acknowledged", g.program, n.id),
+                why: format!(
+                    "An order for {} went to {} at {} and again at {}; nothing for {} followed either time.",
+                    n.id,
+                    o.to,
+                    utc_seconds(first),
+                    utc_seconds(o.at),
+                    n.id
+                ),
+                options: vec![
+                    "*I will reach the owner".into(),
+                    "Reassign the node".into(),
+                    "Drop the order".into(),
+                ],
+            });
+        }
+        Some(_) => actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!(
+                "the order to {} is not acknowledged after re-delivery: raising it needs the raise grant",
+                o.to
+            ),
+        }),
+    }
+}
+
+/// The lead session: down starts the clock and raises one card to
+/// `escalate_to` (granted) or suggests it (not); live again clears both. A
+/// lead missing from this host's view changes nothing.
+fn lead_step(
+    g: &WorkGraph,
+    st: &mut State,
+    inp: &Inputs,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    let Some(name) = g.lead_session() else {
+        st.lead_down_since = None;
+        st.lead_raised = false;
+        return;
+    };
+    let id = format!("lead:{name}");
+    match worker_named(&inp.workers, name).map(|w| w.state) {
+        None => {}
+        Some(WorkerState::Down) => {
+            let since = *st.lead_down_since.get_or_insert_with(|| {
+                log(
+                    &id,
+                    "lead_down",
+                    format!("session {name} is stalled or stopped"),
+                );
+                inp.now
+            });
+            let route = if g.escalate_to.is_empty() {
+                "self".to_owned()
+            } else {
+                g.escalate_to.clone()
+            };
+            let raise = Action::Raise {
+                node: id.clone(),
+                route: route.clone(),
+                title: format!("{}: the lead session {name} is down", g.program),
+                why: format!(
+                    "The session view shows {name}, the lead of {}, stalled or stopped since {}. \
+                     Orders, merges and escalations from the lanes wait on it.",
+                    g.program,
+                    utc_seconds(since)
+                ),
+                options: vec![
+                    "*I will restart it".into(),
+                    "I will take the lead".into(),
+                    "Name another lead in the graph".into(),
+                ],
+            };
+            if !g.granted(Grant::Raise) {
+                actions.insert(
+                    0,
+                    Action::Suggest {
+                        node: id,
+                        text: format!("raise an ask to {route}: needs the raise grant"),
+                    },
+                );
+            } else if !st.lead_raised {
+                st.lead_raised = true;
+                log(&id, "raise", format!("raise an ask to {route}"));
+                actions.insert(0, raise);
+            }
+        }
+        Some(s) => {
+            if st.lead_down_since.take().is_some() {
+                log(&id, "lead_up", format!("session {name} is {}", s.word()));
+            }
+            st.lead_raised = false;
+        }
     }
 }
 
@@ -972,6 +1586,7 @@ fn ladder(
             Action::Wake { to, .. } => ("wake", format!("wake {to}")),
             Action::Reassign { from, to, .. } => ("reassign", format!("reassign {from} -> {to}")),
             Action::Raise { route, .. } => ("raise", format!("raise an ask to {route}")),
+            Action::Order { to, .. } => ("order", format!("order {to}")),
             Action::Suggest { text, .. } => ("suggest", text.clone()),
         };
         if g.granted(grant) {
@@ -1043,14 +1658,30 @@ fn ladder(
     };
     match run.rung {
         0 => {
-            if *owner == Owner::Unassigned {
+            // A wake cannot reach an owner that is not there: an unassigned
+            // node, or one whose session the view shows stalled or stopped,
+            // goes straight to the claim rule.
+            let down = matches!(owner, Owner::Session(name)
+                if worker_named(&inp.workers, name).is_some_and(|w| w.state == WorkerState::Down));
+            if *owner == Owner::Unassigned || down {
                 run.rung = 2;
                 run.rung_at = Some(now);
+                if down {
+                    log(
+                        &n.id,
+                        "rung",
+                        format!("wake skipped: {} is down", owner_word(owner)),
+                    );
+                }
                 if !try_reassign(run, assigned, actions, log) {
                     run.rung = 3;
                     granted(
                         Grant::Raise,
-                        raise("unassigned, and no live worker to hand it to"),
+                        raise(if down {
+                            "its owner's session is down, and no live worker to hand it to"
+                        } else {
+                            "unassigned, and no live worker to hand it to"
+                        }),
                         actions,
                         log,
                     );
@@ -1345,9 +1976,63 @@ fn status(
                 forecast: node_fc.map(|f| f.finish),
                 p_critical: node_fc.map(|f| f.p_critical),
                 probe: fit.map(|_| probe_word(g, n, r, model)),
+                surprise: node_surprise(
+                    st,
+                    n,
+                    r,
+                    model,
+                    now,
+                    ready_base,
+                    inp.prs.get(id),
+                    unacked(g, n, r, inp.orders.get(id), now),
+                    claim_false(r, inp.claims.get(id), inp, id).then(|| {
+                        if inp.claims.get(id).is_some_and(|c| c.stage == "green") {
+                            Class::ReadyButRed
+                        } else {
+                            Class::ClaimedNotVerified
+                        }
+                    }),
+                    matches!(&owner, Owner::Session(s)
+                        if worker_named(&inp.workers, s).is_some_and(|w| w.state == WorkerState::Down)),
+                ),
+                pr: inp.prs.get(id).cloned(),
+                order: inp.orders.get(id).map(|o| OrderStatus {
+                    order: o.clone(),
+                    acked_at: acked_at(r, o),
+                    unacked: unacked(g, n, r, Some(o), now),
+                }),
+                taken: inp.takes.get(id).cloned(),
+                claim: inp.claims.get(id).map(|c| ClaimStatus {
+                    claim: c.clone(),
+                    verified: claim_verified(r, c, inp, id),
+                }),
             }
         })
-        .collect();
+        .collect::<Vec<NodeStatus>>();
+    let mut drift = surprise::drift(&nodes, surprise::WINDOW_SECS, model.odds[0]);
+    let lead = g.lead.clone().map(|session| {
+        let state = g
+            .lead_session()
+            .and_then(|n| worker_named(&inp.workers, n))
+            .map(|w| w.state);
+        let surprise = (state == Some(WorkerState::Down))
+            .then(|| Surprise::open(Class::LeadDown, model.odds[2], false));
+        let l = LeadStatus {
+            session,
+            state: state.map(|s| s.word().to_owned()),
+            down_since: st.lead_down_since,
+            raised: st.lead_raised,
+            surprise,
+        };
+        if let Some(x) = &l.surprise {
+            drift.count_lead(&l.id(), x);
+        }
+        l
+    });
+    let untracked = untracked(g, st, inp, model.odds[0]);
+    for u in &untracked {
+        drift.count_untracked(&u.id(), &u.surprise);
+    }
     Status {
         schema_version: STATE_SCHEMA_VERSION,
         program: g.program.clone(),
@@ -1376,11 +2061,182 @@ fn status(
                         p10: secs_of(f.quantile(0.1)),
                         p50: secs_of(f.quantile(0.5)),
                         p90: secs_of(f.quantile(0.9)),
+                        calibration: model.calib.get(k).cloned(),
                     },
                 )
             })
             .collect(),
+        drift: Some(drift),
+        lead,
+        untracked,
+        rootcause: Vec::new(),
     }
+}
+
+/// A node's surprise: a finished node's duration, or an open node's age,
+/// silence or missing owner, or a reviewer's claim its pull request does
+/// not bear out, whichever is least likely under the plan. A start first
+/// seen when the graph was is replaced by the pull request's opening time
+/// when that is earlier.
+#[allow(clippy::too_many_arguments)]
+fn node_surprise(
+    st: &State,
+    n: &Node,
+    r: &NodeRun,
+    model: &Model,
+    now: i64,
+    ready_base: Option<(i64, i64)>,
+    pr: Option<&PrFacts>,
+    order_unacked: bool,
+    claim_false: Option<Class>,
+    owner_down: bool,
+) -> Option<Surprise> {
+    let fit = model.fit(n);
+    let provisional = n
+        .kind
+        .as_ref()
+        .is_none_or(|k| model.calib.get(k).is_none_or(|c| !c.calibrated));
+    let [wake, reassign, raise] = model.odds;
+    let opened = pr.map(|p| p.opened_at).filter(|t| *t > 0);
+    let start = |since: i64| match opened {
+        Some(o) if since <= st.started && o < since => Some(o),
+        _ if since > st.started => Some(since),
+        _ => None,
+    };
+    let mut best: Option<Surprise> = None;
+    let mut take = |s: Surprise| {
+        best = Some(match best.take() {
+            Some(b) => b.max(s),
+            None => s,
+        });
+    };
+    for f in pr.map_or_default(PrFacts::findings) {
+        match f {
+            Finding::ReadyButRed(_) => take(Surprise::open(Class::ReadyButRed, reassign, false)),
+            Finding::MergedOverBlock(_) => {
+                take(Surprise::open(Class::MergedOverBlock, raise, false));
+            }
+            Finding::RedTwice(_) => take(Surprise::open(Class::RedTwice, reassign, false)),
+            Finding::RefreshUnprobed(_) => {
+                take(Surprise::open(Class::RefreshUnprobed, wake, false));
+            }
+        }
+    }
+    match r.outcome {
+        Outcome::Waiting => return None,
+        Outcome::Done => {
+            // A `released` or `deployed` claim is checked after done too.
+            if let Some(c) = claim_false {
+                take(Surprise::open(c, reassign, false));
+            }
+            // A node done when first seen has no ready time: its start is
+            // the first sighting, and the pull request may say more.
+            let since = r.ready_since.unwrap_or(st.started);
+            if let (Some(fit), Some(done)) = (fit, r.done_at)
+                && let Some(from) = start(since)
+                && done > from
+            {
+                take(Surprise::finished(
+                    fit.survival(fl(done - from)),
+                    provisional,
+                ));
+            }
+        }
+        Outcome::OnTrack | Outcome::Diverged | Outcome::Silent => {
+            match (fit, ready_base) {
+                (Some(fit), Some((since, base))) => {
+                    let from = start(since).unwrap_or(since);
+                    take(Surprise::open(
+                        Class::Overdue,
+                        fit.survival(fl((now - from).max(0))),
+                        provisional,
+                    ));
+                    take(Surprise::open(
+                        Class::Silent,
+                        p_silent(fit, from, base, now),
+                        provisional,
+                    ));
+                }
+                _ if r.rung > 0 => {
+                    let p = [wake, reassign, raise][usize::from(r.rung.min(3)) - 1];
+                    take(Surprise::open(Class::Silent, p, false));
+                }
+                _ => {}
+            }
+            if owner_of(n, r) == Owner::Unassigned {
+                take(Surprise::open(Class::Unowned, reassign, false));
+            }
+            if order_unacked {
+                take(Surprise::open(Class::OrderUnacked, wake, false));
+            }
+            if let Some(c) = claim_false {
+                take(Surprise::open(c, reassign, false));
+            }
+            if owner_down {
+                take(Surprise::open(Class::OwnerDown, reassign, false));
+            }
+        }
+    }
+    best
+}
+
+/// An order and what followed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OrderStatus {
+    /// The order.
+    pub order: Order,
+    /// The first artifact for the node after delivery: the acknowledgement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acked_at: Option<i64>,
+    /// Delivered, `ack_within` has passed and no artifact followed.
+    pub unacked: bool,
+}
+
+/// A stage claim and whether the artifacts bear it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClaimStatus {
+    /// The claim.
+    pub claim: StageClaim,
+    /// `true` or `false` as the artifacts show; absent for a stage the pass
+    /// does not check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+}
+
+/// A stage claim the artifacts read this pass contradict.
+fn claim_false(r: &NodeRun, c: Option<&StageClaim>, inp: &Inputs, id: &str) -> bool {
+    c.and_then(|c| claim_verified(r, c, inp, id)) == Some(false)
+}
+
+/// Whether the artifacts bear a stage claim out: `released` and `deployed`
+/// by the node's `release` or `deploy` predicate, the rest by
+/// [`StageClaim::verified`].
+fn claim_verified(r: &NodeRun, c: &StageClaim, inp: &Inputs, id: &str) -> Option<bool> {
+    match c.stage.as_str() {
+        "released" | "deployed" => inp.stage_checks.get(id).and_then(|k| match k.verdict {
+            Verdict::Done => Some(true),
+            Verdict::NotDone => Some(false),
+            Verdict::Unknown => None,
+        }),
+        _ => c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
+    }
+}
+
+/// When an order was acknowledged: the node's latest artifact, when it is
+/// later than the delivery.
+fn acked_at(r: &NodeRun, o: &Order) -> Option<i64> {
+    r.last.as_ref().map(|a| a.at).filter(|t| *t > o.at)
+}
+
+/// A delivered order to an open node, with no artifact for the node within
+/// `ack_within` of delivery.
+fn unacked(g: &WorkGraph, n: &Node, r: &NodeRun, o: Option<&Order>, now: i64) -> bool {
+    o.is_some_and(|o| {
+        o.delivered()
+            && !matches!(r.outcome, Outcome::Done | Outcome::Waiting)
+            && now - o.at > g.timing(n).ack_within
+            && acked_at(r, o).is_none()
+    })
 }
 
 /// The status as text: a summary line, silent nodes first, then the rest
@@ -1400,6 +2256,9 @@ pub fn render(s: &Status) -> String {
     );
     if let Some(f) = &s.forecast {
         out.push_str(&format!("forecast: finish {}\n", span(f)));
+    }
+    if let Some(d) = &s.drift {
+        out.push_str(&drift_lines(s, d));
     }
     let mut rows: Vec<&NodeStatus> = s.nodes.iter().collect();
     rows.sort_by_key(|n| (n.outcome != Outcome::Silent, n.outcome == Outcome::Done));
@@ -1464,6 +2323,26 @@ pub fn render(s: &Status) -> String {
     }
     for x in &s.suggestions {
         out.push_str(&format!("suggest: {x}\n"));
+    }
+    out
+}
+
+/// Drift and its parts, then the differences worst first.
+fn drift_lines(s: &Status, d: &Drift) -> String {
+    let mut out = surprise::headline(d);
+    for x in surprise::differences(s, d) {
+        out.push_str(&format!(
+            "  {:>5.1} bits {:<8} {:<24} {}{}\n",
+            x.surprise.bits,
+            x.surprise.class.word(),
+            x.id,
+            x.in_words,
+            if x.surprise.provisional {
+                " [provisional]"
+            } else {
+                ""
+            },
+        ));
     }
     out
 }
@@ -1567,6 +2446,7 @@ mod tests {
                 Action::Wake { .. } => "wake",
                 Action::Reassign { .. } => "reassign",
                 Action::Raise { .. } => "raise",
+                Action::Order { .. } => "order",
                 Action::Suggest { .. } => "suggest",
             })
             .collect()
@@ -1661,6 +2541,209 @@ mod tests {
         let p5 = reconcile(&g, &p4.state, &i);
         assert_eq!(p5.state.nodes["fix"].rung, 0);
         assert_eq!(p5.state.nodes["fix"].outcome, Outcome::OnTrack);
+    }
+
+    #[test]
+    fn a_node_taken_over_by_a_person_gets_no_automatic_remedy() {
+        use crate::actual::Take;
+        let g = graph("");
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let take = |i: &mut Inputs| {
+            i.takes.insert(
+                "fix".into(),
+                Take {
+                    node: "fix".into(),
+                    claim: "take".into(),
+                    by: "person:bo".into(),
+                    at: T0 + M,
+                },
+            );
+        };
+        let mut i = at(T0 + 31 * M);
+        take(&mut i);
+        let p1 = reconcile(&g, &p0.state, &i);
+        // Silent, as without the take, but nothing is done about it.
+        assert_eq!(p1.state.nodes["fix"].outcome, Outcome::Silent);
+        assert_eq!(p1.state.nodes["fix"].owner.as_deref(), Some("person:bo"));
+        assert!(
+            kinds(&p1).iter().all(|k| *k == "suggest"),
+            "{:?}",
+            p1.actions
+        );
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.what == "take" && a.detail == "person:bo took it over")
+        );
+        let row = p1.status.nodes.iter().find(|n| n.id == "fix").unwrap();
+        assert_eq!(row.owner, "person:bo");
+        assert_eq!(row.taken.as_ref().unwrap().by, "person:bo");
+        let text = surprise::explain(&p1.status, "fix").unwrap();
+        assert!(text.contains("taken:  by person:bo"), "{text}");
+        // Past every rung: still nothing, and the take is logged once.
+        let mut i = at(T0 + 120 * M);
+        take(&mut i);
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert!(
+            kinds(&p2).iter().all(|k| *k == "suggest"),
+            "{:?}",
+            p2.actions
+        );
+        assert!(!p2.audit.iter().any(|a| a.what == "take"));
+    }
+
+    #[test]
+    fn three_differences_of_one_class_file_a_root_cause_item_raised_once() {
+        use crate::actual::Fix;
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {quiet: 30m}\nnodes:\n  - {id: a, owner: \"session:w0\", done: {kind: manual, approver: \"person:p\"}}\n  - {id: b, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n  - {id: c, owner: \"session:w2\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        assert!(p0.state.rootcause.is_empty());
+        // All three go silent: three openings of `silent`, one item.
+        let p1 = reconcile(&g, &p0.state, &at(T0 + 31 * M));
+        let item = &p1.state.rootcause[&Class::Silent];
+        assert_eq!(item.nodes, ["a", "b", "c"]);
+        assert!(item.raised && item.fix.is_none());
+        let raises: Vec<&Action> = p1
+            .actions
+            .iter()
+            .filter(|a| matches!(a, Action::Raise { node, .. } if node == "rootcause:silent"))
+            .collect();
+        assert_eq!(raises.len(), 1, "{:?}", p1.actions);
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.what == "rootcause" && a.detail.starts_with("filed silent"))
+        );
+        assert_eq!(p1.status.rootcause.len(), 1);
+        // Still silent: no new opening, no second raise.
+        let p2 = reconcile(&g, &p1.state, &at(T0 + 35 * M));
+        assert!(!p2.actions.iter().any(|a| a.node() == "rootcause:silent"));
+        // A fix closes it.
+        let mut i = at(T0 + 40 * M);
+        i.fixes.insert(
+            "silent".into(),
+            Fix {
+                claim: "fix".into(),
+                class: "silent".into(),
+                fix: "acme/app#9".into(),
+                by: "person:ana".into(),
+                at: T0 + 39 * M,
+            },
+        );
+        let p3 = reconcile(&g, &p2.state, &i);
+        let item = &p3.state.rootcause[&Class::Silent];
+        assert_eq!(item.fix.as_ref().unwrap().fix, "acme/app#9");
+        // Openings before the fix do not reopen it; three after it do.
+        let p4 = reconcile(&g, &p3.state, &i);
+        assert!(p4.state.rootcause[&Class::Silent].fix.is_some());
+        let mut again = p4.state.clone();
+        again.listed.clear();
+        i.now = T0 + 50 * M;
+        let p5 = reconcile(&g, &again, &i);
+        let item = &p5.state.rootcause[&Class::Silent];
+        assert!(item.fix.is_none() && item.raised, "{item:?}");
+        assert!(
+            p5.audit
+                .iter()
+                .any(|a| a.detail.starts_with("reopened silent"))
+        );
+        // Without the raise grant: a suggestion, not raised.
+        let g = WorkGraph {
+            grants: vec![Grant::Wake],
+            ..g
+        };
+        let q = reconcile(&g, &p0.state, &at(T0 + 31 * M));
+        assert!(!q.state.rootcause[&Class::Silent].raised);
+        assert!(
+            q.status
+                .suggestions
+                .iter()
+                .any(|s| s.starts_with("rootcause:silent: silent opened 3")),
+            "{:?}",
+            q.status.suggestions
+        );
+    }
+
+    #[test]
+    fn a_root_cause_fix_worked_when_its_class_stays_below_the_old_lower_limit() {
+        use crate::actual::Fix;
+        use crate::surprise::{DriftLine, Part, RootCauseView, TABLE_VERSION};
+        const D: i64 = 86_400;
+        let line = |at: i64, excess: f64| DriftLine {
+            at,
+            bits: excess,
+            by_class: [(Class::Silent, Part { n: 1, excess })].into(),
+            counted: 1,
+            not_verified: 0,
+            provisional: 0,
+            table_version: TABLE_VERSION,
+        };
+        let filed = 20 * D;
+        // Baseline days 13..19: 3, 4, 3, 4, 3, 4, 3.
+        let mut lines: Vec<DriftLine> = (13..20)
+            .map(|d| line(d * D + 3600, if d % 2 == 0 { 4.0 } else { 3.0 }))
+            .collect();
+        // After the fix at day 21: 0.5 a day.
+        lines.extend((21..25).map(|d| line(d * D + 3600, 0.5)));
+        let mut item = RootCause {
+            class: Class::Silent,
+            nodes: vec!["a".into(), "b".into(), "c".into()],
+            opened_at: filed,
+            raised: true,
+            fix: None,
+        };
+        let open = RootCauseView::of(&item, &lines, 25 * D);
+        assert_eq!(open.baseline.days.len(), 7);
+        assert!(open.since_fix.is_none() && open.worked.is_none());
+        item.fix = Some(Fix {
+            claim: "fix".into(),
+            class: "silent".into(),
+            fix: "acme/app#9".into(),
+            by: "person:ana".into(),
+            at: 21 * D,
+        });
+        let v = RootCauseView::of(&item, &lines, 25 * D);
+        assert_eq!(v.since_fix.as_ref().unwrap().days.len(), 4);
+        assert_eq!(v.worked, Some(true), "{v:?}");
+        // A day back at the old level: not worked.
+        lines.push(line(25 * D + 3600, 4.0));
+        let v = RootCauseView::of(&item, &lines, 26 * D);
+        assert_eq!(v.worked, Some(false));
+    }
+
+    #[test]
+    fn a_silent_node_whose_owner_is_down_is_reassigned_without_a_wake() {
+        let g = graph("");
+        let down = |now: i64| {
+            let mut i = at(now);
+            i.workers[0].state = WorkerState::Down;
+            i
+        };
+        let p0 = reconcile(&g, &State::default(), &down(T0));
+        let p1 = reconcile(&g, &p0.state, &down(T0 + 31 * M));
+        assert_eq!(kinds(&p1), ["reassign"]);
+        assert_eq!(p1.state.nodes["fix"].owner.as_deref(), Some("session:w2"));
+        assert!(
+            p1.audit
+                .iter()
+                .any(|a| a.detail == "wake skipped: session:w0 is down"),
+            "{:?}",
+            p1.audit
+        );
+        // No live worker to hand it to: the card, still no wake.
+        let mut i = down(T0 + 31 * M);
+        i.workers.truncate(1);
+        let p = reconcile(&g, &p0.state, &i);
+        assert_eq!(kinds(&p), ["raise"]);
+        match &p.actions[0] {
+            Action::Raise { why, .. } => {
+                assert!(why.contains("its owner's session is down"), "{why}");
+            }
+            a => panic!("{a:?}"),
+        }
     }
 
     #[test]
@@ -1824,8 +2907,12 @@ mod tests {
             lines[0].starts_with("rel (") && lines[0].contains("1 silent, 2 waiting"),
             "{text}"
         );
-        assert!(lines[1].starts_with("* silent    fix"), "{text}");
-        assert!(lines[1].contains("(working) rung woken"), "{text}");
+        assert!(
+            lines[1].starts_with("drift: nothing to count; 2 waiting, 1 not verified"),
+            "{text}"
+        );
+        assert!(lines[2].starts_with("* silent    fix"), "{text}");
+        assert!(lines[2].contains("(working) rung woken"), "{text}");
         assert!(
             text.contains("critical path: fix -> soak -> ship"),
             "{text}"
@@ -2036,6 +3123,747 @@ mod tests {
         let mut i = at(T0 + 302 * M);
         i.history.insert("w".into(), vec![3600.0; 5]);
         assert_eq!(reconcile(&g, &st, &i).status.kinds["w"].n, 6);
+    }
+
+    #[test]
+    fn an_open_node_grows_surprise_and_a_finished_one_is_scored_by_its_duration() {
+        // Manual predicates are always read, so the node counts.
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nkinds:\n  w: {prior: {median: 1h, p90: 2h}}\nnodes:\n  - {id: a, owner: \"person:p\", kind: w, done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let st = reconcile(&g, &State::default(), &at(T0)).state;
+        let early = reconcile(&g, &st, &at(T0 + 10 * M));
+        let late = reconcile(&g, &st, &at(T0 + 600 * M));
+        let (soon, long) = (
+            row(&early, "a").surprise.clone().unwrap(),
+            row(&late, "a").surprise.clone().unwrap(),
+        );
+        assert!(soon.bits < 1.0 && long.bits > 6.0, "{soon:?} {long:?}");
+        // No samples yet: the kind is not calibrated.
+        assert!(long.provisional);
+        let d = late.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.counted, 1);
+        assert!(d.ledger.balances());
+        assert!((d.bits - long.bits).abs() < 1e-9);
+        assert_eq!(d.top, vec!["a"]);
+        let text = render(&late.status);
+        assert!(
+            text.contains("bits per node over 1 counted (1 provisional)"),
+            "{text}"
+        );
+        assert!(text.contains(" a "), "{text}");
+        assert!(text.contains("[provisional]"), "{text}");
+        assert!(!render(&early.status).contains("[provisional]"));
+
+        // Finished well past its P90: scored by the duration, less the
+        // calibrated expectation.
+        let mut done = late.state.clone();
+        let run = done.nodes.get_mut("a").unwrap();
+        run.ready_since = Some(T0 + M);
+        run.done_at = Some(T0 + 301 * M);
+        run.outcome = Outcome::Done;
+        let fin = reconcile(&g, &done, &at(T0 + 302 * M));
+        let slow = row(&fin, "a").surprise.clone().unwrap();
+        assert_eq!(slow.class, Class::Slow);
+        assert!((slow.excess - (slow.bits - surprise::calibrated_bits())).abs() < 1e-12);
+        // Past the window it is no longer counted.
+        let gone = reconcile(&g, &done, &at(T0 + 301 * M + surprise::WINDOW_SECS + 1));
+        let d = gone.status.drift.unwrap();
+        assert_eq!((d.ledger.counted, d.ledger.done_before_window), (0, 1));
+    }
+
+    #[test]
+    fn an_unowned_open_node_scores_the_reassign_threshold() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nnodes:\n  - {id: a, owner: unassigned, done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let p = reconcile(&g, &State::default(), &at(T0));
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::Unowned);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+        assert!(!s.provisional);
+    }
+
+    #[test]
+    fn an_open_node_whose_owner_is_down_scores_the_reassign_threshold() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut i = at(T0);
+        i.workers = vec![Worker {
+            names: vec!["w1".into()],
+            state: WorkerState::Down,
+        }];
+        let p = reconcile(&g, &State::default(), &i);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::OwnerDown);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+        i.workers[0].state = WorkerState::Idle;
+        let p = reconcile(&g, &State::default(), &i);
+        assert!(row(&p, "a").surprise.is_none());
+    }
+
+    #[test]
+    fn a_down_lead_counts_once_at_the_raise_bits_and_raises_one_card() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\nlead: \"session:boss\"\ngrants: [wake, reassign, raise]\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        assert!(
+            !crate::validate::problems(&g, "")
+                .iter()
+                .any(|e| e.contains("lead"))
+        );
+        let worker = |name: &str, state| Worker {
+            names: vec![name.into()],
+            state,
+        };
+        let mut i = at(T0);
+        i.workers = vec![
+            worker("w1", WorkerState::Working),
+            worker("boss", WorkerState::Down),
+        ];
+        let p0 = reconcile(&g, &State::default(), &i);
+        let raises: Vec<&Action> = p0
+            .actions
+            .iter()
+            .filter(|a| matches!(a, Action::Raise { .. }))
+            .collect();
+        assert_eq!(raises.len(), 1);
+        assert!(matches!(raises[0], Action::Raise { node, route, .. }
+            if node == "lead:boss" && route == "person:ana"));
+        assert_eq!(p0.state.lead_down_since, Some(T0));
+        let d = p0.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.lead, 1);
+        assert!(d.ledger.balances(), "{:?}", d.ledger);
+        assert_eq!(d.by_class[&Class::LeadDown].n, 1);
+        assert_eq!(d.top[0], "lead:boss");
+        let diffs = surprise::differences(&p0.status, &d);
+        assert_eq!(diffs[0].id, "lead:boss");
+        assert!((diffs[0].surprise.bits - surprise::bits(0.005)).abs() < 1e-12);
+        let text = surprise::explain(&p0.status, "lead:boss").unwrap();
+        assert!(text.contains("never typed into a shell"), "{text}");
+        // Still down: no second card.
+        i.now = T0 + 10 * M;
+        let p1 = reconcile(&g, &p0.state, &i);
+        assert!(!p1.actions.iter().any(|a| matches!(a, Action::Raise { .. })));
+        assert_eq!(p1.status.lead.as_ref().unwrap().down_since, Some(T0));
+        // Live again: cleared, nothing counted.
+        i.workers[1].state = WorkerState::Working;
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert_eq!(p2.state.lead_down_since, None);
+        assert!(!p2.state.lead_raised);
+        assert_eq!(p2.status.drift.as_ref().unwrap().ledger.lead, 0);
+        // Missing from this host's view: not counted.
+        i.workers.truncate(1);
+        let p3 = reconcile(&g, &p2.state, &i);
+        let l = p3.status.lead.clone().unwrap();
+        assert!(l.state.is_none() && l.surprise.is_none());
+    }
+
+    #[test]
+    fn red_twice_and_an_unprobed_pin_order_the_owner_once_per_red_head() {
+        use crate::actual::{HeadRun, PinMove};
+        let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+        let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+        let h3 = "c633d1f68d5fc5bdd42168afb61453fb9fddeb9f";
+        let hr = |sha: &str| HeadRun {
+            sha: sha.into(),
+            at: 0,
+            failed: vec!["ci".into()],
+        };
+        let orders = |p: &Pass| -> Vec<(String, String, String)> {
+            p.actions
+                .iter()
+                .filter_map(|a| match a {
+                    Action::Order {
+                        to, text, remedy, ..
+                    } => Some((to.clone(), text.clone(), remedy.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        let g = kgraph("done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                head: h2.into(),
+                base: "main".into(),
+                heads: vec![hr(h1), hr(h2)],
+                pins: vec![PinMove {
+                    path: "goatcore.ref".into(),
+                    to: h1.into(),
+                }],
+                ..PrFacts::default()
+            },
+        );
+        let p0 = reconcile(&g, &State::default(), &i);
+        let o = orders(&p0);
+        assert_eq!(o.len(), 1, "{:?}", p0.actions);
+        assert_eq!(o[0].0, "session:w0");
+        assert_eq!(o[0].2, format!("red_twice+refresh_unprobed@{h2}"));
+        assert!(
+            o[0].1.contains(
+                "No push until every required check has run locally, together, on a merge with main"
+            ),
+            "{}",
+            o[0].1
+        );
+        assert!(
+            o[0].1.contains("security checks at the target ref"),
+            "{}",
+            o[0].1
+        );
+        // The same red head: no second order.
+        i.now = T0 + M;
+        let p1 = reconcile(&g, &p0.state, &i);
+        assert!(orders(&p1).is_empty(), "{:?}", p1.actions);
+        // A new red head: a new order.
+        let pr = i.prs.get_mut("a").unwrap();
+        pr.heads.push(hr(h3));
+        pr.head = h3.into();
+        let p2 = reconcile(&g, &p1.state, &i);
+        assert_eq!(orders(&p2)[0].2, format!("red_twice+refresh_unprobed@{h3}"));
+        // Without the wake grant: a suggestion, and nothing remembered.
+        let g = WorkGraph {
+            grants: vec![],
+            ..g
+        };
+        let p3 = reconcile(&g, &State::default(), &i);
+        assert!(orders(&p3).is_empty(), "{:?}", p3.actions);
+        assert!(p3.state.nodes["a"].remedy.is_none());
+        assert!(
+            p3.status
+                .suggestions
+                .iter()
+                .any(|s| s.contains("needs the wake grant")),
+            "{:?}",
+            p3.status.suggestions
+        );
+    }
+
+    #[test]
+    fn a_done_claim_the_predicate_does_not_bear_out_is_claimed_not_verified() {
+        use crate::actual::StageClaim;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let claim = |stage: &str| StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: stage.into(),
+            at: T0,
+            by: "session:w1".into(),
+            read: "foremain dag claim".into(),
+            head: String::new(),
+        };
+        let mut inputs = at(T0 + M);
+        // A stage the pass does not check: shown, not scored.
+        inputs.claims.insert("a".into(), claim("review"));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, None);
+        assert!(row(&plan, "a").surprise.is_none());
+        // `done` while the predicate does not hold: the reassign bits.
+        inputs.claims.insert("a".into(), claim("done"));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+        let sur = row(&plan, "a").surprise.clone().unwrap();
+        assert_eq!(sur.class, Class::ClaimedNotVerified);
+        assert!((sur.bits - surprise::bits(0.02)).abs() < 1e-12);
+        let text = surprise::explain(&plan.status, "a").unwrap();
+        assert!(
+            text.contains("claim:  stage done") && text.contains("card to the claimant"),
+            "{text}"
+        );
+        // Once the predicate holds the claim is borne out and nothing is
+        // counted.
+        inputs.approvals.insert("a".into(), ("person:p".into(), T0));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+        assert!(
+            row(&plan, "a")
+                .surprise
+                .as_ref()
+                .is_none_or(|s| s.class != Class::ClaimedNotVerified)
+        );
+    }
+
+    #[test]
+    fn queued_and_merged_claims_are_checked_against_the_pull_request() {
+        use crate::actual::{PrFacts, StageClaim};
+        let c = StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: "merged".into(),
+            ..StageClaim::default()
+        };
+        let pr = |state: &str| PrFacts {
+            state: state.into(),
+            ..PrFacts::default()
+        };
+        assert_eq!(c.verified(false, Some(&pr("OPEN"))), Some(false));
+        assert_eq!(c.verified(false, Some(&pr("MERGED"))), Some(true));
+        assert_eq!(c.verified(true, None), None);
+        let q = StageClaim {
+            stage: "queued".into(),
+            ..c
+        };
+        assert_eq!(q.verified(false, Some(&pr("OPEN"))), Some(false));
+        let queued = PrFacts {
+            queue: Some(crate::actual::QueueEntry {
+                position: 1,
+                state: "QUEUED".into(),
+                at: T0,
+            }),
+            ..pr("OPEN")
+        };
+        assert_eq!(q.verified(false, Some(&queued)), Some(true));
+        assert_eq!(q.verified(true, Some(&pr("MERGED"))), Some(true));
+    }
+
+    #[test]
+    fn a_released_claim_is_checked_by_the_release_predicate_even_after_done() {
+        use crate::actual::StageClaim;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}, release: {kind: tag_exists, repo: acme/app, tag: v1}}\n",
+        )
+        .unwrap();
+        assert_eq!(crate::validate::problems(&graph, ""), Vec::<String>::new());
+        let mut inputs = at(T0 + M);
+        inputs.approvals.insert("a".into(), ("person:p".into(), T0));
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "released".into(),
+                at: T0,
+                by: "session:w1".into(),
+                read: "foremain dag claim".into(),
+                head: String::new(),
+            },
+        );
+        // Not read: shown, not checked.
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, None);
+        // The tag is missing: claimed_not_verified on a done node.
+        let check = |verdict| Check {
+            verdict,
+            ..Check::default()
+        };
+        inputs
+            .stage_checks
+            .insert("a".into(), check(Verdict::NotDone));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").outcome, Outcome::Done);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+        assert_eq!(
+            row(&plan, "a").surprise.clone().unwrap().class,
+            Class::ClaimedNotVerified
+        );
+        // The tag exists: borne out.
+        inputs.stage_checks.insert("a".into(), check(Verdict::Done));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+    }
+
+    #[test]
+    fn a_manual_release_predicate_is_refused() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}, deploy: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let errs = crate::validate::problems(&g, "");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("release or deploy predicate")),
+            "{errs:?}"
+        );
+    }
+
+    #[test]
+    fn a_green_claim_at_a_head_that_moved_or_failed_is_ready_but_red() {
+        use crate::actual::{PrFacts, StageClaim};
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+        )
+        .unwrap();
+        let mut inputs = at(T0 + M);
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "green".into(),
+                at: T0,
+                by: "session:w1".into(),
+                read: "bus 01J".into(),
+                head: "h1".into(),
+            },
+        );
+        let pr = |head: &str, failed: &[&str]| PrFacts {
+            pr: "acme/app#7".into(),
+            state: "OPEN".into(),
+            head: head.into(),
+            required: Some(vec!["ci".into()]),
+            failed: failed.iter().map(|s| (*s).to_owned()).collect(),
+            ..PrFacts::default()
+        };
+        for facts in [pr("h2", &[]), pr("h1", &["ci"])] {
+            inputs.prs.insert("a".into(), facts);
+            let plan = reconcile(&graph, &State::default(), &inputs);
+            assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
+            assert_eq!(
+                row(&plan, "a").surprise.clone().unwrap().class,
+                Class::ReadyButRed
+            );
+        }
+        inputs.prs.insert("a".into(), pr("h1", &[]));
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(true));
+        assert!(row(&plan, "a").surprise.is_none());
+    }
+
+    #[test]
+    fn an_order_or_claim_for_a_node_the_graph_lacks_is_untracked_once() {
+        use crate::actual::{Order, StageClaim};
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut inputs = at(T0 + M);
+        inputs.orders.insert(
+            "gone".into(),
+            Order {
+                node: "gone".into(),
+                claim: "order".into(),
+                to: "session:w1".into(),
+                at: T0,
+                by: "person:ana".into(),
+                text: "do gone".into(),
+                delivery: "typed into w1".into(),
+                remedy: None,
+            },
+        );
+        inputs.claims.insert(
+            "gone".into(),
+            StageClaim {
+                node: "gone".into(),
+                claim: "stage".into(),
+                stage: "done".into(),
+                at: T0 + 1,
+                by: "session:w1".into(),
+                read: "foremain dag claim".into(),
+                head: String::new(),
+            },
+        );
+        // A claim for a node the graph has is not untracked.
+        inputs.claims.insert(
+            "a".into(),
+            StageClaim {
+                node: "a".into(),
+                claim: "stage".into(),
+                stage: "review".into(),
+                ..StageClaim::default()
+            },
+        );
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let u = &plan.status.untracked;
+        assert_eq!(u.len(), 1, "{u:?}");
+        assert_eq!((u[0].node.as_str(), u[0].what.as_str()), ("gone", "claim"));
+        assert_eq!(u[0].surprise.class, Class::UntrackedOrder);
+        assert!((u[0].surprise.bits - surprise::bits(0.10)).abs() < 1e-12);
+        let d = plan.status.drift.clone().unwrap();
+        assert_eq!(d.ledger.untracked, 1);
+        assert!(d.ledger.balances(), "{:?}", d.ledger);
+        assert_eq!(d.by_class[&Class::UntrackedOrder].n, 1);
+        assert!(d.top.contains(&"untracked:gone".to_owned()), "{:?}", d.top);
+        let diffs = surprise::differences(&plan.status, &d);
+        assert!(diffs.iter().any(|x| x.id == "untracked:gone"), "{diffs:?}");
+        let text = surprise::explain(&plan.status, "untracked:gone").unwrap();
+        assert!(text.contains("k has no node gone"), "{text}");
+        assert!(
+            plan.status
+                .suggestions
+                .iter()
+                .any(|s| s.starts_with("untracked:gone: the claim from session:w1")),
+            "{:?}",
+            plan.status.suggestions
+        );
+    }
+
+    #[test]
+    fn a_lead_that_is_not_a_session_is_refused() {
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nlead: \"person:ana\"\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let errs = crate::validate::problems(&g, "");
+        assert!(errs.iter().any(|e| e.contains("lead")), "{errs:?}");
+    }
+
+    #[test]
+    fn an_unacked_order_is_delivered_again_once_then_raised_once() {
+        use crate::actual::Order;
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {ack_within: 2m, quiet: 3h}\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let order = Order {
+            node: "a".into(),
+            claim: "order".into(),
+            to: "session:w1".into(),
+            at: T0,
+            by: "person:ana".into(),
+            text: "[dag k] Order for a. Acknowledge by naming a on the bus.".into(),
+            delivery: "typed into w1".into(),
+            remedy: None,
+        };
+        let orders_and_raises = |p: &Pass| -> Vec<Action> {
+            p.actions
+                .iter()
+                .filter(|a| matches!(a, Action::Order { .. } | Action::Raise { .. }))
+                .cloned()
+                .collect()
+        };
+        let p0 = reconcile(&g, &State::default(), &at(T0));
+        let mut i = at(T0 + 3 * M);
+        i.orders.insert("a".into(), order.clone());
+        let p1 = reconcile(&g, &p0.state, &i);
+        let acts = orders_and_raises(&p1);
+        match &acts[..] {
+            [
+                Action::Order {
+                    to, text, remedy, ..
+                },
+            ] => {
+                assert_eq!(to, "session:w1");
+                assert_eq!(remedy, &format!("redeliver@{T0}"));
+                assert!(
+                    text.contains("delivered again: [dag k] Order for a"),
+                    "{text}"
+                );
+            }
+            a => panic!("{a:?}"),
+        }
+        // The same order again: nothing more.
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p1.state, &i)),
+            Vec::<Action>::new()
+        );
+        // The re-delivery, recorded, goes unacknowledged too: one raise.
+        let again = Order {
+            at: T0 + 3 * M,
+            remedy: Some(format!("redeliver@{T0}")),
+            ..order.clone()
+        };
+        i.orders.insert("a".into(), again);
+        i.now = T0 + 6 * M;
+        let p2 = reconcile(&g, &p1.state, &i);
+        match &orders_and_raises(&p2)[..] {
+            [Action::Raise { route, why, .. }] => {
+                assert_eq!(route, "person:ana");
+                assert!(why.contains("again at"), "{why}");
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p2.state, &i)),
+            Vec::<Action>::new()
+        );
+        // An artifact for the node acknowledges it: nothing at all.
+        let mut j = at(T0 + 3 * M);
+        j.orders.insert("a".into(), order.clone());
+        j.artifacts
+            .extend([art("a", T0 + M, ArtifactKind::Bus, "w1")]);
+        assert_eq!(
+            orders_and_raises(&reconcile(&g, &p0.state, &j)),
+            Vec::<Action>::new()
+        );
+        // Without the grants: suggestions.
+        let g = WorkGraph {
+            grants: vec![],
+            ..g
+        };
+        let p = reconcile(&g, &p0.state, &at(T0 + 3 * M));
+        assert_eq!(orders_and_raises(&p), Vec::<Action>::new());
+        let mut i = at(T0 + 3 * M);
+        i.orders.insert("a".into(), order);
+        let p = reconcile(&g, &p0.state, &i);
+        assert!(
+            p.status
+                .suggestions
+                .iter()
+                .any(|s| s.contains("re-deliver the order to session:w1: needs the wake grant")),
+            "{:?}",
+            p.status.suggestions
+        );
+    }
+
+    #[test]
+    fn a_delivered_order_with_no_artifact_within_ack_within_is_unacked() {
+        use crate::actual::Order;
+        let graph = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ndefaults: {ack_within: 2m}\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let order = Order {
+            node: "a".into(),
+            claim: "order".into(),
+            to: "session:w1".into(),
+            at: T0,
+            by: "person:ana".into(),
+            text: "do a".into(),
+            delivery: "typed into w1".into(),
+            remedy: None,
+        };
+        let mut inputs = at(T0 + M);
+        inputs.orders.insert("a".into(), order.clone());
+        // Within ack_within: waiting.
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let ord = row(&plan, "a").order.clone().unwrap();
+        assert!(!ord.unacked);
+        assert!(row(&plan, "a").surprise.is_none());
+        // Past it with nothing for the node: order_unacked at the wake bits.
+        inputs.now = T0 + 3 * M;
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let sur = row(&plan, "a").surprise.clone().unwrap();
+        assert_eq!(sur.class, Class::OrderUnacked);
+        assert!((sur.bits - surprise::bits(0.10)).abs() < 1e-12);
+        let text = surprise::explain(&plan.status, "a").unwrap();
+        assert!(text.contains("order:  to session:w1"), "{text}");
+        assert!(
+            text.contains("not acknowledged; remedy: re-deliver once"),
+            "{text}"
+        );
+        // An artifact for the node after delivery acknowledges it.
+        inputs.artifacts.insert(
+            "a".into(),
+            vec![Artifact {
+                at: T0 + 2 * M,
+                kind: ArtifactKind::Bus,
+                by: "w1".into(),
+                what: "on a".into(),
+                refs: vec![],
+            }],
+        );
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert_eq!(
+            row(&plan, "a").order.clone().unwrap().acked_at,
+            Some(T0 + 2 * M)
+        );
+        assert!(row(&plan, "a").surprise.is_none());
+        // A failed delivery is not an unacknowledged order.
+        inputs.artifacts.clear();
+        inputs.orders.get_mut("a").unwrap().delivery = "failed: no such session".into();
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        assert!(row(&plan, "a").surprise.is_none());
+    }
+
+    #[test]
+    fn calibration_is_reported_per_kind() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.history.insert("w".into(), vec![3600.0; 12]);
+        let p = reconcile(&g, &State::default(), &i);
+        let c = p.status.kinds["w"].calibration.clone().unwrap();
+        assert!(c.coverage.is_some() && c.sharpness >= 1.0);
+    }
+
+    #[test]
+    fn a_pull_request_opened_before_the_first_pass_sets_the_start() {
+        let g = kgraph("kind: w, done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        let fresh = reconcile(&g, &State::default(), &i);
+        assert!(row(&fresh, "a").surprise.clone().unwrap().bits < 0.1);
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                opened_at: T0 - 600 * M,
+                ..PrFacts::default()
+            },
+        );
+        let old = reconcile(&g, &State::default(), &i);
+        let s = row(&old, "a").surprise.clone().unwrap();
+        assert!(s.bits > 6.0, "{s:?}");
+        assert_eq!(row(&old, "a").pr.as_ref().unwrap().opened_at, T0 - 600 * M);
+    }
+
+    #[test]
+    fn a_pass_on_a_stale_head_and_a_merge_without_a_pass_are_differences() {
+        use crate::actual::{Verdict as V, Word};
+        let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+        let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+        let g = kgraph("done: {kind: pr_merged, pr: \"acme/app#1\"}");
+        let mut i = at(T0);
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
+        i.prs.insert(
+            "a".into(),
+            PrFacts {
+                pr: "acme/app#1".into(),
+                state: "OPEN".into(),
+                head: h2.into(),
+                verdicts: vec![V {
+                    by: "fm-rev".into(),
+                    word: Word::Pass,
+                    sha: h1.into(),
+                    at: T0 - M,
+                }],
+                ..PrFacts::default()
+            },
+        );
+        let p = reconcile(&g, &State::default(), &i);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::ReadyButRed);
+        assert!((s.bits - surprise::bits(0.02)).abs() < 1e-12);
+
+        // Merged at h2 with only the PASS at h1: merged without a PASS.
+        let pr = i.prs.get_mut("a").unwrap();
+        pr.state = "MERGED".into();
+        i.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::Done,
+                at: Some(T0),
+                ..Check::default()
+            },
+        );
+        let p = reconcile(&g, &State::default(), &i);
+        assert_eq!(row(&p, "a").outcome, Outcome::Done);
+        let s = row(&p, "a").surprise.clone().unwrap();
+        assert_eq!(s.class, Class::MergedOverBlock);
+        assert!((s.bits - surprise::bits(0.005)).abs() < 1e-12);
+        let text = render(&p.status);
+        assert!(text.contains("merged_over_block a"), "{text}");
     }
 
     #[test]

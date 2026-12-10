@@ -35,6 +35,11 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
     durations(g, &mut out);
     kinds(g, &mut out);
     route(&g.escalate_to, &mut out);
+    if let Some(l) = &g.lead
+        && !matches!(Owner::parse(l), Ok(Owner::Session(_)))
+    {
+        out.push(format!("lead {l:?} is not session:<name>"));
+    }
     for (lane, members) in &g.lanes {
         for m in members {
             if !matches!(Owner::parse(m), Ok(Owner::Session(_))) {
@@ -84,6 +89,15 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
             None => out.push(format!("node {id}: no done-predicate")),
             Some(p) => predicate(id, p, &mut out),
         }
+        for p in [&n.release, &n.deploy].into_iter().flatten() {
+            if matches!(p, Predicate::Manual { .. }) {
+                out.push(format!(
+                    "node {id}: a release or deploy predicate is read from artifacts, not approved"
+                ));
+            } else {
+                predicate(id, p, &mut out);
+            }
+        }
         probe(g, n, &mut out);
         for p in &n.watch.prs {
             if PrRef::parse(p).is_none() {
@@ -128,6 +142,7 @@ fn durations(g: &WorkGraph, out: &mut Vec<String>) {
         ("defaults.quiet", &d.quiet),
         ("defaults.reassign_after", &d.reassign_after),
         ("defaults.raise_after", &d.raise_after),
+        ("defaults.ack_within", &d.ack_within),
     ] {
         if let Some(s) = v
             && secs(s).is_none()

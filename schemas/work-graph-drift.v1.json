@@ -1,0 +1,632 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "description": "`work-graph-drift.v1`: what `foremain dag drift` prints.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "description": "When (Unix seconds).",
+      "type": "integer",
+      "format": "int64"
+    },
+    "calibration": {
+      "description": "Each kind's calibration.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Calibration"
+      }
+    },
+    "differences": {
+      "description": "The differences, most surprising first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Difference"
+      }
+    },
+    "drift": {
+      "description": "Drift now.",
+      "$ref": "#/$defs/Drift"
+    },
+    "program": {
+      "description": "Program.",
+      "type": "string"
+    },
+    "rootcause": {
+      "description": "Root-cause items, each with its class's drift before and after.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RootCauseView"
+      }
+    },
+    "schema_version": {
+      "description": "Always [`REPORT_SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "trend": {
+      "description": "The daily trend from `drift.jsonl`.",
+      "$ref": "#/$defs/Trend"
+    }
+  },
+  "required": [
+    "schema_version",
+    "program",
+    "at",
+    "drift",
+    "differences",
+    "trend"
+  ],
+  "$defs": {
+    "Calibration": {
+      "description": "How well one kind's forecasts held on its own samples.",
+      "type": "object",
+      "properties": {
+        "calibrated": {
+          "description": "At least [`CALIBRATION_MIN_SAMPLES`] samples and coverage within\n[`CALIBRATED_COVERAGE`].",
+          "type": "boolean"
+        },
+        "coverage": {
+          "description": "Share of samples inside the P10 to P90 interval of a fit that left\nthat sample out; 0.80 when calibrated. Absent with fewer than two\nsamples.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "sharpness": {
+          "description": "P90 over P10 of the current fit; smaller is sharper.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "sharpness",
+        "calibrated"
+      ]
+    },
+    "Class": {
+      "description": "What kind of difference a node's surprise measures.",
+      "oneOf": [
+        {
+          "description": "Finished, after its duration: `−log₂ survival(duration)`.",
+          "type": "string",
+          "const": "slow"
+        },
+        {
+          "description": "Open: `−log₂ survival(age)`.",
+          "type": "string",
+          "const": "overdue"
+        },
+        {
+          "description": "Open and quiet: `−log₂` of the staleness probability, or of the\nladder threshold its rung passed when it has no kind.",
+          "type": "string",
+          "const": "silent"
+        },
+        {
+          "description": "Open with no owner: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "unowned"
+        },
+        {
+          "description": "A reviewer's `PASS` names a sha that is not the head, or a required\ncheck at the head failed: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "ready_but_red"
+        },
+        {
+          "description": "Merged over a `BLOCK`, or with no `PASS` at the merged head on a\npull request that has verdicts: `−log₂` of the raise threshold.",
+          "type": "string",
+          "const": "merged_over_block"
+        },
+        {
+          "description": "The last two pushed heads each failed a required check: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "red_twice"
+        },
+        {
+          "description": "The pull request moves a pin and its latest head failed a required\ncheck: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "refresh_unprobed"
+        },
+        {
+          "description": "Open, and the owner's session is stalled or stopped: `−log₂` of the\nreassign threshold.",
+          "type": "string",
+          "const": "owner_down"
+        },
+        {
+          "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "order_unacked"
+        },
+        {
+          "description": "A `done` or `merged` claim the artifacts do not bear out: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "claimed_not_verified"
+        },
+        {
+          "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
+          "type": "string",
+          "const": "lead_down"
+        },
+        {
+          "description": "An order or claim names a node id the graph does not have: `−log₂`\nof the wake threshold. Counted once per id, not as a node.",
+          "type": "string",
+          "const": "untracked_order"
+        }
+      ]
+    },
+    "Day": {
+      "description": "One UTC day of drift.",
+      "type": "object",
+      "properties": {
+        "bits": {
+          "description": "Mean drift of the day's lines, so refreshing more often does not\nchange it.",
+          "type": "number",
+          "format": "double"
+        },
+        "day": {
+          "description": "The day's start (Unix seconds, UTC midnight).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "passes": {
+          "description": "Lines that day.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "signal": {
+          "description": "Outside the natural limits, or the end of a run of eight or more\ndays on one side of the mean.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "day",
+        "bits",
+        "passes"
+      ]
+    },
+    "Difference": {
+      "description": "A counted node at or above [`Drift::listed_from`] bits.",
+      "type": "object",
+      "properties": {
+        "age": {
+          "description": "Seconds since the outcome's reference time.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "evidence": {
+          "description": "What was read for it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Node id.",
+          "type": "string"
+        },
+        "in_words": {
+          "description": "The surprise as a count.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The node's kind of work.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last": {
+          "description": "The newest artifact, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "What the reconciler sees.",
+          "$ref": "#/$defs/Outcome"
+        },
+        "owner": {
+          "description": "Owner now.",
+          "type": "string"
+        },
+        "owner_state": {
+          "description": "The owner session's state, when live.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rung": {
+          "description": "Ladder rung reached: 1 woken, 2 reassigned, 3 raised.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "surprise": {
+          "description": "The surprise.",
+          "$ref": "#/$defs/Surprise"
+        },
+        "title": {
+          "description": "Title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "owner",
+        "outcome",
+        "age",
+        "surprise",
+        "in_words",
+        "rung"
+      ]
+    },
+    "Drift": {
+      "description": "The program's drift.",
+      "type": "object",
+      "properties": {
+        "bits": {
+          "description": "Mean excess bits per counted node; zero is as forecast. Zero when\nnothing is counted.",
+          "type": "number",
+          "format": "double"
+        },
+        "by_class": {
+          "description": "Excess by class; the parts sum to `bits × ledger.counted`.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part"
+          }
+        },
+        "ledger": {
+          "description": "Where every node went.",
+          "$ref": "#/$defs/Ledger"
+        },
+        "listed_from": {
+          "description": "Bits at or above which a counted node is listed as a difference:\n`−log₂` of the wake threshold.",
+          "type": "number",
+          "format": "double"
+        },
+        "mean_bits": {
+          "description": "Mean surprise per counted node, before the calibrated expectation is\ntaken off finished ones.",
+          "type": "number",
+          "format": "double"
+        },
+        "provisional": {
+          "description": "Counted nodes whose kind is not calibrated.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "table_version": {
+          "description": "[`TABLE_VERSION`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "top": {
+          "description": "The three most surprising counted nodes, most first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "window": {
+          "description": "Seconds a finished node stays counted.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "bits",
+        "mean_bits",
+        "by_class",
+        "top",
+        "provisional",
+        "ledger",
+        "window",
+        "listed_from",
+        "table_version"
+      ]
+    },
+    "Fix": {
+      "description": "A root-cause item closed with its fix, as `foremain dag rootcause close`\nrecorded it in `claims.jsonl`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who closed it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `fix`.",
+          "type": "string"
+        },
+        "class": {
+          "description": "The class it fixes, as its status word.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "The fix: a pull request, commit or document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim",
+        "class",
+        "fix",
+        "by",
+        "at"
+      ]
+    },
+    "Ledger": {
+      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead + untracked`.",
+      "type": "object",
+      "properties": {
+        "counted": {
+          "description": "In the mean.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "done_before_window": {
+          "description": "Finished before the window.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "lead": {
+          "description": "1 when the lead session is down and counted with the nodes.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "nodes": {
+          "description": "Every node of the status.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "not_verified": {
+          "description": "Its done-predicate could not be read this pass.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unscored": {
+          "description": "Ready, done in the window, or open, with nothing to score: no kind\nand no difference, or a finished node whose start is unknown.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "untracked": {
+          "description": "Untracked orders and claims counted with the nodes.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "waiting": {
+          "description": "A dependency is not done.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "nodes",
+        "counted",
+        "unscored",
+        "waiting",
+        "not_verified",
+        "done_before_window"
+      ]
+    },
+    "Outcome": {
+      "description": "How a node stands.",
+      "oneOf": [
+        {
+          "description": "A dependency is not done.",
+          "type": "string",
+          "const": "waiting"
+        },
+        {
+          "description": "Ready, and producing what was expected.",
+          "type": "string",
+          "const": "on_track"
+        },
+        {
+          "description": "Ready, and producing something the graph did not expect.",
+          "type": "string",
+          "const": "diverged"
+        },
+        {
+          "description": "Ready, and nothing produced past `next_artifact_by`.",
+          "type": "string",
+          "const": "silent"
+        },
+        {
+          "description": "The predicate holds.",
+          "type": "string",
+          "const": "done"
+        }
+      ]
+    },
+    "Part": {
+      "description": "One class's part of drift.",
+      "type": "object",
+      "properties": {
+        "excess": {
+          "description": "Their summed excess bits.",
+          "type": "number",
+          "format": "double"
+        },
+        "n": {
+          "description": "Counted nodes of this class.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "n",
+        "excess"
+      ]
+    },
+    "RootCause": {
+      "description": "A root-cause item (docs/drift.md): a class that keeps opening\ndifferences, for a durable fix to the mechanism.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class.",
+          "$ref": "#/$defs/Class"
+        },
+        "fix": {
+          "description": "The fix it was closed with; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "description": "The ids whose differences filed it, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened_at": {
+          "description": "When it was filed or last reopened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "raised": {
+          "description": "It was raised to `escalate_to`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "nodes",
+        "opened_at"
+      ]
+    },
+    "RootCauseView": {
+      "description": "A root-cause item with its class's share of drift: the baseline over\nthe 7 days before it was filed, and the days since its fix.",
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "description": "The class's daily drift over the 7 days before it was filed.",
+          "$ref": "#/$defs/Trend"
+        },
+        "item": {
+          "description": "The item.",
+          "$ref": "#/$defs/RootCause"
+        },
+        "since_fix": {
+          "description": "The class's daily drift since its fix; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worked": {
+          "description": "Whether the fix worked: every day since it is below the baseline's\nlower limit. Absent while open, with no day since the fix, or with\nno limits.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item",
+        "baseline"
+      ]
+    },
+    "Surprise": {
+      "description": "One node's surprise.",
+      "type": "object",
+      "properties": {
+        "bits": {
+          "description": "Bits, at most [`CAP_BITS`].",
+          "type": "number",
+          "format": "double"
+        },
+        "class": {
+          "description": "What it measures.",
+          "$ref": "#/$defs/Class"
+        },
+        "excess": {
+          "description": "Bits beyond what a calibrated forecast expects: `bits − 1/ln 2` for\na finished node, `bits` for an open one.",
+          "type": "number",
+          "format": "double"
+        },
+        "provisional": {
+          "description": "Measured against a kind that is not calibrated yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bits",
+        "excess",
+        "class"
+      ]
+    },
+    "Trend": {
+      "description": "The daily series and its individuals chart.",
+      "type": "object",
+      "properties": {
+        "days": {
+          "description": "Days with at least one line, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Day"
+          }
+        },
+        "limits": {
+          "description": "Natural limits: the mean ∓ 2.66 × the mean day-to-day change. Absent\nwith fewer than two days.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number",
+              "format": "double"
+            },
+            {
+              "type": "number",
+              "format": "double"
+            }
+          ]
+        },
+        "mean": {
+          "description": "Mean of the daily values.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "days",
+        "mean"
+      ]
+    }
+  }
+}

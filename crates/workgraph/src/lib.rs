@@ -11,16 +11,20 @@
 //! [`dist`] is the duration model of a kind of work and [`forecast`] the
 //! Monte Carlo forecast (docs/workgraph.md). [`predict`] is the contract a
 //! duration model answers and the bake-off that scores models on a frozen
-//! snapshot of history (docs/predict.md).
+//! snapshot of history (docs/predict.md). [`surprise`] scores each node's
+//! state in bits under that forecast and sums them into drift
+//! (docs/drift.md).
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
 
+pub mod actual;
 pub mod dist;
 pub mod forecast;
 pub mod plan;
 pub mod predict;
 pub mod reconcile;
+pub mod surprise;
 pub mod validate;
 
 use std::collections::BTreeMap;
@@ -39,6 +43,8 @@ pub const DEFAULT_QUIET: &str = "45m";
 pub const DEFAULT_REASSIGN_AFTER: &str = "30m";
 /// Default wait after the previous rung before raising.
 pub const DEFAULT_RAISE_AFTER: &str = "30m";
+/// Default time an owner has to acknowledge a delivered order.
+pub const DEFAULT_ACK_WITHIN: &str = "2m";
 /// Default observations a kind's prior counts as.
 pub const DEFAULT_PRIOR_WEIGHT: f64 = 2.0;
 /// Default staleness probabilities for wake, reassign and raise.
@@ -64,6 +70,11 @@ pub struct WorkGraph {
     /// `team`. Empty means `self`.
     #[serde(default)]
     pub escalate_to: String,
+    /// The session that leads the program, `session:<name>`. When the
+    /// session view shows it stalled or stopped, the pass counts
+    /// `lead_down` and raises one card to `escalate_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
     /// Named groups of sessions (`session:<name>`) a node may be handed to.
     #[serde(default)]
     pub lanes: BTreeMap<String, Vec<String>>,
@@ -236,6 +247,9 @@ pub struct Defaults {
     /// Add a node for a pull request an artifact names and no node does.
     #[serde(default)]
     pub discover: bool,
+    /// Time an owner has to acknowledge a delivered order (`2m`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ack_within: Option<String>,
 }
 
 /// One piece of work.
@@ -256,6 +270,14 @@ pub struct Node {
     /// The done-predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done: Option<Predicate>,
+    /// What shows it released (a tag, a release record), for checking a
+    /// `released` claim (docs/drift.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Predicate>,
+    /// What shows it deployed (a relay job, a deploy record, a command
+    /// that checks the running version), for checking a `deployed` claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy: Option<Predicate>,
     /// Expected length, overriding the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect: Option<String>,
@@ -596,6 +618,8 @@ pub struct Timing {
     pub reassign_after: i64,
     /// Wait after the previous rung before raising, seconds.
     pub raise_after: i64,
+    /// Time an owner has to acknowledge a delivered order, seconds.
+    pub ack_within: i64,
 }
 
 impl WorkGraph {
@@ -607,6 +631,11 @@ impl WorkGraph {
     /// The node with this id.
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// The lead session's name, from `lead: session:<name>`.
+    pub fn lead_session(&self) -> Option<&str> {
+        self.lead.as_deref()?.strip_prefix("session:")
     }
 
     /// Whether an action is granted.
@@ -629,6 +658,7 @@ impl WorkGraph {
             quiet: pick(n.quiet.as_ref(), d.quiet.as_ref(), DEFAULT_QUIET),
             reassign_after: pick(None, d.reassign_after.as_ref(), DEFAULT_REASSIGN_AFTER),
             raise_after: pick(None, d.raise_after.as_ref(), DEFAULT_RAISE_AFTER),
+            ack_within: pick(None, d.ack_within.as_ref(), DEFAULT_ACK_WITHIN),
         }
     }
 
@@ -751,6 +781,13 @@ impl foremain_core::schema::Versioned for WorkGraph {
 impl foremain_core::schema::Versioned for reconcile::Status {
     const SCHEMA: &'static str = "work-graph-status";
     const VERSION: u32 = reconcile::STATE_SCHEMA_VERSION;
+}
+
+/// The drift report (docs/drift.md), published as
+/// `schemas/work-graph-drift.v1.json`.
+impl foremain_core::schema::Versioned for surprise::Report {
+    const SCHEMA: &'static str = "work-graph-drift";
+    const VERSION: u32 = surprise::REPORT_SCHEMA_VERSION;
 }
 
 /// The prediction seam's formats (docs/predict.md): the snapshot and report

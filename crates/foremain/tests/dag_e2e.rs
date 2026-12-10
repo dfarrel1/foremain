@@ -28,7 +28,7 @@ impl GhApi for FakeGh {
     }
 }
 
-const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews";
+const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
 
 fn pr(state: &str, merged_at: &str) -> String {
     format!(
@@ -556,4 +556,791 @@ fn every_example_graph_validates() {
         }
     }
     assert!(n > 0, "no example graphs in {}", dir.display());
+}
+
+#[test]
+fn a_pass_on_a_stale_head_is_ready_but_red_and_a_merge_without_a_pass_is_recorded() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let h1 = "7594ff2cedbab75f8b223a8945f0b89898f61cfc";
+    let h2 = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let view = |state: &str, merged_at: &str| {
+        format!(
+            r#"{{"state":"{state}","mergedAt":{merged_at},"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{h2}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"FAILURE"}},{{"name":"lint","conclusion":"SUCCESS"}}],
+              "commits":[],"reviews":[],
+              "comments":[{{"author":{{"login":"lead"}},"createdAt":"2027-01-15T01:00:00Z","body":"fm-rev: PASS at {h1}. Reviewed."}}]}}"#
+        )
+    };
+    let mut gh = FakeGh::default();
+    gh.answers.insert(PR_KEY.into(), Some(view("OPEN", "null")));
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut run = |gh: &mut FakeGh, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+    let r = run(&mut gh, t0);
+    let fix = &r.status.nodes[0];
+    let pr = fix.pr.as_ref().expect("the pull request's facts");
+    assert_eq!(pr.required.as_deref(), Some(&["ci".to_owned()][..]));
+    assert_eq!(pr.failed, ["ci"]);
+    assert_eq!(pr.head, h2);
+    let s = fix.surprise.as_ref().unwrap();
+    assert_eq!(s.class, foremain_workgraph::surprise::Class::ReadyButRed);
+    let d = r.status.drift.as_ref().unwrap();
+    assert_eq!(d.top, ["fix"]);
+
+    // Merged at h2, the only PASS names h1.
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(view("MERGED", "\"2027-01-15T02:00:00Z\"")),
+    );
+    let r = run(&mut gh, t0 + 600);
+    let fix = &r.status.nodes[0];
+    assert_eq!(fix.outcome, Outcome::Done);
+    assert_eq!(
+        fix.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::MergedOverBlock
+    );
+    let lines = std::fs::read_to_string(state_dir(&state, "rel").join("drift.jsonl")).unwrap();
+    assert_eq!(lines.lines().count(), 2, "{lines}");
+}
+
+/// GitHub's answers for an open refresh: three pushed heads (green, then
+/// red twice) and a pin file moved to `target`.
+fn refresh_answers([h1, h2, h3]: [&str; 3], target: &str) -> FakeGh {
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{h3}","baseRefName":"main","headRefName":"chore/refresh",
+              "statusCheckRollup":[{{"name":"render-diff","conclusion":"FAILURE"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"render-diff"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    // Newest first, as the API answers: h3 red, h2 red (and one run
+    // cancelled), h1 green.
+    gh.answers.insert(
+        "api repos/acme/app/actions/runs?branch=chore/refresh&event=pull_request&per_page=100 --jq [.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion}]".into(),
+        Some(format!(
+            r#"[{{"id":30,"sha":"{h3}","at":"2027-01-15T03:00:00Z","status":"completed","conclusion":"failure"}},
+               {{"id":31,"sha":"{h3}","at":"2027-01-15T03:00:01Z","status":"completed","conclusion":"success"}},
+               {{"id":20,"sha":"{h2}","at":"2027-01-15T02:00:00Z","status":"completed","conclusion":"failure"}},
+               {{"id":21,"sha":"{h2}","at":"2027-01-15T02:00:01Z","status":"completed","conclusion":"cancelled"}},
+               {{"id":10,"sha":"{h1}","at":"2027-01-15T01:00:00Z","status":"completed","conclusion":"success"}}]"#
+        )),
+    );
+    let jobs = |id: u32| {
+        format!(
+            "api repos/acme/app/actions/runs/{id}/jobs?per_page=100 --jq [.jobs[]|select(.conclusion==\"failure\" or .conclusion==\"timed_out\")|.name]"
+        )
+    };
+    gh.answers
+        .insert(jobs(30), Some(r#"["render-diff"]"#.into()));
+    gh.answers
+        .insert(jobs(20), Some(r#"["render-diff","embargo"]"#.into()));
+    gh.answers.insert(
+        "api repos/acme/app/pulls/7/files?per_page=100 --jq [.[]|select(.filename|endswith(\".ref\"))|{filename,patch}]".into(),
+        Some(format!(
+            r#"[{{"filename":"goatcore.ref","patch":"@@ -1 +1 @@\n-cb4f79680000000000000000000000000000000\n+{target}"}}]"#
+        )),
+    );
+    gh
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn red_at_two_pushed_heads_and_a_pin_move_red_at_its_head_are_differences() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: refresh, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let (h1, h2, h3) = (
+        "a2b9f6b911aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "91b7eb3b9ebbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "c633d1f68d5fc5bdd42168afb61453fb9fddeb9f",
+    );
+    let target = "e4c98cbe0123456789abcdef0123456789abcdef";
+    let mut gh = refresh_answers([h1, h2, h3], target);
+    let mut fx = Recorder {
+        asks,
+        now: 1_800_000_000,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let world = World {
+        api: &mut gh,
+        relay_root: None,
+        bus: vec![],
+        reach: sessions(),
+        sandbox: Sandbox::Missing,
+    };
+    let opts = PassOpts {
+        now: 1_800_000_000,
+        act: true,
+        write: true,
+        recheck: false,
+        ttl: 300,
+        budget: 20,
+        by: "foremain dag@host-a".into(),
+    };
+    let res = pass(&graph, &state, world, &mut fx, &opts).unwrap();
+    let node = &res.status.nodes[0];
+    let pr = node.pr.as_ref().expect("the pull request's facts");
+    assert_eq!(pr.heads_error, "");
+    assert_eq!(
+        pr.heads.iter().map(|h| h.sha.as_str()).collect::<Vec<_>>(),
+        [h2, h3]
+    );
+    assert_eq!(pr.pins[0].path, "goatcore.ref");
+    assert_eq!(pr.pins[0].to, target);
+    let found = pr.findings();
+    assert!(
+        matches!(
+            found[..],
+            [
+                foremain_workgraph::actual::Finding::RedTwice(_),
+                foremain_workgraph::actual::Finding::RefreshUnprobed(_)
+            ]
+        ),
+        "{found:?}"
+    );
+    assert_eq!(
+        found[0].text(),
+        "red at 91b7eb3b9e (embargo; render-diff, required) and then at c633d1f68d (render-diff, required)"
+    );
+    // The larger of the two: red_twice at the reassign threshold.
+    assert_eq!(
+        node.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::RedTwice
+    );
+    let text = foremain_workgraph::surprise::explain(&res.status, "refresh").unwrap();
+    assert!(
+        text.contains("differs: moves goatcore.ref to e4c98cbe01"),
+        "{text}"
+    );
+    assert!(
+        text.contains("remedy: order to the owner: no push until"),
+        "{text}"
+    );
+    // Without the wake grant the remedy order is a suggestion only.
+    assert!(
+        res.status.suggestions.iter().any(
+            |s| s.contains("red_twice+refresh_unprobed@") && s.contains("needs the wake grant")
+        ),
+        "{:?}",
+        res.status.suggestions
+    );
+    let claims = state_dir(&state, "rel").join("claims.jsonl");
+    assert!(!claims.exists());
+    // With it, the owner gets the order once per red head, recorded as an
+    // order so its acknowledgement is measured.
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: [wake]\nnodes:\n  - {id: refresh, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    for (now, lines) in [(1_800_000_060, 1), (1_800_000_120, 1)] {
+        let mut gh = refresh_answers([h1, h2, h3], target);
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        let res = pass(&graph, &state, world, &mut fx, &opts).unwrap();
+        let text = std::fs::read_to_string(&claims).unwrap();
+        assert_eq!(text.lines().count(), lines, "{text}");
+        assert!(
+            text.contains("\"remedy\":\"red_twice+refresh_unprobed@"),
+            "{text}"
+        );
+        // Orders are read at the start of a pass: the status shows it from
+        // the next one.
+        if now == 1_800_000_120 {
+            let order = res.status.nodes[0].order.as_ref().expect("the order");
+            assert_eq!(order.order.to, "session:w1");
+            assert!(order.order.delivered(), "{}", order.order.delivery);
+        }
+    }
+    let typed: Vec<&String> = fx
+        .typed
+        .iter()
+        .filter(|(pane, _)| pane == "work:2")
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert!(
+        typed[0].contains("No push until every required check has run locally, together"),
+        "{}",
+        typed[0]
+    );
+    assert!(
+        typed[0].contains("assemble, render and run the security checks at the target ref"),
+        "{}",
+        typed[0]
+    );
+}
+
+#[test]
+fn an_order_is_delivered_recorded_and_unacked_until_an_artifact_follows() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("ord.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: ord\nescalate_to: person:ana\ngrants: []\ndefaults: {ack_within: 2m}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w1\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let o = foremain::dag::order(
+        &graph,
+        &state,
+        "fix",
+        None,
+        None,
+        "person:ana",
+        t0,
+        &sessions(),
+        &mut fx,
+    )
+    .unwrap();
+    assert_eq!(o.to, "session:w1");
+    assert!(o.delivered(), "{}", o.delivery);
+    assert!(
+        fx.typed
+            .iter()
+            .any(|(pane, text)| pane == "work:2" && text.contains("Order for fix")),
+        "{:?}",
+        fx.typed
+    );
+    let claims = std::fs::read_to_string(state_dir(&state, "ord").join("claims.jsonl")).unwrap();
+    assert_eq!(claims.lines().count(), 1, "{claims}");
+    assert!(
+        foremain::dag::order(
+            &graph,
+            &state,
+            "nope",
+            None,
+            None,
+            "person:ana",
+            t0,
+            &sessions(),
+            &mut fx
+        )
+        .is_err()
+    );
+
+    let mut run = |now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: false,
+            write: false,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, &mut fx, &opts).unwrap()
+    };
+    let early = run(t0 + 60);
+    let node = &early.status.nodes[0];
+    assert!(!node.order.as_ref().unwrap().unacked);
+    let late = run(t0 + 180);
+    let node = &late.status.nodes[0];
+    assert!(node.order.as_ref().unwrap().unacked);
+    assert_eq!(
+        node.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::OrderUnacked
+    );
+    assert_eq!(late.status.drift.as_ref().unwrap().top, ["fix"]);
+}
+
+#[test]
+fn a_down_lead_raises_one_card_and_nothing_is_typed_into_its_pane() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("lead.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: lead\nescalate_to: person:ana\nlead: \"session:boss\"\ngrants: [wake, reassign, raise]\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w0\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut reach = sessions();
+    reach.push(Reach {
+        names: vec!["boss".into()],
+        state: WorkerState::Down,
+        pane: Some("work:9".into()),
+    });
+    let run = |now: i64, reach: Vec<Reach>, fx: &mut Recorder| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach,
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, fx, &opts).unwrap()
+    };
+    let first = run(t0, reach.clone(), &mut fx);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+    assert!(
+        fx.typed.iter().all(|(pane, _)| pane != "work:9"),
+        "{:?}",
+        fx.typed
+    );
+    let d = first.status.drift.as_ref().unwrap();
+    assert_eq!(d.ledger.lead, 1);
+    assert_eq!(d.top[0], "lead:boss");
+    let text = foremain_workgraph::surprise::explain(&first.status, "lead:boss").unwrap();
+    assert!(text.contains("lead_down"), "{text}");
+    // A second pass while it stays down raises nothing more.
+    let _ = run(t0 + 600, reach.clone(), &mut fx);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+    // Live again: nothing counted, and a later fall raises a new card.
+    reach.last_mut().unwrap().state = WorkerState::Working;
+    let up = run(t0 + 1200, reach.clone(), &mut fx);
+    assert_eq!(up.status.drift.as_ref().unwrap().ledger.lead, 0);
+    reach.last_mut().unwrap().state = WorkerState::Down;
+    let _ = run(t0 + 1800, reach, &mut fx);
+    assert_eq!(fx.raised.len(), 2, "{:?}", fx.raised);
+}
+
+#[test]
+fn a_green_pull_request_in_the_merge_queue_bears_out_a_queued_claim() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let head = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{head}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"SUCCESS"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let queue_key = format!(
+        "api graphql -f query={} -F owner=acme -F name=app -F n=7",
+        foremain::dag::gh::QUEUE_QUERY
+    );
+    gh.answers.insert(
+        queue_key.clone(),
+        Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":null}}}}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut run = |gh: &mut FakeGh, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+
+    // The owner says it is queued; GitHub shows no entry.
+    foremain::dag::claim(&graph, &state, "fix", "queued", "session:w1", t0).unwrap();
+    let r = run(&mut gh, t0 + 1);
+    let fix = &r.status.nodes[0];
+    assert!(fix.pr.as_ref().unwrap().queue.is_none(), "{fix:?}");
+    assert_eq!(fix.claim.as_ref().unwrap().verified, Some(false));
+    assert_eq!(
+        fix.surprise.as_ref().unwrap().class,
+        foremain_workgraph::surprise::Class::ClaimedNotVerified
+    );
+
+    // Queued: the entry is in the facts and `dag drift --node` names it.
+    gh.answers.insert(
+        queue_key,
+        Some(r#"{"data":{"repository":{"pullRequest":{"mergeQueueEntry":{"position":2,"state":"AWAITING_CHECKS","enqueuedAt":"2027-01-15T01:00:00Z"}}}}}"#.into()),
+    );
+    let r = run(&mut gh, t0 + 600);
+    let fix = &r.status.nodes[0];
+    let q = fix
+        .pr
+        .as_ref()
+        .unwrap()
+        .queue
+        .clone()
+        .expect("the queue entry");
+    assert_eq!((q.position, q.state.as_str()), (2, "AWAITING_CHECKS"));
+    assert_eq!(fix.claim.as_ref().unwrap().verified, Some(true));
+    assert!(
+        fix.surprise
+            .as_ref()
+            .is_none_or(|s| s.class != foremain_workgraph::surprise::Class::ClaimedNotVerified)
+    );
+    let text = foremain_workgraph::surprise::explain(&r.status, "fix").unwrap();
+    assert!(
+        text.contains("queue:  acme/app#7 at position 2 (AWAITING_CHECKS)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_ready_for_review_post_at_a_red_head_is_recorded_once_and_ready_but_red() {
+    let t = tempfile::tempdir().unwrap();
+    let state = t.path().join("state");
+    let asks = t.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = t.path().join("rel.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: rel\nescalate_to: person:ana\ngrants: []\nnodes:\n  - {id: fix, owner: \"session:w1\", done: {kind: pr_merged, pr: \"acme/app#7\"}}\n",
+    )
+    .unwrap();
+    let head = "88209b2ea5a1aa039a4025e765faceb7c429006b";
+    let mut gh = FakeGh::default();
+    gh.answers.insert(
+        PR_KEY.into(),
+        Some(format!(
+            r#"{{"state":"OPEN","mergedAt":null,"reviewDecision":"","createdAt":"2027-01-15T00:00:00Z","headRefOid":"{head}","baseRefName":"main",
+              "statusCheckRollup":[{{"name":"ci","conclusion":"FAILURE"}}],"commits":[],"reviews":[],"comments":[]}}"#
+        )),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/rules/branches/main".into(),
+        Some(r#"[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"}]}}]"#.into()),
+    );
+    gh.answers.insert(
+        "api repos/acme/app/branches/main".into(),
+        Some(r#"{"protected":false}"#.into()),
+    );
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let post = foremain_core::bus::Event {
+        id: "01JREADY".into(),
+        ts: "2027-01-15T00:30:00Z".into(),
+        agent: "w1".into(),
+        msg: format!("READY FOR REVIEW #7 head {head}"),
+        ..Default::default()
+    };
+    let mut run = |gh: &mut FakeGh, bus: Vec<foremain_core::bus::Event>, now: i64| {
+        let w = World {
+            api: gh,
+            relay_root: None,
+            bus,
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let o = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 20,
+            by: "foremain dag@host-a".into(),
+        };
+        pass(&graph, &state, w, &mut fx, &o).unwrap()
+    };
+    let claims = state_dir(&state, "rel").join("claims.jsonl");
+    for (bus, now) in [(vec![post], t0), (vec![], t0 + 600)] {
+        let r = run(&mut gh, bus, now);
+        let fix = &r.status.nodes[0];
+        let c = fix.claim.as_ref().expect("the posted claim");
+        assert_eq!(
+            (c.claim.stage.as_str(), c.claim.head.as_str()),
+            ("green", head)
+        );
+        assert_eq!(c.claim.read, "bus 01JREADY");
+        assert_eq!(c.verified, Some(false));
+        assert_eq!(
+            fix.surprise.as_ref().unwrap().class,
+            foremain_workgraph::surprise::Class::ReadyButRed
+        );
+        let lines = std::fs::read_to_string(&claims).unwrap();
+        assert_eq!(lines.lines().count(), 1, "{lines}");
+    }
+}
+
+#[test]
+fn an_unacked_order_is_typed_again_once_then_raised_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("ord.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: ord\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {ack_within: 2m, quiet: 3h}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w1\", done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    foremain::dag::order(
+        &graph,
+        &state,
+        "fix",
+        None,
+        None,
+        "person:ana",
+        t0,
+        &sessions(),
+        &mut fx,
+    )
+    .unwrap();
+    let run = |fx: &mut Recorder, now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: sessions(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, fx, &opts).unwrap()
+    };
+    let claims = state_dir(&state, "ord").join("claims.jsonl");
+    let typed_again = |fx: &Recorder| {
+        fx.typed
+            .iter()
+            .filter(|(pane, text)| pane == "work:2" && text.contains("delivered again"))
+            .count()
+    };
+
+    run(&mut fx, t0 + 60);
+    assert_eq!(typed_again(&fx), 0);
+    // Past ack_within: typed again once, and recorded as a re-delivery.
+    run(&mut fx, t0 + 180);
+    run(&mut fx, t0 + 200);
+    assert_eq!(typed_again(&fx), 1, "{:?}", fx.typed);
+    let lines = std::fs::read_to_string(&claims).unwrap();
+    assert_eq!(lines.lines().count(), 2, "{lines}");
+    assert!(
+        lines
+            .lines()
+            .nth(1)
+            .unwrap()
+            .contains(&format!("\"remedy\":\"redeliver@{t0}\"")),
+        "{lines}"
+    );
+    // The re-delivery goes unacknowledged too: one ask, nothing typed.
+    run(&mut fx, t0 + 400);
+    run(&mut fx, t0 + 500);
+    assert_eq!(typed_again(&fx), 1);
+    assert_eq!(fx.raised.len(), 1, "{:?}", fx.raised);
+}
+
+#[test]
+fn a_silent_node_whose_owner_is_down_goes_to_a_live_lane_member_without_a_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let graph = dir.path().join("down.yaml");
+    std::fs::write(
+        &graph,
+        "schema_version: 1\nprogram: down\nescalate_to: person:ana\ngrants: [wake, reassign, raise]\nlanes: {fixers: [\"session:w0\", \"session:w1\"]}\ndefaults: {quiet: 2m}\nnodes:\n  - {id: fix, title: fix the bug, owner: \"session:w0\", lane: fixers, reassign: true, done: {kind: manual, approver: \"person:ana\"}}\n",
+    )
+    .unwrap();
+    let t0 = 1_800_000_000;
+    let mut fx = Recorder {
+        asks,
+        now: t0,
+        posts: vec![],
+        typed: vec![],
+        raised: vec![],
+    };
+    let mut reach = sessions();
+    reach[0].state = WorkerState::Down;
+    reach[0].pane = Some("work:1".into());
+    let mut run = |now: i64| {
+        let mut gh = FakeGh::default();
+        let world = World {
+            api: &mut gh,
+            relay_root: None,
+            bus: vec![],
+            reach: reach.clone(),
+            sandbox: Sandbox::Missing,
+        };
+        let opts = PassOpts {
+            now,
+            act: true,
+            write: true,
+            recheck: false,
+            ttl: 300,
+            budget: 5,
+            by: "test".into(),
+        };
+        pass(&graph, &state, world, &mut fx, &opts).unwrap()
+    };
+    run(t0);
+    let r = run(t0 + 180);
+    assert_eq!(r.status.nodes[0].owner, "session:w1");
+    assert!(
+        fx.typed.iter().all(|(pane, _)| pane != "work:1"),
+        "nothing typed into the down session: {:?}",
+        fx.typed
+    );
+    assert!(
+        fx.typed
+            .iter()
+            .any(|(pane, text)| pane == "work:2" && text.contains("It is yours now")),
+        "{:?}",
+        fx.typed
+    );
+    // The old owner is told on the bus it was handed over, for when it is
+    // back; it is never woken.
+    let to_w0: Vec<&String> = fx
+        .posts
+        .iter()
+        .filter(|(to, _)| to == "session:w0")
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(to_w0.len(), 1, "{:?}", fx.posts);
+    assert!(to_w0[0].contains("Handed to session:w1"), "{to_w0:?}");
 }

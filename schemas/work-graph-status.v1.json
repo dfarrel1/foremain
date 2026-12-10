@@ -23,6 +23,17 @@
         "$ref": "#/$defs/Discovered"
       }
     },
+    "drift": {
+      "description": "Mean surprise above what calibrated forecasts give (docs/drift.md).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Drift"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "finish": {
       "description": "The program's earliest finish.",
       "type": "integer",
@@ -46,6 +57,17 @@
         "$ref": "#/$defs/KindStatus"
       }
     },
+    "lead": {
+      "description": "The graph's lead session, when it names one.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LeadStatus"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "nodes": {
       "description": "Every node in topological order.",
       "type": "array",
@@ -56,6 +78,13 @@
     "program": {
       "description": "Program.",
       "type": "string"
+    },
+    "rootcause": {
+      "description": "Root-cause items, open and closed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RootCause"
+      }
     },
     "schema_version": {
       "description": "Always [`STATE_SCHEMA_VERSION`].",
@@ -73,6 +102,13 @@
     "title": {
       "description": "Title.",
       "type": "string"
+    },
+    "untracked": {
+      "description": "Orders and claims in `claims.jsonl` that name a node id the graph\ndoes not have.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/UntrackedStatus"
+      }
     }
   },
   "required": [
@@ -85,6 +121,123 @@
     "nodes"
   ],
   "$defs": {
+    "Calibration": {
+      "description": "How well one kind's forecasts held on its own samples.",
+      "type": "object",
+      "properties": {
+        "calibrated": {
+          "description": "At least [`CALIBRATION_MIN_SAMPLES`] samples and coverage within\n[`CALIBRATED_COVERAGE`].",
+          "type": "boolean"
+        },
+        "coverage": {
+          "description": "Share of samples inside the P10 to P90 interval of a fit that left\nthat sample out; 0.80 when calibrated. Absent with fewer than two\nsamples.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "sharpness": {
+          "description": "P90 over P10 of the current fit; smaller is sharper.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "sharpness",
+        "calibrated"
+      ]
+    },
+    "ClaimStatus": {
+      "description": "A stage claim and whether the artifacts bear it out.",
+      "type": "object",
+      "properties": {
+        "claim": {
+          "description": "The claim.",
+          "$ref": "#/$defs/StageClaim"
+        },
+        "verified": {
+          "description": "`true` or `false` as the artifacts show; absent for a stage the pass\ndoes not check.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "claim"
+      ]
+    },
+    "Class": {
+      "description": "What kind of difference a node's surprise measures.",
+      "oneOf": [
+        {
+          "description": "Finished, after its duration: `−log₂ survival(duration)`.",
+          "type": "string",
+          "const": "slow"
+        },
+        {
+          "description": "Open: `−log₂ survival(age)`.",
+          "type": "string",
+          "const": "overdue"
+        },
+        {
+          "description": "Open and quiet: `−log₂` of the staleness probability, or of the\nladder threshold its rung passed when it has no kind.",
+          "type": "string",
+          "const": "silent"
+        },
+        {
+          "description": "Open with no owner: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "unowned"
+        },
+        {
+          "description": "A reviewer's `PASS` names a sha that is not the head, or a required\ncheck at the head failed: `−log₂` of the reassign threshold.",
+          "type": "string",
+          "const": "ready_but_red"
+        },
+        {
+          "description": "Merged over a `BLOCK`, or with no `PASS` at the merged head on a\npull request that has verdicts: `−log₂` of the raise threshold.",
+          "type": "string",
+          "const": "merged_over_block"
+        },
+        {
+          "description": "The last two pushed heads each failed a required check: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "red_twice"
+        },
+        {
+          "description": "The pull request moves a pin and its latest head failed a required\ncheck: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "refresh_unprobed"
+        },
+        {
+          "description": "Open, and the owner's session is stalled or stopped: `−log₂` of the\nreassign threshold.",
+          "type": "string",
+          "const": "owner_down"
+        },
+        {
+          "description": "An order was delivered and nothing for the node followed within\n`ack_within`: `−log₂` of the wake threshold.",
+          "type": "string",
+          "const": "order_unacked"
+        },
+        {
+          "description": "A `done` or `merged` claim the artifacts do not bear out: `−log₂` of\nthe reassign threshold.",
+          "type": "string",
+          "const": "claimed_not_verified"
+        },
+        {
+          "description": "The graph's `lead` session is stalled or stopped: `−log₂` of the\nraise threshold. Counted once for the program, not per node.",
+          "type": "string",
+          "const": "lead_down"
+        },
+        {
+          "description": "An order or claim names a node id the graph does not have: `−log₂`\nof the wake threshold. Counted once per id, not as a node.",
+          "type": "string",
+          "const": "untracked_order"
+        }
+      ]
+    },
     "Discovered": {
       "description": "A node added because an artifact named a pull request no node names.",
       "type": "object",
@@ -119,10 +272,148 @@
         "at"
       ]
     },
+    "Drift": {
+      "description": "The program's drift.",
+      "type": "object",
+      "properties": {
+        "bits": {
+          "description": "Mean excess bits per counted node; zero is as forecast. Zero when\nnothing is counted.",
+          "type": "number",
+          "format": "double"
+        },
+        "by_class": {
+          "description": "Excess by class; the parts sum to `bits × ledger.counted`.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part"
+          }
+        },
+        "ledger": {
+          "description": "Where every node went.",
+          "$ref": "#/$defs/Ledger"
+        },
+        "listed_from": {
+          "description": "Bits at or above which a counted node is listed as a difference:\n`−log₂` of the wake threshold.",
+          "type": "number",
+          "format": "double"
+        },
+        "mean_bits": {
+          "description": "Mean surprise per counted node, before the calibrated expectation is\ntaken off finished ones.",
+          "type": "number",
+          "format": "double"
+        },
+        "provisional": {
+          "description": "Counted nodes whose kind is not calibrated.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "table_version": {
+          "description": "[`TABLE_VERSION`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "top": {
+          "description": "The three most surprising counted nodes, most first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "window": {
+          "description": "Seconds a finished node stays counted.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "bits",
+        "mean_bits",
+        "by_class",
+        "top",
+        "provisional",
+        "ledger",
+        "window",
+        "listed_from",
+        "table_version"
+      ]
+    },
+    "Fix": {
+      "description": "A root-cause item closed with its fix, as `foremain dag rootcause close`\nrecorded it in `claims.jsonl`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who closed it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `fix`.",
+          "type": "string"
+        },
+        "class": {
+          "description": "The class it fixes, as its status word.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "The fix: a pull request, commit or document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim",
+        "class",
+        "fix",
+        "by",
+        "at"
+      ]
+    },
+    "HeadRun": {
+      "description": "CI at one pushed head: what the workflow runs for that sha show.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When its first run started (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "failed": {
+          "description": "Jobs that failed at this head, required or not.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha": {
+          "description": "The head sha.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "at"
+      ]
+    },
     "KindStatus": {
       "description": "One kind of work in the status.",
       "type": "object",
       "properties": {
+        "calibration": {
+          "description": "How well the kind's forecasts held on its own samples.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Calibration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "n": {
           "description": "Duration samples behind the fit.",
           "type": "integer",
@@ -152,6 +443,111 @@
         "p90"
       ]
     },
+    "LeadStatus": {
+      "description": "The lead session as the session view shows it.",
+      "type": "object",
+      "properties": {
+        "down_since": {
+          "description": "When it was first seen down, while it stays down.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "raised": {
+          "description": "A card was raised for this time it is down.",
+          "type": "boolean"
+        },
+        "session": {
+          "description": "`session:<name>`, from the graph.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Its state in this host's session view; `None` when it is not in the\nview (it may run on another host) and is not counted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surprise": {
+          "description": "`lead_down` at the raise threshold, when it is down.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Surprise"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "Ledger": {
+      "description": "Where every node went: `counted + unscored + waiting + not_verified +\ndone_before_window = nodes + lead + untracked`.",
+      "type": "object",
+      "properties": {
+        "counted": {
+          "description": "In the mean.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "done_before_window": {
+          "description": "Finished before the window.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "lead": {
+          "description": "1 when the lead session is down and counted with the nodes.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "nodes": {
+          "description": "Every node of the status.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "not_verified": {
+          "description": "Its done-predicate could not be read this pass.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unscored": {
+          "description": "Ready, done in the window, or open, with nothing to score: no kind\nand no difference, or a finished node whose start is unknown.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "untracked": {
+          "description": "Untracked orders and claims counted with the nodes.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "waiting": {
+          "description": "A dependency is not done.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "nodes",
+        "counted",
+        "unscored",
+        "waiting",
+        "not_verified",
+        "done_before_window"
+      ]
+    },
     "NodeStatus": {
       "description": "One node in the status.",
       "type": "object",
@@ -160,6 +556,17 @@
           "description": "Seconds since the outcome's reference time: done time, ready time or\nlast artifact.",
           "type": "integer",
           "format": "int64"
+        },
+        "claim": {
+          "description": "The latest stage claim made for it, and whether the artifacts bear\nit out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClaimStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "critical": {
           "description": "On the critical path.",
@@ -211,6 +618,17 @@
           ],
           "format": "int64"
         },
+        "order": {
+          "description": "The latest order given for it, and whether it was acknowledged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrderStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "outcome": {
           "description": "Outcome.",
           "$ref": "#/$defs/Outcome"
@@ -242,6 +660,17 @@
           ],
           "format": "double"
         },
+        "pr": {
+          "description": "Its pull request as read this pass.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrFacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "probe": {
           "description": "The probe: `none`, `needed` or `passed <time>` (nodes with a kind).",
           "type": [
@@ -260,6 +689,28 @@
           "description": "Slack, seconds.",
           "type": "integer",
           "format": "int64"
+        },
+        "surprise": {
+          "description": "How unlikely its state is under the forecast (docs/drift.md).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Surprise"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "taken": {
+          "description": "Who took it over, and when: the automatic remedies are stopped.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Take"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "title": {
           "description": "Title.",
@@ -281,6 +732,83 @@
         "slack",
         "critical",
         "rung"
+      ]
+    },
+    "Order": {
+      "description": "An order to a node's owner, as `foremain dag order` recorded it in\n`claims.jsonl`. It is a claim: what was asked, never evidence.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was delivered (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who gave it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `order`.",
+          "type": "string"
+        },
+        "delivery": {
+          "description": "What delivery reported: the wake path's result, or `failed: <why>`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        },
+        "remedy": {
+          "description": "For an order the pass gave as a class's remedy: the classes and the\nred head it answers, `red_twice+refresh_unprobed@<sha>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "The text delivered.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Who it went to (`session:w1`, `lane:fixers`, `person:ana`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "to",
+        "at",
+        "by",
+        "text",
+        "delivery"
+      ]
+    },
+    "OrderStatus": {
+      "description": "An order and what followed it.",
+      "type": "object",
+      "properties": {
+        "acked_at": {
+          "description": "The first artifact for the node after delivery: the acknowledgement.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "order": {
+          "description": "The order.",
+          "$ref": "#/$defs/Order"
+        },
+        "unacked": {
+          "description": "Delivered, `ack_within` has passed and no artifact followed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "unacked"
       ]
     },
     "Outcome": {
@@ -313,6 +841,175 @@
         }
       ]
     },
+    "Part": {
+      "description": "One class's part of drift.",
+      "type": "object",
+      "properties": {
+        "excess": {
+          "description": "Their summed excess bits.",
+          "type": "number",
+          "format": "double"
+        },
+        "n": {
+          "description": "Counted nodes of this class.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "n",
+        "excess"
+      ]
+    },
+    "PinMove": {
+      "description": "A pin file the pull request changes (a file whose name ends `.ref`).",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The ref it moves to, as the diff writes it; empty when the diff\ndoes not show one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "PrFacts": {
+      "description": "A node's pull request as the artifacts show it.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The base branch.",
+          "type": "string"
+        },
+        "checks_error": {
+          "description": "Why the checks at the head could not be read from the pull request;\n`failed` then comes from the workflow runs at the head, and\n`pending` is empty.",
+          "type": "string"
+        },
+        "failed": {
+          "description": "Required checks at the head that failed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "head": {
+          "description": "The head sha: the merged head once merged.",
+          "type": "string"
+        },
+        "heads": {
+          "description": "CI at the last pushed heads that have a result, oldest first; read\nfor open pull requests only.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HeadRun"
+          }
+        },
+        "heads_error": {
+          "description": "Why the pushed heads could not be read.",
+          "type": "string"
+        },
+        "opened_at": {
+          "description": "When it was opened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "pending": {
+          "description": "Required checks at the head not yet passed or failed, or missing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pins": {
+          "description": "Pin files the pull request changes, and the ref each moves to.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinMove"
+          }
+        },
+        "pr": {
+          "description": "`owner/repo#n`.",
+          "type": "string"
+        },
+        "queue": {
+          "description": "Its entry in the base branch's merge queue; read for open pull\nrequests.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue_error": {
+          "description": "Why the merge queue could not be read.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Required checks on the base branch; `None` when neither source could\nbe read.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_error": {
+          "description": "Why the required checks are unknown.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`OPEN`, `MERGED` or `CLOSED`.",
+          "type": "string"
+        },
+        "verdicts": {
+          "description": "Review verdicts, any head, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Verdict"
+          }
+        }
+      },
+      "required": [
+        "pr",
+        "state",
+        "opened_at",
+        "head",
+        "base"
+      ]
+    },
+    "QueueEntry": {
+      "description": "A pull request's place in its base branch's merge queue.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was queued (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "position": {
+          "description": "Its position, 1 first.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "GitHub's state of the entry: `QUEUED`, `AWAITING_CHECKS`,\n`MERGEABLE`, `UNMERGEABLE` or `LOCKED`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "state",
+        "at"
+      ]
+    },
     "Range": {
       "description": "P10, P50 and P90 of a finish time (Unix seconds).",
       "type": "object",
@@ -337,6 +1034,232 @@
         "p10",
         "p50",
         "p90"
+      ]
+    },
+    "RootCause": {
+      "description": "A root-cause item (docs/drift.md): a class that keeps opening\ndifferences, for a durable fix to the mechanism.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class.",
+          "$ref": "#/$defs/Class"
+        },
+        "fix": {
+          "description": "The fix it was closed with; absent while open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "description": "The ids whose differences filed it, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened_at": {
+          "description": "When it was filed or last reopened (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "raised": {
+          "description": "It was raised to `escalate_to`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "nodes",
+        "opened_at"
+      ]
+    },
+    "StageClaim": {
+      "description": "A stage claim, as `foremain dag claim` recorded it in `claims.jsonl`:\nwhat someone said a node reached, checked against the artifacts.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was made (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who made it.",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `stage`.",
+          "type": "string"
+        },
+        "head": {
+          "description": "For a `green` claim from `READY FOR REVIEW`: the head it names.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        },
+        "read": {
+          "description": "Where it was read: `foremain dag claim`, or `bus <message id>`.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "The stage claimed, one of [`STAGES`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "stage",
+        "at",
+        "by",
+        "read"
+      ]
+    },
+    "Surprise": {
+      "description": "One node's surprise.",
+      "type": "object",
+      "properties": {
+        "bits": {
+          "description": "Bits, at most [`CAP_BITS`].",
+          "type": "number",
+          "format": "double"
+        },
+        "class": {
+          "description": "What it measures.",
+          "$ref": "#/$defs/Class"
+        },
+        "excess": {
+          "description": "Bits beyond what a calibrated forecast expects: `bits − 1/ln 2` for\na finished node, `bits` for an open one.",
+          "type": "number",
+          "format": "double"
+        },
+        "provisional": {
+          "description": "Measured against a kind that is not calibrated yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bits",
+        "excess",
+        "class"
+      ]
+    },
+    "Take": {
+      "description": "A person taking a node over, as `foremain dag take` recorded it in\n`claims.jsonl`: they become its owner and the automatic remedies stop\nfor it.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who took it (`person:<handle>`).",
+          "type": "string"
+        },
+        "claim": {
+          "description": "Always `take`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "claim",
+        "by",
+        "at"
+      ]
+    },
+    "UntrackedStatus": {
+      "description": "An order or claim naming a node id the graph does not have.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "Who gave or made it.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The node id it names.",
+          "type": "string"
+        },
+        "surprise": {
+          "description": "`untracked_order` at the wake threshold.",
+          "$ref": "#/$defs/Surprise"
+        },
+        "what": {
+          "description": "`order` or `claim`: the latest line for the id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "what",
+        "by",
+        "at",
+        "surprise"
+      ]
+    },
+    "Verdict": {
+      "description": "One review verdict: a GitHub review on a commit, or a comment whose\nfirst line is `<reviewer>: PASS|BLOCK|PENDING at <40-hex sha>`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "by": {
+          "description": "The reviewer: the name before the colon, or the review's author.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "The full sha it names.",
+          "type": "string"
+        },
+        "word": {
+          "description": "The word.",
+          "$ref": "#/$defs/Word"
+        }
+      },
+      "required": [
+        "by",
+        "word",
+        "sha",
+        "at"
+      ]
+    },
+    "Word": {
+      "description": "A review verdict's word.",
+      "oneOf": [
+        {
+          "description": "Fit to merge at the sha named.",
+          "type": "string",
+          "const": "pass"
+        },
+        {
+          "description": "Not fit to merge at the sha named.",
+          "type": "string",
+          "const": "block"
+        },
+        {
+          "description": "Reviewed, waiting on something; not a claim.",
+          "type": "string",
+          "const": "pending"
+        }
       ]
     }
   }

@@ -288,3 +288,308 @@ fn a_silent_node_is_woken_then_raised_and_the_program_finishes() {
         );
     }
 }
+
+#[test]
+fn every_pass_records_drift_and_dag_drift_lists_the_silent_node_until_it_is_done() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let drift = |h: &Home, extra: &[&str]| {
+        let mut args = vec!["dag", "drift", graph.as_str()];
+        args.extend_from_slice(extra);
+        h.foremain(&args)
+    };
+
+    // Woken once: a node with no kind scores the wake threshold's bits.
+    passes_until(&h, "build woken", |h| h.audit().contains("posted to s1"));
+    let o = drift(&h, &[]);
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert_eq!(
+        o.status.code(),
+        Some(2),
+        "{text}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(text.contains("drift: +"), "{text}");
+    assert!(text.contains("silent   build"), "{text}");
+    assert!(text.contains("passes)"), "the trend has today: {text}");
+
+    let o = drift(&h, &["--json"]);
+    assert_eq!(o.status.code(), Some(2));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["schema_version"], 1);
+    assert_eq!(v["program"], "rel");
+    assert_eq!(v["differences"][0]["id"], "build");
+    assert_eq!(v["differences"][0]["surprise"]["class"], "silent");
+    assert!(v["differences"][0]["surprise"]["bits"].as_f64().unwrap() >= 3.3);
+    let ledger = &v["drift"]["ledger"];
+    assert_eq!(ledger["nodes"], 2);
+    assert_eq!(ledger["waiting"], 1);
+    assert_eq!(v["trend"]["days"].as_array().unwrap().len(), 1);
+
+    // Each writing pass appended one line; `dag status` and `dag drift`
+    // wrote none.
+    let lines = fs::read_to_string(h.root.join("state/foremain/dag/rel/drift.jsonl")).unwrap();
+    let n = lines.lines().count();
+    assert!(n >= 2, "{lines}");
+    h.ok(&["dag", "status", &graph]);
+    let _ = drift(&h, &[]);
+    let after = fs::read_to_string(h.root.join("state/foremain/dag/rel/drift.jsonl")).unwrap();
+    assert_eq!(after.lines().count(), n);
+    let first: Value = serde_json::from_str(lines.lines().next().unwrap()).unwrap();
+    assert_eq!(first["table_version"], 1);
+
+    let o = drift(&h, &["--node", "build"]);
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success(), "{text}");
+    assert!(text.contains("plan:   owner session:s1"), "{text}");
+    assert!(text.contains("surprise: "), "{text}");
+    assert!(!drift(&h, &["--node", "nope"]).status.success());
+
+    // Done and approved: nothing differs.
+    h.git(&["tag", "v1"]);
+    h.pass();
+    h.ok(&["dag", "approve", &graph, "ship"]);
+    h.pass();
+    let o = drift(&h, &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+}
+
+#[test]
+fn a_done_claim_counts_until_the_predicate_bears_it_out() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let claim = |h: &Home| -> Value {
+        let v: Value =
+            serde_json::from_str(&h.ok(&["dag", "status", "--json", graph.as_str()])).unwrap();
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "build")
+            .unwrap()
+            .clone()
+    };
+
+    // Refused: a node the graph lacks, a word that is not a stage.
+    assert!(
+        !h.foremain(&["dag", "claim", &graph, "nope", "done"])
+            .status
+            .success()
+    );
+    assert!(
+        !h.foremain(&["dag", "claim", &graph, "build", "finished"])
+            .status
+            .success()
+    );
+
+    // The session says build is done before the tag exists.
+    let out = h.ok(&["dag", "claim", &graph, "build", "done"]);
+    assert!(out.contains("build: claim stage done recorded"), "{out}");
+    let claims = fs::read_to_string(h.root.join("state/foremain/dag/rel/claims.jsonl")).unwrap();
+    let line: Value = serde_json::from_str(claims.lines().next().unwrap()).unwrap();
+    assert_eq!(line["claim"], "stage");
+    assert_eq!(line["stage"], "done");
+    assert_eq!(line["by"], "person:lead");
+    assert!(h.audit().contains("\"what\":\"claim\""), "{}", h.audit());
+
+    // A pass checks it: the tag is missing, so the claim counts at no less
+    // than the reassign bits, and `dag drift --node` names it.
+    h.pass();
+    let n = claim(&h);
+    assert_eq!(n["claim"]["verified"], false, "{n}");
+    assert!(n["surprise"]["bits"].as_f64().unwrap() >= 5.6, "{n}");
+    let text = h.ok(&["dag", "drift", &graph, "--node", "build"]);
+    assert!(
+        text.contains("claim:  stage done") && text.contains("card to the claimant"),
+        "{text}"
+    );
+
+    // The tag lands: the claim is borne out.
+    h.git(&["tag", "v1"]);
+    h.pass();
+    let n = claim(&h);
+    assert_eq!(n["claim"]["verified"], true, "{n}");
+    assert_eq!(n["outcome"], "done");
+}
+
+#[test]
+fn an_order_left_for_a_node_dropped_from_the_graph_is_listed_as_untracked() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    // The order went to a node the graph has; then the graph dropped it.
+    h.ok(&["dag", "claim", &graph, "build", "review"]);
+    let text = fs::read_to_string(&h.graph).unwrap();
+    fs::write(
+        &h.graph,
+        text.replace("id: build", "id: build2")
+            .replace("[build]", "[build2]"),
+    )
+    .unwrap();
+    h.pass();
+    let o = h.foremain(&["dag", "drift", &graph, "--json"]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let ids: Vec<&str> = v["differences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"untracked:build"), "{ids:?}");
+    assert_eq!(v["drift"]["ledger"]["untracked"], 1);
+    let text = h.ok(&["dag", "drift", &graph, "--node", "untracked:build"]);
+    assert!(text.contains("rel has no node build"), "{text}");
+}
+
+#[test]
+fn a_node_taken_over_is_never_woken_or_raised() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    assert!(
+        !h.foremain(&["dag", "take", &graph, "nope"])
+            .status
+            .success()
+    );
+    let out = h.ok(&["dag", "take", &graph, "build"]);
+    assert!(out.contains("build: taken over by person:lead"), "{out}");
+
+    // Quiet 2 s, reassign and raise 2 s each: ten seconds of passes go past
+    // every rung, and nothing is posted or asked.
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) {
+        h.pass();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let silent = h
+        .outcomes()
+        .into_iter()
+        .any(|(id, o)| id == "build" && o == "silent");
+    assert!(silent, "{:?}", h.outcomes());
+    assert!(
+        h.dag_posts()
+            .iter()
+            .all(|m| m["to"] != serde_json::json!(["session:s1"])),
+        "{:?}",
+        h.dag_posts()
+    );
+    assert!(h.open_asks().is_empty(), "{:?}", h.open_asks());
+    assert!(
+        h.audit().contains("person:lead took it over"),
+        "{}",
+        h.audit()
+    );
+    let text = h.ok(&["dag", "drift", &graph, "--node", "build"]);
+    assert!(text.contains("taken:  by person:lead"), "{text}");
+}
+
+#[test]
+fn three_silent_nodes_file_a_root_cause_item_and_its_fix_closes_it() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    fs::write(
+        &h.graph,
+        "schema_version: 1
+program: rel
+escalate_to: self
+grants: [wake, raise]
+defaults: {quiet: 2s, reassign_after: 60s, raise_after: 60s}
+nodes:
+  - {id: a, owner: session:s1, done: {kind: manual, approver: person:lead}}
+  - {id: b, owner: session:s2, done: {kind: manual, approver: person:lead}}
+  - {id: c, owner: session:s3, done: {kind: manual, approver: person:lead}}
+  - {id: d, owner: person:lead, depends_on: [a, b, c], done: {kind: manual, approver: person:lead}}
+",
+    )
+    .unwrap();
+    let close = |h: &Home, class: &str| {
+        h.foremain(&[
+            "dag",
+            "rootcause",
+            "close",
+            &graph,
+            class,
+            "--fix",
+            "acme/app#9",
+        ])
+    };
+    // Nothing filed yet: closing is refused.
+    assert!(!close(&h, "silent").status.success());
+
+    passes_until(&h, "a root-cause ask", |h| {
+        h.open_asks().iter().any(|a| {
+            a["title"]
+                .as_str()
+                .is_some_and(|t| t.contains("root cause of silent"))
+        })
+    });
+    let text = String::from_utf8_lossy(&h.foremain(&["dag", "drift", &graph]).stdout).into_owned();
+    assert!(text.contains("rootcause silent: open"), "{text}");
+    assert!(h.audit().contains("filed silent"), "{}", h.audit());
+
+    assert!(!close(&h, "nope").status.success());
+    let out = String::from_utf8_lossy(&close(&h, "silent").stdout).into_owned();
+    assert!(
+        out.contains("rootcause:silent: fix acme/app#9 recorded"),
+        "{out}"
+    );
+    h.pass();
+    let text = String::from_utf8_lossy(&h.foremain(&["dag", "drift", &graph]).stdout).into_owned();
+    assert!(
+        text.contains("rootcause silent: closed") && text.contains("fix acme/app#9 by person:lead"),
+        "{text}"
+    );
+    let v: Value =
+        serde_json::from_slice(&h.foremain(&["dag", "drift", &graph, "--json"]).stdout).unwrap();
+    assert_eq!(v["rootcause"][0]["item"]["class"], "silent");
+    assert_eq!(v["rootcause"][0]["item"]["fix"]["fix"], "acme/app#9");
+}
+
+#[test]
+fn a_released_claim_waits_on_the_release_tag() {
+    let h = Home::new();
+    let graph = h.graph.to_str().unwrap().to_owned();
+    let text = fs::read_to_string(&h.graph).unwrap();
+    let tag = format!(
+        "    done: {{kind: tag_exists, repo: {}, tag: v1}}\n",
+        h.repo.display()
+    );
+    assert!(text.contains(&tag), "{text}");
+    fs::write(
+        &h.graph,
+        text.replace(
+            &tag,
+            &format!(
+                "{tag}    release: {{kind: tag_exists, repo: {}, tag: release-v1}}\n",
+                h.repo.display()
+            ),
+        ),
+    )
+    .unwrap();
+    h.ok(&["dag", "validate", &graph]);
+    h.git(&["tag", "v1"]);
+    h.pass();
+    h.ok(&["dag", "claim", &graph, "build", "released"]);
+    let build = |h: &Home| -> Value {
+        let v: Value =
+            serde_json::from_str(&h.ok(&["dag", "status", "--json", graph.as_str()])).unwrap();
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "build")
+            .unwrap()
+            .clone()
+    };
+    h.pass();
+    let n = build(&h);
+    assert_eq!(n["outcome"], "done");
+    assert_eq!(n["claim"]["verified"], false, "{n}");
+    assert_eq!(n["surprise"]["class"], "claimed_not_verified", "{n}");
+    h.git(&["tag", "release-v1"]);
+    h.pass();
+    assert_eq!(build(&h)["claim"]["verified"], true);
+}
