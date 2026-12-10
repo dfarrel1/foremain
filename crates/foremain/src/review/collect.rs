@@ -63,6 +63,8 @@ pub struct Window {
     pub host: String,
     /// The review's bus, the default for a `bus` source.
     pub bus: Option<String>,
+    /// The `ClickHouse` base URL an `otel` source queries.
+    pub otel_url: String,
 }
 
 impl Window {
@@ -203,7 +205,7 @@ fn otel(s: &Source, w: &Window) -> Result<String, String> {
     let days = s
         .days
         .unwrap_or_else(|| u32::try_from((secs + 86_399) / 86_400).unwrap_or(1).max(1));
-    let base = crate::otel::report::url(|k| std::env::var(k).ok());
+    let base = &w.otel_url;
     let mut out = Vec::new();
     let (mut ran, mut failed) = (0, Vec::new());
     for (name, about, sql) in crate::otel::report::QUERIES {
@@ -213,7 +215,7 @@ fn otel(s: &Source, w: &Window) -> Result<String, String> {
         ran += 1;
         out.push(format!("### {name}: {about} (last {days} days)"));
         out.push(String::new());
-        match crate::otel::report::run_query(&base, sql, days, "PrettyCompactMonoBlock") {
+        match crate::otel::report::run_query(base, sql, days, "PrettyCompactMonoBlock") {
             Ok(t) if t.trim().is_empty() => out.push("no rows".into()),
             Ok(t) => out.push(format!("```\n{}\n```", t.trim_end())),
             Err(e) => {
@@ -1096,6 +1098,7 @@ mod tests {
             home: t.path().into(),
             host: "h".into(),
             bus: None,
+            otel_url: crate::otel::report::DEFAULT_URL.into(),
         };
         let s = Source {
             name: "jobs".into(),
@@ -1129,6 +1132,7 @@ mod tests {
             home: "/nonexistent-home".into(),
             host: "h".into(),
             bus: None,
+            otel_url: crate::otel::report::DEFAULT_URL.into(),
         };
         let s = [
             Source {

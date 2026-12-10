@@ -190,6 +190,7 @@ pub fn run(m: &ArgMatches) -> ExitCode {
             tree.as_ref().map(|t| t.toplevel.display().to_string()),
             track,
             (kind == EventKind::SessionStart).then(|| identity(vars, &cwd)),
+            vars,
         );
     };
     beat(EventKind::SessionStart);

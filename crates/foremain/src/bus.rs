@@ -614,7 +614,8 @@ fn service_install(env: &Env, vm: &ArgMatches, mgr: Manager, uid: &str) -> Resul
     let others = other_abusd_units(env, mgr);
     let cfg = env.config_dir()?.join("abusd.json");
     if vm.get_flag("apply")
-        && let Some(why) = crate::doctor::isolation_refusal("foremain bus service install --apply")
+        && let Some(why) =
+            crate::doctor::isolation_refusal("foremain bus service install --apply", env.vars())
     {
         bail!("{why}");
     }

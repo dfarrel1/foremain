@@ -1060,6 +1060,7 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
     };
     let unit = keeper::unit(ctx, macos, &bin, uid());
     unit_verb(
+        ctx.env.vars(),
         "sessions keeper",
         "the keeper",
         &unit,
@@ -1074,9 +1075,12 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
 }
 
 /// `install`, `uninstall` or `status` of a user unit (launchd or systemd);
-/// install and uninstall are dry runs without `apply`.
+/// install and uninstall are dry runs without `apply`. `vars` decide
+/// whether `security.isolation` refuses the install.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn unit_verb_to(
     io: &mut crate::repo::Io<'_>,
+    vars: &foremain_sys::ctx::Vars,
     cmd: &str,
     what: &str,
     unit: &foremain_sys::service::Unit,
@@ -1099,7 +1103,9 @@ pub(crate) fn unit_verb_to(
                 crate::say!(io.out, "\n{note}\nrun again with --apply to install it");
                 return 0;
             }
-            if let Some(why) = crate::doctor::isolation_refusal(&format!("{cmd} install --apply")) {
+            if let Some(why) =
+                crate::doctor::isolation_refusal(&format!("{cmd} install --apply"), vars)
+            {
                 return fail_to(io.err, &format!("{cmd} install"), &why);
             }
             if let Err(e) = crate::hook::state::write_private(&unit.path, unit.text.as_bytes()) {
@@ -1186,6 +1192,7 @@ pub(crate) fn unit_verb_to(
 
 /// [`unit_verb_to`] on this process's standard output and error.
 pub(crate) fn unit_verb(
+    vars: &foremain_sys::ctx::Vars,
     cmd: &str,
     what: &str,
     unit: &foremain_sys::service::Unit,
@@ -1194,7 +1201,7 @@ pub(crate) fn unit_verb(
     note: &str,
 ) -> ExitCode {
     ExitCode::from(crate::repo::with_process_io(|io| {
-        unit_verb_to(io, cmd, what, unit, verb, apply, note)
+        unit_verb_to(io, vars, cmd, what, unit, verb, apply, note)
     }))
 }
 

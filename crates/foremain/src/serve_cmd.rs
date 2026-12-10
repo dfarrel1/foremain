@@ -204,8 +204,8 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         Some(("revoke", rm)) => revoke(rm, &paths, io),
         Some(("status", sm)) => status(sm, &paths, &c, io),
         Some(("service", sm)) => service(sm, &paths, io),
-        Some(("run", rm)) => serve(rm, &paths, &c, &ctx.cwd, io),
-        _ => serve(m, &paths, &c, &ctx.cwd, io),
+        Some(("run", rm)) => serve(rm, &paths, &c, &ctx.cwd, &ctx.vars, io),
+        _ => serve(m, &paths, &c, &ctx.cwd, &ctx.vars, io),
     }
 }
 
@@ -214,9 +214,10 @@ fn serve(
     paths: &foremain_sys::paths::Paths,
     c: &Conf,
     cwd: &Path,
+    vars: &foremain_sys::ctx::Vars,
     io: &mut crate::repo::Io<'_>,
 ) -> u8 {
-    if let Some(why) = crate::doctor::isolation_refusal("foremain serve") {
+    if let Some(why) = crate::doctor::isolation_refusal("foremain serve", vars) {
         return fail(io.err, "", &why);
     }
     let addr = m
@@ -346,6 +347,7 @@ fn service(m: &ArgMatches, paths: &foremain_sys::paths::Paths, io: &mut crate::r
         .unwrap_or(false);
     crate::sessions::unit_verb_to(
         io,
+        ctx.env.vars(),
         "serve service",
         "serve",
         &unit,

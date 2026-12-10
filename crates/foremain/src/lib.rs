@@ -446,7 +446,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "A team of people, each with their own party, machines and agents (design 20)",
         verbs: &["create", "invite", "join", "admit", "remove", "status"],
         command: |_| team_cmd::command(),
-        run: |m, _, io| Code::Injected(team_cmd::run(m, io)),
+        run: |m, ctx, io| Code::Injected(team_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "forge",

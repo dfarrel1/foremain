@@ -61,7 +61,8 @@ pub fn record_lens_event(state: &Path, ev: &foremain_core::lens::LensEvent) -> s
     append_log(&path, &line)
 }
 
-/// Write this session's registry entry after an event (design 4.1).
+/// Write this session's registry entry after an event (design 4.1); `vars`
+/// say whether a host app (T3 Code) started the session.
 #[allow(clippy::too_many_arguments)]
 pub fn heartbeat(
     state: &Path,
@@ -73,6 +74,7 @@ pub fn heartbeat(
     worktree: Option<String>,
     track: Option<String>,
     identity: Option<foremain_core::team::Attribution>,
+    vars: &foremain_sys::ctx::Vars,
 ) -> std::io::Result<()> {
     let Some(name) = session::file_name(harness, session_id) else {
         return Ok(());
@@ -98,7 +100,7 @@ pub fn heartbeat(
     }
     // A session a host app started (T3 Code) says so, for `top` (design 5.3).
     if let Some((host, thread)) =
-        foremain_adapters::t3code::host_from_env(|k| std::env::var(k).ok())
+        foremain_adapters::t3code::host_from_env(|k| vars.get(k).map(str::to_owned))
     {
         rec = rec.with_native("host", host);
         if let Some(t) = thread {
@@ -164,6 +166,7 @@ mod tests {
             None,
             None,
             None,
+            &foremain_sys::ctx::Vars::default(),
         )
         .unwrap();
         let p = t.path().join("sessions/claude-code-s1.json");
@@ -189,6 +192,7 @@ mod tests {
             None,
             None,
             None,
+            &foremain_sys::ctx::Vars::default(),
         )
         .unwrap();
         heartbeat(
@@ -201,6 +205,7 @@ mod tests {
             None,
             None,
             None,
+            &foremain_sys::ctx::Vars::default(),
         )
         .unwrap();
         assert!(!t.path().join("sessions/claude-code-old.json").exists());
@@ -216,6 +221,7 @@ mod tests {
             None,
             None,
             None,
+            &foremain_sys::ctx::Vars::default(),
         )
         .unwrap();
         assert!(!t.path().join("x.json").exists());

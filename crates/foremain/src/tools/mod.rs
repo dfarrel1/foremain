@@ -54,7 +54,7 @@ pub fn dispatch(
         ("next-id", _) => next_id::run(gm, ctx, io),
         ("worktree", Some(("reap", m))) => reap::run(m, ctx, io),
         ("closeout", Some(("check", m))) => closeout::run(m, ctx, io),
-        ("coldstart", Some((v, m))) => coldstart::run(v, m, io),
+        ("coldstart", Some((v, m))) => coldstart::run(v, m, ctx, io),
         ("scratch", Some((v, m))) => scratch::run(v, m, io),
         ("pr", Some(("overlap", m))) => pr_overlap::run(m, ctx, io),
         ("prose", Some(("scan", m))) => prose::run(m, io),

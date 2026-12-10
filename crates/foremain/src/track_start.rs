@@ -154,6 +154,7 @@ fn baseline(check: &str, timeout: &str, dir: &Path) -> &'static str {
 /// Create the track's worktree, or find it already there on its branch;
 /// returns true when it was already there.
 fn ensure_worktree(
+    ctx: &Ctx,
     repo: &Repo,
     main: &Path,
     wt: &Path,
@@ -186,7 +187,7 @@ fn ensure_worktree(
     if !resumed {
         // Refused only when the worktree would be lost and its repository
         // would not: a repository under /tmp already loses everything.
-        let tmpdir = std::env::var("TMPDIR").ok();
+        let tmpdir = ctx.var("TMPDIR");
         let os = foremain_core::continuity::Os::this();
         let cleared = |p: &Path| {
             foremain_core::continuity::reboot_cleared(
@@ -295,7 +296,7 @@ fn start_inner(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String>
             ),
         }
     }
-    let resumed = ensure_worktree(&repo, &main, &wt, &branch, io)?;
+    let resumed = ensure_worktree(ctx, &repo, &main, &wt, &branch, io)?;
     let wt_ctx = ctx_in(ctx, &wt);
     let wt_repo = Repo::discover(&wt_ctx).map_err(|e| e.to_string())?;
     let picked = track_cmd::pickup_if_absent(&name, &wt_ctx, &wt_repo, io)?;

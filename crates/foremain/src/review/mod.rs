@@ -382,6 +382,7 @@ fn inchworm(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>
         home: ctx.home.clone(),
         host: ctx.machine.clone(),
         bus: bus.clone(),
+        otel_url: crate::otel::report::url(|k| sys.var(k)),
     };
     let sources = if cfg.sources.is_empty() {
         collect::default_sources(bus.as_deref())

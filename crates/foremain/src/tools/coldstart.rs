@@ -74,10 +74,10 @@ fn paths_for(dir: &Path) -> Result<Paths, String> {
     })
 }
 
-fn opted_out() -> bool {
+fn opted_out(vars: &foremain_sys::ctx::Vars) -> bool {
     ["FOREMAIN_COLDSTART"]
         .iter()
-        .any(|v| std::env::var(v).is_ok_and(|x| x == "off"))
+        .any(|v| vars.get(v) == Some("off"))
 }
 
 fn leave(p: &Paths, io: &mut crate::repo::Io<'_>) -> u8 {
@@ -186,12 +186,12 @@ pub fn pending_for(dir: &Path) -> Option<PathBuf> {
 /// Fire the marker of the repo containing `dir` once, for the session-start
 /// hook (design 9, `coldstart.check`). Nothing happens when there is no
 /// marker or the person opted out.
-pub fn fire_for(dir: &Path) -> Fired {
-    paths_for(dir).map_or_else(|_| Fired::default(), |p| fire(&p))
+pub fn fire_for(dir: &Path, vars: &foremain_sys::ctx::Vars) -> Fired {
+    paths_for(dir).map_or_else(|_| Fired::default(), |p| fire(&p, vars))
 }
 
-fn fire(p: &Paths) -> Fired {
-    if opted_out() {
+fn fire(p: &Paths, vars: &foremain_sys::ctx::Vars) -> Fired {
+    if opted_out(vars) {
         return Fired::default();
     }
     if !p.marker.is_file() {
@@ -242,10 +242,15 @@ fn fire(p: &Paths) -> Fired {
     }
 }
 
-fn check(p: &Paths, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+fn check(
+    p: &Paths,
+    m: &ArgMatches,
+    vars: &foremain_sys::ctx::Vars,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     let hook = m.get_one::<String>("hook").is_some();
     let json_out = m.get_flag("json");
-    let f = fire(p);
+    let f = fire(p, vars);
     match (&f.context, &f.notice) {
         (None, None) => {}
         (None, Some(n)) => {
@@ -330,7 +335,7 @@ fn clear(p: &Paths, io: &mut crate::repo::Io<'_>) -> u8 {
 }
 
 /// Run one verb.
-pub fn run(verb: &str, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let p = match paths(m) {
         Ok(p) => p,
         Err(e) => {
@@ -345,7 +350,7 @@ pub fn run(verb: &str, m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     };
     match verb {
         "leave" => leave(&p, io),
-        "check" => check(&p, m, io),
+        "check" => check(&p, m, &ctx.vars, io),
         "show" => show(&p, m, io),
         _ => clear(&p, io),
     }
