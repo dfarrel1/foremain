@@ -223,7 +223,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     let Ok(config) = ctx.env.paths().config() else {
         return None;
     };
-    let found = period(None, &crate::user_config::load(ctx.env.vars()), &config);
+    let found = period(None, ctx.user_config(), &config);
     if matches!(found, Ok(None)) {
         return None;
     }
@@ -273,9 +273,11 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     };
     let state = own_state.parent().unwrap_or(&own_state).to_path_buf();
     let config_file = own_config.join("config.yaml");
-    let user_config = crate::user_config::load(&ctx.vars);
-    let (days, source) = match period(m.get_one::<u32>("days").copied(), &user_config, &own_config)
-    {
+    let (days, source) = match period(
+        m.get_one::<u32>("days").copied(),
+        ctx.user_config(),
+        &own_config,
+    ) {
         Ok(Some(d)) => d,
         Ok(None) => {
             crate::say!(

@@ -22,6 +22,7 @@ pub use foremain_core::bus::{
     verify,
 };
 use foremain_core::team::{TeamDirectory, TeamView};
+use foremain_core::user_config::UserConfig;
 use foremain_sys::fsx::ensure_private_dir;
 
 // ---------- paths and machine configuration ----------
@@ -859,7 +860,8 @@ impl RetentionFiles {
     pub fn floor(&self, now: i64) -> Option<i64> {
         let user = fs::read_to_string(&self.user)
             .ok()
-            .and_then(|t| foremain_core::retention::user_days(&t).ok().flatten());
+            .and_then(|t| UserConfig::parse(&t).ok())
+            .and_then(|c| foremain_core::retention::user_days_in(&c).ok().flatten());
         let team = self
             .team
             .as_ref()

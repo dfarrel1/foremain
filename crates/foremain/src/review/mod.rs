@@ -350,7 +350,7 @@ fn inchworm(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>
         Err(e) => return fail(io.err, &e),
     };
     let cfg = match load(
-        &crate::user_config::load(ctx.env.vars()),
+        ctx.user_config(),
         m.get_one::<String>("config").map(Path::new),
     ) {
         Ok(c) => c,
@@ -545,7 +545,7 @@ pub fn due(now: i64, at_min: i64, last: Option<&str>) -> bool {
 /// it is due. Returns a line for the keeper's log when it started one or
 /// could not.
 pub fn keeper_pass(ctx: &Ctx) -> Option<String> {
-    let cfg = load(&crate::user_config::load(ctx.env.vars()), None).ok()?;
+    let cfg = load(ctx.user_config(), None).ok()?;
     let at = cfg.at.as_deref()?;
     let Some(at_min) = parse_at(at) else {
         return Some(format!(

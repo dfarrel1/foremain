@@ -240,6 +240,8 @@ pub struct Ctx {
     pub config: SessionsConfig,
     /// Process facts.
     pub probe: Box<dyn Probe>,
+    /// The user config, read at most once.
+    pub user_config: std::sync::OnceLock<crate::user_config::Loaded>,
 }
 
 impl std::fmt::Debug for Ctx {
@@ -314,18 +316,25 @@ impl Ctx {
         Ctx::from_sys(&foremain_sys::ctx::Ctx::from_process())
     }
 
-    /// The surroundings a command was given.
+    /// The surroundings a command was given, sharing its user config.
     pub fn from_repo(c: &crate::repo::Ctx) -> Result<Ctx, String> {
-        Ctx::from_sys(&c.sys())
+        Ctx::with_user_config(&c.sys(), c.user_config().clone())
     }
 
     /// A command's surroundings as `foremain_sys` reads them.
     pub fn from_sys(sys: &foremain_sys::ctx::Ctx) -> Result<Ctx, String> {
+        Ctx::with_user_config(sys, crate::user_config::load(&sys.vars))
+    }
+
+    fn with_user_config(
+        sys: &foremain_sys::ctx::Ctx,
+        user: crate::user_config::Loaded,
+    ) -> Result<Ctx, String> {
         let env = Env::from_ctx(sys);
         let home = env.home().map_err(|e| format!("{e}\nfix: set HOME"))?;
         let state = state::state_dir_in(|k| env.get(k).map(str::to_owned))
             .ok_or("no state directory: set HOME or XDG_STATE_HOME to an absolute path")?;
-        let config = load_config(&crate::user_config::load(&sys.vars))?;
+        let config = load_config(&user)?;
         let machine = machine_name(&env);
         Ok(Ctx {
             home,
@@ -335,7 +344,14 @@ impl Ctx {
             machine,
             config,
             probe: Box::new(System),
+            user_config: user.into(),
         })
+    }
+
+    /// The user config, read once per command.
+    pub fn user_config(&self) -> &crate::user_config::Loaded {
+        self.user_config
+            .get_or_init(|| crate::user_config::load(self.env.vars()))
     }
 
     /// `~/.claude`.
@@ -528,6 +544,7 @@ mod tests {
             machine: "host-a".into(),
             config: SessionsConfig::default(),
             probe: Box::new(System),
+            user_config: std::sync::OnceLock::new(),
         }
     }
 
@@ -562,5 +579,37 @@ mod tests {
             }
             assert_eq!((c.codex(), c.pi()), (codex, pi));
         }
+    }
+
+    #[test]
+    fn a_command_reads_the_user_config_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let home_s = home.to_str().unwrap();
+        let file = home.join(".config/foremain/config.yaml");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let days = |n: u32| std::fs::write(&file, format!("retention:\n  days: {n}\n")).unwrap();
+        let fresh = || {
+            crate::user_config::load(&foremain_sys::ctx::Vars::from_pairs([("HOME", home_s)]))
+                .or_default()
+        };
+
+        days(7);
+        let c = ctx(home, &[("HOME", home_s)]);
+        let first = c.user_config();
+        let seven = first.or_default();
+        days(9);
+        assert!(std::ptr::eq(first, c.user_config()));
+        assert_eq!(c.user_config().or_default(), seven);
+        assert_ne!(fresh(), seven);
+
+        let rctx =
+            crate::repo::Ctx::from_sys(foremain_sys::ctx::Ctx::from_pairs([("HOME", home_s)]));
+        let nine = rctx.user_config().or_default();
+        days(7);
+        let s = Ctx::from_repo(&rctx).unwrap();
+        assert!(std::ptr::eq(s.user_config(), s.user_config()));
+        assert_eq!(s.user_config().or_default(), nine);
+        assert_eq!(fresh(), seven);
     }
 }

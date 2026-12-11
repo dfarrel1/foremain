@@ -107,6 +107,7 @@ fn ctx(w: &World, lines: &str) -> Ctx {
             alive: w.alive.clone(),
             lines: lines.into(),
         }),
+        user_config: std::sync::OnceLock::new(),
     }
 }
 

@@ -982,6 +982,7 @@ fn clone_ctx(c: &Ctx) -> Ctx {
         machine: c.machine.clone(),
         config: c.config.clone(),
         probe: Box::new(ctx::System),
+        user_config: c.user_config.clone(),
     }
 }
 

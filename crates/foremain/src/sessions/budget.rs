@@ -279,7 +279,7 @@ pub fn recorded_roles(ctx: &Ctx) -> BTreeMap<String, Role> {
 pub fn list(ctx: &Ctx) -> Vec<Row> {
     let tx = collect::Transcripts::all(ctx);
     let roles = recorded_roles(ctx);
-    let ceilings = Ceilings::from_config(&crate::user_config::load(ctx.env.vars()).or_default());
+    let ceilings = Ceilings::from_config(&ctx.user_config().or_default());
     let mut rows: Vec<Row> = collect::snapshot(ctx)
         .into_iter()
         .map(|r| {

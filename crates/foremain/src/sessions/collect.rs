@@ -567,6 +567,7 @@ mod tests {
             machine: "host-a".into(),
             config: crate::sessions::ctx::SessionsConfig::default(),
             probe: Box::new(Booted(4000)),
+            user_config: std::sync::OnceLock::new(),
         };
         let live: Vec<String> = claude_live(&ctx).into_keys().collect();
         assert_eq!(live, ["after"]);
@@ -603,6 +604,7 @@ mod tests {
             machine: "host-a".into(),
             config: crate::sessions::ctx::SessionsConfig::default(),
             probe: Box::new(Booted(0)),
+            user_config: std::sync::OnceLock::new(),
         };
         let claude = claude_transcripts(&ctx);
         assert_eq!(claude.keys().collect::<Vec<_>>(), ["s1", "s3"]);

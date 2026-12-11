@@ -375,7 +375,7 @@ pub fn run_fleet(
 ) -> Result<FleetRun, String> {
     let ctx = crate::sessions::ctx::Ctx::from_process()?;
     let config_dir = ctx.env.paths().config().ok();
-    let mut exec = exec_targets(&crate::user_config::load(ctx.env.vars()).or_default());
+    let mut exec = exec_targets(&ctx.user_config().or_default());
     for e in extra_exec {
         let (k, v) = e
             .split_once('=')
