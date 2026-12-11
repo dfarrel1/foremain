@@ -73,6 +73,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         depth: (0, 4),
         session_id: crate::transcripts::codex_id_from_name,
     }),
+    delivery: Some(crate::harness::DeliveryHook {
+        format: crate::harness::DeliveryFormat::Plain,
+        extra_session_start_events: &[],
+        first_turn_starts_session: false,
+    }),
 };
 
 /// The Codex version whose hook format this adapter targets.

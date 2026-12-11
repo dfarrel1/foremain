@@ -12,10 +12,10 @@
 
 use std::path::{Path, PathBuf};
 
+use foremain_adapters::HarnessExt;
 use foremain_core::bus::INTERNAL;
 use foremain_core::bus::time::format_ts;
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::env::Env;
 use crate::file::{Bus, Layout, Record};
@@ -25,24 +25,20 @@ use crate::ops::{FRAMING, external_block, render_event};
 
 pub use foremain_core::harness::Harness;
 
-/// The harnesses whose hook output format delivery knows, in the order its
-/// messages list them.
-pub const DELIVERS: [Harness; 5] = [
-    Harness::ClaudeCode,
-    Harness::Codex,
-    Harness::Gemini,
-    Harness::Hermes,
-    Harness::Pi,
-];
-
-/// The harness named `s`, when delivery knows its output format.
+/// The harness named `s`, when its adapter has a delivery hook.
 pub fn harness(s: &str) -> Option<Harness> {
-    Harness::parse(s).filter(|h| DELIVERS.contains(h))
+    Harness::parse(s).filter(|h| h.delivery().is_some())
 }
 
-/// The names [`harness`] accepts.
+/// The names [`harness`] accepts, sorted.
 pub fn names() -> Vec<&'static str> {
-    DELIVERS.iter().map(|h| h.name()).collect()
+    let mut names: Vec<&'static str> = Harness::ALL
+        .into_iter()
+        .filter(|h| h.delivery().is_some())
+        .map(Harness::name)
+        .collect();
+    names.sort_unstable();
+    names
 }
 
 /// The part of the hook JSON delivery reads. Claude Code, Codex, Gemini CLI,
@@ -150,9 +146,9 @@ pub fn deliver(
     } else {
         PathBuf::from(&hin.cwd)
     };
+    let hook = harness.delivery();
     let session_start = hin.hook_event_name == "SessionStart"
-        || (harness == Harness::Hermes
-            && (hin.hook_event_name == "on_session_start" || hin.extra.is_first_turn));
+        || hook.is_some_and(|k| k.starts_session(&hin.hook_event_name, hin.extra.is_first_turn));
     let text = deliver_text(
         env,
         explicit_bus,
@@ -165,21 +161,12 @@ pub fn deliver(
     if text.is_empty() {
         return d;
     }
-    d.output = match harness {
-        Harness::ClaudeCode | Harness::Codex | Harness::Pi => text,
-        Harness::Antigravity => {
-            d.errors
-                .push("deliver: antigravity has no delivery hook format".into());
-            return d;
-        }
-        // The "context" string is added to the turn's user message.
-        Harness::Hermes => format!("{}\n", json!({ "context": text })),
-        // The CLI rejects any other text on standard output.
-        Harness::Gemini => format!(
-            "{}\n",
-            json!({"hookSpecificOutput": {"hookEventName": hin.hook_event_name, "additionalContext": text}})
-        ),
+    let Some(hook) = hook else {
+        d.errors
+            .push(format!("deliver: {harness} has no delivery hook format"));
+        return d;
     };
+    d.output = hook.wrap(&hin.hook_event_name, text);
     d
 }
 

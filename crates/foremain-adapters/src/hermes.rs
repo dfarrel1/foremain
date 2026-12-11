@@ -62,6 +62,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     launch: None,
     project_instructions: &["AGENTS.md"],
     transcript_dir: None,
+    delivery: Some(crate::harness::DeliveryHook {
+        format: crate::harness::DeliveryFormat::HermesContext,
+        extra_session_start_events: &["on_session_start"],
+        first_turn_starts_session: true,
+    }),
 };
 
 /// The Hermes Agent version whose hook format this adapter targets.

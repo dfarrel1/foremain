@@ -61,6 +61,56 @@ pub struct TranscriptDir {
     pub session_id: fn(&str) -> Option<&str>,
 }
 
+/// The hook that puts bus events into a session's context: which hook
+/// events start a session, and how the hook's output wraps the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeliveryHook {
+    /// How the hook's standard output carries the text.
+    pub format: DeliveryFormat,
+    /// Hook events, besides `SessionStart`, that start a session.
+    pub extra_session_start_events: &'static [&'static str],
+    /// Whether a hook input marked as the session's first turn starts a
+    /// session.
+    pub first_turn_starts_session: bool,
+}
+
+impl DeliveryHook {
+    /// Whether `event`, or a first turn, starts a session by this hook's
+    /// own rule (`SessionStart` does for every harness).
+    pub fn starts_session(&self, event: &str, first_turn: bool) -> bool {
+        self.extra_session_start_events.contains(&event)
+            || (self.first_turn_starts_session && first_turn)
+    }
+
+    /// `text` as the hook prints it for hook event `event`.
+    pub fn wrap(&self, event: &str, text: String) -> String {
+        match self.format {
+            DeliveryFormat::Plain => text,
+            DeliveryFormat::HermesContext => {
+                format!("{}\n", serde_json::json!({ "context": text }))
+            }
+            DeliveryFormat::GeminiAdditionalContext => format!(
+                "{}\n",
+                serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}})
+            ),
+        }
+    }
+}
+
+/// How a delivery hook's standard output carries the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryFormat {
+    /// The text as is.
+    Plain,
+    /// `{"context": text}` and a newline; the string is added to the turn's
+    /// user message.
+    HermesContext,
+    /// `{"hookSpecificOutput": {"hookEventName": event, "additionalContext":
+    /// text}}` and a newline; the CLI rejects any other text on standard
+    /// output.
+    GeminiAdditionalContext,
+}
+
 /// A harness's per-session temp root from a variable lookup and the user id.
 pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
 
@@ -105,6 +155,9 @@ pub struct HarnessSpec {
     /// Where the harness keeps its session files; `None` where foremAIn has
     /// no reader for them (design 4.5).
     pub transcript_dir: Option<TranscriptDir>,
+    /// The hook that delivers bus events into a session; `None` where the
+    /// harness has no hook output foremAIn can deliver through.
+    pub delivery: Option<DeliveryHook>,
 }
 
 /// The spec of `h`'s adapter.
@@ -185,6 +238,9 @@ pub trait HarnessExt: Copy {
     /// configuration directory `config_dir`; `None` where foremAIn has no
     /// reader for them.
     fn transcript_dir(self, config_dir: &Path) -> Option<PathBuf>;
+    /// The hook that delivers bus events into a session; `None` where the
+    /// harness has none.
+    fn delivery(self) -> Option<DeliveryHook>;
 }
 
 impl HarnessExt for Harness {
@@ -240,6 +296,10 @@ impl HarnessExt for Harness {
         spec(self)
             .transcript_dir
             .map(|t| config_dir.join(t.under_config))
+    }
+
+    fn delivery(self) -> Option<DeliveryHook> {
+        spec(self).delivery
     }
 }
 
@@ -325,6 +385,57 @@ mod tests {
                 "{h}: a transcript directory goes with a reader"
             );
         }
+    }
+
+    #[test]
+    fn delivery_hooks_start_sessions_and_wrap_as_each_harness_reads() {
+        let plain = DeliveryHook {
+            format: DeliveryFormat::Plain,
+            extra_session_start_events: &[],
+            first_turn_starts_session: false,
+        };
+        assert_eq!(Harness::ClaudeCode.delivery(), Some(plain));
+        assert_eq!(Harness::Codex.delivery(), Some(plain));
+        assert_eq!(Harness::Pi.delivery(), Some(plain));
+        assert_eq!(
+            Harness::Gemini.delivery(),
+            Some(DeliveryHook {
+                format: DeliveryFormat::GeminiAdditionalContext,
+                ..plain
+            })
+        );
+        assert_eq!(
+            Harness::Hermes.delivery(),
+            Some(DeliveryHook {
+                format: DeliveryFormat::HermesContext,
+                extra_session_start_events: &["on_session_start"],
+                first_turn_starts_session: true,
+            })
+        );
+        assert_eq!(Harness::Antigravity.delivery(), None);
+
+        // Only Hermes adds session starts: its own event, or a first turn.
+        for h in Harness::ALL {
+            let Some(d) = h.delivery() else { continue };
+            let hermes = h == Harness::Hermes;
+            assert_eq!(d.starts_session("on_session_start", false), hermes, "{h}");
+            assert_eq!(d.starts_session("UserPromptSubmit", true), hermes, "{h}");
+            assert!(!d.starts_session("UserPromptSubmit", false), "{h}");
+        }
+
+        let wrap = |h: Harness| {
+            h.delivery()
+                .unwrap()
+                .wrap("BeforeAgent", "a \"b\"\n".into())
+        };
+        for h in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+            assert_eq!(wrap(h), "a \"b\"\n", "{h}");
+        }
+        assert_eq!(wrap(Harness::Hermes), "{\"context\":\"a \\\"b\\\"\\n\"}\n");
+        assert_eq!(
+            wrap(Harness::Gemini),
+            "{\"hookSpecificOutput\":{\"additionalContext\":\"a \\\"b\\\"\\n\",\"hookEventName\":\"BeforeAgent\"}}\n"
+        );
     }
 
     #[test]
