@@ -6,8 +6,8 @@
 use foremain_adapters::{FileState, hermes};
 
 use super::{
-    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, read_state, refuse,
-    repo_root, run_changes, say_status,
+    AGENTS_MD, ArgMatches, FileChange, Path, PathBuf, managed_change, managed_status, read_state,
+    refuse, repo_root, run_changes, say_status,
 };
 
 /// Everything `adapter <verb> hermes` works from.
@@ -67,7 +67,7 @@ pub(super) fn hermes_changes(
     let config = read_state(p.config.clone())?;
     let changes = vec![
         hermes::config_change(&config, install, &p.params)?,
-        agents_change(root, "hermes", install)?,
+        managed_change(root.join(AGENTS_MD), "hermes", install)?,
     ];
     let notes = if install {
         hermes::config_notes(&config, &p.params)
@@ -86,7 +86,7 @@ pub(super) fn hermes_status(p: &HermesPlan, root: &Path, io: &mut crate::repo::I
             false
         }
     };
-    ok &= agents_status(root, "hermes", io);
+    ok &= managed_status(&root.join(AGENTS_MD), "hermes", io);
     crate::say!(
         io.out,
         "hermes: profile {} is session {}; bus: {}",

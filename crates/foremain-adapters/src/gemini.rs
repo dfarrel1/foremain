@@ -21,12 +21,14 @@
 //! `systemMessage`; sending the agent back from `AfterAgent` is
 //! `{"decision":"deny","reason":...}`.
 
+use std::path::PathBuf;
+
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::Value;
 
 use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
-use crate::files::{self, FileChange, FileState, Status};
+use crate::files::{self, FileChange, FileState, FileWiring, Place, Scope, Status, WiredFile};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Gemini.name();
@@ -55,7 +57,34 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: false,
     account_dirs: None,
     session_account: None,
+    wiring: crate::harness::Wiring::Files(WIRING),
 };
+
+/// How `adapter install|uninstall|status gemini` wires Gemini CLI:
+/// `settings.json`, and in a repository the `GEMINI.md` block.
+pub const WIRING: FileWiring = FileWiring {
+    files: &[WiredFile {
+        scopes: &[Scope::Project, Scope::User],
+        path: settings_path,
+        change: |f, s| files::without_note(settings_change(f, s.install)),
+        status: |f, _| settings_status(f),
+        unreadable_is_absent: false,
+    }],
+    instructions: Some("GEMINI.md"),
+    needs_repository: "Gemini CLI project hooks and GEMINI.md live at a repository's root",
+    needs_repository_fix: "run inside the repository, pass --repo <dir>, or pass --user",
+    installed_note: None,
+    status_note: None,
+};
+
+/// `settings.json` under the repository's root, or with `--user` under the
+/// home directory.
+fn settings_path(p: &Place<'_>) -> Result<PathBuf, String> {
+    match p.root {
+        Some(r) => Ok(r.join(SETTINGS_FILE)),
+        None => Ok(p.home()?.join(SETTINGS_FILE)),
+    }
+}
 
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)
 /// and tool names this adapter follows.

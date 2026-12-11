@@ -30,12 +30,14 @@
 //! `{"decision":"block","reason":...}`, which Codex turns into a
 //! continuation prompt.
 
+use std::path::PathBuf;
+
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::Value;
 
 use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
-use crate::files::{self, FileChange, FileState, Status};
+use crate::files::{self, FileChange, FileState, FileWiring, Place, Scope, Status, WiredFile};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Codex.name();
@@ -90,7 +92,47 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: true,
     account_dirs: Some(".codex-acct-"),
     session_account: Some("codex"),
+    wiring: crate::harness::Wiring::Files(WIRING),
 };
+
+/// How `adapter install|uninstall|status codex` wires Codex: `hooks.json`,
+/// and in a repository the `AGENTS.md` block. User-level install writes no
+/// instruction block (skills reach Codex through `~/.agents/skills`).
+pub const WIRING: FileWiring = FileWiring {
+    files: &[WiredFile {
+        scopes: &[Scope::Project, Scope::User],
+        path: hooks_path,
+        change: |f, s| files::without_note(hooks_change(f, s.install)),
+        status: |f, _| hooks_status(f),
+        unreadable_is_absent: false,
+    }],
+    instructions: Some("AGENTS.md"),
+    needs_repository: "Codex project hooks and AGENTS.md live at a repository's root",
+    needs_repository_fix: "run inside the repository, pass --repo <dir>, or pass --user for ~/.codex/hooks.json",
+    installed_note: Some(TRUST_NOTE),
+    status_note: Some(status_note),
+};
+
+/// What Codex asks before foremAIn's hooks run. foremAIn never bypasses it.
+pub const TRUST_NOTE: &str = "Codex runs these hooks only after you trust them: start codex and approve them with /hooks (a project's hooks also need the project trusted). foremAIn never passes --dangerously-bypass-hook-trust.";
+
+/// The line `adapter status codex` ends with.
+fn status_note() -> String {
+    format!("codex: hook format targeted: Codex {TARGET_VERSION}; {TRUST_NOTE}")
+}
+
+/// The hooks file: the project's `.codex/hooks.json`, or with `--user`
+/// `$CODEX_HOME/hooks.json` (`~/.codex` when `CODEX_HOME` is unset).
+fn hooks_path(p: &Place<'_>) -> Result<PathBuf, String> {
+    if let Some(r) = p.root {
+        return Ok(r.join(PROJECT_HOOKS_FILE));
+    }
+    let home = match p.var("CODEX_HOME") {
+        Some(h) => PathBuf::from(h),
+        None => p.home()?.join(".codex"),
+    };
+    Ok(home.join(USER_HOOKS_FILE))
+}
 
 /// A `foremain review` turn: the sandbox is `read-only`.
 fn review_argv(t: &crate::harness::ReviewTurn<'_>) -> Vec<String> {

@@ -10,9 +10,7 @@ use std::path::Path;
 /// Files that still call `std::env::var` or `std::env::var_os`, and how many
 /// times.
 const ALLOWED: &[(&str, usize)] = &[
-    ("adapter_cmd/codex.rs", 1),
-    ("adapter_cmd/doctor.rs", 3),
-    ("adapter_cmd/gemini.rs", 1),
+    ("adapter_cmd/doctor.rs", 1),
     ("adapter_cmd/git.rs", 3),
     ("adapter_cmd/hermes.rs", 2),
     ("adapter_cmd/pi.rs", 2),

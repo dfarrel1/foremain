@@ -18,11 +18,11 @@ pub mod pi;
 pub mod t3code;
 pub mod transcripts;
 
-pub use files::{FileChange, FileState, Status};
+pub use files::{FileChange, FileState, FileWiring, Place, Scope, Status, Step, WiredFile};
 pub use harness::{
     DeliveryFormat, DeliveryHook, DrivenTurn, Harness, HarnessExt, HarnessSpec, LoopTurn, PLANNED,
-    ReviewTurn, TranscriptDir, TranscriptKind, TranscriptRoots, parse_named, program_for, spec,
-    startable,
+    ReviewTurn, TranscriptDir, TranscriptKind, TranscriptRoots, Wiring, parse_named, program_for,
+    spec, startable,
 };
 
 /// What a hook prints and how it exits.

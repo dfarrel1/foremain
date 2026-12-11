@@ -162,9 +162,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["install", "uninstall", "status"],
         command: |_| adapter_cmd::command(),
         // skills_install still prints to standard output (#140 changes it).
-        run: |m, _, _| {
+        run: |m, ctx, _| {
             Code::Process(ExitCode::from(repo::with_process_io(|io| {
-                adapter_cmd::run(m, io)
+                adapter_cmd::run(m, ctx, io)
             })))
         },
     },

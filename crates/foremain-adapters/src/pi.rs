@@ -69,6 +69,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: false,
     account_dirs: None,
     session_account: None,
+    wiring: crate::harness::Wiring::Command,
 };
 
 /// The pi version whose extension API this adapter targets.
