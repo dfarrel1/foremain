@@ -54,6 +54,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         depth: (1, 1),
         session_id: crate::transcripts::pi_id_from_name,
     }),
+    delivery: Some(crate::harness::DeliveryHook {
+        format: crate::harness::DeliveryFormat::Plain,
+        extra_session_start_events: &[],
+        first_turn_starts_session: false,
+    }),
 };
 
 /// The pi version whose extension API this adapter targets.

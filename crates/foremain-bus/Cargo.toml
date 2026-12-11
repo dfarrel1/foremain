@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+foremain-adapters.workspace = true
 foremain-core.workspace = true
 foremain-git.workspace = true
 foremain-sys.workspace = true

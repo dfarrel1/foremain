@@ -1359,6 +1359,7 @@ name = "foremain-bus"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "foremain-adapters",
  "foremain-core",
  "foremain-git",
  "foremain-sys",

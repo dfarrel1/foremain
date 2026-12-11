@@ -18,8 +18,8 @@ pub mod t3code;
 pub mod transcripts;
 
 pub use harness::{
-    Harness, HarnessExt, HarnessSpec, PLANNED, TranscriptDir, TranscriptKind, parse_named,
-    program_for, spec, startable,
+    DeliveryFormat, DeliveryHook, Harness, HarnessExt, HarnessSpec, PLANNED, TranscriptDir,
+    TranscriptKind, parse_named, program_for, spec, startable,
 };
 
 /// What a hook prints and how it exits.

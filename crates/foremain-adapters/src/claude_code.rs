@@ -64,6 +64,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         depth: (1, 1),
         session_id: crate::transcripts::claude_id_from_name,
     }),
+    delivery: Some(crate::harness::DeliveryHook {
+        format: crate::harness::DeliveryFormat::Plain,
+        extra_session_start_events: &[],
+        first_turn_starts_session: false,
+    }),
 };
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
