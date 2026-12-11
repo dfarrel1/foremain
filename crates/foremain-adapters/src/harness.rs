@@ -576,8 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn review_loop_and_driven_argvs_are_each_harness_own() {
-        use foremain_core::drive::Mode;
+    fn review_argvs_are_each_harness_own() {
         let launch = |h: Harness| spec(h).launch.unwrap();
         let review = |h: Harness, model: Option<&str>| {
             (launch(h).review)(&ReviewTurn {
@@ -627,7 +626,11 @@ mod tests {
         });
         assert_eq!(alt[0], "/bin/x");
         assert_eq!(alt.last().map(String::as_str), Some("P"));
+    }
 
+    #[test]
+    fn loop_argvs_are_each_harness_own() {
+        let launch = |h: Harness| spec(h).launch.unwrap();
         let lp = |h: Harness| {
             (launch(h).loop_turn)(&LoopTurn {
                 program: None,
@@ -664,7 +667,12 @@ mod tests {
                 "P"
             ]
         );
+    }
 
+    #[test]
+    fn driven_argvs_are_each_harness_own() {
+        use foremain_core::drive::Mode;
+        let launch = |h: Harness| spec(h).launch.unwrap();
         let driven = |h: Harness, mode: Mode, resume: bool| {
             (launch(h).driven)(&DrivenTurn {
                 mode,
