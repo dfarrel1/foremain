@@ -66,6 +66,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
             ]
         },
         interactive: |_| vec!["codex".into()],
+        review: review_argv,
+        loop_turn: loop_argv,
+        driven: driven_argv,
+        driven_resumes: false,
     }),
     project_instructions: &["AGENTS.md"],
     transcript_dir: Some(crate::harness::TranscriptDir {
@@ -78,7 +82,61 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         extra_session_start_events: &[],
         first_turn_starts_session: false,
     }),
+    claude_shaped_hook_input: true,
+    account_dirs: Some(".codex-acct-"),
+    session_account: Some("codex"),
 };
+
+/// A `foremain review` turn: the sandbox is `read-only`.
+fn review_argv(t: &crate::harness::ReviewTurn<'_>) -> Vec<String> {
+    let mut v: Vec<String> = vec![
+        t.program.unwrap_or("codex").into(),
+        "exec".into(),
+        "--sandbox".into(),
+        "read-only".into(),
+        "--ephemeral".into(),
+        "-C".into(),
+        t.dir.display().to_string(),
+    ];
+    if let Some(m) = t.model {
+        v.extend(["-m".into(), m.into()]);
+    }
+    v.push(t.prompt.into());
+    v
+}
+
+/// A `foremain loop` turn: the sandbox is `workspace-write`.
+fn loop_argv(t: &crate::harness::LoopTurn<'_>) -> Vec<String> {
+    vec![
+        t.program.unwrap_or("codex").into(),
+        "exec".into(),
+        "--sandbox".into(),
+        "workspace-write".into(),
+        "--ephemeral".into(),
+        "-C".into(),
+        t.dir.display().to_string(),
+        t.prompt.into(),
+    ]
+}
+
+/// A driven turn: `workspace-write` for edits, else `read-only`. It starts
+/// afresh each time; Codex sessions are not resumed.
+fn driven_argv(t: &crate::harness::DrivenTurn<'_>) -> Vec<String> {
+    let sandbox = if t.mode == foremain_core::drive::Mode::Edits {
+        "workspace-write"
+    } else {
+        "read-only"
+    };
+    vec![
+        "codex".into(),
+        "exec".into(),
+        "--sandbox".into(),
+        sandbox.into(),
+        "-C".into(),
+        t.dir.into(),
+        t.text.into(),
+    ]
+}
 
 /// The Codex version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.172";

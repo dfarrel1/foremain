@@ -468,8 +468,9 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             cpu: 0.0,
             rss: 0,
             waiting_for: None,
-            // Codex has one account per CODEX_HOME; its name in the accounts view.
-            account: (rec.harness == "codex").then(|| "codex".to_owned()),
+            account: Harness::parse(&rec.harness)
+                .and_then(|h| h.session_account())
+                .map(str::to_owned),
             tab,
             note: None,
             waits,

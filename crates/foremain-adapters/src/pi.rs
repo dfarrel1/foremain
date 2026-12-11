@@ -59,6 +59,9 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         extra_session_start_events: &[],
         first_turn_starts_session: false,
     }),
+    claude_shaped_hook_input: false,
+    account_dirs: None,
+    session_account: None,
 };
 
 /// The pi version whose extension API this adapter targets.

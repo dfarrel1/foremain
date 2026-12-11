@@ -20,6 +20,7 @@ use std::process::Stdio;
 
 use base64::Engine;
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_adapters::{DrivenTurn, Harness, HarnessExt, spec};
 use foremain_bus::env::Env;
 use foremain_core::bus::Trust;
 use foremain_core::drive::{
@@ -803,16 +804,18 @@ fn approve(env: &Env, dir: &Path, a: &ArgMatches, now: i64) -> Result<String, St
     Ok(format!("drive: {msg}"))
 }
 
+/// Why `harness` cannot be driven: foremAIn keeps no accounts for it or
+/// cannot start it.
+fn not_drivable(harness: &str) -> String {
+    format!("harness {harness} cannot be driven yet")
+}
+
 /// The config directory of an account on this computer.
 fn account_dir(env: &Env, harness: &str, account: &str) -> Result<PathBuf, String> {
     let home = env.home().map_err(|e| e.to_string())?;
-    let p = match (harness, account) {
-        ("claude-code", "default") => home.join(".claude"),
-        ("claude-code", n) => home.join(format!(".claude-acct-{n}")),
-        ("codex", "default") => home.join(".codex"),
-        ("codex", n) => home.join(format!(".codex-acct-{n}")),
-        (h, _) => return Err(format!("harness {h} cannot be driven yet")),
-    };
+    let p = Harness::parse(harness)
+        .and_then(|h| h.account_dir(&home, account))
+        .ok_or_else(|| not_drivable(harness))?;
     if !p.is_dir() {
         return Err(format!(
             "account {account} has no config directory on this computer"
@@ -842,7 +845,10 @@ fn act(env: &Env, a: &Allowed, bus: Option<&str>) -> Result<serde_json::Value, S
             };
             if d.state != "running" {
                 json!({"ok": false, "code": "SessionEnded", "why": format!("session {id} is {}", d.state)})
-            } else if d.harness == "claude-code" {
+            } else if Harness::parse(&d.harness)
+                .and_then(|h| spec(h).launch)
+                .is_some_and(|l| l.driven_resumes)
+            {
                 d.queue.push(a.brief.clone().unwrap_or_default());
                 json!({"ok": true, "session": id, "queued": d.queue.len()})
             } else {
@@ -928,7 +934,7 @@ fn start(env: &Env, a: &Allowed, sd: &Path) -> Result<Driven, String> {
     let budget = a.max_budget_usd.unwrap_or(0.0);
     let hs = uuid_from(&a.nonce);
     let brief = framed(&a.principal, a.brief.as_deref().unwrap_or(""));
-    let argv = harness_argv(&harness, mode, turns, budget, &hs, &wt, &brief, false);
+    let argv = harness_argv(&harness, mode, turns, budget, &hs, &wt, &brief, false)?;
     let pid = spawn(
         &argv,
         &wt,
@@ -955,7 +961,8 @@ fn start(env: &Env, a: &Allowed, sd: &Path) -> Result<Driven, String> {
     })
 }
 
-/// The headless command line. No mode here skips permission checks.
+/// The headless command line, from the harness's spec. No mode here skips
+/// permission checks.
 #[allow(clippy::too_many_arguments)]
 fn harness_argv(
     harness: &str,
@@ -966,45 +973,19 @@ fn harness_argv(
     wt: &str,
     text: &str,
     resume: bool,
-) -> Vec<String> {
-    let s = |x: &str| x.to_owned();
-    if harness == "codex" {
-        let sandbox = if mode == Mode::Edits {
-            "workspace-write"
-        } else {
-            "read-only"
-        };
-        return vec![
-            s("codex"),
-            s("exec"),
-            s("--sandbox"),
-            s(sandbox),
-            s("-C"),
-            s(wt),
-            s(text),
-        ];
-    }
-    let pm = match mode {
-        Mode::Plan => "plan",
-        Mode::Ask => "default",
-        Mode::Edits => "acceptEdits",
-    };
-    let mut v = vec![s("claude"), s("-p")];
-    if resume {
-        v.extend([s("--resume"), s(hs)]);
-    } else {
-        v.extend([s("--session-id"), s(hs)]);
-    }
-    v.extend([
-        s("--permission-mode"),
-        s(pm),
-        s("--max-turns"),
-        turns.to_string(),
-        s("--max-budget-usd"),
-        budget.to_string(),
-        s(text),
-    ]);
-    v
+) -> Result<Vec<String>, String> {
+    let launch = Harness::parse(harness)
+        .and_then(|h| spec(h).launch)
+        .ok_or_else(|| not_drivable(harness))?;
+    Ok((launch.driven)(&DrivenTurn {
+        mode,
+        max_turns: turns,
+        max_budget_usd: budget,
+        session: hs,
+        dir: wt,
+        text,
+        resume,
+    }))
 }
 
 fn spawn(
@@ -1016,6 +997,10 @@ fn spawn(
     log: &Path,
 ) -> Result<u32, String> {
     use std::os::unix::process::CommandExt;
+    let var = Harness::parse(harness)
+        .and_then(|h| spec(h).config_dir)
+        .ok_or_else(|| not_drivable(harness))?
+        .var;
     let logf = state::open_log(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let errf = logf.try_clone().map_err(|e| e.to_string())?;
     let mut c = std::process::Command::new(&argv[0]);
@@ -1028,11 +1013,7 @@ fn spawn(
         .stdout(logf)
         .stderr(errf)
         .process_group(0);
-    if harness == "codex" {
-        c.env("CODEX_HOME", config);
-    } else {
-        c.env("CLAUDE_CONFIG_DIR", config);
-    }
+    c.env(var, config);
     let child = c.spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
     Ok(child.id())
 }
@@ -1096,7 +1077,7 @@ fn poll(env: &Env, dir: &Path, bus: Option<&str>) -> Result<Vec<String>, String>
             &d.worktree,
             &framed(&d.principal, &text),
             true,
-        );
+        )?;
         let config = account_dir(env, &d.harness, &d.account)?;
         d.pid = spawn(
             &argv,
