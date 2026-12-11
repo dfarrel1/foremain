@@ -53,13 +53,18 @@ pub fn pretty_json(v: &Value) -> String {
     s
 }
 
+/// `text` parsed as JSON. The error names `path`.
+pub fn parse_json(path: &Path, text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))
+}
+
 /// `text` parsed as JSON; blank text is an empty object. The error names
 /// `path`.
 pub fn parse_json_or_empty(path: &Path, text: &str) -> Result<Value, String> {
     if text.trim().is_empty() {
         return Ok(serde_json::json!({}));
     }
-    serde_json::from_str(text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))
+    parse_json(path, text)
 }
 
 /// The text a JSON config file has after a step that left `doc`: the file's
@@ -105,11 +110,12 @@ pub(crate) fn json_change<T>(
     Ok((change, merged))
 }
 
-/// The status line of a JSON hooks file (`<path>: N of M events wired`, its
-/// parse error, or `<path>: absent`), and the parsed document when there is
-/// one.
+/// The status line of a JSON hooks file read with `parse` (`<path>: N of M
+/// events wired`, its parse error, or `<path>: absent`), and the parsed
+/// document when there is one.
 pub(crate) fn wired_status(
     file: &FileState,
+    parse: fn(&Path, &str) -> Result<Value, String>,
     wired: fn(&Value) -> (Vec<&'static str>, Vec<&'static str>),
 ) -> (Status, Option<Value>) {
     let Some(text) = &file.text else {
@@ -122,7 +128,7 @@ pub(crate) fn wired_status(
             None,
         );
     };
-    match parse_json_or_empty(&file.path, text) {
+    match parse(&file.path, text) {
         Ok(doc) => {
             let (have, lack) = wired(&doc);
             let line = format!(
@@ -164,6 +170,17 @@ mod tests {
             serde_json::json!({})
         );
         let e = parse_json_or_empty(p, "{").unwrap_err();
+        assert!(e.starts_with("/r/x.json is not valid JSON: "), "{e}");
+    }
+
+    #[test]
+    fn parse_json_refuses_blank_text_with_the_same_error_shape() {
+        let p = Path::new("/r/x.json");
+        assert_eq!(
+            parse_json(p, "{\"a\":1}").unwrap(),
+            serde_json::json!({"a": 1})
+        );
+        let e = parse_json(p, "").unwrap_err();
         assert!(e.starts_with("/r/x.json is not valid JSON: "), "{e}");
     }
 
