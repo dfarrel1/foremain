@@ -56,6 +56,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
             ]
         },
         interactive: |name| vec!["claude".into(), "--name".into(), name.into()],
+        review: review_argv,
+        loop_turn: loop_argv,
+        driven: driven_argv,
+        driven_resumes: true,
     }),
     // File names, not hosts. no-personal: allow
     project_instructions: &["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"], // no-personal: allow
@@ -69,7 +73,71 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         extra_session_start_events: &[],
         first_turn_starts_session: false,
     }),
+    claude_shaped_hook_input: true,
+    account_dirs: Some(".claude-acct-"),
+    session_account: None,
 };
+
+/// Tools a headless reviewer gets: reading and searching only.
+pub const REVIEW_TOOLS: &str = "Read,Grep,Glob";
+
+/// A `foremain review` turn: only [`REVIEW_TOOLS`], no MCP servers.
+fn review_argv(t: &crate::harness::ReviewTurn<'_>) -> Vec<String> {
+    let mut v: Vec<String> = vec![
+        t.program.unwrap_or("claude").into(),
+        "-p".into(),
+        "--tools".into(),
+        REVIEW_TOOLS.into(),
+        "--strict-mcp-config".into(),
+        "--max-budget-usd".into(),
+        t.budget.into(),
+    ];
+    if let Some(m) = t.model {
+        v.extend(["--model".into(), m.into()]);
+    }
+    v.push(t.prompt.into());
+    v
+}
+
+/// A `foremain loop` turn: edits accepted without asking.
+fn loop_argv(t: &crate::harness::LoopTurn<'_>) -> Vec<String> {
+    vec![
+        t.program.unwrap_or("claude").into(),
+        "-p".into(),
+        "--permission-mode".into(),
+        "acceptEdits".into(),
+        "--max-budget-usd".into(),
+        t.max_budget_usd.to_string(),
+        "--max-turns".into(),
+        t.max_turns.to_string(),
+        t.prompt.into(),
+    ]
+}
+
+/// A driven turn: the session id is set on the first turn and resumed on
+/// later ones; the mode is a permission mode.
+fn driven_argv(t: &crate::harness::DrivenTurn<'_>) -> Vec<String> {
+    use foremain_core::drive::Mode;
+    let pm = match t.mode {
+        Mode::Plan => "plan",
+        Mode::Ask => "default",
+        Mode::Edits => "acceptEdits",
+    };
+    let session = if t.resume { "--resume" } else { "--session-id" };
+    vec![
+        "claude".into(),
+        "-p".into(),
+        session.into(),
+        t.session.into(),
+        "--permission-mode".into(),
+        pm.into(),
+        "--max-turns".into(),
+        t.max_turns.to_string(),
+        "--max-budget-usd".into(),
+        t.max_budget_usd.to_string(),
+        t.text.into(),
+    ]
+}
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.
 fn scratch_root(env: &dyn Fn(&str) -> Option<String>, uid: u32) -> std::path::PathBuf {

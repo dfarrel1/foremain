@@ -499,7 +499,10 @@ impl Run {
         };
         let headless = matches!(self.program.runner, Runner::Headless(_));
         if headless && m.get_flag("dry-run") {
-            let argv = self.argv(m.get_one::<String>("program").map(String::as_str));
+            let argv = match self.headless_argv(m, io.err) {
+                Ok(a) => a,
+                Err(code) => return code,
+            };
             crate::say!(io.out, "{}", serde_json::Value::from(argv));
             return 0;
         }
@@ -569,7 +572,10 @@ impl Run {
                 );
                 return 0;
             }
-            let argv = self.argv(m.get_one::<String>("program").map(String::as_str));
+            let argv = match self.headless_argv(m, io.err) {
+                Ok(a) => a,
+                Err(code) => return code,
+            };
             let answer = match self.turn(&argv, io) {
                 Ok(a) => a,
                 Err(code) => return code,
@@ -631,32 +637,39 @@ impl Run {
         ))
     }
 
-    fn argv(&self, program: Option<&str>) -> Vec<String> {
+    /// [`Run::argv`] with `--program` applied, or the refusal's exit code
+    /// when foremAIn does not start the runner headless.
+    fn headless_argv(
+        &self,
+        m: &ArgMatches,
+        err: &mut dyn std::io::Write,
+    ) -> Result<Vec<String>, u8> {
+        let runner = self.program.runner.name();
+        self.argv(m.get_one::<String>("program").map(String::as_str))
+            .ok_or_else(|| {
+                refuse(
+                    err,
+                    "run",
+                    &format!("foremain does not start {runner} headless"),
+                    "a headless runner is a harness foremain can start",
+                    "set runner to codex or claude-code in the program file",
+                )
+            })
+    }
+
+    /// The headless runner's command line, from its harness's spec; `None`
+    /// where foremAIn does not start the harness.
+    fn argv(&self, program: Option<&str>) -> Option<Vec<String>> {
+        let launch = foremain_adapters::Harness::parse(self.program.runner.name())
+            .and_then(|h| foremain_adapters::spec(h).launch)?;
         let prompt = prompt(&self.program, &self.name, &self.rows);
-        let s = |x: &str| x.to_owned();
-        match self.program.runner.name() {
-            "codex" => vec![
-                s(program.unwrap_or("codex")),
-                s("exec"),
-                s("--sandbox"),
-                s("workspace-write"),
-                s("--ephemeral"),
-                s("-C"),
-                self.p.top.display().to_string(),
-                prompt,
-            ],
-            _ => vec![
-                s(program.unwrap_or("claude")),
-                s("-p"),
-                s("--permission-mode"),
-                s("acceptEdits"),
-                s("--max-budget-usd"),
-                self.program.max_budget_usd.unwrap_or(0.0).to_string(),
-                s("--max-turns"),
-                self.program.max_turns.unwrap_or(0).to_string(),
-                prompt,
-            ],
-        }
+        Some((launch.loop_turn)(&foremain_adapters::LoopTurn {
+            program,
+            dir: &self.p.top,
+            max_budget_usd: self.program.max_budget_usd.unwrap_or(0.0),
+            max_turns: self.program.max_turns.unwrap_or(0),
+            prompt: &prompt,
+        }))
     }
 
     fn baseline(&mut self, io: &mut crate::repo::Io<'_>) -> Result<(), (String, String, String)> {

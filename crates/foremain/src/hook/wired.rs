@@ -18,15 +18,19 @@ fn bus_env(run: &Run) -> BusEnv {
 /// `foremain_bus::deliver`, which formats for the harness and frames the
 /// events as reports from other sessions.
 ///
-/// Claude Code and Codex input goes to delivery as received. For the other
-/// harnesses delivery gets the event in Claude Code's terms, built from what
-/// the adapter parsed (session id after `--session`, directory after
-/// `--repo`), so a hook running outside the project still reads its bus.
+/// Input in Claude Code's terms (Claude Code's and Codex's,
+/// [`foremain_adapters::HarnessSpec::claude_shaped_hook_input`]) goes to
+/// delivery as received. For the other harnesses delivery gets the event in
+/// Claude Code's terms, built from what the adapter parsed (session id after
+/// `--session`, directory after `--repo`), so a hook running outside the
+/// project still reads its bus.
 pub fn bus_deliver(run: &Run, out: &mut Outcome) {
     let env = bus_env(run);
     let policy = Policy::from_env(&env, run.env.now.saturating_mul(1000));
     let synthesized;
-    let input = if matches!(run.harness, "claude-code" | "codex") {
+    let as_received = Harness::parse(run.harness)
+        .is_some_and(|h| foremain_adapters::spec(h).claude_shaped_hook_input);
+    let input = if as_received {
         run.input
     } else {
         synthesized = serde_json::json!({

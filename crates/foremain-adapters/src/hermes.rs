@@ -67,6 +67,9 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         extra_session_start_events: &["on_session_start"],
         first_turn_starts_session: true,
     }),
+    claude_shaped_hook_input: false,
+    account_dirs: None,
+    session_account: None,
 };
 
 /// The Hermes Agent version whose hook format this adapter targets.

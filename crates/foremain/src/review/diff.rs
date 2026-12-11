@@ -28,9 +28,6 @@ const MAX_DIFF: usize = 200 * 1024;
 /// How long one review turn may run.
 const LIMIT: Duration = Duration::from_mins(30);
 
-/// Tools a Claude Code headless reviewer gets: reading and searching only.
-pub const CLAUDE_TOOLS: &str = "Read,Grep,Glob";
-
 /// Exit code when the reviewer's verdict is `not ready` or a finding is a
 /// `must`: the change is not ready, as distinct from the review failing (1).
 pub const NOT_READY: u8 = 2;
@@ -134,9 +131,10 @@ pub fn prompt(base: &str, spec: Option<&str>, stat: &str, diff: &str) -> String 
     p
 }
 
-/// The command line of one review turn. Nothing in it may grant writes:
-/// the Codex sandbox is `read-only`, and Claude Code gets only
-/// [`CLAUDE_TOOLS`] and no MCP servers.
+/// The command line of one review turn, from the harness's spec; `None`
+/// where foremAIn does not start the harness. Nothing in it may grant
+/// writes: the Codex sandbox is `read-only`, and Claude Code gets only
+/// [`foremain_adapters::claude_code::REVIEW_TOOLS`] and no MCP servers.
 pub fn argv(
     harness: &str,
     program: Option<&str>,
@@ -144,33 +142,16 @@ pub fn argv(
     model: Option<&str>,
     budget: &str,
     prompt: &str,
-) -> Vec<String> {
-    let s = |x: &str| x.to_owned();
-    let mut v = match harness {
-        "codex" => vec![
-            s(program.unwrap_or("codex")),
-            s("exec"),
-            s("--sandbox"),
-            s("read-only"),
-            s("--ephemeral"),
-            s("-C"),
-            dir.display().to_string(),
-        ],
-        _ => vec![
-            s(program.unwrap_or("claude")),
-            s("-p"),
-            s("--tools"),
-            s(CLAUDE_TOOLS),
-            s("--strict-mcp-config"),
-            s("--max-budget-usd"),
-            s(budget),
-        ],
-    };
-    if let Some(m) = model {
-        v.extend([s(if harness == "codex" { "-m" } else { "--model" }), s(m)]);
-    }
-    v.push(s(prompt));
-    v
+) -> Option<Vec<String>> {
+    let launch = foremain_adapters::Harness::parse(harness)
+        .and_then(|h| foremain_adapters::spec(h).launch)?;
+    Some((launch.review)(&foremain_adapters::ReviewTurn {
+        program,
+        dir,
+        model,
+        budget,
+        prompt,
+    }))
 }
 
 fn refuse(err: &mut dyn std::io::Write, what: &str, why: &str, fix: &str) -> u8 {
@@ -227,7 +208,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         &stat,
         &diff,
     );
-    let args = argv(
+    let Some(args) = argv(
         harness,
         m.get_one::<String>("program").map(String::as_str),
         &top,
@@ -235,7 +216,14 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         m.get_one::<String>("max-budget-usd")
             .map_or("1", String::as_str),
         &p,
-    );
+    ) else {
+        return refuse(
+            io.err,
+            &format!("foremain does not start {harness} for a review"),
+            "the review runs in a harness foremain can start headless",
+            "pass --harness codex or --harness claude-code",
+        );
+    };
     if m.get_flag("dry-run") {
         crate::say!(io.out, "{}", serde_json::Value::from(args));
         return 0;

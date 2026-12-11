@@ -6,7 +6,7 @@
 //! 3. foremAIn's session registry, for every other harness (Codex, pi,
 //!    Hermes, ...), with the harness's transcript where a reader exists.
 
-use foremain_adapters::{Harness, HarnessExt as _, TranscriptDir};
+use foremain_adapters::{Harness, HarnessExt, TranscriptDir};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -468,8 +468,9 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             cpu: 0.0,
             rss: 0,
             waiting_for: None,
-            // Codex has one account per CODEX_HOME; its name in the accounts view.
-            account: (rec.harness == "codex").then(|| "codex".to_owned()),
+            account: Harness::parse(&rec.harness)
+                .and_then(HarnessExt::session_account)
+                .map(str::to_owned),
             tab,
             note: None,
             waits,

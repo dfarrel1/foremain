@@ -32,8 +32,8 @@ pub struct ConfigDir {
     pub under_home: &'static str,
 }
 
-/// How foremAIn starts the harness itself, for Overwatch and headless
-/// reviews.
+/// How foremAIn starts the harness itself: Overwatch, the headless
+/// reviews, `foremain loop` and `foremain drive`.
 #[derive(Debug, Clone, Copy)]
 pub struct Launch {
     /// The flag that skips the harness's permission prompts.
@@ -44,6 +44,66 @@ pub struct Launch {
     /// The argv of an interactive session with a name, where the harness
     /// names sessions.
     pub interactive: fn(&str) -> Vec<String>,
+    /// The argv of a `foremain review` turn: it reads and searches and can
+    /// change nothing.
+    pub review: fn(&ReviewTurn<'_>) -> Vec<String>,
+    /// The argv of a `foremain loop` turn: it edits the work tree without
+    /// asking.
+    pub loop_turn: fn(&LoopTurn<'_>) -> Vec<String>,
+    /// The argv of a turn `foremain drive` runs for another computer.
+    pub driven: fn(&DrivenTurn<'_>) -> Vec<String>,
+    /// Whether a driven turn with `resume` continues the session, so a
+    /// driven session takes further messages.
+    pub driven_resumes: bool,
+}
+
+/// What a `foremain review` turn is given.
+#[derive(Debug, Clone, Copy)]
+pub struct ReviewTurn<'a> {
+    /// The program started in place of the harness's own.
+    pub program: Option<&'a str>,
+    /// The work tree under review.
+    pub dir: &'a Path,
+    /// The model, where one is named.
+    pub model: Option<&'a str>,
+    /// The spending cap in US dollars, as given on the command line.
+    pub budget: &'a str,
+    /// The prompt.
+    pub prompt: &'a str,
+}
+
+/// What a `foremain loop` turn is given.
+#[derive(Debug, Clone, Copy)]
+pub struct LoopTurn<'a> {
+    /// The program started in place of the harness's own.
+    pub program: Option<&'a str>,
+    /// The loop's work tree.
+    pub dir: &'a Path,
+    /// The spending cap in US dollars.
+    pub max_budget_usd: f64,
+    /// The turn limit.
+    pub max_turns: u32,
+    /// The prompt.
+    pub prompt: &'a str,
+}
+
+/// What a turn `foremain drive` runs is given.
+#[derive(Debug, Clone, Copy)]
+pub struct DrivenTurn<'a> {
+    /// What the turn may do; no mode skips permission checks.
+    pub mode: foremain_core::drive::Mode,
+    /// The turn limit.
+    pub max_turns: u32,
+    /// The spending cap in US dollars.
+    pub max_budget_usd: f64,
+    /// The harness's own session id.
+    pub session: &'a str,
+    /// The worktree the turn runs in.
+    pub dir: &'a str,
+    /// The message.
+    pub text: &'a str,
+    /// Whether the turn continues the session rather than starting it.
+    pub resume: bool,
 }
 
 /// Where a harness keeps its own session files, and how a file names its
@@ -158,6 +218,20 @@ pub struct HarnessSpec {
     /// The hook that delivers bus events into a session; `None` where the
     /// harness has no hook output foremAIn can deliver through.
     pub delivery: Option<DeliveryHook>,
+    /// Whether the harness's hook input names the session, the event and
+    /// the directory as Claude Code's does (`session_id`, a Claude Code
+    /// `hook_event_name`, `cwd`), so bus delivery reads it as received.
+    pub claude_shaped_hook_input: bool,
+    /// What a named account's configuration directory under the home
+    /// directory starts with (`.claude-acct-` for `~/.claude-acct-<name>`);
+    /// the `default` account's is [`ConfigDir::under_home`]. `None` where
+    /// foremAIn keeps no accounts for the harness.
+    pub account_dirs: Option<&'static str>,
+    /// The account every session of the harness shows in the sessions view,
+    /// where the view reads one account per configuration directory
+    /// (Codex: one per `CODEX_HOME`); `None` where a session's account is
+    /// read from the session.
+    pub session_account: Option<&'static str>,
 }
 
 /// The spec of `h`'s adapter.
@@ -241,6 +315,13 @@ pub trait HarnessExt: Copy {
     /// The hook that delivers bus events into a session; `None` where the
     /// harness has none.
     fn delivery(self) -> Option<DeliveryHook>;
+    /// The configuration directory of `account` under `home`: the default
+    /// account's for `default`, else the named account's. `None` where
+    /// foremAIn keeps no accounts for the harness.
+    fn account_dir(self, home: &Path, account: &str) -> Option<PathBuf>;
+    /// The account every session of the harness shows in the sessions view;
+    /// `None` where a session's account is read from the session.
+    fn session_account(self) -> Option<&'static str>;
 }
 
 impl HarnessExt for Harness {
@@ -300,6 +381,21 @@ impl HarnessExt for Harness {
 
     fn delivery(self) -> Option<DeliveryHook> {
         spec(self).delivery
+    }
+
+    fn account_dir(self, home: &Path, account: &str) -> Option<PathBuf> {
+        let s = spec(self);
+        let named = s.account_dirs?;
+        let default = s.config_dir?.under_home;
+        Some(if account == "default" {
+            home.join(default)
+        } else {
+            home.join(format!("{named}{account}"))
+        })
+    }
+
+    fn session_account(self) -> Option<&'static str> {
+        spec(self).session_account
     }
 }
 
@@ -436,6 +532,196 @@ mod tests {
             wrap(Harness::Gemini),
             "{\"hookSpecificOutput\":{\"additionalContext\":\"a \\\"b\\\"\\n\",\"hookEventName\":\"BeforeAgent\"}}\n"
         );
+    }
+
+    #[test]
+    fn account_dirs_and_session_accounts_are_each_harness_own() {
+        let home = Path::new("/h");
+        let dir = |h: Harness, a: &str| h.account_dir(home, a);
+        assert_eq!(
+            dir(Harness::ClaudeCode, "default"),
+            Some(PathBuf::from("/h/.claude"))
+        );
+        assert_eq!(
+            dir(Harness::ClaudeCode, "work"),
+            Some(PathBuf::from("/h/.claude-acct-work"))
+        );
+        assert_eq!(
+            dir(Harness::Codex, "default"),
+            Some(PathBuf::from("/h/.codex"))
+        );
+        assert_eq!(
+            dir(Harness::Codex, "work"),
+            Some(PathBuf::from("/h/.codex-acct-work"))
+        );
+        for h in [
+            Harness::Gemini,
+            Harness::Antigravity,
+            Harness::Pi,
+            Harness::Hermes,
+        ] {
+            assert_eq!(dir(h, "default"), None, "{h}");
+            assert_eq!(h.session_account(), None, "{h}");
+        }
+        assert_eq!(Harness::Codex.session_account(), Some("codex"));
+        assert_eq!(Harness::ClaudeCode.session_account(), None);
+    }
+
+    #[test]
+    fn only_claude_code_and_codex_hook_input_reads_as_claude_codes() {
+        for h in Harness::ALL {
+            let want = matches!(h.name(), "claude-code" | "codex");
+            assert_eq!(spec(h).claude_shaped_hook_input, want, "{h}");
+        }
+    }
+
+    #[test]
+    fn review_argvs_are_each_harness_own() {
+        let launch = |h: Harness| spec(h).launch.unwrap();
+        let review = |h: Harness, model: Option<&str>| {
+            (launch(h).review)(&ReviewTurn {
+                program: None,
+                dir: Path::new("/w"),
+                model,
+                budget: "1",
+                prompt: "P",
+            })
+        };
+        assert_eq!(
+            review(Harness::Codex, Some("m")),
+            [
+                "codex",
+                "exec",
+                "--sandbox",
+                "read-only",
+                "--ephemeral",
+                "-C",
+                "/w",
+                "-m",
+                "m",
+                "P"
+            ]
+        );
+        assert_eq!(
+            review(Harness::ClaudeCode, Some("m")),
+            [
+                "claude",
+                "-p",
+                "--tools",
+                "Read,Grep,Glob",
+                "--strict-mcp-config",
+                "--max-budget-usd",
+                "1",
+                "--model",
+                "m",
+                "P"
+            ]
+        );
+        let alt = (launch(Harness::Codex).review)(&ReviewTurn {
+            program: Some("/bin/x"),
+            dir: Path::new("/w"),
+            model: None,
+            budget: "1",
+            prompt: "P",
+        });
+        assert_eq!(alt[0], "/bin/x");
+        assert_eq!(alt.last().map(String::as_str), Some("P"));
+    }
+
+    #[test]
+    fn loop_argvs_are_each_harness_own() {
+        let launch = |h: Harness| spec(h).launch.unwrap();
+        let lp = |h: Harness| {
+            (launch(h).loop_turn)(&LoopTurn {
+                program: None,
+                dir: Path::new("/w"),
+                max_budget_usd: 0.5,
+                max_turns: 30,
+                prompt: "P",
+            })
+        };
+        assert_eq!(
+            lp(Harness::Codex),
+            [
+                "codex",
+                "exec",
+                "--sandbox",
+                "workspace-write",
+                "--ephemeral",
+                "-C",
+                "/w",
+                "P"
+            ]
+        );
+        assert_eq!(
+            lp(Harness::ClaudeCode),
+            [
+                "claude",
+                "-p",
+                "--permission-mode",
+                "acceptEdits",
+                "--max-budget-usd",
+                "0.5",
+                "--max-turns",
+                "30",
+                "P"
+            ]
+        );
+    }
+
+    #[test]
+    fn driven_argvs_are_each_harness_own() {
+        use foremain_core::drive::Mode;
+        let launch = |h: Harness| spec(h).launch.unwrap();
+        let driven = |h: Harness, mode: Mode, resume: bool| {
+            (launch(h).driven)(&DrivenTurn {
+                mode,
+                max_turns: 3,
+                max_budget_usd: 2.0,
+                session: "S",
+                dir: "/w",
+                text: "T",
+                resume,
+            })
+        };
+        for (mode, sandbox) in [
+            (Mode::Plan, "read-only"),
+            (Mode::Ask, "read-only"),
+            (Mode::Edits, "workspace-write"),
+        ] {
+            for resume in [false, true] {
+                assert_eq!(
+                    driven(Harness::Codex, mode, resume),
+                    ["codex", "exec", "--sandbox", sandbox, "-C", "/w", "T"]
+                );
+            }
+        }
+        for (mode, pm) in [
+            (Mode::Plan, "plan"),
+            (Mode::Ask, "default"),
+            (Mode::Edits, "acceptEdits"),
+        ] {
+            for (resume, flag) in [(false, "--session-id"), (true, "--resume")] {
+                assert_eq!(
+                    driven(Harness::ClaudeCode, mode, resume),
+                    [
+                        "claude",
+                        "-p",
+                        flag,
+                        "S",
+                        "--permission-mode",
+                        pm,
+                        "--max-turns",
+                        "3",
+                        "--max-budget-usd",
+                        "2",
+                        "T"
+                    ]
+                );
+            }
+        }
+        assert!(launch(Harness::ClaudeCode).driven_resumes);
+        assert!(!launch(Harness::Codex).driven_resumes);
     }
 
     #[test]

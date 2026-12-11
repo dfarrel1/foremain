@@ -51,6 +51,9 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         extra_session_start_events: &[],
         first_turn_starts_session: false,
     }),
+    claude_shaped_hook_input: false,
+    account_dirs: None,
+    session_account: None,
 };
 
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)
