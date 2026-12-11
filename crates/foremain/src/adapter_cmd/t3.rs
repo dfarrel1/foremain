@@ -12,14 +12,17 @@
 //!
 //! T3 Code watches its settings file, so new Claude threads load the plugin
 //! without a restart. Uninstall removes exactly these.
+//!
+//! What the plugin files and the settings should hold, and the status lines,
+//! are decided in `foremain_adapters::t3code`; this finds the plugin
+//! directory and T3 Code's home, reads the files, and prints.
 
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use foremain_adapters::t3code;
-use serde_json::Value;
+use foremain_adapters::{FileState, t3code};
 
-use super::{FileChange, json_after, parse_json_or_empty, read_opt, refuse, run_changes};
+use super::{FileChange, read_opt, read_state, refuse, run_changes, say_status};
 
 /// What install says after the change: how Codex threads get the hooks.
 const CODEX_NOTE: &str = "\nT3 Code reads its settings file when it changes: new Claude threads load the plugin. For Codex threads in T3 Code, run `foremain adapter install codex --user --apply` with CODEX_HOME set to the Codex instance's home (~/.codex unless the instance names one), then approve the hooks with Codex's /hooks.";
@@ -36,7 +39,7 @@ fn t3_home(vm: &ArgMatches) -> Result<PathBuf, String> {
 }
 
 fn settings_path(home: &Path) -> PathBuf {
-    home.join("userdata/settings.json")
+    home.join(t3code::SETTINGS_FILE)
 }
 
 fn plugin_dir() -> Result<PathBuf, String> {
@@ -45,60 +48,32 @@ fn plugin_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "neither XDG_DATA_HOME nor HOME is set".to_owned())
 }
 
+/// The changes `install` (or `uninstall`) makes: the plugin directory's
+/// manifest, hooks and MCP files, then T3 Code's settings.
 fn changes(vm: &ArgMatches, install: bool) -> Result<Vec<FileChange>, String> {
     let dir = plugin_dir()?;
     let dir_text = dir.display().to_string();
     t3code::check_dir(&dir_text)?;
-    let manifest_path = dir.join(t3code::MANIFEST_FILE);
-    let hooks_path = dir.join(t3code::HOOKS_FILE);
-    let manifest_before = read_opt(&manifest_path)?;
-    let hooks_before = read_opt(&hooks_path)?;
-    let mcp_path = dir.join(t3code::MCP_FILE);
-    let mcp_before = read_opt(&mcp_path)?;
-    let ours = manifest_before.as_deref().is_some_and(t3code::is_ours);
-    if (manifest_before.is_some() || hooks_before.is_some() || mcp_before.is_some()) && !ours {
-        return Err(format!(
-            "{} holds files foremAIn did not write (no `{}` in {})",
-            dir.display(),
-            t3code::MANIFEST_MARKER,
-            t3code::MANIFEST_FILE
-        ));
-    }
-    let settings = settings_path(&t3_home(vm)?);
-    let settings_before = read_opt(&settings)?;
-    let doc = match &settings_before {
-        Some(t) => parse_json_or_empty(&settings, t)?,
-        None => Value::Null,
-    };
-    let doc = if install {
-        t3code::install(&doc, &dir_text).map_err(|e| format!("{}: {e}", settings.display()))?
-    } else {
-        t3code::uninstall(&doc, &dir_text)
-    };
-    let empty = doc.is_null() || doc.as_object().is_some_and(serde_json::Map::is_empty);
-    let settings_after = json_after(settings_before.as_deref(), &doc, install, empty);
-    Ok(vec![
-        FileChange {
-            path: manifest_path,
-            before: manifest_before,
-            after: install.then(|| t3code::manifest(env!("CARGO_PKG_VERSION"))),
-        },
-        FileChange {
-            path: hooks_path,
-            before: hooks_before,
-            after: install.then(|| t3code::HOOKS_JSON.to_owned()),
-        },
-        FileChange {
-            path: mcp_path,
-            before: mcp_before,
-            after: install.then(|| t3code::MCP_JSON.to_owned()),
-        },
-        FileChange {
-            path: settings,
-            before: settings_before,
-            after: settings_after,
-        },
-    ])
+    let manifest = read_state(dir.join(t3code::MANIFEST_FILE))?;
+    let hooks = read_state(dir.join(t3code::HOOKS_FILE))?;
+    let mcp = read_state(dir.join(t3code::MCP_FILE))?;
+    let mut changes = t3code::plugin_changes(
+        &dir,
+        &manifest,
+        &hooks,
+        &mcp,
+        install,
+        env!("CARGO_PKG_VERSION"),
+    )?;
+    let settings = read_state(settings_path(&t3_home(vm)?))?;
+    changes.push(t3code::settings_change(&settings, &dir_text, install)?);
+    Ok(changes)
+}
+
+/// The file at `path` as read; one that cannot be read counts as absent.
+fn read_or_absent(path: PathBuf) -> FileState {
+    let text = read_opt(&path).ok().flatten();
+    FileState { path, text }
 }
 
 fn status(vm: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
@@ -114,48 +89,17 @@ fn status(vm: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
             );
         }
     };
-    let manifest = read_opt(&dir.join(t3code::MANIFEST_FILE)).ok().flatten();
-    let hooks = read_opt(&dir.join(t3code::HOOKS_FILE)).ok().flatten();
-    let mcp = read_opt(&dir.join(t3code::MCP_FILE)).ok().flatten();
-    let current = manifest.as_deref() == Some(t3code::manifest(env!("CARGO_PKG_VERSION")).as_str())
-        && hooks.as_deref() == Some(t3code::HOOKS_JSON)
-        && mcp.as_deref() == Some(t3code::MCP_JSON);
-    crate::say!(
-        io.out,
-        "{}: plugin {}",
-        dir.display(),
-        match (&manifest, current) {
-            (_, true) => "current",
-            (Some(_), false) => "out of date (re-run install)",
-            (None, _) => "not written",
-        }
+    let plugin = t3code::plugin_status(
+        &dir,
+        &read_or_absent(dir.join(t3code::MANIFEST_FILE)),
+        &read_or_absent(dir.join(t3code::HOOKS_FILE)),
+        &read_or_absent(dir.join(t3code::MCP_FILE)),
+        env!("CARGO_PKG_VERSION"),
     );
-    let doc = read_opt(&settings)
-        .ok()
-        .flatten()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .unwrap_or(Value::Null);
-    let rows = t3code::status(&doc, &dir.display().to_string());
-    if rows.is_empty() {
-        crate::say!(
-            io.out,
-            "{}: no Claude instance names the plugin",
-            settings.display()
-        );
-    }
-    for (id, on) in &rows {
-        crate::say!(
-            io.out,
-            "{}: Claude instance {id}: {}",
-            settings.display(),
-            if *on {
-                "loads the plugin"
-            } else {
-                "does not load the plugin"
-            }
-        );
-    }
-    u8::from(!(current && !rows.is_empty() && rows.iter().all(|(_, on)| *on)))
+    let mut ok = say_status(&plugin, io);
+    let settings = t3code::settings_status(&read_or_absent(settings), &dir.display().to_string());
+    ok &= say_status(&settings, io);
+    u8::from(!ok)
 }
 
 /// Run `adapter <verb> t3code`.

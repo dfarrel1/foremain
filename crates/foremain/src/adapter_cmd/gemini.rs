@@ -11,7 +11,7 @@ use super::{
     read_state, say_status,
 };
 
-pub(super) use foremain_adapters::files::{json_after, parse_json_or_empty};
+pub(super) use foremain_adapters::files::parse_json_or_empty;
 
 pub(super) const GEMINI_SETTINGS: &str = gemini::SETTINGS_FILE;
 pub(super) const GEMINI_MD: &str = "GEMINI.md";
