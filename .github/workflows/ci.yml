@@ -15,8 +15,9 @@ concurrency:
 
 # Every job runs on GitHub-hosted runners: on a public repository a pull
 # request from a fork runs its own code here, so it must never reach a
-# self-hosted machine. The macOS test leg runs weekly in macos-weekly.yml and
-# is not a required check.
+# self-hosted machine. The macos job checks the whole workspace and tests the
+# fast crates on every pull request; the full macOS test run stays weekly in
+# macos-weekly.yml.
 
 env:
   CARGO_TERM_COLOR: always
@@ -84,6 +85,27 @@ jobs:
       - name: an agent makes a page, a Pixel 7 browser answers it, the agent reads the typed event
         shell: bash
         run: FOREMAIN_PLAYWRIGHT="$RUNNER_TEMP/pw" cargo test --locked -p foremain --test leaf_phone_e2e -- --ignored
+
+  macos:
+    name: check and fast tests (macos)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The cfg(unix) code, launchd and osascript paths compile nowhere else.
+      - run: cargo check --workspace --all-targets --locked
+      - name: cargo test, fast crates (hermetic HOME and git config)
+        shell: bash
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$RUNNER_TEMP/home"
+          : > "$RUNNER_TEMP/gitconfig"
+          HOME="$RUNNER_TEMP/home" GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" cargo test --locked \
+            -p foremain-sys -p foremain-core -p foremain-adapters -p foremain-bus
 
   wasm:
     runs-on: ubuntu-24.04
