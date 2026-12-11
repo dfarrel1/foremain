@@ -33,13 +33,17 @@
 //! exactly those lines, and a mapping key foremAIn created stays when the
 //! person has since put entries of their own under it.
 
+use std::path::{Path, PathBuf};
+
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Value, json};
 
 use crate::Rendered;
 use crate::codex::{patch_paths, shell_quote};
 use crate::common::{self, str_field};
-use crate::files::{FileChange, FileState, Status};
+use crate::files::{
+    self, FileChange, FileState, FileWiring, Place, Refused, Scope, Status, WiredFile,
+};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Hermes.name();
@@ -71,8 +75,117 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: false,
     account_dirs: None,
     session_account: None,
-    wiring: crate::harness::Wiring::Command,
+    wiring: crate::harness::Wiring::Files(WIRING),
 };
+
+/// How `adapter install|uninstall|status hermes` wires Hermes: the tagged
+/// lines in the profile's `config.yaml` ([`Plan`]), then the repository's
+/// `AGENTS.md` block.
+pub const WIRING: FileWiring = FileWiring {
+    files: &[WiredFile {
+        scopes: &[Scope::Project],
+        path: |p| plan(p).map(|plan| plan.config),
+        change: |f, s, p| files::without_note(config_change(f, s.install, &plan(p)?.params)),
+        status: |f, p| match plan(p) {
+            Ok(plan) => config_status(f, &plan.params),
+            Err(e) => Status {
+                lines: vec![e],
+                ok: false,
+            },
+        },
+        unreadable_is_absent: false,
+    }],
+    instructions: Some("AGENTS.md"),
+    needs_repository: "Hermes hooks run outside the project, so each names the repository its sessions work in",
+    needs_repository_fix: "run inside the repository, or pass --repo <dir>",
+    without_repository: None,
+    unplaced: Some(Refused {
+        why: "neither --hermes-home, HERMES_HOME nor HOME is set",
+        fix: "pass --hermes-home <dir>",
+    }),
+    refused: Refused {
+        why: "foremAIn changes only files it can extend line by line, and never replaces one",
+        fix: "fix or move the file, then re-run",
+    },
+    installed_note: Some(installed_note),
+    status_note: Some(status_note),
+};
+
+/// What `adapter <verb> hermes` works from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The profile directory, its links resolved when it exists.
+    pub profile: String,
+    /// The profile's `config.yaml`.
+    pub config: PathBuf,
+    /// What the entries name.
+    pub params: Params,
+}
+
+/// The plan for `p`: the profile from `--hermes-home`, else
+/// [`profile_dir`]; the bus from `--bus`, else the one the repository
+/// declares. The error says what is missing.
+pub fn plan(p: &Place<'_>) -> Result<Plan, String> {
+    let root = p
+        .root
+        .ok_or_else(|| "Hermes hooks name a repository; there is none".to_owned())?;
+    let home = p.home.map(|h| h.display().to_string());
+    let profile = (p.arg)("hermes-home")
+        .or_else(|| profile_dir(p.var("HERMES_HOME").as_deref(), home.as_deref()))
+        .ok_or_else(|| "no Hermes profile directory".to_owned())?;
+    let profile = (p.canonical)(Path::new(&profile)).map_or(profile, |c| c.display().to_string());
+    let bus = (p.arg)("bus").or_else(|| (p.declared_bus)());
+    Ok(Plan {
+        config: Path::new(&profile).join("config.yaml"),
+        params: Params {
+            repo: root.display().to_string(),
+            session: profile_session_id(&profile),
+            bus,
+        },
+        profile,
+    })
+}
+
+/// `read`'s `config.yaml`, absent when it was not read.
+fn config_read(read: &[FileState], plan: &Plan) -> FileState {
+    read.first().cloned().unwrap_or_else(|| FileState {
+        path: plan.config.clone(),
+        text: None,
+    })
+}
+
+/// Said after `done.` when an install is applied: the notes about the
+/// config as it was, approving the hooks, and starting the profile's
+/// sessions.
+fn installed_note(read: &[FileState], p: &Place<'_>) -> String {
+    let plan = match plan(p) {
+        Ok(plan) => plan,
+        Err(e) => return format!("\n{e}"),
+    };
+    let notes = config_notes(&config_read(read, &plan), &plan.params);
+    let profile = shell_quote(&plan.profile);
+    format!(
+        "{notes}\nHermes asks you to approve new hooks the first time they run; approve them there (foremAIn never sets hooks_auto_accept). Then restart this profile's gateway so it reads them: HERMES_HOME={profile} hermes gateway stop\nStart this profile's sessions with: HERMES_HOME={profile} foremain run hermes -- chat (so foremain commands from the terminal tool run as session {}). Give each concurrent session its own profile. If this Hermes version has no pre_tool_call hook, the git fallback guards instead: foremain adapter install git --apply",
+        plan.params.session
+    )
+}
+
+/// The lines `adapter status hermes` ends with: the profile's session and
+/// bus, the notes about the config, and the hook format targeted.
+fn status_note(read: &[FileState], p: &Place<'_>) -> String {
+    let plan = match plan(p) {
+        Ok(plan) => plan,
+        Err(e) => return e,
+    };
+    let notes = config_notes(&config_read(read, &plan), &plan.params);
+    format!(
+        "hermes: profile {} is session {}; bus: {}\n{}\nhermes: hook format targeted: Hermes Agent {TARGET_VERSION}; a version without pre_tool_call skips it, and the git shim and git hooks guard instead (foremain adapter install git)",
+        plan.profile,
+        plan.params.session,
+        plan.params.bus.as_deref().unwrap_or("none"),
+        notes.trim_start_matches('\n')
+    )
+}
 
 /// The Hermes Agent version whose hook format this adapter targets.
 pub const TARGET_VERSION: &str = "0.22.5";
@@ -932,7 +1045,7 @@ mod tests {
         let p = params(Some("team"));
         let ours = merge_ours("", &p).unwrap();
         let c = config_change(&config_file(None), true, &p).unwrap();
-        assert_eq!(c.path, std::path::Path::new("/p/config.yaml"));
+        assert_eq!(c.path, Path::new("/p/config.yaml"));
         assert_eq!((c.before, c.after.as_deref()), (None, Some(ours.as_str())));
         let c = config_change(&config_file(Some("")), true, &p).unwrap();
         assert_eq!(c.after.as_deref(), Some(ours.as_str()));
@@ -1015,6 +1128,181 @@ mod tests {
         assert_eq!(
             config_notes(&config_file(Some(legacy)), &params(None)),
             "\nnote: no bus is named (--bus) or declared by the repository, so the hooks deliver no bus events and no MCP server is written. Re-run with --bus <name> to add them.\nnote: /p/config.yaml also runs today's bus hook (abus deliver); with both, each bus event shows twice. Remove that hook entry once foremAIn's is in place."
+        );
+    }
+
+    /// A place in the repository `/w/r` with home `/h`, `args` on the
+    /// command line, bus `team` declared, and `/real/` in front of every
+    /// path that exists (`/h/.hermes` and `/p`).
+    fn at<'a>(
+        env: &'a dyn Fn(&str) -> Option<String>,
+        args: &'a dyn Fn(&str) -> Option<String>,
+    ) -> Place<'a> {
+        fn declared() -> Option<String> {
+            Some("team".into())
+        }
+        fn canonical(p: &Path) -> Option<PathBuf> {
+            let p = p.to_str()?;
+            ["/h/.hermes", "/p"]
+                .contains(&p)
+                .then(|| PathBuf::from(format!("/real{p}")))
+        }
+        Place {
+            arg: args,
+            declared_bus: &declared,
+            canonical: &canonical,
+            ..Place::bare(
+                Scope::Project,
+                Some(Path::new("/w/r")),
+                Some(Path::new("/h")),
+                env,
+            )
+        }
+    }
+
+    #[test]
+    fn the_plan_takes_the_profile_from_the_flag_then_hermes_home_then_home() {
+        let none = |_: &str| None;
+        let hermes_home = |k: &str| (k == "HERMES_HOME").then(|| "/p".to_owned());
+        let flags = |k: &str| match k {
+            "hermes-home" => Some("/q/work".to_owned()),
+            "bus" => Some("mine".to_owned()),
+            _ => None,
+        };
+        let p = plan(&at(&none, &none)).unwrap();
+        assert_eq!(
+            p,
+            Plan {
+                profile: "/real/h/.hermes".into(),
+                config: PathBuf::from("/real/h/.hermes/config.yaml"),
+                params: Params {
+                    repo: "/w/r".into(),
+                    session: profile_session_id("/real/h/.hermes"),
+                    bus: Some("team".into()),
+                },
+            }
+        );
+        assert_eq!(plan(&at(&hermes_home, &none)).unwrap().profile, "/real/p");
+        let p = plan(&at(&hermes_home, &flags)).unwrap();
+        assert_eq!(
+            (p.profile.as_str(), p.params.bus.as_deref()),
+            ("/q/work", Some("mine"))
+        );
+        assert_eq!(
+            (WIRING.files[0].path)(&at(&hermes_home, &flags)),
+            Ok(p.config)
+        );
+        let homeless = Place {
+            home: None,
+            ..at(&none, &none)
+        };
+        assert_eq!(
+            plan(&homeless),
+            Err("no Hermes profile directory".to_owned())
+        );
+        let rootless = Place {
+            root: None,
+            ..at(&none, &none)
+        };
+        assert!(plan(&rootless).is_err());
+    }
+
+    #[test]
+    fn wiring_is_the_profile_config_then_agents_md_in_a_repository() {
+        assert_eq!(WIRING.files.len(), 1);
+        assert_eq!(WIRING.files[0].scopes, [Scope::Project]);
+        assert!(!WIRING.files[0].unreadable_is_absent);
+        assert_eq!(WIRING.instructions, Some("AGENTS.md"));
+        assert_eq!(
+            (WIRING.needs_repository, WIRING.needs_repository_fix),
+            (
+                "Hermes hooks run outside the project, so each names the repository its sessions work in",
+                "run inside the repository, or pass --repo <dir>"
+            )
+        );
+        assert_eq!(WIRING.without_repository, None);
+        assert_eq!(
+            WIRING.unplaced,
+            Some(Refused {
+                why: "neither --hermes-home, HERMES_HOME nor HOME is set",
+                fix: "pass --hermes-home <dir>",
+            })
+        );
+        assert_eq!(
+            WIRING.refused,
+            Refused {
+                why: "foremAIn changes only files it can extend line by line, and never replaces one",
+                fix: "fix or move the file, then re-run",
+            }
+        );
+    }
+
+    #[test]
+    fn the_wired_file_changes_and_checks_the_config_for_the_plan() {
+        let none = |_: &str| None;
+        let place = at(&none, &none);
+        let plan = plan(&place).unwrap();
+        let f = &WIRING.files[0];
+        let config = FileState {
+            path: plan.config.clone(),
+            text: None,
+        };
+        let step = files::Step {
+            install: true,
+            force_enable: false,
+            scope: Scope::Project,
+        };
+        let (c, note) = (f.change)(&config, step, &place).unwrap();
+        assert_eq!(note, "");
+        assert_eq!(c, config_change(&config, true, &plan.params).unwrap());
+        let installed = FileState {
+            path: plan.config.clone(),
+            text: c.after,
+        };
+        assert_eq!(
+            (f.status)(&installed, &place),
+            Status {
+                lines: vec!["/real/h/.hermes/config.yaml: foremAIn's entries current".into()],
+                ok: true,
+            }
+        );
+    }
+
+    #[test]
+    fn the_notes_name_the_profile_its_session_and_bus() {
+        let none = |_: &str| None;
+        let place = at(&none, &none);
+        let sid = profile_session_id("/real/h/.hermes");
+        let status = (WIRING.status_note.unwrap())(&[], &place);
+        assert_eq!(
+            status,
+            format!(
+                "hermes: profile /real/h/.hermes is session {sid}; bus: team\n\nhermes: hook format targeted: Hermes Agent 0.22.5; a version without pre_tool_call skips it, and the git shim and git hooks guard instead (foremain adapter install git)"
+            )
+        );
+        let legacy = FileState {
+            path: "/real/h/.hermes/config.yaml".into(),
+            text: Some(
+                "hooks:\n  pre_llm_call:\n    - command: \"abus deliver --hook hermes\"\n".into(),
+            ),
+        };
+        let status = (WIRING.status_note.unwrap())(std::slice::from_ref(&legacy), &place);
+        assert!(
+            status.contains(
+                "bus: team\nnote: /real/h/.hermes/config.yaml also runs today's bus hook"
+            ),
+            "{status}"
+        );
+        let installed = (WIRING.installed_note.unwrap())(&[legacy], &place);
+        assert!(
+            installed.starts_with("\nnote: /real/h/.hermes/config.yaml also runs"),
+            "{installed}"
+        );
+        assert!(
+            installed.contains(&format!(
+                "HERMES_HOME=/real/h/.hermes hermes gateway stop\nStart this profile's sessions with: HERMES_HOME=/real/h/.hermes foremain run hermes -- chat (so foremain commands from the terminal tool run as session {sid})"
+            )),
+            "{installed}"
         );
     }
 }

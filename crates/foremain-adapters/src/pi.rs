@@ -25,14 +25,17 @@
 //! context; `{"notify": ...}` is shown to the person; `{"sendBack": ...}`
 //! sends the agent back to work at the end of its turn.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
-use crate::files::{FileChange, FileState, Status};
+use crate::files::{
+    self, FileChange, FileState, FileWiring, Place, Refused, Scope, Status, WiredFile,
+    WithoutRepository,
+};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Pi.name();
@@ -56,10 +59,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         under_config: "sessions",
         depth: (1, 1),
         session_id: crate::transcripts::pi_id_from_name,
-        roots: crate::harness::TranscriptRoots::Own(crate::harness::ConfigDir {
-            var: "PI_CODING_AGENT_DIR",
-            under_home: ".pi/agent",
-        }),
+        roots: crate::harness::TranscriptRoots::Own(AGENT_DIR),
     }),
     delivery: Some(crate::harness::DeliveryHook {
         format: crate::harness::DeliveryFormat::Plain,
@@ -69,8 +69,86 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: false,
     account_dirs: None,
     session_account: None,
-    wiring: crate::harness::Wiring::Command,
+    wiring: crate::harness::Wiring::Files(WIRING),
 };
+
+/// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
+pub const AGENT_DIR: crate::harness::ConfigDir = crate::harness::ConfigDir {
+    var: "PI_CODING_AGENT_DIR",
+    under_home: ".pi/agent",
+};
+
+/// How `adapter install|uninstall|status pi` wires pi: the extension in
+/// pi's extensions directory, and in a repository the `AGENTS.md` block. The
+/// extension is per person, the block per repository, so outside a
+/// repository the extension alone is wired.
+pub const WIRING: FileWiring = FileWiring {
+    files: &[WiredFile {
+        scopes: &[Scope::Project],
+        path: extension_path,
+        change: |f, s, _| files::without_note(extension_change(f, s.install)),
+        status: |f, _| extension_status(f),
+        unreadable_is_absent: false,
+    }],
+    instructions: Some("AGENTS.md"),
+    needs_repository: "AGENTS.md lives at a repository's root",
+    needs_repository_fix: "pass --repo <dir> naming a git work tree",
+    without_repository: Some(WithoutRepository {
+        status: "AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)",
+        change: "not in a repository: AGENTS.md (the skills index) is left alone; run this inside each repository pi works in, or pass --repo <dir>",
+    }),
+    unplaced: Some(Refused {
+        why: "neither PI_CODING_AGENT_DIR nor HOME is set",
+        fix: "set HOME (or PI_CODING_AGENT_DIR), then re-run",
+    }),
+    refused: Refused {
+        why: "foremAIn writes only its own files, and never replaces one",
+        fix: "move that file away, then re-run",
+    },
+    installed_note: Some(|_, p| {
+        format!(
+            "\npi loads extensions when it starts: restart pi (or /reload) to use it.{}",
+            legacy(p)
+        )
+    }),
+    status_note: Some(|_, p| status_note(p)),
+};
+
+/// pi's extensions directory, in its agent directory ([`AGENT_DIR`]).
+fn extensions_dir(p: &Place<'_>) -> Result<PathBuf, String> {
+    p.var(AGENT_DIR.var)
+        .map(PathBuf::from)
+        .or_else(|| p.home.map(|h| h.join(AGENT_DIR.under_home)))
+        .map(|d| d.join("extensions"))
+        .ok_or_else(|| "no pi agent directory".to_owned())
+}
+
+/// The extension file ([`EXTENSION_FILE`]) in pi's extensions directory.
+fn extension_path(p: &Place<'_>) -> Result<PathBuf, String> {
+    extensions_dir(p).map(|d| d.join(EXTENSION_FILE))
+}
+
+/// The note about the agent-bus extension when it is installed beside
+/// foremAIn's ([`legacy_note`]); empty when it is not.
+fn legacy(p: &Place<'_>) -> String {
+    extensions_dir(p)
+        .map(|d| d.join(LEGACY_EXTENSION_FILE))
+        .ok()
+        .filter(|f| (p.is_file)(f))
+        .map_or_else(String::new, |f| legacy_note(&f))
+}
+
+/// The lines `adapter status pi` ends with: the agent-bus note, then the
+/// extension API targeted.
+fn status_note(p: &Place<'_>) -> String {
+    let target = format!(
+        "pi: extension API targeted: pi {TARGET_VERSION}; the git shim covers git run outside pi's bash tool (foremain adapter install git)"
+    );
+    match legacy(p).trim_start_matches('\n') {
+        "" => target,
+        note => format!("{note}\n{target}"),
+    }
+}
 
 /// The pi version whose extension API this adapter targets.
 pub const TARGET_VERSION: &str = "1.4";
@@ -233,6 +311,7 @@ mod tests {
     use foremain_core::guard::{GuardId, Refusal};
 
     use super::*;
+    use crate::files::Step;
 
     #[test]
     fn bash_write_and_edit_become_core_tools() {
@@ -423,6 +502,123 @@ mod tests {
                 }
             );
         }
+    }
+
+    /// A place in project scope with home `/h`.
+    fn at<'a>(
+        root: Option<&'a Path>,
+        env: &'a dyn Fn(&str) -> Option<String>,
+        is_file: &'a dyn Fn(&Path) -> bool,
+    ) -> Place<'a> {
+        Place {
+            is_file,
+            ..Place::bare(Scope::Project, root, Some(Path::new("/h")), env)
+        }
+    }
+
+    #[test]
+    fn the_extension_is_in_the_agent_directory_from_its_variable_then_home() {
+        let none = |_: &str| None;
+        let agent = |k: &str| (k == "PI_CODING_AGENT_DIR").then(|| "/a".to_owned());
+        let empty = |k: &str| (k == "PI_CODING_AGENT_DIR").then(String::new);
+        let no = |_: &Path| false;
+        let path = WIRING.files[0].path;
+        assert_eq!(
+            path(&at(None, &none, &no)),
+            Ok(PathBuf::from("/h/.pi/agent/extensions/foremain.ts"))
+        );
+        assert_eq!(
+            path(&at(Some(Path::new("/r")), &agent, &no)),
+            Ok(PathBuf::from("/a/extensions/foremain.ts"))
+        );
+        assert_eq!(
+            path(&at(None, &empty, &no)),
+            Ok(PathBuf::from("/h/.pi/agent/extensions/foremain.ts"))
+        );
+        let homeless = Place {
+            home: None,
+            ..at(None, &none, &no)
+        };
+        assert_eq!(path(&homeless), Err("no pi agent directory".to_owned()));
+    }
+
+    #[test]
+    fn wiring_is_the_extension_then_agents_md_with_or_without_a_repository() {
+        assert_eq!(WIRING.files.len(), 1);
+        assert_eq!(WIRING.files[0].scopes, [Scope::Project]);
+        assert!(!WIRING.files[0].unreadable_is_absent);
+        assert_eq!(WIRING.instructions, Some("AGENTS.md"));
+        assert_eq!(
+            (WIRING.needs_repository, WIRING.needs_repository_fix),
+            (
+                "AGENTS.md lives at a repository's root",
+                "pass --repo <dir> naming a git work tree"
+            )
+        );
+        assert_eq!(
+            WIRING.without_repository,
+            Some(WithoutRepository {
+                status: "AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)",
+                change: "not in a repository: AGENTS.md (the skills index) is left alone; run this inside each repository pi works in, or pass --repo <dir>",
+            })
+        );
+        assert_eq!(
+            WIRING.unplaced,
+            Some(Refused {
+                why: "neither PI_CODING_AGENT_DIR nor HOME is set",
+                fix: "set HOME (or PI_CODING_AGENT_DIR), then re-run",
+            })
+        );
+        assert_eq!(
+            WIRING.refused,
+            Refused {
+                why: "foremAIn writes only its own files, and never replaces one",
+                fix: "move that file away, then re-run",
+            }
+        );
+    }
+
+    #[test]
+    fn the_notes_name_the_agent_bus_extension_only_when_it_is_a_file() {
+        let none = |_: &str| None;
+        let no = |_: &Path| false;
+        let agent_bus = |f: &Path| f == Path::new("/h/.pi/agent/extensions/agent-bus.ts");
+        let restart = "\npi loads extensions when it starts: restart pi (or /reload) to use it.";
+        let target = "pi: extension API targeted: pi 1.4; the git shim covers git run outside pi's bash tool (foremain adapter install git)";
+        let installed = WIRING.installed_note.unwrap();
+        let status = WIRING.status_note.unwrap();
+        assert_eq!(installed(&[], &at(None, &none, &no)), restart);
+        assert_eq!(status(&[], &at(None, &none, &no)), target);
+        let note = legacy_note(Path::new("/h/.pi/agent/extensions/agent-bus.ts"));
+        assert_eq!(
+            installed(&[], &at(None, &none, &agent_bus)),
+            format!("{restart}{note}")
+        );
+        assert_eq!(
+            status(&[], &at(None, &none, &agent_bus)),
+            format!("{}\n{target}", note.trim_start_matches('\n'))
+        );
+    }
+
+    #[test]
+    fn the_wired_file_changes_and_checks_the_extension() {
+        let none = |_: &str| None;
+        let no = |_: &Path| false;
+        let place = at(None, &none, &no);
+        let f = &WIRING.files[0];
+        let step = Step {
+            install: true,
+            force_enable: false,
+            scope: Scope::Project,
+        };
+        let (c, note) = (f.change)(&ext(None), step, &place).unwrap();
+        assert_eq!(
+            (c, note),
+            (extension_change(&ext(None), true).unwrap(), String::new())
+        );
+        let older = format!("{EXTENSION_MARKER}\nold\n");
+        let older = ext(Some(older.as_str()));
+        assert_eq!((f.status)(&older, &place), extension_status(&older));
     }
 
     #[test]

@@ -192,9 +192,6 @@ pub enum Wiring {
     Plugin(fn(&str) -> String),
     /// Config files the command reads, changes and checks.
     Files(FileWiring),
-    /// The adapter command wires the harness by its name; moves to
-    /// [`Wiring::Files`] in A4c.
-    Command,
 }
 
 /// A harness's per-session temp root from a variable lookup and the user id.
@@ -448,7 +445,7 @@ pub fn parse_named(s: &str) -> Result<Harness, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::{FileState, Place, Scope, Step};
+    use crate::files::{FileState, Place, Scope, Step, UNPARSED};
 
     #[test]
     fn config_dir_prefers_its_variable_then_home() {
@@ -791,8 +788,22 @@ mod tests {
     fn file_wiring(h: Harness) -> FileWiring {
         match spec(h).wiring {
             Wiring::Files(w) => w,
-            other => panic!("{h}: {other:?}"),
+            other @ Wiring::Plugin(_) => panic!("{h}: {other:?}"),
         }
+    }
+
+    /// A place in `root` (project scope) or, with none, in user scope.
+    fn place<'a>(
+        root: Option<&'a Path>,
+        home: Option<&'a Path>,
+        env: &'a dyn Fn(&str) -> Option<String>,
+    ) -> Place<'a> {
+        let scope = if root.is_some() {
+            Scope::Project
+        } else {
+            Scope::User
+        };
+        Place::bare(scope, root, home, env)
     }
 
     fn wired_paths(
@@ -800,13 +811,9 @@ mod tests {
         root: Option<&Path>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<PathBuf> {
-        let place = Place {
-            root,
-            home: Some(Path::new("/h")),
-            env,
-        };
+        let place = place(root, Some(Path::new("/h")), env);
         file_wiring(h)
-            .files_in(place.scope())
+            .files_in(place.scope)
             .map(|f| (f.path)(&place).unwrap())
             .collect()
     }
@@ -819,7 +826,6 @@ mod tests {
                 let kind = match spec(*h).wiring {
                     Wiring::Plugin(_) => "plugin",
                     Wiring::Files(_) => "files",
-                    Wiring::Command => "command",
                 };
                 (h.name(), kind)
             })
@@ -831,8 +837,8 @@ mod tests {
                 ("codex", "files"),
                 ("gemini", "files"),
                 ("antigravity", "files"),
-                ("pi", "command"),
-                ("hermes", "command"),
+                ("pi", "files"),
+                ("hermes", "files"),
                 #[cfg(feature = "test-harness")]
                 ("testbed", "files"),
             ]
@@ -848,10 +854,15 @@ mod tests {
                 "{h}"
             );
         }
+        for h in [Harness::Pi, Harness::Hermes] {
+            assert_eq!(file_wiring(h).scopes(), [Scope::Project], "{h}");
+        }
         let instructions = |h: Harness| file_wiring(h).instructions;
         assert_eq!(instructions(Harness::Codex), Some("AGENTS.md"));
         assert_eq!(instructions(Harness::Gemini), Some("GEMINI.md"));
         assert_eq!(instructions(Harness::Antigravity), Some("AGENTS.md"));
+        assert_eq!(instructions(Harness::Pi), Some("AGENTS.md"));
+        assert_eq!(instructions(Harness::Hermes), Some("AGENTS.md"));
     }
 
     #[test]
@@ -895,11 +906,7 @@ mod tests {
                 PathBuf::from("/h/.gemini/config/mcp_config.json")
             ]
         );
-        let homeless = Place {
-            root: None,
-            home: None,
-            env: &none,
-        };
+        let homeless = place(None, None, &none);
         for h in [Harness::Codex, Harness::Gemini, Harness::Antigravity] {
             for f in file_wiring(h).files_in(Scope::User) {
                 assert_eq!(
@@ -913,9 +920,14 @@ mod tests {
 
     #[test]
     fn file_wiring_notes_are_each_harness_own() {
+        let none = |_: &str| None;
+        let at = place(Some(Path::new("/r")), Some(Path::new("/h")), &none);
         let codex = file_wiring(Harness::Codex);
-        assert_eq!(codex.installed_note, Some(codex::TRUST_NOTE));
-        let line = (codex.status_note.unwrap())();
+        assert_eq!(
+            (codex.installed_note.unwrap())(&[], &at),
+            format!("\n{}", codex::TRUST_NOTE)
+        );
+        let line = (codex.status_note.unwrap())(&[], &at);
         assert!(
             line.starts_with("codex: hook format targeted: Codex 0.172; Codex runs these hooks"),
             "{line}"
@@ -923,8 +935,16 @@ mod tests {
         for h in [Harness::Gemini, Harness::Antigravity] {
             let w = file_wiring(h);
             assert_eq!(
-                (w.installed_note, w.status_note.is_some()),
-                (None, false),
+                (w.installed_note.is_some(), w.status_note.is_some()),
+                (false, false),
+                "{h}"
+            );
+        }
+        for h in [Harness::Codex, Harness::Gemini, Harness::Antigravity] {
+            let w = file_wiring(h);
+            assert_eq!(
+                (w.without_repository, w.unplaced, w.refused),
+                (None, None, UNPARSED),
                 "{h}"
             );
         }
@@ -939,13 +959,13 @@ mod tests {
         };
         let agy = file_wiring(Harness::Antigravity);
         let hooks = &agy.files[0];
-        let (_, note) = (hooks.change)(&off, step).unwrap();
+        let (_, note) = (hooks.change)(&off, step, &at).unwrap();
         assert!(
             note.contains("install antigravity --user --force-enable"),
             "{note}"
         );
         let codex_hooks = &codex.files[0];
-        let (_, note) = (codex_hooks.change)(&off, step).unwrap();
+        let (_, note) = (codex_hooks.change)(&off, step, &at).unwrap();
         assert_eq!(note, "");
         let mcp = &agy.files[1];
         assert!(mcp.unreadable_is_absent);

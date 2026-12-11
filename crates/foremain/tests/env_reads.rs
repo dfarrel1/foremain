@@ -12,8 +12,6 @@ use std::path::Path;
 const ALLOWED: &[(&str, usize)] = &[
     ("adapter_cmd/doctor.rs", 1),
     ("adapter_cmd/git.rs", 3),
-    ("adapter_cmd/hermes.rs", 2),
-    ("adapter_cmd/pi.rs", 2),
     ("adapter_cmd/t3.rs", 1),
     ("config_golden.rs", 1),
     ("dag/read.rs", 1),

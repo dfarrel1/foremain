@@ -3,9 +3,6 @@
 
 use super::{FileChange, Path, PathBuf, instructions, read_opt};
 
-/// The instruction file pi and Hermes write their block into.
-pub(super) const AGENTS_MD: &str = "AGENTS.md";
-
 /// The managed block change for `harness` in the instruction file at `path`.
 pub(super) fn managed_change(
     path: PathBuf,

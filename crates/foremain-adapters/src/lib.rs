@@ -20,7 +20,10 @@ pub mod t3code;
 pub mod testbed;
 pub mod transcripts;
 
-pub use files::{FileChange, FileState, FileWiring, Place, Scope, Status, Step, WiredFile};
+pub use files::{
+    FileChange, FileState, FileWiring, NoteFn, Place, Refused, Scope, Status, Step, WiredFile,
+    WithoutRepository,
+};
 pub use harness::{
     DeliveryFormat, DeliveryHook, DrivenTurn, Harness, HarnessExt, HarnessSpec, LoopTurn, PLANNED,
     ReviewTurn, TranscriptDir, TranscriptKind, TranscriptRoots, Wiring, parse_named, program_for,
