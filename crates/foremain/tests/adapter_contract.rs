@@ -14,10 +14,6 @@ use std::process::{Command, Output};
 use foremain_adapters::{Harness, Scope, Wiring, spec};
 use hook_fixture::{BIN, Fixture};
 
-/// The harnesses `adapter` still wires by name; every other harness is
-/// wired through its spec.
-const WIRED_BY_NAME: &[&str] = &["pi", "hermes"];
-
 type Tree = BTreeMap<PathBuf, Vec<u8>>;
 
 /// Every file under `dir` with its bytes, leaving out `skip` (the state
@@ -176,14 +172,4 @@ fn plugin_harnesses_say_so_and_write_nothing() {
             "{h}: a plugin harness's install wrote files"
         );
     }
-}
-
-#[test]
-fn only_pi_and_hermes_are_wired_by_name() {
-    let by_name: Vec<&str> = Harness::ALL
-        .into_iter()
-        .filter(|h| matches!(spec(*h).wiring, Wiring::Command))
-        .map(Harness::name)
-        .collect();
-    assert_eq!(by_name, WIRED_BY_NAME);
 }

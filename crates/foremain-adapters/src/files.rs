@@ -65,20 +65,36 @@ impl Scope {
     }
 }
 
-/// What a wired file's path is found from; the command supplies it.
+/// What a wired file's path and contents are decided from: the scope, the
+/// repository, the home directory, the variables, the command line, and
+/// the few filesystem facts a wiring asks for. The command supplies them.
 #[derive(Clone, Copy)]
 pub struct Place<'a> {
-    /// The repository's root; `None` with `--user`.
+    /// The scope being wired.
+    pub scope: Scope,
+    /// The repository's root; `None` with `--user`, and in project scope
+    /// when the wiring goes ahead without one
+    /// ([`FileWiring::without_repository`]).
     pub root: Option<&'a Path>,
     /// The home directory; `None` when `HOME` is unset or empty.
     pub home: Option<&'a Path>,
     /// Looks a variable up.
     pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// An option's value on the command line (`hermes-home`), as given.
+    pub arg: &'a dyn Fn(&str) -> Option<String>,
+    /// The bus the repository declares; `None` when it declares none or
+    /// there is no repository.
+    pub declared_bus: &'a dyn Fn() -> Option<String>,
+    /// The path with every link resolved; `None` when it does not exist.
+    pub canonical: &'a dyn Fn(&Path) -> Option<PathBuf>,
+    /// Whether the path is a file.
+    pub is_file: &'a dyn Fn(&Path) -> bool,
 }
 
 impl std::fmt::Debug for Place<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Place")
+            .field("scope", &self.scope)
             .field("root", &self.root)
             .field("home", &self.home)
             .finish_non_exhaustive()
@@ -86,15 +102,6 @@ impl std::fmt::Debug for Place<'_> {
 }
 
 impl Place<'_> {
-    /// The scope: project-level when there is a root.
-    pub fn scope(&self) -> Scope {
-        if self.root.is_some() {
-            Scope::Project
-        } else {
-            Scope::User
-        }
-    }
-
     /// The home directory, or why there is none.
     pub fn home(&self) -> Result<&Path, String> {
         self.home.ok_or_else(|| "HOME is not set".to_owned())
@@ -103,6 +110,41 @@ impl Place<'_> {
     /// A variable's value; `None` when unset or empty.
     pub fn var(&self, key: &str) -> Option<String> {
         (self.env)(key).filter(|v| !v.is_empty())
+    }
+}
+
+#[cfg(test)]
+impl<'a> Place<'a> {
+    /// A place for a test: no options on the command line, no declared
+    /// bus, and nothing on disk.
+    pub(crate) fn bare(
+        scope: Scope,
+        root: Option<&'a Path>,
+        home: Option<&'a Path>,
+        env: &'a dyn Fn(&str) -> Option<String>,
+    ) -> Self {
+        fn no_arg(_: &str) -> Option<String> {
+            None
+        }
+        fn no_bus() -> Option<String> {
+            None
+        }
+        fn absent(_: &Path) -> Option<PathBuf> {
+            None
+        }
+        fn no_file(_: &Path) -> bool {
+            false
+        }
+        Place {
+            scope,
+            root,
+            home,
+            env,
+            arg: &no_arg,
+            declared_bus: &no_bus,
+            canonical: &absent,
+            is_file: &no_file,
+        }
     }
 }
 
@@ -120,7 +162,11 @@ pub struct Step {
 
 /// The change a step makes to a file as read, and a note install prints
 /// before the changes (empty for none).
-pub type ChangeFn = fn(&FileState, Step) -> Result<(FileChange, String), String>;
+pub type ChangeFn = fn(&FileState, Step, &Place<'_>) -> Result<(FileChange, String), String>;
+
+/// A line said from the wired files as read (in order, an unreadable one as
+/// absent) and the place.
+pub type NoteFn = fn(&[FileState], &Place<'_>) -> String;
 
 /// One config file a harness's wiring changes.
 #[derive(Debug, Clone, Copy)]
@@ -133,10 +179,35 @@ pub struct WiredFile {
     /// prints before the changes (empty for none).
     pub change: ChangeFn,
     /// What status says about the file as read.
-    pub status: fn(&FileState, Scope) -> Status,
+    pub status: fn(&FileState, &Place<'_>) -> Status,
     /// Whether status reads a file it cannot read as absent; otherwise the
     /// read error is a failing line.
     pub unreadable_is_absent: bool,
+}
+
+/// Why the command refuses, and the fix it says with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    /// Why.
+    pub why: &'static str,
+    /// The fix.
+    pub fix: &'static str,
+}
+
+/// Why a change to a config file foremAIn parses is refused.
+pub const UNPARSED: Refused = Refused {
+    why: "foremAIn changes only files it can parse, and never replaces one",
+    fix: "fix or move the file, then re-run",
+};
+
+/// What project scope says when no repository is found and `--repo` is not
+/// given, for a wiring that goes ahead without its instruction file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithoutRepository {
+    /// The line status says in place of the instruction file's.
+    pub status: &'static str,
+    /// The line install and uninstall say before the changes.
+    pub change: &'static str,
 }
 
 /// A harness wired through config files: the files
@@ -154,10 +225,21 @@ pub struct FileWiring {
     pub needs_repository: &'static str,
     /// The fix said with it.
     pub needs_repository_fix: &'static str,
-    /// Said after `done.` when an install is applied.
-    pub installed_note: Option<&'static str>,
+    /// `Some` when project scope goes ahead without a repository: the files
+    /// are wired and the instruction file is left alone. A `--repo` that
+    /// names no repository is still refused.
+    pub without_repository: Option<WithoutRepository>,
+    /// Why a file with no path is refused, for every verb, its path's
+    /// error saying what is missing; `None` says the error as a failing
+    /// status line and refuses a change with [`FileWiring::refused`].
+    pub unplaced: Option<Refused>,
+    /// Why a change is refused: a file that cannot be read or changed.
+    pub refused: Refused,
+    /// Said after `done.` when an install is applied; starts with a
+    /// newline.
+    pub installed_note: Option<NoteFn>,
     /// The line status ends with.
-    pub status_note: Option<fn() -> String>,
+    pub status_note: Option<NoteFn>,
 }
 
 impl FileWiring {

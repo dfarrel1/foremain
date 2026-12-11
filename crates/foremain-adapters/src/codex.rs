@@ -102,15 +102,18 @@ pub const WIRING: FileWiring = FileWiring {
     files: &[WiredFile {
         scopes: &[Scope::Project, Scope::User],
         path: hooks_path,
-        change: |f, s| files::without_note(hooks_change(f, s.install)),
+        change: |f, s, _| files::without_note(hooks_change(f, s.install)),
         status: |f, _| hooks_status(f),
         unreadable_is_absent: false,
     }],
     instructions: Some("AGENTS.md"),
     needs_repository: "Codex project hooks and AGENTS.md live at a repository's root",
     needs_repository_fix: "run inside the repository, pass --repo <dir>, or pass --user for ~/.codex/hooks.json",
-    installed_note: Some(TRUST_NOTE),
-    status_note: Some(status_note),
+    without_repository: None,
+    unplaced: None,
+    refused: files::UNPARSED,
+    installed_note: Some(|_, _| format!("\n{TRUST_NOTE}")),
+    status_note: Some(|_, _| status_note()),
 };
 
 /// What Codex asks before foremAIn's hooks run. foremAIn never bypasses it.

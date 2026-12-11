@@ -88,7 +88,10 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     {
         out.push("antigravity");
     }
-    if pi_agent_dir().is_some_and(|d| {
+    let pi_dir = var(pi::AGENT_DIR.var)
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|h| Path::new(&h).join(pi::AGENT_DIR.under_home)));
+    if pi_dir.is_some_and(|d| {
         read_opt(&d.join(pi::EXTENSION_FILE))
             .ok()
             .flatten()

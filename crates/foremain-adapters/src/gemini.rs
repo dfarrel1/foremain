@@ -66,13 +66,16 @@ pub const WIRING: FileWiring = FileWiring {
     files: &[WiredFile {
         scopes: &[Scope::Project, Scope::User],
         path: settings_path,
-        change: |f, s| files::without_note(settings_change(f, s.install)),
+        change: |f, s, _| files::without_note(settings_change(f, s.install)),
         status: |f, _| settings_status(f),
         unreadable_is_absent: false,
     }],
     instructions: Some("GEMINI.md"),
     needs_repository: "Gemini CLI project hooks and GEMINI.md live at a repository's root",
     needs_repository_fix: "run inside the repository, pass --repo <dir>, or pass --user",
+    without_repository: None,
+    unplaced: None,
+    refused: files::UNPARSED,
     installed_note: None,
     status_note: None,
 };

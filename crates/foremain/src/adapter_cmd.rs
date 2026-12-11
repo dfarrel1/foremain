@@ -22,7 +22,7 @@
 
 use foremain_adapters::HarnessExt as _;
 use foremain_adapters::{
-    FileChange, FileState, FileWiring, Harness, Place, Scope, Status, Step, Wiring, spec,
+    FileChange, FileState, FileWiring, Harness, Place, Scope, Status, Step, WiredFile, Wiring, spec,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -37,12 +37,10 @@ use crate::shim;
 
 mod doctor;
 mod git;
-mod hermes;
 mod managed_md;
-mod pi;
 mod t3;
 #[allow(clippy::wildcard_imports, unused_imports)]
-pub(crate) use self::{doctor::*, git::*, hermes::*, managed_md::*, pi::*};
+pub(crate) use self::{doctor::*, git::*, managed_md::*};
 
 /// The adapters `adapter` takes besides the harnesses: the git fallback and
 /// the T3 Code host.
@@ -173,18 +171,6 @@ fn read_opt(p: &Path) -> Result<Option<String>, String> {
 fn read_state(path: PathBuf) -> Result<FileState, String> {
     let text = read_opt(&path)?;
     Ok(FileState { path, text })
-}
-
-/// The status `of` the file at `path`; a file that cannot be read fails with
-/// the read error as its line.
-fn file_status(path: PathBuf, of: impl FnOnce(&FileState) -> Status) -> Status {
-    match read_state(path) {
-        Ok(f) => of(&f),
-        Err(e) => Status {
-            lines: vec![e],
-            ok: false,
-        },
-    }
 }
 
 /// The file at `path` as read; one that cannot be read counts as absent.
@@ -419,63 +405,135 @@ fn flag(vm: &ArgMatches, name: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The changes a step makes to `wiring`'s files, read in order, then to the
-/// managed block in a repository; and the notes install prints first.
+/// A wiring's files in one scope, each with its path, in order.
+type Placed = Vec<(&'static WiredFile, PathBuf)>;
+
+/// `wiring`'s files in the place's scope; the error is the first path's.
+fn placed(wiring: &FileWiring, place: &Place<'_>) -> Result<Placed, String> {
+    wiring
+        .files_in(place.scope)
+        .map(|f| (f.path)(place).map(|p| (f, p)))
+        .collect()
+}
+
+/// True in project scope with no repository: the wiring goes ahead without
+/// its instruction file.
+fn no_repository(place: &Place<'_>) -> bool {
+    place.scope == Scope::Project && place.root.is_none()
+}
+
+/// What a step makes of the wired files: their changes, then the managed
+/// block's in a repository; the notes install prints first; the files as
+/// read.
+struct Planned {
+    changes: Vec<FileChange>,
+    notes: String,
+    read: Vec<FileState>,
+}
+
+/// The changes a step makes to `files`, read in order, then to the managed
+/// block in a repository.
 fn file_changes(
     harness: &str,
     wiring: &FileWiring,
+    files: Placed,
     place: &Place<'_>,
     step: Step,
-) -> Result<(Vec<FileChange>, String), String> {
-    let mut changes = Vec::new();
-    let mut notes = String::new();
-    for f in wiring.files_in(step.scope) {
-        let file = read_state((f.path)(place)?)?;
-        let (change, note) = (f.change)(&file, step)?;
-        changes.push(change);
-        notes.push_str(&note);
+) -> Result<Planned, String> {
+    let mut planned = Planned {
+        changes: Vec::new(),
+        notes: String::new(),
+        read: Vec::new(),
+    };
+    for (f, path) in files {
+        let file = read_state(path)?;
+        let (change, note) = (f.change)(&file, step, place)?;
+        planned.changes.push(change);
+        planned.notes.push_str(&note);
+        planned.read.push(file);
     }
     if let (Some(root), Some(name)) = (place.root, wiring.instructions) {
-        changes.push(managed_change(root.join(name), harness, step.install)?);
+        planned
+            .changes
+            .push(managed_change(root.join(name), harness, step.install)?);
     }
-    Ok((changes, notes))
+    Ok(planned)
 }
 
-/// `adapter status` for `wiring`: each file's lines, the managed block in a
-/// repository, then the wiring's closing line.
+/// `adapter status` for `files`: each file's lines, the managed block in a
+/// repository (or the line said without one), then the wiring's closing
+/// line.
 fn file_status_all(
     harness: &str,
     wiring: &FileWiring,
+    files: Placed,
     place: &Place<'_>,
     io: &mut crate::repo::Io<'_>,
 ) -> u8 {
-    let scope = place.scope();
-    let mut files = Vec::new();
-    for f in wiring.files_in(scope) {
-        match (f.path)(place) {
-            Ok(p) => files.push((f, p)),
-            Err(e) => {
-                crate::say!(io.out, "{harness}: {e}");
-                return 1;
-            }
-        }
-    }
     let mut ok = true;
+    let mut read = Vec::new();
     for (f, path) in files {
-        let status = if f.unreadable_is_absent {
-            (f.status)(&read_or_absent(path), scope)
+        let file = if f.unreadable_is_absent {
+            Ok(read_or_absent(path.clone()))
         } else {
-            file_status(path, |s| (f.status)(s, scope))
+            read_state(path.clone())
+        };
+        let status = match &file {
+            Ok(file) => (f.status)(file, place),
+            Err(e) => Status {
+                lines: vec![e.clone()],
+                ok: false,
+            },
         };
         ok &= say_status(&status, io);
+        read.push(file.unwrap_or(FileState { path, text: None }));
     }
     if let (Some(root), Some(name)) = (place.root, wiring.instructions) {
         ok &= managed_status(&root.join(name), harness, io);
+    } else if let Some(without) = wiring.without_repository.filter(|_| no_repository(place)) {
+        crate::say!(io.out, "{}", without.status);
     }
     if let Some(note) = wiring.status_note {
-        crate::say!(io.out, "{}", note());
+        crate::say!(io.out, "{}", note(&read, place));
     }
     u8::from(!ok)
+}
+
+/// The repository's root for project scope: `None` with `--user`, or when
+/// the wiring goes ahead without one and `--repo` is not given; the error
+/// is the refusal's exit code.
+fn wired_root(
+    wiring: &FileWiring,
+    verb: &str,
+    vm: &ArgMatches,
+    user: bool,
+    io: &mut crate::repo::Io<'_>,
+) -> Result<Option<PathBuf>, u8> {
+    if user {
+        return Ok(None);
+    }
+    match repo_root(vm) {
+        Ok(r) => Ok(Some(r)),
+        Err(_) if wiring.without_repository.is_some() && vm.get_one::<String>("repo").is_none() => {
+            Ok(None)
+        }
+        Err(e) => Err(refuse(
+            io.err,
+            verb,
+            &e,
+            wiring.needs_repository,
+            wiring.needs_repository_fix,
+        )),
+    }
+}
+
+/// The bus the repository at `root` declares.
+fn declared_bus(ctx: &crate::repo::Ctx, root: &Path) -> Option<String> {
+    let env = foremain_bus::env::Env::from_ctx(&ctx.sys());
+    foremain_bus::location::resolve_bus(&env, root, None)
+        .ok()
+        .filter(|(_, src)| src.declared())
+        .map(|(name, _)| name)
 }
 
 /// `adapter <verb> <harness>` for a harness wired through config files: the
@@ -503,57 +561,69 @@ fn run_files(
             },
         );
     }
-    let root = if user {
-        None
-    } else {
-        match repo_root(vm) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                return refuse(
-                    io.err,
-                    verb,
-                    &e,
-                    wiring.needs_repository,
-                    wiring.needs_repository_fix,
-                );
-            }
-        }
+    let root = match wired_root(wiring, verb, vm, user, io) {
+        Ok(r) => r,
+        Err(code) => return code,
     };
     let home = home_dir(ctx).ok();
     let env = |k: &str| ctx.var(k);
+    let arg = |k: &str| vm.try_get_one::<String>(k).ok().flatten().cloned();
+    let declared = std::cell::OnceCell::new();
+    let bus = || {
+        declared
+            .get_or_init(|| root.as_deref().and_then(|r| declared_bus(ctx, r)))
+            .clone()
+    };
+    let canonical = |p: &Path| std::fs::canonicalize(p).ok();
     let place = Place {
+        scope,
         root: root.as_deref(),
         home: home.as_deref(),
         env: &env,
+        arg: &arg,
+        declared_bus: &bus,
+        canonical: &canonical,
+        is_file: &Path::is_file,
+    };
+    let files = match placed(wiring, &place) {
+        Ok(files) => files,
+        Err(e) => {
+            return match (wiring.unplaced, verb) {
+                (Some(r), _) => refuse(io.err, verb, &e, r.why, r.fix),
+                (None, "status") => {
+                    crate::say!(io.out, "{harness}: {e}");
+                    1
+                }
+                (None, _) => refuse(io.err, verb, &e, wiring.refused.why, wiring.refused.fix),
+            };
+        }
     };
     if verb == "status" {
-        return file_status_all(harness, wiring, &place, io);
+        return file_status_all(harness, wiring, files, &place, io);
     }
     let step = Step {
         install: verb == "install",
         force_enable: flag(vm, "force-enable"),
         scope,
     };
-    match file_changes(harness, wiring, &place, step) {
-        Ok((changes, notes)) => {
+    match file_changes(harness, wiring, files, &place, step) {
+        Ok(planned) => {
+            if let Some(without) = wiring.without_repository.filter(|_| no_repository(&place)) {
+                crate::say!(io.out, "{}", without.change);
+            }
             // Said on every install, dry run or not, changed or not, so a
             // person whose hooks are off hears it each time.
-            if !notes.is_empty() {
-                crate::say!(io.out, "{}", notes.trim_start());
+            if !planned.notes.is_empty() {
+                crate::say!(io.out, "{}", planned.notes.trim_start());
             }
             let after = match wiring.installed_note {
-                Some(n) if step.install => format!("\n{n}"),
+                Some(note) if step.install => note(&planned.read, &place),
                 _ => String::new(),
             };
-            run_changes(verb, harness, &changes, flag(vm, "apply"), &after, io)
+            let apply = flag(vm, "apply");
+            run_changes(verb, harness, &planned.changes, apply, &after, io)
         }
-        Err(e) => refuse(
-            io.err,
-            verb,
-            &e,
-            "foremAIn changes only files it can parse, and never replaces one",
-            "fix or move the file, then re-run",
-        ),
+        Err(e) => refuse(io.err, verb, &e, wiring.refused.why, wiring.refused.fix),
     }
 }
 
@@ -580,8 +650,8 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     if code == 0 { skills } else { code }
 }
 
-/// The wiring step of `adapter <verb> <harness>`: git, T3 Code, pi and
-/// Hermes by name; every other harness as its spec says.
+/// The wiring step of `adapter <verb> <harness>`: git and T3 Code by name;
+/// every harness as its spec says.
 fn run_wiring(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
         return 2;
@@ -595,15 +665,13 @@ fn run_wiring(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'
             _ => git_status(io),
         },
         "t3code" => t3::run(verb, vm, apply, ctx, io),
-        "pi" => pi_run(verb, vm, apply, io),
-        "hermes" => hermes_run(verb, vm, apply, io),
         _ => match Harness::parse(harness).map(|h| spec(h).wiring) {
             Some(Wiring::Plugin(note)) => {
                 crate::say!(io.out, "{}", note(verb));
                 0
             }
             Some(Wiring::Files(wiring)) => run_files(harness, &wiring, verb, vm, ctx, io),
-            Some(Wiring::Command) | None => 2,
+            None => 2,
         },
     }
 }
