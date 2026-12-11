@@ -92,7 +92,7 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
         .map(PathBuf::from)
         .or_else(|| var("HOME").map(|h| Path::new(&h).join(pi::AGENT_DIR.under_home)));
     if pi_dir.is_some_and(|d| {
-        read_opt(&d.join(pi::EXTENSION_FILE))
+        read_opt(&d.join(pi::EXTENSIONS_DIR).join(pi::EXTENSION_FILE))
             .ok()
             .flatten()
             .is_some_and(|t| pi::is_ours(&t))
