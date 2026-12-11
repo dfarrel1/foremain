@@ -144,6 +144,15 @@ fn refuse(err: &mut dyn std::io::Write, cmd: &str, what: &str, why: &str, fix: &
     r.exit().code()
 }
 
+/// The text of the file at `p`; `None` when it does not exist.
+fn read_opt(p: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(p) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", p.display())),
+    }
+}
+
 /// The file at `path` as read.
 fn read_state(path: PathBuf) -> Result<FileState, String> {
     let text = read_opt(&path)?;
@@ -305,6 +314,58 @@ fn apply_change(c: &FileChange) -> std::io::Result<Option<PathBuf>> {
         let _ = std::fs::remove_dir(d);
     }
     Ok(kept)
+}
+
+/// Print the changes that change something, then, with `apply`, make them
+/// in order, keeping each previous file; `after_note` follows `done.`.
+fn run_changes(
+    cmd: &str,
+    harness: &str,
+    changes: &[FileChange],
+    apply: bool,
+    after_note: &str,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let todo: Vec<&FileChange> = changes.iter().filter(|c| c.changed()).collect();
+    if todo.is_empty() {
+        crate::say!(
+            io.out,
+            "foremain adapter {cmd} {harness}: nothing to change"
+        );
+        return 0;
+    }
+    for c in &todo {
+        show(c, io);
+    }
+    if !apply {
+        crate::say!(
+            io.out,
+            "\ndry run: nothing was changed. To make this change: foremain adapter {cmd} {harness} --apply"
+        );
+        return 0;
+    }
+    for c in &todo {
+        match apply_change(c) {
+            Ok(Some(kept)) => crate::say!(
+                io.out,
+                "previous {} kept at {}",
+                c.path.display(),
+                kept.display()
+            ),
+            Ok(None) => {}
+            Err(e) => {
+                return refuse(
+                    io.err,
+                    cmd,
+                    &format!("could not write {}", c.path.display()),
+                    &e.to_string(),
+                    "check the file's permissions and that the state directory is writable, then re-run",
+                );
+            }
+        }
+    }
+    crate::say!(io.out, "done.{after_note}");
+    0
 }
 
 fn repo_root(m: &ArgMatches) -> Result<PathBuf, String> {

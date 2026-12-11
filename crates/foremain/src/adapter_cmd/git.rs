@@ -1,6 +1,6 @@
 //! `foremain adapter`: The git fallback: the `git` shim and the repository's git hooks.
 
-use super::{Path, PathBuf, git_hook, refuse, shim};
+use super::{FileChange, FileState, Path, PathBuf, Status, git_hook, refuse, say_status, shim};
 
 /// The paths `adapter install git` manages.
 #[derive(Debug)]
@@ -51,20 +51,74 @@ pub(super) fn link_target_is_foremain(link: &Path) -> bool {
     std::fs::canonicalize(link).is_ok_and(|t| t.file_stem().is_some_and(|s| s == "foremain"))
 }
 
-/// The hook files that need writing; `Err` names a file in the way that
-/// foremAIn did not write.
-pub(super) fn plan_hook_files(p: &GitPaths, exe: &Path) -> Result<Vec<(PathBuf, String)>, PathBuf> {
+/// The hook files in `dir` as read, one per [`git_hook::HOOK_NAMES`] in
+/// order; a file that cannot be read counts as absent.
+pub(super) fn read_hook_files(dir: &Path) -> Vec<FileState> {
+    git_hook::HOOK_NAMES
+        .iter()
+        .map(|name| {
+            let path = dir.join(name);
+            let text = std::fs::read_to_string(&path).ok();
+            FileState { path, text }
+        })
+        .collect()
+}
+
+/// True when `f` is a hook file foremAIn wrote.
+fn is_ours(f: &FileState) -> bool {
+    f.text
+        .as_deref()
+        .is_some_and(|t| t.contains(git_hook::HOOK_FILE_MARKER))
+}
+
+/// The hook files install writes, each calling `exe`, from `files` as
+/// [`read_hook_files`] read them; files already current are left out. `Err`
+/// names the first file in the way that foremAIn did not write.
+pub(super) fn hook_files_install(
+    files: &[FileState],
+    exe: &Path,
+) -> Result<Vec<FileChange>, PathBuf> {
     let mut out = Vec::new();
-    for name in git_hook::HOOK_NAMES {
-        let f = p.hooks_dir.join(name);
+    for (name, f) in git_hook::HOOK_NAMES.iter().zip(files) {
         let want = git_hook::hook_file(name, exe);
-        match std::fs::read_to_string(&f) {
-            Ok(t) if t == want => {}
-            Ok(t) if !t.contains(git_hook::HOOK_FILE_MARKER) => return Err(f),
-            _ => out.push((f, want)),
+        match f.text.as_deref() {
+            Some(t) if t == want => {}
+            Some(_) if !is_ours(f) => return Err(f.path.clone()),
+            _ => out.push(FileChange {
+                path: f.path.clone(),
+                before: f.text.clone(),
+                after: Some(want),
+            }),
         }
     }
     Ok(out)
+}
+
+/// The hook files uninstall removes: those in `files` that foremAIn wrote.
+pub(super) fn hook_files_uninstall(files: &[FileState]) -> Vec<FileChange> {
+    files
+        .iter()
+        .filter(|f| is_ours(f))
+        .map(|f| FileChange {
+            path: f.path.clone(),
+            before: f.text.clone(),
+            after: None,
+        })
+        .collect()
+}
+
+/// What `status` says about the hook files in `dir`: how many of
+/// [`git_hook::HOOK_NAMES`] foremAIn wrote; ok when all.
+pub(super) fn hook_files_status(dir: &Path, files: &[FileState]) -> Status {
+    let n = files.iter().filter(|f| is_ours(f)).count();
+    Status {
+        lines: vec![format!(
+            "hook files: {n} of {} in {}",
+            git_hook::HOOK_NAMES.len(),
+            dir.display()
+        )],
+        ok: n == git_hook::HOOK_NAMES.len(),
+    }
 }
 
 /// Write the shim link and the hook files `git_install` planned.
@@ -72,7 +126,7 @@ pub(super) fn write_git_files(
     p: &GitPaths,
     exe: &Path,
     link_ok: bool,
-    hook_writes: &[(PathBuf, String)],
+    hook_writes: &[FileChange],
 ) -> std::io::Result<()> {
     std::fs::create_dir_all(&p.shim_dir)?;
     if !link_ok {
@@ -82,12 +136,14 @@ pub(super) fn write_git_files(
         symlink(exe, &p.shim)?;
     }
     std::fs::create_dir_all(&p.hooks_dir)?;
-    for (f, t) in hook_writes {
-        std::fs::write(f, t)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755))?;
+    for c in hook_writes {
+        if let Some(t) = &c.after {
+            std::fs::write(&c.path, t)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&c.path, std::fs::Permissions::from_mode(0o755))?;
+            }
         }
     }
     Ok(())
@@ -144,7 +200,7 @@ pub(super) fn git_install(apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
         }
         plan.push(format!("link {} -> {}", p.shim.display(), exe.display()));
     }
-    let hook_writes = match plan_hook_files(&p, &exe) {
+    let hook_writes = match hook_files_install(&read_hook_files(&p.hooks_dir), &exe) {
         Ok(w) => w,
         Err(f) => {
             return refuse(
@@ -245,13 +301,7 @@ pub(super) fn git_uninstall(apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
     } else if let Some(c) = &cur {
         crate::say!(io.out, "core.hooksPath is {c}, not foremAIn's; left alone");
     }
-    let ours: Vec<PathBuf> = git_hook::HOOK_NAMES
-        .iter()
-        .map(|n| p.hooks_dir.join(n))
-        .filter(|f| {
-            std::fs::read_to_string(f).is_ok_and(|t| t.contains(git_hook::HOOK_FILE_MARKER))
-        })
-        .collect();
+    let ours = hook_files_uninstall(&read_hook_files(&p.hooks_dir));
     if !ours.is_empty() {
         plan.push(format!(
             "remove {} hook files from {}",
@@ -295,8 +345,8 @@ pub(super) fn git_uninstall(apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
             "run: git config --global --unset core.hooksPath",
         );
     }
-    for f in &ours {
-        let _ = std::fs::remove_file(f);
+    for c in &ours {
+        let _ = std::fs::remove_file(&c.path);
     }
     let _ = std::fs::remove_dir(&p.hooks_dir);
     if link {
@@ -327,18 +377,9 @@ pub(super) fn git_status(io: &mut crate::repo::Io<'_>) -> u8 {
             None => "unset".to_owned(),
         }
     );
-    let n = git_hook::HOOK_NAMES
-        .iter()
-        .filter(|h| {
-            std::fs::read_to_string(p.hooks_dir.join(h))
-                .is_ok_and(|t| t.contains(git_hook::HOOK_FILE_MARKER))
-        })
-        .count();
-    crate::say!(
-        io.out,
-        "hook files: {n} of {} in {}",
-        git_hook::HOOK_NAMES.len(),
-        p.hooks_dir.display()
+    let files_ok = say_status(
+        &hook_files_status(&p.hooks_dir, &read_hook_files(&p.hooks_dir)),
+        io,
     );
     let link = link_target_is_foremain(&p.shim);
     let (on_path, first) = shim_on_path_first(&p.shim_dir);
@@ -358,5 +399,121 @@ pub(super) fn git_status(io: &mut crate::repo::Io<'_>) -> u8 {
             "not on PATH"
         }
     );
-    u8::from(!(hooks_ok && n == git_hook::HOOK_NAMES.len() && link && first))
+    u8::from(!(hooks_ok && files_ok && link && first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIR: &str = "/d/git-hooks";
+    const EXE: &str = "/opt/bin/foremain";
+
+    fn files(text: impl Fn(&str) -> Option<String>) -> Vec<FileState> {
+        git_hook::HOOK_NAMES
+            .iter()
+            .map(|&n| FileState {
+                path: Path::new(DIR).join(n),
+                text: text(n),
+            })
+            .collect()
+    }
+
+    fn current(name: &str) -> String {
+        git_hook::hook_file(name, Path::new(EXE))
+    }
+
+    #[test]
+    fn install_writes_every_absent_or_older_hook_file() {
+        let c = hook_files_install(&files(|_| None), Path::new(EXE)).unwrap();
+        assert_eq!(c.len(), git_hook::HOOK_NAMES.len());
+        for (c, name) in c.iter().zip(git_hook::HOOK_NAMES) {
+            assert_eq!(c.path, Path::new(DIR).join(name));
+            assert_eq!(
+                (c.before.as_deref(), c.after.clone()),
+                (None, Some(current(name)))
+            );
+        }
+        let older = |n: &str| Some(git_hook::hook_file(n, Path::new("/old/foremain")));
+        let c = hook_files_install(&files(older), Path::new(EXE)).unwrap();
+        assert_eq!(c.len(), git_hook::HOOK_NAMES.len());
+        assert_eq!(c[0].before, older(git_hook::HOOK_NAMES[0]));
+        assert_eq!(c[0].after, Some(current(git_hook::HOOK_NAMES[0])));
+    }
+
+    #[test]
+    fn reinstall_leaves_current_files_out() {
+        assert_eq!(
+            hook_files_install(&files(|n| Some(current(n))), Path::new(EXE)).unwrap(),
+            Vec::new()
+        );
+        let first = git_hook::HOOK_NAMES[0];
+        let c = hook_files_install(
+            &files(|n| if n == first { None } else { Some(current(n)) }),
+            Path::new(EXE),
+        )
+        .unwrap();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].path, Path::new(DIR).join(first));
+    }
+
+    #[test]
+    fn install_refuses_the_first_foreign_file() {
+        let (second, third) = (git_hook::HOOK_NAMES[1], git_hook::HOOK_NAMES[2]);
+        let foreign = |n: &str| {
+            if n == second || n == third {
+                Some("#!/bin/sh\nexit 0\n".to_owned())
+            } else {
+                None
+            }
+        };
+        assert_eq!(
+            hook_files_install(&files(foreign), Path::new(EXE)),
+            Err(Path::new(DIR).join(second))
+        );
+    }
+
+    #[test]
+    fn uninstall_removes_only_foremains_files() {
+        let first = git_hook::HOOK_NAMES[0];
+        let mixed = |n: &str| {
+            if n == first {
+                Some("#!/bin/sh\nexit 0\n".to_owned())
+            } else {
+                Some(current(n))
+            }
+        };
+        let c = hook_files_uninstall(&files(mixed));
+        assert_eq!(c.len(), git_hook::HOOK_NAMES.len() - 1);
+        assert!(c.iter().all(|r| r.after.is_none() && r.changed()));
+        assert!(c.iter().all(|r| r.path != Path::new(DIR).join(first)));
+        assert_eq!(hook_files_uninstall(&files(|_| None)), Vec::new());
+    }
+
+    #[test]
+    fn status_counts_foremains_files() {
+        let all = git_hook::HOOK_NAMES.len();
+        assert_eq!(
+            hook_files_status(Path::new(DIR), &files(|n| Some(current(n)))),
+            Status {
+                lines: vec![format!("hook files: {all} of {all} in {DIR}")],
+                ok: true
+            }
+        );
+        let first = git_hook::HOOK_NAMES[0];
+        let s = hook_files_status(
+            Path::new(DIR),
+            &files(|n| if n == first { None } else { Some(current(n)) }),
+        );
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![format!("hook files: {} of {all} in {DIR}", all - 1)],
+                ok: false
+            }
+        );
+        let s = hook_files_status(Path::new(DIR), &files(|_| None));
+        assert_eq!(s.lines, [format!("hook files: 0 of {all} in {DIR}")]);
+        assert!(!s.ok);
+    }
 }

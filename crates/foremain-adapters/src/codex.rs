@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
+use crate::files::{self, FileChange, FileState, Status};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Codex.name();
@@ -353,6 +354,44 @@ pub fn wired_events(doc: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
     HOOKS.wired(doc)
 }
 
+/// Where Codex's hooks live under a repository's root (project).
+pub const PROJECT_HOOKS_FILE: &str = ".codex/hooks.json";
+
+/// Where Codex's hooks live under its home, `$CODEX_HOME` or `~/.codex`
+/// (user).
+pub const USER_HOOKS_FILE: &str = "hooks.json";
+
+/// The change `install` (or `uninstall`) makes to `hooks.json`: foremAIn's
+/// matcher groups added (or removed), every other entry kept, the file's own
+/// bytes kept when nothing changes, and the file removed when uninstall
+/// leaves only an empty `hooks` object. Blank text is not valid JSON.
+pub fn hooks_change(hooks: &FileState, install: bool) -> Result<FileChange, String> {
+    let mut doc = match &hooks.text {
+        Some(t) => files::parse_json(&hooks.path, t)?,
+        None => serde_json::json!({}),
+    };
+    if install {
+        merge_ours(&mut doc).map_err(|e| format!("{}: {e}", hooks.path.display()))?;
+    } else {
+        strip_ours(&mut doc);
+    }
+    let empty = doc.as_object().is_some_and(|o| {
+        o.iter()
+            .all(|(k, v)| k == "hooks" && v.as_object().is_some_and(serde_json::Map::is_empty))
+    });
+    Ok(FileChange {
+        path: hooks.path.clone(),
+        before: hooks.text.clone(),
+        after: files::json_after(hooks.text.as_deref(), &doc, install, empty),
+    })
+}
+
+/// What `status` says about `hooks.json`: its wired events, its parse error,
+/// or that it is absent.
+pub fn hooks_status(hooks: &FileState) -> Status {
+    files::wired_status(hooks, files::parse_json, wired_events).0
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -520,5 +559,130 @@ mod tests {
         );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(v, hooks_json());
+    }
+
+    fn hooks(text: Option<&str>) -> FileState {
+        FileState {
+            path: "/r/.codex/hooks.json".into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    const FOREIGN: &str = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"abus deliver --hook claude-code"}]}]}}"#;
+
+    #[test]
+    fn install_writes_an_absent_file_as_pretty_json() {
+        let c = hooks_change(&hooks(None), true).unwrap();
+        assert_eq!(c.path, std::path::Path::new("/r/.codex/hooks.json"));
+        assert_eq!(c.before, None);
+        assert_eq!(c.after, Some(files::pretty_json(&hooks_json())));
+        assert!(c.changed());
+    }
+
+    #[test]
+    fn install_into_an_empty_object_or_beside_foreign_entries() {
+        let c = hooks_change(&hooks(Some("{}")), true).unwrap();
+        assert_eq!(c.after, Some(files::pretty_json(&hooks_json())));
+        let installed = hooks_change(&hooks(Some(FOREIGN)), true)
+            .unwrap()
+            .after
+            .unwrap();
+        let doc: Value = serde_json::from_str(&installed).unwrap();
+        assert_eq!(doc["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
+        assert_eq!(wired_events(&doc).1, Vec::<&str>::new());
+        let removed = hooks_change(&hooks(Some(&installed)), false)
+            .unwrap()
+            .after
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&removed).unwrap(),
+            serde_json::from_str::<Value>(FOREIGN).unwrap()
+        );
+    }
+
+    #[test]
+    fn uninstall_removes_a_file_left_with_only_an_empty_hooks_object() {
+        let installed = files::pretty_json(&hooks_json());
+        let c = hooks_change(&hooks(Some(&installed)), false).unwrap();
+        assert_eq!(
+            (c.before.as_deref(), c.after),
+            (Some(installed.as_str()), None)
+        );
+        assert!(!hooks_change(&hooks(None), false).unwrap().changed());
+        let mut other = hooks_json();
+        other["x"] = Value::from(1);
+        let c = hooks_change(&hooks(Some(&other.to_string())), false).unwrap();
+        let left = json!({"hooks": {}, "x": 1});
+        assert_eq!(c.after, Some(files::pretty_json(&left)));
+        for kept in [r#"{"hooks":{}}"#, r#"{"hooks":{},"x":1}"#] {
+            let c = hooks_change(&hooks(Some(kept)), false).unwrap();
+            assert_eq!(c.after.as_deref(), Some(kept));
+        }
+    }
+
+    #[test]
+    fn reinstall_keeps_the_persons_formatting() {
+        let compact = hooks_json().to_string();
+        let c = hooks_change(&hooks(Some(&compact)), true).unwrap();
+        assert_eq!(c.after.as_deref(), Some(compact.as_str()));
+        assert!(!c.changed());
+    }
+
+    #[test]
+    fn install_refuses_blank_invalid_or_misshapen_json() {
+        for text in ["", "{ not json"] {
+            let e = hooks_change(&hooks(Some(text)), true).unwrap_err();
+            assert!(
+                e.starts_with("/r/.codex/hooks.json is not valid JSON: "),
+                "{e}"
+            );
+        }
+        let e = hooks_change(&hooks(Some("[]")), true).unwrap_err();
+        assert_eq!(e, "/r/.codex/hooks.json: the file is not a JSON object");
+        let e = hooks_change(&hooks(Some(r#"{"hooks":[]}"#)), true).unwrap_err();
+        assert_eq!(
+            e,
+            "/r/.codex/hooks.json: its \"hooks\" key is not an object"
+        );
+    }
+
+    #[test]
+    fn status_lines_for_wired_missing_absent_and_invalid() {
+        let s = hooks_status(&hooks(Some(&hooks_json().to_string())));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec!["/r/.codex/hooks.json: 6 of 6 events wired".into()],
+                ok: true
+            }
+        );
+        let s = hooks_status(&hooks(Some(FOREIGN)));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![
+                    "/r/.codex/hooks.json: 0 of 6 events wired (missing: SessionStart, UserPromptSubmit, PreToolUse, Stop, PreCompact, SessionEnd)".into()
+                ],
+                ok: false
+            }
+        );
+        let s = hooks_status(&hooks(None));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec!["/r/.codex/hooks.json: absent".into()],
+                ok: false
+            }
+        );
+        for text in ["", "{"] {
+            let s = hooks_status(&hooks(Some(text)));
+            assert!(!s.ok);
+            assert_eq!(s.lines.len(), 1);
+            assert!(
+                s.lines[0].starts_with("/r/.codex/hooks.json is not valid JSON: "),
+                "{:?}",
+                s.lines
+            );
+        }
     }
 }

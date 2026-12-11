@@ -398,7 +398,7 @@ pub fn mcp_change(mcp: &FileState, install: bool) -> Result<FileChange, String> 
 /// line when the person turned foremAIn's entry off. `user` is true for the
 /// user-level file.
 pub fn hooks_status(hooks: &FileState, user: bool) -> Status {
-    let (mut status, doc) = files::wired_status(hooks, wired_events);
+    let (mut status, doc) = files::wired_status(hooks, files::parse_json_or_empty, wired_events);
     if doc.is_some_and(|d| enabled(&d) == Some(false)) {
         let scope = if user { " --user" } else { "" };
         status.lines.push(format!(

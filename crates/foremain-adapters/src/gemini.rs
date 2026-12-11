@@ -224,7 +224,7 @@ pub fn settings_change(settings: &FileState, install: bool) -> Result<FileChange
 
 /// What `status` says about Gemini CLI's `settings.json`.
 pub fn settings_status(settings: &FileState) -> Status {
-    files::wired_status(settings, wired_events).0
+    files::wired_status(settings, files::parse_json_or_empty, wired_events).0
 }
 
 #[cfg(test)]
