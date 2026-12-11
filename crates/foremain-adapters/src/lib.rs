@@ -16,6 +16,8 @@ pub mod harness;
 pub mod hermes;
 pub mod pi;
 pub mod t3code;
+#[cfg(feature = "test-harness")]
+pub mod testbed;
 pub mod transcripts;
 
 pub use files::{FileChange, FileState, FileWiring, Place, Scope, Status, Step, WiredFile};

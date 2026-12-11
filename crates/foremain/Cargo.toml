@@ -50,6 +50,9 @@ signal-hook = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true
+# Test builds of this crate (its binary included) get the test-only `testbed`
+# harness; `cargo build` and `cargo install` leave it out.
+foremain-adapters = { workspace = true, features = ["test-harness"] }
 
 [package.metadata.dist]
 # `foremain serve` and the lens load foremain.wasm from beside this binary;

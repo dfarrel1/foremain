@@ -3,7 +3,9 @@
 //! for byte with `tests/golden/<harness>/*.txt`, one directory per harness
 //! in `Harness::ALL`. A refactor of the adapters must leave
 //! these files unchanged; a deliberate output change updates them with
-//! `FOREMAIN_UPDATE_GOLDEN=1 cargo test -p foremain-adapters --test golden`.
+//! `FOREMAIN_UPDATE_GOLDEN=1 cargo test -p foremain-adapters --test golden --features test-harness`
+//! (the feature adds the test-only `testbed` harness to `Harness::ALL`;
+//! without it `tests/golden/testbed/` is not read).
 
 use foremain_adapters::HarnessExt as _;
 use std::fmt::Write as _;

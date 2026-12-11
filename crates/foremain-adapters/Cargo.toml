@@ -12,6 +12,12 @@ publish.workspace = true
 foremain-core.workspace = true
 serde_json.workspace = true
 
+[features]
+# The test-only `testbed` adapter (src/testbed.rs) and its `Harness` variant.
+# Only `foremain`'s [dev-dependencies] enable it; never a default, never in a
+# release build.
+test-harness = ["foremain-core/test-harness"]
+
 [dev-dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 serde_norway.workspace = true
