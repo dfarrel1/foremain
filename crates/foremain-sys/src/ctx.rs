@@ -5,7 +5,8 @@
 //! A command takes a [`Ctx`] instead of calling `std::env::var`, so a test
 //! supplies the surroundings with [`Ctx::from_pairs`] and every decision is
 //! made from one snapshot. An empty variable counts as unset everywhere.
-//! [`VARS`] lists every `FOREMAIN_*` name the crates use.
+//! [`VARS`] lists every `FOREMAIN_*` name the crates use; in a debug build,
+//! reading a `FOREMAIN_*` name that is not in it panics.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -49,6 +50,7 @@ impl Vars {
 
     /// A variable's value; `None` when unset or empty.
     pub fn get(&self, key: &str) -> Option<&str> {
+        listed(key);
         self.0
             .get(key)
             .map(String::as_str)
@@ -57,6 +59,7 @@ impl Vars {
 
     /// A variable's value as stored, empty included; `None` only when unset.
     pub fn raw(&self, key: &str) -> Option<&str> {
+        listed(key);
         self.0.get(key).map(String::as_str)
     }
 
@@ -146,6 +149,16 @@ impl Ctx {
     pub fn base(&self, base: Base) -> Result<PathBuf, PathError> {
         self.paths().base(base).map(Path::to_path_buf)
     }
+}
+
+/// In a debug build, panics when `key` is a `FOREMAIN_*` name that is not
+/// in [`VARS`]. Every read by name goes through [`Vars::get`] or
+/// [`Vars::raw`], which call this.
+fn listed(key: &str) {
+    debug_assert!(
+        !key.starts_with("FOREMAIN_") || VARS.binary_search_by(|(n, ..)| n.cmp(&key)).is_ok(),
+        "{key} is not in ctx::VARS: add it there, with how it is used and one line of help"
+    );
 }
 
 /// How foremAIn uses a variable.
@@ -436,6 +449,23 @@ mod tests {
         assert_eq!(v.int(&["Z"], 3), 3);
         v.set("A", "a");
         assert_eq!(v.get("A"), Some("a"));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "FOREMAIN_NOT_LISTED is not in ctx::VARS")]
+    fn an_unlisted_foremain_name_panics_in_debug() {
+        Ctx::from_pairs([("FOREMAIN_NOT_LISTED", "1")]).var("FOREMAIN_NOT_LISTED");
+    }
+
+    #[test]
+    fn listed_and_other_names_are_read() {
+        let c = Ctx::from_pairs([("FOREMAIN_BUS", "b"), ("HOME", "/h")]);
+        assert_eq!(c.var("FOREMAIN_BUS"), Some("b"));
+        assert_eq!(c.var("HOME"), Some("/h"));
+        assert_eq!(c.vars.raw("HOME"), Some("/h"));
+        assert_eq!(c.vars.first(&["FOREMAIN_OWNER", "HOME"]), Some("/h"));
+        assert_eq!(c.vars.int(&["FOREMAIN_NET_TIMEOUT"], 5), 5);
     }
 
     #[test]
