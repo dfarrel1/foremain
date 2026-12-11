@@ -288,3 +288,15 @@ fn harness_wired_warns_until_a_harness_is_wired() {
     let c = check_id(&doctor(home), "harness.wired");
     assert_eq!(c["what"], "wired: claude-code, codex", "{c}");
 }
+
+#[test]
+fn harness_wired_names_pi_once_its_extension_is_installed() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let o = run(home, &["adapter", "install", "pi", "--apply"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(home.join(".pi/agent/extensions/foremain.ts").is_file());
+    let c = check_id(&doctor(home), "harness.wired");
+    assert_eq!(c["status"], "ok", "{c}");
+    assert_eq!(c["what"], "wired: pi", "{c}");
+}

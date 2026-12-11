@@ -114,12 +114,15 @@ pub const WIRING: FileWiring = FileWiring {
     status_note: Some(|_, p| status_note(p)),
 };
 
+/// pi's extensions directory, under its agent directory ([`AGENT_DIR`]).
+pub const EXTENSIONS_DIR: &str = "extensions";
+
 /// pi's extensions directory, in its agent directory ([`AGENT_DIR`]).
 fn extensions_dir(p: &Place<'_>) -> Result<PathBuf, String> {
     p.var(AGENT_DIR.var)
         .map(PathBuf::from)
         .or_else(|| p.home.map(|h| h.join(AGENT_DIR.under_home)))
-        .map(|d| d.join("extensions"))
+        .map(|d| d.join(EXTENSIONS_DIR))
         .ok_or_else(|| "no pi agent directory".to_owned())
 }
 
