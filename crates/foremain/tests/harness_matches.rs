@@ -107,9 +107,9 @@ fn the_pattern_finds_each_shape_and_skips_tests_and_comments() {
         r#"        "gemini" | "antigravity" => run(),"#,
         r#"    if harness == "codex" {"#,
         r#"    if "hermes" != h {"#,
-        r#"        Harness::Codex => vec![],"#,
-        r#"        Harness::Gemini | Harness::Antigravity => Vec::new(),"#,
-        r#"    let x = h == Harness::ClaudeCode;"#,
+        r"        Harness::Codex => vec![],",
+        r"        Harness::Gemini | Harness::Antigravity => Vec::new(),",
+        r"    let x = h == Harness::ClaudeCode;",
         r#"    matches!(run.harness, "codex")"#,
     ] {
         assert_eq!(matches(hit, &re), 1, "{hit}");
@@ -118,7 +118,7 @@ fn the_pattern_finds_each_shape_and_skips_tests_and_comments() {
         r#"    harness: "claude-code".into(),"#,
         r#"    .value_parser(["codex", "claude-code"])"#,
         r#"    .unwrap_or("claude-code");"#,
-        r#"    transcripts_of(ctx, Harness::Codex)"#,
+        r"    transcripts_of(ctx, Harness::Codex)",
         r#"    // if harness == "codex" {"#,
         r#"    if harness == "codexx" {"#,
         "#[cfg(test)]\nmod tests {\n    if h == \"codex\" {}\n}",
