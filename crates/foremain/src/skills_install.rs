@@ -20,20 +20,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use foremain_adapters::{Harness, HarnessExt as _};
+
 include!(concat!(env!("OUT_DIR"), "/skills_embedded.rs"));
 
 /// The file that marks a skill directory as foremAIn's.
 pub const STAMP: &str = ".foremain-skill";
 
 /// The skills directory foremAIn writes for `harness`, under `home`; `None`
-/// for harnesses that get no copy.
+/// for harnesses that get no copy. A harness's directory is
+/// [`Harness::skills_dir`]; T3 Code is a host, not a harness, and gets the
+/// plugin directory its Claude instances load.
 pub fn target(harness: &str, home: &Path) -> Option<PathBuf> {
-    match harness {
-        "antigravity" => Some(home.join(".gemini/config/skills")),
-        "codex" | "gemini" | "pi" => Some(home.join(".agents/skills")),
-        "t3code" => t3code_plugin_dir(home).map(|d| d.join("skills")),
-        _ => None,
+    if harness == "t3code" {
+        return t3code_plugin_dir(home).map(|d| d.join("skills"));
     }
+    Harness::parse(harness)?.skills_dir(home)
 }
 
 /// The plugin directory `adapter install t3code` writes for T3 Code's
@@ -440,5 +442,7 @@ mod tests {
         }
         assert_eq!(target("claude-code", h), None);
         assert_eq!(target("hermes", h), None);
+        assert_eq!(target("git", h), None);
+        assert!(target("t3code", h).is_some_and(|d| d.ends_with("t3code-plugin/skills")));
     }
 }

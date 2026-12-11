@@ -45,8 +45,6 @@ const ALLOWED: &[(&str, usize)] = &[
     // only when absolute); an exhaustive match, so a new harness does not
     // compile until it has an arm.
     ("sessions/ctx.rs", 4),
-    // Skills directories per harness; moves to the spec in PR #140.
-    ("skills_install.rs", 2),
 ];
 
 /// The pattern of a line that matches or compares harness names.
