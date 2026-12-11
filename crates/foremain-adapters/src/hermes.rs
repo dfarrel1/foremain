@@ -61,6 +61,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     }),
     launch: None,
     project_instructions: &["AGENTS.md"],
+    transcript_dir: None,
 };
 
 /// The Hermes Agent version whose hook format this adapter targets.

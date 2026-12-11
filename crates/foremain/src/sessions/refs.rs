@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use foremain_adapters::Harness;
 use foremain_core::session::SessionRecord;
 use serde::Serialize;
 
@@ -59,8 +60,7 @@ impl Entry {
 
 /// Every session in this computer's registry, with transcripts.
 pub fn local(ctx: &Ctx) -> Vec<Entry> {
-    let claude = collect::claude_transcripts(ctx);
-    let codex = collect::codex_transcripts(ctx);
+    let tx = collect::Transcripts::find(ctx, [Harness::ClaudeCode, Harness::Codex]);
     let Ok(rd) = fs::read_dir(ctx.state.join("sessions")) else {
         return Vec::new();
     };
@@ -71,11 +71,7 @@ pub fn local(ctx: &Ctx) -> Vec<Entry> {
         .filter_map(|p| fs::read(&p).ok())
         .filter_map(|b| serde_json::from_slice::<SessionRecord>(&b).ok())
         .map(|r| {
-            let transcript = match r.harness.as_str() {
-                "claude-code" => claude.get(&r.session_id).cloned(),
-                "codex" => codex.get(&r.session_id).cloned(),
-                _ => None,
-            };
+            let transcript = tx.named(&r.harness, &r.session_id).cloned();
             let state = serde_json::to_value(r.state)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))

@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use foremain_adapters::transcripts::{self, Transcript};
+use foremain_adapters::{Harness, HarnessExt as _, TranscriptKind};
 use foremain_core::recover::{self, Dead, Permission, Spec};
 use foremain_core::session::SessionState;
 use foremain_core::session_view::{self, clip, one_line};
@@ -231,8 +232,12 @@ pub fn plan(ctx: &Ctx, specs: &[Spec], o: &OpenOpts, notes: &mut Vec<String>) ->
     let live = collect::claude_live(ctx);
     let resumed = ctx.resumed_ids();
     let reg = registry_cwds(ctx);
-    let claude_tx = collect::claude_transcripts(ctx);
-    let codex_tx = collect::codex_transcripts(ctx);
+    let resumable: Vec<Harness> = recover::RESUMABLE
+        .iter()
+        .copied()
+        .filter_map(Harness::parse)
+        .collect();
+    let tx = collect::Transcripts::find(ctx, resumable.iter().copied());
     let prompt_file = o
         .prompt_file
         .clone()
@@ -254,26 +259,27 @@ pub fn plan(ctx: &Ctx, specs: &[Spec], o: &OpenOpts, notes: &mut Vec<String>) ->
             continue;
         }
         let found = match s.harness.as_deref() {
-            Some("claude-code") => claude_tx.get(sid).map(|p| ("claude-code", p)),
-            Some("codex") => codex_tx.get(sid).map(|p| ("codex", p)),
-            Some(other) => {
-                notes.push(format!(
-                    "skip {sid}: reopening a {other} session is {} (foremAIn resumes claude-code and codex sessions)",
-                    foremain_core::NOT_BUILT
-                ));
-                continue;
+            Some(name) => {
+                let Some(h) = Harness::parse(name).filter(|h| resumable.contains(h)) else {
+                    notes.push(format!(
+                        "skip {sid}: reopening a {name} session is {} (foremAIn resumes claude-code and codex sessions)",
+                        foremain_core::NOT_BUILT
+                    ));
+                    continue;
+                };
+                tx.get(h, sid).map(|p| (h, p))
             }
-            None => claude_tx
-                .get(sid)
-                .map(|p| ("claude-code", p))
-                .or_else(|| codex_tx.get(sid).map(|p| ("codex", p))),
+            None => resumable
+                .iter()
+                .find_map(|&h| tx.get(h, sid).map(|p| (h, p))),
         };
-        let Some((harness, path)) = found else {
+        let Some((h, path)) = found else {
             notes.push(format!("skip {sid}: no transcript found (looked in ~/.claude/projects and ~/.codex/sessions)"));
             continue;
         };
+        let harness = h.name();
         let text = read_all(path);
-        let (t, cwd) = if harness == "codex" {
+        let (t, cwd) = if h.transcript() == Some(TranscriptKind::Codex) {
             let t = transcripts::codex(&text);
             let cwd = t
                 .first_cwd

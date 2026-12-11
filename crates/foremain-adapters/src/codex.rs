@@ -68,6 +68,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         interactive: |_| vec!["codex".into()],
     }),
     project_instructions: &["AGENTS.md"],
+    transcript_dir: Some(crate::harness::TranscriptDir {
+        under_config: "sessions",
+        depth: (0, 4),
+        session_id: crate::transcripts::codex_id_from_name,
+    }),
 };
 
 /// The Codex version whose hook format this adapter targets.

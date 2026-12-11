@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use foremain_adapters::Harness;
 use foremain_bus::Env;
 use serde::Deserialize;
 
@@ -407,6 +408,18 @@ impl Ctx {
             .get("CODEX_HOME")
             .filter(|s| s.starts_with('/'))
             .map_or_else(|| self.home.join(".codex"), PathBuf::from)
+    }
+
+    /// The configuration directories foremAIn reads `h`'s session files
+    /// under: every Claude Code account's ([`Self::claude_dirs`]), Codex's
+    /// home, pi's agent directory; none for a harness it has no reader for.
+    pub fn transcript_config_dirs(&self, h: Harness) -> Vec<PathBuf> {
+        match h {
+            Harness::ClaudeCode => self.claude_dirs().into_iter().map(|(_, d)| d).collect(),
+            Harness::Codex => vec![self.codex()],
+            Harness::Pi => vec![self.pi()],
+            Harness::Gemini | Harness::Antigravity | Harness::Hermes => Vec::new(),
+        }
     }
 
     /// foremAIn's session registry.
