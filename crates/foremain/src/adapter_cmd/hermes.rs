@@ -1,14 +1,19 @@
 //! `foremain adapter`: Hermes wiring: the tagged hook and MCP lines in the profile's `config.yaml`.
+//!
+//! What `config.yaml` should hold is decided in `foremain_adapters::hermes`;
+//! this finds the profile and the bus, reads the files, and prints status.
+
+use foremain_adapters::{FileState, hermes};
 
 use super::{
-    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, read_opt, refuse,
-    repo_root, run_changes,
+    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, read_state, refuse,
+    repo_root, run_changes, say_status,
 };
 
 /// Everything `adapter <verb> hermes` works from.
 pub(super) struct HermesPlan {
     config: PathBuf,
-    params: foremain_adapters::hermes::Params,
+    params: hermes::Params,
     profile: String,
 }
 
@@ -16,7 +21,6 @@ pub(super) fn hermes_plan(
     vm: &ArgMatches,
     root: &Path,
 ) -> Result<HermesPlan, (String, String, String)> {
-    use foremain_adapters::hermes;
     let profile = vm
         .get_one::<String>("hermes-home")
         .cloned()
@@ -52,74 +56,31 @@ pub(super) fn hermes_plan(
     })
 }
 
+/// The changes `install` (or `uninstall`) makes: the profile's
+/// `config.yaml`, then `AGENTS.md`; and on install the notes about the
+/// config as it was.
 pub(super) fn hermes_changes(
     p: &HermesPlan,
     root: &Path,
     install: bool,
-) -> Result<Vec<FileChange>, String> {
-    use foremain_adapters::hermes;
-    let before = read_opt(&p.config)?;
-    let text = before.clone().unwrap_or_default();
-    let after = if install {
-        Some(
-            hermes::merge_ours(&text, &p.params)
-                .map_err(|e| format!("{}: {e}", p.config.display()))?,
-        )
-    } else {
-        let s = hermes::strip_ours(&text);
-        match &before {
-            None => None,
-            Some(_) if s.trim().is_empty() => None,
-            Some(_) => Some(s),
-        }
-    };
-    Ok(vec![
-        FileChange {
-            path: p.config.clone(),
-            before,
-            after,
-        },
+) -> Result<(Vec<FileChange>, String), String> {
+    let config = read_state(p.config.clone())?;
+    let changes = vec![
+        hermes::config_change(&config, install, &p.params)?,
         agents_change(root, "hermes", install)?,
-    ])
-}
-
-pub(super) fn hermes_notes(p: &HermesPlan, text: &str) -> String {
-    let mut n = String::new();
-    if p.params.bus.is_none() {
-        n.push_str("\nnote: no bus is named (--bus) or declared by the repository, so the hooks deliver no bus events and no MCP server is written. Re-run with --bus <name> to add them.");
-    }
-    if foremain_adapters::hermes::has_legacy_bus_hook(text) {
-        n.push_str(&format!("\nnote: {} also runs today's bus hook (abus deliver); with both, each bus event shows twice. Remove that hook entry once foremAIn's is in place.", p.config.display()));
-    }
-    n
+    ];
+    let notes = if install {
+        hermes::config_notes(&config, &p.params)
+    } else {
+        String::new()
+    };
+    Ok((changes, notes))
 }
 
 pub(super) fn hermes_status(p: &HermesPlan, root: &Path, io: &mut crate::repo::Io<'_>) -> u8 {
-    use foremain_adapters::hermes;
-    let text = read_opt(&p.config);
-    let mut ok = match &text {
-        Ok(Some(t)) => match hermes::state(t, &p.params) {
-            Some(true) => {
-                crate::say!(io.out, "{}: foremAIn's entries current", p.config.display());
-                true
-            }
-            Some(false) => {
-                crate::say!(
-                    io.out,
-                    "{}: foremAIn's entries out of date or for another repo, bus or session (re-run: foremain adapter install hermes --apply)",
-                    p.config.display()
-                );
-                false
-            }
-            None => {
-                crate::say!(io.out, "{}: no foremAIn entries", p.config.display());
-                false
-            }
-        },
-        Ok(None) => {
-            crate::say!(io.out, "{}: absent", p.config.display());
-            false
-        }
+    let config = read_state(p.config.clone());
+    let mut ok = match &config {
+        Ok(c) => say_status(&hermes::config_status(c, &p.params), io),
         Err(e) => {
             crate::say!(io.out, "{e}");
             false
@@ -133,10 +94,14 @@ pub(super) fn hermes_status(p: &HermesPlan, root: &Path, io: &mut crate::repo::I
         p.params.session,
         p.params.bus.as_deref().unwrap_or("none")
     );
+    let config = config.unwrap_or_else(|_| FileState {
+        path: p.config.clone(),
+        text: None,
+    });
     let _ = write!(
         io.out,
         "{}",
-        hermes_notes(p, text.ok().flatten().as_deref().unwrap_or("")).trim_start_matches('\n')
+        hermes::config_notes(&config, &p.params).trim_start_matches('\n')
     );
     crate::say!(
         io.out,
@@ -173,12 +138,10 @@ pub(super) fn hermes_run(
     }
     let install = verb == "install";
     match hermes_changes(&p, &root, install) {
-        Ok(ch) => {
-            let text = ch[0].before.clone().unwrap_or_default();
+        Ok((ch, notes)) => {
             let note = if install {
                 format!(
-                    "{}\nHermes asks you to approve new hooks the first time they run; approve them there (foremAIn never sets hooks_auto_accept). Then restart this profile's gateway so it reads them: HERMES_HOME={} hermes gateway stop\nStart this profile's sessions with: HERMES_HOME={} foremain run hermes -- chat (so foremain commands from the terminal tool run as session {}). Give each concurrent session its own profile. If this Hermes version has no pre_tool_call hook, the git fallback guards instead: foremain adapter install git --apply",
-                    hermes_notes(&p, &text),
+                    "{notes}\nHermes asks you to approve new hooks the first time they run; approve them there (foremAIn never sets hooks_auto_accept). Then restart this profile's gateway so it reads them: HERMES_HOME={} hermes gateway stop\nStart this profile's sessions with: HERMES_HOME={} foremain run hermes -- chat (so foremain commands from the terminal tool run as session {}). Give each concurrent session its own profile. If this Hermes version has no pre_tool_call hook, the git fallback guards instead: foremain adapter install git --apply",
                     shell_quote(&p.profile),
                     shell_quote(&p.profile),
                     p.params.session
