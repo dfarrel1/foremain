@@ -21,7 +21,8 @@ pub mod transcripts;
 pub use files::{FileChange, FileState, Status};
 pub use harness::{
     DeliveryFormat, DeliveryHook, DrivenTurn, Harness, HarnessExt, HarnessSpec, LoopTurn, PLANNED,
-    ReviewTurn, TranscriptDir, TranscriptKind, parse_named, program_for, spec, startable,
+    ReviewTurn, TranscriptDir, TranscriptKind, TranscriptRoots, parse_named, program_for, spec,
+    startable,
 };
 
 /// What a hook prints and how it exits.

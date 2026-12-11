@@ -4,9 +4,11 @@
 
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use foremain_adapters::Harness;
 use serde_json::{Value, json};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_foremain");
@@ -456,4 +458,19 @@ impl Tally {
         );
         eprintln!("{suite}: {} cases match", self.pass);
     }
+}
+
+/// Fails naming each harness in `Harness::ALL` that `covered` leaves out,
+/// and each name in `covered` that is not a harness.
+pub fn assert_covers_every_harness(covered: &[&str]) {
+    let all: BTreeSet<&str> = Harness::ALL.map(Harness::name).into_iter().collect();
+    let covered: BTreeSet<&str> = covered.iter().copied().collect();
+    let missing: Vec<&str> = all.difference(&covered).copied().collect();
+    let unknown: Vec<&str> = covered.difference(&all).copied().collect();
+    assert_eq!(
+        missing,
+        Vec::<&str>::new(),
+        "harnesses with no per_harness! mod: add one for each"
+    );
+    assert_eq!(unknown, Vec::<&str>::new(), "per_harness! names no harness");
 }

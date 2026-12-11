@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use foremain_adapters::Harness;
+use foremain_adapters::{Harness, TranscriptRoots};
 use foremain_bus::Env;
 use serde::Deserialize;
 
@@ -394,31 +394,36 @@ impl Ctx {
             )
     }
 
+    /// `var` when it holds an absolute path, else `under_home` under the
+    /// home directory.
+    fn own_dir(&self, var: &str, under_home: &str) -> PathBuf {
+        self.env
+            .get(var)
+            .filter(|s| s.starts_with('/'))
+            .map_or_else(|| self.home.join(under_home), PathBuf::from)
+    }
+
     /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
     pub fn pi(&self) -> PathBuf {
-        self.env
-            .get("PI_CODING_AGENT_DIR")
-            .filter(|s| s.starts_with('/'))
-            .map_or_else(|| self.home.join(".pi/agent"), PathBuf::from)
+        self.own_dir("PI_CODING_AGENT_DIR", ".pi/agent")
     }
 
     /// Codex's home: `CODEX_HOME`, else `~/.codex`.
     pub fn codex(&self) -> PathBuf {
-        self.env
-            .get("CODEX_HOME")
-            .filter(|s| s.starts_with('/'))
-            .map_or_else(|| self.home.join(".codex"), PathBuf::from)
+        self.own_dir("CODEX_HOME", ".codex")
     }
 
     /// The configuration directories foremAIn reads `h`'s session files
-    /// under: every Claude Code account's ([`Self::claude_dirs`]), Codex's
-    /// home, pi's agent directory; none for a harness it has no reader for.
+    /// under, as its spec's [`TranscriptRoots`] says: every Claude Code
+    /// account's ([`Self::claude_dirs`]) or the harness's own directory;
+    /// none for a harness it has no reader for.
     pub fn transcript_config_dirs(&self, h: Harness) -> Vec<PathBuf> {
-        match h {
-            Harness::ClaudeCode => self.claude_dirs().into_iter().map(|(_, d)| d).collect(),
-            Harness::Codex => vec![self.codex()],
-            Harness::Pi => vec![self.pi()],
-            Harness::Gemini | Harness::Antigravity | Harness::Hermes => Vec::new(),
+        match foremain_adapters::spec(h).transcript_dir.map(|t| t.roots) {
+            Some(TranscriptRoots::ClaudeAccounts) => {
+                self.claude_dirs().into_iter().map(|(_, d)| d).collect()
+            }
+            Some(TranscriptRoots::Own(c)) => vec![self.own_dir(c.var, c.under_home)],
+            None => Vec::new(),
         }
     }
 
@@ -508,4 +513,64 @@ pub fn machine_name(env: &Env) -> String {
     }
     let h = gethostname::gethostname().to_string_lossy().into_owned();
     h.split('.').next().unwrap_or("").to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx(home: &Path, vars: &[(&str, &str)]) -> Ctx {
+        Ctx {
+            home: home.to_path_buf(),
+            state: home.join("state"),
+            env: Env::from_pairs(vars.iter().copied()),
+            now: 0,
+            machine: "host-a".into(),
+            config: SessionsConfig::default(),
+            probe: Box::new(System),
+        }
+    }
+
+    #[test]
+    fn transcript_config_dirs_follow_each_spec() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::create_dir_all(home.join(".claude-acct-b")).unwrap();
+        for (vars, codex, pi) in [
+            (
+                vec![("CODEX_HOME", "/cx"), ("PI_CODING_AGENT_DIR", "/pa")],
+                PathBuf::from("/cx"),
+                PathBuf::from("/pa"),
+            ),
+            (
+                vec![("CODEX_HOME", "cx"), ("PI_CODING_AGENT_DIR", "pa")],
+                home.join(".codex"),
+                home.join(".pi/agent"),
+            ),
+            (Vec::new(), home.join(".codex"), home.join(".pi/agent")),
+        ] {
+            let c = ctx(home, &vars);
+            let dirs: Vec<(&str, Vec<PathBuf>)> = Harness::ALL
+                .iter()
+                .map(|h| (h.name(), c.transcript_config_dirs(*h)))
+                .collect();
+            assert_eq!(
+                dirs,
+                [
+                    (
+                        "claude-code",
+                        vec![home.join(".claude"), home.join(".claude-acct-b")]
+                    ),
+                    ("codex", vec![codex.clone()]),
+                    ("gemini", Vec::new()),
+                    ("antigravity", Vec::new()),
+                    ("pi", vec![pi.clone()]),
+                    ("hermes", Vec::new()),
+                ],
+                "{vars:?}"
+            );
+            assert_eq!((c.codex(), c.pi()), (codex, pi));
+        }
+    }
 }

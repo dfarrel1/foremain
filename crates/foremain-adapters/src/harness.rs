@@ -24,7 +24,7 @@ pub const PLANNED: &[(&str, &str)] = &[
 
 /// Where a harness keeps its configuration: a variable that names the
 /// directory, else a directory under the home directory.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConfigDir {
     /// The variable (`CLAUDE_CONFIG_DIR`); empty counts as unset.
     pub var: &'static str,
@@ -119,6 +119,18 @@ pub struct TranscriptDir {
     pub depth: (u8, u8),
     /// The session id in a session file's name; `None` for any other file.
     pub session_id: fn(&str) -> Option<&str>,
+    /// The configuration directories [`Self::under_config`] is read under.
+    pub roots: TranscriptRoots,
+}
+
+/// The configuration directories a harness's session files are read under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptRoots {
+    /// Every Claude Code account's configuration directory.
+    ClaudeAccounts,
+    /// The harness's own directory: the variable when it holds an absolute
+    /// path, else the directory under the home directory.
+    Own(ConfigDir),
 }
 
 /// The hook that puts bus events into a session's context: which hook
@@ -481,6 +493,26 @@ mod tests {
                 "{h}: a transcript directory goes with a reader"
             );
         }
+    }
+
+    #[test]
+    fn transcript_roots_are_claude_accounts_or_the_harness_own_directory() {
+        let roots: Vec<(&str, Option<TranscriptRoots>)> = Harness::ALL
+            .iter()
+            .map(|h| (h.name(), spec(*h).transcript_dir.map(|t| t.roots)))
+            .collect();
+        let own = |var, under_home| Some(TranscriptRoots::Own(ConfigDir { var, under_home }));
+        assert_eq!(
+            roots,
+            [
+                ("claude-code", Some(TranscriptRoots::ClaudeAccounts)),
+                ("codex", own("CODEX_HOME", ".codex")),
+                ("gemini", None),
+                ("antigravity", None),
+                ("pi", own("PI_CODING_AGENT_DIR", ".pi/agent")),
+                ("hermes", None),
+            ]
+        );
     }
 
     #[test]

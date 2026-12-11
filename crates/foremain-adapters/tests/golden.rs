@@ -1,6 +1,7 @@
 //! Golden outputs: every adapter's render of a fixed set of outcomes for
 //! every core event, and its parse of a fixed set of inputs, compared byte
-//! for byte with `tests/golden/*.txt`. A refactor of the adapters must leave
+//! for byte with `tests/golden/<harness>/*.txt`, one directory per harness
+//! in `Harness::ALL`. A refactor of the adapters must leave
 //! these files unchanged; a deliberate output change updates them with
 //! `FOREMAIN_UPDATE_GOLDEN=1 cargo test -p foremain-adapters --test golden`.
 
@@ -129,17 +130,27 @@ fn inputs() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-fn check(name: &str, got: &str) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn check(h: Harness, name: &str, got: &str) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
-        .join(format!("{name}.txt"));
+        .join(h.name());
+    let path = dir.join(format!("{name}.txt"));
     if std::env::var_os("FOREMAIN_UPDATE_GOLDEN").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&path, got).unwrap();
         return;
     }
-    let want = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1", path.display()));
+    assert!(
+        dir.is_dir(),
+        "{h}: no golden directory {}; run with FOREMAIN_UPDATE_GOLDEN=1",
+        dir.display()
+    );
+    let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{h}: {}: {e}; run with FOREMAIN_UPDATE_GOLDEN=1",
+            path.display()
+        )
+    });
     if want != got {
         let first = want
             .lines()
@@ -147,7 +158,7 @@ fn check(name: &str, got: &str) {
             .position(|(a, b)| a != b)
             .unwrap_or(0);
         panic!(
-            "{name}: output changed at line {}:\nwant: {}\ngot:  {}",
+            "{h} {name}: output changed at line {}:\nwant: {}\ngot:  {}",
             first + 1,
             want.lines().nth(first).unwrap_or(""),
             got.lines().nth(first).unwrap_or("")
@@ -157,8 +168,8 @@ fn check(name: &str, got: &str) {
 
 #[test]
 fn render_golden() {
-    let mut out = String::new();
     for h in Harness::ALL {
+        let mut out = String::new();
         for kind in EventKind::ALL {
             for (label, o) in outcomes() {
                 let r = h.render(kind, &o);
@@ -173,14 +184,14 @@ fn render_golden() {
                 .unwrap();
             }
         }
+        check(h, "render", &out);
     }
-    check("render", &out);
 }
 
 #[test]
 fn parse_golden() {
-    let mut out = String::new();
     for h in Harness::ALL {
+        let mut out = String::new();
         for kind in EventKind::ALL {
             for (label, input) in inputs() {
                 writeln!(
@@ -192,6 +203,6 @@ fn parse_golden() {
                 .unwrap();
             }
         }
+        check(h, "parse", &out);
     }
-    check("parse", &out);
 }

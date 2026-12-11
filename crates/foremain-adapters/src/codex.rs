@@ -77,6 +77,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         under_config: "sessions",
         depth: (0, 4),
         session_id: crate::transcripts::codex_id_from_name,
+        roots: crate::harness::TranscriptRoots::Own(crate::harness::ConfigDir {
+            var: "CODEX_HOME",
+            under_home: ".codex",
+        }),
     }),
     delivery: Some(crate::harness::DeliveryHook {
         format: crate::harness::DeliveryFormat::Plain,

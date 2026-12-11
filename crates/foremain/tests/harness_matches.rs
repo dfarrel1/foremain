@@ -40,11 +40,6 @@ const ALLOWED: &[(&str, usize)] = &[
     // Handoff moves a live Claude Code session in tmux; no other harness has
     // one.
     ("sessions/handoff.rs", 1),
-    // Per-harness readers of the configuration directories transcripts sit
-    // under (all Claude Code accounts; CODEX_HOME and PI_CODING_AGENT_DIR
-    // only when absolute); an exhaustive match, so a new harness does not
-    // compile until it has an arm.
-    ("sessions/ctx.rs", 4),
 ];
 
 /// The pattern of a line that matches or compares harness names.
