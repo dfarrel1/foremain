@@ -118,6 +118,10 @@ pub struct Step {
     pub scope: Scope,
 }
 
+/// The change a step makes to a file as read, and a note install prints
+/// before the changes (empty for none).
+pub type ChangeFn = fn(&FileState, Step) -> Result<(FileChange, String), String>;
+
 /// One config file a harness's wiring changes.
 #[derive(Debug, Clone, Copy)]
 pub struct WiredFile {
@@ -127,7 +131,7 @@ pub struct WiredFile {
     pub path: fn(&Place<'_>) -> Result<PathBuf, String>,
     /// The change a step makes to the file as read, and a note install
     /// prints before the changes (empty for none).
-    pub change: fn(&FileState, Step) -> Result<(FileChange, String), String>,
+    pub change: ChangeFn,
     /// What status says about the file as read.
     pub status: fn(&FileState, Scope) -> Status,
     /// Whether status reads a file it cannot read as absent; otherwise the
