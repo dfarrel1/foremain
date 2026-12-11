@@ -13,10 +13,15 @@
 //! `foremain adapter install t3code` writes a plugin directory holding the
 //! Claude Code plugin's hooks file, the bus MCP server and the skills, and adds
 //! `--plugin-dir <that directory>` to every Claude instance in T3 Code's
-//! `userdata/settings.json`. This module holds the file contents and the
-//! settings change; the command does the writing.
+//! `userdata/settings.json`. This module holds the file contents, the
+//! changes install and uninstall make to them, and the status lines; the
+//! command finds the files, reads them and does the writing.
+
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
+
+use crate::files::{self, FileChange, FileState, Status};
 
 /// The harness name `foremain adapter` takes.
 pub const HARNESS: &str = "t3code";
@@ -37,6 +42,8 @@ pub const MANIFEST_FILE: &str = ".claude-plugin/plugin.json";
 pub const HOOKS_FILE: &str = "hooks/hooks.json";
 /// The plugin's MCP servers file, which Claude Code reads at a plugin's root.
 pub const MCP_FILE: &str = ".mcp.json";
+/// Where T3 Code's settings sit inside its home, `$T3CODE_HOME` or `~/.t3`.
+pub const SETTINGS_FILE: &str = "userdata/settings.json";
 
 /// The plugin's MCP servers: the bus (`foremain bus mcp`), run from `PATH`
 /// like the hooks.
@@ -283,6 +290,116 @@ pub fn status(settings: &Value, dir: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The changes `install` (or `uninstall`) makes to the plugin directory
+/// `dir`: the manifest for `version`, [`HOOKS_JSON`] and [`MCP_JSON`]
+/// written (or removed). Refuses a directory holding any of the three when
+/// its manifest is not foremAIn's ([`is_ours`]).
+pub fn plugin_changes(
+    dir: &Path,
+    manifest: &FileState,
+    hooks: &FileState,
+    mcp: &FileState,
+    install: bool,
+    version: &str,
+) -> Result<Vec<FileChange>, String> {
+    let ours = manifest.text.as_deref().is_some_and(is_ours);
+    if [manifest, hooks, mcp].iter().any(|f| f.text.is_some()) && !ours {
+        return Err(format!(
+            "{} holds files foremAIn did not write (no `{MANIFEST_MARKER}` in {MANIFEST_FILE})",
+            dir.display()
+        ));
+    }
+    let change = |f: &FileState, after: String| FileChange {
+        path: f.path.clone(),
+        before: f.text.clone(),
+        after: install.then_some(after),
+    };
+    Ok(vec![
+        change(manifest, self::manifest(version)),
+        change(hooks, HOOKS_JSON.to_owned()),
+        change(mcp, MCP_JSON.to_owned()),
+    ])
+}
+
+/// The change `install` (or `uninstall`) makes to T3 Code's
+/// `userdata/settings.json`: `--plugin-dir <dir>` added to (or removed from)
+/// every Claude instance ([`install`], [`uninstall`]), the file's own bytes
+/// kept when nothing changes, and the file removed when uninstall leaves it
+/// empty. Blank text is an empty object.
+pub fn settings_change(
+    settings: &FileState,
+    dir: &str,
+    install: bool,
+) -> Result<FileChange, String> {
+    files::json_change(
+        settings,
+        install,
+        |d| {
+            *d = self::install(d, dir)?;
+            Ok(())
+        },
+        |d| *d = uninstall(d, dir),
+    )
+    .map(|(c, _)| c)
+}
+
+/// What `status` says about the plugin directory `dir`: its files current
+/// for `version`, out of date, or not written.
+pub fn plugin_status(
+    dir: &Path,
+    manifest: &FileState,
+    hooks: &FileState,
+    mcp: &FileState,
+    version: &str,
+) -> Status {
+    let current = manifest.text.as_deref() == Some(self::manifest(version).as_str())
+        && hooks.text.as_deref() == Some(HOOKS_JSON)
+        && mcp.text.as_deref() == Some(MCP_JSON);
+    let state = match (&manifest.text, current) {
+        (_, true) => "current",
+        (Some(_), false) => "out of date (re-run install)",
+        (None, _) => "not written",
+    };
+    Status {
+        lines: vec![format!("{}: plugin {state}", dir.display())],
+        ok: current,
+    }
+}
+
+/// What `status` says about T3 Code's `userdata/settings.json`: whether
+/// each Claude instance loads the plugin directory `dir`, or that none
+/// names it. Text that is not JSON reads as no instance.
+pub fn settings_status(settings: &FileState, dir: &str) -> Status {
+    let doc = settings
+        .text
+        .as_deref()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .unwrap_or(Value::Null);
+    let path = settings.path.display();
+    let rows = status(&doc, dir);
+    if rows.is_empty() {
+        return Status {
+            lines: vec![format!("{path}: no Claude instance names the plugin")],
+            ok: false,
+        };
+    }
+    let lines = rows
+        .iter()
+        .map(|(id, on)| {
+            let state = if *on {
+                "loads the plugin"
+            } else {
+                "does not load the plugin"
+            };
+            format!("{path}: Claude instance {id}: {state}")
+        })
+        .collect();
+    Status {
+        lines,
+        ok: rows.iter().all(|(_, on)| *on),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,6 +527,256 @@ mod tests {
         assert_eq!(
             mcp["mcpServers"]["foremain-bus"]["args"],
             json!(["bus", "mcp"])
+        );
+    }
+
+    const SETTINGS: &str = "/h/.t3/userdata/settings.json";
+
+    fn file(path: &str, text: Option<&str>) -> FileState {
+        FileState {
+            path: path.into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    fn plugin(manifest: Option<&str>, hooks: Option<&str>, mcp: Option<&str>) -> [FileState; 3] {
+        [
+            file(&format!("{D}/{MANIFEST_FILE}"), manifest),
+            file(&format!("{D}/{HOOKS_FILE}"), hooks),
+            file(&format!("{D}/{MCP_FILE}"), mcp),
+        ]
+    }
+
+    fn changes(files: &[FileState; 3], install: bool) -> Result<Vec<FileChange>, String> {
+        let [m, h, c] = files;
+        plugin_changes(Path::new(D), m, h, c, install, "1.2.3")
+    }
+
+    fn afters(ch: &[FileChange]) -> Vec<Option<&str>> {
+        ch.iter().map(|c| c.after.as_deref()).collect()
+    }
+
+    #[test]
+    fn plugin_install_writes_three_files_into_an_absent_directory() {
+        let ch = changes(&plugin(None, None, None), true).unwrap();
+        let paths: Vec<String> = ch.iter().map(|c| c.path.display().to_string()).collect();
+        assert_eq!(
+            paths,
+            vec![
+                format!("{D}/.claude-plugin/plugin.json"),
+                format!("{D}/hooks/hooks.json"),
+                format!("{D}/.mcp.json"),
+            ]
+        );
+        let m = manifest("1.2.3");
+        assert_eq!(
+            afters(&ch),
+            vec![Some(m.as_str()), Some(HOOKS_JSON), Some(MCP_JSON)]
+        );
+        assert!(ch.iter().all(|c| c.before.is_none() && c.changed()));
+    }
+
+    #[test]
+    fn plugin_reinstall_changes_nothing_and_an_older_build_changes_only_the_manifest() {
+        let m = manifest("1.2.3");
+        let current = plugin(Some(&m), Some(HOOKS_JSON), Some(MCP_JSON));
+        let ch = changes(&current, true).unwrap();
+        assert!(ch.iter().all(|c| !c.changed()));
+        let old = manifest("1.0.0");
+        let older = plugin(Some(&old), Some(HOOKS_JSON), Some(MCP_JSON));
+        let changed: Vec<bool> = changes(&older, true)
+            .unwrap()
+            .iter()
+            .map(FileChange::changed)
+            .collect();
+        assert_eq!(changed, vec![true, false, false]);
+    }
+
+    #[test]
+    fn plugin_uninstall_removes_the_files_and_leaves_an_absent_directory_alone() {
+        let m = manifest("1.0.0");
+        let ch = changes(&plugin(Some(&m), Some(HOOKS_JSON), None), false).unwrap();
+        assert_eq!(afters(&ch), vec![None, None, None]);
+        let changed: Vec<bool> = ch.iter().map(FileChange::changed).collect();
+        assert_eq!(changed, vec![true, true, false]);
+        let ch = changes(&plugin(None, None, None), false).unwrap();
+        assert!(ch.iter().all(|c| !c.changed()));
+    }
+
+    #[test]
+    fn plugin_refuses_a_directory_foremain_did_not_write() {
+        let want = format!(
+            "{D} holds files foremAIn did not write (no `written by foremain adapter install t3code` in .claude-plugin/plugin.json)"
+        );
+        let foreign = r#"{"name":"foremain","description":"the repo plugin"}"#;
+        for files in [
+            plugin(Some(foreign), None, None),
+            plugin(Some(""), None, None),
+            plugin(None, Some(HOOKS_JSON), None),
+            plugin(None, None, Some(MCP_JSON)),
+        ] {
+            for install in [true, false] {
+                assert_eq!(changes(&files, install).unwrap_err(), want);
+            }
+        }
+    }
+
+    fn settings(text: Option<&str>) -> FileState {
+        file(SETTINGS, text)
+    }
+
+    fn installed_default() -> String {
+        files::pretty_json(&json!({"providerInstances": {"claudeAgent": {
+            "driver": "claudeAgent",
+            "config": {"launchArgs": format!("--plugin-dir {D}")}
+        }}}))
+    }
+
+    #[test]
+    fn settings_install_into_absent_blank_or_empty_adds_the_default_instance() {
+        let want = installed_default();
+        for before in [None, Some(""), Some("{}")] {
+            let c = settings_change(&settings(before), D, true).unwrap();
+            assert_eq!(c.path, Path::new(SETTINGS));
+            assert_eq!(c.before.as_deref(), before);
+            assert_eq!(c.after.as_deref(), Some(want.as_str()));
+        }
+    }
+
+    #[test]
+    fn settings_install_keeps_foreign_entries_and_uninstall_restores_them() {
+        let before = r#"{"theme":"dark","providerInstances":{"codex":{"driver":"codex"}}}"#;
+        let c = settings_change(&settings(Some(before)), D, true).unwrap();
+        let after = c.after.unwrap();
+        let doc: Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(doc["theme"], "dark");
+        assert_eq!(
+            doc["providerInstances"]["codex"],
+            json!({"driver": "codex"})
+        );
+        let back = settings_change(&settings(Some(&after)), D, false).unwrap();
+        let want: Value = serde_json::from_str(before).unwrap();
+        assert_eq!(back.after, Some(files::pretty_json(&want)));
+    }
+
+    #[test]
+    fn settings_uninstall_removes_the_file_install_made_and_leaves_an_absent_one() {
+        let c = settings_change(&settings(Some(&installed_default())), D, false).unwrap();
+        assert_eq!(c.after, None);
+        assert!(c.changed());
+        let c = settings_change(&settings(None), D, false).unwrap();
+        assert_eq!((c.before, c.after), (None, None));
+        let c = settings_change(&settings(Some("{}")), D, false).unwrap();
+        assert_eq!(c.after.as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn settings_reinstall_keeps_the_persons_formatting() {
+        let compact = serde_json::from_str::<Value>(&installed_default())
+            .unwrap()
+            .to_string();
+        let c = settings_change(&settings(Some(&compact)), D, true).unwrap();
+        assert_eq!(c.after.as_deref(), Some(compact.as_str()));
+        assert!(!c.changed());
+    }
+
+    #[test]
+    fn settings_change_refuses_what_it_cannot_parse_or_write() {
+        for install in [true, false] {
+            let e = settings_change(&settings(Some("{ not json")), D, install).unwrap_err();
+            assert!(
+                e.starts_with(&format!("{SETTINGS} is not valid JSON: ")),
+                "{e}"
+            );
+        }
+        let e = settings_change(&settings(Some("[]")), D, true).unwrap_err();
+        assert_eq!(
+            e,
+            format!("{SETTINGS}: T3 Code's settings are not a JSON object")
+        );
+        let bad =
+            r#"{"providerInstances":{"c":{"driver":"claudeAgent","config":{"launchArgs":3}}}}"#;
+        let e = settings_change(&settings(Some(bad)), D, true).unwrap_err();
+        assert_eq!(
+            e,
+            format!("{SETTINGS}: providerInstances.c.config.launchArgs is not a string")
+        );
+    }
+
+    #[test]
+    fn plugin_status_lines_for_current_out_of_date_and_not_written() {
+        let m = manifest("1.2.3");
+        let old = manifest("1.0.0");
+        let cases = [
+            (
+                plugin(Some(&m), Some(HOOKS_JSON), Some(MCP_JSON)),
+                "current",
+                true,
+            ),
+            (
+                plugin(Some(&old), Some(HOOKS_JSON), Some(MCP_JSON)),
+                "out of date (re-run install)",
+                false,
+            ),
+            (
+                plugin(Some(&m), None, Some(MCP_JSON)),
+                "out of date (re-run install)",
+                false,
+            ),
+            (
+                plugin(None, Some(HOOKS_JSON), Some(MCP_JSON)),
+                "not written",
+                false,
+            ),
+        ];
+        for (files, state, ok) in cases {
+            let [mf, hf, cf] = &files;
+            assert_eq!(
+                plugin_status(Path::new(D), mf, hf, cf, "1.2.3"),
+                Status {
+                    lines: vec![format!("{D}: plugin {state}")],
+                    ok
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn settings_status_lines_for_each_claude_instance_or_none() {
+        let none = Status {
+            lines: vec![format!("{SETTINGS}: no Claude instance names the plugin")],
+            ok: false,
+        };
+        let codex_only = r#"{"providerInstances":{"codex":{"driver":"codex"}}}"#;
+        for text in [None, Some(""), Some("{"), Some("{}"), Some(codex_only)] {
+            assert_eq!(settings_status(&settings(text), D), none);
+        }
+        let s = settings_status(&settings(Some(&installed_default())), D);
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![format!(
+                    "{SETTINGS}: Claude instance claudeAgent: loads the plugin"
+                )],
+                ok: true
+            }
+        );
+        let mut mixed = install(
+            &json!({"providerInstances": {"claudeAgent": {"driver": "claudeAgent"}}}),
+            D,
+        )
+        .unwrap();
+        mixed["providerInstances"]["claude_work"] = json!({"driver": "claudeAgent"});
+        let s = settings_status(&settings(Some(&mixed.to_string())), D);
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![
+                    format!("{SETTINGS}: Claude instance claudeAgent: loads the plugin"),
+                    format!("{SETTINGS}: Claude instance claude_work: does not load the plugin"),
+                ],
+                ok: false
+            }
         );
     }
 }
