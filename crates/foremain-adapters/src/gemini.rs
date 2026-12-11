@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn install_writes_an_absent_or_empty_settings_file() {
-        let want = crate::files::pretty_json(&hooks_json());
+        let want = files::pretty_json(&hooks_json());
         let c = settings_change(&settings(None), true).unwrap();
         assert_eq!(c.path, std::path::Path::new("/r/.gemini/settings.json"));
         assert_eq!((c.before, c.after.as_deref()), (None, Some(want.as_str())));

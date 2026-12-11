@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn hooks_install_into_absent_empty_and_foreign_files() {
-        let want = crate::files::pretty_json(&hooks_json());
+        let want = files::pretty_json(&hooks_json());
         let (c, note) = hooks_change(&file(HOOKS, None), true, false, true).unwrap();
         assert_eq!((c.before, c.after.as_deref()), (None, Some(want.as_str())));
         assert_eq!(note, "");
