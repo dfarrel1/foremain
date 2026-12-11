@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use foremain_adapters::Harness;
+use foremain_adapters::{Harness, HarnessExt as _};
 
 include!(concat!(env!("OUT_DIR"), "/skills_embedded.rs"));
 
