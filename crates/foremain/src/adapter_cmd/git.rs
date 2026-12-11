@@ -419,8 +419,8 @@ mod tests {
             .collect()
     }
 
-    fn current(name: &str) -> Option<String> {
-        Some(git_hook::hook_file(name, Path::new(EXE)))
+    fn current(name: &str) -> String {
+        git_hook::hook_file(name, Path::new(EXE))
     }
 
     #[test]
@@ -431,26 +431,25 @@ mod tests {
             assert_eq!(c.path, Path::new(DIR).join(name));
             assert_eq!(
                 (c.before.as_deref(), c.after.clone()),
-                (None, current(name))
+                (None, Some(current(name)))
             );
         }
         let older = |n: &str| Some(git_hook::hook_file(n, Path::new("/old/foremain")));
         let c = hook_files_install(&files(older), Path::new(EXE)).unwrap();
         assert_eq!(c.len(), git_hook::HOOK_NAMES.len());
         assert_eq!(c[0].before, older(git_hook::HOOK_NAMES[0]));
-        assert_eq!(c[0].after, current(git_hook::HOOK_NAMES[0]));
+        assert_eq!(c[0].after, Some(current(git_hook::HOOK_NAMES[0])));
     }
 
     #[test]
     fn reinstall_leaves_current_files_out() {
-        assert!(
-            hook_files_install(&files(current), Path::new(EXE))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            hook_files_install(&files(|n| Some(current(n))), Path::new(EXE)).unwrap(),
+            Vec::new()
         );
         let first = git_hook::HOOK_NAMES[0];
         let c = hook_files_install(
-            &files(|n| if n == first { None } else { current(n) }),
+            &files(|n| if n == first { None } else { Some(current(n)) }),
             Path::new(EXE),
         )
         .unwrap();
@@ -481,21 +480,21 @@ mod tests {
             if n == first {
                 Some("#!/bin/sh\nexit 0\n".to_owned())
             } else {
-                current(n)
+                Some(current(n))
             }
         };
         let c = hook_files_uninstall(&files(mixed));
         assert_eq!(c.len(), git_hook::HOOK_NAMES.len() - 1);
         assert!(c.iter().all(|r| r.after.is_none() && r.changed()));
         assert!(c.iter().all(|r| r.path != Path::new(DIR).join(first)));
-        assert!(hook_files_uninstall(&files(|_| None)).is_empty());
+        assert_eq!(hook_files_uninstall(&files(|_| None)), Vec::new());
     }
 
     #[test]
     fn status_counts_foremains_files() {
         let all = git_hook::HOOK_NAMES.len();
         assert_eq!(
-            hook_files_status(Path::new(DIR), &files(current)),
+            hook_files_status(Path::new(DIR), &files(|n| Some(current(n)))),
             Status {
                 lines: vec![format!("hook files: {all} of {all} in {DIR}")],
                 ok: true
@@ -504,7 +503,7 @@ mod tests {
         let first = git_hook::HOOK_NAMES[0];
         let s = hook_files_status(
             Path::new(DIR),
-            &files(|n| if n == first { None } else { current(n) }),
+            &files(|n| if n == first { None } else { Some(current(n)) }),
         );
         assert_eq!(
             s,
