@@ -6,7 +6,7 @@
 //! 3. foremAIn's session registry, for every other harness (Codex, pi,
 //!    Hermes, ...), with the harness's transcript where a reader exists.
 
-use foremain_adapters::HarnessExt as _;
+use foremain_adapters::{Harness, HarnessExt as _, TranscriptDir};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -43,83 +43,94 @@ pub fn read_tail(p: &Path, max: u64) -> Option<(String, bool)> {
     Some((String::from_utf8_lossy(&buf).into_owned(), start > 0))
 }
 
-/// Claude Code transcripts by session id: `<config dir>/projects/*/<id>.jsonl`
-/// in every account's config directory ([`Ctx::claude_dirs`]).
-pub fn claude_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
-    let mut out = BTreeMap::new();
-    for (_, dir) in ctx.claude_dirs() {
-        let Ok(dirs) = fs::read_dir(dir.join("projects")) else {
-            continue;
-        };
-        for d in dirs.flatten() {
-            let Ok(files) = fs::read_dir(d.path()) else {
-                continue;
-            };
-            for f in files.flatten() {
-                let p = f.path();
-                if p.extension().is_some_and(|x| x == "jsonl")
-                    && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
-                {
-                    out.entry(stem.to_owned()).or_insert(p);
-                }
+/// `h`'s session files on this computer by session id: under the
+/// transcript directory its spec names
+/// ([`foremain_adapters::HarnessExt::transcript_dir`]) in
+/// each of its configuration directories ([`Ctx::transcript_config_dirs`]),
+/// the first found winning. Empty for a harness foremAIn has no reader for.
+fn transcripts_of(ctx: &Ctx, h: Harness) -> BTreeMap<String, PathBuf> {
+    fn walk(dir: &Path, t: &TranscriptDir, depth: u8, out: &mut BTreeMap<String, PathBuf>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if depth < t.depth.1 && p.is_dir() {
+                walk(&p, t, depth + 1, out);
+            } else if depth >= t.depth.0
+                && let Some(id) = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(t.session_id)
+            {
+                out.entry(id.to_owned()).or_insert(p);
             }
+        }
+    }
+    let mut out = BTreeMap::new();
+    let Some(t) = foremain_adapters::spec(h).transcript_dir else {
+        return out;
+    };
+    for dir in ctx.transcript_config_dirs(h) {
+        if let Some(root) = h.transcript_dir(&dir) {
+            walk(&root, &t, 0, &mut out);
         }
     }
     out
 }
 
+/// Claude Code transcripts by session id: `<config dir>/projects/*/<id>.jsonl`
+/// in every account's config directory ([`Ctx::claude_dirs`]).
+pub fn claude_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
+    transcripts_of(ctx, Harness::ClaudeCode)
+}
+
 /// Codex rollout files by session id, under `~/.codex/sessions/`.
 pub fn codex_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
-    fn walk(dir: &Path, depth: u8, out: &mut BTreeMap<String, PathBuf>) {
-        let Ok(rd) = fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() && depth < 4 {
-                walk(&p, depth + 1, out);
-            } else if let Some(id) = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(transcripts::codex_id_from_name)
-            {
-                out.insert(id.to_owned(), p.clone());
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(&ctx.codex().join("sessions"), 0, &mut out);
-    out
+    transcripts_of(ctx, Harness::Codex)
 }
 
 /// pi session files by session id, under pi's agent directory
 /// (`PI_CODING_AGENT_DIR`, else `~/.pi/agent`) `sessions/<slug>/`.
 pub fn pi_transcripts(ctx: &Ctx) -> BTreeMap<String, PathBuf> {
-    let mut out = BTreeMap::new();
-    let Ok(slugs) = fs::read_dir(ctx.pi().join("sessions")) else {
-        return out;
-    };
-    for d in slugs.flatten() {
-        let Ok(rd) = fs::read_dir(d.path()) else {
-            continue;
-        };
-        for f in rd.flatten() {
-            let p = f.path();
-            if let Some(id) = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(transcripts::pi_id_from_name)
-            {
-                out.insert(id.to_owned(), p.clone());
-            }
-        }
+    transcripts_of(ctx, Harness::Pi)
+}
+
+/// Session files by harness and session id, for the harnesses asked for.
+#[derive(Debug, Default)]
+pub struct Transcripts(BTreeMap<Harness, BTreeMap<String, PathBuf>>);
+
+impl Transcripts {
+    /// The session files of each of `harnesses` on this computer.
+    pub fn find(ctx: &Ctx, harnesses: impl IntoIterator<Item = Harness>) -> Self {
+        Self(
+            harnesses
+                .into_iter()
+                .map(|h| (h, transcripts_of(ctx, h)))
+                .collect(),
+        )
     }
-    out
+
+    /// The session files of every harness foremAIn has a reader for.
+    pub fn all(ctx: &Ctx) -> Self {
+        Self::find(ctx, Harness::ALL)
+    }
+
+    /// `h`'s session file for `session_id`.
+    pub fn get(&self, h: Harness, session_id: &str) -> Option<&PathBuf> {
+        self.0.get(&h)?.get(session_id)
+    }
+
+    /// The session file for `session_id` of the harness named `harness`;
+    /// `None` for a name with no adapter.
+    pub fn named(&self, harness: &str, session_id: &str) -> Option<&PathBuf> {
+        Harness::parse(harness).and_then(|h| self.get(h, session_id))
+    }
 }
 
 /// Read a transcript's tail with the harness's reader; nothing for a
 /// harness foremAIn has no reader for (design 4.5), never another
 /// harness's reader.
 pub fn tail_of(harness: &str, p: &Path) -> Transcript {
-    use foremain_adapters::{Harness, TranscriptKind};
+    use foremain_adapters::TranscriptKind;
     let Some(kind) = Harness::parse(harness).and_then(Harness::transcript) else {
         return Transcript::default();
     };
@@ -363,10 +374,10 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
     let declared = Declared::read(ctx);
     let names = ctx.tab_names();
     let stats = ctx.probe.stats();
-    let claude_tx = claude_transcripts(ctx);
+    let tx = Transcripts::all(ctx);
     let mut rows = Vec::new();
     for (sid, e) in claude_live(ctx) {
-        let path = claude_transcripts_path(&claude_tx, &sid);
+        let path = tx.get(Harness::ClaudeCode, &sid);
         let t = path.map_or_default(|p| tail_of("claude-code", p));
         let active = path
             .and_then(|p| mtime(p))
@@ -413,15 +424,9 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
             holds,
         });
     }
-    let codex_tx = codex_transcripts(ctx);
-    let pi_tx = pi_transcripts(ctx);
     for rec in registry_live(ctx) {
         let last = foremain_core::session::parse_rfc3339(&rec.last_activity).unwrap_or(0);
-        let path = match rec.harness.as_str() {
-            "codex" => codex_tx.get(&rec.session_id),
-            "pi" => pi_tx.get(&rec.session_id),
-            _ => None,
-        };
+        let path = tx.named(&rec.harness, &rec.session_id);
         let t = path.map_or_default(|p| tail_of(&rec.harness, p));
         let active = path.and_then(|p| mtime(p)).unwrap_or(0).max(last);
         let status = match rec.state {
@@ -472,13 +477,6 @@ pub fn snapshot(ctx: &Ctx) -> Vec<Row> {
         });
     }
     rows
-}
-
-fn claude_transcripts_path<'a>(
-    tx: &'a BTreeMap<String, PathBuf>,
-    sid: &str,
-) -> Option<&'a PathBuf> {
-    tx.get(sid)
 }
 
 /// Parse an ISO timestamp to Unix seconds (0 when it does not parse).
@@ -571,6 +569,57 @@ mod tests {
         };
         let live: Vec<String> = claude_live(&ctx).into_keys().collect();
         assert_eq!(live, ["after"]);
+    }
+
+    /// Each harness's session files are found at the depth it writes them,
+    /// in each of its configuration directories, the first found winning.
+    #[test]
+    fn transcripts_are_found_where_each_harness_writes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_path_buf();
+        let codex_id = "0193a1b2-c3d4-7e8f-9a0b-1c2d3e4f5a6b";
+        let files = [
+            ".claude/projects/p/s1.jsonl".to_owned(),
+            ".claude/projects/top.jsonl".to_owned(),
+            ".claude/projects/p/deeper/s2.jsonl".to_owned(),
+            ".claude/projects/p/notes.txt".to_owned(),
+            ".claude-acct-b/projects/q/s1.jsonl".to_owned(),
+            ".claude-acct-b/projects/q/s3.jsonl".to_owned(),
+            format!(".codex/sessions/2026/12/01/rollout-2026-12-01T10-00-00-{codex_id}.jsonl"),
+            ".pi/agent/sessions/slug/2026-11-12T10-00-00-000Z_0198abcd-1111.jsonl".to_owned(),
+            ".pi/agent/sessions/top_0198abcd-2222.jsonl".to_owned(),
+        ];
+        for f in &files {
+            let p = home.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "{}\n").unwrap();
+        }
+        let ctx = Ctx {
+            home: home.clone(),
+            state: home.join("state"),
+            env: foremain_bus::Env::from_pairs([("HOME", home.display().to_string())]),
+            now: 0,
+            machine: "host-a".into(),
+            config: crate::sessions::ctx::SessionsConfig::default(),
+            probe: Box::new(Booted(0)),
+        };
+        let claude = claude_transcripts(&ctx);
+        assert_eq!(claude.keys().collect::<Vec<_>>(), ["s1", "s3"]);
+        assert_eq!(claude["s1"], home.join(".claude/projects/p/s1.jsonl"));
+        let codex = codex_transcripts(&ctx);
+        assert_eq!(codex.keys().collect::<Vec<_>>(), [codex_id]);
+        let pi = pi_transcripts(&ctx);
+        assert_eq!(pi.keys().collect::<Vec<_>>(), ["0198abcd-1111"]);
+
+        let tx = Transcripts::all(&ctx);
+        assert!(tx.named("codex", codex_id).is_some());
+        assert!(tx.named("pi", "0198abcd-1111").is_some());
+        assert!(tx.get(Harness::ClaudeCode, "s3").is_some());
+        assert_eq!(tx.named("codex", "s1"), None);
+        assert_eq!(tx.named("gemini", "s1"), None);
+        assert_eq!(tx.named("nonsense", "s1"), None);
+        let only_claude = Transcripts::find(&ctx, [Harness::ClaudeCode]);
+        assert_eq!(only_claude.named("codex", codex_id), None);
     }
 
     /// A harness with no reader gets nothing, never another harness's

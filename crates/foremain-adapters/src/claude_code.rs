@@ -59,6 +59,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     }),
     // File names, not hosts. no-personal: allow
     project_instructions: &["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"], // no-personal: allow
+    transcript_dir: Some(crate::harness::TranscriptDir {
+        under_config: "projects",
+        depth: (1, 1),
+        session_id: crate::transcripts::claude_id_from_name,
+    }),
 };
 
 /// Claude Code's per-session temp root: `${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>`.

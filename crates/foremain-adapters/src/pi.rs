@@ -49,6 +49,11 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     config_dir: None,
     launch: None,
     project_instructions: &["AGENTS.md"],
+    transcript_dir: Some(crate::harness::TranscriptDir {
+        under_config: "sessions",
+        depth: (1, 1),
+        session_id: crate::transcripts::pi_id_from_name,
+    }),
 };
 
 /// The pi version whose extension API this adapter targets.

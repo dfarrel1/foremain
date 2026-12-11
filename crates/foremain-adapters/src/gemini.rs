@@ -45,6 +45,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     config_dir: None,
     launch: None,
     project_instructions: &["GEMINI.md"],
+    transcript_dir: None,
 };
 
 /// The Gemini CLI version whose hook reference (`docs/hooks/reference.md`)

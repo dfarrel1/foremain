@@ -14,6 +14,7 @@ use std::fs;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
+use foremain_adapters::{Harness, HarnessExt as _, TranscriptKind};
 use foremain_core::continuity::Role;
 use serde::Serialize;
 
@@ -110,8 +111,8 @@ pub fn stats(s: &Session, since: i64) -> Stats {
 /// Read the part of a transcript that holds its latest calls. A Claude Code
 /// transcript is read from its last 16 MiB; the others whole.
 pub fn read(harness: &str, path: &Path) -> Option<Session> {
-    match harness {
-        "claude-code" => {
+    match Harness::parse(harness).and_then(Harness::transcript)? {
+        TranscriptKind::Claude => {
             let mut f = fs::File::open(path).ok()?;
             let len = f.metadata().ok()?.len();
             let start = len.saturating_sub(TAIL_BYTES);
@@ -127,9 +128,8 @@ pub fn read(harness: &str, path: &Path) -> Option<Session> {
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             Some(readers::claude(text, stem, false))
         }
-        "codex" => readers::read(path, readers::Format::Codex, 0).ok(),
-        "pi" => readers::read(path, readers::Format::Pi, 0).ok(),
-        _ => None,
+        TranscriptKind::Codex => readers::read(path, readers::Format::Codex, 0).ok(),
+        TranscriptKind::Pi => readers::read(path, readers::Format::Pi, 0).ok(),
     }
 }
 
@@ -277,20 +277,13 @@ pub fn recorded_roles(ctx: &Ctx) -> BTreeMap<String, Role> {
 
 /// Every live session on this computer, largest context first.
 pub fn list(ctx: &Ctx) -> Vec<Row> {
-    let claude = collect::claude_transcripts(ctx);
-    let codex = collect::codex_transcripts(ctx);
-    let pi = collect::pi_transcripts(ctx);
+    let tx = collect::Transcripts::all(ctx);
     let roles = recorded_roles(ctx);
     let ceilings = Ceilings::from_config(&crate::user_config::load(ctx.env.vars()).or_default());
     let mut rows: Vec<Row> = collect::snapshot(ctx)
         .into_iter()
         .map(|r| {
-            let path = match r.harness.as_str() {
-                "claude-code" => claude.get(&r.session_id),
-                "codex" => codex.get(&r.session_id),
-                "pi" => pi.get(&r.session_id),
-                _ => None,
-            };
+            let path = tx.named(&r.harness, &r.session_id);
             let st = path
                 .and_then(|p| read(&r.harness, p))
                 .map_or_default(|s| stats(&s, ctx.now - RECENT));

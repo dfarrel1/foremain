@@ -439,6 +439,11 @@ pub fn pi(text: &str, partial: bool) -> Transcript {
     t
 }
 
+/// The session id in a Claude Code transcript file name (`<id>.jsonl`).
+pub fn claude_id_from_name(name: &str) -> Option<&str> {
+    name.strip_suffix(".jsonl").filter(|id| !id.is_empty())
+}
+
 /// The session id in a pi session file name (`<time>_<id>.jsonl`).
 pub fn pi_id_from_name(name: &str) -> Option<&str> {
     let stem = name.strip_suffix(".jsonl")?;

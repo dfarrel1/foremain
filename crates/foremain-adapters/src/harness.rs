@@ -46,6 +46,21 @@ pub struct Launch {
     pub interactive: fn(&str) -> Vec<String>,
 }
 
+/// Where a harness keeps its own session files, and how a file names its
+/// session.
+#[derive(Debug, Clone, Copy)]
+pub struct TranscriptDir {
+    /// The directory under the harness's configuration directory
+    /// (`projects`).
+    pub under_config: &'static str,
+    /// How many folders below that directory a session file sits, least and
+    /// most: one folder per project for Claude Code and pi (1, 1), dated
+    /// folders for Codex (0 to 4).
+    pub depth: (u8, u8),
+    /// The session id in a session file's name; `None` for any other file.
+    pub session_id: fn(&str) -> Option<&str>,
+}
+
 /// A harness's per-session temp root from a variable lookup and the user id.
 pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
 
@@ -87,6 +102,9 @@ pub struct HarnessSpec {
     pub launch: Option<Launch>,
     /// The instruction files the harness loads from a project folder.
     pub project_instructions: &'static [&'static str],
+    /// Where the harness keeps its session files; `None` where foremAIn has
+    /// no reader for them (design 4.5).
+    pub transcript_dir: Option<TranscriptDir>,
 }
 
 /// The spec of `h`'s adapter.
@@ -163,6 +181,10 @@ pub trait HarnessExt: Copy {
     /// empty, else its directory under `HOME`. `env` looks a variable up;
     /// `None` when neither is known.
     fn config_dir(self, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf>;
+    /// The directory the harness keeps its session files in, under its
+    /// configuration directory `config_dir`; `None` where foremAIn has no
+    /// reader for them.
+    fn transcript_dir(self, config_dir: &Path) -> Option<PathBuf>;
 }
 
 impl HarnessExt for Harness {
@@ -213,6 +235,12 @@ impl HarnessExt for Harness {
             .map(PathBuf::from)
             .or_else(|| set("HOME").map(|h| Path::new(&h).join(c.under_home)))
     }
+
+    fn transcript_dir(self, config_dir: &Path) -> Option<PathBuf> {
+        spec(self)
+            .transcript_dir
+            .map(|t| config_dir.join(t.under_config))
+    }
 }
 
 /// The harness named `s`, or why there is none: a planned adapter is
@@ -260,6 +288,43 @@ mod tests {
             Some(PathBuf::from("/h/.codex"))
         );
         assert_eq!(Harness::Pi.config_dir(&env(&[("HOME", "/h")])), None);
+    }
+
+    #[test]
+    fn transcript_dirs_are_where_each_harness_writes() {
+        let c = Path::new("/c");
+        let dir = |h: Harness| h.transcript_dir(c);
+        assert_eq!(dir(Harness::ClaudeCode), Some(PathBuf::from("/c/projects")));
+        assert_eq!(dir(Harness::Codex), Some(PathBuf::from("/c/sessions")));
+        assert_eq!(dir(Harness::Pi), Some(PathBuf::from("/c/sessions")));
+        for h in [Harness::Gemini, Harness::Antigravity, Harness::Hermes] {
+            assert_eq!(dir(h), None, "{h}");
+        }
+        let t = |h: Harness| spec(h).transcript_dir.unwrap();
+        assert_eq!(t(Harness::ClaudeCode).depth, (1, 1));
+        assert_eq!(t(Harness::Codex).depth, (0, 4));
+        assert_eq!(t(Harness::Pi).depth, (1, 1));
+        let id = |h: Harness, name: &'static str| (t(h).session_id)(name);
+        assert_eq!(id(Harness::ClaudeCode, "0193a1b2.jsonl"), Some("0193a1b2"));
+        assert_eq!(id(Harness::ClaudeCode, ".jsonl"), None);
+        assert_eq!(
+            id(
+                Harness::Codex,
+                "rollout-2027-01-15T07-00-00-0193a1b2-c3d4-7e8f-9a0b-1c2d3e4f5a6b.jsonl"
+            ),
+            Some("0193a1b2-c3d4-7e8f-9a0b-1c2d3e4f5a6b")
+        );
+        assert_eq!(
+            id(Harness::Pi, "2026-11-12T10-00-00-000Z_0198abcd-1111.jsonl"),
+            Some("0198abcd-1111")
+        );
+        for h in Harness::ALL {
+            assert_eq!(
+                spec(h).transcript_dir.is_some(),
+                h.transcript().is_some(),
+                "{h}: a transcript directory goes with a reader"
+            );
+        }
     }
 
     #[test]

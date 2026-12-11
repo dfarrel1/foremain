@@ -58,6 +58,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     config_dir: None,
     launch: None,
     project_instructions: &["AGENTS.md"],
+    transcript_dir: None,
 };
 
 /// The agy version whose hook reference and tool names this adapter follows.
