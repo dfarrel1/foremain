@@ -56,6 +56,10 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         under_config: "sessions",
         depth: (1, 1),
         session_id: crate::transcripts::pi_id_from_name,
+        roots: crate::harness::TranscriptRoots::Own(crate::harness::ConfigDir {
+            var: "PI_CODING_AGENT_DIR",
+            under_home: ".pi/agent",
+        }),
     }),
     delivery: Some(crate::harness::DeliveryHook {
         format: crate::harness::DeliveryFormat::Plain,

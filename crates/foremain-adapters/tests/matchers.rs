@@ -12,7 +12,9 @@
 
 use std::path::{Path, PathBuf};
 
-use foremain_adapters::{antigravity, claude_code, codex, gemini, hermes, pi};
+use foremain_adapters::{
+    Harness, HarnessExt as _, antigravity, claude_code, codex, gemini, hermes, pi,
+};
 use foremain_core::event::{EventKind, Tool};
 use regex::Regex;
 use serde_json::Value;
@@ -27,42 +29,68 @@ fn json(rel: &str) -> Value {
         .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// The pre-tool matcher in each shipped wiring file, read from the file.
-fn shipped_matcher(harness: &str) -> String {
-    let v = match harness {
-        "claude-code" => json("adapters/claude-code/plugin/hooks/hooks.json")["hooks"]
-            ["PreToolUse"][0]["matcher"]
-            .clone(),
-        "codex" => json("adapters/codex/hooks.json")["hooks"]["PreToolUse"][0]["matcher"].clone(),
-        "gemini" => json("adapters/gemini/settings.json")["hooks"]["BeforeTool"][0]["matcher"].clone(),
-        "antigravity" => json("adapters/antigravity/hooks.json")["foremain"]["PreToolUse"][0]
-            ["matcher"]
-            .clone(),
-        "hermes" => {
-            let text =
-                std::fs::read_to_string(root().join("adapters/hermes/config.example.yaml")).unwrap();
-            let y: Value = serde_norway::from_str(&text).unwrap();
-            y["hooks"]["pre_tool_call"][0]["matcher"].clone()
-        }
-        other => panic!("no shipped matcher for {other}"),
-    };
-    v.as_str()
-        .unwrap_or_else(|| panic!("{harness}: shipped matcher missing"))
-        .to_owned()
+/// What a harness's pre-tool matcher is checked against.
+struct Matcher {
+    /// The matcher in the shipped wiring file, read from the file.
+    shipped: String,
+    /// The adapter's matcher.
+    adapter: &'static str,
+    /// Tools of the harness that only read, which the matcher must not pass.
+    read_only: &'static [&'static str],
 }
 
-/// What the adapter makes of a tool call, by harness.
-fn parse(harness: &str, input: &str) -> Option<Tool> {
-    let r = match harness {
-        "claude-code" => claude_code::parse_input(EventKind::ToolBefore, input),
-        "codex" => codex::parse_input(EventKind::ToolBefore, input),
-        "gemini" => gemini::parse_input(EventKind::ToolBefore, input),
-        "antigravity" => antigravity::parse_input(EventKind::ToolBefore, input),
-        "hermes" => hermes::parse_input(EventKind::ToolBefore, input),
-        "pi" => pi::parse_input(EventKind::ToolBefore, input),
-        other => panic!("unknown harness {other}"),
-    };
-    r.unwrap().tool
+/// The pre-tool matcher of `h`; `None` for pi, which has none: its extension
+/// (`adapters/pi/foremain.ts`) sends every `tool_call` to the hook.
+fn matcher(h: Harness) -> Option<Matcher> {
+    let (shipped, adapter, read_only): (Value, &'static str, &'static [&'static str]) =
+        match h {
+            Harness::ClaudeCode => {
+                (
+                    json("adapters/claude-code/plugin/hooks/hooks.json")["hooks"]["PreToolUse"][0]
+                        ["matcher"]
+                        .clone(),
+                    claude_code::PRE_TOOL_MATCHER,
+                    &["Read", "Grep", "Glob", "WebFetch", "Task"],
+                )
+            }
+            Harness::Codex => (
+                json("adapters/codex/hooks.json")["hooks"]["PreToolUse"][0]["matcher"].clone(),
+                codex::PRE_TOOL_MATCHER,
+                &["read_file", "view_image", "update_plan"],
+            ),
+            Harness::Gemini => (
+                json("adapters/gemini/settings.json")["hooks"]["BeforeTool"][0]["matcher"].clone(),
+                gemini::PRE_TOOL_MATCHER,
+                &["read_file", "glob", "search_file_content", "web_fetch"],
+            ),
+            Harness::Antigravity => (
+                json("adapters/antigravity/hooks.json")["foremain"]["PreToolUse"][0]["matcher"]
+                    .clone(),
+                antigravity::PRE_TOOL_MATCHER,
+                &["read_file", "view_file", "list_dir", "grep_search"],
+            ),
+            Harness::Hermes => {
+                let text =
+                    std::fs::read_to_string(root().join("adapters/hermes/config.example.yaml"))
+                        .unwrap();
+                let y: Value = serde_norway::from_str(&text).unwrap();
+                (
+                    y["hooks"]["pre_tool_call"][0]["matcher"].clone(),
+                    hermes::TOOL_MATCHER,
+                    &["read_file", "search_files", "web_search"],
+                )
+            }
+            Harness::Pi => return None,
+        };
+    let shipped = shipped
+        .as_str()
+        .unwrap_or_else(|| panic!("{h}: shipped matcher missing"))
+        .to_owned();
+    Some(Matcher {
+        shipped,
+        adapter,
+        read_only,
+    })
 }
 
 fn guarded(t: Option<&Tool>) -> bool {
@@ -74,58 +102,40 @@ fn guarded(t: Option<&Tool>) -> bool {
 
 /// Every harness with a matcher: the shipped file's matcher equals the
 /// adapter's, passes every name the adapter parses, and refuses the
-/// harness's read-only tools.
+/// harness's read-only tools. A harness has a matcher exactly when its spec
+/// names one.
 #[test]
 fn shipped_matchers_pass_every_parsed_tool() {
-    let cases: &[(&str, &str, Vec<&str>, &[&str])] = &[
-        (
-            "claude-code",
-            claude_code::PRE_TOOL_MATCHER,
-            claude_code::parsed_tools(),
-            &["Read", "Grep", "Glob", "WebFetch", "Task"],
-        ),
-        (
-            "codex",
-            codex::PRE_TOOL_MATCHER,
-            codex::parsed_tools(),
-            &["read_file", "view_image", "update_plan"],
-        ),
-        (
-            "gemini",
-            gemini::PRE_TOOL_MATCHER,
-            gemini::parsed_tools(),
-            &["read_file", "glob", "search_file_content", "web_fetch"],
-        ),
-        (
-            "antigravity",
-            antigravity::PRE_TOOL_MATCHER,
-            antigravity::parsed_tools(),
-            &["read_file", "view_file", "list_dir", "grep_search"],
-        ),
-        (
-            "hermes",
-            hermes::TOOL_MATCHER,
-            hermes::parsed_tools(),
-            &["read_file", "search_files", "web_search"],
-        ),
-    ];
-    for (harness, adapter_matcher, parsed, read_only) in cases {
-        let shipped = shipped_matcher(harness);
+    for h in Harness::ALL {
+        let m = matcher(h);
         assert_eq!(
-            &shipped, adapter_matcher,
-            "{harness}: the shipped wiring file and the adapter disagree on the matcher"
+            h.pre_tool_matcher(),
+            m.as_ref().map(|m| m.adapter),
+            "{h}: the spec and the adapter disagree on the matcher"
+        );
+        let Some(Matcher {
+            shipped,
+            adapter,
+            read_only,
+        }) = m
+        else {
+            continue;
+        };
+        assert_eq!(
+            shipped, adapter,
+            "{h}: the shipped wiring file and the adapter disagree on the matcher"
         );
         let re = Regex::new(&shipped).unwrap();
-        for t in parsed {
+        for t in h.parsed_tools() {
             assert!(
                 re.is_match(t),
-                "{harness}: the adapter guards `{t}` but the matcher `{shipped}` never sends it to the hook"
+                "{h}: the adapter guards `{t}` but the matcher `{shipped}` never sends it to the hook"
             );
         }
-        for t in *read_only {
+        for t in read_only {
             assert!(
                 !re.is_match(t),
-                "{harness}: the matcher `{shipped}` sends read-only `{t}` to the hook"
+                "{h}: the matcher `{shipped}` sends read-only `{t}` to the hook"
             );
         }
     }
@@ -138,10 +148,25 @@ fn pi_parses_its_own_tool_names() {
     assert_eq!(pi::parsed_tools(), vec!["bash", "write", "edit"]);
 }
 
+/// The shipped pi extension's `tool_call` handler calls the hook before
+/// anything else, so no tool name is filtered out on the way.
+#[test]
+fn pi_sends_every_tool_call_to_the_hook() {
+    let ts = std::fs::read_to_string(root().join("adapters/pi/foremain.ts")).unwrap();
+    let handler = ts
+        .split(r#"pi.on("tool_call", async (event, ctx) => {"#)
+        .nth(1)
+        .expect("adapters/pi/foremain.ts: no tool_call handler");
+    assert_eq!(
+        handler.trim_start().lines().next(),
+        Some(r#"const out = call("tool.before", ctx, {"#)
+    );
+}
+
 /// The tool name in a recorded payload.
-fn tool_name(harness: &str, v: &Value) -> Option<String> {
-    let n = match harness {
-        "antigravity" => &v["toolCall"]["name"],
+fn tool_name(h: Harness, v: &Value) -> Option<String> {
+    let n = match h {
+        Harness::Antigravity => &v["toolCall"]["name"],
         _ => &v["tool_name"],
     };
     n.as_str().map(str::to_owned)
@@ -157,8 +182,12 @@ fn recorded_payloads_agree_with_matcher_and_adapter() {
     let mut seen = 0;
     for h in std::fs::read_dir(&dir).unwrap() {
         let h = h.unwrap().path();
-        let harness = h.file_name().unwrap().to_string_lossy().into_owned();
-        let re = Regex::new(&shipped_matcher(&harness)).unwrap();
+        let dir_name = h.file_name().unwrap().to_string_lossy().into_owned();
+        let harness =
+            Harness::parse(&dir_name).unwrap_or_else(|| panic!("{}: not a harness", h.display()));
+        let m = matcher(harness)
+            .unwrap_or_else(|| panic!("{harness}: recorded tool calls but no shipped matcher"));
+        let re = Regex::new(&m.shipped).unwrap();
         for version in std::fs::read_dir(&h).unwrap() {
             for f in std::fs::read_dir(version.unwrap().path()).unwrap() {
                 let f = f.unwrap().path();
@@ -168,8 +197,11 @@ fn recorded_payloads_agree_with_matcher_and_adapter() {
                 }
                 let text = std::fs::read_to_string(&f).unwrap();
                 let v: Value = serde_json::from_str(&text).unwrap();
-                let tool = tool_name(&harness, &v).unwrap();
-                let parsed = parse(&harness, &text);
+                let tool = tool_name(harness, &v).unwrap();
+                let parsed = harness
+                    .parse_input(EventKind::ToolBefore, &text)
+                    .unwrap()
+                    .tool;
                 assert_eq!(
                     re.is_match(&tool),
                     guarded(parsed.as_ref()),

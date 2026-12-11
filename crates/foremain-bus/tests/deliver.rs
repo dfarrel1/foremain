@@ -692,8 +692,22 @@ fn a_namespace_that_appears_later_is_read_from_its_recent_events() {
 #[test]
 fn delivery_accepts_the_harnesses_whose_format_it_knows() {
     use foremain_bus::deliver::{harness, names};
-    assert_eq!(names(), ["claude-code", "codex", "gemini", "hermes", "pi"]);
-    assert_eq!(harness("gemini"), Some(Harness::Gemini));
+    let mut accepted: Vec<&str> = Harness::ALL
+        .into_iter()
+        .filter(|h| harness(h.name()) == Some(*h))
+        .map(Harness::name)
+        .collect();
+    accepted.sort_unstable();
+    assert_eq!(names(), accepted);
+    for h in [
+        Harness::ClaudeCode,
+        Harness::Codex,
+        Harness::Gemini,
+        Harness::Hermes,
+        Harness::Pi,
+    ] {
+        assert_eq!(harness(h.name()), Some(h));
+    }
     assert_eq!(harness("antigravity"), None);
     assert_eq!(harness("cursor"), None);
 }

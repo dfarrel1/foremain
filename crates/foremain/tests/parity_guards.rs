@@ -1559,26 +1559,33 @@ fn inferred_v1_repo_gets_the_v1_guard_defaults(harness: &'static str) {
     );
 }
 
-/// Every suite above, once per harness.
+/// Every suite above, once per harness: one `mod` per harness, the names in
+/// `COVERED`, and a test that `COVERED` is every harness in `Harness::ALL`.
 macro_rules! per_harness {
     ($($suite:ident),* $(,)?) => {
-        mod claude_code {
-            $( #[test] fn $suite() { super::$suite("claude-code") } )*
+        per_harness!(@each [$($suite),*]
+            claude_code = "claude-code",
+            codex = "codex",
+            pi = "pi",
+            hermes = "hermes",
+            gemini = "gemini",
+            antigravity = "antigravity",
+        );
+    };
+    (@each $suites:tt $($m:ident = $name:literal),* $(,)?) => {
+        /// The harnesses the suites run under, one `mod` each.
+        const COVERED: &[&str] = &[$($name),*];
+
+        #[test]
+        fn per_harness_covers_every_harness() {
+            hook_fixture::assert_covers_every_harness(COVERED);
         }
-        mod codex {
-            $( #[test] fn $suite() { super::$suite("codex") } )*
-        }
-        mod pi {
-            $( #[test] fn $suite() { super::$suite("pi") } )*
-        }
-        mod hermes {
-            $( #[test] fn $suite() { super::$suite("hermes") } )*
-        }
-        mod gemini {
-            $( #[test] fn $suite() { super::$suite("gemini") } )*
-        }
-        mod antigravity {
-            $( #[test] fn $suite() { super::$suite("antigravity") } )*
+
+        $( per_harness!(@mod $m $name $suites); )*
+    };
+    (@mod $m:ident $name:literal [$($suite:ident),*]) => {
+        mod $m {
+            $( #[test] fn $suite() { super::$suite($name) } )*
         }
     };
 }

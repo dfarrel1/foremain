@@ -67,6 +67,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
         under_config: "projects",
         depth: (1, 1),
         session_id: crate::transcripts::claude_id_from_name,
+        roots: crate::harness::TranscriptRoots::ClaudeAccounts,
     }),
     delivery: Some(crate::harness::DeliveryHook {
         format: crate::harness::DeliveryFormat::Plain,
