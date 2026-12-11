@@ -1138,6 +1138,7 @@ mod tests {
         env: &'a dyn Fn(&str) -> Option<String>,
         args: &'a dyn Fn(&str) -> Option<String>,
     ) -> Place<'a> {
+        #[allow(clippy::unnecessary_wraps)]
         fn declared() -> Option<String> {
             Some("team".into())
         }
@@ -1162,14 +1163,14 @@ mod tests {
 
     #[test]
     fn the_plan_takes_the_profile_from_the_flag_then_hermes_home_then_home() {
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         let hermes_home = |k: &str| (k == "HERMES_HOME").then(|| "/p".to_owned());
         let flags = |k: &str| match k {
             "hermes-home" => Some("/q/work".to_owned()),
             "bus" => Some("mine".to_owned()),
             _ => None,
         };
-        let p = plan(&at(&none, &none)).unwrap();
+        let p = plan(&at(&unset, &unset)).unwrap();
         assert_eq!(
             p,
             Plan {
@@ -1182,7 +1183,7 @@ mod tests {
                 },
             }
         );
-        assert_eq!(plan(&at(&hermes_home, &none)).unwrap().profile, "/real/p");
+        assert_eq!(plan(&at(&hermes_home, &unset)).unwrap().profile, "/real/p");
         let p = plan(&at(&hermes_home, &flags)).unwrap();
         assert_eq!(
             (p.profile.as_str(), p.params.bus.as_deref()),
@@ -1194,7 +1195,7 @@ mod tests {
         );
         let homeless = Place {
             home: None,
-            ..at(&none, &none)
+            ..at(&unset, &unset)
         };
         assert_eq!(
             plan(&homeless),
@@ -1202,7 +1203,7 @@ mod tests {
         );
         let rootless = Place {
             root: None,
-            ..at(&none, &none)
+            ..at(&unset, &unset)
         };
         assert!(plan(&rootless).is_err());
     }
@@ -1239,8 +1240,8 @@ mod tests {
 
     #[test]
     fn the_wired_file_changes_and_checks_the_config_for_the_plan() {
-        let none = |_: &str| None;
-        let place = at(&none, &none);
+        let unset = |_: &str| None;
+        let place = at(&unset, &unset);
         let plan = plan(&place).unwrap();
         let f = &WIRING.files[0];
         let config = FileState {
@@ -1270,8 +1271,8 @@ mod tests {
 
     #[test]
     fn the_notes_name_the_profile_its_session_and_bus() {
-        let none = |_: &str| None;
-        let place = at(&none, &none);
+        let unset = |_: &str| None;
+        let place = at(&unset, &unset);
         let sid = profile_session_id("/real/h/.hermes");
         let status = (WIRING.status_note.unwrap())(&[], &place);
         assert_eq!(

@@ -518,13 +518,13 @@ mod tests {
 
     #[test]
     fn the_extension_is_in_the_agent_directory_from_its_variable_then_home() {
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         let agent = |k: &str| (k == "PI_CODING_AGENT_DIR").then(|| "/a".to_owned());
         let empty = |k: &str| (k == "PI_CODING_AGENT_DIR").then(String::new);
         let no = |_: &Path| false;
         let path = WIRING.files[0].path;
         assert_eq!(
-            path(&at(None, &none, &no)),
+            path(&at(None, &unset, &no)),
             Ok(PathBuf::from("/h/.pi/agent/extensions/foremain.ts"))
         );
         assert_eq!(
@@ -537,7 +537,7 @@ mod tests {
         );
         let homeless = Place {
             home: None,
-            ..at(None, &none, &no)
+            ..at(None, &unset, &no)
         };
         assert_eq!(path(&homeless), Err("no pi agent directory".to_owned()));
     }
@@ -580,31 +580,31 @@ mod tests {
 
     #[test]
     fn the_notes_name_the_agent_bus_extension_only_when_it_is_a_file() {
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         let no = |_: &Path| false;
         let agent_bus = |f: &Path| f == Path::new("/h/.pi/agent/extensions/agent-bus.ts");
         let restart = "\npi loads extensions when it starts: restart pi (or /reload) to use it.";
         let target = "pi: extension API targeted: pi 1.4; the git shim covers git run outside pi's bash tool (foremain adapter install git)";
         let installed = WIRING.installed_note.unwrap();
         let status = WIRING.status_note.unwrap();
-        assert_eq!(installed(&[], &at(None, &none, &no)), restart);
-        assert_eq!(status(&[], &at(None, &none, &no)), target);
+        assert_eq!(installed(&[], &at(None, &unset, &no)), restart);
+        assert_eq!(status(&[], &at(None, &unset, &no)), target);
         let note = legacy_note(Path::new("/h/.pi/agent/extensions/agent-bus.ts"));
         assert_eq!(
-            installed(&[], &at(None, &none, &agent_bus)),
+            installed(&[], &at(None, &unset, &agent_bus)),
             format!("{restart}{note}")
         );
         assert_eq!(
-            status(&[], &at(None, &none, &agent_bus)),
+            status(&[], &at(None, &unset, &agent_bus)),
             format!("{}\n{target}", note.trim_start_matches('\n'))
         );
     }
 
     #[test]
     fn the_wired_file_changes_and_checks_the_extension() {
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         let no = |_: &Path| false;
-        let place = at(None, &none, &no);
+        let place = at(None, &unset, &no);
         let f = &WIRING.files[0];
         let step = Step {
             install: true,

@@ -867,7 +867,7 @@ mod tests {
 
     #[test]
     fn wired_paths_follow_the_scope_home_and_variables() {
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         let codex_home = |k: &str| (k == "CODEX_HOME").then(|| "/c".to_owned());
         let empty = |k: &str| (k == "CODEX_HOME").then(String::new);
         let r = Some(Path::new("/r"));
@@ -876,7 +876,7 @@ mod tests {
             [PathBuf::from("/r/.codex/hooks.json")]
         );
         assert_eq!(
-            wired_paths(Harness::Codex, None, &none),
+            wired_paths(Harness::Codex, None, &unset),
             [PathBuf::from("/h/.codex/hooks.json")]
         );
         assert_eq!(
@@ -888,25 +888,25 @@ mod tests {
             [PathBuf::from("/c/hooks.json")]
         );
         assert_eq!(
-            wired_paths(Harness::Gemini, r, &none),
+            wired_paths(Harness::Gemini, r, &unset),
             [PathBuf::from("/r/.gemini/settings.json")]
         );
         assert_eq!(
-            wired_paths(Harness::Gemini, None, &none),
+            wired_paths(Harness::Gemini, None, &unset),
             [PathBuf::from("/h/.gemini/settings.json")]
         );
         assert_eq!(
-            wired_paths(Harness::Antigravity, r, &none),
+            wired_paths(Harness::Antigravity, r, &unset),
             [PathBuf::from("/r/.agents/hooks.json")]
         );
         assert_eq!(
-            wired_paths(Harness::Antigravity, None, &none),
+            wired_paths(Harness::Antigravity, None, &unset),
             [
                 PathBuf::from("/h/.gemini/config/hooks.json"),
                 PathBuf::from("/h/.gemini/config/mcp_config.json")
             ]
         );
-        let homeless = place(None, None, &none);
+        let homeless = place(None, None, &unset);
         for h in [Harness::Codex, Harness::Gemini, Harness::Antigravity] {
             for f in file_wiring(h).files_in(Scope::User) {
                 assert_eq!(
@@ -920,8 +920,8 @@ mod tests {
 
     #[test]
     fn file_wiring_notes_are_each_harness_own() {
-        let none = |_: &str| None;
-        let at = place(Some(Path::new("/r")), Some(Path::new("/h")), &none);
+        let unset = |_: &str| None;
+        let at = place(Some(Path::new("/r")), Some(Path::new("/h")), &unset);
         let codex = file_wiring(Harness::Codex);
         assert_eq!(
             (codex.installed_note.unwrap())(&[], &at),
@@ -1033,9 +1033,9 @@ mod tests {
             Harness::ClaudeCode.scratch_root(&env, 501),
             Some(PathBuf::from("/t/claude-501"))
         );
-        let none = |_: &str| None;
+        let unset = |_: &str| None;
         assert_eq!(
-            Harness::ClaudeCode.scratch_root(&none, 0),
+            Harness::ClaudeCode.scratch_root(&unset, 0),
             Some(PathBuf::from("/tmp/claude-0"))
         );
         for h in Harness::ALL
