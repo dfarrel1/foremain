@@ -440,8 +440,7 @@ pub fn reading(r: &Resources) -> crate::hook::placement::Reading {
 /// (its `top --json`, over SSH as `top` does) into the cache
 /// `guard.build-placement` ranks them by. Returns a line for the log.
 pub fn refresh_cache(ctx: &Ctx) -> Option<String> {
-    let (c, _) =
-        crate::hook::placement::config(&crate::user_config::load(ctx.env.vars()).or_default());
+    let (c, _) = crate::hook::placement::config(&ctx.user_config().or_default());
     if !c
         .roles
         .iter()

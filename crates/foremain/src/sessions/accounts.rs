@@ -1051,6 +1051,7 @@ mod tests {
                 (103, Some(String::new())),
                 (104, None),
             ]))),
+            user_config: std::sync::OnceLock::new(),
         };
         let live: Vec<(String, Option<String>)> = super::super::collect::claude_live(&ctx)
             .into_iter()

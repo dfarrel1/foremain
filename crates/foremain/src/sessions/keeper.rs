@@ -312,9 +312,7 @@ pub fn run(
                         eprintln!("keeper: publish: {e}");
                     }
                 }
-                let words = super::limits::policy_words(
-                    &crate::user_config::load(ctx.env.vars()).or_default(),
-                );
+                let words = super::limits::policy_words(&ctx.user_config().or_default());
                 if words.iter().any(|w| w == "recover-limits")
                     && last_limits.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
@@ -410,6 +408,7 @@ mod tests {
             machine: "m".into(),
             config: super::super::ctx::SessionsConfig::default(),
             probe: Box::new(super::super::ctx::System),
+            user_config: std::sync::OnceLock::new(),
         };
         let bin = Path::new("/opt/fore main/foremain");
         let mut out = String::new();

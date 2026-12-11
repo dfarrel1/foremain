@@ -840,7 +840,7 @@ fn departure_ask(
 /// person who removes them from the directory, or who rejoins the
 /// organization, clears it. Returns the lines for the keeper's log.
 pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Vec<String> {
-    if !membership_check_on(&crate::user_config::load(ctx.env.vars()).or_default()) {
+    if !membership_check_on(&ctx.user_config().or_default()) {
         return Vec::new();
     }
     let mark = ctx.keeper_dir().join("team-members.last");

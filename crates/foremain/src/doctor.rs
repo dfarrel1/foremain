@@ -175,7 +175,7 @@ pub(crate) fn isolation_required(user: &foremain_core::user_config::UserConfig) 
 /// (design 39.8), read from `vars`. `None` when it may go ahead.
 pub fn isolation_refusal(what: &str, vars: &foremain_sys::ctx::Vars) -> Option<String> {
     let env = |k: &str| vars.raw(k).map(str::to_owned);
-    let c = home_isolation(&env);
+    let c = home_isolation(&env, &crate::user_config::load(vars));
     (c.status == Status::Fail).then(|| {
         format!(
             "{what} is refused: {}\n  why: security.isolation: required is set, and {}\n  fix: {}",
@@ -186,15 +186,14 @@ pub fn isolation_refusal(what: &str, vars: &foremain_sys::ctx::Vars) -> Option<S
     })
 }
 
-fn home_isolation(env: &dyn Fn(&str) -> Option<String>) -> Check {
+fn home_isolation(
+    env: &dyn Fn(&str) -> Option<String>,
+    user: &crate::user_config::Loaded,
+) -> Check {
     let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
         return foremain_core::doctor::check_home_isolation(&[], false);
     };
-    let mut vars = foremain_sys::ctx::Vars::from_pairs([("HOME", home.as_str())]);
-    if let Some(x) = env(Base::Config.var()) {
-        vars.set(Base::Config.var(), &x);
-    }
-    let required = isolation_required(&crate::user_config::load(&vars).or_default());
+    let required = isolation_required(&user.or_default());
     let home = PathBuf::from(home);
     foremain_core::doctor::check_home_isolation(&home_findings(&home), required)
 }
@@ -294,8 +293,8 @@ pub fn run(json: bool, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> 
     all.extend(crate::doctor_codex::checks(&crate::doctor_codex::facts(
         &env, &cwd,
     )));
-    all.push(home_isolation(&env));
     let user = ctx.user_config();
+    all.push(home_isolation(&env, user));
     all.push(foremain_core::doctor::check_user_config(
         &user
             .path

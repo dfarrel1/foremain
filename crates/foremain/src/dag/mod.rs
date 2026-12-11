@@ -72,7 +72,7 @@ impl Config {
 
 /// Read `dag` from the user config; defaults when absent.
 pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
-    let user = crate::user_config::load(ctx.env.vars());
+    let user = ctx.user_config();
     let path = user
         .path
         .as_deref()

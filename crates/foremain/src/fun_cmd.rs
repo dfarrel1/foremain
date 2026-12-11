@@ -83,7 +83,7 @@ pub fn command() -> Command {
 
 /// Run `foremain fun`.
 pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
-    let env = match Env::from_ctx(&sys.sys()) {
+    let env = match Env::from_ctx(&sys.sys(), sys.user_config()) {
         Ok(e) => e,
         Err(msg) => {
             crate::say!(io.err, "foremain fun: {msg}");
@@ -132,7 +132,10 @@ struct Env {
 }
 
 impl Env {
-    fn from_ctx(ctx: &foremain_sys::ctx::Ctx) -> Result<Env, String> {
+    fn from_ctx(
+        ctx: &foremain_sys::ctx::Ctx,
+        user: &crate::user_config::Loaded,
+    ) -> Result<Env, String> {
         let paths = ctx.paths();
         let config = paths.base(Base::Config).map_err(|e| e.to_string())?;
         let state = paths.base(Base::State).map_err(|e| e.to_string())?;
@@ -153,7 +156,7 @@ impl Env {
                 .ok_or("HOME is not an absolute path")?
                 .join("src/github.com"),
         };
-        let max_tier = max_tier(&crate::user_config::load(&ctx.vars))?;
+        let max_tier = max_tier(user)?;
         Ok(Env {
             state: state.join("fun"),
             pack_dirs: pack_dirs.into_iter().filter(|d| d.is_dir()).collect(),
