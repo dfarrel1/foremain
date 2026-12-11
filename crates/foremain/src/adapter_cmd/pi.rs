@@ -6,8 +6,8 @@
 use foremain_adapters::pi;
 
 use super::{
-    ArgMatches, FileChange, Path, PathBuf, agents_change, agents_status, file_status, read_state,
-    refuse, repo_root, run_changes, say_status,
+    AGENTS_MD, ArgMatches, FileChange, Path, PathBuf, file_status, managed_change, managed_status,
+    read_state, refuse, repo_root, run_changes, say_status,
 };
 
 /// pi's agent directory: `PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
@@ -32,7 +32,7 @@ pub(super) fn pi_changes(
     let ext = read_state(ext_dir.join(pi::EXTENSION_FILE))?;
     let mut changes = vec![pi::extension_change(&ext, install)?];
     if let Some(r) = root {
-        changes.push(agents_change(r, "pi", install)?);
+        changes.push(managed_change(r.join(AGENTS_MD), "pi", install)?);
     }
     Ok(changes)
 }
@@ -52,7 +52,7 @@ pub(super) fn pi_status(ext_dir: &Path, root: Option<&Path>, io: &mut crate::rep
     let ext = ext_dir.join(pi::EXTENSION_FILE);
     let mut ok = say_status(&file_status(ext, pi::extension_status), io);
     match root {
-        Some(r) => ok &= agents_status(r, "pi", io),
+        Some(r) => ok &= managed_status(&r.join(AGENTS_MD), "pi", io),
         None => crate::say!(
             io.out,
             "AGENTS.md: not in a repository (run inside one, or pass --repo <dir>)"

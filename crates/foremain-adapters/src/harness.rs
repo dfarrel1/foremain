@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use foremain_core::event::{EventKind, Outcome};
 
+use crate::files::FileWiring;
 use crate::{Rendered, antigravity, claude_code, codex, gemini, hermes, pi};
 
 pub use foremain_core::harness::Harness;
@@ -183,6 +184,19 @@ pub enum DeliveryFormat {
     GeminiAdditionalContext,
 }
 
+/// How `adapter install|uninstall|status` wires a harness.
+#[derive(Debug, Clone, Copy)]
+pub enum Wiring {
+    /// foremAIn is the harness's plugin: the command writes nothing and
+    /// prints this text for the verb it was given.
+    Plugin(fn(&str) -> String),
+    /// Config files the command reads, changes and checks.
+    Files(FileWiring),
+    /// The adapter command wires the harness by its name; moves to
+    /// [`Wiring::Files`] in A4c.
+    Command,
+}
+
 /// A harness's per-session temp root from a variable lookup and the user id.
 pub type ScratchRoot = fn(&dyn Fn(&str) -> Option<String>, u32) -> PathBuf;
 
@@ -244,6 +258,8 @@ pub struct HarnessSpec {
     /// (Codex: one per `CODEX_HOME`); `None` where a session's account is
     /// read from the session.
     pub session_account: Option<&'static str>,
+    /// How `adapter install|uninstall|status` wires the harness.
+    pub wiring: Wiring,
 }
 
 /// The spec of `h`'s adapter.
@@ -430,6 +446,7 @@ pub fn parse_named(s: &str) -> Result<Harness, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::{FileState, Place, Scope, Step};
 
     #[test]
     fn config_dir_prefers_its_variable_then_home() {
@@ -765,6 +782,168 @@ mod tests {
         let names = startable();
         assert_eq!(names.len(), Harness::ALL.len() + PLANNED.len());
         assert!(names.iter().all(|n| program_for(n).is_some()));
+    }
+
+    fn file_wiring(h: Harness) -> FileWiring {
+        match spec(h).wiring {
+            Wiring::Files(w) => w,
+            other => panic!("{h}: {other:?}"),
+        }
+    }
+
+    fn wired_paths(
+        h: Harness,
+        root: Option<&Path>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Vec<PathBuf> {
+        let place = Place {
+            root,
+            home: Some(Path::new("/h")),
+            env,
+        };
+        file_wiring(h)
+            .files_in(place.scope())
+            .map(|f| (f.path)(&place).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn wiring_is_each_harness_own() {
+        let kinds: Vec<(&str, &str)> = Harness::ALL
+            .iter()
+            .map(|h| {
+                let kind = match spec(*h).wiring {
+                    Wiring::Plugin(_) => "plugin",
+                    Wiring::Files(_) => "files",
+                    Wiring::Command => "command",
+                };
+                (h.name(), kind)
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("claude-code", "plugin"),
+                ("codex", "files"),
+                ("gemini", "files"),
+                ("antigravity", "files"),
+                ("pi", "command"),
+                ("hermes", "command"),
+            ]
+        );
+        let Wiring::Plugin(note) = spec(Harness::ClaudeCode).wiring else {
+            panic!("claude-code is a plugin");
+        };
+        assert!(note("install").ends_with("`adapter install` writes nothing for it."));
+        for h in [Harness::Codex, Harness::Gemini, Harness::Antigravity] {
+            assert_eq!(
+                file_wiring(h).scopes(),
+                [Scope::Project, Scope::User],
+                "{h}"
+            );
+        }
+        let instructions = |h: Harness| file_wiring(h).instructions;
+        assert_eq!(instructions(Harness::Codex), Some("AGENTS.md"));
+        assert_eq!(instructions(Harness::Gemini), Some("GEMINI.md"));
+        assert_eq!(instructions(Harness::Antigravity), Some("AGENTS.md"));
+    }
+
+    #[test]
+    fn wired_paths_follow_the_scope_home_and_variables() {
+        let none = |_: &str| None;
+        let codex_home = |k: &str| (k == "CODEX_HOME").then(|| "/c".to_owned());
+        let empty = |k: &str| (k == "CODEX_HOME").then(String::new);
+        let r = Some(Path::new("/r"));
+        assert_eq!(
+            wired_paths(Harness::Codex, r, &codex_home),
+            [PathBuf::from("/r/.codex/hooks.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Codex, None, &none),
+            [PathBuf::from("/h/.codex/hooks.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Codex, None, &empty),
+            [PathBuf::from("/h/.codex/hooks.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Codex, None, &codex_home),
+            [PathBuf::from("/c/hooks.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Gemini, r, &none),
+            [PathBuf::from("/r/.gemini/settings.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Gemini, None, &none),
+            [PathBuf::from("/h/.gemini/settings.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Antigravity, r, &none),
+            [PathBuf::from("/r/.agents/hooks.json")]
+        );
+        assert_eq!(
+            wired_paths(Harness::Antigravity, None, &none),
+            [
+                PathBuf::from("/h/.gemini/config/hooks.json"),
+                PathBuf::from("/h/.gemini/config/mcp_config.json")
+            ]
+        );
+        let homeless = Place {
+            root: None,
+            home: None,
+            env: &none,
+        };
+        for h in [Harness::Codex, Harness::Gemini, Harness::Antigravity] {
+            for f in file_wiring(h).files_in(Scope::User) {
+                assert_eq!(
+                    (f.path)(&homeless),
+                    Err("HOME is not set".to_owned()),
+                    "{h}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn file_wiring_notes_are_each_harness_own() {
+        let codex = file_wiring(Harness::Codex);
+        assert_eq!(codex.installed_note, Some(codex::TRUST_NOTE));
+        let line = (codex.status_note.unwrap())();
+        assert!(
+            line.starts_with("codex: hook format targeted: Codex 0.172; Codex runs these hooks"),
+            "{line}"
+        );
+        for h in [Harness::Gemini, Harness::Antigravity] {
+            let w = file_wiring(h);
+            assert_eq!(
+                (w.installed_note, w.status_note.is_some()),
+                (None, false),
+                "{h}"
+            );
+        }
+        let off = FileState {
+            path: PathBuf::from("/h/.gemini/config/hooks.json"),
+            text: Some("{\"foremain\": {\"enabled\": false}}".into()),
+        };
+        let step = Step {
+            install: true,
+            force_enable: false,
+            scope: Scope::User,
+        };
+        let agy = file_wiring(Harness::Antigravity);
+        let hooks = &agy.files[0];
+        let (_, note) = (hooks.change)(&off, step).unwrap();
+        assert!(
+            note.contains("install antigravity --user --force-enable"),
+            "{note}"
+        );
+        let codex_hooks = &codex.files[0];
+        let (_, note) = (codex_hooks.change)(&off, step).unwrap();
+        assert_eq!(note, "");
+        let mcp = &agy.files[1];
+        assert!(mcp.unreadable_is_absent);
+        assert!(!hooks.unreadable_is_absent);
     }
 
     #[test]

@@ -77,7 +77,16 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: true,
     account_dirs: Some(".claude-acct-"),
     session_account: None,
+    wiring: crate::harness::Wiring::Plugin(plugin_note),
 };
+
+/// What `adapter <verb> claude-code` prints: foremAIn is Claude Code's
+/// plugin, so the command writes nothing.
+fn plugin_note(verb: &str) -> String {
+    format!(
+        "claude-code: foremAIn is a Claude Code plugin rooted at the repository (.claude-plugin/, hooks in adapters/claude-code/plugin/hooks/, skills in skills/); enable it with Claude Code's /plugin command. `adapter {verb}` writes nothing for it."
+    )
+}
 
 /// Tools a headless reviewer gets: reading and searching only.
 pub const REVIEW_TOOLS: &str = "Read,Grep,Glob";

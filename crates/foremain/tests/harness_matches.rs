@@ -19,8 +19,9 @@ use regex::Regex;
 
 /// Files that still match on harness names, how many lines, and why.
 const ALLOWED: &[(&str, usize)] = &[
-    // CLI subcommand dispatch per harness; moves into the adapters in A4.
-    ("adapter_cmd.rs", 8),
+    // `adapter` dispatches pi and Hermes by name until their wiring moves
+    // into their specs (A4c); every other harness goes through its spec.
+    ("adapter_cmd.rs", 2),
     // Account usage (`claude -p /usage`) and sign-in names
     // (`.claude.json`) are read for Claude Code accounts only.
     ("sessions/accounts.rs", 2),

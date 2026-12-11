@@ -1,7 +1,8 @@
 //! A harness's config files as `adapter install|uninstall|status` sees them:
 //! a file as read ([`FileState`]), what a step would do to it
-//! ([`FileChange`]), and what status says about it ([`Status`]). The
-//! functions here take files already read and touch no filesystem.
+//! ([`FileChange`]), what status says about it ([`Status`]), and which files
+//! a harness is wired through ([`FileWiring`]). The functions here take files
+//! already read and touch no filesystem.
 
 use std::path::{Path, PathBuf};
 
@@ -43,6 +44,139 @@ pub struct Status {
     pub lines: Vec<String>,
     /// True when the wiring is complete.
     pub ok: bool,
+}
+
+/// Where `adapter install|uninstall|status` wires a harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Project-level files under a repository's root (the default).
+    Project,
+    /// The person's own config (`--user`).
+    User,
+}
+
+impl Scope {
+    /// How messages name the scope.
+    pub fn name(self) -> &'static str {
+        match self {
+            Scope::Project => "project-level",
+            Scope::User => "user-level",
+        }
+    }
+}
+
+/// What a wired file's path is found from; the command supplies it.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    /// The repository's root; `None` with `--user`.
+    pub root: Option<&'a Path>,
+    /// The home directory; `None` when `HOME` is unset or empty.
+    pub home: Option<&'a Path>,
+    /// Looks a variable up.
+    pub env: &'a dyn Fn(&str) -> Option<String>,
+}
+
+impl std::fmt::Debug for Place<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Place")
+            .field("root", &self.root)
+            .field("home", &self.home)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Place<'_> {
+    /// The scope: project-level when there is a root.
+    pub fn scope(&self) -> Scope {
+        if self.root.is_some() {
+            Scope::Project
+        } else {
+            Scope::User
+        }
+    }
+
+    /// The home directory, or why there is none.
+    pub fn home(&self) -> Result<&Path, String> {
+        self.home.ok_or_else(|| "HOME is not set".to_owned())
+    }
+
+    /// A variable's value; `None` when unset or empty.
+    pub fn var(&self, key: &str) -> Option<String> {
+        (self.env)(key).filter(|v| !v.is_empty())
+    }
+}
+
+/// What an install or uninstall is asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Step {
+    /// Install; uninstall when false.
+    pub install: bool,
+    /// `--force-enable`: turn foremAIn's entries back on where the person
+    /// turned them off.
+    pub force_enable: bool,
+    /// The scope being wired.
+    pub scope: Scope,
+}
+
+/// One config file a harness's wiring changes.
+#[derive(Debug, Clone, Copy)]
+pub struct WiredFile {
+    /// The scopes the file is wired in.
+    pub scopes: &'static [Scope],
+    /// Where the file is; the error says what is missing.
+    pub path: fn(&Place<'_>) -> Result<PathBuf, String>,
+    /// The change a step makes to the file as read, and a note install
+    /// prints before the changes (empty for none).
+    pub change: fn(&FileState, Step) -> Result<(FileChange, String), String>,
+    /// What status says about the file as read.
+    pub status: fn(&FileState, Scope) -> Status,
+    /// Whether status reads a file it cannot read as absent; otherwise the
+    /// read error is a failing line.
+    pub unreadable_is_absent: bool,
+}
+
+/// A harness wired through config files: the files
+/// `adapter install|uninstall|status` reads, changes and checks. The command
+/// reads and writes them; everything here is decided from files already
+/// read.
+#[derive(Debug, Clone, Copy)]
+pub struct FileWiring {
+    /// The files, in the order they are read, changed and reported.
+    pub files: &'static [WiredFile],
+    /// The instruction file under a repository's root that carries
+    /// foremAIn's managed block, after the files, in project scope.
+    pub instructions: Option<&'static str>,
+    /// Why project scope needs a repository, said when none is found.
+    pub needs_repository: &'static str,
+    /// The fix said with it.
+    pub needs_repository_fix: &'static str,
+    /// Said after `done.` when an install is applied.
+    pub installed_note: Option<&'static str>,
+    /// The line status ends with.
+    pub status_note: Option<fn() -> String>,
+}
+
+impl FileWiring {
+    /// The scopes some file is wired in, project first.
+    pub fn scopes(&self) -> Vec<Scope> {
+        [Scope::Project, Scope::User]
+            .into_iter()
+            .filter(|s| self.files.iter().any(|f| f.scopes.contains(s)))
+            .collect()
+    }
+
+    /// The files wired in `scope`, in order.
+    pub fn files_in(&self, scope: Scope) -> impl Iterator<Item = &'static WiredFile> + use<> {
+        let files = self.files;
+        files.iter().filter(move |f| f.scopes.contains(&scope))
+    }
+}
+
+/// The change a step makes, with no note.
+pub(crate) fn without_note(
+    change: Result<FileChange, String>,
+) -> Result<(FileChange, String), String> {
+    change.map(|c| (c, String::new()))
 }
 
 /// `v` as pretty JSON with a trailing newline: how foremAIn writes a config

@@ -20,21 +20,22 @@
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use foremain_adapters::{FileState, t3code};
+use foremain_adapters::t3code;
 
-use super::{FileChange, read_opt, read_state, refuse, run_changes, say_status};
+use super::{FileChange, home_dir, read_or_absent, read_state, refuse, run_changes, say_status};
+use crate::repo::Ctx;
 
 /// What install says after the change: how Codex threads get the hooks.
 const CODEX_NOTE: &str = "\nT3 Code reads its settings file when it changes: new Claude threads load the plugin. For Codex threads in T3 Code, run `foremain adapter install codex --user --apply` with CODEX_HOME set to the Codex instance's home (~/.codex unless the instance names one), then approve the hooks with Codex's /hooks.";
 
 /// T3 Code's home: `--t3-home`, else `$T3CODE_HOME`, else `~/.t3`.
-fn t3_home(vm: &ArgMatches) -> Result<PathBuf, String> {
+fn t3_home(vm: &ArgMatches, ctx: &Ctx) -> Result<PathBuf, String> {
     if let Some(h) = vm.try_get_one::<String>("t3-home").ok().flatten() {
         return Ok(PathBuf::from(h));
     }
     match std::env::var_os("T3CODE_HOME").filter(|h| !h.is_empty()) {
         Some(h) => Ok(PathBuf::from(h)),
-        None => Ok(super::home_dir()?.join(".t3")),
+        None => Ok(home_dir(ctx)?.join(".t3")),
     }
 }
 
@@ -42,16 +43,16 @@ fn settings_path(home: &Path) -> PathBuf {
     home.join(t3code::SETTINGS_FILE)
 }
 
-fn plugin_dir() -> Result<PathBuf, String> {
-    let home = super::home_dir()?;
+fn plugin_dir(ctx: &Ctx) -> Result<PathBuf, String> {
+    let home = home_dir(ctx)?;
     crate::skills_install::t3code_plugin_dir(&home)
         .ok_or_else(|| "neither XDG_DATA_HOME nor HOME is set".to_owned())
 }
 
 /// The changes `install` (or `uninstall`) makes: the plugin directory's
 /// manifest, hooks and MCP files, then T3 Code's settings.
-fn changes(vm: &ArgMatches, install: bool) -> Result<Vec<FileChange>, String> {
-    let dir = plugin_dir()?;
+fn changes(vm: &ArgMatches, ctx: &Ctx, install: bool) -> Result<Vec<FileChange>, String> {
+    let dir = plugin_dir(ctx)?;
     let dir_text = dir.display().to_string();
     t3code::check_dir(&dir_text)?;
     let manifest = read_state(dir.join(t3code::MANIFEST_FILE))?;
@@ -65,19 +66,13 @@ fn changes(vm: &ArgMatches, install: bool) -> Result<Vec<FileChange>, String> {
         install,
         env!("CARGO_PKG_VERSION"),
     )?;
-    let settings = read_state(settings_path(&t3_home(vm)?))?;
+    let settings = read_state(settings_path(&t3_home(vm, ctx)?))?;
     changes.push(t3code::settings_change(&settings, &dir_text, install)?);
     Ok(changes)
 }
 
-/// The file at `path` as read; one that cannot be read counts as absent.
-fn read_or_absent(path: PathBuf) -> FileState {
-    let text = read_opt(&path).ok().flatten();
-    FileState { path, text }
-}
-
-fn status(vm: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
-    let (dir, settings) = match (plugin_dir(), t3_home(vm)) {
+fn status(vm: &ArgMatches, ctx: &Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let (dir, settings) = match (plugin_dir(ctx), t3_home(vm, ctx)) {
         (Ok(d), Ok(h)) => (d, settings_path(&h)),
         (Err(e), _) | (_, Err(e)) => {
             return refuse(
@@ -103,12 +98,18 @@ fn status(vm: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
 }
 
 /// Run `adapter <verb> t3code`.
-pub(super) fn run(verb: &str, vm: &ArgMatches, apply: bool, io: &mut crate::repo::Io<'_>) -> u8 {
+pub(super) fn run(
+    verb: &str,
+    vm: &ArgMatches,
+    apply: bool,
+    ctx: &Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
     if verb == "status" {
-        return status(vm, io);
+        return status(vm, ctx, io);
     }
     let install = verb == "install";
-    match changes(vm, install) {
+    match changes(vm, ctx, install) {
         Ok(ch) => run_changes(
             verb,
             t3code::HARNESS,
@@ -129,8 +130,8 @@ pub(super) fn run(verb: &str, vm: &ArgMatches, apply: bool, io: &mut crate::repo
 
 /// After `uninstall --apply`: remove the plugin directory's own folders
 /// once the skills are gone, when nothing else is in them.
-pub(super) fn remove_empty_dirs() {
-    if let Ok(dir) = plugin_dir() {
+pub(super) fn remove_empty_dirs(ctx: &Ctx) {
+    if let Ok(dir) = plugin_dir(ctx) {
         let _ = std::fs::remove_dir(dir.join("skills"));
         let _ = std::fs::remove_dir(&dir);
     }

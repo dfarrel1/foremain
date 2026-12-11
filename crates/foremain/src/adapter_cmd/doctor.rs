@@ -1,5 +1,7 @@
 //! `foremain adapter`: Which harnesses are wired here, for `foremain doctor`.
 
+use foremain_adapters::files::parse_json_or_empty;
+
 use super::*;
 
 /// Whether a hooks document at `path` has at least one of foremAIn's events
@@ -35,10 +37,12 @@ pub(super) fn claude_plugin_enabled(path: &Path) -> bool {
 /// Claude Code plugin enabled. For `foremain doctor`.
 pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     use foremain_adapters::{antigravity, codex, gemini, hermes, pi};
-    let home = home_dir().ok();
+    let var_os = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    let var = |k: &str| var_os(k).and_then(|v| v.into_string().ok());
+    let home = var_os("HOME").map(PathBuf::from);
     let mut out = Vec::new();
-    let claude_dir = foremain_adapters::Harness::ClaudeCode
-        .config_dir(&|k| std::env::var(k).ok())
+    let claude_dir = Harness::ClaudeCode
+        .config_dir(&var)
         .or_else(|| home.as_ref().map(|h| h.join(".claude")));
     let mut claude = claude_dir
         .map(|d| d.join("settings.json"))
@@ -50,16 +54,23 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     if claude.iter().any(|p| claude_plugin_enabled(p)) {
         out.push("claude-code");
     }
-    let mut codex_files: Vec<PathBuf> = codex_hooks_path(None).ok().into_iter().collect();
-    codex_files.extend(root.map(|r| r.join(CODEX_HOOKS)));
+    let codex_home = var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|h| h.join(".codex")));
+    let mut codex_files: Vec<PathBuf> = codex_home
+        .map(|d| d.join(codex::USER_HOOKS_FILE))
+        .into_iter()
+        .collect();
+    codex_files.extend(root.map(|r| r.join(codex::PROJECT_HOOKS_FILE)));
     if codex_files
         .iter()
         .any(|p| hooks_wired(p, codex::wired_events))
     {
         out.push("codex");
     }
-    let mut gemini_files: Vec<PathBuf> = home.iter().map(|h| h.join(GEMINI_SETTINGS)).collect();
-    gemini_files.extend(root.map(|r| r.join(GEMINI_SETTINGS)));
+    let mut gemini_files: Vec<PathBuf> =
+        home.iter().map(|h| h.join(gemini::SETTINGS_FILE)).collect();
+    gemini_files.extend(root.map(|r| r.join(gemini::SETTINGS_FILE)));
     if gemini_files
         .iter()
         .any(|p| hooks_wired(p, gemini::wired_events))
@@ -68,9 +79,9 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     }
     let mut agy_files: Vec<PathBuf> = home
         .iter()
-        .map(|h| h.join(".gemini/config/hooks.json"))
+        .map(|h| h.join(antigravity::USER_HOOKS_FILE))
         .collect();
-    agy_files.extend(root.map(|r| r.join(ANTIGRAVITY_HOOKS)));
+    agy_files.extend(root.map(|r| r.join(antigravity::PROJECT_HOOKS_FILE)));
     if agy_files
         .iter()
         .any(|p| hooks_wired(p, antigravity::wired_events))
@@ -85,10 +96,7 @@ pub(crate) fn wired_harnesses(root: Option<&Path>) -> Vec<&'static str> {
     }) {
         out.push("pi");
     }
-    let profile = hermes::profile_dir(
-        std::env::var("HERMES_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    );
+    let profile = hermes::profile_dir(var("HERMES_HOME").as_deref(), var("HOME").as_deref());
     if profile.is_some_and(|p| {
         read_opt(&Path::new(&p).join("config.yaml"))
             .ok()

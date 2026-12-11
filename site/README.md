@@ -49,7 +49,7 @@ tree and fails if the page says anything else. The fix is `measure --write`.
 
 | Key | On the page | Measured as |
 |---|---|---|
-| `adapters` | harness adapters | the entries of `ADAPTERS` in `crates/foremain/src/adapter_cmd.rs`, the harnesses `foremain adapter install` accepts |
+| `adapters` | harness adapters | the harnesses `foremain adapter install` accepts: the length of `Harness::ALL` in `crates/foremain-core/src/harness.rs` plus the entries of `OTHER_ADAPTERS` in `crates/foremain/src/adapter_cmd.rs` |
 | `guard-cases` | guard cases through every hook | the sum of the case minimums in `t.finish(<suite>, <n>)` in `crates/foremain/tests/parity_guards.rs`; each suite replays through every harness's hook input and fails when fewer cases run |
 | `tests` | tests | the `#[test]` functions under `crates/`, rounded down to a multiple of 50 and written `<n>+`, so an added test does not move the page |
 | `skills` | skills | the directories under `skills/` that hold a `SKILL.md` |

@@ -21,7 +21,9 @@
 //! uninstall removes exactly them ([`crate::skills_install`]).
 
 use foremain_adapters::HarnessExt as _;
-use foremain_adapters::{FileChange, FileState, Status};
+use foremain_adapters::{
+    FileChange, FileState, FileWiring, Harness, Place, Scope, Status, Step, Wiring, spec,
+};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -33,28 +35,42 @@ use crate::hook::facts;
 use crate::instructions;
 use crate::shim;
 
-mod agents_md;
-mod codex;
 mod doctor;
-mod gemini;
 mod git;
 mod hermes;
+mod managed_md;
 mod pi;
 mod t3;
 #[allow(clippy::wildcard_imports, unused_imports)]
-pub(crate) use self::{agents_md::*, codex::*, doctor::*, gemini::*, git::*, hermes::*, pi::*};
+pub(crate) use self::{doctor::*, git::*, hermes::*, managed_md::*, pi::*};
 
-/// The harnesses `adapter` takes.
-pub const ADAPTERS: &[&str] = &[
-    "claude-code",
-    "codex",
-    "pi",
-    "hermes",
-    "gemini",
-    "antigravity",
-    "git",
-    "t3code",
-];
+/// The adapters `adapter` takes besides the harnesses: the git fallback and
+/// the T3 Code host.
+const OTHER_ADAPTERS: [&str; 2] = ["git", "t3code"];
+
+const ADAPTER_NAMES: [&str; Harness::ALL.len() + OTHER_ADAPTERS.len()] = {
+    let mut names = [""; Harness::ALL.len() + OTHER_ADAPTERS.len()];
+    let mut i = 0;
+    while i < Harness::ALL.len() {
+        names[i] = Harness::ALL[i].name();
+        i += 1;
+    }
+    let mut j = 0;
+    while j < OTHER_ADAPTERS.len() {
+        names[i + j] = OTHER_ADAPTERS[j];
+        j += 1;
+    }
+    names
+};
+
+/// The harnesses `adapter` takes: every built harness, then git and T3 Code.
+pub const ADAPTERS: &[&str] = &ADAPTER_NAMES;
+
+/// The adapters as help lists them: `a, b or c`.
+fn adapters_help() -> String {
+    let last = ADAPTERS.len() - 1;
+    format!("{} or {}", ADAPTERS[..last].join(", "), ADAPTERS[last])
+}
 
 fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
     let mut c = Command::new(name)
@@ -64,7 +80,7 @@ fn verb(name: &'static str, about: &'static str, apply: bool) -> Command {
                 .required(true)
                 .value_name("HARNESS")
                 .value_parser(clap::builder::PossibleValuesParser::new(ADAPTERS))
-                .help("claude-code, codex, pi, hermes, gemini, antigravity, git or t3code"),
+                .help(adapters_help()),
         )
         .arg(
             Arg::new("repo")
@@ -169,6 +185,20 @@ fn file_status(path: PathBuf, of: impl FnOnce(&FileState) -> Status) -> Status {
             ok: false,
         },
     }
+}
+
+/// The file at `path` as read; one that cannot be read counts as absent.
+fn read_or_absent(path: PathBuf) -> FileState {
+    let text = read_opt(&path).ok().flatten();
+    FileState { path, text }
+}
+
+/// `HOME`, or why it is missing.
+fn home_dir(ctx: &crate::repo::Ctx) -> Result<PathBuf, String> {
+    ctx.vars
+        .get("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME is not set".to_owned())
 }
 
 /// Print `status`'s lines; true when it is ok.
@@ -380,62 +410,142 @@ fn repo_root(m: &ArgMatches) -> Result<PathBuf, String> {
 
 // ------------------------------------------------------------- dispatch ---
 
-fn run_gemini_like(
+/// Whether the flag `name` is given; false for a verb without it.
+fn flag(vm: &ArgMatches, name: &str) -> bool {
+    vm.try_get_one::<bool>(name)
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false)
+}
+
+/// The changes a step makes to `wiring`'s files, read in order, then to the
+/// managed block in a repository; and the notes install prints first.
+fn file_changes(
     harness: &str,
-    verb: &str,
-    vm: &ArgMatches,
-    apply: bool,
-    user: bool,
+    wiring: &FileWiring,
+    place: &Place<'_>,
+    step: Step,
+) -> Result<(Vec<FileChange>, String), String> {
+    let mut changes = Vec::new();
+    let mut notes = String::new();
+    for f in wiring.files_in(step.scope) {
+        let file = read_state((f.path)(place)?)?;
+        let (change, note) = (f.change)(&file, step)?;
+        changes.push(change);
+        notes.push_str(&note);
+    }
+    if let (Some(root), Some(name)) = (place.root, wiring.instructions) {
+        changes.push(managed_change(root.join(name), harness, step.install)?);
+    }
+    Ok((changes, notes))
+}
+
+/// `adapter status` for `wiring`: each file's lines, the managed block in a
+/// repository, then the wiring's closing line.
+fn file_status_all(
+    harness: &str,
+    wiring: &FileWiring,
+    place: &Place<'_>,
     io: &mut crate::repo::Io<'_>,
 ) -> u8 {
+    let scope = place.scope();
+    let mut files = Vec::new();
+    for f in wiring.files_in(scope) {
+        match (f.path)(place) {
+            Ok(p) => files.push((f, p)),
+            Err(e) => {
+                crate::say!(io.out, "{harness}: {e}");
+                return 1;
+            }
+        }
+    }
+    let mut ok = true;
+    for (f, path) in files {
+        let status = if f.unreadable_is_absent {
+            (f.status)(&read_or_absent(path), scope)
+        } else {
+            file_status(path, |s| (f.status)(s, scope))
+        };
+        ok &= say_status(&status, io);
+    }
+    if let (Some(root), Some(name)) = (place.root, wiring.instructions) {
+        ok &= managed_status(&root.join(name), harness, io);
+    }
+    if let Some(note) = wiring.status_note {
+        crate::say!(io.out, "{}", note());
+    }
+    u8::from(!ok)
+}
+
+/// `adapter <verb> <harness>` for a harness wired through config files: the
+/// repository's root (or `--user`), then the files' status or changes.
+fn run_files(
+    harness: &str,
+    wiring: &FileWiring,
+    verb: &str,
+    vm: &ArgMatches,
+    ctx: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let user = flag(vm, "user");
+    let scope = if user { Scope::User } else { Scope::Project };
+    if !wiring.scopes().contains(&scope) {
+        return refuse(
+            io.err,
+            verb,
+            &format!("{harness} has no {} wiring", scope.name()),
+            "its adapter wires other files",
+            if user {
+                "leave out --user"
+            } else {
+                "pass --user"
+            },
+        );
+    }
     let root = if user {
         None
     } else {
         match repo_root(vm) {
             Ok(r) => Some(r),
             Err(e) => {
-                let why = if harness == "gemini" {
-                    "Gemini CLI project hooks and GEMINI.md live at a repository's root"
-                } else {
-                    "Antigravity project hooks and AGENTS.md live at a repository's root"
-                };
                 return refuse(
                     io.err,
                     verb,
                     &e,
-                    why,
-                    "run inside the repository, pass --repo <dir>, or pass --user",
+                    wiring.needs_repository,
+                    wiring.needs_repository_fix,
                 );
             }
         }
     };
-    if verb == "status" {
-        return if harness == "gemini" {
-            gemini_status(root.as_deref(), io)
-        } else {
-            antigravity_status(root.as_deref(), io)
-        };
-    }
-    let install = verb == "install";
-    let force_enable = vm
-        .try_get_one::<bool>("force-enable")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
-    let res = if harness == "gemini" {
-        gemini_changes(root.as_deref(), install).map(|ch| (ch, String::new()))
-    } else {
-        antigravity_changes(root.as_deref(), install, force_enable)
+    let home = home_dir(ctx).ok();
+    let env = |k: &str| ctx.var(k);
+    let place = Place {
+        root: root.as_deref(),
+        home: home.as_deref(),
+        env: &env,
     };
-    match res {
-        Ok((ch, note)) => {
+    if verb == "status" {
+        return file_status_all(harness, wiring, &place, io);
+    }
+    let step = Step {
+        install: verb == "install",
+        force_enable: flag(vm, "force-enable"),
+        scope,
+    };
+    match file_changes(harness, wiring, &place, step) {
+        Ok((changes, notes)) => {
             // Said on every install, dry run or not, changed or not, so a
             // person whose hooks are off hears it each time.
-            if !note.is_empty() {
-                crate::say!(io.out, "{}", note.trim_start());
+            if !notes.is_empty() {
+                crate::say!(io.out, "{}", notes.trim_start());
             }
-            run_changes(verb, harness, &ch, apply, "", io)
+            let after = match wiring.installed_note {
+                Some(n) if step.install => format!("\n{n}"),
+                _ => String::new(),
+            };
+            run_changes(verb, harness, &changes, flag(vm, "apply"), &after, io)
         }
         Err(e) => refuse(
             io.err,
@@ -450,8 +560,8 @@ fn run_gemini_like(
 /// Run `foremain adapter <verb> <harness>`: the harness's wiring, then, for
 /// harnesses that read a user skills directory, the skills
 /// ([`crate::skills_install`]).
-pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
-    let code = run_wiring(m, io);
+pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    let code = run_wiring(m, ctx, io);
     let Some((verb, vm)) = m.subcommand() else {
         return code;
     };
@@ -461,95 +571,40 @@ pub fn run(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
     {
         return code;
     }
-    let apply = vm
-        .try_get_one::<bool>("apply")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
+    let apply = flag(vm, "apply");
     // skills_install prints to standard output itself and exits 0 or 1.
     let skills = u8::from(crate::skills_install::run(harness, verb, apply) != ExitCode::SUCCESS);
     if harness == "t3code" && verb == "uninstall" && apply && skills == 0 {
-        t3::remove_empty_dirs();
+        t3::remove_empty_dirs(ctx);
     }
     if code == 0 { skills } else { code }
 }
 
-fn run_wiring(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
+/// The wiring step of `adapter <verb> <harness>`: git, T3 Code, pi and
+/// Hermes by name; every other harness as its spec says.
+fn run_wiring(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let Some((verb, vm)) = m.subcommand() else {
         return 2;
     };
     let harness = vm.get_one::<String>("harness").map_or("", String::as_str);
-    let apply = vm
-        .try_get_one::<bool>("apply")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
-    let user = vm
-        .try_get_one::<bool>("user")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
+    let apply = flag(vm, "apply");
     match harness {
-        "claude-code" => {
-            crate::say!(
-                io.out,
-                "claude-code: foremAIn is a Claude Code plugin rooted at the repository (.claude-plugin/, hooks in adapters/claude-code/plugin/hooks/, skills in skills/); enable it with Claude Code's /plugin command. `adapter {verb}` writes nothing for it."
-            );
-            0
-        }
         "git" => match verb {
             "install" => git_install(apply, io),
             "uninstall" => git_uninstall(apply, io),
             _ => git_status(io),
         },
+        "t3code" => t3::run(verb, vm, apply, ctx, io),
         "pi" => pi_run(verb, vm, apply, io),
-        "t3code" => t3::run(verb, vm, apply, io),
         "hermes" => hermes_run(verb, vm, apply, io),
-        "gemini" | "antigravity" => run_gemini_like(harness, verb, vm, apply, user, io),
-        "codex" => {
-            let root = if user {
-                None
-            } else {
-                match repo_root(vm) {
-                    Ok(r) => Some(r),
-                    Err(e) => {
-                        return refuse(
-                            io.err,
-                            verb,
-                            &e,
-                            "Codex project hooks and AGENTS.md live at a repository's root",
-                            "run inside the repository, pass --repo <dir>, or pass --user for ~/.codex/hooks.json",
-                        );
-                    }
-                }
-            };
-            if verb == "status" {
-                return codex_status(root.as_deref(), io);
+        _ => match Harness::parse(harness).map(|h| spec(h).wiring) {
+            Some(Wiring::Plugin(note)) => {
+                crate::say!(io.out, "{}", note(verb));
+                0
             }
-            let install = verb == "install";
-            let note = format!("\n{CODEX_TRUST_NOTE}");
-            match codex_changes(root.as_deref(), install) {
-                Ok(ch) => run_changes(
-                    verb,
-                    "codex",
-                    &ch,
-                    apply,
-                    if install { &note } else { "" },
-                    io,
-                ),
-                Err(e) => refuse(
-                    io.err,
-                    verb,
-                    &e,
-                    "foremAIn changes only files it can parse, and never replaces one",
-                    "fix or move the file, then re-run",
-                ),
-            }
-        }
-        _ => 2,
+            Some(Wiring::Files(wiring)) => run_files(harness, &wiring, verb, vm, ctx, io),
+            Some(Wiring::Command) | None => 2,
+        },
     }
 }
 

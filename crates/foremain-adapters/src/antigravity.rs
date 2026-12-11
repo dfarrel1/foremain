@@ -34,12 +34,14 @@
 //! `write_file` (`Path`, `Content`, `Overwrite`) and `edit_file` (`Path`,
 //! `Target`, `Replacement`); reads as `read_file`, which is not wired.
 
+use std::path::PathBuf;
+
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
-use crate::files::{self, FileChange, FileState, Status};
+use crate::files::{self, FileChange, FileState, FileWiring, Place, Scope, Status, WiredFile};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Antigravity.name();
@@ -64,7 +66,49 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     claude_shaped_hook_input: false,
     account_dirs: None,
     session_account: None,
+    wiring: crate::harness::Wiring::Files(WIRING),
 };
+
+/// How `adapter install|uninstall|status antigravity` wires agy: `hooks.json`,
+/// then in a repository the `AGENTS.md` block, or with `--user` the
+/// `mcp_config.json` bus server.
+pub const WIRING: FileWiring = FileWiring {
+    files: &[
+        WiredFile {
+            scopes: &[Scope::Project, Scope::User],
+            path: hooks_path,
+            change: |f, s| hooks_change(f, s.install, s.force_enable, s.scope == Scope::User),
+            status: |f, scope| hooks_status(f, scope == Scope::User),
+            unreadable_is_absent: false,
+        },
+        WiredFile {
+            scopes: &[Scope::User],
+            path: mcp_path,
+            change: |f, s| files::without_note(mcp_change(f, s.install)),
+            status: |f, _| mcp_status(f),
+            unreadable_is_absent: true,
+        },
+    ],
+    instructions: Some("AGENTS.md"),
+    needs_repository: "Antigravity project hooks and AGENTS.md live at a repository's root",
+    needs_repository_fix: "run inside the repository, pass --repo <dir>, or pass --user",
+    installed_note: None,
+    status_note: None,
+};
+
+/// `hooks.json` under the repository's root, or with `--user` under the
+/// home directory.
+fn hooks_path(p: &Place<'_>) -> Result<PathBuf, String> {
+    match p.root {
+        Some(r) => Ok(r.join(PROJECT_HOOKS_FILE)),
+        None => Ok(p.home()?.join(USER_HOOKS_FILE)),
+    }
+}
+
+/// The user-level `mcp_config.json`.
+fn mcp_path(p: &Place<'_>) -> Result<PathBuf, String> {
+    Ok(p.home()?.join(USER_MCP_FILE))
+}
 
 /// The agy version whose hook reference and tool names this adapter follows.
 pub const TARGET_VERSION: &str = "1.5.21";

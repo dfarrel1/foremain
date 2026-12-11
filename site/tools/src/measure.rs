@@ -2,7 +2,7 @@
 //!
 //! | Key | Measured as |
 //! |---|---|
-//! | `adapters` | the entries of `ADAPTERS` in `crates/foremain/src/adapter_cmd.rs`: the harnesses `foremain adapter install` accepts |
+//! | `adapters` | the harnesses `foremain adapter install` accepts: the length of `Harness::ALL` in `crates/foremain-core/src/harness.rs` plus the entries of `OTHER_ADAPTERS` in `crates/foremain/src/adapter_cmd.rs` |
 //! | `guard-cases` | the sum of the case minimums in `t.finish(<suite>, <n>)` in `crates/foremain/tests/parity_guards.rs`: the guard corpus each harness's hook input replays (a suite fails when fewer cases run) |
 //! | `tests` | the `#[test]` functions under `crates/`, rounded down to a multiple of 50, written `<n>+` |
 //!
@@ -23,14 +23,26 @@ fn read(rel: &str) -> Result<String, String> {
 }
 
 fn adapters() -> Result<String, String> {
+    let core = read("crates/foremain-core/src/harness.rs")?;
+    let tag = "pub const ALL: [Harness; ";
+    let start = core
+        .find(tag)
+        .ok_or("crates/foremain-core/src/harness.rs: no `pub const ALL: [Harness; <n>]`")?;
+    let harnesses: usize = core[start + tag.len()..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .map_err(|e| format!("Harness::ALL: no length: {e}"))?;
     let src = read("crates/foremain/src/adapter_cmd.rs")?;
     let start = src
-        .find("pub const ADAPTERS: &[&str] = &[")
-        .ok_or("crates/foremain/src/adapter_cmd.rs: no `pub const ADAPTERS`")?;
+        .find("const OTHER_ADAPTERS: [&str; ")
+        .ok_or("crates/foremain/src/adapter_cmd.rs: no `const OTHER_ADAPTERS`")?;
     let body = &src[start..];
-    let end = body.find("];").ok_or("ADAPTERS: no closing `];`")?;
-    let quotes = body[..end].matches('"').count();
-    Ok((quotes / 2).to_string())
+    let open = body.find("= [").ok_or("OTHER_ADAPTERS: no opening `= [`")?;
+    let end = body.find("];").ok_or("OTHER_ADAPTERS: no closing `];`")?;
+    let quotes = body[open..end].matches('"').count();
+    Ok((harnesses + quotes / 2).to_string())
 }
 
 fn guard_cases() -> Result<String, String> {
