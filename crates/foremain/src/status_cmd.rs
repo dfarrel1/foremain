@@ -168,7 +168,11 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         Ok(c) => c,
         Err(e) => {
             crate::say!(io.err, "foremain status: {e}");
-            return 2;
+            return if sys.user_config().broken().is_some() {
+                1
+            } else {
+                2
+            };
         }
     };
     let rows = rows(&ctx);

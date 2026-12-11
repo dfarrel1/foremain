@@ -1,8 +1,9 @@
 //! Reading the user config file: `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml`,
 //! parsed by [`foremain_core::user_config`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use foremain_core::refusal::{Code, Refusal};
 use foremain_core::user_config::UserConfig;
 use foremain_sys::ctx::Vars;
 use foremain_sys::paths::Base;
@@ -19,7 +20,8 @@ pub struct Loaded {
 
 impl Loaded {
     /// The config, or the empty config when the file is missing or broken.
-    /// Hooks use this; commands a person runs use [`Loaded::required`].
+    /// Hooks and services use this, after logging [`Loaded::broken`];
+    /// commands a person runs use [`Loaded::required`].
     pub fn or_default(&self) -> UserConfig {
         match &self.config {
             Some(Ok(c)) => c.clone(),
@@ -27,13 +29,46 @@ impl Loaded {
         }
     }
 
-    /// The config, the empty config when the file is missing, and an error
-    /// naming the file when it is broken.
+    /// The config, the empty config when the file is missing, and the
+    /// refusal a command prints (naming the file and the error) when it is
+    /// broken.
     pub fn required(&self) -> Result<UserConfig, String> {
         match &self.config {
             None => Ok(UserConfig::default()),
-            Some(r) => r.clone(),
+            Some(Ok(c)) => Ok(c.clone()),
+            Some(Err(e)) => Err(self.refusal(e).to_string()),
         }
+    }
+
+    /// Why the file is there and cannot be used, naming it; `None` when it
+    /// is missing or parses.
+    pub fn broken(&self) -> Option<&str> {
+        match &self.config {
+            Some(Err(e)) => Some(e.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The same file as a hook or a service reads it: a broken file counts
+    /// as missing, so every reader sees the defaults.
+    pub fn defaulted(&self) -> Loaded {
+        Loaded {
+            path: self.path.clone(),
+            config: self.config.clone().filter(Result::is_ok),
+        }
+    }
+
+    fn refusal(&self, error: &str) -> Refusal {
+        let file = self
+            .path
+            .as_deref()
+            .map_or_else(|| "config.yaml".into(), Path::to_string_lossy);
+        Refusal::new(
+            Code::BadUserConfig,
+            format!("the user config cannot be used: {error}"),
+            "a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults",
+            format!("fix {file}, or move it aside to run on the defaults"),
+        )
     }
 }
 
@@ -69,8 +104,22 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.yaml"), "serve: [unclosed").unwrap();
         let l = load(&vars);
-        assert!(l.required().unwrap_err().contains("config.yaml"));
+        let file = dir.join("config.yaml");
+        let refusal = l.required().unwrap_err();
+        assert!(
+            refusal.starts_with(&format!(
+                "the user config cannot be used: {}: ",
+                file.display()
+            )) && refusal.contains(&format!(
+                "\n  fix: fix {}, or move it aside to run on the defaults",
+                file.display()
+            )),
+            "{refusal}"
+        );
+        assert!(l.broken().unwrap().starts_with(&file.display().to_string()));
         assert_eq!(l.or_default(), UserConfig::default());
+        assert!(l.defaulted().broken().is_none());
+        assert_eq!(l.defaulted().required().unwrap(), UserConfig::default());
         std::fs::write(dir.join("config.yaml"), "fun:\n  max_tier: mild\n").unwrap();
         assert!(load(&vars).required().unwrap().section("fun").is_some());
     }

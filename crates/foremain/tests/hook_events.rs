@@ -565,3 +565,50 @@ fn a_slow_git_cannot_hold_a_hook_past_its_budget() {
     assert_eq!(f.bash(&f.repo, "git reset --hard", &env), "deny");
     assert!(start.elapsed() < std::time::Duration::from_secs(4));
 }
+
+/// A user config that does not parse: the hook decides, prints and exits as
+/// it does with no config, and writes one line naming the file to
+/// foremain.log.
+#[test]
+fn a_malformed_user_config_leaves_the_hook_unchanged_and_is_logged_once() {
+    let call = |f: &Fixture| {
+        let input = json!({
+            "session_id": "sess-1",
+            "cwd": f.repo,
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls"},
+        });
+        let o = f.hook("tool.before", &f.repo, &input, &Env::default());
+        let root = f.root.display().to_string();
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stdout).replace(&root, "<root>"),
+            String::from_utf8_lossy(&o.stderr).replace(&root, "<root>"),
+        )
+    };
+    let log = |f: &Fixture| {
+        std::fs::read_to_string(f.state.join("foremain/foremain.log")).unwrap_or_default()
+    };
+    let clean = Fixture::new();
+    let want = call(&clean);
+    assert_eq!(want.0, Some(0), "{want:?}");
+    assert!(!log(&clean).contains("user-config"), "{}", log(&clean));
+
+    let f = Fixture::new();
+    let file = f.root.join("config/foremain/config.yaml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "wait_in_turn: [unclosed\n").unwrap();
+    assert_eq!(call(&f), want);
+    let lines: Vec<String> = log(&f)
+        .lines()
+        .filter(|l| l.contains("user-config"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains(&format!(" tool.before user-config: {}: ", file.display()))
+            && lines[0].ends_with("; this hook used the defaults"),
+        "{lines:?}"
+    );
+}

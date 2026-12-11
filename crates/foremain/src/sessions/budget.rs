@@ -275,11 +275,12 @@ pub fn recorded_roles(ctx: &Ctx) -> BTreeMap<String, Role> {
         .collect()
 }
 
-/// Every live session on this computer, largest context first.
-pub fn list(ctx: &Ctx) -> Vec<Row> {
+/// Every live session on this computer, largest context first; the
+/// refusal when the user config cannot be used.
+pub fn list(ctx: &Ctx) -> Result<Vec<Row>, String> {
+    let ceilings = Ceilings::from_config(&ctx.user_config().required()?);
     let tx = collect::Transcripts::all(ctx);
     let roles = recorded_roles(ctx);
-    let ceilings = Ceilings::from_config(&ctx.user_config().or_default());
     let mut rows: Vec<Row> = collect::snapshot(ctx)
         .into_iter()
         .map(|r| {
@@ -319,7 +320,7 @@ pub fn list(ctx: &Ctx) -> Vec<Row> {
             .cmp(&a.context)
             .then_with(|| a.session_id.cmp(&b.session_id))
     });
-    rows
+    Ok(rows)
 }
 
 /// Tokens as `312k` or `1.2M`.

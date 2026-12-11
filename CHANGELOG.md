@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+A malformed user config, `~/.config/foremain/config.yaml` (or under `$XDG_CONFIG_HOME`) that does not parse or cannot
+be read, now has one rule. A command that reads it refuses and exits 1 with one message naming the file, the parse
+error and the fix (fix the file, or move it aside to run on the defaults). `team join` and `bus service install
+--apply`, which ran on the defaults, now refuse; `peripheral resources check` and `peripheral resources service` exit 1
+where they exited 2; `peripheral fleet`, `fun`, `serve`, `retention`, `review inchworm`, `dag`, `status` and the
+`sessions`, `top`, `lens`, `map` and `asks` commands, which already refused, print the same message. Hooks run with the
+defaults and write one line naming the file and the error to `foremain.log`; their decisions, output and exit codes do
+not change. The services keep running on the defaults and log the file once: the sessions keeper and `peripheral
+resources watch`, which refused to start and then skipped every pass; the phone page's requests under `foremain serve`;
+`sessions publish --loop`; and `abusd`, which applies no retention period from the file. `foremain serve` itself still
+refuses to start, since its address and origin come from the file. `foremain doctor` reports the file in its
+`config.user` check, as before.
+
 ## 0.1.0
 
 The first release of foremAIn: one Rust binary (`foremain`, with the bus daemon `abusd`) that guards destructive

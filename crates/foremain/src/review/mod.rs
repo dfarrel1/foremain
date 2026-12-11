@@ -86,11 +86,8 @@ pub fn load(user: &crate::user_config::Loaded, explicit: Option<&Path>) -> Resul
         .as_deref()
         .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
         .into_owned();
-    let Some(read) = &user.config else {
-        return Ok(Config::default());
-    };
-    let Some(block) = read
-        .clone()?
+    let Some(block) = user
+        .required()?
         .section("review")
         .and_then(|r| r.get("inchworm"))
         .cloned()

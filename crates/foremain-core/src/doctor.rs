@@ -376,7 +376,7 @@ pub fn check_user_config(
             ID,
             Status::Fail,
             format!("{path} does not parse: {e}"),
-            "commands that need a setting refuse, and hooks run with every default, so what you set there is not in force",
+            "commands that read it refuse and exit 1, and hooks and services log it and run with every default, so what you set there is not in force",
             format!(
                 "fix the YAML in {path}; each top-level key is a section such as serve:, sessions: or fun:"
             ),

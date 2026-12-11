@@ -56,8 +56,9 @@ pub struct HookEnv {
     /// When this hook run's budget ends.
     pub deadline: std::time::Instant,
     /// The user config, read on first use; defaults when it is missing or
-    /// does not parse (a hook never fails a harness over it).
-    user_config: std::sync::OnceLock<foremain_core::user_config::UserConfig>,
+    /// does not parse (a hook never fails a harness over it), beside why a
+    /// file that is there cannot be used.
+    user_config: std::sync::OnceLock<(foremain_core::user_config::UserConfig, Option<String>)>,
 }
 
 impl HookEnv {
@@ -99,8 +100,20 @@ impl HookEnv {
 
     /// The user config, read once per hook run.
     pub(crate) fn user_config(&self) -> &foremain_core::user_config::UserConfig {
-        self.user_config
-            .get_or_init(|| crate::user_config::load(&self.vars).or_default())
+        &self.read_user_config().0
+    }
+
+    /// Why the user config file cannot be used, naming it; `None` when it
+    /// is missing or parses.
+    fn user_config_broken(&self) -> Option<&str> {
+        self.read_user_config().1.as_deref()
+    }
+
+    fn read_user_config(&self) -> &(foremain_core::user_config::UserConfig, Option<String>) {
+        self.user_config.get_or_init(|| {
+            let l = crate::user_config::load(&self.vars);
+            (l.or_default(), l.broken().map(str::to_owned))
+        })
     }
 
     fn get(&self, k: &str) -> Option<&str> {
@@ -553,6 +566,9 @@ pub fn handle(
     contain(&run, "otel.spool", || {
         otel_spool(&run, &outcome, started_at, latency);
     });
+    if let Some(e) = env.user_config_broken() {
+        run.log("user-config", &format!("{e}; this hook used the defaults"));
+    }
     rendered
 }
 

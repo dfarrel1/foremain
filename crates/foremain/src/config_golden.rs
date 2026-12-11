@@ -7,13 +7,30 @@
 //!
 //! `peripheral::resources::refresh_cache` parses with `hook::placement::config`
 //! (the `placement` line) after resolving the directory its own way.
+//!
+//! A reader a command runs shows the refusal the command exits 1 with when
+//! the file does not parse; a hook's or a service's reader shows the
+//! defaults it logs and uses.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use foremain_core::user_config::UserConfig;
+
+use crate::user_config::Loaded;
+
 const FULL: &str = include_str!("../tests/fixtures/config/full.yaml");
 const MALFORMED: &str = "capacity: [unclosed\nretention: {days: 30\n";
+
+/// What a command that reads with `read` sees: the value, or the refusal it
+/// exits 1 with.
+fn command<T: std::fmt::Debug>(loaded: &Loaded, read: impl Fn(&UserConfig) -> T) -> String {
+    match loaded.required() {
+        Ok(u) => format!("{:#?}", read(&u)),
+        Err(e) => format!("{:#?}", Err::<T, String>(e)),
+    }
+}
 
 /// Every reader's view of `<root>/cfg/foremain/config.yaml`, with `<root>`
 /// for the temporary directory.
@@ -46,10 +63,7 @@ fn readers(root: &Path) -> String {
     row(
         "context",
         "sessions::budget::Ceilings::read",
-        format!(
-            "{:#?}",
-            crate::sessions::budget::Ceilings::from_config(&user)
-        ),
+        command(&loaded, crate::sessions::budget::Ceilings::from_config),
     );
     row(
         "sessions",
@@ -74,7 +88,7 @@ fn readers(root: &Path) -> String {
     row(
         "peripheral.exec",
         "peripheral::exec_targets",
-        format!("{:#?}", crate::peripheral::exec_targets(&user)),
+        command(&loaded, crate::peripheral::exec_targets),
     );
     row(
         "team.membership_check",
@@ -104,7 +118,7 @@ fn readers(root: &Path) -> String {
     row(
         "security.isolation",
         "doctor::isolation_required",
-        format!("{:#?}", crate::doctor::isolation_required(&user)),
+        command(&loaded, crate::doctor::isolation_required),
     );
     out.replace(root.to_str().unwrap(), "<root>")
 }

@@ -677,7 +677,7 @@ pub fn from_hook_event(
     if act == HookAct::None {
         return Ok(());
     }
-    let ctx = Ctx::from_process()?;
+    let ctx = Ctx::for_hook()?;
     let bus = ctx
         .config
         .bus

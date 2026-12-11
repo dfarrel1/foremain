@@ -78,12 +78,7 @@ pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
         .as_deref()
         .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
         .into_owned();
-    let config = match &user.config {
-        None => return Ok(Config::default()),
-        Some(Err(e)) => return Err(e.clone()),
-        Some(Ok(c)) => c,
-    };
-    match config.section("dag") {
+    match user.required()?.section("dag") {
         Some(b) => serde_norway::from_value::<serde_json::Value>(b.clone())
             .and_then(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
             .map_err(|e| format!("{path} dag: {e}")),

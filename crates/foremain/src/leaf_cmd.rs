@@ -325,16 +325,9 @@ fn wait_cmd(m: &ArgMatches) -> ExitCode {
 }
 
 /// `serve.origin` (or `serve.proxy`) from the user config.
-fn phone_origin() -> Result<String, String> {
+fn phone_origin(user: &foremain_core::user_config::UserConfig) -> Result<String, String> {
     let fix = "fix: put `serve:\n  origin: https://<this computer's tailnet name>` in config.yaml; its HTTPS front end forwards /leaf/ to this port";
-    let dir = foremain_sys::paths::Paths::from_process()
-        .config()
-        .map_err(|e| e.to_string())?;
-    let p = dir.join("config.yaml");
-    let text = std::fs::read_to_string(&p).map_err(|_| format!("no serve.origin\n{fix}"))?;
-    let v: serde_norway::Value =
-        serde_norway::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-    let s = v.get("serve");
+    let s = user.section("serve");
     let origin = s
         .and_then(|s| s.get("origin").or_else(|| s.get("proxy")))
         .and_then(|o| o.as_str())
@@ -367,7 +360,16 @@ fn open_cmd(m: &ArgMatches) -> ExitCode {
     }
     let phone = m.get_flag("phone");
     let origin = if phone {
-        match phone_origin() {
+        let user = match crate::user_config::load(&foremain_sys::ctx::Ctx::from_process().vars)
+            .required()
+        {
+            Ok(u) => u,
+            Err(e) => {
+                eprintln!("foremain leaf: {e}");
+                return ExitCode::from(EXIT_REFUSED);
+            }
+        };
+        match phone_origin(&user) {
             Ok(o) => Some(o),
             Err(e) => return fail(&e),
         }

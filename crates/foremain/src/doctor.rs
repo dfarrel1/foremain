@@ -172,10 +172,15 @@ pub(crate) fn isolation_required(user: &foremain_core::user_config::UserConfig) 
 /// When `security.isolation: required` is set and this home holds personal
 /// material, the refusal for `what` (a command that serves, installs a
 /// background service or joins a team), naming each class and the fix
-/// (design 39.8), read from `vars`. `None` when it may go ahead.
+/// (design 39.8), read from `vars`; the user config's refusal when it cannot
+/// be used. `None` when it may go ahead.
 pub fn isolation_refusal(what: &str, vars: &foremain_sys::ctx::Vars) -> Option<String> {
+    let user = crate::user_config::load(vars);
+    if let Err(e) = user.required() {
+        return Some(e);
+    }
     let env = |k: &str| vars.raw(k).map(str::to_owned);
-    let c = home_isolation(&env, &crate::user_config::load(vars));
+    let c = home_isolation(&env, &user);
     (c.status == Status::Fail).then(|| {
         format!(
             "{what} is refused: {}\n  why: security.isolation: required is set, and {}\n  fix: {}",

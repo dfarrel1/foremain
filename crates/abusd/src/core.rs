@@ -855,19 +855,31 @@ impl RetentionFiles {
     }
 
     /// The oldest time (Unix seconds) a catch-up may ask for at `now`:
-    /// `None` while no period is set. A user config that does not parse
-    /// sets none here; `foremain retention` reports it.
-    pub fn floor(&self, now: i64) -> Option<i64> {
-        let user = fs::read_to_string(&self.user)
+    /// `None` while no period is set. A user config that cannot be read or
+    /// does not parse sets none here; why, naming the file, is returned
+    /// beside the floor for the daemon's log.
+    pub fn floor(&self, now: i64) -> (Option<i64>, Option<String>) {
+        let user = match fs::read_to_string(&self.user) {
+            Ok(t) => UserConfig::parse(&t).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+        .map_err(|e| format!("{}: {e}", self.user.display()));
+        let days = user
+            .as_ref()
             .ok()
-            .and_then(|t| UserConfig::parse(&t).ok())
-            .and_then(|c| foremain_core::retention::user_days_in(&c).ok().flatten());
+            .and_then(Option::as_ref)
+            .and_then(|c| foremain_core::retention::user_days_in(c).ok().flatten());
         let team = self
             .team
             .as_ref()
             .and_then(|p| fs::read_to_string(p).ok())
             .and_then(|t| foremain_core::retention::team_days(&t));
-        foremain_core::retention::in_force(user, team).map(|(d, _)| now - i64::from(d) * 86_400)
+        (
+            foremain_core::retention::in_force(days, team)
+                .map(|(d, _)| now - i64::from(d) * 86_400),
+            user.err(),
+        )
     }
 }
 
@@ -925,19 +937,25 @@ mod tests {
         fs::create_dir_all(t.path().join("foremain")).unwrap();
         let dir = t.path().join("directory.json");
         let files = RetentionFiles::new(&bus, Some(dir.clone()));
-        assert_eq!(files.floor(now), None);
-        fs::write(
-            t.path().join("foremain/config.yaml"),
-            "retention:\n  days: 30\n",
-        )
-        .unwrap();
-        assert_eq!(files.floor(now), Some(now - 30 * day));
+        assert_eq!(files.floor(now), (None, None));
+        let user = t.path().join("foremain/config.yaml");
+        fs::write(&user, "retention: {days: 30\n").unwrap();
+        let (floor, broken) = files.floor(now);
+        assert_eq!(floor, None);
+        assert!(
+            broken
+                .as_deref()
+                .is_some_and(|e| e.starts_with(&format!("{}: ", user.display()))),
+            "{broken:?}"
+        );
+        fs::write(&user, "retention:\n  days: 30\n").unwrap();
+        assert_eq!(files.floor(now), (Some(now - 30 * day), None));
         fs::write(
             &dir,
             r#"{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{"days":7}}"#,
         )
         .unwrap();
-        assert_eq!(files.floor(now), Some(now - 7 * day));
+        assert_eq!(files.floor(now), (Some(now - 7 * day), None));
     }
     use super::*;
 
