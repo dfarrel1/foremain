@@ -497,18 +497,11 @@ impl Run {
         let fail = |err: &mut dyn std::io::Write, what: &str, why: &str, fix: &str| {
             refuse(err, "run", what, why, fix)
         };
-        let no_launch = |err: &mut dyn std::io::Write, runner: &str| {
-            fail(
-                err,
-                &format!("foremain does not start {runner} headless"),
-                "a headless runner is a harness foremain can start",
-                "set runner to codex or claude-code in the program file",
-            )
-        };
         let headless = matches!(self.program.runner, Runner::Headless(_));
         if headless && m.get_flag("dry-run") {
-            let Some(argv) = self.argv(m.get_one::<String>("program").map(String::as_str)) else {
-                return no_launch(io.err, self.program.runner.name());
+            let argv = match self.headless_argv(m, io.err) {
+                Ok(a) => a,
+                Err(code) => return code,
             };
             crate::say!(io.out, "{}", serde_json::Value::from(argv));
             return 0;
@@ -579,8 +572,9 @@ impl Run {
                 );
                 return 0;
             }
-            let Some(argv) = self.argv(m.get_one::<String>("program").map(String::as_str)) else {
-                return no_launch(io.err, self.program.runner.name());
+            let argv = match self.headless_argv(m, io.err) {
+                Ok(a) => a,
+                Err(code) => return code,
             };
             let answer = match self.turn(&argv, io) {
                 Ok(a) => a,
@@ -641,6 +635,26 @@ impl Run {
             "a runner that fails once will fail again; the loop stops rather than spend the budget",
             &fix,
         ))
+    }
+
+    /// [`Run::argv`] with `--program` applied, or the refusal's exit code
+    /// when foremAIn does not start the runner headless.
+    fn headless_argv(
+        &self,
+        m: &ArgMatches,
+        err: &mut dyn std::io::Write,
+    ) -> Result<Vec<String>, u8> {
+        let runner = self.program.runner.name();
+        self.argv(m.get_one::<String>("program").map(String::as_str))
+            .ok_or_else(|| {
+                refuse(
+                    err,
+                    "run",
+                    &format!("foremain does not start {runner} headless"),
+                    "a headless runner is a harness foremain can start",
+                    "set runner to codex or claude-code in the program file",
+                )
+            })
     }
 
     /// The headless runner's command line, from its harness's spec; `None`

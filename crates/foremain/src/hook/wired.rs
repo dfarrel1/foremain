@@ -28,7 +28,7 @@ pub fn bus_deliver(run: &Run, out: &mut Outcome) {
     let env = bus_env(run);
     let policy = Policy::from_env(&env, run.env.now.saturating_mul(1000));
     let synthesized;
-    let as_received = foremain_adapters::Harness::parse(run.harness)
+    let as_received = Harness::parse(run.harness)
         .is_some_and(|h| foremain_adapters::spec(h).claude_shaped_hook_input);
     let input = if as_received {
         run.input
