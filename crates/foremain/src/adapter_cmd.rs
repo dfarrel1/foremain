@@ -20,6 +20,7 @@
 //! embedded in this binary into the harness's user skills directory, and
 //! uninstall removes exactly them ([`crate::skills_install`]).
 
+use foremain_adapters::FileChange;
 use foremain_adapters::HarnessExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -134,20 +135,6 @@ pub fn command() -> Command {
             "Show whether a harness's wiring is in place",
             false,
         ))
-}
-
-/// What a step would do to one file.
-#[derive(Debug)]
-struct FileChange {
-    path: PathBuf,
-    before: Option<String>,
-    after: Option<String>,
-}
-
-impl FileChange {
-    fn changed(&self) -> bool {
-        self.before != self.after
-    }
 }
 
 fn refuse(err: &mut dyn std::io::Write, cmd: &str, what: &str, why: &str, fix: &str) -> u8 {

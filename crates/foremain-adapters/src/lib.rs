@@ -10,6 +10,7 @@ pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
 mod common;
+pub mod files;
 pub mod gemini;
 pub mod harness;
 pub mod hermes;
@@ -17,6 +18,7 @@ pub mod pi;
 pub mod t3code;
 pub mod transcripts;
 
+pub use files::{FileChange, FileState, Status};
 pub use harness::{
     DeliveryFormat, DeliveryHook, DrivenTurn, Harness, HarnessExt, HarnessSpec, LoopTurn, PLANNED,
     ReviewTurn, TranscriptDir, TranscriptKind, parse_named, program_for, spec, startable,

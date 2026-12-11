@@ -39,6 +39,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
+use crate::files::{self, FileChange, FileState, Status};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Antigravity.name();
@@ -342,6 +343,96 @@ pub fn mcp_wired(doc: &Value) -> bool {
         })
 }
 
+/// Where Antigravity's hooks live under a repository's root (project).
+pub const PROJECT_HOOKS_FILE: &str = ".agents/hooks.json";
+
+/// Where Antigravity's hooks live under the home directory (user).
+pub const USER_HOOKS_FILE: &str = ".gemini/config/hooks.json";
+
+/// Where Antigravity's MCP servers live under the home directory (user).
+pub const USER_MCP_FILE: &str = ".gemini/config/mcp_config.json";
+
+/// The text `install` prints about a person's `"enabled": false`; empty when
+/// the entry was not turned off. `user` names `--user` in the fix.
+pub fn disabled_note(d: Disabled, user: bool) -> String {
+    let scope = if user { " --user" } else { "" };
+    match d {
+        Disabled::No => String::new(),
+        Disabled::Kept => format!(
+            "\nwarning: foremAIn's hooks in this file are turned off (\"enabled\": false) and stay off: agy runs none of them, so no guard, bus delivery or cold start reaches agy sessions.\nfix: foremain adapter install antigravity{scope} --force-enable --apply"
+        ),
+        Disabled::Cleared => {
+            "\nnote: foremAIn's hooks were turned off (\"enabled\": false); --force-enable turns them back on.".into()
+        }
+    }
+}
+
+/// The change `install` (or `uninstall`) makes to `hooks.json`: foremAIn's
+/// `"foremain"` entry added (or removed), every other named hook kept; and
+/// on install the [`disabled_note`] for the entry. `user` is true for the
+/// user-level file.
+pub fn hooks_change(
+    hooks: &FileState,
+    install: bool,
+    force_enable: bool,
+    user: bool,
+) -> Result<(FileChange, String), String> {
+    let (change, disabled) = files::json_change(
+        hooks,
+        install,
+        |d| merge_hooks(d, force_enable),
+        strip_hooks,
+    )?;
+    let note = disabled.map_or_else(String::new, |d| disabled_note(d, user));
+    Ok((change, note))
+}
+
+/// The change `install` (or `uninstall`) makes to the user-level
+/// `mcp_config.json`: the `"foremain-bus"` server added (or removed), every
+/// other server kept.
+pub fn mcp_change(mcp: &FileState, install: bool) -> Result<FileChange, String> {
+    files::json_change(mcp, install, |d| merge_mcp(d, "foremain"), strip_mcp).map(|(c, _)| c)
+}
+
+/// What `status` says about `hooks.json`: its wired events, and a failing
+/// line when the person turned foremAIn's entry off. `user` is true for the
+/// user-level file.
+pub fn hooks_status(hooks: &FileState, user: bool) -> Status {
+    let (mut status, doc) = files::wired_status(hooks, wired_events);
+    if doc.is_some_and(|d| enabled(&d) == Some(false)) {
+        let scope = if user { " --user" } else { "" };
+        status.lines.push(format!(
+            "{}: turned off (\"enabled\": false): agy runs none of foremAIn's hooks\nfix: foremain adapter install antigravity{scope} --force-enable --apply",
+            hooks.path.display()
+        ));
+        status.ok = false;
+    }
+    status
+}
+
+/// What `status` says about the user-level `mcp_config.json`: whether it
+/// wires `"foremain-bus"`. A file that does not parse counts as absent.
+pub fn mcp_status(mcp: &FileState) -> Status {
+    let wired = mcp
+        .text
+        .as_deref()
+        .and_then(|t| files::parse_json_or_empty(&mcp.path, t).ok())
+        .is_some_and(|d| mcp_wired(&d));
+    let line = format!(
+        "{}: {}",
+        mcp.path.display(),
+        if wired {
+            "foremain-bus MCP server wired"
+        } else {
+            "foremain-bus MCP server absent"
+        }
+    );
+    Status {
+        lines: vec![line],
+        ok: wired,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -502,5 +593,168 @@ mod tests {
         );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(v, hooks_json());
+    }
+
+    fn file(path: &str, text: Option<&str>) -> FileState {
+        FileState {
+            path: path.into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    const HOOKS: &str = "/h/.gemini/config/hooks.json";
+    const MCP: &str = "/h/.gemini/config/mcp_config.json";
+
+    #[test]
+    fn hooks_install_into_absent_empty_and_foreign_files() {
+        let want = crate::files::pretty_json(&hooks_json());
+        let (c, note) = hooks_change(&file(HOOKS, None), true, false, true).unwrap();
+        assert_eq!((c.before, c.after.as_deref()), (None, Some(want.as_str())));
+        assert_eq!(note, "");
+        let (c, _) = hooks_change(&file(HOOKS, Some("")), true, false, true).unwrap();
+        assert_eq!(c.after.as_deref(), Some(want.as_str()));
+
+        let foreign = r#"{"user-hook":{"Stop":[{"type":"command","command":"echo ok"}]}}"#;
+        let (c, _) = hooks_change(&file(HOOKS, Some(foreign)), true, false, true).unwrap();
+        let installed = c.after.unwrap();
+        let doc: Value = serde_json::from_str(&installed).unwrap();
+        assert!(doc.get("user-hook").is_some());
+        assert_eq!(wired_events(&doc).1, Vec::<&str>::new());
+        let (c, _) = hooks_change(&file(HOOKS, Some(&installed)), false, false, true).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&c.after.unwrap()).unwrap(),
+            serde_json::from_str::<Value>(foreign).unwrap()
+        );
+    }
+
+    #[test]
+    fn hooks_uninstall_back_to_absent_and_reinstall_keeps_bytes() {
+        let compact = hooks_json().to_string();
+        let (c, _) = hooks_change(&file(HOOKS, Some(&compact)), true, false, true).unwrap();
+        assert!(!c.changed());
+        let (c, note) = hooks_change(&file(HOOKS, Some(&compact)), false, false, true).unwrap();
+        assert_eq!(c.after, None);
+        assert_eq!(note, "");
+        let e = hooks_change(&file(HOOKS, Some("[]")), true, false, true).unwrap_err();
+        assert_eq!(e, format!("{HOOKS}: the file is not a JSON object"));
+    }
+
+    #[test]
+    fn hooks_install_notes_a_turned_off_entry() {
+        let mut doc = hooks_json();
+        doc[HOOK_KEY]["enabled"] = json!(false);
+        let text = doc.to_string();
+        let (c, note) = hooks_change(&file(HOOKS, Some(&text)), true, false, true).unwrap();
+        assert!(!c.changed());
+        assert_eq!(note, disabled_note(Disabled::Kept, true));
+        assert!(note.starts_with("\nwarning: foremAIn's hooks in this file are turned off"));
+        assert!(note.ends_with("install antigravity --user --force-enable --apply"));
+        let (c, note) = hooks_change(&file(HOOKS, Some(&text)), true, true, false).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&c.after.unwrap()).unwrap(),
+            hooks_json()
+        );
+        assert_eq!(
+            note,
+            "\nnote: foremAIn's hooks were turned off (\"enabled\": false); --force-enable turns them back on."
+        );
+        assert!(
+            disabled_note(Disabled::Kept, false)
+                .ends_with("install antigravity --force-enable --apply")
+        );
+    }
+
+    #[test]
+    fn mcp_install_into_a_zero_byte_file_and_uninstall_back_to_absent() {
+        let c = mcp_change(&file(MCP, Some("")), true).unwrap();
+        let installed = c.after.unwrap();
+        let doc: Value = serde_json::from_str(&installed).unwrap();
+        assert_eq!(doc["mcpServers"][MCP_SERVER_KEY]["command"], "foremain");
+        assert!(mcp_wired(&doc));
+        let again = mcp_change(&file(MCP, Some(&installed)), true).unwrap();
+        assert!(!again.changed());
+        let c = mcp_change(&file(MCP, Some(&installed)), false).unwrap();
+        assert_eq!(c.after, None);
+
+        let foreign = r#"{"mcpServers":{"other":{"command":"x"}}}"#;
+        let installed = mcp_change(&file(MCP, Some(foreign)), true)
+            .unwrap()
+            .after
+            .unwrap();
+        let c = mcp_change(&file(MCP, Some(&installed)), false).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&c.after.unwrap()).unwrap(),
+            serde_json::from_str::<Value>(foreign).unwrap()
+        );
+    }
+
+    #[test]
+    fn hooks_status_lines() {
+        let s = hooks_status(&file(HOOKS, Some(&hooks_json().to_string())), true);
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![format!("{HOOKS}: 4 of 4 events wired")],
+                ok: true
+            }
+        );
+        let s = hooks_status(&file(HOOKS, Some("{}")), true);
+        assert_eq!(
+            s.lines,
+            [format!(
+                "{HOOKS}: 0 of 4 events wired (missing: SessionStart, PreInvocation, PreToolUse, Stop)"
+            )]
+        );
+        assert!(!s.ok);
+        let s = hooks_status(&file(HOOKS, None), true);
+        assert_eq!(s.lines, [format!("{HOOKS}: absent")]);
+        assert!(!s.ok);
+        let s = hooks_status(&file(HOOKS, Some("{")), true);
+        assert!(!s.ok);
+        assert!(
+            s.lines[0].starts_with(&format!("{HOOKS} is not valid JSON: ")),
+            "{:?}",
+            s.lines
+        );
+
+        let mut doc = hooks_json();
+        doc[HOOK_KEY]["enabled"] = json!(false);
+        let s = hooks_status(&file(HOOKS, Some(&doc.to_string())), true);
+        assert!(!s.ok);
+        assert_eq!(
+            s.lines,
+            [
+                format!("{HOOKS}: 4 of 4 events wired"),
+                format!(
+                    "{HOOKS}: turned off (\"enabled\": false): agy runs none of foremAIn's hooks\nfix: foremain adapter install antigravity --user --force-enable --apply"
+                ),
+            ]
+        );
+        let s = hooks_status(&file(".agents/hooks.json", Some(&doc.to_string())), false);
+        assert!(s.lines[1].ends_with("install antigravity --force-enable --apply"));
+    }
+
+    #[test]
+    fn mcp_status_lines() {
+        let mut doc = json!({});
+        merge_mcp(&mut doc, "foremain").unwrap();
+        let s = mcp_status(&file(MCP, Some(&doc.to_string())));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec![format!("{MCP}: foremain-bus MCP server wired")],
+                ok: true
+            }
+        );
+        for text in [None, Some(""), Some("{")] {
+            let s = mcp_status(&file(MCP, text));
+            assert_eq!(
+                s,
+                Status {
+                    lines: vec![format!("{MCP}: foremain-bus MCP server absent")],
+                    ok: false
+                }
+            );
+        }
     }
 }

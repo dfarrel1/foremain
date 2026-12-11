@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::Rendered;
 use crate::common::{self, Context, HooksFile, Style, first_bool, first_str, str_field};
+use crate::files::{self, FileChange, FileState, Status};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Gemini.name();
@@ -210,6 +211,22 @@ pub fn wired_events(doc: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
     HOOKS.wired(doc)
 }
 
+/// Where Gemini CLI's settings live, under a repository's root (project) or
+/// the home directory (user).
+pub const SETTINGS_FILE: &str = ".gemini/settings.json";
+
+/// The change `install` (or `uninstall`) makes to Gemini CLI's
+/// `settings.json`: foremAIn's hook groups added (or removed), every other
+/// setting kept, the file's own bytes kept when nothing changes.
+pub fn settings_change(settings: &FileState, install: bool) -> Result<FileChange, String> {
+    files::json_change(settings, install, merge_ours, strip_ours).map(|(c, _)| c)
+}
+
+/// What `status` says about Gemini CLI's `settings.json`.
+pub fn settings_status(settings: &FileState) -> Status {
+    files::wired_status(settings, wired_events).0
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -324,5 +341,118 @@ mod tests {
         );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(v, hooks_json());
+    }
+
+    fn settings(text: Option<&str>) -> FileState {
+        FileState {
+            path: "/r/.gemini/settings.json".into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn install_writes_an_absent_or_empty_settings_file() {
+        let want = crate::files::pretty_json(&hooks_json());
+        let c = settings_change(&settings(None), true).unwrap();
+        assert_eq!(c.path, std::path::Path::new("/r/.gemini/settings.json"));
+        assert_eq!((c.before, c.after.as_deref()), (None, Some(want.as_str())));
+        let c = settings_change(&settings(Some("")), true).unwrap();
+        assert_eq!(
+            (c.before.as_deref(), c.after.as_deref()),
+            (Some(""), Some(want.as_str()))
+        );
+    }
+
+    #[test]
+    fn install_and_uninstall_keep_foreign_settings() {
+        let foreign = json!({
+            "selectedAuthType": "oauth-personal",
+            "hooks": {"BeforeAgent": [{"hooks": [{"type": "command", "command": "my-tool"}]}]}
+        });
+        let installed = settings_change(&settings(Some(&foreign.to_string())), true)
+            .unwrap()
+            .after
+            .unwrap();
+        let doc: Value = serde_json::from_str(&installed).unwrap();
+        assert_eq!(doc["selectedAuthType"], "oauth-personal");
+        assert_eq!(wired_events(&doc).1, Vec::<&str>::new());
+        let removed = settings_change(&settings(Some(&installed)), false)
+            .unwrap()
+            .after
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&removed).unwrap(), foreign);
+    }
+
+    #[test]
+    fn uninstall_removes_a_file_that_held_only_foremain() {
+        let installed = settings_change(&settings(None), true)
+            .unwrap()
+            .after
+            .unwrap();
+        let c = settings_change(&settings(Some(&installed)), false).unwrap();
+        assert_eq!(c.after, None);
+        assert!(c.changed());
+        assert!(!settings_change(&settings(None), false).unwrap().changed());
+    }
+
+    #[test]
+    fn reinstall_keeps_the_persons_formatting() {
+        let compact = hooks_json().to_string();
+        let c = settings_change(&settings(Some(&compact)), true).unwrap();
+        assert_eq!(c.after.as_deref(), Some(compact.as_str()));
+        assert!(!c.changed());
+    }
+
+    #[test]
+    fn install_refuses_invalid_or_non_object_json() {
+        let e = settings_change(&settings(Some("{")), true).unwrap_err();
+        assert!(
+            e.starts_with("/r/.gemini/settings.json is not valid JSON: "),
+            "{e}"
+        );
+        let e = settings_change(&settings(Some("[]")), true).unwrap_err();
+        assert_eq!(e, "/r/.gemini/settings.json: the file is not a JSON object");
+    }
+
+    #[test]
+    fn status_lines_for_wired_missing_absent_and_invalid() {
+        let s = settings_status(&settings(Some(&hooks_json().to_string())));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec!["/r/.gemini/settings.json: 6 of 6 events wired".into()],
+                ok: true
+            }
+        );
+        let mut doc = hooks_json();
+        doc["hooks"].as_object_mut().unwrap().remove("PreCompress");
+        let s = settings_status(&settings(Some(&doc.to_string())));
+        assert_eq!(
+            s.lines,
+            ["/r/.gemini/settings.json: 5 of 6 events wired (missing: PreCompress)"]
+        );
+        assert!(!s.ok);
+        let s = settings_status(&settings(Some("")));
+        assert_eq!(
+            s.lines,
+            [
+                "/r/.gemini/settings.json: 0 of 6 events wired (missing: SessionStart, BeforeAgent, BeforeTool, AfterAgent, PreCompress, SessionEnd)"
+            ]
+        );
+        let s = settings_status(&settings(None));
+        assert_eq!(
+            s,
+            Status {
+                lines: vec!["/r/.gemini/settings.json: absent".into()],
+                ok: false
+            }
+        );
+        let s = settings_status(&settings(Some("{")));
+        assert!(!s.ok);
+        assert!(
+            s.lines[0].starts_with("/r/.gemini/settings.json is not valid JSON: "),
+            "{:?}",
+            s.lines
+        );
     }
 }
