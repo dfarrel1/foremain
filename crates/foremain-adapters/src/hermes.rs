@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 use crate::Rendered;
 use crate::codex::{patch_paths, shell_quote};
 use crate::common::{self, str_field};
+use crate::files::{FileChange, FileState, Status};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Hermes.name();
@@ -505,6 +506,65 @@ pub fn has_legacy_bus_hook(text: &str) -> bool {
         .any(|l| !is_tagged(l) && l.contains("abus deliver"))
 }
 
+/// The change `install` (or `uninstall`) makes to the profile's
+/// `config.yaml`: foremAIn's tagged lines for `p` added ([`merge_ours`]) or
+/// removed ([`strip_ours`]). Uninstall removes a file left blank. A merge
+/// error names the file.
+pub fn config_change(config: &FileState, install: bool, p: &Params) -> Result<FileChange, String> {
+    let text = config.text.as_deref().unwrap_or_default();
+    let after = if install {
+        Some(merge_ours(text, p).map_err(|e| format!("{}: {e}", config.path.display()))?)
+    } else {
+        let s = strip_ours(text);
+        match &config.text {
+            None => None,
+            Some(_) if s.trim().is_empty() => None,
+            Some(_) => Some(s),
+        }
+    };
+    Ok(FileChange {
+        path: config.path.clone(),
+        before: config.text.clone(),
+        after,
+    })
+}
+
+/// What `status` says about the profile's `config.yaml` for `p`: entries
+/// current, out of date, none, or the file absent ([`state`]).
+pub fn config_status(config: &FileState, p: &Params) -> Status {
+    let path = config.path.display();
+    let (line, ok) = match config.text.as_deref().map(|t| state(t, p)) {
+        Some(Some(true)) => (format!("{path}: foremAIn's entries current"), true),
+        Some(Some(false)) => (
+            format!(
+                "{path}: foremAIn's entries out of date or for another repo, bus or session (re-run: foremain adapter install hermes --apply)"
+            ),
+            false,
+        ),
+        Some(None) => (format!("{path}: no foremAIn entries"), false),
+        None => (format!("{path}: absent"), false),
+    };
+    Status {
+        lines: vec![line],
+        ok,
+    }
+}
+
+/// The notes `install` and `status` print about the profile's `config.yaml`
+/// for `p`: no bus named, and the agent-bus hook also running
+/// ([`has_legacy_bus_hook`]). Each starts with a newline; empty when none
+/// applies.
+pub fn config_notes(config: &FileState, p: &Params) -> String {
+    let mut n = String::new();
+    if p.bus.is_none() {
+        n.push_str("\nnote: no bus is named (--bus) or declared by the repository, so the hooks deliver no bus events and no MCP server is written. Re-run with --bus <name> to add them.");
+    }
+    if has_legacy_bus_hook(config.text.as_deref().unwrap_or_default()) {
+        n.push_str(&format!("\nnote: {} also runs today's bus hook (abus deliver); with both, each bus event shows twice. Remove that hook entry once foremAIn's is in place.", config.path.display()));
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -857,5 +917,103 @@ mod tests {
         let p = params(None);
         let m = merge_ours(text, &p).unwrap();
         assert_eq!(strip_ours(&m), text);
+    }
+
+    fn config_file(text: Option<&str>) -> FileState {
+        FileState {
+            path: "/p/config.yaml".into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn install_writes_an_absent_empty_or_foreign_config() {
+        let p = params(Some("team"));
+        let ours = merge_ours("", &p).unwrap();
+        let c = config_change(&config_file(None), true, &p).unwrap();
+        assert_eq!(c.path, std::path::Path::new("/p/config.yaml"));
+        assert_eq!((c.before, c.after.as_deref()), (None, Some(ours.as_str())));
+        let c = config_change(&config_file(Some("")), true, &p).unwrap();
+        assert_eq!(c.after.as_deref(), Some(ours.as_str()));
+        let mine = "model:\n  default: \"m\"\n";
+        let c = config_change(&config_file(Some(mine)), true, &p).unwrap();
+        let after = c.after.unwrap();
+        assert!(after.starts_with(mine), "{after}");
+        assert_eq!(state(&after, &p), Some(true));
+    }
+
+    #[test]
+    fn reinstall_keeps_the_bytes_and_uninstall_restores_or_removes() {
+        let p = params(Some("team"));
+        let mine = "model:\n  default: \"m\"\n";
+        let installed = merge_ours(mine, &p).unwrap();
+        assert!(
+            !config_change(&config_file(Some(&installed)), true, &p)
+                .unwrap()
+                .changed()
+        );
+        let c = config_change(&config_file(Some(&installed)), false, &p).unwrap();
+        assert_eq!(c.after.as_deref(), Some(mine));
+        let only_ours = merge_ours("", &p).unwrap();
+        let c = config_change(&config_file(Some(&only_ours)), false, &p).unwrap();
+        assert_eq!(c.after, None);
+        assert!(c.changed());
+        let c = config_change(&config_file(None), false, &p).unwrap();
+        assert_eq!((c.before, c.after), (None, None));
+        let c = config_change(&config_file(Some("")), false, &p).unwrap();
+        assert_eq!((c.before.as_deref(), c.after), (Some(""), None));
+    }
+
+    #[test]
+    fn install_refuses_a_config_it_cannot_extend_naming_the_file() {
+        let bad = config_file(Some("hooks:\n  pre_llm_call: [{command: x}]\n"));
+        let e = config_change(&bad, true, &params(None)).unwrap_err();
+        assert!(e.starts_with("/p/config.yaml: "), "{e}");
+    }
+
+    #[test]
+    fn status_lines_for_current_stale_none_and_absent() {
+        let p = params(Some("team"));
+        let installed = merge_ours("", &p).unwrap();
+        let cases = [
+            (
+                Some(installed.as_str()),
+                &p,
+                "/p/config.yaml: foremAIn's entries current",
+                true,
+            ),
+            (
+                Some(installed.as_str()),
+                &params(Some("other")),
+                "/p/config.yaml: foremAIn's entries out of date or for another repo, bus or session (re-run: foremain adapter install hermes --apply)",
+                false,
+            ),
+            (
+                Some("model:\n  default: x\n"),
+                &p,
+                "/p/config.yaml: no foremAIn entries",
+                false,
+            ),
+            (None, &p, "/p/config.yaml: absent", false),
+        ];
+        for (text, p, line, ok) in cases {
+            assert_eq!(
+                config_status(&config_file(text), p),
+                Status {
+                    lines: vec![line.to_owned()],
+                    ok
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn notes_for_no_bus_and_the_agent_bus_hook() {
+        let legacy = "hooks:\n  pre_llm_call:\n    - command: \"abus deliver --hook hermes\"\n";
+        assert_eq!(config_notes(&config_file(None), &params(Some("b"))), "");
+        assert_eq!(
+            config_notes(&config_file(Some(legacy)), &params(None)),
+            "\nnote: no bus is named (--bus) or declared by the repository, so the hooks deliver no bus events and no MCP server is written. Re-run with --bus <name> to add them.\nnote: /p/config.yaml also runs today's bus hook (abus deliver); with both, each bus event shows twice. Remove that hook entry once foremAIn's is in place."
+        );
     }
 }

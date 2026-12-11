@@ -4,9 +4,12 @@
 //! `foremain_adapters::antigravity`; this reads the files, adds the managed
 //! instruction block, and prints status.
 
-use foremain_adapters::{FileState, Status, antigravity, gemini};
+use foremain_adapters::{FileState, antigravity, gemini};
 
-use super::{FileChange, Path, PathBuf, agents_change, agents_status, instructions, read_opt};
+use super::{
+    FileChange, Path, PathBuf, agents_change, agents_status, file_status, instructions, read_opt,
+    read_state, say_status,
+};
 
 pub(super) use foremain_adapters::files::{json_after, parse_json_or_empty};
 
@@ -19,32 +22,6 @@ pub(super) fn home_dir() -> Result<PathBuf, String> {
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| "HOME is not set".to_owned())
-}
-
-/// The file at `path` as read.
-fn read_state(path: PathBuf) -> Result<FileState, String> {
-    let text = read_opt(&path)?;
-    Ok(FileState { path, text })
-}
-
-/// The status `of` the file at `path`; a file that cannot be read fails with
-/// the read error as its line.
-fn file_status(path: PathBuf, of: impl FnOnce(&FileState) -> Status) -> Status {
-    match read_state(path) {
-        Ok(f) => of(&f),
-        Err(e) => Status {
-            lines: vec![e],
-            ok: false,
-        },
-    }
-}
-
-/// Print `status`'s lines; true when it is ok.
-fn say_status(status: &Status, io: &mut crate::repo::Io<'_>) -> bool {
-    for line in &status.lines {
-        crate::say!(io.out, "{line}");
-    }
-    status.ok
 }
 
 pub(super) fn managed_md_change(

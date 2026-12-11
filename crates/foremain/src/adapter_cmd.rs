@@ -20,8 +20,8 @@
 //! embedded in this binary into the harness's user skills directory, and
 //! uninstall removes exactly them ([`crate::skills_install`]).
 
-use foremain_adapters::FileChange;
 use foremain_adapters::HarnessExt as _;
+use foremain_adapters::{FileChange, FileState, Status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -142,6 +142,32 @@ fn refuse(err: &mut dyn std::io::Write, cmd: &str, what: &str, why: &str, fix: &
         foremain_core::refusal::Refusal::new(foremain_core::refusal::Code::Other, what, why, fix);
     crate::say!(err, "{}", r.render(&format!("adapter {cmd}")));
     r.exit().code()
+}
+
+/// The file at `path` as read.
+fn read_state(path: PathBuf) -> Result<FileState, String> {
+    let text = read_opt(&path)?;
+    Ok(FileState { path, text })
+}
+
+/// The status `of` the file at `path`; a file that cannot be read fails with
+/// the read error as its line.
+fn file_status(path: PathBuf, of: impl FnOnce(&FileState) -> Status) -> Status {
+    match read_state(path) {
+        Ok(f) => of(&f),
+        Err(e) => Status {
+            lines: vec![e],
+            ok: false,
+        },
+    }
+}
+
+/// Print `status`'s lines; true when it is ok.
+fn say_status(status: &Status, io: &mut crate::repo::Io<'_>) -> bool {
+    for line in &status.lines {
+        crate::say!(io.out, "{line}");
+    }
+    status.ok
 }
 
 #[allow(clippy::many_single_char_names)]

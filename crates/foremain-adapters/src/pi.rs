@@ -25,11 +25,14 @@
 //! context; `{"notify": ...}` is shown to the person; `{"sendBack": ...}`
 //! sends the agent back to work at the end of its turn.
 
+use std::path::Path;
+
 use foremain_core::event::{Event, EventKind, Outcome, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::Rendered;
 use crate::common::{self, first_bool, first_str, str_field};
+use crate::files::{FileChange, FileState, Status};
 
 /// The harness name on the command line.
 pub const HARNESS: &str = foremain_core::harness::Harness::Pi.name();
@@ -169,6 +172,57 @@ pub fn is_ours(text: &str) -> bool {
     text.lines().next() == Some(EXTENSION_MARKER)
 }
 
+/// The file name of the agent-bus extension, which also delivers the bus
+/// into pi.
+pub const LEGACY_EXTENSION_FILE: &str = "agent-bus.ts";
+
+/// The change `install` (or `uninstall`) makes to the extension file:
+/// [`EXTENSION`] written (or the file removed). Refuses a file that is not
+/// foremAIn's ([`is_ours`]).
+pub fn extension_change(ext: &FileState, install: bool) -> Result<FileChange, String> {
+    if let Some(t) = &ext.text
+        && !is_ours(t)
+    {
+        return Err(format!(
+            "{} exists and is not foremAIn's extension (its first line is not `{EXTENSION_MARKER}`)",
+            ext.path.display()
+        ));
+    }
+    Ok(FileChange {
+        path: ext.path.clone(),
+        before: ext.text.clone(),
+        after: install.then(|| EXTENSION.to_owned()),
+    })
+}
+
+/// What `status` says about the extension file: current, out of date, not
+/// foremAIn's, or absent.
+pub fn extension_status(ext: &FileState) -> Status {
+    let path = ext.path.display();
+    let (line, ok) = match ext.text.as_deref() {
+        Some(EXTENSION) => (format!("{path}: current"), true),
+        Some(t) if is_ours(t) => (
+            format!("{path}: out of date (re-run: foremain adapter install pi --apply)"),
+            false,
+        ),
+        Some(_) => (format!("{path}: not foremAIn's extension"), false),
+        None => (format!("{path}: absent"), false),
+    };
+    Status {
+        lines: vec![line],
+        ok,
+    }
+}
+
+/// What `install` and `status` say when `legacy`, the agent-bus extension
+/// ([`LEGACY_EXTENSION_FILE`]), is installed beside foremAIn's.
+pub fn legacy_note(legacy: &Path) -> String {
+    format!(
+        "\nnote: {} (the agent-bus extension) is also installed; it delivers the same bus events, so each would show twice. Move it out of the extensions directory once foremAIn's is in place.",
+        legacy.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -294,5 +348,83 @@ mod tests {
             assert!(EXTENSION.contains(var), "{var}");
         }
         assert!(EXTENSION.contains("\"--harness\", \"pi\""));
+    }
+
+    fn ext(text: Option<&str>) -> FileState {
+        FileState {
+            path: "/a/extensions/foremain.ts".into(),
+            text: text.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn install_writes_the_extension_over_an_absent_empty_or_older_one() {
+        let older = format!("{EXTENSION_MARKER}\nold\n");
+        for before in [None, Some(older.as_str())] {
+            let c = extension_change(&ext(before), true).unwrap();
+            assert_eq!(c.path, Path::new("/a/extensions/foremain.ts"));
+            assert_eq!(c.before.as_deref(), before);
+            assert_eq!(c.after.as_deref(), Some(EXTENSION));
+            assert!(c.changed());
+        }
+        let e = extension_change(&ext(Some("")), true).unwrap_err();
+        assert!(e.contains("is not foremAIn's"), "{e}");
+    }
+
+    #[test]
+    fn reinstall_changes_nothing_and_uninstall_removes_the_file() {
+        let c = extension_change(&ext(Some(EXTENSION)), true).unwrap();
+        assert!(!c.changed());
+        let c = extension_change(&ext(Some(EXTENSION)), false).unwrap();
+        assert_eq!((c.before.as_deref(), c.after), (Some(EXTENSION), None));
+        assert!(!extension_change(&ext(None), false).unwrap().changed());
+    }
+
+    #[test]
+    fn a_foreign_file_is_never_replaced_or_removed() {
+        for install in [true, false] {
+            let e = extension_change(&ext(Some("export default function () {}\n")), install)
+                .unwrap_err();
+            assert_eq!(
+                e,
+                "/a/extensions/foremain.ts exists and is not foremAIn's extension (its first line is not `// foremain: managed file`)"
+            );
+        }
+    }
+
+    #[test]
+    fn status_lines_for_current_older_foreign_and_absent() {
+        let older = format!("{EXTENSION_MARKER}\nold\n");
+        let cases = [
+            (Some(EXTENSION), "/a/extensions/foremain.ts: current", true),
+            (
+                Some(older.as_str()),
+                "/a/extensions/foremain.ts: out of date (re-run: foremain adapter install pi --apply)",
+                false,
+            ),
+            (
+                Some("x\n"),
+                "/a/extensions/foremain.ts: not foremAIn's extension",
+                false,
+            ),
+            (None, "/a/extensions/foremain.ts: absent", false),
+        ];
+        for (text, line, ok) in cases {
+            assert_eq!(
+                extension_status(&ext(text)),
+                Status {
+                    lines: vec![line.to_owned()],
+                    ok
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_note_names_the_file() {
+        assert_eq!(
+            legacy_note(Path::new("/a/extensions/agent-bus.ts")),
+            "\nnote: /a/extensions/agent-bus.ts (the agent-bus extension) is also installed; it delivers the same bus events, so each would show twice. Move it out of the extensions directory once foremAIn's is in place."
+        );
     }
 }
