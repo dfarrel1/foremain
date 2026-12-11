@@ -332,6 +332,7 @@ macro_rules! per_harness {
             hermes = "hermes",
             gemini = "gemini",
             antigravity = "antigravity",
+            testbed = "testbed",
         );
     };
     (@each $suites:tt $($m:ident = $name:literal),* $(,)?) => {

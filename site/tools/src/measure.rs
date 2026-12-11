@@ -2,7 +2,7 @@
 //!
 //! | Key | Measured as |
 //! |---|---|
-//! | `adapters` | the harnesses `foremain adapter install` accepts: the length of `Harness::ALL` in `crates/foremain-core/src/harness.rs` plus the entries of `OTHER_ADAPTERS` in `crates/foremain/src/adapter_cmd.rs` |
+//! | `adapters` | the harnesses `foremain adapter install` accepts: the length of `Harness::ALL` in `crates/foremain-core/src/harness.rs` (its first definition, the release list; the `test-harness` one that follows adds a test-only harness) plus the entries of `OTHER_ADAPTERS` in `crates/foremain/src/adapter_cmd.rs` |
 //! | `guard-cases` | the sum of the case minimums in `t.finish(<suite>, <n>)` in `crates/foremain/tests/parity_guards.rs`: the guard corpus each harness's hook input replays (a suite fails when fewer cases run) |
 //! | `tests` | the `#[test]` functions under `crates/`, rounded down to a multiple of 50, written `<n>+` |
 //!

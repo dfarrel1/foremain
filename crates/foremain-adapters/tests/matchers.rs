@@ -40,7 +40,9 @@ struct Matcher {
 }
 
 /// The pre-tool matcher of `h`; `None` for pi, which has none: its extension
-/// (`adapters/pi/foremain.ts`) sends every `tool_call` to the hook.
+/// (`adapters/pi/foremain.ts`) sends every `tool_call` to the hook. `None`
+/// for the test-only testbed too: it ships no wiring file under `adapters/`,
+/// and the hooks file `adapter install testbed` writes has no matcher.
 fn matcher(h: Harness) -> Option<Matcher> {
     let (shipped, adapter, read_only): (Value, &'static str, &'static [&'static str]) =
         match h {
@@ -81,6 +83,8 @@ fn matcher(h: Harness) -> Option<Matcher> {
                 )
             }
             Harness::Pi => return None,
+            #[cfg(feature = "test-harness")]
+            Harness::Testbed => return None,
         };
     let shipped = shipped
         .as_str()

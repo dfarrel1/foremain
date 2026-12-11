@@ -271,6 +271,8 @@ pub fn spec(h: Harness) -> &'static HarnessSpec {
         Harness::Antigravity => &antigravity::SPEC,
         Harness::Pi => &pi::SPEC,
         Harness::Hermes => &hermes::SPEC,
+        #[cfg(feature = "test-harness")]
+        Harness::Testbed => &crate::testbed::SPEC,
     }
 }
 
@@ -528,6 +530,8 @@ mod tests {
                 ("antigravity", None),
                 ("pi", own("PI_CODING_AGENT_DIR", ".pi/agent")),
                 ("hermes", None),
+                #[cfg(feature = "test-harness")]
+                ("testbed", None),
             ]
         );
     }
@@ -617,9 +621,9 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_code_and_codex_hook_input_reads_as_claude_codes() {
+    fn claude_code_codex_and_testbed_hook_input_reads_as_claude_codes() {
         for h in Harness::ALL {
-            let want = matches!(h.name(), "claude-code" | "codex");
+            let want = matches!(h.name(), "claude-code" | "codex" | "testbed");
             assert_eq!(spec(h).claude_shaped_hook_input, want, "{h}");
         }
     }
@@ -829,6 +833,8 @@ mod tests {
                 ("antigravity", "files"),
                 ("pi", "command"),
                 ("hermes", "command"),
+                #[cfg(feature = "test-harness")]
+                ("testbed", "files"),
             ]
         );
         let Wiring::Plugin(note) = spec(Harness::ClaudeCode).wiring else {

@@ -2,6 +2,10 @@
 //! What foremAIn knows about each lives with its adapter
 //! (`foremain-adapters`); this crate knows only which harnesses exist, so
 //! the pure core, the bus and the commands name them the same way.
+//!
+//! The `test-harness` feature adds `Harness::Testbed`, a seventh harness
+//! that only tests build; `site/tools/src/measure.rs` counts the release
+//! list, the first `pub const ALL` in this file.
 
 use std::fmt;
 
@@ -20,11 +24,32 @@ pub enum Harness {
     Pi,
     /// Hermes Agent.
     Hermes,
+    /// A harness that exists only to prove the adapter contract in tests:
+    /// feature `test-harness`, which only `foremain`'s dev-dependencies turn
+    /// on, so it is never in a release build.
+    #[cfg(feature = "test-harness")]
+    Testbed,
 }
 
 impl Harness {
     /// Every built harness, in the order help text lists them.
-    pub const ALL: [Harness; 6] = [
+    #[cfg(not(feature = "test-harness"))]
+    pub const ALL: [Harness; 6] = Harness::RELEASED;
+
+    /// Every built harness, then the test-only [`Harness::Testbed`].
+    #[cfg(feature = "test-harness")]
+    pub const ALL: [Harness; Harness::RELEASED.len() + 1] = {
+        let mut all = [Harness::Testbed; Harness::RELEASED.len() + 1];
+        let mut i = 0;
+        while i < Harness::RELEASED.len() {
+            all[i] = Harness::RELEASED[i];
+            i += 1;
+        }
+        all
+    };
+
+    /// The harnesses of a release build, in the order help text lists them.
+    const RELEASED: [Harness; 6] = [
         Harness::ClaudeCode,
         Harness::Codex,
         Harness::Gemini,
@@ -42,6 +67,8 @@ impl Harness {
             Harness::Antigravity => "antigravity",
             Harness::Pi => "pi",
             Harness::Hermes => "hermes",
+            #[cfg(feature = "test-harness")]
+            Harness::Testbed => "testbed",
         }
     }
 

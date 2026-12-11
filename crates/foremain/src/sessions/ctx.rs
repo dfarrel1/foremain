@@ -551,25 +551,15 @@ mod tests {
             (Vec::new(), home.join(".codex"), home.join(".pi/agent")),
         ] {
             let c = ctx(home, &vars);
-            let dirs: Vec<(&str, Vec<PathBuf>)> = Harness::ALL
-                .iter()
-                .map(|h| (h.name(), c.transcript_config_dirs(*h)))
-                .collect();
-            assert_eq!(
-                dirs,
-                [
-                    (
-                        "claude-code",
-                        vec![home.join(".claude"), home.join(".claude-acct-b")]
-                    ),
-                    ("codex", vec![codex.clone()]),
-                    ("gemini", Vec::new()),
-                    ("antigravity", Vec::new()),
-                    ("pi", vec![pi.clone()]),
-                    ("hermes", Vec::new()),
-                ],
-                "{vars:?}"
-            );
+            for h in Harness::ALL {
+                let want = match h.name() {
+                    "claude-code" => vec![home.join(".claude"), home.join(".claude-acct-b")],
+                    "codex" => vec![codex.clone()],
+                    "pi" => vec![pi.clone()],
+                    _ => Vec::new(),
+                };
+                assert_eq!(c.transcript_config_dirs(h), want, "{h} {vars:?}");
+            }
             assert_eq!((c.codex(), c.pi()), (codex, pi));
         }
     }

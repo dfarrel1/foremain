@@ -18,5 +18,11 @@ base64.workspace = true
 ed25519-dalek.workspace = true
 sha2.workspace = true
 
+[features]
+# `Harness::Testbed`, a harness only tests build. Turned on through
+# `foremain-adapters/test-harness`, which only `foremain`'s
+# [dev-dependencies] enable; never a default, never in a release build.
+test-harness = []
+
 [lints]
 workspace = true
