@@ -276,6 +276,40 @@ pub fn wiring() -> Vec<(&'static str, Option<&'static str>, EventKind)> {
     ]
 }
 
+/// The plugin's time limit in seconds for a wired event: 660 for the end
+/// of a turn, 10 for the rest.
+fn plugin_timeout(kind: EventKind) -> u32 {
+    if kind == EventKind::TurnEnd { 660 } else { 10 }
+}
+
+fn plugin_wiring() -> Vec<common::Wire> {
+    wiring()
+        .into_iter()
+        .map(|(hook, matcher, kind)| (hook, matcher, kind, plugin_timeout(kind)))
+        .collect()
+}
+
+/// Every command in the plugin's hooks starts with this.
+const PLUGIN_PREFIX: &str = "foremain hook --harness claude-code --from-plugin ";
+
+/// The `description` of the plugin's `hooks/hooks.json`.
+const PLUGIN_DESCRIPTION: &str = "foremAIn: every event calls the foremain binary once; it runs every handler for that event (design 9).";
+
+const PLUGIN_HOOKS: common::HooksFile = common::HooksFile {
+    prefix: PLUGIN_PREFIX,
+    wiring: plugin_wiring,
+    named: false,
+    drop_empty: false,
+};
+
+/// `adapters/claude-code/plugin/hooks/hooks.json`, rendered from
+/// [`wiring`]. The shipped file equals it.
+pub fn plugin_hooks_json() -> Value {
+    let mut v = PLUGIN_HOOKS.ours();
+    v["description"] = Value::from(PLUGIN_DESCRIPTION);
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use foremain_core::guard::{GuardId, Refusal};
@@ -457,20 +491,7 @@ mod tests {
             "/../../adapters/claude-code/plugin/hooks/hooks.json"
         );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let hooks = v["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), wiring().len());
-        for (hook, matcher, kind) in wiring() {
-            let entries = hooks[hook].as_array().unwrap();
-            assert_eq!(entries.len(), 1, "{hook}");
-            assert_eq!(entries[0]["matcher"].as_str(), matcher, "{hook}");
-            let cmd = entries[0]["hooks"][0]["command"].as_str().unwrap();
-            assert_eq!(
-                cmd,
-                format!(
-                    "foremain hook --harness {HARNESS} --from-plugin {}",
-                    kind.name()
-                )
-            );
-        }
+        assert_eq!(v, plugin_hooks_json());
+        assert!(PLUGIN_PREFIX.contains(&format!("--harness {HARNESS} ")));
     }
 }
