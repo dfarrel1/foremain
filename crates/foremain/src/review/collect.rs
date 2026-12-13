@@ -5,7 +5,7 @@
 //! A source that fails is written as `SOURCE FAILED` and the bundle is still
 //! written: a category the review could not see is itself a finding.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -130,7 +130,7 @@ pub fn default_sources(bus: Option<&str>) -> Vec<Source> {
         Source {
             name: "Session transcripts".into(),
             kind: "transcripts".into(),
-            glob: Some("~/.claude/projects/*/*.jsonl".into()),
+            glob: Some("~/.claude*/projects/*/*.jsonl".into()),
             max_bytes: Some(90_000),
             ..Source::default()
         },
@@ -546,6 +546,11 @@ pub fn glob(pattern: &Path) -> Vec<PathBuf> {
         cur = next;
     }
     cur.retain(|p| p.exists());
+    // Claude Code config directories (`~/.claude`, `~/.claude-acct-<name>`) may
+    // share one projects store through a symlink: a transcript is listed once,
+    // under the first path that reaches it.
+    let mut seen = HashSet::new();
+    cur.retain(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
     cur
 }
 
@@ -1051,6 +1056,26 @@ mod tests {
         assert!(got.iter().all(|p| p.extension().unwrap() == "jsonl"));
         assert!(wild("s?.json*", "s1.jsonl"));
         assert!(!wild("*.md", "a.mdx"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn glob_reads_a_symlinked_store_once() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join(".claude/projects/p")).unwrap();
+        std::fs::write(t.path().join(".claude/projects/p/s1.jsonl"), "").unwrap();
+        std::fs::create_dir_all(t.path().join(".claude-acct-b")).unwrap();
+        std::os::unix::fs::symlink(
+            t.path().join(".claude/projects"),
+            t.path().join(".claude-acct-b/projects"),
+        )
+        .unwrap();
+        std::fs::create_dir_all(t.path().join(".claude-acct-c/projects/q")).unwrap();
+        std::fs::write(t.path().join(".claude-acct-c/projects/q/s2.jsonl"), "").unwrap();
+        let got = glob(&t.path().join(".claude*/projects/*/*.jsonl"));
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.iter().any(|p| p.ends_with("p/s1.jsonl")));
+        assert!(got.iter().any(|p| p.ends_with("q/s2.jsonl")));
     }
 
     #[test]
