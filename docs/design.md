@@ -986,7 +986,7 @@ Sources (`kind`):
 | `transcripts` | Claude Code transcripts matching a glob: per session the long shell calls, commands repeated, and idle gaps. A call is tagged WAIT when, judged on the whole command, it is a loop (`until`, `while`, `for` over `$(seq ...)`) that sleeps, a `for`-over-`seq` loop that polls (a bus tail, a file test) and breaks out, a `watch*.sh` script, or a bare `sleep` | `glob`, `long_seconds` (60), `idle_gap_seconds` (1800) |
 | `bus` | The bus's internal namespace in the window: posts per session, `warn` and `urgent` in full, `info` cut | `bus` (default the review's), `info_chars` (220) |
 
-Every source takes `name` and `max_bytes`. With no sources declared: `otel`, `transcripts` over `~/.claude/projects/*/*.jsonl`, and `bus` when a bus is known.
+Every source takes `name` and `max_bytes`. With no sources declared: `otel`, `transcripts` over `~/.claude*/projects/*/*.jsonl` (every Claude Code config directory, `~/.claude` and each `~/.claude-acct-<name>`; a store two directories share through a symlink is read once), and `bus` when a bus is known.
 
 Configuration, `review.inchworm` in `${XDG_CONFIG_HOME}/foremain/config.yaml` (or a JSON or YAML file given with `--config`):
 
