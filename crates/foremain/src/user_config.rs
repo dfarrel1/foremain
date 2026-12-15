@@ -51,6 +51,7 @@ impl Loaded {
 
     /// The same file as a hook or a service reads it: a broken file counts
     /// as missing, so every reader sees the defaults.
+    #[must_use]
     pub fn defaulted(&self) -> Loaded {
         Loaded {
             path: self.path.clone(),
