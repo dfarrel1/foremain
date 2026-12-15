@@ -269,13 +269,16 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
 
 /// The keeper's sync pass (design 45.2): every 60 seconds when the store
 /// is configured. Returns a line for the keeper's log when it failed.
-pub fn keeper_pass(vars: &Vars, machine: &str) -> Option<String> {
-    let loaded = crate::user_config::load(vars);
-    let config = match loaded.or_default().parse_section::<FleetConfig>("fleet") {
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    let config = match ctx
+        .user_config()
+        .or_default()
+        .parse_section::<FleetConfig>("fleet")
+    {
         Ok(c) => c.unwrap_or_default(),
         Err(e) => return Some(format!("fleet: {e}")),
     };
-    match Store::from_config(&config, vars, machine) {
+    match Store::from_config(&config, ctx.env.vars(), &ctx.machine) {
         Ok(Some(store)) => store.sync().err().map(|e| format!("fleet: {e}")),
         Ok(None) => None,
         Err(e) => Some(format!("fleet: {e}")),
