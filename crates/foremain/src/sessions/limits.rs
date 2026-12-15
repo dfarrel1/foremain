@@ -118,7 +118,8 @@ pub enum Done {
     /// [`ASK_AGAIN_SECS`] for the same session).
     Failed(String, String, bool),
     /// A move did not reach a prompt on the new account; the session was
-    /// put back on its old account, and a person is asked.
+    /// put back on its old account, and a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`] for the same session).
     MovedBack {
         /// Session id.
         session_id: String,
@@ -128,6 +129,8 @@ pub enum Done {
         to: String,
         /// Why.
         why: String,
+        /// Whether a person is asked.
+        ask: bool,
     },
     /// Not moved because its background work is running; it stays at its
     /// prompt on this account and a later pass tries again. The flag: it is
@@ -316,6 +319,7 @@ fn moved_done(r: Result<Moved, String>, session_id: String, from: String, to: St
             from,
             to,
             why,
+            ask: false,
         },
         Ok(Moved::Deferred) => Done::Deferred(session_id, from, false),
         Err(e) => Done::Failed(session_id, e, false),
@@ -428,11 +432,14 @@ fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) 
 
 /// Whether a session's move result asks a person, at most once per
 /// [`ASK_AGAIN_SECS`] for the same session and kind (design 31.3.1): a
-/// failure always, a deferral for background work only when the session is
+/// failure or a move put back always, a deferral for background work only when the session is
 /// stopped at a limit.
 fn mark_ask(done: &mut Done, memo: &mut Memo, o: &Opts) {
     let (key, ask) = match done {
         Done::Failed(sid, _, ask) => (format!("failed:{sid}"), ask),
+        Done::MovedBack {
+            session_id, ask, ..
+        } => (format!("moved-back:{session_id}"), ask),
         Done::Deferred(sid, _, ask) if memo.stopped.contains_key(sid.as_str()) => {
             (format!("deferred:{sid}"), ask)
         }
@@ -605,6 +612,7 @@ pub fn line(machine: &str, d: &Done) -> String {
             from,
             to,
             why,
+            ..
         } => format!(
             "limit recovery on {machine}: session {} did not reach a prompt on account {to} ({why}); it is back on {from}",
             short(session_id)
@@ -1013,6 +1021,7 @@ fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
         from,
         to,
         why,
+        ask: true,
     } = d
     {
         let r = foremain_core::ask::Raise {
@@ -1553,6 +1562,29 @@ mod tests {
         );
         o.now += ASK_AGAIN_SECS;
         assert_eq!(asks(&pass(&f, &[l], &rooms, &mut memo, &o)), 1);
+    }
+
+    #[test]
+    fn a_move_put_back_again_asks_once_per_interval() {
+        let mut memo = Memo::default();
+        let mut o = opts(SignIn::PerDirectory);
+        let l = [live("s1", "/dev/pts/1", "default")];
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let back = |o: &Opts, memo: &mut Memo| {
+            let other = screen("folder-trust").replace("/srv/u/src/app", "/srv/u");
+            let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+                .scripted(&[("claude", other), ("claude", PROMPT.into())]);
+            let done = pass(&f, &l, &rooms, memo, o);
+            match &done[..] {
+                [Done::MovedBack { ask, .. }] => *ask,
+                _ => panic!("{done:?}"),
+            }
+        };
+        assert!(back(&o, &mut memo), "the first move put back asks");
+        o.now += ACT_AGAIN_SECS + 1;
+        assert!(!back(&o, &mut memo), "asked again within ASK_AGAIN_SECS");
+        o.now += ASK_AGAIN_SECS;
+        assert!(back(&o, &mut memo), "asks again after ASK_AGAIN_SECS");
     }
 
     #[test]
