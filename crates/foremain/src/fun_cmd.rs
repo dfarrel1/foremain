@@ -87,7 +87,11 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         Ok(e) => e,
         Err(msg) => {
             crate::say!(io.err, "foremain fun: {msg}");
-            return 2;
+            return if sys.user_config().broken().is_some() {
+                1
+            } else {
+                2
+            };
         }
     };
     let result = match m.subcommand() {

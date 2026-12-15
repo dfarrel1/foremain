@@ -196,13 +196,12 @@ true
 capacity.policy  (sessions::limits::policy_words)
 []
 context  (sessions::budget::Ceilings::read)
-Ceilings {
-    default: 150000,
-    by_role: {},
-}
+Err(
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
+)
 sessions  (sessions::ctx::load_config)
 Err(
-    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
 )
 wait_in_turn.guard  (hook::wait::configured)
 false
@@ -223,27 +222,31 @@ placement, machine  (hook::placement::config)
     None,
 )
 peripheral.exec  (peripheral::exec_targets)
-{}
+Err(
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
+)
 team.membership_check  (team_cmd::membership_check_on)
 false
 fun.max_tier  (fun_cmd::max_tier)
 Err(
-    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
 )
 serve, notify.include_text  (serve_cmd::conf)
 Err(
-    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
 )
 retention.days  (retention_cmd::period)
 Err(
-    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
 )
 review.inchworm  (review::load)
 Err(
-    "<root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11",
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
 )
 security.isolation  (doctor::isolation_required)
-false
+Err(
+    "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
+)
 
 === no file
 capacity.policy  (sessions::limits::policy_words)

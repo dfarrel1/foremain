@@ -127,11 +127,24 @@ pub fn run(gm: &ArgMatches) -> ExitCode {
 }
 
 fn resources_cmd(m: &ArgMatches) -> ExitCode {
-    let ctx = match crate::sessions::ctx::Ctx::from_process() {
+    if let Some(("watch", _)) = m.subcommand() {
+        loop {
+            match crate::sessions::ctx::Ctx::for_service(|l| eprintln!("resources watch: {l}")) {
+                Ok(c) => resources::watch_pass(&c)
+                    .iter()
+                    .for_each(|l| eprintln!("resources watch: {l}")),
+                Err(e) => eprintln!("resources watch: {e}"),
+            }
+            std::thread::sleep(Duration::from_secs(resources::WATCH_EVERY_SECS));
+        }
+    }
+    let sys = foremain_sys::ctx::Ctx::from_process();
+    let ctx = match crate::sessions::ctx::Ctx::from_sys(&sys) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("foremain peripheral resources: {e}");
-            return ExitCode::from(2);
+            let broken = crate::user_config::load(&sys.vars).broken().is_some();
+            return ExitCode::from(if broken { 1 } else { 2 });
         }
     };
     match m.subcommand() {
@@ -148,15 +161,6 @@ fn resources_cmd(m: &ArgMatches) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Some(("watch", _)) => loop {
-            match crate::sessions::ctx::Ctx::from_process() {
-                Ok(c) => resources::watch_pass(&c)
-                    .iter()
-                    .for_each(|l| eprintln!("resources watch: {l}")),
-                Err(e) => eprintln!("resources watch: {e}"),
-            }
-            std::thread::sleep(Duration::from_secs(resources::WATCH_EVERY_SECS));
-        },
         Some(("service", sm)) => {
             let bin = match crate::sessions::current_exe() {
                 Ok(b) => b,
@@ -365,17 +369,18 @@ pub struct FleetRun {
     pub new_matters: Vec<foremain_core::peripheral_drift::Drift>,
 }
 
-/// Run one fleet check: read every target, compare, write `fleet.json`, and
-/// send the check to the OTLP endpoint when one is set and `otel` is true.
+/// Run one fleet check in `ctx`: read every target, compare, write
+/// `fleet.json`, and send the check to the OTLP endpoint when one is set
+/// and `otel` is true.
 pub fn run_fleet(
+    ctx: &crate::sessions::ctx::Ctx,
     hosts: Option<&[String]>,
     extra_exec: &[String],
     against: Option<&str>,
     otel: bool,
 ) -> Result<FleetRun, String> {
-    let ctx = crate::sessions::ctx::Ctx::from_process()?;
     let config_dir = ctx.env.paths().config().ok();
-    let mut exec = exec_targets(&ctx.user_config().or_default());
+    let mut exec = exec_targets(&ctx.user_config().required()?);
     for e in extra_exec {
         let (k, v) = e
             .split_once('=')
@@ -449,7 +454,9 @@ fn fleet_cmd(m: &ArgMatches) -> Result<ExitCode, String> {
     let exec: Vec<String> = m
         .get_many::<String>("exec")
         .map_or_default(|v| v.cloned().collect());
+    let ctx = crate::sessions::ctx::Ctx::from_process()?;
     let r = run_fleet(
+        &ctx,
         hosts.as_deref(),
         &exec,
         m.get_one::<String>("against").map(String::as_str),

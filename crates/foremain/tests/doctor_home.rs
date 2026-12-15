@@ -173,6 +173,42 @@ fn a_required_isolation_refuses_to_serve_install_or_join_on_a_personal_home() {
     assert_eq!(fs::read_dir(home).unwrap().count(), before);
 }
 
+/// A user config that does not parse: a command that reads it refuses and
+/// exits 1, naming the file, the parse error and the fix; doctor reports it
+/// as its own check.
+#[test]
+fn a_malformed_user_config_refuses_a_command_and_doctor_names_it() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    put(home, ".config/foremain/config.yaml", "team: [unclosed\n");
+    let file = home
+        .join(".config/foremain/config.yaml")
+        .display()
+        .to_string();
+    let commands: [(&[&str], &str); 2] = [
+        (&["team", "join", "no-such-invite.json"], "team join"),
+        (&["peripheral", "fleet", "--no-otel"], "peripheral fleet"),
+    ];
+    for (args, name) in commands {
+        let o = run(home, args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{args:?}:\n{err}");
+        assert!(
+            err.starts_with(&format!(
+                "foremain {name}: the user config cannot be used: {file}: "
+            )) && err.contains("\n  why: a command does not run on defaults")
+                && err.contains(&format!(
+                    "\n  fix: fix {file}, or move it aside to run on the defaults"
+                )),
+            "{args:?}:\n{err}"
+        );
+    }
+    let o = doctor(home);
+    let c = check_id(&o, "config.user");
+    assert_eq!(c["status"], "fail", "{c}");
+    assert!(c["what"].as_str().unwrap().contains(&file), "{c}");
+}
+
 fn check_id(o: &Output, id: &str) -> serde_json::Value {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     v["checks"]

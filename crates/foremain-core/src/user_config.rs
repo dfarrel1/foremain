@@ -7,8 +7,9 @@
 //! [`UserConfig::unknown`] names the keys outside it, which `foremain doctor`
 //! reports. The rule for a file that does not parse is one rule:
 //! [`UserConfig::parse`] returns the error, and the caller either refuses
-//! (a command the user ran) or carries on with defaults and lets doctor say
-//! why (a hook, which must not fail a harness).
+//! and exits 1 (a command the user ran) or logs the file and the error and
+//! carries on with defaults (a hook, which must not fail a harness, and a
+//! service, which must not stop); doctor reports it as its own check.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

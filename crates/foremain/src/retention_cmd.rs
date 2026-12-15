@@ -289,7 +289,11 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         }
         Err(e) => {
             crate::say!(io.err, "foremain retention: {e}");
-            return 2;
+            return if ctx.user_config().broken().is_some() {
+                1
+            } else {
+                2
+            };
         }
     };
     let now = match now_of(m) {

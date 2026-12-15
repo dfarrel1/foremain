@@ -496,7 +496,7 @@ struct Local {
 
 impl Local {
     fn ctx() -> Result<Ctx, String> {
-        Ctx::from_process()
+        Ctx::for_service(|l| eprintln!("foremain serve: {l}"))
     }
 
     fn bus_lines(ctx: &Ctx, dir: &Path, bus: Option<&str>) -> Value {

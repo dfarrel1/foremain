@@ -242,7 +242,16 @@ pub fn dispatch(group: &str, gm: &ArgMatches) -> Option<ExitCode> {
     if !matches!(group, "top" | "lens" | "map" | "asks" | "sessions") {
         return None;
     }
-    let ctx = match Ctx::from_process() {
+    let keeper_run = group == "sessions"
+        && gm
+            .subcommand()
+            .is_some_and(|(v, m)| v == "keeper" && m.subcommand_name() == Some("run"));
+    let ctx = if keeper_run {
+        Ctx::for_service(|l| eprintln!("keeper: {l}"))
+    } else {
+        Ctx::from_process()
+    };
+    let ctx = match ctx {
         Ok(c) => c,
         Err(e) => return Some(fail(group, &e)),
     };
@@ -884,7 +893,7 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
             let every = m.get_one::<u64>("every").copied().unwrap_or(300);
             loop {
                 let c = if m.get_flag("loop") {
-                    Ctx::from_process()
+                    Ctx::for_service(|l| eprintln!("publish: {l}"))
                 } else {
                     Ok(clone_ctx(ctx))
                 };
@@ -920,7 +929,10 @@ fn sessions_cmd(ctx: &Ctx, verb: &str, m: &ArgMatches) -> ExitCode {
         "overwatch" => overwatch_cmd(ctx, m),
         "handoff" => handoff::cmd(ctx, m),
         "context" if s(m, "ref").is_none() => {
-            let rows = budget::list(ctx);
+            let rows = match budget::list(ctx) {
+                Ok(r) => r,
+                Err(e) => return fail("sessions context", &e),
+            };
             if m.get_flag("json") {
                 println!(
                     "{}",
@@ -1046,7 +1058,7 @@ fn keeper_cmd(ctx: &Ctx, m: &ArgMatches) -> ExitCode {
             Err(e) => return fail("sessions keeper run", &e),
         };
         return match keeper::run(
-            &Ctx::from_process,
+            &|| Ctx::for_service(|l| eprintln!("keeper: {l}")),
             term.as_ref(),
             every,
             vm.get_flag("once"),

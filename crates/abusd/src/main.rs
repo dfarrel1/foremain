@@ -1623,7 +1623,7 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
             .collect::<Option<Vec<i64>>>()
             .and_then(|v| v.into_iter().min())
     };
-    let floor = shared.retention.floor(now_secs());
+    let floor = retention_floor(&shared.retention, now_secs());
     let q = not_before(
         catch_up_query(lock(&lc.lane).newest_ts().and_then(parse_ts), heard),
         floor,
@@ -1641,6 +1641,19 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
     repair(lc, shared, idx, t).await;
 }
 
+/// The retention floor at `now`. A user config that cannot be used sets no
+/// period from it and is logged once per process; the daemon keeps running.
+fn retention_floor(files: &RetentionFiles, now: i64) -> Option<i64> {
+    static LOGGED: std::sync::Once = std::sync::Once::new();
+    let (floor, broken) = files.floor(now);
+    if let Some(e) = broken {
+        LOGGED.call_once(|| {
+            eprintln!("abusd: {e}; no retention period is read from it until it is fixed");
+        });
+    }
+    floor
+}
+
 /// The catch-up query for a lane whose newest event is at `newest` and which
 /// last heard from every peer at or after `heard` (this computer's clock).
 fn catch_up_query(newest: Option<i64>, heard: Option<i64>) -> LogQuery {
@@ -1653,7 +1666,9 @@ fn catch_up_query(newest: Option<i64>, heard: Option<i64>) -> LogQuery {
 
 async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
     let now = now_secs();
-    let since = format_ts((now - 30 * 86400).max(shared.retention.floor(now).unwrap_or(i64::MIN)));
+    let since = format_ts(
+        (now - 30 * 86400).max(retention_floor(&shared.retention, now).unwrap_or(i64::MIN)),
+    );
     let key = format!("{}/@log", lc.base);
     let replies = match t
         .query_log(

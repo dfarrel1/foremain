@@ -221,7 +221,7 @@ fn fleet_once(ctx: &Ctx) {
     if !fleet::due(fleet::load(&ctx.state).as_ref(), ctx.now) {
         return;
     }
-    let run = match crate::peripheral::run_fleet(None, &[], None, true) {
+    let run = match crate::peripheral::run_fleet(ctx, None, &[], None, true) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("keeper: peripheral fleet: {e}");

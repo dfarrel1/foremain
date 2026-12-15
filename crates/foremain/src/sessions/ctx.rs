@@ -326,6 +326,37 @@ impl Ctx {
         Ctx::with_user_config(sys, crate::user_config::load(&sys.vars))
     }
 
+    /// The process's surroundings for a hook step: a user config that does
+    /// not parse is read as the empty config. The hook logs the file once
+    /// per run itself.
+    pub fn for_hook() -> Result<Ctx, String> {
+        let sys = foremain_sys::ctx::Ctx::from_process();
+        let user = crate::user_config::load(&sys.vars);
+        Ctx::with_user_config(&sys, user.defaulted())
+    }
+
+    /// The process's surroundings for one pass of a service or a
+    /// long-running loop: a user config that does not parse is read as the
+    /// empty config, and `log` gets one line naming the file and the error
+    /// when this process has not logged that error yet. A service keeps
+    /// running on the defaults; exiting would stop the unit.
+    pub fn for_service(log: impl FnOnce(&str)) -> Result<Ctx, String> {
+        static LOGGED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let sys = foremain_sys::ctx::Ctx::from_process();
+        let user = crate::user_config::load(&sys.vars);
+        let broken = user.broken().map(str::to_owned);
+        {
+            let mut logged = LOGGED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(e) = broken.as_deref().filter(|e| logged.as_deref() != Some(*e)) {
+                log(&format!("{e}; using the defaults until the file is fixed"));
+            }
+            *logged = broken;
+        }
+        Ctx::with_user_config(&sys, user.defaulted())
+    }
+
     fn with_user_config(
         sys: &foremain_sys::ctx::Ctx,
         user: crate::user_config::Loaded,
