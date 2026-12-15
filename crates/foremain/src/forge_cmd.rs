@@ -388,7 +388,9 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_
     };
     let url = crate::tools::common::git_t(&repo.top, &["remote", "get-url", &remote], GIT_TIMEOUT)
         .map_or_else(|_| String::new(), |u| u.trim().to_owned());
-    if let Some(why) = crate::fleet_cmd::branch_refusal(&sys.vars, &url, &head) {
+    if let Some(why) =
+        crate::fleet_cmd::branch_refusal(&sys.user_config().or_default(), &sys.vars, &url, &head)
+    {
         crate::say!(io.err, "foremain forge pr create: refusing: {why}");
         return 1;
     }

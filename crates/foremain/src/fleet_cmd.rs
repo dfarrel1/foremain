@@ -414,13 +414,10 @@ pub fn store_and_config(ctx: &Ctx) -> Result<(Store, FleetConfig), String> {
     Ok((store, config))
 }
 
-/// The store a git hook sees: from the user config and the machine name
-/// in `vars`; `None` when it is not configured.
-fn store_for_hook(vars: &Vars) -> Option<Store> {
-    let config = crate::user_config::load(vars)
-        .or_default()
-        .parse_section::<FleetConfig>("fleet")
-        .ok()??;
+/// The store a git hook or `forge pr create` sees: from the caller's user
+/// config and the machine name in `vars`; `None` when it is not configured.
+fn store_for_hook(user: &foremain_core::user_config::UserConfig, vars: &Vars) -> Option<Store> {
+    let config = user.parse_section::<FleetConfig>("fleet").ok()??;
     let machine = crate::sessions::ctx::machine_name(&foremain_bus::env::Env::from_vars(vars));
     Store::from_config(&config, vars, &machine).ok()?
 }
@@ -428,9 +425,15 @@ fn store_for_hook(vars: &Vars) -> Option<Store> {
 /// Why `branch` of the repository at `remote_url` may not be pushed or
 /// get a pull request from this machine: a lane leased to another machine
 /// lists it (design 45.4). Read from this machine's clone, as of its last
-/// sync; `None` when nothing stands in the way.
-pub fn branch_refusal(vars: &Vars, remote_url: &str, branch: &str) -> Option<String> {
-    let store = store_for_hook(vars)?;
+/// sync; `None` when nothing stands in the way. `user` is the caller's
+/// user config, read once through its context.
+pub fn branch_refusal(
+    user: &foremain_core::user_config::UserConfig,
+    vars: &Vars,
+    remote_url: &str,
+    branch: &str,
+) -> Option<String> {
+    let store = store_for_hook(user, vars)?;
     let now = i64::try_from(crate::tools::common::now_secs()).unwrap_or(i64::MAX);
     let l = store
         .leases()
@@ -452,13 +455,18 @@ pub fn branch_refusal(vars: &Vars, remote_url: &str, branch: &str) -> Option<Str
 }
 
 /// The refusal of a push whose pre-push standard input is `refs`, to the
-/// remote at `remote_url`.
+/// remote at `remote_url`. The hook has no command context: it reads the
+/// user config once, and only when the push names a branch.
 pub fn push_refusal(vars: &Vars, remote_url: &str, refs: &[u8]) -> Option<String> {
-    String::from_utf8_lossy(refs).lines().find_map(|line| {
-        let remote_ref = line.split_whitespace().nth(2)?;
-        let branch = remote_ref.strip_prefix("refs/heads/")?;
-        branch_refusal(vars, remote_url, branch)
-    })
+    let refs = String::from_utf8_lossy(refs);
+    let mut branches = refs
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(2)?.strip_prefix("refs/heads/"));
+    let first = branches.next()?;
+    let user = crate::user_config::load(vars).or_default();
+    std::iter::once(first)
+        .chain(branches)
+        .find_map(|branch| branch_refusal(&user, vars, remote_url, branch))
 }
 
 fn config_of(ctx: &Ctx) -> Result<FleetConfig, String> {
