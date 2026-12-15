@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use foremain_core::capacity::{self, Action, Key, Lane, LimitStop, Policy, Room, SignIn};
+use foremain_core::capacity::{self, Action, Dialog, Key, Lane, LimitStop, Policy, Room, SignIn};
 use serde::{Deserialize, Serialize};
 
 use super::accounts::Cache;
@@ -60,6 +60,13 @@ pub struct Live {
     pub account: String,
     /// It is working now.
     pub busy: bool,
+    /// Its working directory, the only folder a move trusts for it.
+    pub cwd: String,
+    /// Its command line, whose flags its resume carries.
+    pub argv: Vec<String>,
+    /// `argv` is the exact command line (`/proc`), not `ps` output split
+    /// at spaces.
+    pub argv_exact: bool,
 }
 
 /// What the keeper remembers between passes.
@@ -107,8 +114,29 @@ pub enum Done {
     },
     /// A session stopped with nowhere to go.
     Waiting(String, String),
-    /// Something failed.
-    Failed(String, String),
+    /// Something failed. The flag: a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`] for the same session).
+    Failed(String, String, bool),
+    /// A move did not reach a prompt on the new account; the session was
+    /// put back on its old account, and a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`] for the same session).
+    MovedBack {
+        /// Session id.
+        session_id: String,
+        /// The account it is back on.
+        from: String,
+        /// The account it did not reach.
+        to: String,
+        /// Why.
+        why: String,
+        /// Whether a person is asked.
+        ask: bool,
+    },
+    /// Not moved because its background work is running; it stays at its
+    /// prompt on this account and a later pass tries again. The flag: it is
+    /// stopped at a limit and a person is asked (at most once per
+    /// [`ASK_AGAIN_SECS`]).
+    Deferred(String, String, bool),
     /// Stopped at a limit (read from its transcript) in a terminal the
     /// keeper cannot read or type into.
     Unreachable(String, String),
@@ -159,51 +187,280 @@ pub struct Opts {
     pub settle: Duration,
 }
 
-fn wait_for_shell(p: &dyn Panes, id: &str, settle: Duration) -> bool {
+/// Answer the dialogs a pane shows until it shows none (design 31.3):
+/// each is answered by its own safe option; the folder-trust check only
+/// for the session's own folder, never the home folder.
+fn answer_dialogs(p: &dyn Panes, id: &str, cwd: &str, o: &Opts) -> Result<(), String> {
+    let same = |a: &str, b: &str| {
+        !a.is_empty() && !b.is_empty() && a.trim_end_matches('/') == b.trim_end_matches('/')
+    };
+    for _ in 0..8 {
+        let text = p.text(id);
+        let Some(d) = capacity::detect_dialog(&text) else {
+            return Ok(());
+        };
+        if let Dialog::FolderTrust { path, home } = &d
+            && (*home || !same(path, cwd))
+        {
+            return Err(format!(
+                "the folder-trust check names {path}, not the session's own folder {cwd}; not answered"
+            ));
+        }
+        let keys = capacity::answer(&d, &text)
+            .ok_or_else(|| format!("{d:?} has no safe answer on screen"))?;
+        for k in &keys {
+            p.send(id, k)?;
+        }
+        std::thread::sleep(o.settle / 4);
+    }
+    Err("dialogs kept appearing".into())
+}
+
+fn is_client(c: &str) -> bool {
+    c == "claude" || c == "node"
+}
+
+/// Why a client did not exit.
+enum NoExit {
+    /// It has background work running: answered "Stay", so it is still at
+    /// its prompt and the move waits for a later pass.
+    Busy,
+    /// Anything else.
+    Failed(String),
+}
+
+/// End the client: out of the menu and `/exit`; once the pane is at its
+/// shell, `Ok`. When "Background work is running" asks, it answers "Stay"
+/// and returns [`NoExit::Busy`]: moving that work to the background keeps
+/// the session running detached, and a resume elsewhere is then refused.
+fn exit_to_shell(p: &dyn Panes, id: &str, at_menu: bool, o: &Opts) -> Result<(), NoExit> {
+    let failed = |e: String| NoExit::Failed(e);
+    send_checked(p, id, &capacity::exit_keys(at_menu)).map_err(failed)?;
     let step = Duration::from_millis(500);
     let mut waited = Duration::ZERO;
     loop {
-        if p.foreground(id)
-            .is_some_and(|c| c != "claude" && c != "node")
-        {
-            return true;
+        if p.foreground(id).is_some_and(|c| !is_client(&c)) {
+            return Ok(());
         }
-        if waited >= settle {
-            return false;
+        let text = p.text(id);
+        if let Some(d @ Dialog::BackgroundWork) = capacity::detect_dialog(&text) {
+            let keys = capacity::answer(&d, &text).ok_or_else(|| {
+                failed("the background-work dialog has no Stay option on screen".into())
+            })?;
+            for k in &keys {
+                p.send(id, k).map_err(failed)?;
+            }
+            return Err(NoExit::Busy);
+        }
+        if waited >= o.settle {
+            return Err(failed("the client did not exit".into()));
         }
         std::thread::sleep(step);
         waited += step;
     }
 }
 
-fn resume(
+/// Resume the session under `dir` from the shell, answer its dialogs and
+/// check it reached a prompt there: the client in the foreground showing
+/// its input prompt ([`capacity::at_prompt`]) with no dialog and no limit
+/// menu. Nothing is typed unless the pane is at its shell.
+fn start_on(
+    p: &dyn Panes,
+    id: &str,
+    (dir, default_dir): (&str, bool),
+    flags: &[String],
+    l: &Live,
+    o: &Opts,
+) -> Result<(), String> {
+    if p.foreground(id).is_none_or(|c| is_client(&c)) {
+        return Err("the pane is not at its shell; no resume typed".into());
+    }
+    let line = capacity::resume_line_with(dir, &l.session_id, default_dir, flags);
+    send_checked(p, id, &[Key::Text(line), Key::Enter])?;
+    std::thread::sleep(o.settle);
+    answer_dialogs(p, id, &l.cwd, o)?;
+    std::thread::sleep(o.settle / 4);
+    let text = p.text(id);
+    if !p.foreground(id).is_some_and(|c| is_client(&c)) {
+        return Err("the client is not running after the resume".into());
+    }
+    if let Some(d) = capacity::detect_dialog(&text) {
+        return Err(format!("still at {d:?} after the resume"));
+    }
+    if capacity::detect(&text).is_some() {
+        return Err("at a limit menu after the resume".into());
+    }
+    if !capacity::at_prompt(&text) {
+        return Err("no input prompt on screen after the resume".into());
+    }
+    Ok(())
+}
+
+/// How one move ended.
+enum Moved {
+    /// At a prompt on the new account.
+    There,
+    /// Back at a prompt on the old account, with why.
+    Back(String),
+    /// Not moved: its background work is running; still at its prompt.
+    Deferred,
+}
+
+/// What a move's result reports.
+fn moved_done(r: Result<Moved, String>, session_id: String, from: String, to: String) -> Done {
+    match r {
+        Ok(Moved::There) => Done::Resumed {
+            session_id,
+            from,
+            to,
+        },
+        Ok(Moved::Back(why)) => Done::MovedBack {
+            session_id,
+            from,
+            to,
+            why,
+            ask: false,
+        },
+        Ok(Moved::Deferred) => Done::Deferred(session_id, from, false),
+        Err(e) => Done::Failed(session_id, e, false),
+    }
+}
+
+/// Move a session to `to_dir` (design 31.3): exit, resume there with its
+/// own flags, answer the dialogs, check the prompt; when that fails, put
+/// it back on `from_dir` the same way. A lane is never left at a shell
+/// while either account can take it.
+fn move_session(
     p: &dyn Panes,
     id: &str,
     at_menu: bool,
-    to_dir: &str,
-    default_dir: bool,
-    sid: &str,
+    to: (&str, bool),
+    from: (&str, bool),
+    l: &Live,
     o: &Opts,
-) -> Result<(), String> {
-    send_checked(p, id, &capacity::exit_keys(at_menu))?;
-    if !wait_for_shell(p, id, o.settle) {
-        return Err("the client did not exit; left as it is".into());
+) -> Result<Moved, String> {
+    // An unknown flag stops the move before anything is typed.
+    let flags = if l.argv_exact {
+        capacity::resume_flags(&l.argv)
+    } else {
+        capacity::resume_flags_from_ps(&l.argv)
     }
-    send_checked(
-        p,
-        id,
-        &[
-            Key::Text(capacity::resume_line(to_dir, sid, default_dir)),
-            Key::Enter,
-        ],
-    )?;
-    std::thread::sleep(o.settle);
-    send_checked(p, id, &capacity::continue_keys(false))
+    .map_err(|e| format!("{e}; left as it is"))?;
+    match exit_to_shell(p, id, at_menu, o) {
+        Ok(()) => {}
+        Err(NoExit::Busy) => return Ok(Moved::Deferred),
+        Err(NoExit::Failed(e)) => return Err(format!("{e}; left as it is")),
+    }
+    match start_on(p, id, to, &flags, l, o) {
+        Ok(()) => {
+            send_checked(p, id, &capacity::continue_keys(false))?;
+            Ok(Moved::There)
+        }
+        Err(why) => {
+            // Put it back only from the shell: a client the failed move
+            // started must exit first, or the resume line would be typed
+            // into it.
+            if p.foreground(id).is_some_and(|c| is_client(&c)) {
+                // Escape first: it closes a dialog or menu the client may
+                // still show, and does nothing at a prompt.
+                if let Err(e) = exit_to_shell(p, id, true, o) {
+                    let e = match e {
+                        NoExit::Busy => "it has background work running".to_owned(),
+                        NoExit::Failed(e) => e,
+                    };
+                    return Err(format!(
+                        "{why}; the client on the new account did not exit ({e}), so it was not put back"
+                    ));
+                }
+            }
+            match start_on(p, id, from, &flags, l, o) {
+                Ok(()) => Ok(Moved::Back(why)),
+                Err(back) => Err(format!(
+                    "{why}; putting it back on its old account failed too: {back}"
+                )),
+            }
+        }
+    }
 }
 
-/// One pass: read panes, plan, act. Returns what was done; `memo` keeps a
-/// session from being acted on twice within [`ACT_AGAIN_SECS`].
-pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &Opts) -> Vec<Done> {
+/// Where an account directory keeps its transcripts: `projects/` with
+/// links resolved; `None` when it has none yet.
+fn projects_of(dir: &str) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(std::path::Path::new(dir).join("projects")).ok()
+}
+
+/// The rooms a session on `account` can move to: `claude --resume` finds a
+/// session only in the `projects/` it was written to, so a room keeping its
+/// own `projects/` is left out ("No conversation found" there). Rooms whose
+/// `projects/` is not known, and every room when the session's own is not
+/// known, stay in.
+pub fn rooms_sharing(
+    rooms: &[Room],
+    account: &str,
+    projects: impl Fn(&str) -> Option<std::path::PathBuf>,
+) -> Vec<Room> {
+    let own = rooms
+        .iter()
+        .find(|r| r.name == account)
+        .and_then(|r| projects(&r.dir));
+    rooms
+        .iter()
+        .filter(|r| match (&own, projects(&r.dir)) {
+            (Some(a), Some(b)) => *a == b,
+            _ => true,
+        })
+        .cloned()
+        .collect()
+}
+
+/// Plan each group of sessions whose accounts share one `projects/` with
+/// only the rooms of that group ([`rooms_sharing`]).
+fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) -> Vec<Action> {
+    let mut groups: Vec<(Vec<Room>, Vec<Lane>)> = Vec::new();
+    for lane in lanes {
+        let mine = rooms_sharing(rooms, &lane.account, projects_of);
+        match groups.iter_mut().find(|(r, _)| *r == mine) {
+            Some((_, ls)) => ls.push(lane),
+            None => groups.push((mine, vec![lane])),
+        }
+    }
+    groups
+        .iter()
+        .flat_map(|(r, ls)| capacity::plan(ls, r, o.sign_in, has_room, &o.policy))
+        .collect()
+}
+
+/// Whether a session's move result asks a person, at most once per
+/// [`ASK_AGAIN_SECS`] for the same session and kind (design 31.3.1): a
+/// failure or a move put back always, a deferral for background work only when the session is
+/// stopped at a limit.
+fn mark_ask(done: &mut Done, memo: &mut Memo, o: &Opts) {
+    let (key, ask) = match done {
+        Done::Failed(sid, _, ask) => (format!("failed:{sid}"), ask),
+        Done::MovedBack {
+            session_id, ask, ..
+        } => (format!("moved-back:{session_id}"), ask),
+        Done::Deferred(sid, _, ask) if memo.stopped.contains_key(sid.as_str()) => {
+            (format!("deferred:{sid}"), ask)
+        }
+        _ => return,
+    };
+    *ask = memo
+        .asked
+        .get(&key)
+        .is_none_or(|t| o.now - t >= ASK_AGAIN_SECS);
+    if *ask {
+        memo.asked.insert(key, o.now);
+    }
+}
+
+/// Each session's pane id and whether a limit menu is open in it.
+type PaneIds = BTreeMap<String, (String, bool)>;
+
+/// The sessions a pass acts on, read from their panes: those stopped at a
+/// limit, and with `balance-accounts` the idle ones. Records every stop in
+/// `memo`.
+fn read_lanes(p: &dyn Panes, live: &[Live], memo: &mut Memo, o: &Opts) -> (Vec<Lane>, PaneIds) {
     let panes = p.list();
     let pane_of = |l: &Live| panes.iter().find(|x| x.tty == l.tty).map(|x| x.id.clone());
     let mut lanes = Vec::new();
@@ -230,9 +487,16 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
             lead: false,
         });
     }
+    (lanes, ids)
+}
+
+/// One pass: read panes, plan, act. Returns what was done; `memo` keeps a
+/// session from being acted on twice within [`ACT_AGAIN_SECS`].
+pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &Opts) -> Vec<Done> {
+    let (lanes, ids) = read_lanes(p, live, memo, o);
     let has_room = signed_in_has_room(rooms, &o.policy);
     let mut out = Vec::new();
-    for a in capacity::plan(&lanes, rooms, o.sign_in, has_room, &o.policy) {
+    for a in plan_by_projects(lanes, rooms, o, has_room) {
         let sid = match &a {
             Action::Resume { session_id, .. }
             | Action::Move { session_id, .. }
@@ -254,7 +518,11 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
                 memo.acted.insert(session_id.clone(), o.now);
                 match send_checked(p, &id, &capacity::continue_keys(menu)) {
                     Ok(()) => out.push(Done::Continued(session_id)),
-                    Err(e) => out.push(Done::Failed(session_id, e)),
+                    Err(e) => {
+                        let mut done = Done::Failed(session_id, e, false);
+                        mark_ask(&mut done, memo, o);
+                        out.push(done);
+                    }
                 }
             }
             Action::Resume {
@@ -271,14 +539,25 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
             } => {
                 let (id, menu) = ids[&session_id].clone();
                 memo.acted.insert(session_id.clone(), o.now);
-                match resume(p, &id, menu, &to_dir, to == "default", &session_id, o) {
-                    Ok(()) => out.push(Done::Resumed {
-                        session_id,
-                        from,
-                        to,
-                    }),
-                    Err(e) => out.push(Done::Failed(session_id, e)),
-                }
+                let from_dir = rooms
+                    .iter()
+                    .find(|r| r.name == from)
+                    .map_or_else(String::new, |r| r.dir.clone());
+                let Some(l) = live.iter().find(|l| l.session_id == session_id) else {
+                    continue;
+                };
+                let r = move_session(
+                    p,
+                    &id,
+                    menu,
+                    (&to_dir, to == "default"),
+                    (&from_dir, from == "default"),
+                    l,
+                    o,
+                );
+                let mut done = moved_done(r, session_id, from, to);
+                mark_ask(&mut done, memo, o);
+                out.push(done);
             }
             Action::AskSignIn { from, waiting } => {
                 if memo
@@ -324,8 +603,22 @@ pub fn line(machine: &str, d: &Done) -> String {
             "limit recovery on {machine}: session {} waits for its reset: {why}",
             short(s)
         ),
-        Done::Failed(s, e) => format!(
+        Done::Failed(s, e, _) => format!(
             "limit recovery on {machine}: session {} not recovered: {e}",
+            short(s)
+        ),
+        Done::MovedBack {
+            session_id,
+            from,
+            to,
+            why,
+            ..
+        } => format!(
+            "limit recovery on {machine}: session {} did not reach a prompt on account {to} ({why}); it is back on {from}",
+            short(session_id)
+        ),
+        Done::Deferred(s, from, _) => format!(
+            "limit recovery on {machine}: session {} has background work running; it stays at its prompt on account {from} and the move is tried again later",
             short(s)
         ),
         Done::Unreachable(s, limit) => format!(
@@ -468,7 +761,9 @@ pub fn spans(
             }
             Done::Ask { waiting, .. } => waiting.iter().for_each(|s| stop(s, "ask", false)),
             Done::Waiting(s, _) => stop(s, "wait", false),
-            Done::Failed(s, _) => stop(s, "failed", true),
+            Done::Failed(s, _, _) => stop(s, "failed", true),
+            Done::MovedBack { session_id, .. } => stop(session_id, "moved-back", true),
+            Done::Deferred(s, _, _) => stop(s, "deferred", false),
             Done::Unreachable(s, _) => stop(s, "none", false),
         }
     }
@@ -549,6 +844,8 @@ impl Panes for Tmux {
         let ok = match key {
             Key::Escape => run("tmux", &["send-keys", "-t", id, "Escape"]),
             Key::Enter => run("tmux", &["send-keys", "-t", id, "Enter"]),
+            Key::Up => run("tmux", &["send-keys", "-t", id, "Up"]),
+            Key::Down => run("tmux", &["send-keys", "-t", id, "Down"]),
             Key::Text(t) => run("tmux", &["send-keys", "-t", id, "-l", t]),
         };
         std::thread::sleep(Duration::from_millis(400));
@@ -601,6 +898,10 @@ impl Panes for Iterm {
         let body = match key {
             Key::Escape => "tell s to write text (ASCII character 27) newline NO".to_owned(),
             Key::Enter => "tell s to write text \"\"".to_owned(),
+            Key::Up => "tell s to write text ((ASCII character 27) & \"[A\") newline NO".to_owned(),
+            Key::Down => {
+                "tell s to write text ((ASCII character 27) & \"[B\") newline NO".to_owned()
+            }
             Key::Text(t) => format!(
                 "tell s to write text {} newline NO",
                 super::terminal::osa_str(t)
@@ -613,6 +914,26 @@ impl Panes for Iterm {
     }
 }
 
+/// A process's command line and whether it is exact: `/proc/<pid>/cmdline`
+/// where there is one, else `ps -o args=` split at spaces (not exact: a
+/// value holding a space is cut there).
+fn argv_of(pid: i64) -> (Vec<String>, bool) {
+    if let Ok(b) = std::fs::read(format!("/proc/{pid}/cmdline")) {
+        let argv = b
+            .split(|c| *c == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect();
+        return (argv, true);
+    }
+    let argv = run("ps", &["-o", "args=", "-p", &pid.to_string()])
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    (argv, false)
+}
+
 /// `capacity.policy` from the user config.
 pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
     c.section("capacity")
@@ -623,6 +944,108 @@ pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
                 .filter_map(|x| x.as_str().map(str::to_owned))
                 .collect()
         })
+}
+
+/// The ask a pass's result raises, if any.
+fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
+    let session_ask =
+        |session_id: &str, title: String, why: String, options: Vec<String>, if_silent: &str| {
+            let r = foremain_core::ask::Raise {
+                harness: "claude-code".into(),
+                session_id: session_id.to_owned(),
+                session: "limit recovery".into(),
+                machine: ctx.machine.clone(),
+                repo: None,
+                title,
+                why,
+                options,
+                if_silent: if_silent.into(),
+                attribution: foremain_core::team::Attribution::default(),
+                route: "self".into(),
+            };
+            if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+                eprintln!("keeper: limit recovery ask: {e}");
+            }
+        };
+    let short: String = match d {
+        Done::Failed(s, _, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
+        _ => String::new(),
+    };
+    if let Done::Failed(s, e, true) = d {
+        session_ask(
+            s,
+            format!("Session {short} on {} was not recovered", ctx.machine),
+            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
+            vec!["resumed by hand".into(), "leave it".into()],
+            "the session stays where it is",
+        );
+    }
+    if let Done::Deferred(s, from, true) = d {
+        session_ask(
+            s,
+            format!(
+                "Session {short} on {} is at its limit on account {from} and has background work running",
+                ctx.machine
+            ),
+            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
+            vec!["stopped the work".into(), "wait for the reset".into()],
+            "the session waits for its reset",
+        );
+    }
+    if let Done::Ask { from, waiting } = d {
+        let r = foremain_core::ask::Raise {
+            harness: "claude-code".into(),
+            session_id: waiting.first().cloned().unwrap_or_default(),
+            session: "limit recovery".into(),
+            machine: ctx.machine.clone(),
+            repo: None,
+            title: format!(
+                "Account {from} is full on {}: sign in to another account (/login)",
+                ctx.machine
+            ),
+            why: format!(
+                "{} session(s) wait at the limit. Once the signed-in account has room, the keeper closes each limit menu and sends continue. It never chooses usage credits.",
+                waiting.len()
+            ),
+            options: vec!["signed in".into(), "wait for the reset".into()],
+            if_silent: "the sessions wait for the reset".into(),
+            attribution: foremain_core::team::Attribution::default(),
+            route: "self".into(),
+        };
+        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+            eprintln!("keeper: limit recovery ask: {e}");
+        }
+    }
+    if let Done::MovedBack {
+        session_id,
+        from,
+        to,
+        why,
+        ask: true,
+    } = d
+    {
+        let r = foremain_core::ask::Raise {
+            harness: "claude-code".into(),
+            session_id: session_id.clone(),
+            session: "limit recovery".into(),
+            machine: ctx.machine.clone(),
+            repo: None,
+            title: format!(
+                "A session on {} could not move from account {from} to {to}",
+                ctx.machine
+            ),
+            why: format!(
+                "It is back on {from} at its prompt. The move stopped at: {why}. Move it by hand, or leave it on {from}."
+            ),
+            options: vec!["moved by hand".into(), "leave it".into()],
+            if_silent: format!("the session stays on {from}"),
+            attribution: foremain_core::team::Attribution::default(),
+            route: "self".into(),
+        };
+        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+            eprintln!("keeper: limit recovery ask: {e}");
+        }
+    }
 }
 
 /// One keeper pass on this computer: read the accounts and every live
@@ -640,11 +1063,15 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
                 .map(|t| t.trim().to_owned())
                 .filter(|t| !t.is_empty() && t != "??")
                 .map_or_default(|t| format!("/dev/{t}"));
+            let (argv, argv_exact) = argv_of(pid);
             Some(Live {
                 session_id: e.session_id.clone(),
                 tty,
                 account: e.account.clone().unwrap_or_else(|| "default".into()),
                 busy: e.status.as_deref() == Some("busy"),
+                cwd: e.cwd.clone(),
+                argv,
+                argv_exact,
             })
         })
         .collect();
@@ -688,30 +1115,7 @@ pub fn recover_once(ctx: &super::ctx::Ctx, words: &[String]) -> Result<Vec<Strin
     .map_err(|e| e.to_string())?;
     let mut lines = Vec::new();
     for d in &done {
-        if let Done::Ask { from, waiting } = d {
-            let r = foremain_core::ask::Raise {
-                harness: "claude-code".into(),
-                session_id: waiting.first().cloned().unwrap_or_default(),
-                session: "limit recovery".into(),
-                machine: ctx.machine.clone(),
-                repo: None,
-                title: format!(
-                    "Account {from} is full on {}: sign in to another account (/login)",
-                    ctx.machine
-                ),
-                why: format!(
-                    "{} session(s) wait at the limit. Once the signed-in account has room, the keeper closes each limit menu and sends continue. It never chooses usage credits.",
-                    waiting.len()
-                ),
-                options: vec!["signed in".into(), "wait for the reset".into()],
-                if_silent: "the sessions wait for the reset".into(),
-                attribution: foremain_core::team::Attribution::default(),
-                route: "self".into(),
-            };
-            if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-                eprintln!("keeper: limit recovery ask: {e}");
-            }
-        }
+        raise_ask(ctx, d);
         lines.push(line(&ctx.machine, d));
     }
     if let Some(bus) = ctx.config.bus.as_deref()
@@ -742,9 +1146,28 @@ mod tests {
     /// A pane at Claude Code's limit menu, as on 4 Dec 2026.
     const MENU: &str = "⏺ Running the postgres audit on the primary.\n\n  ⎿  Waiting…\n\n You've hit your weekly limit · resets Dec 8 at 7am (Europe/Berlin)\n\n What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Wait until Dec 8\n   3. Switch to usage credits\n\n Enter to confirm · Esc to cancel · /usage-credits to learn more\n";
 
+    /// Panes; after a resume line, each Enter shows the next screen of
+    /// `script` (foreground command, text), and `/exit` shows `on_exit`
+    /// when set.
     struct Fake {
         panes: Vec<(String, String, RefCell<String>, RefCell<String>)>,
         sent: RefCell<Vec<(String, Key)>>,
+        script: RefCell<std::collections::VecDeque<(String, String)>>,
+        armed: RefCell<bool>,
+        on_exit: Option<String>,
+        exiting: RefCell<bool>,
+        /// How many `/exit`s end the client.
+        exits: RefCell<u32>,
+    }
+
+    const PROMPT: &str = "────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ⏵⏵ bypass permissions on\n";
+
+    fn screen(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "{}/../foremain-core/tests/fixtures/dialogs/{name}.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
     }
 
     impl Fake {
@@ -762,7 +1185,22 @@ mod tests {
                     })
                     .collect(),
                 sent: RefCell::new(vec![]),
+                script: RefCell::new([("claude".into(), PROMPT.into())].into()),
+                armed: RefCell::new(false),
+                on_exit: None,
+                exiting: RefCell::new(false),
+                exits: RefCell::new(u32::MAX),
             }
+        }
+
+        fn scripted(mut self, screens: &[(&str, String)]) -> Self {
+            self.script = RefCell::new(
+                screens
+                    .iter()
+                    .map(|(fg, t)| ((*fg).to_owned(), t.clone()))
+                    .collect(),
+            );
+            self
         }
     }
 
@@ -789,10 +1227,41 @@ mod tests {
                 .map(|p| p.3.borrow().clone())
         }
         fn send(&self, id: &str, key: &Key) -> Result<(), String> {
-            if *key == Key::Text("/exit".into())
-                && let Some(p) = self.panes.iter().find(|p| p.0 == id)
-            {
-                *p.3.borrow_mut() = "bash".into();
+            let p = self.panes.iter().find(|p| p.0 == id).unwrap();
+            // /exit ends whatever screen the script was walking through.
+            if matches!(key, Key::Text(t) if t == "/exit") {
+                *self.armed.borrow_mut() = false;
+            }
+            match key {
+                Key::Text(t) if t == "/exit" => match &self.on_exit {
+                    Some(_) => *self.exiting.borrow_mut() = true,
+                    None if *self.exits.borrow() > 0 => {
+                        *self.exits.borrow_mut() -= 1;
+                        *p.3.borrow_mut() = "bash".into();
+                    }
+                    None => {}
+                },
+                Key::Enter if *self.exiting.borrow() => {
+                    *self.exiting.borrow_mut() = false;
+                    *p.2.borrow_mut() = self.on_exit.clone().unwrap();
+                }
+                Key::Text(t) if t.contains(" --resume ") => {
+                    *self.armed.borrow_mut() = true;
+                }
+                Key::Enter if *self.armed.borrow() => {
+                    if let Some((fg, text)) = self.script.borrow_mut().pop_front() {
+                        *p.3.borrow_mut() = fg;
+                        *p.2.borrow_mut() = text;
+                    }
+                    if self.script.borrow().is_empty() || *p.3.borrow() == "bash" {
+                        *self.armed.borrow_mut() = false;
+                    }
+                }
+                Key::Enter if self.on_exit.as_deref() == Some(p.2.borrow().as_str()) => {
+                    // "Stay": back at the prompt.
+                    *p.2.borrow_mut() = PROMPT.into();
+                }
+                _ => {}
             }
             self.sent.borrow_mut().push((id.into(), key.clone()));
             Ok(())
@@ -805,6 +1274,9 @@ mod tests {
             tty: tty.into(),
             account: acct.into(),
             busy: false,
+            cwd: "/srv/u/src/app".into(),
+            argv: vec!["claude".into(), "--dangerously-skip-permissions".into()],
+            argv_exact: true,
         }
     }
 
@@ -835,6 +1307,8 @@ mod tests {
             .map(|(_, k)| match k {
                 Key::Escape => "<esc>".to_owned(),
                 Key::Enter => "<enter>".to_owned(),
+                Key::Up => "<up>".to_owned(),
+                Key::Down => "<down>".to_owned(),
                 Key::Text(t) => t.chars().take(40).collect(),
             })
             .collect()
@@ -907,6 +1381,278 @@ mod tests {
             vec![Done::Continued("a".into()), Done::Continued("b".into())]
         );
         assert_eq!(texts(&f).iter().filter(|t| *t == "<esc>").count(), 2);
+    }
+
+    fn moved(f: &Fake) -> Vec<Done> {
+        let l = [live("s1", "/dev/pts/1", "default")];
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        pass(
+            f,
+            &l,
+            &rooms,
+            &mut Memo::default(),
+            &opts(SignIn::PerDirectory),
+        )
+    }
+
+    #[test]
+    fn a_move_answers_the_trust_account_and_share_dialogs_and_reaches_the_prompt() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]).scripted(&[
+            ("claude", screen("folder-trust")),
+            ("claude", screen("other-account")),
+            ("claude", screen("share-confirm")),
+            ("claude", screen("after-copy-prompt")),
+        ]);
+        assert_eq!(
+            moved(&f),
+            vec![Done::Resumed {
+                session_id: "s1".into(),
+                from: "default".into(),
+                to: "army".into()
+            }]
+        );
+        let t = texts(&f);
+        let line = t.iter().position(|x| x.starts_with("export")).unwrap();
+        assert!(
+            f.sent.borrow().iter().any(|(_, k)| matches!(k, Key::Text(x)
+                if x.contains("'--dangerously-skip-permissions' --resume 's1'"))),
+            "{t:?}"
+        );
+        // trust: down, enter; account: down, down, enter; share: up, enter.
+        assert_eq!(
+            t[line + 2..line + 9],
+            [
+                "<down>", "<enter>", "<down>", "<down>", "<enter>", "<up>", "<enter>"
+            ]
+        );
+        assert!(
+            t.iter()
+                .any(|x| x.starts_with("You stopped at a usage limit"))
+        );
+    }
+
+    #[test]
+    fn a_move_that_does_not_reach_a_prompt_is_put_back_on_the_old_account() {
+        // A trust check for a folder that is not the session's own.
+        let other = screen("folder-trust").replace("/srv/u/src/app", "/srv/u");
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+            .scripted(&[("claude", other), ("claude", PROMPT.into())]);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::MovedBack { to, from, why, .. }]
+                if to == "army" && from == "default" && why.contains("not the session's own folder")),
+            "{done:?}"
+        );
+        let resumes: Vec<String> = texts(&f)
+            .into_iter()
+            .filter(|x| x.starts_with("export") || x.starts_with("unset"))
+            .collect();
+        assert_eq!(resumes.len(), 2);
+        assert!(
+            resumes[0].starts_with("export CLAUDE_CONFIG_DIR"),
+            "{resumes:?}"
+        );
+        assert!(
+            resumes[1].starts_with("unset CLAUDE_CONFIG_DIR"),
+            "{resumes:?}"
+        );
+        assert!(line("m", &done[0]).contains("it is back on default"));
+
+        // The new account's projects/ has no such session: back at a shell.
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]).scripted(&[
+            (
+                "bash",
+                "No conversation found with session ID: s1\n$ ".into(),
+            ),
+            ("claude", PROMPT.into()),
+        ]);
+        assert!(matches!(&moved(&f)[..], [Done::MovedBack { .. }]));
+        assert_eq!(f.foreground("%1").as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn a_client_that_does_not_exit_is_never_typed_into() {
+        // The resume lands at a limit menu and /exit does not end it: no
+        // put-back line is typed into the running client.
+        let mut f = Fake::new(&[("%1", "/dev/pts/1", MENU)]).scripted(&[("claude", MENU.into())]);
+        f.exits = RefCell::new(1);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("did not exit")),
+            "{done:?}"
+        );
+        let resumes = texts(&f)
+            .iter()
+            .filter(|x| x.starts_with("export") || x.starts_with("unset"))
+            .count();
+        assert_eq!(resumes, 1);
+    }
+
+    #[test]
+    fn an_unknown_screen_after_the_resume_is_not_a_prompt() {
+        let login = "Select login method:\n\n ❯ 1. Claude account\n   2. Console account\n\n Enter to confirm · Esc to cancel\n";
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+            .scripted(&[("claude", login.into()), ("claude", PROMPT.into())]);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::MovedBack { why, .. }] if why.contains("no input prompt")),
+            "{done:?}"
+        );
+        // The continue text went only to the session back at its prompt.
+        assert_eq!(
+            texts(&f)
+                .iter()
+                .filter(|x| x.starts_with("You stopped at a usage limit"))
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_move_and_put_back_that_both_fail_end_failed() {
+        let gone = "No conversation found with session ID: s1\n$ ";
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+            .scripted(&[("bash", gone.into()), ("bash", gone.into())]);
+        let done = moved(&f);
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("failed too")),
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_flag_leaves_the_session_untouched() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "--tools", "Bash"].map(String::from).to_vec();
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let done = pass(
+            &f,
+            &[l],
+            &rooms,
+            &mut Memo::default(),
+            &opts(SignIn::PerDirectory),
+        );
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e, _)] if e.contains("--tools")),
+            "{done:?}"
+        );
+        assert!(f.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_move_failing_for_the_same_reason_asks_once_per_interval() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "--tools", "Bash"].map(String::from).to_vec();
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let mut memo = Memo::default();
+        let mut o = opts(SignIn::PerDirectory);
+        let asks = |d: &[Done]| {
+            d.iter()
+                .filter(|d| matches!(d, Done::Failed(_, _, true)))
+                .count()
+        };
+        assert_eq!(asks(&pass(&f, &[l.clone()], &rooms, &mut memo, &o)), 1);
+        o.now += ACT_AGAIN_SECS + 1;
+        let again = pass(&f, &[l.clone()], &rooms, &mut memo, &o);
+        assert!(
+            matches!(&again[..], [Done::Failed(_, _, false)]),
+            "{again:?}"
+        );
+        o.now += ASK_AGAIN_SECS;
+        assert_eq!(asks(&pass(&f, &[l], &rooms, &mut memo, &o)), 1);
+    }
+
+    #[test]
+    fn a_move_put_back_again_asks_once_per_interval() {
+        let mut memo = Memo::default();
+        let mut o = opts(SignIn::PerDirectory);
+        let l = [live("s1", "/dev/pts/1", "default")];
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let back = |o: &Opts, memo: &mut Memo| {
+            let other = screen("folder-trust").replace("/srv/u/src/app", "/srv/u");
+            let f = Fake::new(&[("%1", "/dev/pts/1", MENU)])
+                .scripted(&[("claude", other), ("claude", PROMPT.into())]);
+            let done = pass(&f, &l, &rooms, memo, o);
+            match &done[..] {
+                [Done::MovedBack { ask, .. }] => *ask,
+                _ => panic!("{done:?}"),
+            }
+        };
+        assert!(back(&o, &mut memo), "the first move put back asks");
+        o.now += ACT_AGAIN_SECS + 1;
+        assert!(!back(&o, &mut memo), "asked again within ASK_AGAIN_SECS");
+        o.now += ASK_AGAIN_SECS;
+        assert!(back(&o, &mut memo), "asks again after ASK_AGAIN_SECS");
+    }
+
+    #[test]
+    fn a_command_line_read_from_ps_with_a_value_is_not_moved() {
+        let f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        let mut l = live("s1", "/dev/pts/1", "default");
+        l.argv = ["claude", "-n", "my", "lane"].map(String::from).to_vec();
+        l.argv_exact = false;
+        let rooms = [room("default", 100.0, 1), room("army", 6.0, 0)];
+        let done = pass(
+            &f,
+            &[l],
+            &rooms,
+            &mut Memo::default(),
+            &opts(SignIn::PerDirectory),
+        );
+        assert!(
+            matches!(&done[..], [Done::Failed(_, e, true)] if e.contains("read from ps")),
+            "{done:?}"
+        );
+        assert!(f.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_session_with_background_work_stays_at_its_prompt() {
+        let mut f = Fake::new(&[("%1", "/dev/pts/1", MENU)]);
+        f.on_exit = Some(screen("background-work"));
+        let done = moved(&f);
+        // Stopped at its limit: deferred, and a person is asked once.
+        assert_eq!(
+            done,
+            vec![Done::Deferred("s1".into(), "default".into(), true)]
+        );
+        let t = texts(&f);
+        // "Stay", the third option; no resume line.
+        assert_eq!(t[t.len() - 3..], ["<down>", "<down>", "<enter>"]);
+        assert!(
+            !t.iter()
+                .any(|x| x.starts_with("export") || x.starts_with("unset"))
+        );
+        assert_eq!(f.foreground("%1").as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn a_move_only_goes_to_an_account_sharing_the_sessions_projects() {
+        let rooms = [
+            room("default", 100.0, 1),
+            room("army", 6.0, 0),
+            room("gov", 1.0, 0),
+            room("new", 0.0, 0),
+        ];
+        let projects = |d: &str| match d {
+            "/h/.claude-acct-default" | "/h/.claude-acct-army" => {
+                Some("/h/.claude/projects".into())
+            }
+            "/h/.claude-acct-gov" => Some("/h/.claude-acct-gov/projects".into()),
+            _ => None,
+        };
+        let names = |r: Vec<Room>| r.into_iter().map(|r| r.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(rooms_sharing(&rooms, "default", projects)),
+            ["default", "army", "new"]
+        );
+        assert_eq!(
+            names(rooms_sharing(&rooms, "gov", projects)),
+            ["gov", "new"]
+        );
+        assert_eq!(names(rooms_sharing(&rooms, "other", projects)).len(), 4);
     }
 
     #[test]
