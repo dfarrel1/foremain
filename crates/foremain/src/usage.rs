@@ -166,8 +166,9 @@ impl Call {
 }
 
 /// What a call did, read from the tool it asked for (design 24.5). Work:
-/// edit, read (also read-only shell: cat, grep, rg, sed -n, head, tail, ls,
-/// find without -exec or -delete, wc), build-test. Overhead: wait, ci-poll, git-pr, messaging,
+/// edit (also `sed -i`), read (also read-only shell: cat, grep, rg, sed,
+/// awk, jq, head, tail, ls, find without -exec or -delete, wc and the like),
+/// build-test. Overhead: wait, ci-poll, git-pr, messaging,
 /// status, tooling. Neither, shown on their own: remote (ssh, scp, rsync,
 /// curl, wget) and shell-unclassified (any other shell command). A shell
 /// command is never work by default.
@@ -240,8 +241,10 @@ impl Activity {
         }
     }
 
-    /// Classify one shell command by its first real command: leading
-    /// `cd <dir>`, `export` and `VAR=value` segments and words are skipped.
+    /// Classify one shell command by its first real program
+    /// ([`first_command`]). Reading code from the shell counts as reading, as
+    /// the Read tool does; `sed -i` and `awk -i inplace` change files and
+    /// count as editing.
     pub fn of_shell(cmd: &str) -> Activity {
         let (first, word) = first_command(cmd);
         let has = |s: &str| first.contains(s);
@@ -254,12 +257,20 @@ impl Activity {
                 Activity::CiPoll
             }
             "git" | "gh" => Activity::GitPr,
-            // Reading code from the shell counts as reading, like the Read tool.
-            "cat" | "grep" | "rg" | "head" | "tail" | "ls" | "wc" => Activity::Read,
-            "sed" if has(" -n") && !has(" -i") => Activity::Read,
+            "sed" if has(" -i") => Activity::Edit,
+            "awk" if has("-i inplace") => Activity::Edit,
+            "cat" | "grep" | "rg" | "head" | "tail" | "ls" | "wc" | "sed" | "awk" | "jq"
+            | "cut" | "sort" | "uniq" | "diff" | "cmp" | "stat" | "file" | "tree" | "less"
+            | "nl" | "column" | "comm" | "xxd" | "od" | "readlink" | "realpath" | "du" => {
+                Activity::Read
+            }
             "find" if !has("-exec") && !has("-delete") => Activity::Read,
+            "python3" | "python" if has("-m pytest") || has("-m unittest") => Activity::BuildTest,
             "cargo" | "npm" | "pnpm" | "yarn" | "make" | "pytest" | "go" | "tsc" | "rustc"
-            | "node" | "deno" | "bun" | "mvn" | "gradle" | "just" => Activity::BuildTest,
+            | "node" | "deno" | "bun" | "mvn" | "gradle" | "just" | "bats" | "shellcheck"
+            | "ruff" | "mypy" | "actionlint" | "golangci-lint" | "gofmt" | "rustfmt" => {
+                Activity::BuildTest
+            }
             _ => Activity::ShellUnclassified,
         }
     }
@@ -289,21 +300,59 @@ impl Activity {
     }
 }
 
-/// The first real command of a shell command line and its program: leading
-/// `cd <dir>`, `export` and `VAR=value` segments and words are skipped, and
-/// the wrappers `timeout <n>`, `nohup`, `time`, `env`, `nice`, `sudo` and
-/// `exec` are looked through (`timeout 900 cargo test` runs `cargo`).
+/// Words that start no program of their own: shell syntax around a command,
+/// and commands that only set up the shell. A segment beginning with one of
+/// them is skipped, and the next segment is classed.
+const SETUP: &[&str] = &[
+    "cd", "export", "set", "unset", "local", "trap", "shopt", "source", ".", "for", "case", "done",
+    "fi", "esac", "}", ")", "[", "[[", "test", ":", "true", "false", "exit", "return",
+];
+
+/// Keywords that open a body or a condition: `do cat f` and `if grep -q x f`
+/// are classed by the command after the keyword.
+const OPENERS: &[&str] = &["do", "then", "else", "elif", "if", "{", "(", "!"];
+
+/// The segment's command with opening keywords removed, or `None` when the
+/// segment runs no program worth classing: empty, a comment, set-up (`cd`,
+/// `export`, assignments, a loop header), a test, or an `echo` or `printf`
+/// label that neither pipes nor writes a file. `NAME=$(command)` is the
+/// command it substitutes.
+fn segment_command(seg: &str) -> Option<&str> {
+    let mut p = seg.trim();
+    while let Some(w) = p.split_whitespace().next()
+        && OPENERS.contains(&w)
+    {
+        p = p[w.len()..].trim_start();
+    }
+    if let Some(eq) = p.find("=$(")
+        && is_assignment(&p[..=eq])
+    {
+        p = p[eq + 3..].trim();
+    }
+    let first = p.split_whitespace().next()?;
+    if first.starts_with('#')
+        || SETUP.contains(&first)
+        || p.split_whitespace().all(is_assignment)
+        || (matches!(first, "echo" | "printf") && !p.contains('|') && !p.contains('>'))
+    {
+        return None;
+    }
+    Some(p)
+}
+
+/// The first real command of a shell command line and its program. The line
+/// is split at newlines, `;`, `&&` and `||`; set-up segments, comments and
+/// labels are skipped ([`segment_command`]); the wrappers `timeout <n>`,
+/// `nohup`, `time`, `env`, `nice`, `sudo` and `exec` and leading `NAME=value`
+/// words are looked through (`timeout 900 cargo test` runs `cargo`); the
+/// program is its file name (`/usr/bin/grep` is `grep`).
 pub fn first_command(cmd: &str) -> (&str, &str) {
     let first = cmd
-        .split("&&")
-        .flat_map(|p| p.split(';'))
-        .map(str::trim)
-        .find(|p| {
-            !p.is_empty()
-                && !p.starts_with("cd ")
-                && !p.starts_with("export ")
-                && !p.split_whitespace().all(is_assignment)
-        })
+        .split('\n')
+        .flat_map(|l| l.split(';'))
+        .flat_map(|p| p.split("&&"))
+        .flat_map(|p| p.split("||"))
+        .find_map(segment_command)
         .unwrap_or("");
     // Wrappers run the command after them: `timeout 900 cargo test` is a test.
     let mut words = first.split_whitespace().peekable();
@@ -322,7 +371,8 @@ pub fn first_command(cmd: &str) -> (&str, &str) {
             _ => break,
         }
     }
-    let word = words.next().unwrap_or("");
+    let word = words.next().unwrap_or("").trim_end_matches(')');
+    let word = word.rsplit('/').next().unwrap_or(word);
     (first, word)
 }
 
@@ -1124,11 +1174,7 @@ mod tests {
             ),
             ("Bash", r#"{"command":"cat file.rs"}"#, "read"),
             ("Bash", r#"{"command":"sed -n 1,20p a.rs"}"#, "read"),
-            (
-                "Bash",
-                r#"{"command":"sed -i s/a/b/ a.rs"}"#,
-                "shell-unclassified",
-            ),
+            ("Bash", r#"{"command":"sed -i s/a/b/ a.rs"}"#, "edit"),
             ("Bash", r#"{"command":"find . -name x"}"#, "read"),
             (
                 "Bash",
@@ -1170,6 +1216,38 @@ mod tests {
             r.contains("billing map (design 24.4) is not set") || r.contains("billing map"),
             "{r}"
         );
+    }
+
+    #[test]
+    fn shell_commands_are_classed_by_the_program_they_run() {
+        let cases = [
+            ("cd /w\ngit status", Activity::GitPr),
+            ("# what is open\ngh pr list", Activity::GitPr),
+            ("for f in a b; do cat $f; done", Activity::Read),
+            (
+                "for n in 1 2\ndo\n  grep -n x f$n\ndone | sort",
+                Activity::Read,
+            ),
+            ("if [ -f x ]; then cargo test; fi", Activity::BuildTest),
+            ("if grep -q x f; then echo y; fi", Activity::Read),
+            ("echo '== logs'; tail -n 50 log", Activity::Read),
+            ("F=/tmp/x; jq -r .a $F | head", Activity::Read),
+            ("awk '{print $1}' f | sort | uniq -c", Activity::Read),
+            ("sed 's/a/b/' f", Activity::Read),
+            ("sed -i '' 's/a/b/' f", Activity::Edit),
+            ("/usr/bin/grep -r x .", Activity::Read),
+            ("python3 -m pytest -q tests", Activity::BuildTest),
+            ("python3 x.py", Activity::ShellUnclassified),
+            ("echo hi > f.txt", Activity::ShellUnclassified),
+            ("set -e\nbats tests/a.bats", Activity::BuildTest),
+            ("cd x || exit 1\nmake", Activity::BuildTest),
+            ("while true; do sleep 5; done", Activity::Wait),
+            ("S=$(gh pr list --json number)", Activity::GitPr),
+            ("N=$(wc -l < f)", Activity::Read),
+        ];
+        for (cmd, want) in cases {
+            assert_eq!(Activity::of_shell(cmd), want, "{cmd:?}");
+        }
     }
 
     #[test]
