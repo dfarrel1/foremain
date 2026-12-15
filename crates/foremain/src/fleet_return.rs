@@ -248,12 +248,29 @@ fn snapshot(dir: &Path, machine: &str, head: &str) -> Result<Option<Snapshot>, S
         .lines()
         .map(str::to_owned)
         .collect();
+        // Only a file the commit at `head` does not have is left out, as a
+        // checkpoint leaves out only untracked files: dropping a tracked
+        // one would make the rescue commit delete it.
+        let added = git(
+            dir,
+            &[
+                "diff",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "--diff-filter=A",
+                head,
+            ],
+            &env,
+        )?;
+        let added: BTreeSet<&str> = added.lines().collect();
         let mut carried = Vec::new();
         let mut left_out = Vec::new();
         for f in changed {
-            let size = std::fs::metadata(dir.join(&f)).map_or(0, |m| m.len());
-            if crate::sessions::checkpoint::looks_secret(&f)
-                || size > crate::sessions::checkpoint::MAX_FILE_BYTES
+            let size = std::fs::symlink_metadata(dir.join(&f)).map_or(0, |m| m.len());
+            if added.contains(f.as_str())
+                && (crate::sessions::checkpoint::looks_secret(&f)
+                    || size > crate::sessions::checkpoint::MAX_FILE_BYTES)
             {
                 git(
                     dir,
@@ -616,4 +633,50 @@ fn post(ctx: &crate::sessions::ctx::Ctx, to: &[String], msg: &str) -> bool {
         ..Default::default()
     };
     foremain_bus::ops::post(&opened.bus, &opened.identity, &o).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(dir: &Path, args: &[&str]) -> String {
+        git(dir, args, &[]).unwrap()
+    }
+
+    #[test]
+    fn a_rescue_carries_tracked_files_named_like_secrets_and_leaves_out_new_ones() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        run(dir, &["init", "-q"]);
+        std::fs::create_dir(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/token.rs"), "pub const A: u8 = 1;\n").unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "mod token;\n").unwrap();
+        run(dir, &["add", "-A"]);
+        run(
+            dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        );
+        let head = run(dir, &["rev-parse", "HEAD"]);
+        std::fs::write(dir.join("src/token.rs"), "pub const A: u8 = 2;\n").unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "mod token;\nmod more;\n").unwrap();
+        std::fs::write(dir.join("api-token.txt"), "not for a rescue\n").unwrap();
+
+        let (sha, carried, left_out) = snapshot(dir, "host-c", &head).unwrap().unwrap();
+
+        assert_eq!(carried, ["src/lib.rs", "src/token.rs"]);
+        assert_eq!(left_out, ["api-token.txt"]);
+        let status = run(dir, &["diff", "--name-status", &head, &sha]);
+        assert_eq!(status, "M\tsrc/lib.rs\nM\tsrc/token.rs", "{status}");
+    }
 }
