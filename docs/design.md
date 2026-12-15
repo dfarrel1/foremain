@@ -1858,9 +1858,9 @@ Schema `usage-call.v1`, one line per model call:
 
 | Class | Group | From |
 |---|---|---|
-| `edit` | work | Edit, Write, MultiEdit, NotebookEdit |
-| `read` | work | Read, Grep, Glob, LS, WebFetch, WebSearch; a read-only shell command: `cat`, `grep`, `rg`, `sed -n` (without `-i`), `head`, `tail`, `ls`, `find` (without `-exec` or `-delete`), `wc`, so one way of reading code scores the same as another |
-| `build-test` | work | a shell command whose program is a build or test tool: `cargo`, `npm`, `pnpm`, `yarn`, `make`, `just`, `pytest`, `go`, `tsc`, `rustc`, `node`, `deno`, `bun`, `mvn`, `gradle` |
+| `edit` | work | Edit, Write, MultiEdit, NotebookEdit; `sed -i`, `awk -i inplace` |
+| `read` | work | Read, Grep, Glob, LS, WebFetch, WebSearch; a read-only shell command: `cat`, `grep`, `rg`, `sed` and `awk` (without in-place editing), `jq`, `cut`, `sort`, `uniq`, `diff`, `cmp`, `head`, `tail`, `ls`, `wc`, `stat`, `file`, `tree`, `less`, `nl`, `column`, `comm`, `xxd`, `od`, `readlink`, `realpath`, `du`, `find` (without `-exec` or `-delete`), so one way of reading code scores the same as another |
+| `build-test` | work | a shell command whose program is a build or test tool: `cargo`, `npm`, `pnpm`, `yarn`, `make`, `just`, `pytest`, `go`, `tsc`, `rustc`, `node`, `deno`, `bun`, `mvn`, `gradle`, `bats`, `shellcheck`, `ruff`, `mypy`, `actionlint`, `golangci-lint`, `gofmt`, `rustfmt`; `python -m pytest`, `python -m unittest` |
 | `git-pr` | overhead | a shell command whose program is `git` or `gh` (except the CI polls below) |
 | `ci-poll` | overhead | `gh pr checks`, `gh run …`, `gh pr view`, anything with `--watch` |
 | `wait` | overhead | `sleep`, `until`, `while`, `wait`; Monitor, TaskOutput, TaskStop |
@@ -1870,7 +1870,7 @@ Schema `usage-call.v1`, one line per model call:
 | `remote` | other | a shell command whose program is `ssh`, `scp`, `rsync`, `curl` or `wget` |
 | `shell-unclassified` | other | any other shell command |
 
-A shell command is classed by its first real program: leading `cd <dir>`, `export` and `NAME=value` segments and words are skipped, and the wrappers `timeout <n>`, `nohup`, `time`, `env`, `nice`, `sudo` and `exec` are looked through. A shell command is never work by default. `remote` and `shell-unclassified` are shown on their own, and the summary gives work, overhead and other as shares of weighted tokens.
+A shell command is classed by its first real program. The command is split at newlines, `;`, `&&` and `||`. Segments that run no program of their own are skipped: comments, `cd`, `export`, `set`, `unset`, `local`, `trap`, `shopt`, `source`, loop and `case` headers, closing words (`done`, `fi`, `esac`), tests (`[`, `[[`, `test`, `true`, `false`, `:`), `exit`, `return`, `NAME=value` assignments, and an `echo` or `printf` that neither pipes nor writes a file. The keywords `do`, `then`, `else`, `elif`, `if`, `{`, `(` and `!` are looked past, so `for f in *; do cat $f; done` is a read. `NAME=$(command)` is classed by the command it substitutes. The wrappers `timeout <n>`, `nohup`, `time`, `env`, `nice`, `sudo` and `exec` and leading `NAME=value` words are looked through, and the program is its file name (`/usr/bin/grep` is `grep`). A shell command is never work by default. `remote` and `shell-unclassified` are shown on their own, and the summary gives work, overhead and other as shares of weighted tokens.
 
 The model and its arithmetic live in `foremain-core` with no I/O, so `foremain usage`, `foremain lens` and the phone page compute one result: `summarize(lines, window)` (totals per day, session, model, harness, tier and billing, cache-read share, metered share), `retrospective(lines, …)` (the rows of `usage retro` that need only the ledger) and `check_cost_rule(line)` (a `metered` call with no explicit allowance in the user config is a violation, reported by `usage retro` and as a notice at the next `prompt.submit`). The readers that fill the ledger from each harness's record live in `foremain-adapters`. No price is stored; a metered line's cost is computed at report time from a price table the person supplies. Harness rate-limit snapshots (Codex `rate_limits`) go in `usage-limit.v1` lines in the same file, so the summary can show how much of a flat-rate allocation a window has used.
 
