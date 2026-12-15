@@ -91,11 +91,29 @@ pub const ACT_AGAIN_SECS: i64 = 600;
 /// Seconds before the same account's sign-in ask is raised again.
 pub const ASK_AGAIN_SECS: i64 = 6 * 3600;
 
+/// An account with live sessions at this percent of a window, and no other
+/// account they could move to, is asked about once, before its limit
+/// (design 31.9).
+pub const EARLY_ASK_PCT: f64 = 80.0;
+
 /// One thing a pass did, for the bus and the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
     /// A session continued on the signed-in account.
     Continued(String),
+    /// An account is nearly full and its sessions have nowhere to move: a
+    /// person is asked to sign in to another account before the limit.
+    EarlyAsk {
+        /// The account.
+        account: String,
+        /// Its fullest window's used percent.
+        used: u32,
+        /// Live sessions on it.
+        sessions: usize,
+        /// The machine's sign-in is shared: the remedy is `/login`, not
+        /// another account directory.
+        shared: bool,
+    },
     /// A session resumed or moved to another account.
     Resumed {
         /// Session id.
@@ -413,6 +431,37 @@ pub fn rooms_sharing(
         .collect()
 }
 
+/// Accounts at [`EARLY_ASK_PCT`] or more, not yet full, with live
+/// sessions and no other account they could move to: none below the
+/// ceiling and the lane cap among the accounts sharing their `projects/`
+/// ([`rooms_sharing`]); with a shared sign-in there is never one.
+pub fn early_asks(
+    rooms: &[Room],
+    sign_in: SignIn,
+    policy: &Policy,
+    projects: impl Fn(&str) -> Option<std::path::PathBuf> + Copy,
+) -> Vec<(String, f64, usize)> {
+    rooms
+        .iter()
+        .filter(|r| r.sessions > 0 && !r.maxed)
+        .filter_map(|r| {
+            r.used_percent
+                .filter(|u| *u >= EARLY_ASK_PCT)
+                .map(|u| (r, u))
+        })
+        .filter(|(r, _)| {
+            sign_in == SignIn::Shared
+                || !rooms_sharing(rooms, &r.name, projects).iter().any(|o| {
+                    o.name != r.name
+                        && !o.maxed
+                        && o.sessions < policy.lane_cap
+                        && o.used_percent.is_some_and(|u| u < policy.ceiling)
+                })
+        })
+        .map(|(r, u)| (r.name.clone(), u, r.sessions))
+        .collect()
+}
+
 /// Plan each group of sessions whose accounts share one `projects/` with
 /// only the rooms of that group ([`rooms_sharing`]).
 fn plan_by_projects(lanes: Vec<Lane>, rooms: &[Room], o: &Opts, has_room: bool) -> Vec<Action> {
@@ -452,6 +501,31 @@ fn mark_ask(done: &mut Done, memo: &mut Memo, o: &Opts) {
     if *ask {
         memo.asked.insert(key, o.now);
     }
+}
+
+/// The early asks a pass raises: [`early_asks`], each account at most
+/// once per [`ASK_AGAIN_SECS`].
+fn early_done(rooms: &[Room], memo: &mut Memo, o: &Opts) -> Vec<Done> {
+    let mut out = Vec::new();
+    for (account, used, sessions) in early_asks(rooms, o.sign_in, &o.policy, projects_of) {
+        let key = format!("early:{account}");
+        if memo
+            .asked
+            .get(&key)
+            .is_some_and(|t| o.now - t < ASK_AGAIN_SECS)
+        {
+            continue;
+        }
+        memo.asked.insert(key, o.now);
+        out.push(Done::EarlyAsk {
+            account,
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            used: used.round() as u32,
+            sessions,
+            shared: o.sign_in == SignIn::Shared,
+        });
+    }
+    out
 }
 
 /// Each session's pane id and whether a limit menu is open in it.
@@ -576,6 +650,7 @@ pub fn pass(p: &dyn Panes, live: &[Live], rooms: &[Room], memo: &mut Memo, o: &O
             }
         }
     }
+    out.extend(early_done(rooms, memo, o));
     out
 }
 
@@ -594,6 +669,22 @@ pub fn line(machine: &str, d: &Done) -> String {
         } => format!(
             "limit recovery on {machine}: session {} moved from account {from} to {to} and continued",
             short(session_id)
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+            shared: false,
+        } => format!(
+            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s) and no other account has room; add one (foremain sessions accounts add <name>) before it fills and the keeper moves sessions there"
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+            shared: true,
+        } => format!(
+            "limit recovery on {machine}: account {account} is at {used}% with {sessions} session(s); sign in to another account (/login) before it fills and the keeper continues the sessions there"
         ),
         Done::Ask { from, waiting } => format!(
             "limit recovery on {machine}: account {from} is full and {} session(s) wait; sign in to another account (/login) and the keeper continues them",
@@ -760,6 +851,7 @@ pub fn spans(
                 resumes.push((session_id.clone(), from.clone(), to.clone(), "resume"));
             }
             Done::Ask { waiting, .. } => waiting.iter().for_each(|s| stop(s, "ask", false)),
+            Done::EarlyAsk { .. } => {}
             Done::Waiting(s, _) => stop(s, "wait", false),
             Done::Failed(s, _, _) => stop(s, "failed", true),
             Done::MovedBack { session_id, .. } => stop(session_id, "moved-back", true),
@@ -946,105 +1038,135 @@ pub fn policy_words(c: &foremain_core::user_config::UserConfig) -> Vec<String> {
         })
 }
 
-/// The ask a pass's result raises, if any.
-fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
-    let session_ask =
-        |session_id: &str, title: String, why: String, options: Vec<String>, if_silent: &str| {
-            let r = foremain_core::ask::Raise {
-                harness: "claude-code".into(),
+/// The early ask's title ending, what to do, and the option that says it
+/// was done. With a shared sign-in the keeper never moves a session, so the
+/// remedy is `/login`; otherwise another account directory.
+pub fn early_ask_text(shared: bool) -> (&'static str, &'static str, &'static str) {
+    if shared {
+        (
+            "sign in to another account before the limit",
+            "Sign in to another account (/login) before the limit, and the keeper continues the sessions there.",
+            "signed in",
+        )
+    } else {
+        (
+            "its sessions have nowhere to move",
+            "No other signed-in account has room. Add one (foremain sessions accounts add <name>) before the limit, and the keeper moves sessions there.",
+            "added an account",
+        )
+    }
+}
+
+/// The text of the ask one result raises.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AskText {
+    /// The session it is about; empty for an account.
+    pub session_id: String,
+    /// One line.
+    pub title: String,
+    /// What happened and what to do.
+    pub why: String,
+    /// The answers offered.
+    pub options: Vec<String>,
+    /// What happens when nobody answers.
+    pub if_silent: String,
+}
+
+/// The ask a pass's result raises on `machine`, if any.
+pub fn ask_text(machine: &str, d: &Done) -> Option<AskText> {
+    let short = |s: &str| s.chars().take(8).collect::<String>();
+    let ask =
+        |session_id: &str, title: String, why: String, options: [&str; 2], if_silent: String| {
+            Some(AskText {
                 session_id: session_id.to_owned(),
-                session: "limit recovery".into(),
-                machine: ctx.machine.clone(),
-                repo: None,
                 title,
                 why,
-                options,
-                if_silent: if_silent.into(),
-                attribution: foremain_core::team::Attribution::default(),
-                route: "self".into(),
-            };
-            if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-                eprintln!("keeper: limit recovery ask: {e}");
-            }
+                options: options.map(str::to_owned).to_vec(),
+                if_silent,
+            })
         };
-    let short: String = match d {
-        Done::Failed(s, _, _) | Done::Deferred(s, _, _) => s.chars().take(8).collect(),
-        _ => String::new(),
-    };
-    if let Done::Failed(s, e, true) = d {
-        session_ask(
-            s,
-            format!("Session {short} on {} was not recovered", ctx.machine),
-            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
-            vec!["resumed by hand".into(), "leave it".into()],
-            "the session stays where it is",
-        );
-    }
-    if let Done::Deferred(s, from, true) = d {
-        session_ask(
-            s,
+    match d {
+        Done::Ask { from, waiting } => ask(
+            waiting.first().map_or("", String::as_str),
+            format!("Account {from} is full on {machine}: sign in to another account (/login)"),
             format!(
-                "Session {short} on {} is at its limit on account {from} and has background work running",
-                ctx.machine
-            ),
-            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
-            vec!["stopped the work".into(), "wait for the reset".into()],
-            "the session waits for its reset",
-        );
-    }
-    if let Done::Ask { from, waiting } = d {
-        let r = foremain_core::ask::Raise {
-            harness: "claude-code".into(),
-            session_id: waiting.first().cloned().unwrap_or_default(),
-            session: "limit recovery".into(),
-            machine: ctx.machine.clone(),
-            repo: None,
-            title: format!(
-                "Account {from} is full on {}: sign in to another account (/login)",
-                ctx.machine
-            ),
-            why: format!(
                 "{} session(s) wait at the limit. Once the signed-in account has room, the keeper closes each limit menu and sends continue. It never chooses usage credits.",
                 waiting.len()
             ),
-            options: vec!["signed in".into(), "wait for the reset".into()],
-            if_silent: "the sessions wait for the reset".into(),
-            attribution: foremain_core::team::Attribution::default(),
-            route: "self".into(),
-        };
-        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-            eprintln!("keeper: limit recovery ask: {e}");
-        }
-    }
-    if let Done::MovedBack {
-        session_id,
-        from,
-        to,
-        why,
-        ask: true,
-    } = d
-    {
-        let r = foremain_core::ask::Raise {
-            harness: "claude-code".into(),
-            session_id: session_id.clone(),
-            session: "limit recovery".into(),
-            machine: ctx.machine.clone(),
-            repo: None,
-            title: format!(
-                "A session on {} could not move from account {from} to {to}",
-                ctx.machine
-            ),
-            why: format!(
+            ["signed in", "wait for the reset"],
+            "the sessions wait for the reset".into(),
+        ),
+        Done::MovedBack {
+            session_id,
+            from,
+            to,
+            why,
+            ask: true,
+        } => ask(
+            session_id,
+            format!("A session on {machine} could not move from account {from} to {to}"),
+            format!(
                 "It is back on {from} at its prompt. The move stopped at: {why}. Move it by hand, or leave it on {from}."
             ),
-            options: vec!["moved by hand".into(), "leave it".into()],
-            if_silent: format!("the session stays on {from}"),
-            attribution: foremain_core::team::Attribution::default(),
-            route: "self".into(),
-        };
-        if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
-            eprintln!("keeper: limit recovery ask: {e}");
+            ["moved by hand", "leave it"],
+            format!("the session stays on {from}"),
+        ),
+        Done::Failed(s, e, true) => ask(
+            s,
+            format!("Session {} on {machine} was not recovered", short(s)),
+            format!("{e}. Look at its terminal; resume it by hand: foremain sessions open {s}"),
+            ["resumed by hand", "leave it"],
+            "the session stays where it is".into(),
+        ),
+        Done::Deferred(s, from, true) => ask(
+            s,
+            format!(
+                "Session {} on {machine} is at its limit on account {from} and has background work running",
+                short(s)
+            ),
+            "The keeper does not move a session whose background work is running: moving that work to the background keeps the session running there, and a resume on another account is then refused. Stop the work (or let it finish) and the keeper moves the session at its next pass.".into(),
+            ["stopped the work", "wait for the reset"],
+            "the session waits for its reset".into(),
+        ),
+        Done::EarlyAsk {
+            account,
+            used,
+            sessions,
+            shared,
+        } => {
+            let (title_end, why_do, done_option) = early_ask_text(*shared);
+            ask(
+                "",
+                format!("Account {account} is at {used}% on {machine}: {title_end}"),
+                format!("{sessions} session(s) run on it. {why_do} It never chooses usage credits."),
+                [done_option, "wait for the reset"],
+                "the sessions stop at the limit and wait for the reset".into(),
+            )
         }
+        _ => None,
+    }
+}
+
+/// Raise the ask a pass's result calls for ([`ask_text`]).
+fn raise_ask(ctx: &super::ctx::Ctx, d: &Done) {
+    let Some(a) = ask_text(&ctx.machine, d) else {
+        return;
+    };
+    let r = foremain_core::ask::Raise {
+        harness: "claude-code".into(),
+        session_id: a.session_id,
+        session: "limit recovery".into(),
+        machine: ctx.machine.clone(),
+        repo: None,
+        title: a.title,
+        why: a.why,
+        options: a.options,
+        if_silent: a.if_silent,
+        attribution: foremain_core::team::Attribution::default(),
+        route: "self".into(),
+    };
+    if let Err(e) = super::asks::raise(&ctx.asks(), &r, ctx.now * 1000) {
+        eprintln!("keeper: limit recovery ask: {e}");
     }
 }
 
@@ -1653,6 +1775,98 @@ mod tests {
             ["gov", "new"]
         );
         assert_eq!(names(rooms_sharing(&rooms, "other", projects)).len(), 4);
+    }
+
+    #[test]
+    fn a_nearly_full_account_with_nowhere_to_go_is_asked_about_once_early() {
+        let none = |_: &str| None;
+        let p = Policy::default();
+        // Another account has room: no ask.
+        let rooms = [room("default", 82.0, 3), room("army", 10.0, 0)];
+        assert_eq!(early_asks(&rooms, SignIn::PerDirectory, &p, none), []);
+        // Every other account is past the ceiling, or keeps its own projects/.
+        let rooms = [
+            room("default", 82.0, 3),
+            room("army", 91.0, 1),
+            room("gov", 0.0, 0),
+        ];
+        let split = |d: &str| {
+            Some(std::path::PathBuf::from(if d.ends_with("gov") {
+                "/b"
+            } else {
+                "/a"
+            }))
+        };
+        assert_eq!(
+            early_asks(&rooms, SignIn::PerDirectory, &p, split),
+            // army can still move to default (82% is under the ceiling).
+            [("default".to_owned(), 82.0, 3)]
+        );
+        // Under 80%, or with no sessions: no ask.
+        let rooms = [room("default", 79.0, 3), room("idle", 85.0, 0)];
+        assert_eq!(early_asks(&rooms, SignIn::Shared, &p, none), []);
+        // A shared sign-in has no other account to move to.
+        let rooms = [room("default", 80.0, 2)];
+        assert_eq!(early_asks(&rooms, SignIn::Shared, &p, none).len(), 1);
+        // pass raises it once per ASK_AGAIN_SECS.
+        let f = Fake::new(&[]);
+        let mut memo = Memo::default();
+        let o = opts(SignIn::Shared);
+        let done = pass(&f, &[], &rooms, &mut memo, &o);
+        assert_eq!(
+            done,
+            vec![Done::EarlyAsk {
+                account: "default".into(),
+                used: 80,
+                sessions: 2,
+                shared: true
+            }]
+        );
+        // A shared sign-in: /login, never another account directory.
+        let shared = line("m", &done[0]);
+        assert!(shared.contains("(/login) before it fills"), "{shared}");
+        assert!(!shared.contains("accounts add"), "{shared}");
+        assert!(early_ask_text(true).1.contains("/login"));
+        assert_eq!(early_ask_text(true).2, "signed in");
+        let per_dir = line(
+            "m",
+            &Done::EarlyAsk {
+                account: "default".into(),
+                used: 80,
+                sessions: 2,
+                shared: false,
+            },
+        );
+        assert!(per_dir.contains("accounts add"), "{per_dir}");
+        assert!(!early_ask_text(false).1.contains("/login"));
+        // The asks: one per kind that needs a person, none otherwise.
+        let a = ask_text("m", &done[0]).unwrap();
+        assert!(
+            a.title.contains("/login") || a.why.contains("/login"),
+            "{a:?}"
+        );
+        assert_eq!(a.options, ["signed in", "wait for the reset"]);
+        let failed = ask_text(
+            "m",
+            &Done::Failed("s1".into(), "no input prompt".into(), true),
+        )
+        .unwrap();
+        assert!(
+            failed.why.contains("foremain sessions open s1"),
+            "{failed:?}"
+        );
+        assert!(ask_text("m", &Done::Deferred("s1".into(), "a".into(), true)).is_some());
+        assert_eq!(
+            ask_text("m", &Done::Deferred("s1".into(), "a".into(), false)),
+            None
+        );
+        assert_eq!(ask_text("m", &Done::Continued("s1".into())), None);
+        // A failure already asked about within the interval asks nothing.
+        assert_eq!(
+            ask_text("m", &Done::Failed("s1".into(), "x".into(), false)),
+            None
+        );
+        assert_eq!(pass(&f, &[], &rooms, &mut memo, &o), []);
     }
 
     #[test]
