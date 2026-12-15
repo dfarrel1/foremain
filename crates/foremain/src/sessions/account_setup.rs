@@ -180,9 +180,16 @@ pub fn keychain(ctx: &Ctx, json: bool) {
     }
     println!("Reading: {}", m.reading);
     match m.reading {
-        "per-directory" => println!(
-            "Set capacity.sign_in: per-directory in config.yaml; the keeper then rotates here as on Linux."
-        ),
+        "per-directory" => {
+            println!(
+                "Set capacity.sign_in: per-directory in config.yaml; the keeper then moves sessions between accounts here."
+            );
+            if cfg!(target_os = "macos") {
+                println!(
+                    "On macOS it moves a session only when every word after claude is --flag or --flag=value (its command line is read from ps); a session started with a prompt or a separate flag value is not moved, and you are asked instead."
+                );
+            }
+        }
         "shared" => println!(
             "Sign-ins are shared: leave capacity.sign_in unset; at a limit the keeper asks you to /login to another account."
         ),

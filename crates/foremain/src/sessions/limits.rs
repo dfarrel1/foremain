@@ -1201,7 +1201,7 @@ fn sign_in_here(ctx: &super::ctx::Ctx) -> SignIn {
     } else {
         SignIn::PerDirectory
     };
-    sign_in_kind(&crate::user_config::load(ctx.env.vars()).or_default()).unwrap_or(os)
+    sign_in_kind(&ctx.user_config().or_default()).unwrap_or(os)
 }
 
 /// One keeper pass on this computer: read the accounts and every live
