@@ -4,6 +4,10 @@ capacity.policy  (sessions::limits::policy_words)
     "sonnet-first",
     "keep-one-free",
 ]
+capacity.sign_in  (sessions::limits::sign_in_kind)
+Some(
+    PerDirectory,
+)
 context  (sessions::budget::Ceilings::read)
 Ceilings {
     default: 160000,
@@ -195,6 +199,8 @@ true
 === malformed
 capacity.policy  (sessions::limits::policy_words)
 []
+capacity.sign_in  (sessions::limits::sign_in_kind)
+None
 context  (sessions::budget::Ceilings::read)
 Err(
     "the user config cannot be used: <root>/cfg/foremain/config.yaml: did not find expected ',' or ']' at line 2 column 10, while parsing a flow sequence at line 1 column 11\n  why: a command does not run on defaults in place of the settings the file holds; hooks and services log it and use the defaults\n  fix: fix <root>/cfg/foremain/config.yaml, or move it aside to run on the defaults",
@@ -251,6 +257,8 @@ Err(
 === no file
 capacity.policy  (sessions::limits::policy_words)
 []
+capacity.sign_in  (sessions::limits::sign_in_kind)
+None
 context  (sessions::budget::Ceilings::read)
 Ceilings {
     default: 150000,

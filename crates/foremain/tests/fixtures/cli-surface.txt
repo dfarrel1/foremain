@@ -55,6 +55,8 @@ foremain sessions publish  json:-  --bus= --loop --every=
 foremain sessions resolve  json:json  <REF> --hosts --json
 foremain sessions context  json:json  <REF> --hosts --json
 foremain sessions accounts  json:json  --refresh --json
+foremain sessions accounts add  json:-  <NAME> --program=
+foremain sessions accounts keychain  json:json  --json
 foremain sessions handoff  json:-  <REF> --timeout= --model= --no-restart --dry-run
 foremain sessions ledger  json:-
 foremain sessions ledger record  json:-  --session= --harness= --cwd= --role= --owner= --brief= --name= --loop= --watcher= --no-watchers --doing= --next= --config-dir= --terminal= --bus= --quiet
