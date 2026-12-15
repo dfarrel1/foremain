@@ -38,8 +38,26 @@ fn fake_agent(dir: &Path) -> String {
     )
     .expect("write fake agent");
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).expect("chmod");
-    p.to_string_lossy().into_owned()
+    // A process forked by a parallel test while the file was open for
+    // writing holds that descriptor until it execs, and running the file
+    // meanwhile fails with ETXTBSY. Once one run succeeds no such descriptor
+    // is left, so the canaries that run it later cannot see it busy.
+    for _ in 0..100 {
+        match Command::new(&p).arg("--version").output() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r => {
+                r.expect("run fake agent");
+                return p.to_string_lossy().into_owned();
+            }
+        }
+    }
+    panic!("{} stayed busy for 2 s", p.display());
 }
+
+/// `ETXTBSY` on Linux and macOS.
+const ETXTBSY: i32 = 26;
 
 #[test]
 fn list_names_every_canary_and_counts_the_bundled_catalog() {
