@@ -160,6 +160,7 @@ fn pr_create_refuses_a_malformed_user_config() {
         &["bus", "read", "--include-own"],
         &[("FOREMAIN_SESSION_ID", "reader")],
     );
+    assert_eq!(bus.code, Some(0), "{}", bus.all());
     assert!(!bus.out.contains("review requested: feat"), "{}", bus.all());
 }
 
