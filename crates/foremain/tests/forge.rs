@@ -130,6 +130,32 @@ fn floor_pr_create_posts_a_review_request_on_the_bus() {
     assert!(list.out.contains("feat -> main"), "{}", list.out);
 }
 
+/// A user config that does not parse stops `forge pr create` before its
+/// lease check: the pull request is not opened on the defaults.
+#[test]
+fn pr_create_refuses_a_malformed_user_config() {
+    let fx = Fx::new();
+    let r = fx.newrepo("bc");
+    fx.git(&r, &["checkout", "-q", "-b", "feat"]);
+    fx.commit(&r, "f", "f", "feat: f");
+    fx.git(&r, &["push", "-q", "origin", "feat"]);
+    let file = fx.config.join("foremain/config.yaml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "team: [unclosed\n").unwrap();
+    let out = fx.run(&r, &["forge", "pr", "create", "--title", "add f"]);
+    assert_eq!(out.code, Some(1), "{}", out.all());
+    assert!(
+        out.err.starts_with(&format!(
+            "foremain forge pr create: the user config cannot be used: {}: ",
+            file.display()
+        )),
+        "{}",
+        out.err
+    );
+    let list = fx.run(&r, &["forge", "pr", "list"]);
+    assert!(!list.out.contains("feat -> main"), "{}", list.out);
+}
+
 fn keygen(fx: &Fx, name: &str) -> (std::path::PathBuf, String) {
     let key = fx.p(&format!("{name}_ed25519"));
     let ok = std::process::Command::new(fx.bin.join("ssh-keygen"))
