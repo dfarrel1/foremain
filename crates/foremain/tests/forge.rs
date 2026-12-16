@@ -131,7 +131,7 @@ fn floor_pr_create_posts_a_review_request_on_the_bus() {
 }
 
 /// A user config that does not parse stops `forge pr create` before its
-/// lease check: the pull request is not opened on the defaults.
+/// lease check: no review request is posted on the defaults.
 #[test]
 fn pr_create_refuses_a_malformed_user_config() {
     let fx = Fx::new();
@@ -152,8 +152,15 @@ fn pr_create_refuses_a_malformed_user_config() {
         "{}",
         out.err
     );
-    let list = fx.run(&r, &["forge", "pr", "list"]);
-    assert!(!list.out.contains("feat -> main"), "{}", list.out);
+    // On plain git a pull request is a review request on the bus: none was
+    // posted.
+    assert!(!out.out.contains("review requested"), "{}", out.out);
+    let bus = fx.run_env(
+        &r,
+        &["bus", "read", "--include-own"],
+        &[("FOREMAIN_SESSION_ID", "reader")],
+    );
+    assert!(!bus.out.contains("review requested: feat"), "{}", bus.all());
 }
 
 fn keygen(fx: &Fx, name: &str) -> (std::path::PathBuf, String) {
