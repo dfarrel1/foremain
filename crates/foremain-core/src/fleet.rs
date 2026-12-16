@@ -877,6 +877,45 @@ mod tests {
         assert!(!old.lists_branch("git@example.org:acme/gadgets.git", "main"));
     }
 
+    #[test]
+    fn a_repository_url_names_its_owner_and_name_in_its_path() {
+        let with = |repo: &str| TakeRequest {
+            repo: Some(repo.into()),
+            ..req()
+        };
+        // A host alone, or a host and an owner, names no repository.
+        for bad in [
+            "https://github.com",
+            "https://github.com/",
+            "ssh://git@github.com",
+            "ssh://git@github.com:22",
+            "https://github.com/acme",
+            "git@github.com:acme",
+        ] {
+            let e = take(None, "host-a", "fix-x", &with(bad), 0, 60).unwrap_err();
+            assert!(e.contains("owner/name"), "{bad}: {e}");
+        }
+        // Every remote form with an owner and a name still matches.
+        for good in [
+            "acme/widgets",
+            "https://github.com/acme/widgets",
+            "https://github.com/acme/widgets.git/",
+            "ssh://git@github.com:22/acme/widgets",
+            "git@github.com:acme/widgets.git",
+            "/srv/git/acme/widgets.git",
+        ] {
+            let (l, _) = take(None, "host-a", "fix-x", &with(good), 0, 60).unwrap();
+            assert!(
+                l.lists_branch("git@github.com:Acme/widgets.git", "track/x"),
+                "{good}"
+            );
+            assert!(
+                !l.lists_branch("https://github.com/acme/gadgets", "track/x"),
+                "{good}"
+            );
+        }
+    }
+
     fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
         Capacity {
             slots,
