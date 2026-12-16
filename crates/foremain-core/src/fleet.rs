@@ -363,6 +363,9 @@ impl Lease {
     }
 
     /// True when the lease lists `branch` of a repository at `remote_url`.
+    /// [`take`] writes no lease that lists branches without a repository;
+    /// one written before that rule matches the branch in every
+    /// repository, so it refuses too much rather than too little.
     pub fn lists_branch(&self, remote_url: &str, branch: &str) -> bool {
         self.branches.iter().any(|b| b == branch)
             && (self.repo.is_empty() || same_repo(&self.repo, remote_url))
@@ -429,6 +432,12 @@ pub fn take(
         if !lease.branches.contains(b) {
             lease.branches.push(b.clone());
         }
+    }
+    if !lease.branches.is_empty() && lease.repo.trim().is_empty() {
+        return Err(format!(
+            "lane {lane} lists branches {} but names no repository\nwhy: the push and pull request refusals match a lease's branches in its repository only; a lease with none would refuse those branch names in every repository (design 45.4)\nfix: foremain lane take {lane} --repo <owner/name or remote URL>",
+            lease.branches.join(", ")
+        ));
     }
     lease.renew(now, ttl);
     Ok((lease, how))
