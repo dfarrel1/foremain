@@ -31,6 +31,26 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// The lock a release and each return check (held, sync, check) take,
+    /// so neither runs between the other's steps (design 45.6): a check
+    /// that read a lane as held before a release removed its lease would
+    /// stand down from it and stop its session. Waits for the lock; it is
+    /// let go when the file is dropped.
+    pub fn return_lock(&self) -> Result<std::fs::File, String> {
+        let path = self.beside_clone("fleet-return.lock");
+        if let Some(parent) = path.parent() {
+            foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
+        }
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        f.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(f)
+    }
+
     /// Record the lanes this machine holds.
     pub fn set_held(&self, held: &BTreeMap<String, Held>) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(held).map_err(|e| e.to_string())?;
@@ -163,7 +183,14 @@ impl Store {
         }
         let text = folded.iter().fold(String::new(), |t, s| t + s + "\n");
         foremain_sys::fsx::ensure_private_dir(&self.lane_dir(lane)).map_err(|e| e.to_string())?;
-        std::fs::write(self.folded_path(lane), text).map_err(|e| e.to_string())?;
+        let path = self.folded_path(lane);
+        foremain_sys::fsx::write_atomic(
+            &path,
+            text.as_bytes(),
+            foremain_sys::fsx::Mode::Private,
+            foremain_sys::fsx::Durability::Atomic,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(n)
     }
 }
@@ -555,6 +582,9 @@ pub fn check_after_sync(
 /// Sync the store and run the return check now (design 45.6); false when
 /// the store could not be synced or checked.
 pub fn check_now(ctx: &crate::sessions::ctx::Ctx, store: &Store) -> bool {
+    let Ok(_lock) = store.return_lock() else {
+        return false;
+    };
     let before = held_before_sync(store);
     if store.sync().is_err() {
         return false;
