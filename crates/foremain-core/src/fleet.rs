@@ -459,16 +459,22 @@ pub fn take(
 /// segments of its path, without `.git`, lowercased. The path of a URL is
 /// what follows its host (`https://host/owner/name`,
 /// `ssh://git@host:22/owner/name`), and of an scp-style remote what follows
-/// the colon (`git@host:owner/name`), so a host is never read as an owner.
+/// the colon after the host (`git@host:owner/name`, `git@[::1]:owner/name`),
+/// so a host is never read as an owner.
 /// Fewer segments give fewer.
 fn repo_key(s: &str) -> Vec<String> {
     let s = s.trim();
     let path = match s.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map_or("", |(_, p)| p),
-        None => match s.split_once(':') {
-            Some((host, p)) if !host.contains('/') => p,
-            _ => s,
-        },
+        // An scp-style host may be a bracketed IPv6 address
+        // (`git@[::1]:owner/name`): its colon comes after the bracket.
+        None => {
+            let from = s.find(']').map_or(0, |i| i + 1);
+            match s[from..].find(':') {
+                Some(i) if !s[..from + i].contains('/') => &s[from + i + 1..],
+                _ => s,
+            }
+        }
     };
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
