@@ -466,12 +466,12 @@ pub fn store_and_config(ctx: &Ctx) -> Result<(Store, FleetConfig), String> {
 /// start with `-`, and `git check-ref-format refs/heads/<branch>` passes
 /// (no `..`, `@{`, control characters, ...). A lease's branches come from
 /// the shared store and reach `git checkout` (design 45.4).
-pub fn branch_name_ok(dir: &std::path::Path, branch: &str) -> Result<(), String> {
+pub fn branch_name_ok(dir: &Path, branch: &str) -> Result<(), String> {
     let valid = !branch.starts_with('-')
         && crate::tools::common::git_t(
             dir,
             &["check-ref-format", &format!("refs/heads/{branch}")],
-            std::time::Duration::from_secs(10),
+            Duration::from_secs(10),
         )
         .is_ok();
     if valid {
@@ -1042,14 +1042,14 @@ mod tests {
             branch: "foremain/fleet".into(),
             machine: "host-a".into(),
         };
-        let req = foremain_core::fleet::TakeRequest {
+        let req = fleet::TakeRequest {
             repo: Some("acme/widgets".into()),
             session: None,
             prs: Vec::new(),
             branches: vec!["track/x".into()],
         };
         let plant = |dir: &str, lane: &str| {
-            let (mut l, _) = foremain_core::fleet::take(None, "host-b", "x", &req, 0, 60).unwrap();
+            let (mut l, _) = fleet::take(None, "host-b", "x", &req, 0, 60).unwrap();
             l.lane = lane.into();
             let d = t.path().join("lanes").join(dir);
             std::fs::create_dir_all(&d).unwrap();
