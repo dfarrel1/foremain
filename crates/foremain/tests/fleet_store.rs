@@ -272,6 +272,21 @@ fn bare_remote(base: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_lane_take_with_branches_and_no_repository_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let (code, _, err) = a.run(&["lane", "take", "fix-x", "--branch", "track/x"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("names no repository"), "{err}");
+    assert!(
+        err.contains("fix: foremain lane take fix-x --repo"),
+        "{err}"
+    );
+    assert!(!remote_files(&remote).contains("lanes/fix-x/lease.yaml"));
+}
+
+#[test]
 fn one_machine_holds_a_lane_and_the_other_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let remote = bare_remote(t.path());
