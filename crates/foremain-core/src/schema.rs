@@ -8,7 +8,7 @@ use crate::{
     ask, bus, closeout, config_scan, continuity, converge, doctor, drive, lens, loops, map, marker,
     peripheral, personal, recover, session,
 };
-use crate::{fun, runtime_priors, session_view, team, track, user_config};
+use crate::{fleet, fun, runtime_priors, session_view, team, track, user_config};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -49,6 +49,7 @@ versioned! {
     drive::GrantFile => "drive-grants", drive::SCHEMA_VERSION;
     drive::Request => "drive-request", drive::SCHEMA_VERSION;
     doctor::DoctorReport => "doctor-report", doctor::REPORT_SCHEMA_VERSION;
+    fleet::MachineFile => "fleet-machine", fleet::MACHINE_SCHEMA_VERSION;
     fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     loops::LoopView => "loop", loops::SCHEMA_VERSION;
@@ -84,6 +85,8 @@ pub enum Output {
     NextId,
     /// `foremain ci no-personal --json`.
     NoPersonal,
+    /// `foremain fleet status --json`.
+    FleetStatus,
     /// `foremain peripheral fleet --json`.
     PeripheralFleet,
     /// `foremain scratch report --json`.
@@ -104,12 +107,13 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
         Self::NextId,
         Self::NoPersonal,
+        Self::FleetStatus,
         Self::PeripheralFleet,
         Self::ScratchReport,
         Self::ScratchSweep,
@@ -128,6 +132,7 @@ impl Output {
             Self::Lens => "lens",
             Self::NextId => "next-id",
             Self::NoPersonal => "no-personal-report",
+            Self::FleetStatus => "fleet-status",
             Self::PeripheralFleet => "peripheral-fleet",
             Self::ScratchReport => "scratch-report",
             Self::ScratchSweep => "scratch-sweep",
@@ -147,6 +152,7 @@ impl Output {
             | Self::Lens
             | Self::NextId
             | Self::NoPersonal
+            | Self::FleetStatus
             | Self::PeripheralFleet
             | Self::ScratchReport
             | Self::ScratchSweep

@@ -445,7 +445,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "fleet",
         area: Area::Team,
         about: "The fleet store: what every machine shares so another can take over its work (design 45)",
-        verbs: &["sync", "path"],
+        verbs: &["sync", "path", "status"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
     },

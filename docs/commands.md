@@ -16,7 +16,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 | Account-holding drive (written) | `foremain drive grant\|revoke\|list\|tick\|approve` on the computer that holds the accounts; `drive start\|send\|stop\|follow` from another computer of the same party ([design 42](design.md)) |
 | Phone page (written) | `foremain serve`, `serve pair\|revoke\|status\|service`; new asks notified by ntfy or Web Push |
 | Pages people answer | `foremain leaf build\|check\|get\|open\|wait\|events\|answer\|explain`: an agent makes a page from JSON, a person answers it in a browser or on a phone (`open --phone`), the agent reads the answer as a `leaf.event.v1` line; refusals are `LEAF-` codes ([foreleaf.md](foreleaf.md), [leaf-errors.md](leaf-errors.md)) |
-| Fleet failover, first part (written) | `foremain fleet sync\|path`: this machine's clone of the fleet store, a branch of the team's git remote that every machine shares (design 45); the keeper syncs it every minute when `fleet.repo` is set |
+| Fleet failover, first part (written) | `foremain fleet sync\|path\|status`: this machine's clone of the fleet store, a branch of the team's git remote that every machine shares (design 45); the keeper syncs it every minute and writes this machine's heartbeat every five when `fleet.repo` is set; `fleet status` and `foremain top` show every machine from the store, a severed one as a frozen snapshot with its age |
 | Team mode, first part (written) | `abusd` reads the team directory and applies a changed one without a restart |
 | Release | `install.sh`, release archives built by cargo-dist with `SHA256SUMS`, the release workflow on `vX.Y.Z` tags, the Claude Code marketplace entry pinned to the tag |
 
