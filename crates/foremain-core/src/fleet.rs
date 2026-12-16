@@ -367,12 +367,13 @@ impl Lease {
     }
 
     /// True when the lease lists `branch` of a repository at `remote_url`.
-    /// [`take`] writes no lease that lists branches without a repository;
-    /// one written before that rule matches the branch in every
-    /// repository, so it refuses too much rather than too little.
+    /// [`take`] writes no lease that lists branches without a repository
+    /// named by owner and name; one written before that rule matches the
+    /// branch in every repository, so it refuses too much rather than too
+    /// little.
     pub fn lists_branch(&self, remote_url: &str, branch: &str) -> bool {
         self.branches.iter().any(|b| b == branch)
-            && (self.repo.is_empty() || same_repo(&self.repo, remote_url))
+            && (!names_owner_and_name(&self.repo) || same_repo(&self.repo, remote_url))
     }
 }
 
@@ -443,31 +444,42 @@ pub fn take(
             lease.branches.join(", ")
         ));
     }
+    if !lease.branches.is_empty() && !names_owner_and_name(&lease.repo) {
+        return Err(format!(
+            "lane {lane} lists branches {} in repository {:?}, which names no owner/name\nwhy: the push and pull request refusals match a remote by its owner/name; a repository without both matches no remote, so its branches would never be refused (design 45.4)\nfix: foremain lane take {lane} --repo <owner/name or remote URL>",
+            lease.branches.join(", "),
+            lease.repo
+        ));
+    }
     lease.renew(now, ttl);
     Ok((lease, how))
+}
+
+/// The `owner/name` a repository name or remote URL ends in: its last two
+/// path segments, without `.git`, lowercased. Fewer segments give fewer.
+fn repo_key(s: &str) -> Vec<String> {
+    let s = s.trim().trim_end_matches('/');
+    let s = s.strip_suffix(".git").unwrap_or(s);
+    let mut parts: Vec<String> = s
+        .rsplit(['/', ':'])
+        .filter(|p| !p.is_empty())
+        .take(2)
+        .map(str::to_ascii_lowercase)
+        .collect();
+    parts.reverse();
+    parts
+}
+
+/// True when a repository name has both an owner and a name to match.
+fn names_owner_and_name(repo: &str) -> bool {
+    repo_key(repo).len() == 2
 }
 
 /// True when two repository names point at the same repository: their
 /// last two path segments (`owner/name`) match, ignoring `.git` and case.
 pub fn same_repo(a: &str, b: &str) -> bool {
-    let key = |s: &str| -> String {
-        let s = s.trim().trim_end_matches('/');
-        let s = s.strip_suffix(".git").unwrap_or(s);
-        let parts: Vec<&str> = s
-            .rsplit(['/', ':'])
-            .filter(|p| !p.is_empty())
-            .take(2)
-            .collect();
-        parts
-            .iter()
-            .rev()
-            .copied()
-            .collect::<Vec<_>>()
-            .join("/")
-            .to_ascii_lowercase()
-    };
-    let (ka, kb) = (key(a), key(b));
-    !ka.is_empty() && ka == kb
+    let ka = repo_key(a);
+    !ka.is_empty() && ka == repo_key(b)
 }
 
 /// The version of [`Move`].
@@ -838,6 +850,31 @@ mod tests {
             branches: Vec::new(),
         };
         assert!(take(None, "host-a", "fix-x", &bare, 0, 60).is_ok());
+    }
+
+    #[test]
+    fn a_lease_that_lists_branches_names_its_repository_by_owner_and_name() {
+        // One segment matches no remote's owner/name, so its branches
+        // would never be refused: take refuses it.
+        let one = TakeRequest {
+            repo: Some("widgets".into()),
+            ..req()
+        };
+        let e = take(None, "host-a", "fix-x", &one, 0, 60).unwrap_err();
+        assert!(e.contains("\"widgets\"") && e.contains("owner/name"), "{e}");
+        // Without branches it refuses nothing, so it is taken.
+        let bare = TakeRequest {
+            branches: Vec::new(),
+            prs: Vec::new(),
+            ..one
+        };
+        assert!(take(None, "host-a", "fix-x", &bare, 0, 60).is_ok());
+        // A lease written before this rule refuses its branches in every
+        // repository, as one with no repository does.
+        let (mut old, _) = take(None, "host-a", "fix-x", &req(), 0, 60).unwrap();
+        old.repo = "widgets".into();
+        assert!(old.lists_branch("git@example.org:acme/gadgets.git", "track/x"));
+        assert!(!old.lists_branch("git@example.org:acme/gadgets.git", "main"));
     }
 
     fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
