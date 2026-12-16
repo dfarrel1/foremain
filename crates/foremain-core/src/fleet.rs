@@ -915,6 +915,8 @@ mod tests {
             "ssh://git@github.com:22/acme/widgets",
             "git@github.com:acme/widgets.git",
             "/srv/git/acme/widgets.git",
+            "git@[::1]:acme/widgets.git",
+            "ssh://git@[::1]:22/acme/widgets",
         ] {
             let (l, _) = take(None, "host-a", "fix-x", &with(good), 0, 60).unwrap();
             assert!(
