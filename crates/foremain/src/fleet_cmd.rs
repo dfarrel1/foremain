@@ -380,8 +380,12 @@ impl Store {
         };
         let mut out: Vec<Lease> = rd
             .flatten()
-            .filter_map(|e| std::fs::read_to_string(e.path().join("lease.yaml")).ok())
-            .filter_map(|t| serde_norway::from_str::<Lease>(&t).ok())
+            .filter_map(|e| {
+                let t = std::fs::read_to_string(e.path().join("lease.yaml")).ok()?;
+                let l = serde_norway::from_str::<Lease>(&t).ok()?;
+                (fleet::lane_name_ok(&l.lane) && e.file_name().to_str() == Some(l.lane.as_str()))
+                    .then_some(l)
+            })
             .collect();
         out.sort_by(|a, b| a.lane.cmp(&b.lane));
         out
@@ -444,6 +448,27 @@ pub fn store_and_config(ctx: &Ctx) -> Result<(Store, FleetConfig), String> {
         "the fleet store is not configured\nwhy: fleet.repo names the git remote that holds it (design 45.9)\nfix: set fleet.repo in config.yaml to a remote every machine can push to".to_owned()
     })?;
     Ok((store, config))
+}
+
+/// Refused unless `branch` is a name git gives a branch: it does not
+/// start with `-`, and `git check-ref-format refs/heads/<branch>` passes
+/// (no `..`, `@{`, control characters, ...). A lease's branches come from
+/// the shared store and reach `git checkout` (design 45.4).
+pub fn branch_name_ok(dir: &std::path::Path, branch: &str) -> Result<(), String> {
+    let valid = !branch.starts_with('-')
+        && crate::tools::common::git_t(
+            dir,
+            &["check-ref-format", &format!("refs/heads/{branch}")],
+            std::time::Duration::from_secs(10),
+        )
+        .is_ok();
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "{branch:?} is not a branch name\nwhy: a lease's branches are checked out and pushed by name on other machines (design 45.4)\nfix: name the branch as git would: git check-ref-format --branch <name>"
+        ))
+    }
 }
 
 /// The store a git hook or `forge pr create` sees: from the caller's user

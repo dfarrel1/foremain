@@ -176,7 +176,7 @@ fn remote_branches(store: &Store, repo: &str) -> Option<Vec<String>> {
     }
     let out = crate::tools::common::git_t(
         &store.dir,
-        &["ls-remote", "--heads", repo],
+        &["ls-remote", "--heads", "--", repo],
         Duration::from_secs(30),
     )
     .ok()?;
@@ -390,10 +390,11 @@ fn prepare_checkout(
         let parent = dir.parent().unwrap_or(&dir);
         foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
         let target = dir.to_string_lossy().into_owned();
-        git(parent, &["clone", "-q", repo, &target])?;
+        git(parent, &["clone", "-q", "--", repo, &target])?;
     }
     let branch = lease.branches.first().cloned();
     if let Some(b) = &branch {
+        crate::fleet_cmd::branch_name_ok(&dir, b)?;
         // A branch already here keeps its commits: it moves forward to the
         // remote only when that is a fast-forward (design 45.5).
         let remote = format!("origin/{b}");

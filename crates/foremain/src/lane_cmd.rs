@@ -144,6 +144,9 @@ fn take(
             .map_or_else(Vec::new, |v| v.cloned().collect()),
     };
     store.sync().map_err(|e| unreachable_store(&e))?;
+    for b in &req.branches {
+        crate::fleet_cmd::branch_name_ok(&store.dir, b)?;
+    }
     let existing = store.read_lease(lane)?;
     let (lease, how) = fleet::take(existing.as_ref(), &store.machine, lane, &req, now, ttl)?;
     store.write_lease(&lease)?;
