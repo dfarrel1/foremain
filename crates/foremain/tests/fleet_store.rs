@@ -355,6 +355,61 @@ fn a_lane_take_refuses_a_branch_git_would_not_name() {
 }
 
 #[test]
+fn a_lease_whose_lane_is_not_its_directory_is_refused_not_followed() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let b = Machine::new(t.path(), "host-b", &remote);
+    let (code, _, err) = b.run(&["lane", "take", "fix-x", "--repo", "acme/widgets"]);
+    assert_eq!(code, 0, "{err}");
+    // Someone with push access to the store plants an expired lease whose
+    // lane field leaves the clone.
+    let w = t.path().join("planter");
+    git(
+        t.path(),
+        &[
+            "clone",
+            "-q",
+            "-b",
+            "foremain/fleet",
+            remote.to_str().unwrap(),
+            w.to_str().unwrap(),
+        ],
+    );
+    let f = w.join("lanes/fix-x/lease.yaml");
+    let text: String = std::fs::read_to_string(&f)
+        .unwrap()
+        .lines()
+        .map(|l| match l.split_once(':').map(|(k, _)| k) {
+            Some("lane") => "lane: ../../escape".to_owned(),
+            Some("expires_at") => "expires_at: 1970-01-01T00:00:00Z".to_owned(),
+            _ => l.to_owned(),
+        })
+        .fold(String::new(), |t, l| t + &l + "\n");
+    std::fs::write(&f, text).unwrap();
+    git(
+        &w,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qam",
+            "plant",
+        ],
+    );
+    git(&w, &["push", "-q", "origin", "foremain/fleet"]);
+
+    let (code, _, err) = a.run(&["lane", "take", "fix-x", "--repo", "acme/widgets"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("lanes/fix-x/lease.yaml"), "{err}");
+    let clone = a.clone_dir();
+    assert!(!clone.join("../escape").exists());
+    assert!(!clone.parent().unwrap().join("escape").exists());
+}
+
+#[test]
 fn one_machine_holds_a_lane_and_the_other_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let remote = bare_remote(t.path());
