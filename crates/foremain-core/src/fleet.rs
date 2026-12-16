@@ -864,6 +864,28 @@ mod tests {
         assert_eq!(c.account_room(90.0), 0.0);
     }
 
+    #[test]
+    fn a_used_up_account_is_no_room_even_unread() {
+        // Every account unread: a candidate while one is not used up.
+        let mut c = cap(1, 0, 0.0, 0.0);
+        c.accounts[0].used_percent = None;
+        c.accounts.push(AccountRoom {
+            name: "work".into(),
+            used_percent: None,
+            maxed: true,
+            sessions: 0,
+        });
+        assert!(c.has_account_room(90.0));
+        // Every account unread and used up: not a candidate.
+        c.accounts[0].maxed = true;
+        assert!(!c.has_account_room(90.0));
+        let m = vec![("host-d".to_owned(), c.clone())];
+        assert_eq!(place(&["x".to_owned()], &m, 20, 90.0)[0].1, None);
+        // No account listed at all: nothing was read, a candidate.
+        c.accounts.clear();
+        assert!(c.has_account_room(90.0));
+    }
+
     fn machine_file(machine: &str, at: i64, rows: Vec<crate::session_view::Row>) -> MachineFile {
         MachineFile {
             schema_version: 1,
