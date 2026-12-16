@@ -895,7 +895,7 @@ fn read_if_present(path: &Path) -> Result<Option<String>, String> {
 /// is not a directory or sets 0 days (a directory with `days: 0` is
 /// refused whole, design 39.10).
 fn team_days(text: &str) -> Result<Option<u32>, String> {
-    let d: foremain_core::team::TeamDirectory =
+    let d: TeamDirectory =
         serde_json::from_str(text).map_err(|e| format!("not a team directory: {e}"))?;
     match d.retention {
         Some(r) if r.days == 0 => Err("retention.days must be 1 or more".into()),
