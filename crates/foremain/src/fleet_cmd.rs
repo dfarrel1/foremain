@@ -343,9 +343,18 @@ impl Store {
     pub fn read_lease(&self, lane: &str) -> Result<Option<Lease>, String> {
         let path = self.lease_path(lane);
         match std::fs::read_to_string(&path) {
-            Ok(t) => serde_norway::from_str(&t)
-                .map(Some)
-                .map_err(|e| format!("{}: {e}", path.display())),
+            Ok(t) => {
+                let l: Lease =
+                    serde_norway::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+                if l.lane != lane {
+                    return Err(format!(
+                        "{}: names lane {:?}, not {lane}\nwhy: a lease is used only from the directory of its own lane, so its lane never names a path elsewhere (design 45.4)\nfix: correct or remove that file in the fleet store's repository, then foremain fleet sync",
+                        path.display(),
+                        l.lane
+                    ));
+                }
+                Ok(Some(l))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
@@ -353,6 +362,9 @@ impl Store {
 
     /// Write a lease into the clone (the next sync pushes it).
     pub fn write_lease(&self, lease: &Lease) -> Result<(), String> {
+        if !fleet::lane_name_ok(&lease.lane) {
+            return Err(format!("{:?} cannot name a lane", lease.lane));
+        }
         let path = self.lease_path(&lease.lane);
         let text = serde_norway::to_string(lease).map_err(|e| e.to_string())?;
         foremain_sys::fsx::ensure_private_dir(&self.lane_dir(&lease.lane))
@@ -380,8 +392,12 @@ impl Store {
         };
         let mut out: Vec<Lease> = rd
             .flatten()
-            .filter_map(|e| std::fs::read_to_string(e.path().join("lease.yaml")).ok())
-            .filter_map(|t| serde_norway::from_str::<Lease>(&t).ok())
+            .filter_map(|e| {
+                let t = std::fs::read_to_string(e.path().join("lease.yaml")).ok()?;
+                let l = serde_norway::from_str::<Lease>(&t).ok()?;
+                (fleet::lane_name_ok(&l.lane) && e.file_name().to_str() == Some(l.lane.as_str()))
+                    .then_some(l)
+            })
             .collect();
         out.sort_by(|a, b| a.lane.cmp(&b.lane));
         out
@@ -444,6 +460,27 @@ pub fn store_and_config(ctx: &Ctx) -> Result<(Store, FleetConfig), String> {
         "the fleet store is not configured\nwhy: fleet.repo names the git remote that holds it (design 45.9)\nfix: set fleet.repo in config.yaml to a remote every machine can push to".to_owned()
     })?;
     Ok((store, config))
+}
+
+/// Refused unless `branch` is a name git gives a branch: it does not
+/// start with `-`, and `git check-ref-format refs/heads/<branch>` passes
+/// (no `..`, `@{`, control characters, ...). A lease's branches come from
+/// the shared store and reach `git checkout` (design 45.4).
+pub fn branch_name_ok(dir: &Path, branch: &str) -> Result<(), String> {
+    let valid = !branch.starts_with('-')
+        && crate::tools::common::git_t(
+            dir,
+            &["check-ref-format", &format!("refs/heads/{branch}")],
+            Duration::from_secs(10),
+        )
+        .is_ok();
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "{branch:?} is not a branch name\nwhy: a lease's branches are checked out and pushed by name on other machines (design 45.4)\nfix: name the branch as git would: git check-ref-format --branch <name>"
+        ))
+    }
 }
 
 /// The store a git hook or `forge pr create` sees: from the caller's user
@@ -994,6 +1031,35 @@ mod tests {
         let s = Store::from_config(&some, &vars, "host-a").unwrap().unwrap();
         assert_eq!(s.dir, PathBuf::from("/h/.local/state/foremain/fleet"));
         assert!(Store::from_config(&some, &vars, "../x").is_err());
+    }
+
+    #[test]
+    fn leases_skip_a_lease_whose_lane_is_no_lane_name_or_not_its_directory() {
+        let t = tempfile::tempdir().unwrap();
+        let store = Store {
+            dir: t.path().to_path_buf(),
+            repo: "/r.git".into(),
+            branch: "foremain/fleet".into(),
+            machine: "host-a".into(),
+        };
+        let req = fleet::TakeRequest {
+            repo: Some("acme/widgets".into()),
+            session: None,
+            prs: Vec::new(),
+            branches: vec!["track/x".into()],
+        };
+        let plant = |dir: &str, lane: &str| {
+            let (mut l, _) = fleet::take(None, "host-b", "x", &req, 0, 60).unwrap();
+            l.lane = lane.into();
+            let d = t.path().join("lanes").join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("lease.yaml"), serde_norway::to_string(&l).unwrap()).unwrap();
+        };
+        plant("fix-x", "fix-x");
+        plant("escape", "../escape");
+        plant("other", "fix-y");
+        let lanes: Vec<String> = store.leases().into_iter().map(|l| l.lane).collect();
+        assert_eq!(lanes, vec!["fix-x".to_owned()]);
     }
 
     #[test]

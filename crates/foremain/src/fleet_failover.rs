@@ -176,7 +176,7 @@ fn remote_branches(store: &Store, repo: &str) -> Option<Vec<String>> {
     }
     let out = crate::tools::common::git_t(
         &store.dir,
-        &["ls-remote", "--heads", repo],
+        &["ls-remote", "--heads", "--", repo],
         Duration::from_secs(30),
     )
     .ok()?;
@@ -390,10 +390,11 @@ fn prepare_checkout(
         let parent = dir.parent().unwrap_or(&dir);
         foremain_sys::fsx::ensure_private_dir(parent).map_err(|e| e.to_string())?;
         let target = dir.to_string_lossy().into_owned();
-        git(parent, &["clone", "-q", repo, &target])?;
+        git(parent, &["clone", "-q", "--", repo, &target])?;
     }
     let branch = lease.branches.first().cloned();
     if let Some(b) = &branch {
+        crate::fleet_cmd::branch_name_ok(&dir, b)?;
         // A branch already here keeps its commits: it moves forward to the
         // remote only when that is a fast-forward (design 45.5).
         let remote = format!("origin/{b}");
@@ -704,4 +705,52 @@ fn start_moved_lanes(
         }
     }
     log
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh_git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn a_lease_repository_that_looks_like_an_option_is_never_one() {
+        // The store's clone has an origin, so a bare `ls-remote <option>`
+        // would list origin and run the option's command.
+        let t = tempfile::tempdir().unwrap();
+        let remote = t.path().join("fleet.git");
+        sh_git(
+            t.path(),
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+        );
+        let clone = t.path().join("clone");
+        sh_git(
+            t.path(),
+            &[
+                "clone",
+                "-q",
+                remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        let store = Store {
+            dir: clone,
+            repo: remote.to_string_lossy().into_owned(),
+            branch: "foremain/fleet".into(),
+            machine: "host-a".into(),
+        };
+        let marker = t.path().join("ran");
+        let repo = format!("--upload-pack=touch {}; true:", marker.display());
+        let _ = remote_branches(&store, &repo);
+        assert!(!marker.exists(), "ls-remote ran {repo:?} as an option");
+    }
 }
