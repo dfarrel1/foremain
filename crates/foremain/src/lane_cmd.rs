@@ -204,6 +204,9 @@ fn start(
 }
 
 fn release(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
+    // A return check between the steps below would read the lane as held
+    // and find no lease, and stand down from it: the check waits.
+    let _lock = store.return_lock()?;
     store.sync().map_err(|e| unreachable_store(&e))?;
     let Some(lease) = store.read_lease(lane)? else {
         return Err(format!("lane {lane} has no lease\nfix: foremain lane list"));
@@ -214,12 +217,14 @@ fn release(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
             lease.owner, store.machine, lease.owner
         ));
     }
-    store.remove_lease(lane)?;
-    store.sync().map_err(|e| unreachable_store(&e))?;
+    // Off the record of lanes held here first, then the lease: a lane
+    // whose lease is gone is never still on the record.
     let mut held = store.held();
     if held.remove(lane).is_some() {
         store.set_held(&held)?;
     }
+    store.remove_lease(lane)?;
+    store.sync().map_err(|e| unreachable_store(&e))?;
     say!(io.out, "lane {lane}: released by {}", store.machine);
     Ok(())
 }

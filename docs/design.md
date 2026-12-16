@@ -4281,7 +4281,7 @@ A lane's lease says which machine may work it. Starting work on a lane, or on a 
 
 **Enforcement.** `foremain lane start` takes the lease before it starts a session. The git hook dispatcher's pre-push (4.4) refuses a push to a branch that a lane leased to another machine lists, for the lane's repository (matched by owner and name, whatever the URL form); `FOREMAIN_PRE_PUSH_LEASE=off` skips it for one push, like the other pre-push checks. `foremain forge pr create` refuses the same way for its head branch. Both read this machine's clone as of its last sync, so they work offline. They also refuse when the lease is this machine's but expired in the clone, until a sync and `lane take` renew it: a session that kept running through a silence does not push before the lease is checked. Each refusal names the lane, the holder, the expiry and the command that shows the lease.
 
-**Checking before resuming.** A machine whose lease expired checks it before resuming: on the keeper's first sync after the expiry, and before any session restore (36.3). When another machine holds the lease now, or the generation has moved on, the machine stands down (45.6).
+**Checking before resuming.** A machine whose lease expired checks it before resuming: on the keeper's first sync after the expiry, and before any session restore (36.3). When another machine holds the lease now, or the generation has moved on, the machine stands down (45.6). `lane release` takes the lane off this machine's record of lanes it holds before it removes the lease, and it and each return check (read the record, sync, check) hold one lock beside the clone, so a check never sees a lane released here as held without a lease and stops its session.
 
 ### 45.5 The failover offer
 

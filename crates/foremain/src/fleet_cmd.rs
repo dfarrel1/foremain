@@ -723,6 +723,13 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
 
 /// `fleet sync`: one sync, with the return check around it (design 45.6).
 fn sync_cmd(ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8 {
+    let _lock = match store.return_lock() {
+        Ok(l) => l,
+        Err(e) => {
+            say!(io.err, "foremain fleet sync: {e}");
+            return 1;
+        }
+    };
     let before = crate::fleet_return::held_before_sync(store);
     let code = run_verb_named("sync-plain", store, io);
     if code != 0 {
@@ -816,6 +823,10 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     {
         // Leases are renewed as the remote has them, so a lease another
         // machine took while this one was away is not renewed here.
+        let lock = match store.return_lock() {
+            Ok(l) => l,
+            Err(e) => return Some(format!("fleet: {e}")),
+        };
         let before = crate::fleet_return::held_before_sync(&store);
         if let Err(e) = store.sync() {
             return Some(format!("fleet: {e}"));
@@ -826,6 +837,7 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
             Ok(lines) => lines.iter().for_each(|l| eprintln!("keeper: fleet: {l}")),
             Err(e) => return Some(format!("fleet: {e}")),
         }
+        drop(lock);
         let file = heartbeat_of(ctx, &config, &store);
         if let Err(e) = store.write_heartbeat(&file) {
             return Some(format!("fleet: {e}"));
