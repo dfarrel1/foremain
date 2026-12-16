@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{ArgMatches, Command};
-use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
+use foremain_core::fleet::{self, FleetConfig, Lease, Liveness, MachineFile};
+use foremain_core::session_view::Row;
 use foremain_git::Outcome;
 use foremain_sys::ctx::Vars;
 use foremain_sys::paths::Base;
@@ -168,8 +169,7 @@ impl Store {
             let on_remote = self.fetch()?;
             if on_remote {
                 let base = self.remote_ref();
-                if let Err(e) = self.git(&["rebase", "-q", &base]) {
-                    let _ = self.git(&["rebase", "--abort"]);
+                if let Err(e) = self.rebase_onto(&base) {
                     return Err(format!(
                         "{e}\nwhy: another machine changed a file this machine also changed; each machine writes only its own files (design 45.2)\nfix: look at the conflict in {} and remove this machine's change to the other machine's file",
                         self.dir.display()
@@ -207,6 +207,43 @@ impl Store {
 }
 
 impl Store {
+    /// Replay this machine's commits on `base`. A conflict on lease files
+    /// alone is settled for the remote's version: the machine that pushed
+    /// first holds the lease (design 45.4). Any other conflict aborts the
+    /// replay.
+    fn rebase_onto(&self, base: &str) -> Result<(), String> {
+        let mut step = self.git(&["rebase", "-q", base]);
+        for _ in 0..64 {
+            let Err(e) = step else {
+                return Ok(());
+            };
+            let conflicted = self
+                .git(&["diff", "--name-only", "--diff-filter=U"])
+                .unwrap_or_default();
+            let paths: Vec<&str> = conflicted.lines().filter(|l| !l.is_empty()).collect();
+            if paths.is_empty() || !paths.iter().all(|p| is_lease_path(p)) {
+                let _ = self.git(&["rebase", "--abort"]);
+                return Err(e);
+            }
+            for p in paths {
+                // During a rebase "ours" is the remote's side.
+                if self.git(&["checkout", "--ours", "--", p]).is_ok() {
+                    self.git(&["add", "--", p])?;
+                } else {
+                    self.git(&["rm", "-q", "--", p])?;
+                }
+            }
+            let staged = self.git(&["diff", "--cached", "--name-only"])?;
+            step = if staged.trim().is_empty() {
+                self.git(&["rebase", "--skip"])
+            } else {
+                self.git(&["-c", "core.editor=true", "rebase", "--continue"])
+            };
+        }
+        let _ = self.git(&["rebase", "--abort"]);
+        Err("git rebase: did not finish".to_owned())
+    }
+
     /// `machines/<machine>.json` in this clone.
     fn machine_path(&self, machine: &str) -> PathBuf {
         self.dir.join("machines").join(format!("{machine}.json"))
@@ -251,6 +288,101 @@ impl Store {
     }
 }
 
+impl Store {
+    /// `lanes/<lane>/` in this clone.
+    pub fn lane_dir(&self, lane: &str) -> PathBuf {
+        self.dir.join("lanes").join(lane)
+    }
+
+    fn lease_path(&self, lane: &str) -> PathBuf {
+        self.lane_dir(lane).join("lease.yaml")
+    }
+
+    /// The lane's lease in this clone; `Ok(None)` when it has none.
+    pub fn read_lease(&self, lane: &str) -> Result<Option<Lease>, String> {
+        let path = self.lease_path(lane);
+        match std::fs::read_to_string(&path) {
+            Ok(t) => serde_norway::from_str(&t)
+                .map(Some)
+                .map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Write a lease into the clone (the next sync pushes it).
+    pub fn write_lease(&self, lease: &Lease) -> Result<(), String> {
+        let path = self.lease_path(&lease.lane);
+        let text = serde_norway::to_string(lease).map_err(|e| e.to_string())?;
+        foremain_sys::fsx::ensure_private_dir(&self.lane_dir(&lease.lane))
+            .map_err(|e| e.to_string())?;
+        foremain_sys::fsx::write_atomic(
+            &path,
+            text.as_bytes(),
+            foremain_sys::fsx::Mode::Private,
+            foremain_sys::fsx::Durability::Atomic,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Remove a lane's lease from the clone.
+    pub fn remove_lease(&self, lane: &str) -> Result<(), String> {
+        let path = self.lease_path(lane);
+        std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Every lease in this clone, by lane; a file that does not parse is
+    /// skipped.
+    pub fn leases(&self) -> Vec<Lease> {
+        let Ok(rd) = std::fs::read_dir(self.dir.join("lanes")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Lease> = rd
+            .flatten()
+            .filter_map(|e| std::fs::read_to_string(e.path().join("lease.yaml")).ok())
+            .filter_map(|t| serde_norway::from_str::<Lease>(&t).ok())
+            .collect();
+        out.sort_by(|a, b| a.lane.cmp(&b.lane));
+        out
+    }
+
+    /// Renew every lease this machine holds whose lane has a session in
+    /// `rows` (design 45.4): the session the lease names, or one whose tab
+    /// or label is the lane's name. Returns the lanes renewed.
+    pub fn renew_leases(&self, rows: &[Row], now: i64, ttl: i64) -> Result<Vec<String>, String> {
+        let mut renewed = Vec::new();
+        for mut l in self.leases() {
+            if l.owner != self.machine || !lane_has_session(&l, rows) {
+                continue;
+            }
+            l.renew(now, ttl);
+            self.write_lease(&l)?;
+            renewed.push(l.lane);
+        }
+        Ok(renewed)
+    }
+}
+
+/// True when one of `rows` carries the lease's lane.
+pub fn lane_has_session(l: &Lease, rows: &[Row]) -> bool {
+    rows.iter().any(|r| {
+        l.session
+            .as_deref()
+            .is_some_and(|s| r.session_id == s || r.tab.as_deref() == Some(s))
+            || r.tab.as_deref() == Some(l.lane.as_str())
+            || r.label == l.lane
+    })
+}
+
+/// True when `path` is a lease file of the store.
+fn is_lease_path(path: &str) -> bool {
+    let mut parts = path.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some("lanes"), Some(_), Some("lease.yaml"), None)
+    )
+}
+
 /// True when a push was refused because the remote moved on.
 fn rejected(stderr: &str) -> bool {
     [
@@ -269,11 +401,72 @@ fn git_in(dir: &Path, args: &[&str]) -> Result<String, String> {
 
 /// The store the command's surroundings configure, or the refusal.
 fn store_of(ctx: &Ctx) -> Result<Store, String> {
+    store_and_config(ctx).map(|(s, _)| s)
+}
+
+/// The store and the `fleet` section, or the refusal.
+pub fn store_and_config(ctx: &Ctx) -> Result<(Store, FleetConfig), String> {
     let config = config_of(ctx)?;
     let machine = crate::sessions::ctx::machine_name(&ctx.bus_env());
-    Store::from_config(&config, &ctx.vars, &machine)?.ok_or_else(|| {
+    let store = Store::from_config(&config, &ctx.vars, &machine)?.ok_or_else(|| {
         "the fleet store is not configured\nwhy: fleet.repo names the git remote that holds it (design 45.9)\nfix: set fleet.repo in config.yaml to a remote every machine can push to".to_owned()
-    })
+    })?;
+    Ok((store, config))
+}
+
+/// The store a git hook or `forge pr create` sees: from the caller's user
+/// config and the machine name in `vars`; `None` when it is not configured.
+fn store_for_hook(user: &foremain_core::user_config::UserConfig, vars: &Vars) -> Option<Store> {
+    let config = user.parse_section::<FleetConfig>("fleet").ok()??;
+    let machine = crate::sessions::ctx::machine_name(&foremain_bus::env::Env::from_vars(vars));
+    Store::from_config(&config, vars, &machine).ok()?
+}
+
+/// Why `branch` of the repository at `remote_url` may not be pushed or
+/// get a pull request from this machine: a lane leased to another machine
+/// lists it (design 45.4). Read from this machine's clone, as of its last
+/// sync; `None` when nothing stands in the way. `user` is the caller's
+/// user config, read once through its context.
+pub fn branch_refusal(
+    user: &foremain_core::user_config::UserConfig,
+    vars: &Vars,
+    remote_url: &str,
+    branch: &str,
+) -> Option<String> {
+    let store = store_for_hook(user, vars)?;
+    let now = i64::try_from(crate::tools::common::now_secs()).unwrap_or(i64::MAX);
+    let l = store
+        .leases()
+        .into_iter()
+        .find(|l| l.lists_branch(remote_url, branch))?;
+    if l.owner != store.machine {
+        return Some(format!(
+            "lane {} lists {branch}, and {} holds that lane's lease (generation {}, expires {})\nwhy: one machine works a lane at a time; this is the fleet store as of this machine's last sync (design 45.4)\nfix: foremain lane show {}; once the lease has expired, foremain lane take {} takes it here",
+            l.lane, l.owner, l.generation, l.expires_at, l.lane, l.lane
+        ));
+    }
+    if l.expired(now) {
+        return Some(format!(
+            "lane {} lists {branch}, and this machine's lease on it expired at {}\nwhy: while a lease is expired another machine may have taken the lane; a machine checks the lease before it resumes (design 45.4)\nfix: foremain fleet sync, then foremain lane take {} renews it when no other machine took it",
+            l.lane, l.expires_at, l.lane
+        ));
+    }
+    None
+}
+
+/// The refusal of a push whose pre-push standard input is `refs`, to the
+/// remote at `remote_url`. The hook has no command context: it reads the
+/// user config once, and only when the push names a branch.
+pub fn push_refusal(vars: &Vars, remote_url: &str, refs: &[u8]) -> Option<String> {
+    let refs = String::from_utf8_lossy(refs);
+    let mut branches = refs
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(2)?.strip_prefix("refs/heads/"));
+    let first = branches.next()?;
+    let user = crate::user_config::load(vars).or_default();
+    std::iter::once(first)
+        .chain(branches)
+        .find_map(|branch| branch_refusal(&user, vars, remote_url, branch))
 }
 
 fn config_of(ctx: &Ctx) -> Result<FleetConfig, String> {
@@ -445,8 +638,8 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
         Ok(None) => return None,
         Err(e) => return Some(format!("fleet: {e}")),
     };
-    let every = match config.durations() {
-        Ok(d) => d.heartbeat,
+    let d = match config.durations() {
+        Ok(d) => d,
         Err(e) => return Some(format!("fleet: {e}")),
     };
     if let Err(e) = store.ensure() {
@@ -454,10 +647,18 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     }
     if store
         .own_heartbeat_at()
-        .is_none_or(|at| ctx.now - at >= every)
+        .is_none_or(|at| ctx.now - at >= d.heartbeat)
     {
+        // Leases are renewed as the remote has them, so a lease another
+        // machine took while this one was away is not renewed here.
+        if let Err(e) = store.sync() {
+            return Some(format!("fleet: {e}"));
+        }
         let file = heartbeat_of(ctx);
         if let Err(e) = store.write_heartbeat(&file) {
+            return Some(format!("fleet: {e}"));
+        }
+        if let Err(e) = store.renew_leases(&file.top.sessions, ctx.now, d.lease_ttl) {
             return Some(format!("fleet: {e}"));
         }
     }
@@ -467,14 +668,14 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
 /// A session row as a heartbeat carries it: its text through the
 /// redaction of design 39.6, since the store is a git branch whose history
 /// keeps every version (45.10).
-pub fn redacted(r: foremain_core::session_view::Row) -> foremain_core::session_view::Row {
+pub fn redacted(r: Row) -> Row {
     // Every string, as the phone surface redacts its output (serve), then
     // the fields that name the session rather than describe it put back.
     let Ok(mut v) = serde_json::to_value(&r) else {
         return r;
     };
     foremain_core::redact::json_strings(&mut v, &foremain_core::redact::text);
-    let Ok(mut out) = serde_json::from_value::<foremain_core::session_view::Row>(v) else {
+    let Ok(mut out) = serde_json::from_value::<Row>(v) else {
         return r;
     };
     out.machine = r.machine;
@@ -547,7 +748,7 @@ mod tests {
 
     #[test]
     fn heartbeat_rows_are_redacted() {
-        let row: foremain_core::session_view::Row = serde_json::from_value(serde_json::json!({
+        let row: Row = serde_json::from_value(serde_json::json!({
             "machine": "host-a", "harness": "claude-code", "session_id": "s1",
             "label": "x", "state": "idle", "named": false, "cwd": "/w",
             "active": 0, "spoke": 0,
