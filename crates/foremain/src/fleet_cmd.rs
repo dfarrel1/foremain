@@ -343,9 +343,18 @@ impl Store {
     pub fn read_lease(&self, lane: &str) -> Result<Option<Lease>, String> {
         let path = self.lease_path(lane);
         match std::fs::read_to_string(&path) {
-            Ok(t) => serde_norway::from_str(&t)
-                .map(Some)
-                .map_err(|e| format!("{}: {e}", path.display())),
+            Ok(t) => {
+                let l: Lease =
+                    serde_norway::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+                if l.lane != lane {
+                    return Err(format!(
+                        "{}: names lane {:?}, not {lane}\nwhy: a lease is used only from the directory of its own lane, so its lane never names a path elsewhere (design 45.4)\nfix: correct or remove that file in the fleet store's repository, then foremain fleet sync",
+                        path.display(),
+                        l.lane
+                    ));
+                }
+                Ok(Some(l))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
@@ -353,6 +362,9 @@ impl Store {
 
     /// Write a lease into the clone (the next sync pushes it).
     pub fn write_lease(&self, lease: &Lease) -> Result<(), String> {
+        if !fleet::lane_name_ok(&lease.lane) {
+            return Err(format!("{:?} cannot name a lane", lease.lane));
+        }
         let path = self.lease_path(&lease.lane);
         let text = serde_norway::to_string(lease).map_err(|e| e.to_string())?;
         foremain_sys::fsx::ensure_private_dir(&self.lane_dir(&lease.lane))
