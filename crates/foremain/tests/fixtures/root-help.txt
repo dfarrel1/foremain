@@ -64,6 +64,7 @@ Peripheral awareness:
   peripheral   Peripheral awareness: the instructions, memory, skills, plugins, hooks and settings sessions start with, per machine; `foremain converge` places them [alias: context]
 
 Team mode:
+  fleet        The fleet store: what every machine shares so another can take over its work
   team         A team of people, each with their own party, machines and agents
 
 Phone page:
