@@ -929,33 +929,43 @@ mod tests {
         );
         // No period: nothing changes.
         assert_eq!(not_before(LogQuery::All, None), LogQuery::All);
+    }
 
+    #[test]
+    fn a_retention_period_that_cannot_be_read_is_an_error_not_no_period() {
+        let day = 86_400;
+        let now = parse_ts("2026-12-05T12:00:00Z").unwrap();
         // The period is read from the user config and the applied team
-        // directory, the shorter in force.
+        // directory, the shorter in force; neither present: no period.
         let t = tempfile::tempdir().unwrap();
         let bus = t.path().join("agent-bus");
         fs::create_dir_all(t.path().join("foremain")).unwrap();
         let dir = t.path().join("directory.json");
         let files = RetentionFiles::new(&bus, Some(dir.clone()));
-        assert_eq!(files.floor(now), (None, None));
+        assert_eq!(files.floor(now), Ok(None));
         let user = t.path().join("foremain/config.yaml");
-        fs::write(&user, "retention: {days: 30\n").unwrap();
-        let (floor, broken) = files.floor(now);
-        assert_eq!(floor, None);
-        assert!(
-            broken
-                .as_deref()
-                .is_some_and(|e| e.starts_with(&format!("{}: ", user.display()))),
-            "{broken:?}"
-        );
+        let broken = |text: &str, path: &Path| {
+            fs::write(path, text).unwrap();
+            let e = files.floor(now).unwrap_err();
+            assert!(e.starts_with(&format!("{}: ", path.display())), "{e}");
+        };
+        // A user config that does not parse, or days that are not a
+        // period, is an error, never "no period".
+        broken("retention: {days: 30\n", &user);
+        broken("retention:\n  days: thirty\n", &user);
+        broken("retention:\n  days: 0\n", &user);
         fs::write(&user, "retention:\n  days: 30\n").unwrap();
-        assert_eq!(files.floor(now), (Some(now - 30 * day), None));
-        fs::write(
-            &dir,
-            r#"{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{"days":7}}"#,
-        )
-        .unwrap();
-        assert_eq!(files.floor(now), (Some(now - 7 * day), None));
+        assert_eq!(files.floor(now), Ok(Some(now - 30 * day)));
+        let directory = |days: u32| {
+            format!(
+                r#"{{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{{"days":{days}}}}}"#
+            )
+        };
+        fs::write(&dir, directory(7)).unwrap();
+        assert_eq!(files.floor(now), Ok(Some(now - 7 * day)));
+        // An applied team directory that does not parse, or sets 0 days.
+        broken("{\"schema_version\":1,", &dir);
+        broken(&directory(0), &dir);
     }
     use super::*;
 
