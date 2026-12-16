@@ -840,6 +840,31 @@ mod tests {
         assert!(take(None, "host-a", "fix-x", &bare, 0, 60).is_ok());
     }
 
+    #[test]
+    fn a_lease_that_lists_branches_names_its_repository_by_owner_and_name() {
+        // One segment matches no remote's owner/name, so its branches
+        // would never be refused: take refuses it.
+        let one = TakeRequest {
+            repo: Some("widgets".into()),
+            ..req()
+        };
+        let e = take(None, "host-a", "fix-x", &one, 0, 60).unwrap_err();
+        assert!(e.contains("\"widgets\"") && e.contains("owner/name"), "{e}");
+        // Without branches it refuses nothing, so it is taken.
+        let bare = TakeRequest {
+            branches: Vec::new(),
+            prs: Vec::new(),
+            ..one
+        };
+        assert!(take(None, "host-a", "fix-x", &bare, 0, 60).is_ok());
+        // A lease written before this rule refuses its branches in every
+        // repository, as one with no repository does.
+        let (mut old, _) = take(None, "host-a", "fix-x", &req(), 0, 60).unwrap();
+        old.repo = "widgets".into();
+        assert!(old.lists_branch("git@example.org:acme/gadgets.git", "track/x"));
+        assert!(!old.lists_branch("git@example.org:acme/gadgets.git", "main"));
+    }
+
     fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
         Capacity {
             slots,
