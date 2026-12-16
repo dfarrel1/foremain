@@ -364,7 +364,7 @@ fn a_lease_whose_lane_is_not_its_directory_is_refused_not_followed() {
     assert_eq!(code, 0, "{err}");
     // Someone with push access to the store plants an expired lease whose
     // lane field leaves the clone.
-    let w = t.path().join("planter");
+    let planter = t.path().join("planter");
     git(
         t.path(),
         &[
@@ -373,22 +373,22 @@ fn a_lease_whose_lane_is_not_its_directory_is_refused_not_followed() {
             "-b",
             "foremain/fleet",
             remote.to_str().unwrap(),
-            w.to_str().unwrap(),
+            planter.to_str().unwrap(),
         ],
     );
-    let f = w.join("lanes/fix-x/lease.yaml");
-    let text: String = std::fs::read_to_string(&f)
+    let lease_file = planter.join("lanes/fix-x/lease.yaml");
+    let text: String = std::fs::read_to_string(&lease_file)
         .unwrap()
         .lines()
-        .map(|l| match l.split_once(':').map(|(k, _)| k) {
+        .map(|line| match line.split_once(':').map(|(key, _)| key) {
             Some("lane") => "lane: ../../escape".to_owned(),
             Some("expires_at") => "expires_at: 1970-01-01T00:00:00Z".to_owned(),
-            _ => l.to_owned(),
+            _ => line.to_owned(),
         })
-        .fold(String::new(), |t, l| t + &l + "\n");
-    std::fs::write(&f, text).unwrap();
+        .fold(String::new(), |text, line| text + &line + "\n");
+    std::fs::write(&lease_file, text).unwrap();
     git(
-        &w,
+        &planter,
         &[
             "-c",
             "user.name=t",
@@ -399,7 +399,7 @@ fn a_lease_whose_lane_is_not_its_directory_is_refused_not_followed() {
             "plant",
         ],
     );
-    git(&w, &["push", "-q", "origin", "foremain/fleet"]);
+    git(&planter, &["push", "-q", "origin", "foremain/fleet"]);
 
     let (code, _, err) = a.run(&["lane", "take", "fix-x", "--repo", "acme/widgets"]);
     assert_eq!(code, 1, "{err}");
