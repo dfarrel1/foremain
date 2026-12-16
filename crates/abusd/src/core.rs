@@ -855,31 +855,51 @@ impl RetentionFiles {
     }
 
     /// The oldest time (Unix seconds) a catch-up may ask for at `now`:
-    /// `None` while no period is set. A user config that cannot be read or
-    /// does not parse sets none here; why, naming the file, is returned
-    /// beside the floor for the daemon's log.
-    pub fn floor(&self, now: i64) -> (Option<i64>, Option<String>) {
-        let user = match fs::read_to_string(&self.user) {
-            Ok(t) => UserConfig::parse(&t).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
-        }
-        .map_err(|e| format!("{}: {e}", self.user.display()));
-        let days = user
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
-            .and_then(|c| foremain_core::retention::user_days_in(c).ok().flatten());
-        let team = self
-            .team
-            .as_ref()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .and_then(|t| foremain_core::retention::team_days(&t));
-        (
-            foremain_core::retention::in_force(days, team)
+    /// `Ok(None)` while no period is set (neither file sets one, or
+    /// neither exists). A file that exists but cannot be read, does not
+    /// parse, or sets days that are not a period is an error naming the
+    /// file: the period is then unknown, never taken as none.
+    pub fn floor(&self, now: i64) -> std::result::Result<Option<i64>, String> {
+        let at = |p: &Path, e: String| format!("{}: {e}", p.display());
+        let user = match read_if_present(&self.user).map_err(|e| at(&self.user, e))? {
+            None => None,
+            Some(t) => {
+                let c = UserConfig::parse(&t).map_err(|e| at(&self.user, e.to_string()))?;
+                foremain_core::retention::user_days_in(&c).map_err(|e| at(&self.user, e))?
+            }
+        };
+        let team = match &self.team {
+            None => None,
+            Some(p) => match read_if_present(p).map_err(|e| at(p, e))? {
+                None => None,
+                Some(t) => team_days(&t).map_err(|e| at(p, e))?,
+            },
+        };
+        Ok(
+            foremain_core::retention::in_force(user, team)
                 .map(|(d, _)| now - i64::from(d) * 86_400),
-            user.err(),
         )
+    }
+}
+
+/// A file's text; `None` when it does not exist.
+fn read_if_present(path: &Path) -> std::result::Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// `retention.days` of an applied team directory: an error when the text
+/// is not a directory or sets 0 days (a directory with `days: 0` is
+/// refused whole, design 39.10).
+fn team_days(text: &str) -> std::result::Result<Option<u32>, String> {
+    let d: foremain_core::team::TeamDirectory =
+        serde_json::from_str(text).map_err(|e| format!("not a team directory: {e}"))?;
+    match d.retention {
+        Some(r) if r.days == 0 => Err("retention.days must be 1 or more".into()),
+        r => Ok(r.map(|r| r.days)),
     }
 }
 
