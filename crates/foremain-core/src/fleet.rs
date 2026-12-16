@@ -455,13 +455,30 @@ pub fn take(
     Ok((lease, how))
 }
 
-/// The `owner/name` a repository name or remote URL ends in: its last two
-/// path segments, without `.git`, lowercased. Fewer segments give fewer.
+/// The `owner/name` a repository name or remote URL ends in: the last two
+/// segments of its path, without `.git`, lowercased. The path of a URL is
+/// what follows its host (`https://host/owner/name`,
+/// `ssh://git@host:22/owner/name`), and of an scp-style remote what follows
+/// the colon after the host (`git@host:owner/name`, `git@[::1]:owner/name`),
+/// so a host is never read as an owner.
+/// Fewer segments give fewer.
 fn repo_key(s: &str) -> Vec<String> {
-    let s = s.trim().trim_end_matches('/');
-    let s = s.strip_suffix(".git").unwrap_or(s);
-    let mut parts: Vec<String> = s
-        .rsplit(['/', ':'])
+    let s = s.trim();
+    let path = if let Some((_, rest)) = s.split_once("://") {
+        rest.split_once('/').map_or("", |(_, p)| p)
+    } else {
+        // An scp-style host may be a bracketed IPv6 address
+        // (`git@[::1]:owner/name`): its colon comes after the bracket.
+        let from = s.find(']').map_or(0, |i| i + 1);
+        match s[from..].find(':') {
+            Some(i) if !s[..from + i].contains('/') => &s[from + i + 1..],
+            _ => s,
+        }
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let mut parts: Vec<String> = path
+        .rsplit('/')
         .filter(|p| !p.is_empty())
         .take(2)
         .map(str::to_ascii_lowercase)
@@ -875,6 +892,47 @@ mod tests {
         old.repo = "widgets".into();
         assert!(old.lists_branch("git@example.org:acme/gadgets.git", "track/x"));
         assert!(!old.lists_branch("git@example.org:acme/gadgets.git", "main"));
+    }
+
+    #[test]
+    fn a_repository_url_names_its_owner_and_name_in_its_path() {
+        let with = |repo: &str| TakeRequest {
+            repo: Some(repo.into()),
+            ..req()
+        };
+        // A host alone, or a host and an owner, names no repository.
+        for bad in [
+            "https://example.org",
+            "https://example.org/",
+            "ssh://git@example.org",
+            "ssh://git@example.org:22",
+            "https://example.org/acme",
+            "git@example.org:acme",
+        ] {
+            let e = take(None, "host-a", "fix-x", &with(bad), 0, 60).unwrap_err();
+            assert!(e.contains("owner/name"), "{bad}: {e}");
+        }
+        // Every remote form with an owner and a name still matches.
+        for good in [
+            "acme/widgets",
+            "https://example.org/acme/widgets",
+            "https://example.org/acme/widgets.git/",
+            "ssh://git@example.org:22/acme/widgets",
+            "git@example.org:acme/widgets.git",
+            "/srv/git/acme/widgets.git",
+            "git@[::1]:acme/widgets.git",
+            "ssh://git@[::1]:22/acme/widgets",
+        ] {
+            let (l, _) = take(None, "host-a", "fix-x", &with(good), 0, 60).unwrap();
+            assert!(
+                l.lists_branch("git@example.org:Acme/widgets.git", "track/x"),
+                "{good}"
+            );
+            assert!(
+                !l.lists_branch("https://example.org/acme/gadgets", "track/x"),
+                "{good}"
+            );
+        }
     }
 
     fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
