@@ -455,13 +455,25 @@ pub fn take(
     Ok((lease, how))
 }
 
-/// The `owner/name` a repository name or remote URL ends in: its last two
-/// path segments, without `.git`, lowercased. Fewer segments give fewer.
+/// The `owner/name` a repository name or remote URL ends in: the last two
+/// segments of its path, without `.git`, lowercased. The path of a URL is
+/// what follows its host (`https://host/owner/name`,
+/// `ssh://git@host:22/owner/name`), and of an scp-style remote what follows
+/// the colon (`git@host:owner/name`), so a host is never read as an owner.
+/// Fewer segments give fewer.
 fn repo_key(s: &str) -> Vec<String> {
-    let s = s.trim().trim_end_matches('/');
-    let s = s.strip_suffix(".git").unwrap_or(s);
-    let mut parts: Vec<String> = s
-        .rsplit(['/', ':'])
+    let s = s.trim();
+    let path = match s.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map_or("", |(_, p)| p),
+        None => match s.split_once(':') {
+            Some((host, p)) if !host.contains('/') => p,
+            _ => s,
+        },
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let mut parts: Vec<String> = path
+        .rsplit('/')
         .filter(|p| !p.is_empty())
         .take(2)
         .map(str::to_ascii_lowercase)
