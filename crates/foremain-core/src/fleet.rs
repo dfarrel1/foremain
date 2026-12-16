@@ -363,6 +363,9 @@ impl Lease {
     }
 
     /// True when the lease lists `branch` of a repository at `remote_url`.
+    /// [`take`] writes no lease that lists branches without a repository;
+    /// one written before that rule matches the branch in every
+    /// repository, so it refuses too much rather than too little.
     pub fn lists_branch(&self, remote_url: &str, branch: &str) -> bool {
         self.branches.iter().any(|b| b == branch)
             && (self.repo.is_empty() || same_repo(&self.repo, remote_url))
@@ -429,6 +432,12 @@ pub fn take(
         if !lease.branches.contains(b) {
             lease.branches.push(b.clone());
         }
+    }
+    if !lease.branches.is_empty() && lease.repo.trim().is_empty() {
+        return Err(format!(
+            "lane {lane} lists branches {} but names no repository\nwhy: the push and pull request refusals match a lease's branches in its repository only; a lease with none would refuse those branch names in every repository (design 45.4)\nfix: foremain lane take {lane} --repo <owner/name or remote URL>",
+            lease.branches.join(", ")
+        ));
     }
     lease.renew(now, ttl);
     Ok((lease, how))
@@ -786,6 +795,45 @@ mod tests {
         assert!(l.lists_branch("git@example.org:acme/widgets.git", "track/x"));
         assert!(!l.lists_branch("git@example.org:acme/widgets.git", "main"));
         assert!(lane_name_ok("fix-x_2.b") && !lane_name_ok("../x") && !lane_name_ok("a/b"));
+    }
+
+    #[test]
+    fn a_lease_that_lists_branches_names_its_repository() {
+        let no_repo = TakeRequest {
+            repo: None,
+            ..req()
+        };
+        let e = take(None, "host-a", "fix-x", &no_repo, 0, 60).unwrap_err();
+        assert!(
+            e.contains("names no repository") && e.contains("--repo"),
+            "{e}"
+        );
+        // A blank repository counts as none.
+        let blank = TakeRequest {
+            repo: Some("  ".into()),
+            ..req()
+        };
+        assert!(take(None, "host-a", "fix-x", &blank, 0, 60).is_err());
+        // A renewal of a lease written without one must name it too.
+        let (mut old, _) = take(None, "host-a", "fix-x", &req(), 0, 60).unwrap();
+        old.repo.clear();
+        let renew = TakeRequest {
+            repo: None,
+            session: None,
+            prs: Vec::new(),
+            branches: Vec::new(),
+        };
+        assert!(take(Some(&old), "host-a", "fix-x", &renew, 10, 60).is_err());
+        let (fixed, _) = take(Some(&old), "host-a", "fix-x", &req(), 10, 60).unwrap();
+        assert_eq!(fixed.repo, "acme/widgets");
+        // A lease with no branches needs no repository.
+        let bare = TakeRequest {
+            repo: None,
+            session: None,
+            prs: Vec::new(),
+            branches: Vec::new(),
+        };
+        assert!(take(None, "host-a", "fix-x", &bare, 0, 60).is_ok());
     }
 
     fn cap(slots: u32, lanes: u32, used: f64, load: f64) -> Capacity {
