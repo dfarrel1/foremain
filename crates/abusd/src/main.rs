@@ -1623,7 +1623,7 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
             .collect::<Option<Vec<i64>>>()
             .and_then(|v| v.into_iter().min())
     };
-    let Some(floor) = retention_floor(&shared.retention, now_secs()) else {
+    let Ok(floor) = retention_floor(&shared.retention, now_secs()) else {
         return;
     };
     let q = not_before(
@@ -1643,16 +1643,16 @@ async fn catch_up<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t:
     repair(lc, shared, idx, t).await;
 }
 
-/// The retention floor at `now`: `Some(None)` while no period is set.
-/// `None` when a file the period is read from cannot be used: the period
+/// The retention floor at `now`: `Ok(None)` while no period is set.
+/// `Err` when a file the period is read from cannot be used: the period
 /// is unknown, so catch-up and repair ask for nothing until it is fixed
 /// (design 39.10). The daemon keeps running and logs each new reason once.
-fn retention_floor(files: &RetentionFiles, now: i64) -> Option<Option<i64>> {
+fn retention_floor(files: &RetentionFiles, now: i64) -> Result<Option<i64>, ()> {
     static LOGGED: Mutex<Option<String>> = Mutex::new(None);
     match files.floor(now) {
         Ok(floor) => {
             lock(&LOGGED).take();
-            Some(floor)
+            Ok(floor)
         }
         Err(e) => {
             let mut last = lock(&LOGGED);
@@ -1662,7 +1662,7 @@ fn retention_floor(files: &RetentionFiles, now: i64) -> Option<Option<i64>> {
                 );
                 *last = Some(e);
             }
-            None
+            Err(())
         }
     }
 }
@@ -1679,7 +1679,7 @@ fn catch_up_query(newest: Option<i64>, heard: Option<i64>) -> LogQuery {
 
 async fn repair<T: Transport>(lc: &LaneCtx<T>, shared: &Shared, idx: usize, t: &T) {
     let now = now_secs();
-    let Some(floor) = retention_floor(&shared.retention, now) else {
+    let Ok(floor) = retention_floor(&shared.retention, now) else {
         return;
     };
     let since = format_ts((now - 30 * 86400).max(floor.unwrap_or(i64::MIN)));
