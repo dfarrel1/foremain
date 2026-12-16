@@ -191,9 +191,13 @@ impl Capacity {
 
     /// False when the machine read its accounts and none has room under
     /// `ceiling`: lanes started there would stop at the limit. A machine
-    /// with no account read stays a candidate.
+    /// with no account's usage read stays a candidate, unless every
+    /// account it lists is used up (`maxed`).
     pub fn has_account_room(&self, ceiling: f64) -> bool {
-        self.accounts.iter().all(|a| a.used_percent.is_none()) || self.account_room(ceiling) > 0.0
+        if self.accounts.iter().all(|a| a.used_percent.is_none()) {
+            return self.accounts.is_empty() || self.accounts.iter().any(|a| !a.maxed);
+        }
+        self.account_room(ceiling) > 0.0
     }
 
     /// The most room of any account under `ceiling` percent that is not
