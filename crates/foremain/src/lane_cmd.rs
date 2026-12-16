@@ -57,6 +57,11 @@ pub fn command() -> Command {
                 .arg(lane_arg()),
         )
         .subcommand(
+            Command::new("fold")
+                .about("Mark the lane's rescue branches folded in, so fleet status stops listing them")
+                .arg(lane_arg()),
+        )
+        .subcommand(
             Command::new("show")
                 .about("A lane's lease, brief and status log, as of this machine's last sync")
                 .arg(lane_arg()),
@@ -103,6 +108,7 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
         "take" => take(sm, &store, lane, now, ttl, io),
         "start" => start(sm, ctx, &store, lane, now, ttl, io),
         "release" => release(&store, lane, io),
+        "fold" => fold(&store, lane, io),
         "show" => show(&store, lane, now, io),
         _ => return 2,
     };
@@ -210,7 +216,29 @@ fn release(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
     }
     store.remove_lease(lane)?;
     store.sync().map_err(|e| unreachable_store(&e))?;
+    let mut held = store.held();
+    if held.remove(lane).is_some() {
+        store.set_held(&held)?;
+    }
     say!(io.out, "lane {lane}: released by {}", store.machine);
+    Ok(())
+}
+
+fn fold(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
+    store.sync().map_err(|e| unreachable_store(&e))?;
+    match store.read_lease(lane)? {
+        Some(l) if l.owner == store.machine => {}
+        Some(l) => {
+            return Err(format!(
+                "{} holds lane {lane}\nwhy: the lane's holder folds its rescues in (design 45.6)\nfix: run foremain lane fold {lane} on {}",
+                l.owner, l.owner
+            ));
+        }
+        None => return Err(format!("lane {lane} has no lease\nfix: foremain lane list")),
+    }
+    let n = store.fold(lane)?;
+    store.sync().map_err(|e| unreachable_store(&e))?;
+    say!(io.out, "lane {lane}: {n} rescue branch(es) marked folded");
     Ok(())
 }
 
