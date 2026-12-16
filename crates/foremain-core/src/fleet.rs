@@ -464,16 +464,15 @@ pub fn take(
 /// Fewer segments give fewer.
 fn repo_key(s: &str) -> Vec<String> {
     let s = s.trim();
-    let path = match s.split_once("://") {
-        Some((_, rest)) => rest.split_once('/').map_or("", |(_, p)| p),
+    let path = if let Some((_, rest)) = s.split_once("://") {
+        rest.split_once('/').map_or("", |(_, p)| p)
+    } else {
         // An scp-style host may be a bracketed IPv6 address
         // (`git@[::1]:owner/name`): its colon comes after the bracket.
-        None => {
-            let from = s.find(']').map_or(0, |i| i + 1);
-            match s[from..].find(':') {
-                Some(i) if !s[..from + i].contains('/') => &s[from + i + 1..],
-                _ => s,
-            }
+        let from = s.find(']').map_or(0, |i| i + 1);
+        match s[from..].find(':') {
+            Some(i) if !s[..from + i].contains('/') => &s[from + i + 1..],
+            _ => s,
         }
     };
     let path = path.trim_end_matches('/');
