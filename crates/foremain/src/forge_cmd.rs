@@ -388,9 +388,17 @@ fn pr_create(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_
     };
     let url = crate::tools::common::git_t(&repo.top, &["remote", "get-url", &remote], GIT_TIMEOUT)
         .map_or_else(|_| String::new(), |u| u.trim().to_owned());
-    if let Some(why) =
-        crate::fleet_cmd::branch_refusal(&sys.user_config().or_default(), &sys.vars, &url, &head)
-    {
+    // The lease check reads the fleet section: a broken user config stops
+    // the command, as every command a person runs does, rather than letting
+    // the pull request through on the defaults.
+    let user = match sys.user_config().required() {
+        Ok(u) => u,
+        Err(e) => {
+            crate::say!(io.err, "foremain forge pr create: {e}");
+            return 1;
+        }
+    };
+    if let Some(why) = crate::fleet_cmd::branch_refusal(&user, &sys.vars, &url, &head) {
         crate::say!(io.err, "foremain forge pr create: refusing: {why}");
         return 1;
     }

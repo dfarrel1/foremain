@@ -130,6 +130,40 @@ fn floor_pr_create_posts_a_review_request_on_the_bus() {
     assert!(list.out.contains("feat -> main"), "{}", list.out);
 }
 
+/// A user config that does not parse stops `forge pr create` before its
+/// lease check: no review request is posted on the defaults.
+#[test]
+fn pr_create_refuses_a_malformed_user_config() {
+    let fx = Fx::new();
+    let r = fx.newrepo("bc");
+    fx.git(&r, &["checkout", "-q", "-b", "feat"]);
+    fx.commit(&r, "f", "f", "feat: f");
+    fx.git(&r, &["push", "-q", "origin", "feat"]);
+    let file = fx.config.join("foremain/config.yaml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "team: [unclosed\n").unwrap();
+    let out = fx.run(&r, &["forge", "pr", "create", "--title", "add f"]);
+    assert_eq!(out.code, Some(1), "{}", out.all());
+    assert!(
+        out.err.starts_with(&format!(
+            "foremain forge pr create: the user config cannot be used: {}: ",
+            file.display()
+        )),
+        "{}",
+        out.err
+    );
+    // On plain git a pull request is a review request on the bus: none was
+    // posted.
+    assert!(!out.out.contains("review requested"), "{}", out.out);
+    let bus = fx.run_env(
+        &r,
+        &["bus", "read", "--include-own"],
+        &[("FOREMAIN_SESSION_ID", "reader")],
+    );
+    assert_eq!(bus.code, Some(0), "{}", bus.all());
+    assert!(!bus.out.contains("review requested: feat"), "{}", bus.all());
+}
+
 fn keygen(fx: &Fx, name: &str) -> (std::path::PathBuf, String) {
     let key = fx.p(&format!("{name}_ed25519"));
     let ok = std::process::Command::new(fx.bin.join("ssh-keygen"))
