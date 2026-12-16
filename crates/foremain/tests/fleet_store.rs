@@ -342,6 +342,19 @@ fn a_lane_take_with_branches_and_no_repository_is_refused() {
 }
 
 #[test]
+fn a_lane_take_refuses_a_branch_git_would_not_name() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    for bad in ["--branch=bad..name", "--branch=-f", "--branch=@{-1}"] {
+        let (code, _, err) = a.run(&["lane", "take", "fix-x", "--repo", "acme/widgets", bad]);
+        assert_eq!(code, 1, "{bad}: {err}");
+        assert!(err.contains("is not a branch name"), "{bad}: {err}");
+    }
+    assert!(!remote_files(&remote).contains("lanes/fix-x/lease.yaml"));
+}
+
+#[test]
 fn one_machine_holds_a_lane_and_the_other_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let remote = bare_remote(t.path());

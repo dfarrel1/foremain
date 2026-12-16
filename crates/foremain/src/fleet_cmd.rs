@@ -997,6 +997,35 @@ mod tests {
     }
 
     #[test]
+    fn leases_skip_a_lease_whose_lane_is_no_lane_name_or_not_its_directory() {
+        let t = tempfile::tempdir().unwrap();
+        let store = Store {
+            dir: t.path().to_path_buf(),
+            repo: "/r.git".into(),
+            branch: "foremain/fleet".into(),
+            machine: "host-a".into(),
+        };
+        let req = foremain_core::fleet::TakeRequest {
+            repo: Some("acme/widgets".into()),
+            session: None,
+            prs: Vec::new(),
+            branches: vec!["track/x".into()],
+        };
+        let plant = |dir: &str, lane: &str| {
+            let (mut l, _) = foremain_core::fleet::take(None, "host-b", "x", &req, 0, 60).unwrap();
+            l.lane = lane.into();
+            let d = t.path().join("lanes").join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("lease.yaml"), serde_norway::to_string(&l).unwrap()).unwrap();
+        };
+        plant("fix-x", "fix-x");
+        plant("escape", "../escape");
+        plant("other", "fix-y");
+        let lanes: Vec<String> = store.leases().into_iter().map(|l| l.lane).collect();
+        assert_eq!(lanes, vec!["fix-x".to_owned()]);
+    }
+
+    #[test]
     fn heartbeat_rows_are_redacted() {
         let row: Row = serde_json::from_value(serde_json::json!({
             "machine": "host-a", "harness": "claude-code", "session_id": "s1",
