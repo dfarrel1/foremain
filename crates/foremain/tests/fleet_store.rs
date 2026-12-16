@@ -30,18 +30,21 @@ impl Machine {
         Self { name, root }
     }
 
-    fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let o = Command::new(env!("CARGO_BIN_EXE_foremain"))
-            .args(args)
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_foremain"));
+        c.args(args)
             .env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", self.root.join("home"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_STATE_HOME", self.root.join("state"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        c
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let o = self.command(args).output().unwrap();
         (
             o.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -269,6 +272,58 @@ fn bare_remote(base: &Path) -> PathBuf {
     let remote = base.join("fleet.git");
     git(base, &["init", "-q", "--bare", remote.to_str().unwrap()]);
     remote
+}
+
+/// Runs `args` while this test holds the store's return lock; true when
+/// the command was still waiting for it after `secs` seconds, and it then
+/// finished with exit 0 once the lock was let go.
+fn waits_for_the_return_lock(m: &Machine, args: &[&str], secs: u64) -> bool {
+    let path = m.clone_dir().parent().unwrap().join("fleet-return.lock");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    lock.lock().unwrap();
+    let mut child = m.command(args).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(secs));
+    let waited = child.try_wait().unwrap().is_none();
+    lock.unlock().unwrap();
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{args:?}: {status}");
+    waited
+}
+
+#[test]
+fn lane_release_and_the_return_check_take_turns() {
+    let t = tempfile::tempdir().unwrap();
+    let remote = bare_remote(t.path());
+    let a = Machine::new(t.path(), "host-a", &remote);
+    let (code, _, err) = a.run(&[
+        "lane",
+        "take",
+        "fix-x",
+        "--repo",
+        "acme/widgets",
+        "--branch",
+        "track/x",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    // A sync's return check and a release never interleave: one waits
+    // while the other holds the lock beside the clone.
+    assert!(
+        waits_for_the_return_lock(&a, &["fleet", "sync"], 2),
+        "fleet sync did not wait"
+    );
+    assert!(
+        waits_for_the_return_lock(&a, &["lane", "release", "fix-x"], 2),
+        "lane release did not wait"
+    );
+    // The release dropped the lane from the record of lanes held here.
+    let held =
+        std::fs::read_to_string(a.root.join("state/foremain/fleet-held.json")).unwrap_or_default();
+    assert!(!held.contains("fix-x"), "{held}");
 }
 
 #[test]
@@ -847,6 +902,11 @@ fn a_returning_machine_stands_down_rescues_its_work_and_the_holder_folds_it_in()
     let (code, out, err) = a.run(&["lane", "fold", "fix-x"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("2 rescue branch(es) marked folded"), "{out}");
+    // Written like the other store files: private.
+    let folded = a.clone_dir().join("lanes/fix-x/folded.txt");
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&folded).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600, "{}", folded.display());
     let (_, out, _) = a.run(&["fleet", "status"]);
     assert!(!out.contains("rescue rescue/"), "{out}");
 
