@@ -902,12 +902,12 @@ mod tests {
         };
         // A host alone, or a host and an owner, names no repository.
         for bad in [
-            "https://github.com",
-            "https://github.com/",
-            "ssh://git@github.com",
-            "ssh://git@github.com:22",
-            "https://github.com/acme",
-            "git@github.com:acme",
+            "https://example.org",
+            "https://example.org/",
+            "ssh://git@example.org",
+            "ssh://git@example.org:22",
+            "https://example.org/acme",
+            "git@example.org:acme",
         ] {
             let e = take(None, "host-a", "fix-x", &with(bad), 0, 60).unwrap_err();
             assert!(e.contains("owner/name"), "{bad}: {e}");
@@ -915,21 +915,21 @@ mod tests {
         // Every remote form with an owner and a name still matches.
         for good in [
             "acme/widgets",
-            "https://github.com/acme/widgets",
-            "https://github.com/acme/widgets.git/",
-            "ssh://git@github.com:22/acme/widgets",
-            "git@github.com:acme/widgets.git",
+            "https://example.org/acme/widgets",
+            "https://example.org/acme/widgets.git/",
+            "ssh://git@example.org:22/acme/widgets",
+            "git@example.org:acme/widgets.git",
             "/srv/git/acme/widgets.git",
             "git@[::1]:acme/widgets.git",
             "ssh://git@[::1]:22/acme/widgets",
         ] {
             let (l, _) = take(None, "host-a", "fix-x", &with(good), 0, 60).unwrap();
             assert!(
-                l.lists_branch("git@github.com:Acme/widgets.git", "track/x"),
+                l.lists_branch("git@example.org:Acme/widgets.git", "track/x"),
                 "{good}"
             );
             assert!(
-                !l.lists_branch("https://github.com/acme/gadgets", "track/x"),
+                !l.lists_branch("https://example.org/acme/gadgets", "track/x"),
                 "{good}"
             );
         }
