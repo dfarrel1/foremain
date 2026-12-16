@@ -855,31 +855,51 @@ impl RetentionFiles {
     }
 
     /// The oldest time (Unix seconds) a catch-up may ask for at `now`:
-    /// `None` while no period is set. A user config that cannot be read or
-    /// does not parse sets none here; why, naming the file, is returned
-    /// beside the floor for the daemon's log.
-    pub fn floor(&self, now: i64) -> (Option<i64>, Option<String>) {
-        let user = match fs::read_to_string(&self.user) {
-            Ok(t) => UserConfig::parse(&t).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
-        }
-        .map_err(|e| format!("{}: {e}", self.user.display()));
-        let days = user
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
-            .and_then(|c| foremain_core::retention::user_days_in(c).ok().flatten());
-        let team = self
-            .team
-            .as_ref()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .and_then(|t| foremain_core::retention::team_days(&t));
-        (
-            foremain_core::retention::in_force(days, team)
+    /// `Ok(None)` while no period is set (neither file sets one, or
+    /// neither exists). A file that exists but cannot be read, does not
+    /// parse, or sets days that are not a period is an error naming the
+    /// file: the period is then unknown, never taken as none.
+    pub fn floor(&self, now: i64) -> Result<Option<i64>, String> {
+        let at = |p: &Path, e: String| format!("{}: {e}", p.display());
+        let user = match read_if_present(&self.user).map_err(|e| at(&self.user, e))? {
+            None => None,
+            Some(t) => {
+                let c = UserConfig::parse(&t).map_err(|e| at(&self.user, e))?;
+                foremain_core::retention::user_days_in(&c).map_err(|e| at(&self.user, e))?
+            }
+        };
+        let team = match &self.team {
+            None => None,
+            Some(p) => match read_if_present(p).map_err(|e| at(p, e))? {
+                None => None,
+                Some(t) => team_days(&t).map_err(|e| at(p, e))?,
+            },
+        };
+        Ok(
+            foremain_core::retention::in_force(user, team)
                 .map(|(d, _)| now - i64::from(d) * 86_400),
-            user.err(),
         )
+    }
+}
+
+/// A file's text; `None` when it does not exist.
+fn read_if_present(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// `retention.days` of an applied team directory: an error when the text
+/// is not a directory or sets 0 days (a directory with `days: 0` is
+/// refused whole, design 39.10).
+fn team_days(text: &str) -> Result<Option<u32>, String> {
+    let d: TeamDirectory =
+        serde_json::from_str(text).map_err(|e| format!("not a team directory: {e}"))?;
+    match d.retention {
+        Some(r) if r.days == 0 => Err("retention.days must be 1 or more".into()),
+        r => Ok(r.map(|r| r.days)),
     }
 }
 
@@ -929,33 +949,43 @@ mod tests {
         );
         // No period: nothing changes.
         assert_eq!(not_before(LogQuery::All, None), LogQuery::All);
+    }
 
+    #[test]
+    fn a_retention_period_that_cannot_be_read_is_an_error_not_no_period() {
+        let day = 86_400;
+        let now = parse_ts("2026-12-05T12:00:00Z").unwrap();
         // The period is read from the user config and the applied team
-        // directory, the shorter in force.
+        // directory, the shorter in force; neither present: no period.
         let t = tempfile::tempdir().unwrap();
         let bus = t.path().join("agent-bus");
         fs::create_dir_all(t.path().join("foremain")).unwrap();
         let dir = t.path().join("directory.json");
         let files = RetentionFiles::new(&bus, Some(dir.clone()));
-        assert_eq!(files.floor(now), (None, None));
+        assert_eq!(files.floor(now), Ok(None));
         let user = t.path().join("foremain/config.yaml");
-        fs::write(&user, "retention: {days: 30\n").unwrap();
-        let (floor, broken) = files.floor(now);
-        assert_eq!(floor, None);
-        assert!(
-            broken
-                .as_deref()
-                .is_some_and(|e| e.starts_with(&format!("{}: ", user.display()))),
-            "{broken:?}"
-        );
+        let broken = |text: &str, path: &Path| {
+            fs::write(path, text).unwrap();
+            let e = files.floor(now).unwrap_err();
+            assert!(e.starts_with(&format!("{}: ", path.display())), "{e}");
+        };
+        // A user config that does not parse, or days that are not a
+        // period, is an error, never "no period".
+        broken("retention: {days: 30\n", &user);
+        broken("retention:\n  days: thirty\n", &user);
+        broken("retention:\n  days: 0\n", &user);
         fs::write(&user, "retention:\n  days: 30\n").unwrap();
-        assert_eq!(files.floor(now), (Some(now - 30 * day), None));
-        fs::write(
-            &dir,
-            r#"{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{"days":7}}"#,
-        )
-        .unwrap();
-        assert_eq!(files.floor(now), (Some(now - 7 * day), None));
+        assert_eq!(files.floor(now), Ok(Some(now - 30 * day)));
+        let directory = |days: u32| {
+            format!(
+                r#"{{"schema_version":1,"team":"acme","admins":[],"people":[],"machines":[],"spaces":[],"retention":{{"days":{days}}}}}"#
+            )
+        };
+        fs::write(&dir, directory(7)).unwrap();
+        assert_eq!(files.floor(now), Ok(Some(now - 7 * day)));
+        // An applied team directory that does not parse, or sets 0 days.
+        broken("{\"schema_version\":1,", &dir);
+        broken(&directory(0), &dir);
     }
     use super::*;
 
