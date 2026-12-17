@@ -54,6 +54,7 @@ foremain retention  exit:0  not-json  schema_version:no
 foremain otel export  needs --backfill
 foremain inchworm status  exit:0  json  schema_version:no
 foremain dag status  needs <file>
+foremain dag drift  needs <file>
 foremain dag reconcile  needs <file>
 foremain leaf build  exit:2  empty  schema_version:no
 foremain leaf check  needs <page>
