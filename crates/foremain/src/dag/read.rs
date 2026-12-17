@@ -752,7 +752,7 @@ pub fn word_in(text: &str, word: &str) -> bool {
 /// The pull request each node's predicate names, as the actual layer
 /// reads it: state, opening time, head, the base branch's required checks
 /// and their results at the head, and review verdicts. A node whose pull
-/// request could not be read is left out.
+/// request could not be read gets facts that carry only the `error`.
 pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFacts> {
     let mut out = BTreeMap::new();
     let mut required: BTreeMap<(String, String), Result<Vec<String>, String>> = BTreeMap::new();
@@ -763,8 +763,12 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
         let Some(r) = PrRef::parse(pr) else {
             continue;
         };
-        let Ok(Some(v)) = src.gh.pr(&r) else {
-            continue;
+        let v = match src.gh.pr(&r) {
+            Ok(Some(v)) => v,
+            got => {
+                out.insert(n.id.clone(), unreadable(pr, got.err()));
+                continue;
+            }
         };
         let req = required
             .entry((r.repo.clone(), v.base.clone()))
@@ -780,17 +784,10 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
         // open: they are what the owner does next.
         // A head whose checks all passed rules both classes out: skip the
         // calls.
-        let all_green = v.checks_error.is_empty()
-            && !v.results.is_empty()
-            && v.results.iter().all(|(_, x)| {
-                matches!(
-                    x.to_ascii_uppercase().as_str(),
-                    "SUCCESS" | "SKIPPED" | "NEUTRAL"
-                )
-            });
+        let all_green = all_passed(&v);
         let (heads, heads_error, pins) = if v.state == "OPEN" && !v.branch.is_empty() && !all_green
         {
-            let heads = src.gh.heads(&r.repo, &v.branch, 2);
+            let heads = src.gh.heads(&r.repo, &v.branch, r.number, &v.commits, 2);
             let red_now = heads
                 .as_ref()
                 .is_ok_and(|h| h.last().is_some_and(|h| !h.failed.is_empty()));
@@ -854,10 +851,34 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                 checks_error: v.checks_error.clone(),
                 queue_error: queue.as_ref().err().cloned().unwrap_or_default(),
                 queue: queue.unwrap_or_default(),
+                error: String::new(),
             },
         );
     }
     out
+}
+
+/// Every check at the head was read and passed (or was skipped or neutral).
+fn all_passed(v: &crate::dag::gh::PrView) -> bool {
+    v.checks_error.is_empty()
+        && !v.results.is_empty()
+        && v.results.iter().all(|(_, x)| {
+            matches!(
+                x.to_ascii_uppercase().as_str(),
+                "SUCCESS" | "SKIPPED" | "NEUTRAL"
+            )
+        })
+}
+
+/// The facts of a pull request that could not be read: only why. Its
+/// claims are then unknown, never read as a pull request with nothing
+/// wrong (docs/drift.md).
+fn unreadable(pr: &str, err: Option<String>) -> PrFacts {
+    PrFacts {
+        pr: pr.to_owned(),
+        error: err.unwrap_or_else(|| format!("{pr}: not found, or the token cannot read it")),
+        ..PrFacts::default()
+    }
 }
 
 pub fn read_all(
