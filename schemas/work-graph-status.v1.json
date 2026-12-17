@@ -891,6 +891,10 @@
           "description": "Why the checks at the head could not be read from the pull request;\n`failed` then comes from the workflow runs at the head, and\n`pending` is empty.",
           "type": "string"
         },
+        "error": {
+          "description": "Why the pull request itself could not be read: every other field\nis then unknown, no finding is made from it and no claim on it is\nchecked.",
+          "type": "string"
+        },
         "failed": {
           "description": "Required checks at the head that failed.",
           "type": "array",

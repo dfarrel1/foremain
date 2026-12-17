@@ -108,6 +108,11 @@ pub struct PrFacts {
     /// Why the merge queue could not be read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub queue_error: String,
+    /// Why the pull request itself could not be read: every other field
+    /// is then unknown, no finding is made from it and no claim on it is
+    /// checked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
 }
 
 /// A pull request's place in its base branch's merge queue.
@@ -213,28 +218,57 @@ pub struct StageClaim {
 
 impl StageClaim {
     /// Whether the artifacts bear the claim out: `Some(false)` for a `done`
-    /// claim on a node whose done-predicate does not hold, a `green` claim
-    /// whose head is not the pull request's or whose required checks at the
-    /// head have not all passed, a `queued` claim
-    /// on a pull request neither in the merge queue nor merged, or a
-    /// `merged` claim on a pull request read as not merged; `None` for a
-    /// stage the pass does not check, or a pull request claim with no pull
-    /// request read.
-    pub fn verified(&self, done: bool, pr: Option<&PrFacts>) -> Option<bool> {
+    /// claim on a node whose done-predicate was read as not holding, a
+    /// `green` claim whose head is not the pull request's or whose required
+    /// checks at the head have not all passed, a `queued` claim on a pull
+    /// request read as neither in the merge queue nor merged, or a `merged`
+    /// claim on a pull request read as not merged. `None` (unknown) for a
+    /// stage the pass does not check, and whenever the read it needs failed:
+    /// the done-predicate (`done` is `None`), the pull request, its required
+    /// checks, its checks at the head, or its merge queue. A failed read is
+    /// never a fact (docs/drift.md).
+    pub fn verified(&self, done: Option<bool>, pr: Option<&PrFacts>) -> Option<bool> {
+        let pr = pr.filter(|p| p.error.is_empty());
         match self.stage.as_str() {
-            "done" => Some(done),
-            "green" => pr.map(|p| {
-                p.state == "MERGED"
-                    || (p.required.is_some()
-                        && p.failed.is_empty()
-                        && p.pending.is_empty()
-                        && (self.head.is_empty() || p.head == self.head))
+            "done" => done,
+            "green" => pr.and_then(|p| self.green(p)),
+            "queued" => pr.and_then(|p| {
+                if p.state == "MERGED" || p.queue.is_some() {
+                    Some(true)
+                } else if p.queue_error.is_empty() {
+                    Some(false)
+                } else {
+                    None
+                }
             }),
-            "queued" => pr.map(|p| p.queue.is_some() || p.state == "MERGED"),
             "merged" => pr.map(|p| p.state == "MERGED"),
             _ => None,
         }
     }
+
+    fn green(&self, p: &PrFacts) -> Option<bool> {
+        if p.state == "MERGED" {
+            return Some(true);
+        }
+        if !self.head.is_empty() && !same_head(&p.head, &self.head) {
+            return Some(false);
+        }
+        p.required.as_ref()?;
+        if !p.failed.is_empty() {
+            return Some(false);
+        }
+        if !p.checks_error.is_empty() {
+            return None;
+        }
+        Some(p.pending.is_empty())
+    }
+}
+
+/// Whether `named`, a sha as a person wrote it (7 to 40 hex digits), names
+/// `head`, a full sha: the same sha, or a prefix of 7 or more, case ignored.
+pub fn same_head(head: &str, named: &str) -> bool {
+    let (head, named) = (head.to_ascii_lowercase(), named.to_ascii_lowercase());
+    !named.is_empty() && (head == named || (named.len() >= 7 && head.starts_with(&named)))
 }
 
 /// CI at one pushed head: what the workflow runs for that sha show.
@@ -307,9 +341,14 @@ impl Finding {
 }
 
 impl PrFacts {
-    /// The latest `PASS` or `BLOCK`, if any: a reviewer's current claim.
-    fn latest_claim(&self) -> Option<&Verdict> {
-        self.verdicts.iter().rev().find(|v| v.word != Word::Pending)
+    /// Each reviewer's current claim: their latest `PASS` or `BLOCK`, in
+    /// reviewer order.
+    fn current_claims(&self) -> Vec<&Verdict> {
+        let mut by: std::collections::BTreeMap<&str, &Verdict> = std::collections::BTreeMap::new();
+        for v in self.verdicts.iter().filter(|v| v.word != Word::Pending) {
+            by.insert(v.by.as_str(), v);
+        }
+        by.into_values().collect()
     }
 
     /// The jobs that failed at a pushed head, each required one marked.
@@ -326,6 +365,9 @@ impl PrFacts {
     /// The differences between the claims and the facts.
     pub fn findings(&self) -> Vec<Finding> {
         let mut out = Vec::new();
+        if !self.error.is_empty() {
+            return out;
+        }
         let head = self.head.to_ascii_lowercase();
         match self.state.as_str() {
             "OPEN" => {
@@ -364,8 +406,12 @@ impl PrFacts {
                         rb.join("; ")
                     )));
                 }
-                if let Some(v) = self.latest_claim().filter(|v| v.word == Word::Pass) {
-                    if v.sha != head {
+                for v in self
+                    .current_claims()
+                    .into_iter()
+                    .filter(|v| v.word == Word::Pass)
+                {
+                    if !same_head(&head, &v.sha) {
                         out.push(Finding::ReadyButRed(format!(
                             "{} PASS at {} but the head is {}",
                             v.by,

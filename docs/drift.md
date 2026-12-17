@@ -75,7 +75,10 @@ its workflow runs.
 A field that could not be read this refresh is `unknown` with the error, never
 the last value carried forward silently. A node whose done-predicate could not
 be read is **not verified**: it is counted on its own, with the time of its
-last verification, and never counted as matching the plan.
+last verification, and never counted as matching the plan. A pull request
+that could not be read (not found, no access, the read budget spent) is
+recorded with its error, and every claim on it is unknown, never `false`
+(written).
 
 ### Stages
 
@@ -100,7 +103,10 @@ rulesets for the base branch (`gh api repos/<repo>/rules/branches/<base>`,
 rules of type `required_status_checks`), then classic branch protection as the
 branch itself reports it (`gh api repos/<repo>/branches/<base>`, field
 `protection.required_status_checks.contexts`), which needs only read access.
-The union is the required set. When neither source can be read, required
+The union is the required set. A source that answers not found (GitHub's
+answer when the token cannot read a private repository, or when the base
+branch is gone) or with something that does not parse has failed, never
+answered "none required". When neither source can be read, required
 checks are `unknown` with the error and the node cannot reach `green`; an
 empty answer from a readable source means none are required. A non-required
 check that is red or running does not keep a node out of `green`, and a
@@ -112,8 +118,10 @@ is `<reviewer>: PASS at <sha>`, `<reviewer>: BLOCK at <sha>` or
 `<reviewer>: PENDING at <sha>`, with the full 40-hex-digit sha; the reviewer
 is the name before the colon, since lanes may share one forge account. A
 verdict counts only for the sha it names; one naming an earlier head is
-stale. `PENDING` is shown and is not a claim. A reviewer's current claim is
-their latest `PASS` or `BLOCK`.
+stale. `PENDING` is shown and is not a claim. Each reviewer's current claim
+is that reviewer's own latest `PASS` or `BLOCK`, and each is checked; one
+reviewer's newer verdict does not hide another's stale `PASS` (written).
+A sha of 7 or more hex digits names the head it is a prefix of.
 
 ### Claims and orders
 
@@ -123,13 +131,17 @@ the actual layer; it is what the actual layer is checked against.
 | Claim | Recorded from |
 |---|---|
 | `owner <who>`, an order | `foremain dag order <file> <node> --to <owner>`, which also delivers it |
-| `stage <stage>` | `foremain dag claim <file> <node> <stage>` (written); a bus message whose first line is `READY FOR REVIEW #<n> head <sha>` or `READY FOR REVIEW <owner/repo>#<n> head <sha>` (stage `green` at that head: lanes send it only after the head's CI is green, so a red or moved head makes the claim false) or `DONE <node>` (`done`), from the node's owner or a member of its lane (written). A number that more than one node's pull request has, without the repository, names none. Each message is read once and recorded in `claims.jsonl` with `read: bus <id>` |
+| `stage <stage>` | `foremain dag claim <file> <node> <stage>` (written); a bus message whose first line is `READY FOR REVIEW #<n> head <sha>` or `READY FOR REVIEW <owner/repo>#<n> head <sha>` (stage `green` at that head: lanes send it only after the head's CI is green, so a red or moved head makes the claim false) or `DONE <node>` (`done`), from the node's owner or a member of its lane (written). A number that more than one node's pull request has, without the repository, names none. Each message is recorded once in `claims.jsonl` with `read: bus <id>`: a message whose id is already there is not recorded again, so a bus offset that failed to advance re-reads without duplicating, and the failed offset write is reported in the pass |
 | `verdict PASS\|BLOCK <sha>` | the review verdicts above |
 
 Claims are kept in `claims.jsonl` in the program's state folder, one line each
 with the node, the claim, who made it, when, and where it was read. Each
 node in the status carries its latest stage claim and `verified`: `true` or
-`false` as the artifacts show, absent for a stage the pass does not check.
+`false` as the artifacts show, absent for a stage the pass does not check
+and whenever the read the check needs failed (the pull request, its
+required checks, its checks at the head unless a run showed a required one
+failed, or its merge-queue entry) or the done-predicate was not read as
+holding or not holding this pass (written).
 A `done` claim is checked against the done-predicate, a `green` claim
 against the required checks at the head it names, a `queued` claim
 against the merge-queue entry (or the merge), and a `merged` claim against
@@ -140,7 +152,9 @@ An order is delivered by the wake path of 43.6: typed into a live session's
 pane or posted to it, posted for a lane, or raised as an ask to a person. Its
 line in `claims.jsonl` holds the node, `to`, `at`, `by`, the text and what
 delivery reported; a failed delivery is recorded and is not an unacknowledged
-order. It is **acknowledged** when an artifact for the node follows delivery:
+order: the order reached nobody, so the remedy did not take and it moves to
+one card to `escalate_to` per order (`raise` grant), or a suggestion on every
+pass without it (written). It is **acknowledged** when an artifact for the node follows delivery:
 a bus message from the owner naming the node, a commit, a pull-request event
 (written). An owner's session leaving `idle` after delivery is designed, not
 built: it is not kept between passes yet. Each node in the status carries its
@@ -197,7 +211,7 @@ thresholds in the graph (`staleness`, defaults 0.10, 0.02, 0.005):
 | `claimed_not_verified` | open, and its latest claim is `done` while the done-predicate does not hold, `queued` while the pull request is neither queued nor merged, or `merged` while it is not merged; or, open or done, `released` or `deployed` while the node's `release` or `deploy` predicate does not hold (written) | reassign (5.6) | card to the claimant |
 | `refresh_unprobed` | open, the pull request moves a pin file, and a check failed at the latest pushed head with a result: the target was not run through the gates before the commit (written) | wake (3.3) | order to the owner: assemble, render and the security checks at the target ref before the next commit |
 | `red_twice` | open, and a check failed at each of the last two pushed heads with a result; each failure is named and the required ones marked (written) | reassign (5.6) | order to the owner: no push until every required check has run locally, together, against the target |
-| `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | card; files its root-cause item at once |
+| `merged_over_block` | merged while a `BLOCK` named the merged head with no `PASS` after it, or, on a pull request that has verdicts, with no `PASS` naming the merged head (written) | raise (7.6) | files its root-cause item at once (one opening, not three), raised to `escalate_to` as a card (written) |
 | `lead_down` | the session the graph's `lead: session:<name>` names is stalled or stopped in the session view; counted once for the program as `lead:<name>`, not per node, and the ledger's `lead` is 1 (written) | raise (7.6) | one ask to `escalate_to` while it stays down, a new one after it comes back and falls again; never typed into a shell |
 | `untracked_order` | the latest order or claim for a node id in `claims.jsonl` names an id that is neither in the graph nor discovered; counted once per id as `untracked:<id>`, not per node, and the ledger's `untracked` counts them (written) | wake (3.3) | a suggestion on every pass: add the node with an owner and a done-test, or drop the order (written); a card (designed) |
 

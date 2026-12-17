@@ -1145,7 +1145,14 @@ fn rootcause_step(
             .filter(|o| o.class == class && o.at > after)
             .map(|o| o.id.clone())
             .collect();
-        if ids.len() < ROOT_CAUSE_OPENINGS {
+        // A merge over a BLOCK files its item at once (docs/drift.md): one
+        // is already a broken gate.
+        let need = if class == Class::MergedOverBlock {
+            1
+        } else {
+            ROOT_CAUSE_OPENINGS
+        };
+        if ids.len() < need {
             continue;
         }
         let reopen = item.is_some();
@@ -1304,6 +1311,10 @@ fn ack_step(
     let Some(o) = inp.orders.get(&n.id) else {
         return;
     };
+    if !o.delivered() {
+        undelivered_step(g, n, run, o, actions, log);
+        return;
+    }
     if !unacked(g, n, run, Some(o), inp.now)
         || run.ack_remedy == Some(o.at)
         || actions
@@ -1371,6 +1382,56 @@ fn ack_step(
             ),
         }),
     }
+}
+
+/// An order whose delivery failed reached nobody, so neither its
+/// acknowledgement nor a re-delivery can be waited for: the remedy did not
+/// take, and it moves to a card to `escalate_to` (docs/drift.md), raised
+/// once per order. Without the raise grant, a suggestion on every pass.
+fn undelivered_step(
+    g: &WorkGraph,
+    n: &Node,
+    run: &mut NodeRun,
+    o: &Order,
+    actions: &mut Vec<Action>,
+    log: &mut dyn FnMut(&str, &str, String),
+) {
+    if run.ack_remedy == Some(o.at) || matches!(run.outcome, Outcome::Done | Outcome::Waiting) {
+        return;
+    }
+    if !g.granted(Grant::Raise) {
+        actions.push(Action::Suggest {
+            node: n.id.clone(),
+            text: format!(
+                "the order to {} was not delivered ({}): raising it needs the raise grant",
+                o.to, o.delivery
+            ),
+        });
+        return;
+    }
+    run.ack_remedy = Some(o.at);
+    log(&n.id, "raise", format!("order to {} not delivered", o.to));
+    actions.push(Action::Raise {
+        node: n.id.clone(),
+        route: if g.escalate_to.is_empty() {
+            "self".to_owned()
+        } else {
+            g.escalate_to.clone()
+        },
+        title: format!("{}: {} order not delivered", g.program, n.id),
+        why: format!(
+            "An order for {} to {} at {} could not be delivered: {}.",
+            n.id,
+            o.to,
+            utc_seconds(o.at),
+            o.delivery
+        ),
+        options: vec![
+            "*I will reach the owner".into(),
+            "Reassign the node".into(),
+            "Drop the order".into(),
+        ],
+    });
 }
 
 /// The lead session: down starts the clock and raises one card to
@@ -2218,7 +2279,19 @@ fn claim_verified(r: &NodeRun, c: &StageClaim, inp: &Inputs, id: &str) -> Option
             Verdict::NotDone => Some(false),
             Verdict::Unknown => None,
         }),
-        _ => c.verified(r.outcome == Outcome::Done, inp.prs.get(id)),
+        _ => {
+            // The done-predicate as read: done, read as not done, or not
+            // known (a failed read, or no answer this pass) and then never
+            // a fact.
+            let done = if r.outcome == Outcome::Done {
+                Some(true)
+            } else {
+                inp.checks
+                    .get(id)
+                    .and_then(|k| (k.verdict == Verdict::NotDone).then_some(false))
+            };
+            c.verified(done, inp.prs.get(id))
+        }
     }
 }
 
@@ -3377,8 +3450,16 @@ mod tests {
         let plan = reconcile(&graph, &State::default(), &inputs);
         assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, None);
         assert!(row(&plan, "a").surprise.is_none());
-        // `done` while the predicate does not hold: the reassign bits.
+        // `done` while the predicate is read as not holding: the reassign
+        // bits.
         inputs.claims.insert("a".into(), claim("done"));
+        inputs.checks.insert(
+            "a".into(),
+            Check {
+                verdict: Verdict::NotDone,
+                ..Check::default()
+            },
+        );
         let plan = reconcile(&graph, &State::default(), &inputs);
         assert_eq!(row(&plan, "a").claim.clone().unwrap().verified, Some(false));
         let sur = row(&plan, "a").surprise.clone().unwrap();
@@ -3415,14 +3496,14 @@ mod tests {
             state: state.into(),
             ..PrFacts::default()
         };
-        assert_eq!(c.verified(false, Some(&pr("OPEN"))), Some(false));
-        assert_eq!(c.verified(false, Some(&pr("MERGED"))), Some(true));
-        assert_eq!(c.verified(true, None), None);
+        assert_eq!(c.verified(Some(false), Some(&pr("OPEN"))), Some(false));
+        assert_eq!(c.verified(Some(false), Some(&pr("MERGED"))), Some(true));
+        assert_eq!(c.verified(Some(true), None), None);
         let q = StageClaim {
             stage: "queued".into(),
             ..c
         };
-        assert_eq!(q.verified(false, Some(&pr("OPEN"))), Some(false));
+        assert_eq!(q.verified(Some(false), Some(&pr("OPEN"))), Some(false));
         let queued = PrFacts {
             queue: Some(crate::actual::QueueEntry {
                 position: 1,
@@ -3431,8 +3512,108 @@ mod tests {
             }),
             ..pr("OPEN")
         };
-        assert_eq!(q.verified(false, Some(&queued)), Some(true));
-        assert_eq!(q.verified(true, Some(&pr("MERGED"))), Some(true));
+        assert_eq!(q.verified(Some(false), Some(&queued)), Some(true));
+        assert_eq!(q.verified(Some(true), Some(&pr("MERGED"))), Some(true));
+    }
+
+    #[test]
+    fn a_failed_or_inexact_read_leaves_a_claim_unknown_never_false() {
+        use crate::actual::{PrFacts, StageClaim};
+        let head = "88209b2c4d5e6f708192a3b4c5d6e7f8091a2b3c";
+        let green = StageClaim {
+            node: "a".into(),
+            claim: "stage".into(),
+            stage: "green".into(),
+            head: "88209b2".into(),
+            ..StageClaim::default()
+        };
+        let ok = PrFacts {
+            state: "OPEN".into(),
+            head: head.into(),
+            required: Some(vec!["test".into()]),
+            ..PrFacts::default()
+        };
+        // A short sha names the head by prefix.
+        assert_eq!(green.verified(None, Some(&ok)), Some(true));
+        let other = StageClaim {
+            head: "deadbee".into(),
+            ..green.clone()
+        };
+        assert_eq!(other.verified(None, Some(&ok)), Some(false));
+        // Required checks unreadable: unknown.
+        let no_req = PrFacts {
+            required: None,
+            required_error: "rulesets: 404; branch protection: 404".into(),
+            ..ok.clone()
+        };
+        assert_eq!(green.verified(None, Some(&no_req)), None);
+        // Checks at the head unreadable: unknown, unless a run showed a
+        // required check failed.
+        let no_checks = PrFacts {
+            checks_error: "gh pr checks: forbidden".into(),
+            ..ok.clone()
+        };
+        assert_eq!(green.verified(None, Some(&no_checks)), None);
+        let red_run = PrFacts {
+            failed: vec!["test".into()],
+            ..no_checks.clone()
+        };
+        assert_eq!(green.verified(None, Some(&red_run)), Some(false));
+        // The merge queue unreadable: a queued claim is unknown.
+        let queued = StageClaim {
+            stage: "queued".into(),
+            ..green.clone()
+        };
+        let no_queue = PrFacts {
+            queue_error: "graphql: budget spent".into(),
+            ..ok.clone()
+        };
+        assert_eq!(queued.verified(None, Some(&no_queue)), None);
+        // The pull request unreadable: every claim on it is unknown.
+        let gone = PrFacts {
+            error: "acme/app#7: not found or no access".into(),
+            ..PrFacts::default()
+        };
+        assert_eq!(green.verified(None, Some(&gone)), None);
+        assert_eq!(queued.verified(None, Some(&gone)), None);
+        // A done claim on a predicate not read this pass: unknown.
+        let done = StageClaim {
+            stage: "done".into(),
+            ..green
+        };
+        assert_eq!(done.verified(None, None), None);
+        assert_eq!(done.verified(Some(false), None), Some(false));
+    }
+
+    #[test]
+    fn each_reviewers_own_latest_pass_is_checked() {
+        use crate::actual::{Finding, PrFacts, Verdict, Word};
+        let h1 = "1".repeat(40);
+        let h2 = "2".repeat(40);
+        let v = |by: &str, word: Word, sha: &str, at: i64| Verdict {
+            by: by.into(),
+            word,
+            sha: sha.into(),
+            at,
+        };
+        let p = PrFacts {
+            state: "OPEN".into(),
+            head: h2.clone(),
+            verdicts: vec![v("a", Word::Pass, &h1, 1), v("b", Word::Block, &h2, 2)],
+            ..PrFacts::default()
+        };
+        let f = p.findings();
+        assert!(
+            f.iter().any(
+                |x| matches!(x, Finding::ReadyButRed(t) if t.starts_with("a PASS at 1111111111"))
+            ),
+            "{f:?}"
+        );
+        let gone = PrFacts {
+            error: "x".into(),
+            ..p
+        };
+        assert_eq!(gone.findings(), Vec::<Finding>::new());
     }
 
     #[test]
@@ -3604,6 +3785,16 @@ mod tests {
             "{:?}",
             plan.status.suggestions
         );
+        // An order alone, with no claim after it, is untracked as the order.
+        inputs.claims.remove("gone");
+        let plan = reconcile(&graph, &State::default(), &inputs);
+        let u = &plan.status.untracked;
+        assert_eq!(u.len(), 1, "{u:?}");
+        assert_eq!(
+            (u[0].node.as_str(), u[0].what.as_str(), u[0].by.as_str()),
+            ("gone", "order", "person:ana")
+        );
+        assert_eq!(u[0].surprise.class, Class::UntrackedOrder);
     }
 
     #[test]
@@ -3767,11 +3958,61 @@ mod tests {
             Some(T0 + 2 * M)
         );
         assert!(row(&plan, "a").surprise.is_none());
-        // A failed delivery is not an unacknowledged order.
+        // A failed delivery is not an unacknowledged order: the remedy did
+        // not take, so it moves to a card.
         inputs.artifacts.clear();
         inputs.orders.get_mut("a").unwrap().delivery = "failed: no such session".into();
         let plan = reconcile(&graph, &State::default(), &inputs);
         assert!(row(&plan, "a").surprise.is_none());
+        assert!(
+            plan.actions
+                .iter()
+                .any(|a| matches!(a, Action::Raise { title, .. }
+                if title.contains("order not delivered"))),
+            "{:?}",
+            plan.actions
+        );
+    }
+
+    #[test]
+    fn a_failed_order_delivery_raises_one_card() {
+        use crate::actual::Order;
+        let g = WorkGraph::parse(
+            "schema_version: 1\nprogram: k\nescalate_to: person:ana\ngrants: [wake, raise]\ndefaults: {ack_within: 2m}\nnodes:\n  - {id: a, owner: \"session:w1\", done: {kind: manual, approver: \"person:p\"}}\n",
+        )
+        .unwrap();
+        let mut i = at(T0 + M);
+        i.orders.insert(
+            "a".into(),
+            Order {
+                node: "a".into(),
+                claim: "order".into(),
+                to: "session:w1".into(),
+                at: T0,
+                by: "dag".into(),
+                text: "fix the red head".into(),
+                delivery: "failed: no such session".into(),
+                remedy: Some(format!("red_twice@{}", "1".repeat(40))),
+            },
+        );
+        let raises = |p: &Pass| -> Vec<Action> {
+            p.actions
+                .iter()
+                .filter(|a| matches!(a, Action::Raise { .. } | Action::Order { .. }))
+                .cloned()
+                .collect()
+        };
+        let p1 = reconcile(&g, &State::default(), &i);
+        match &raises(&p1)[..] {
+            [Action::Raise { route, why, .. }] => {
+                assert_eq!(route, "person:ana");
+                assert!(why.contains("failed: no such session"), "{why}");
+            }
+            a => panic!("{a:?}"),
+        }
+        // Raised once per order, however many passes follow.
+        i.now = T0 + 10 * M;
+        assert_eq!(raises(&reconcile(&g, &p1.state, &i)), Vec::<Action>::new());
     }
 
     #[test]
@@ -3864,6 +4105,23 @@ mod tests {
         assert!((s.bits - surprise::bits(0.005)).abs() < 1e-12);
         let text = render(&p.status);
         assert!(text.contains("merged_over_block a"), "{text}");
+        // One merge over a BLOCK files its root-cause item at once, and the
+        // item is raised to escalate_to as a card.
+        let item = p
+            .status
+            .rootcause
+            .iter()
+            .find(|r| r.class == Class::MergedOverBlock)
+            .unwrap_or_else(|| panic!("{:?}", p.status.rootcause));
+        assert_eq!(item.nodes, ["a"]);
+        assert!(
+            p.actions
+                .iter()
+                .any(|x| matches!(x, Action::Raise { route, title, .. }
+                if route == "person:ana" && title.contains("merged_over_block"))),
+            "{:?}",
+            p.actions
+        );
     }
 
     #[test]

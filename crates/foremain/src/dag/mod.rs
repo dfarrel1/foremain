@@ -230,9 +230,22 @@ pub fn pass(
             state: r.state,
         })
         .collect();
-    // Stage claims the owners posted on the bus since the last pass; each
-    // message is read once, so each is recorded once.
-    let posted = read::bus_claims(
+    // Stage claims the owners posted on the bus since the last pass. A
+    // message already recorded (a `bus <id>` read in claims.jsonl) is not
+    // recorded again, so a bus offset that failed to advance re-reads
+    // without duplicating.
+    let recorded: std::collections::BTreeSet<String> = claims_text(&dir)
+        .map_err(e1)?
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|v| {
+            v.get("read")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .filter(|r| r.starts_with("bus "))
+        .collect();
+    let mut posted = read::bus_claims(
         &g,
         &|n| {
             st.nodes
@@ -242,6 +255,7 @@ pub fn pass(
         },
         &w.bus,
     );
+    posted.retain(|p| !recorded.contains(&p.read));
     let claims = {
         let mut c = read_claims(&dir).map_err(e1)?;
         for p in &posted {
@@ -923,9 +937,13 @@ pub fn real_pass(ctx: &Ctx, cfg: &Config, file: &Path, mode: Mode) -> Result<Rep
         budget: if offline { 0 } else { cfg.budget() },
         by: format!("foremain dag@{}", ctx.machine),
     };
-    let r = pass(file, &ctx.state, w, &mut fx, &o)?;
-    if write && let Some(n) = next {
-        let _ = std::fs::write(dir.join("bus.offset"), n.to_string());
+    let mut r = pass(file, &ctx.state, w, &mut fx, &o)?;
+    if write
+        && let Some(n) = next
+        && let Err(e) = std::fs::write(dir.join("bus.offset"), n.to_string())
+    {
+        r.done
+            .push(format!("{}: {e}", dir.join("bus.offset").display()));
     }
     Ok(r)
 }

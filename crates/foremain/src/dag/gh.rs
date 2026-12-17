@@ -137,6 +137,8 @@ pub struct PrView {
     pub verdicts: Vec<Verdict>,
     /// Why the checks at the head could not be read.
     pub checks_error: String,
+    /// The sha of every commit on the pull request, lowercase.
+    pub commits: Vec<String>,
 }
 
 /// The GraphQL query for a pull request's merge-queue entry.
@@ -299,10 +301,15 @@ impl<'a> Gh<'a> {
             "api".to_owned(),
             format!("repos/{repo}/rules/branches/{base}"),
         ];
-        match self.get(&rules, |_| false) {
-            Ok(body) => {
-                let v: Value =
-                    serde_json::from_str(body.as_deref().unwrap_or("[]")).unwrap_or(Value::Null);
+        // Not found is an error, never "none required": GitHub answers 404
+        // when the token cannot read a private repository and when the base
+        // branch is gone. So is an answer that does not parse.
+        let read = |got: Result<Option<String>, String>| -> Result<Value, String> {
+            let body = got?.ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
+            serde_json::from_str(&body).map_err(|e| format!("unreadable answer: {e}"))
+        };
+        match read(self.get(&rules, |_| false)) {
+            Ok(v) => {
                 for r in v.as_array().into_iter().flatten() {
                     if s(r, "type") == "required_status_checks" {
                         for c in r
@@ -319,10 +326,8 @@ impl<'a> Gh<'a> {
             Err(e) => errors.push(format!("rulesets: {e}")),
         }
         let branch = vec!["api".to_owned(), format!("repos/{repo}/branches/{base}")];
-        match self.get(&branch, |_| false) {
-            Ok(body) => {
-                let v: Value =
-                    serde_json::from_str(body.as_deref().unwrap_or("{}")).unwrap_or(Value::Null);
+        match read(self.get(&branch, |_| false)) {
+            Ok(v) => {
                 for c in v
                     .pointer("/protection/required_status_checks/contexts")
                     .and_then(Value::as_array)
@@ -348,7 +353,20 @@ impl<'a> Gh<'a> {
     /// with the jobs that failed. A head counts once a job failed, or once
     /// every run completed and one succeeded; a head whose runs were all
     /// cancelled or skipped says nothing and is passed over.
-    pub fn heads(&mut self, repo: &str, branch: &str, keep: usize) -> Result<Vec<HeadRun>, String> {
+    ///
+    /// Only this pull request's runs count, not every run on a branch of that
+    /// name: a run GitHub links to pull request `number`, or, when it links
+    /// none (as for a pull request from a fork), a run at one of its
+    /// `commits`. A branch name reused after an earlier pull request, or
+    /// two forks' `patch-1`, then never mixes their heads.
+    pub fn heads(
+        &mut self,
+        repo: &str,
+        branch: &str,
+        number: u64,
+        commits: &[String],
+        keep: usize,
+    ) -> Result<Vec<HeadRun>, String> {
         let q: String = branch
             .chars()
             .map(|c| match c {
@@ -363,13 +381,28 @@ impl<'a> Gh<'a> {
             "api".to_owned(),
             format!("repos/{repo}/actions/runs?branch={q}&event=pull_request&per_page=100"),
             "--jq".to_owned(),
-            "[.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion}]".to_owned(),
+            "[.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion,prs:[.pull_requests[]?.number]}]".to_owned(),
         ];
         let body = self.get(&args, |_| false)?.unwrap_or_else(|| "[]".into());
         let v: Value =
             serde_json::from_str(&body).map_err(|e| format!("workflow runs {repo}: {e}"))?;
         let mut by_sha: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
-        for r in v.as_array().into_iter().flatten() {
+        let ours = |r: &Value| {
+            let prs: Vec<u64> = r
+                .get("prs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .collect();
+            if prs.is_empty() {
+                let sha = s(r, "sha");
+                commits.iter().any(|c| c.eq_ignore_ascii_case(&sha))
+            } else {
+                prs.contains(&number)
+            }
+        };
+        for r in v.as_array().into_iter().flatten().filter(|r| ours(r)) {
             by_sha
                 .entry(s(r, "sha").to_ascii_lowercase())
                 .or_default()
@@ -808,6 +841,11 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             verdicts
         },
         checks_error: String::new(),
+        commits: list("commits")
+            .iter()
+            .map(|c| s(c, "oid").to_ascii_lowercase())
+            .filter(|c| !c.is_empty())
+            .collect(),
     }
 }
 
@@ -1045,6 +1083,23 @@ mod tests {
         let e = gh.required_checks("acme/app", "main").unwrap_err();
         assert!(
             e.contains("rulesets") && e.contains("branch protection"),
+            "{e}"
+        );
+        // Not found (a private repository the token cannot read, or a base
+        // branch that is gone) and an answer that does not parse are
+        // failures too, never "none required".
+        let mut api = Canned::default();
+        api.answers
+            .insert("api repos/acme/app/rules/branches/main".into(), None);
+        api.answers.insert(
+            "api repos/acme/app/branches/main".into(),
+            Some("<html>".into()),
+        );
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 1000, 300, 10);
+        let e = gh.required_checks("acme/app", "main").unwrap_err();
+        assert!(
+            e.contains("rulesets: not found") && e.contains("branch protection: unreadable"),
             "{e}"
         );
     }

@@ -666,13 +666,17 @@ fn refresh_answers([h1, h2, h3]: [&str; 3], target: &str) -> FakeGh {
     // Newest first, as the API answers: h3 red, h2 red (and one run
     // cancelled), h1 green.
     gh.answers.insert(
-        "api repos/acme/app/actions/runs?branch=chore/refresh&event=pull_request&per_page=100 --jq [.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion}]".into(),
+        "api repos/acme/app/actions/runs?branch=chore/refresh&event=pull_request&per_page=100 --jq [.workflow_runs[]|{id,sha:.head_sha,at:.created_at,status,conclusion,prs:[.pull_requests[]?.number]}]".into(),
+        // Run 40 belongs to another pull request on a branch of the same
+        // name (#3, newer and red): it must not count as a head of #7.
         Some(format!(
-            r#"[{{"id":30,"sha":"{h3}","at":"2027-01-15T03:00:00Z","status":"completed","conclusion":"failure"}},
-               {{"id":31,"sha":"{h3}","at":"2027-01-15T03:00:01Z","status":"completed","conclusion":"success"}},
-               {{"id":20,"sha":"{h2}","at":"2027-01-15T02:00:00Z","status":"completed","conclusion":"failure"}},
-               {{"id":21,"sha":"{h2}","at":"2027-01-15T02:00:01Z","status":"completed","conclusion":"cancelled"}},
-               {{"id":10,"sha":"{h1}","at":"2027-01-15T01:00:00Z","status":"completed","conclusion":"success"}}]"#
+            r#"[{{"id":40,"sha":"{other}","at":"2027-01-15T04:00:00Z","status":"completed","conclusion":"failure","prs":[3]}},
+               {{"id":30,"sha":"{h3}","at":"2027-01-15T03:00:00Z","status":"completed","conclusion":"failure","prs":[7]}},
+               {{"id":31,"sha":"{h3}","at":"2027-01-15T03:00:01Z","status":"completed","conclusion":"success","prs":[7]}},
+               {{"id":20,"sha":"{h2}","at":"2027-01-15T02:00:00Z","status":"completed","conclusion":"failure","prs":[7]}},
+               {{"id":21,"sha":"{h2}","at":"2027-01-15T02:00:01Z","status":"completed","conclusion":"cancelled","prs":[7]}},
+               {{"id":10,"sha":"{h1}","at":"2027-01-15T01:00:00Z","status":"completed","conclusion":"success","prs":[7]}}]"#,
+            other = "9".repeat(40)
         )),
     );
     let jobs = |id: u32| {
@@ -1173,7 +1177,9 @@ fn a_ready_for_review_post_at_a_red_head_is_recorded_once_and_ready_but_red() {
         pass(&graph, &state, w, &mut fx, &o).unwrap()
     };
     let claims = state_dir(&state, "rel").join("claims.jsonl");
-    for (bus, now) in [(vec![post], t0), (vec![], t0 + 600)] {
+    // The second pass reads the same bus message again, as it does when the
+    // bus offset failed to advance: it is still recorded once.
+    for (bus, now) in [(vec![post.clone()], t0), (vec![post], t0 + 600)] {
         let r = run(&mut gh, bus, now);
         let fix = &r.status.nodes[0];
         let c = fix.claim.as_ref().expect("the posted claim");
