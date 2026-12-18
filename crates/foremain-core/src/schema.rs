@@ -8,7 +8,7 @@ use crate::{
     ask, bus, closeout, config_scan, continuity, converge, doctor, drive, lens, loops, map, marker,
     peripheral, personal, recover, session,
 };
-use crate::{fleet, fun, runtime_priors, session_view, team, track, user_config};
+use crate::{fleet, fun, hunt_log, runtime_priors, session_view, team, track, user_config};
 
 /// A format with a published JSON Schema.
 pub trait Versioned {
@@ -54,6 +54,8 @@ versioned! {
     fleet::Move => "fleet-move", fleet::MOVE_SCHEMA_VERSION;
     fleet::Rescue => "fleet-rescue", fleet::RESCUE_SCHEMA_VERSION;
     fun::Pack => "pack", fun::PACK_SCHEMA_VERSION;
+    hunt_log::LogLine => "hunt-finding", 1;
+    hunt_log::SessionLine => "hunt-session", 1;
     lens::LensEvent => "lens-event", lens::EVENT_SCHEMA_VERSION;
     loops::LoopView => "loop", loops::SCHEMA_VERSION;
     map::WorkMap => "map", map::SCHEMA_VERSION;
@@ -94,6 +96,10 @@ pub enum Output {
     Hunger,
     /// `foremain hunt --json`.
     Hunt,
+    /// `foremain hunt log --json`.
+    HuntLog,
+    /// `foremain hunt trend --json`.
+    HuntTrend,
     /// `foremain lane list --json`.
     LaneList,
     /// `foremain lane place --json`.
@@ -118,7 +124,7 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
@@ -127,6 +133,8 @@ impl Output {
         Self::FleetStatus,
         Self::Hunger,
         Self::Hunt,
+        Self::HuntLog,
+        Self::HuntTrend,
         Self::LaneList,
         Self::LanePlace,
         Self::PeripheralFleet,
@@ -150,6 +158,8 @@ impl Output {
             Self::FleetStatus => "fleet-status",
             Self::Hunger => "hunger",
             Self::Hunt => "hunt",
+            Self::HuntLog => "hunt-log",
+            Self::HuntTrend => "hunt-trend",
             Self::LaneList => "lane-list",
             Self::LanePlace => "lane-place",
             Self::PeripheralFleet => "peripheral-fleet",
@@ -174,6 +184,8 @@ impl Output {
             | Self::FleetStatus
             | Self::Hunger
             | Self::Hunt
+            | Self::HuntLog
+            | Self::HuntTrend
             | Self::LaneList
             | Self::LanePlace
             | Self::PeripheralFleet

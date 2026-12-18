@@ -19,9 +19,6 @@ use serde::{Deserialize, Serialize};
 use crate::session_view::{Row, View, ago};
 use crate::track_rules::parse_duration;
 
-/// The schema of one finding line (`hunt-finding.v1`).
-pub const FINDING_SCHEMA: &str = "hunt-finding.v1";
-
 /// A finding's kind (49.2, 49.3).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
@@ -119,6 +116,11 @@ impl Finding {
     /// Its cause: kind and source, as the trend counts it (49.5).
     pub fn cause(&self) -> String {
         format!("{} · {}", self.kind.name(), self.source)
+    }
+
+    /// The one thing it is, across passes: its kind, machine and subject.
+    pub fn key(&self) -> String {
+        format!("{}|{}|{}", self.kind.name(), self.machine, self.subject)
     }
 }
 

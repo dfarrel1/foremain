@@ -31,6 +31,7 @@ pub mod guard;
 pub mod handlers;
 pub mod harness;
 pub mod hunt;
+pub mod hunt_log;
 pub mod inchworm_gate;
 pub mod issue_claim;
 pub mod js;

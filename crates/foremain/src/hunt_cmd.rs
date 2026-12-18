@@ -3,8 +3,9 @@
 //! ledger, tmux windows, the keeper's process record, claims, leases, lock
 //! files, stall notices), applies the rules of
 //! [`foremain_core::hunt`], and lists every finding with its evidence, its
-//! cause and what a clean would do. It changes nothing but its own record
-//! of what it watches across passes, `${state}/hunt/watch.json`.
+//! cause and what a clean would do. It writes only its own records in
+//! `${state}/hunt/`: what it watches across passes (`watch.json`) and the
+//! hunt log with its proposals ([`crate::hunt_log`]).
 //!
 //! The keeper ([`keeper_pass`]), every minute, folds a look into that
 //! record: each lane held here with no live session and each ended wait,
@@ -44,10 +45,11 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// (`USER_HZ`, fixed by the kernel's ABI).
 const USER_HZ: u64 = 100;
 
-/// `foremain hunt`.
+/// `foremain hunt`, and its `log` and `trend`.
 pub fn command() -> Command {
     Command::new("hunt")
         .about("Find work that looks alive and is not, with its evidence and cause; a dry run")
+        .args_conflicts_with_subcommands(true)
         .arg(crate::output::json_flag())
         .arg(
             Arg::new("kind")
@@ -56,14 +58,21 @@ pub fn command() -> Command {
                 .value_parser(Kind::ALL.map(Kind::name))
                 .help("Only findings of this kind"),
         )
+        .subcommand(crate::hunt_log::log_command())
+        .subcommand(crate::hunt_log::trend_command())
 }
 
 /// Run `foremain hunt`.
 pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
-    match show(m, ctx, io) {
+    let (verb, r) = match m.subcommand() {
+        Some(("log", sm)) => ("hunt log", crate::hunt_log::log(sm, ctx, io)),
+        Some(("trend", sm)) => ("hunt trend", crate::hunt_log::trend(sm, ctx, io)),
+        _ => ("hunt", show(m, ctx, io)),
+    };
+    match r {
         Ok(()) => 0,
         Err(e) => {
-            say!(io.err, "foremain hunt: {e}");
+            say!(io.err, "foremain {verb}: {e}");
             1
         }
     }
@@ -71,12 +80,18 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
 
 fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let sctx = SCtx::from_repo(ctx)?;
-    let (_, times) = config(&sctx)?;
+    let (cfg, times) = config(&sctx)?;
     let Pass {
         mut found,
         not_judged,
-        unread,
+        started,
+        mut unread,
     } = hunt_once(&sctx, &times)?;
+    // Every finding is logged, also when --kind shows fewer.
+    unread.extend(crate::hunt_log::record(&sctx, &cfg, &found, &started));
+    let proposals = crate::hunt_log::open_proposals(&sctx, &mut unread);
+    unread.sort();
+    unread.dedup();
     if let Some(k) = m.get_one::<String>("kind").and_then(|k| Kind::parse(k)) {
         found.retain(|f| f.kind == k);
     }
@@ -90,21 +105,28 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
                     "dry_run": true,
                     "findings": found,
                     "not_judged": not_judged,
+                    "proposals": proposals,
                     "not_read": unread,
                 }),
             ),
         );
         return Ok(());
     }
-    for l in lines(&found, &not_judged, &unread) {
+    for l in lines(&found, &not_judged, &proposals, &unread) {
         say!(io.out, "{l}");
     }
     Ok(())
 }
 
 /// The text of a dry run: one block per finding, then the idle sessions
-/// that are not foremAIn's to judge and what was not read.
-fn lines(found: &[Finding], not_judged: &[String], unread: &[String]) -> Vec<String> {
+/// that are not foremAIn's to judge, the open proposals and what was not
+/// read.
+fn lines(
+    found: &[Finding],
+    not_judged: &[String],
+    proposals: &[crate::hunt_log::Proposal],
+    unread: &[String],
+) -> Vec<String> {
     let mut out = Vec::new();
     if found.is_empty() {
         out.push("no zombies found on this machine (dry run)".to_owned());
@@ -132,6 +154,11 @@ fn lines(found: &[Finding], not_judged: &[String], unread: &[String]) -> Vec<Str
             not_judged.len()
         ));
         out.extend(not_judged.iter().map(|n| format!("  - {n}")));
+    }
+    if !proposals.is_empty() {
+        out.push(String::new());
+        out.push("causes that recur, each with an ask (foremain asks):".to_owned());
+        out.extend(proposals.iter().map(crate::hunt_log::proposal_line));
     }
     if !unread.is_empty() {
         out.push(String::new());
@@ -321,6 +348,9 @@ pub struct Pass {
     /// The sessions idle for `idle_after` that foremAIn did not start
     /// (49.1): a person ends those.
     pub not_judged: Vec<String>,
+    /// The sessions foremAIn started that ran here this week (49.1), which
+    /// the rate divides by.
+    pub started: Vec<String>,
     /// What could not be read.
     pub unread: Vec<String>,
 }
@@ -355,6 +385,7 @@ pub fn hunt_once(sctx: &SCtx, t: &Times) -> Result<Pass, String> {
     Ok(Pass {
         found,
         not_judged: not_judged(&f, t),
+        started: started_this_week(&f),
         unread,
     })
 }
@@ -378,6 +409,27 @@ fn started_by(f: &Facts, r: &Row) -> Option<String> {
     f.leases_of(r)
         .first()
         .map(|l| format!("lease of lane {} names it", l.lane))
+}
+
+/// The sessions foremAIn started that ran here this week: those with a row,
+/// and those that ended since, by their ledger entry's last change.
+fn started_this_week(f: &Facts) -> Vec<String> {
+    let week = foremain_core::hunt_log::week_start(f.now);
+    let rows = f
+        .rows
+        .iter()
+        .filter(|r| started_by(f, r).is_some())
+        .map(|r| r.session_id.clone());
+    let ended = f
+        .ledger
+        .values()
+        .filter(|e| e.brief.is_some() || e.owner.is_some())
+        .filter(|e| foremain_core::session::parse_rfc3339(&e.updated).is_some_and(|t| t >= week))
+        .map(|e| e.session_id.clone());
+    rows.chain(ended)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 /// The open nodes a session owns: `session:` with its id, label or tab

@@ -199,6 +199,8 @@ fn schema_files() -> BTreeMap<String, String> {
         entry::<foremain_core::fleet::Move>(),
         entry::<foremain_core::fleet::Rescue>(),
         entry::<foremain_core::fun::Pack>(),
+        entry::<foremain_core::hunt_log::LogLine>(),
+        entry::<foremain_core::hunt_log::SessionLine>(),
         entry::<foremain_core::map::WorkMap>(),
         entry::<MarkerV2>(),
         entry::<Finding>(),
