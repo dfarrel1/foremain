@@ -354,10 +354,22 @@ const END_WAIT: Duration = Duration::from_secs(10);
 
 /// A tmux pane: its server's socket, its id, and the pid it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Pane {
-    socket: String,
-    id: String,
+pub(crate) struct Pane {
+    pub(crate) socket: String,
+    pub(crate) id: String,
     pid: i64,
+}
+
+/// The tmux pane session process `pid` runs in (see [`pane_of`]).
+pub(crate) fn session_pane(pid: i64) -> Option<Pane> {
+    use crate::tools::procs::{env_var, parent_pid};
+    pane_of(
+        pid,
+        env_var(pid, "TMUX").as_deref(),
+        env_var(pid, "TMUX_PANE").as_deref(),
+        &tmux_pane_pid,
+        &parent_pid,
+    )
 }
 
 /// The pane session process `pid` runs in, from its `TMUX` and
@@ -422,14 +434,8 @@ fn tmux_pane_pid(socket: &str, pane: &str) -> Option<i64> {
 /// End a session: its process, which must be gone within `wait`,
 /// then its tmux pane when the pane is the session's (see [`pane_of`]).
 fn end(pid: i64, ticks: u64, wait: Duration) -> Result<(), String> {
-    use crate::tools::procs::{env_var, parent_pid, start_ticks};
-    let pane = pane_of(
-        pid,
-        env_var(pid, "TMUX").as_deref(),
-        env_var(pid, "TMUX_PANE").as_deref(),
-        &tmux_pane_pid,
-        &parent_pid,
-    );
+    use crate::tools::procs::start_ticks;
+    let pane = session_pane(pid);
     let alive = || start_ticks(pid) == Some(ticks);
     if !alive() {
         return Err(format!("process {pid} had already changed"));
