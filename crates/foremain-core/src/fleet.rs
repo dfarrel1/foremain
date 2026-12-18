@@ -214,11 +214,11 @@ impl Capacity {
     }
 }
 
-/// Where each lane of a severed machine goes (design 45.7): `(lane,
-/// Some(machine))`, or `None` when no machine is a candidate. Each lane is
-/// a restart placed by the rule of design 48 among `live` (the caller passes
-/// only live machines), counting `register` and the lanes placed before it
-/// as pending.
+/// Where each lane of a severed machine goes (design 45.7): one answer
+/// per lane, in order, with no target when no machine is a candidate. Each
+/// lane is a restart placed by the rule of design 48 among `live` (the
+/// caller passes only live machines), counting `register` and the lanes
+/// placed before it as pending.
 pub fn place(
     lanes: &[String],
     live: &[MachineFile],
@@ -226,15 +226,43 @@ pub fn place(
     rules: &crate::placement::Rules,
     by: &str,
     now: i64,
-) -> Vec<(String, Option<String>)> {
+) -> Vec<crate::placement::Answer> {
     let asks: Vec<(String, crate::placement::Kind)> = lanes
         .iter()
         .map(|l| (l.clone(), crate::placement::Kind::Restart))
         .collect();
     crate::placement::place_all(&asks, live, register, rules, by, now)
-        .into_iter()
-        .map(|a| (a.lane, a.to))
-        .collect()
+}
+
+/// Why a lane has no target: each machine's reason, or the answer's own
+/// when no machine was heard from. `None` when it has a target.
+pub fn no_room(a: &crate::placement::Answer) -> Option<String> {
+    if a.to.is_some() {
+        return None;
+    }
+    let each: Vec<String> = a
+        .machines
+        .iter()
+        .filter_map(|s| s.why_not.as_ref().map(|w| format!("{}: {w}", s.machine)))
+        .collect();
+    Some(if each.is_empty() {
+        a.waits
+            .clone()
+            .unwrap_or_else(|| "no machine is a candidate".into())
+    } else {
+        each.join("; ")
+    })
+}
+
+/// Two `no room` reasons say the same thing: they differ only in their
+/// numbers (a load, a heartbeat's age), which move at every sync.
+pub fn same_reason(a: &str, b: &str) -> bool {
+    let words = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect::<String>()
+    };
+    words(a) == words(b)
 }
 
 /// The version of [`Lease`].
@@ -504,6 +532,10 @@ pub struct MoveLane {
     /// The machine it goes to; `None` when no machine has room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// Why no machine has room, each machine's reason, while the lane
+    /// waits for one (design 45.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
     /// Its repository.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub repo: String,
@@ -596,9 +628,10 @@ pub fn plan(
     let lanes = held
         .iter()
         .zip(placed)
-        .map(|(l, (_, to))| MoveLane {
+        .map(|(l, a)| MoveLane {
             lane: l.lane.clone(),
-            to,
+            waits: no_room(&a),
+            to: a.to,
             repo: l.repo.clone(),
             branches: l.branches.clone(),
             prs: l.prs.clone(),
@@ -968,7 +1001,7 @@ mod tests {
             live("host-d", cap(1, 1, 0.0, 0.0)),
         ];
         let p = place(&lanes, &machines, &[], &rules(), "host-a", 50_000);
-        let to: Vec<Option<&str>> = p.iter().map(|(_, m)| m.as_deref()).collect();
+        let to: Vec<Option<&str>> = p.iter().map(|a| a.to.as_deref()).collect();
         // host-b has the most headroom until its slots fill; host-d has
         // none free; host-c takes the rest; l4 finds no slot.
         assert_eq!(
@@ -988,7 +1021,33 @@ mod tests {
             "host-a",
             50_000,
         );
-        assert_eq!(p[0].1, None);
+        assert_eq!(p[0].to, None);
+        let why = no_room(&p[0]).unwrap();
+        assert!(
+            why.starts_with("host-d: no free slot: 1 of 1 in use"),
+            "{why}"
+        );
+        assert!(
+            no_room(
+                &p.into_iter()
+                    .next()
+                    .map(|mut a| {
+                        a.to = Some("host-d".into());
+                        a
+                    })
+                    .unwrap()
+            )
+            .is_none()
+        );
+        // A reason is the same when only its numbers moved.
+        assert!(same_reason(
+            "host-b: load 0.95 per core, at or over its 0.90",
+            "host-b: load 1.20 per core, at or over its 0.90"
+        ));
+        assert!(!same_reason(
+            "host-b: load 0.95 per core, at or over its 0.90",
+            "host-b: no free slot: 1 of 1 in use, 0 pending"
+        ));
     }
 
     #[test]
@@ -999,7 +1058,7 @@ mod tests {
         full.free_disk_gib = 5;
         let m = vec![live("host-b", critical), live("host-c", full)];
         assert_eq!(
-            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].1,
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].to,
             None
         );
         // A moved lane is held by the deployment's limits alone: an account
@@ -1009,7 +1068,7 @@ mod tests {
         let m = vec![live("host-b", maxed), live("host-c", cap(1, 0, 95.0, 0.5))];
         assert_eq!(
             place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0]
-                .1
+                .to
                 .as_deref(),
             Some("host-c")
         );
@@ -1041,7 +1100,7 @@ mod tests {
         assert!(!c.has_account_room(90.0));
         let m = vec![live("host-d", c.clone())];
         assert_eq!(
-            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].1,
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].to,
             None
         );
         // No account listed at all: nothing was read, a candidate.
@@ -1050,7 +1109,7 @@ mod tests {
         let m = vec![live("host-d", c)];
         assert_eq!(
             place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0]
-                .1
+                .to
                 .as_deref(),
             Some("host-d")
         );

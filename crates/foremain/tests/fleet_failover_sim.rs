@@ -17,11 +17,12 @@ impl Machine {
         let config = root.join("config/foremain");
         std::fs::create_dir_all(&config).unwrap();
         // Seconds instead of minutes and hours, so the test runs in a few
-        // seconds of real time.
+        // seconds of real time, and a band no real load reaches, so the
+        // runner's own load never decides where a lane goes.
         std::fs::write(
             config.join("config.yaml"),
             format!(
-                "machine: {name}\nfleet:\n  repo: {}\n  heartbeat: 1s\n  severed_after: 3s\n  failover_after: 5s\n  lease_ttl: 30m\n  auto_approve: true\n  launch: false\n  slots: 1\n  min_disk_gib: 0\n",
+                "machine: {name}\nfleet:\n  repo: {}\n  heartbeat: 1s\n  severed_after: 3s\n  failover_after: 5s\n  lease_ttl: 30m\n  auto_approve: true\n  launch: false\n  slots: 1\n  min_disk_gib: 0\nhunger:\n  band: {{low: 0.4, high: 1000}}\n",
                 remote.display()
             ),
         )
@@ -57,6 +58,14 @@ impl Machine {
             self.run(&["sessions", "keeper", "run", "--once", "--terminal", "tmux"]);
         assert_eq!(code, 0, "{err}");
         err
+    }
+
+    /// Replace `from` with `to` in this machine's config.
+    fn reconfigure(&self, from: &str, to: &str) {
+        let path = self.root.join("config/foremain/config.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{text}");
+        std::fs::write(&path, text.replace(from, to)).unwrap();
     }
 
     fn lease(&self, lane: &str) -> String {
@@ -253,6 +262,92 @@ fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_retur
     let (_, out, _) = m.run(&["fleet", "status"]);
     assert!(
         out.contains("rescue rescue/host-c/fix-x: lane fix-x from host-c, 1 commit(s)"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_lane_with_no_room_at_the_move_is_placed_when_a_machine_has_room() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b, c, _) = fleet(&tmp);
+    for m in [&c, &a, &b] {
+        m.keeper();
+    }
+
+    // host-a, the proposer, asks for more free disk than any machine has,
+    // so when host-c goes silent no machine has room for its lanes.
+    a.reconfigure("min_disk_gib: 0", "min_disk_gib: 1000000");
+    let (mut log_a, mut log_b) = (String::new(), String::new());
+    for _ in 0..8 {
+        wait_secs(1);
+        log_a.push_str(&a.keeper());
+        log_b.push_str(&b.keeper());
+    }
+    assert_eq!(
+        log_a
+            .matches("fleet failover: proposed move host-c-")
+            .count(),
+        1,
+        "{log_a}"
+    );
+    for lane in ["fix-x", "fix-y"] {
+        assert!(
+            log_a.contains(&format!(
+                "{lane}: no machine has room; it stays with host-c and is placed when one has: "
+            )) && log_a.contains("GiB of disk free, under 1000000"),
+            "{log_a}"
+        );
+        let show = a.lease(lane);
+        assert!(show.contains("holder      host-c"), "{show}");
+        assert!(show.contains("(generation 1)"), "{show}");
+    }
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert!(
+        out.contains("applied") && out.contains("2 lane(s) wait for room"),
+        "{out}"
+    );
+
+    // A person on host-c, whose keeper is down, takes fix-x again: the
+    // lease is renewed at its generation and no heartbeat is written, so
+    // fix-x is being worked there and no longer waits.
+    let (code, _, err) = c.run(&["lane", "take", "fix-x"]);
+    assert_eq!(code, 0, "{err}");
+
+    // Disk is no longer short: at host-a's next passes fix-y goes to a
+    // machine with a free slot, with no person and no new move; fix-x stays.
+    a.reconfigure("min_disk_gib: 1000000", "min_disk_gib: 0");
+    let mut later = String::new();
+    for _ in 0..3 {
+        wait_secs(1);
+        later.push_str(&a.keeper());
+        b.keeper();
+    }
+    assert!(!later.contains("proposed move"), "{later}");
+    assert!(
+        later.contains("fix-y: host-c -> ") && later.contains("now that a machine has room"),
+        "{later}"
+    );
+    let show = a.lease("fix-y");
+    assert!(show.contains("(generation 2)"), "{show}");
+    assert!(
+        show.contains("moved from  host-c by move host-c-"),
+        "{show}"
+    );
+    assert_eq!(
+        later
+            .matches("fix-x: no longer waits for room: host-c renewed its lease at ")
+            .count(),
+        1,
+        "{later}"
+    );
+    let show = a.lease("fix-x");
+    assert!(
+        show.contains("holder      host-c") && show.contains("(generation 1)"),
+        "{show}"
+    );
+    let (_, out, _) = a.run(&["fleet", "status"]);
+    assert!(
+        out.contains("applied") && !out.contains("wait for room"),
         "{out}"
     );
 }

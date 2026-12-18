@@ -142,6 +142,13 @@
             "string",
             "null"
           ]
+        },
+        "waits": {
+          "description": "Why no machine has room, each machine's reason, while the lane\nwaits for one (design 45.5).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

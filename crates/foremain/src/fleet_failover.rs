@@ -200,14 +200,28 @@ pub fn describe(m: &Move) -> Vec<String> {
         match m.state {
             MoveState::Proposed => "proposed".to_owned(),
             MoveState::Applied => format!(
-                "applied {} by {}",
+                "applied {} by {}{}",
                 m.applied_at.as_deref().unwrap_or("?"),
-                m.approved_by.as_deref().unwrap_or("?")
+                m.approved_by.as_deref().unwrap_or("?"),
+                match m
+                    .lanes
+                    .iter()
+                    .filter(|l| l.to.is_none() && l.waits.is_some())
+                    .count()
+                {
+                    0 => String::new(),
+                    n => format!(", {n} lane(s) wait for room"),
+                }
             ),
         }
     )];
     for l in &m.lanes {
         let to = l.to.as_deref().unwrap_or("no room");
+        let waits = l
+            .waits
+            .as_deref()
+            .filter(|_| l.to.is_none())
+            .map(|w| format!("      waits: {w}"));
         let prs: Vec<String> = l.prs.iter().map(|p| format!("#{p}")).collect();
         out.push(format!(
             "  {} -> {to}{}{}",
@@ -228,6 +242,7 @@ pub fn describe(m: &Move) -> Vec<String> {
                 out.push(format!("      branch {b} is not on the remote"));
             }
         }
+        out.extend(waits);
         if let Some(first) = l.brief.lines().find(|x| !x.trim().is_empty()) {
             out.push(format!("      brief: {first}"));
         }
@@ -274,47 +289,67 @@ pub fn apply(
             m.machine
         ));
     }
-    let proposed = foremain_core::time::parse_utc_seconds(&m.proposed_at).unwrap_or(i64::MAX);
     let mut notes = Vec::new();
-    for ml in &m.lanes {
+    let (machine, id) = (m.machine.clone(), m.id.clone());
+    let proposed = m.proposed_at.clone();
+    for ml in &mut m.lanes {
+        let mut l = match movable(&machine, &proposed, ml, store.read_lease(&ml.lane)?) {
+            Ok(l) => l,
+            Err(why) => {
+                ml.waits = None;
+                notes.push(format!("{}: skipped, {why}", ml.lane));
+                continue;
+            }
+        };
         let Some(to) = &ml.to else {
             notes.push(format!(
-                "{}: no machine has room; it stays with {}",
-                ml.lane, m.machine
+                "{}: no machine has room; it stays with {machine} and is placed when one has: {}",
+                ml.lane,
+                ml.waits.as_deref().unwrap_or("no machine is a candidate")
             ));
             continue;
         };
-        match store.read_lease(&ml.lane)? {
-            Some(l)
-                if l.owner == m.machine
-                    && foremain_core::time::parse_utc_seconds(&l.renewed_at)
-                        .is_some_and(|r| r > proposed) =>
-            {
-                notes.push(format!(
-                    "{}: skipped, {} renewed its lease at {} after the plan",
-                    ml.lane, m.machine, l.renewed_at
-                ));
-            }
-            Some(mut l) if l.owner == m.machine && l.generation == ml.generation => {
-                l.transfer(to, Some(&m.id), now, ttl);
-                store.write_lease(&l)?;
-                notes.push(format!(
-                    "{}: {} -> {to} (generation {})",
-                    ml.lane, m.machine, l.generation
-                ));
-            }
-            Some(l) => notes.push(format!(
-                "{}: skipped, the lease changed since the plan: {} holds it at generation {}",
-                ml.lane, l.owner, l.generation
-            )),
-            None => notes.push(format!("{}: skipped, the lane has no lease now", ml.lane)),
-        }
+        l.transfer(to, Some(&id), now, ttl);
+        store.write_lease(&l)?;
+        notes.push(format!(
+            "{}: {machine} -> {to} (generation {})",
+            ml.lane, l.generation
+        ));
     }
     m.state = MoveState::Applied;
     m.approved_by = Some(approved_by.to_owned());
     m.applied_at = Some(foremain_core::time::utc_seconds(now));
     store.write_move(&m)?;
     Ok((m, notes))
+}
+
+/// The lease of a lane that may still move in the move of `machine`,
+/// proposed at `proposed`: the lease is still the machine's at the
+/// generation the plan read, and was not renewed after the proposal. A
+/// renewal means the lane is being worked there: `lane take` by its holder
+/// renews the lease with no new generation and no heartbeat. `Err` says why
+/// the lane may not move.
+fn movable(
+    machine: &str,
+    proposed: &str,
+    ml: &fleet::MoveLane,
+    lease: Option<Lease>,
+) -> Result<Lease, String> {
+    let l = lease.ok_or("the lane has no lease now")?;
+    let proposed = foremain_core::time::parse_utc_seconds(proposed).unwrap_or(i64::MAX);
+    if l.owner != machine || l.generation != ml.generation {
+        return Err(format!(
+            "the lease changed since the plan: {} holds it at generation {}",
+            l.owner, l.generation
+        ));
+    }
+    if foremain_core::time::parse_utc_seconds(&l.renewed_at).is_some_and(|r| r > proposed) {
+        return Err(format!(
+            "{machine} renewed its lease at {} after the plan",
+            l.renewed_at
+        ));
+    }
+    Ok(l)
 }
 
 /// Raise the ask for a proposed move in the needs-you queue; returns its id.
@@ -621,6 +656,7 @@ pub fn keeper_pass(
                 Err(e) => log.push(format!("fleet failover {}: {e}", f.machine)),
             }
         }
+        log.extend(place_waiting(ctx, config, store));
     }
     for m in store.moves() {
         if m.state != MoveState::Proposed || m.proposed_by != store.machine {
@@ -641,6 +677,153 @@ pub fn keeper_pass(
     log.extend(start_moved_lanes(ctx, store, rows, config.launch));
     log.extend(check_started_lanes(ctx, store, rows, &limits::terminals()));
     log
+}
+
+/// Place again each lane an applied move left with no room (design 45.5,
+/// 48.4), while the severed machine is still silent and the lane's lease is
+/// still its at the generation the plan read. A lane that finds a machine
+/// moves there as the plan would have moved it, and the move records the
+/// target; one that still finds none is named again only when a machine's
+/// reason changes.
+fn place_waiting(
+    ctx: &crate::sessions::ctx::Ctx,
+    config: &FleetConfig,
+    store: &Store,
+) -> Vec<String> {
+    let mut log = Vec::new();
+    let files = store.machines();
+    for mut m in store.moves() {
+        if m.state != MoveState::Applied || m.lanes.iter().all(|l| l.to.is_some()) {
+            continue;
+        }
+        let heard = foremain_core::time::parse_utc_seconds(&m.last_heard).unwrap_or(i64::MIN);
+        if files.iter().any(|f| f.machine == m.machine && f.at > heard) {
+            continue;
+        }
+        let (waiting, stopped) = still_waiting(store, &mut m, &mut log);
+        let placed =
+            !waiting.is_empty() && place_lanes(ctx, config, store, &mut m, waiting, &mut log);
+        if (stopped || placed)
+            && let Err(e) = store.write_move(&m)
+        {
+            log.push(format!("fleet move {}: {e}", m.id));
+        }
+    }
+    log
+}
+
+/// The lanes of an applied move that still wait for room, each by its index
+/// with its lease, and whether the move changed: a lane that may no longer
+/// move stays where it is now, and is named once.
+fn still_waiting(
+    store: &Store,
+    m: &mut Move,
+    log: &mut Vec<String>,
+) -> (Vec<(usize, Lease)>, bool) {
+    let mut waiting = Vec::new();
+    let mut changed = false;
+    for (i, ml) in m.lanes.iter_mut().enumerate() {
+        if ml.to.is_some() {
+            continue;
+        }
+        let lease = match store.read_lease(&ml.lane) {
+            Ok(l) => l,
+            Err(e) => {
+                log.push(format!("fleet move {}: {}: {e}", m.id, ml.lane));
+                continue;
+            }
+        };
+        match movable(&m.machine, &m.proposed_at, ml, lease) {
+            Ok(l) => waiting.push((i, l)),
+            Err(why) => {
+                if ml.waits.take().is_some() {
+                    log.push(format!(
+                        "fleet move {}: {}: no longer waits for room: {why}",
+                        m.id, ml.lane
+                    ));
+                    changed = true;
+                }
+            }
+        }
+    }
+    (waiting, changed)
+}
+
+/// Give each waiting lane of a move to a live machine with room, or record
+/// why it still waits. Returns whether the move changed.
+fn place_lanes(
+    ctx: &crate::sessions::ctx::Ctx,
+    config: &FleetConfig,
+    store: &Store,
+    m: &mut Move,
+    waiting: Vec<(usize, Lease)>,
+    log: &mut Vec<String>,
+) -> bool {
+    let now = ctx.now;
+    let read = config
+        .durations()
+        .and_then(|d| Ok((d, crate::place::inputs(ctx, config, Some(store))?)));
+    let (d, inputs) = match read {
+        Ok(x) => x,
+        Err(e) => {
+            log.push(format!("fleet move {}: {e}", m.id));
+            return false;
+        }
+    };
+    let live: Vec<MachineFile> = inputs
+        .machines
+        .iter()
+        .filter(|f| f.machine != m.machine)
+        .filter(|f| {
+            matches!(
+                fleet::liveness(f.at, now, d.severed_after),
+                Liveness::Live(_)
+            )
+        })
+        .cloned()
+        .collect();
+    let names: Vec<String> = waiting.iter().map(|(_, l)| l.lane.clone()).collect();
+    let answers = fleet::place(
+        &names,
+        &live,
+        &inputs.register,
+        &inputs.rules,
+        &store.machine,
+        now,
+    );
+    let mut changed = false;
+    for ((i, mut l), a) in waiting.into_iter().zip(answers) {
+        let ml = &mut m.lanes[i];
+        if let Some(to) = a.to {
+            l.transfer(&to, Some(&m.id), now, d.lease_ttl);
+            if let Err(e) = store.write_lease(&l) {
+                log.push(format!("fleet move {}: {}: {e}", m.id, ml.lane));
+                continue;
+            }
+            log.push(format!(
+                "fleet move {}: {}: {} -> {to} (generation {}), now that a machine has room",
+                m.id, ml.lane, m.machine, l.generation
+            ));
+            ml.to = Some(to);
+            ml.waits = None;
+            changed = true;
+        } else {
+            let why = fleet::no_room(&a).unwrap_or_default();
+            if !ml
+                .waits
+                .as_deref()
+                .is_some_and(|w| fleet::same_reason(w, &why))
+            {
+                log.push(format!(
+                    "fleet move {}: {}: still no machine has room; it stays with {}: {why}",
+                    m.id, ml.lane, m.machine
+                ));
+                ml.waits = Some(why);
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 /// Where a lane's launcher records its window: `<tty> <pid>`.
