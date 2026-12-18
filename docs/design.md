@@ -4553,3 +4553,90 @@ Each step is one pull request with its tests, as part of HUNGER step 2.
 | PL1 | The rule in `foremain_core::placement`, with the placements register and `lane place`. `fleet::place` (45.7) and `goldilocks::place` (46.4) call it, so failover, goldilocks and a person's start choose the same way |
 | PL2 | `lane start --place`, `--on` and `lane restart`: the lease written for the target, the target's keeper starting the lane, the earlier machine standing down, the bus line |
 | PL3 | The simulated fleet test of 45.11 (FL7) extended: three machines with different loads, two placements in one minute spread by the pending count, a restart that moves a lane and the earlier machine standing down |
+
+## 49. The zombie hunter
+
+**Status:** designed, not built. Why zombies happen and why the aim is to need the hunter as little as possible: [zombies.md](zombies.md).
+
+The hunter finds work that looks alive and is not, saves anything unsaved, clears it, puts the work back where it can be picked up, and records what caused it. It decides with fixed rules over facts foremAIn already reads (session rows, terminal panes, the work graph, leases, claims, the ledger) and makes no model calls. Its first surface is `foremain hunt`, a dry run that lists each finding with its evidence. Its measure is the zombie rate by cause, week over week, and a cause that keeps recurring becomes a proposal to replace the process behind it with a deterministic one.
+
+### 49.1 Terms
+
+| Term | Meaning |
+|---|---|
+| zombie | a session, terminal window, process or registration that looks alive and does no work, of one of the kinds in 49.2 |
+| finding | one zombie, with its kind, its evidence and its cause |
+| cause | what produced the zombie: its kind and its source, the lane, role or run that started it (49.4) |
+| hunt | one pass of the rules: a dry run, or a clean that acts |
+| rate | findings per 100 tasks, by cause, per week; a task is a work-graph node that reached done (43), or a session started where no `dag.graphs` program is configured |
+
+### 49.2 Kinds and their rules
+
+| Kind | Rule | Clean | Reset |
+|---|---|---|---|
+| `idle-unowned` | a session idle at its prompt for `hunt.idle_after`, counted from the later of its last activity and its last prompt or reply; no open node of any `dag.graphs` program names it as owner (by label, session id or tab, as the reconciler matches sessions); no lease names it; no ledger run of it is `running` | end the session (`/exit`, as a move ends it, 31.3.1) | none; the ledger entry is closed |
+| `waited-past-arrival` | a session idle since a wait it declared ended (a job finished or failed over 120 s ago, a wake past due) for `hunt.wake_after` | none | one bus message to the session naming the wait that ended and its result |
+| `empty-window` | a tmux window that foremAIn opened (named by a ledger entry's `terminal` or by a lane) whose foreground process is a shell, with no live session of that entry, for `hunt.empty_after` | close the window | none |
+| `orphan-process` | a process recorded as a descendant of a session's harness (49.3), alive after that session ended, no longer a descendant of any live session, and not part of a ledger run still `running`, for `hunt.orphan_after` | `SIGTERM` by pid, `SIGKILL` 10 s later, each only after checking the pid's start time matches the record | none |
+| `stale-claim` | an issue claim (21) or bus claim whose holder session is live on no machine of the fleet for `hunt.gone_after` | release the claim | the issue or node is unassigned, so the reconciler and goldilocks see it as ready work |
+| `lease-without-session` | an unexpired lease held by a live machine whose heartbeat shows no session for the lane for two heartbeats | on the holder machine only: release the lease, or start the lane again by placement (48) when the lane has open work | when released, the lane's open nodes are unassigned |
+| `dead-lock` | a lock file of a kind that records its pid (loop locks), whose pid is dead or whose start time differs | remove the file | none |
+| `gone-owner-row` | a stall notice (`sessions/keeper/stalled-notified.json`) or a session registry record whose session is gone | drop the entry; close the record | none |
+
+**Never a zombie:** a busy session; a session with a node, lease or running ledger run; a window foremAIn did not open; a process the record does not tie to a session. The idle-session rule of goldilocks (46.4, step 4) is the `idle-unowned` rule: both call one function, and goldilocks shows its findings as `stop` or `hand off` cards.
+
+### 49.3 Each finding: find, save, clean, reset, record
+
+1. **Find.** The evidence is the facts the rule matched: the times, the owner, the node or lease looked up and not found, the pids with their start times.
+2. **Save.** A session or window whose folder has uncommitted changes or unpushed commits is checkpointed first, to `refs/foremain/wip/<session>` as `sessions checkpoint` does (36.4), and pushed. When the save fails the finding stops there, is logged with the failure and is cleaned by nobody.
+3. **Clean** as the kind's row says. Each clean acts on one pid, window, file or record, named in the finding; nothing is matched by pattern.
+4. **Reset** as the kind's row says.
+5. **Record** the finding, its cause and what was done in the hunt log (49.5).
+
+**Process record.** Orphans can only be traced while their session lives, since an orphan's parent is gone once the session ends. Each keeper pass therefore records, for each live session on the machine, the harness pid and the pid, start time and command of each descendant, in `${XDG_STATE_HOME}/foremain/hunt/procs.json`. A record is kept for `hunt.orphan_keep` (default 7 days) after its session ends.
+
+### 49.4 Causes and the loop that shrinks them
+
+Every finding names its cause: its kind and its source. The source is the lane, role or brief that started the session (the ledger's `role`, `owner` and `brief`, 36.2), the ledger run or command name for a process, or the claim's track. Sources are normalised to their name without the per-run suffix, so `review-3772` and `review-3801` count as one source.
+
+A cause seen `hunt.recur_count` times in `hunt.recur_days` (defaults 3 and 7) becomes a proposal: one ask in the needs-you queue (11), raised once per cause per week, proposing that the process named by the source be replaced with a deterministic one (a script, a scheduled job, a check) and listing its findings. `foremain hunt` shows the open proposals. A cause whose findings stop after a proposal was acted on shows as resolved in the trend.
+
+### 49.5 The hunt log, the rate and the trend
+
+Each finding is one line in `${XDG_STATE_HOME}/foremain/hunt/log.jsonl` (`hunt-finding.v1`): the time, machine, kind, cause, evidence, and what was saved, cleaned and reset, or that it was a dry run. A dry run logs a finding only the first time it sees it. With `fleet.repo` the same lines go to `registers/hunts/<machine>.jsonl` (45.2), so the rate and the trend cover the whole fleet.
+
+| Command | Does |
+|---|---|
+| `foremain hunt [--kind <kind>] [--json]` | Dry run: every finding with its evidence, cause and what a clean would do |
+| `foremain hunt --clean [--kind <kind>]` | Acts on every finding, by the steps of 49.3 |
+| `foremain hunt log [--since <time>] [--json]` | The findings, newest first |
+| `foremain hunt trend [--weeks <n>] [--json]` | Per week, the rate overall and by cause, as a table and a line per cause; open and resolved proposals |
+
+The keeper runs a dry run every 10 minutes when `hunt.keeper: true` and logs new findings. It cleans only the kinds listed in `hunt.auto` (default none). A kind belongs in `hunt.auto` once a week of its logged findings matches what the people running the work cleaned by hand.
+
+### 49.6 Configuration
+
+Section `hunt` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keeper` | `false` | the keeper runs a dry run every 10 minutes |
+| `auto` | none | kinds the keeper cleans without asking |
+| `idle_after` | `hunger.idle_after`, else `2h` | idle time before `idle-unowned` |
+| `wake_after` | `15m` | idle time after a wait ended before `waited-past-arrival` |
+| `empty_after` | `30m` | time an emptied window stays before `empty-window` |
+| `orphan_after` | `10m` | time after its session ended before a process is `orphan-process` |
+| `orphan_keep` | `7d` | how long a process record outlives its session |
+| `gone_after` | `30m` | time a claim's holder is gone before `stale-claim` |
+| `recur_count`, `recur_days` | `3`, `7` | how often a cause recurs before it becomes a proposal |
+
+### 49.7 Build order
+
+Each step is one pull request with its tests. The fixtures are hand hunts on a real fleet: 97 orphan listeners, 17 idle sessions on closed work, 5 owners idle again 11 hours after a wake, 40 runner processes alive after their units stopped, empty shell windows, and stall rows for windows that were gone.
+
+| Step | Builds |
+|---|---|
+| HZ1 | `foremain hunt` as a dry run: every kind's rule, the evidence, the cause, `--json`; the process record in the keeper |
+| HZ2 | The hunt log, the fleet register, `hunt log`, `hunt trend` and the cause proposals |
+| HZ3 | `hunt --clean`: save, clean and reset per kind |
+| HZ4 | The keeper's dry run and `hunt.auto`; goldilocks' idle-session cards read the `idle-unowned` rule |
