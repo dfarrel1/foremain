@@ -409,7 +409,9 @@ pub fn pass(
             done.push(format!("{}: {line}", a.node()));
         }
         let changed: Vec<&AuditLine> = p.audit.iter().filter(|a| a.what == "outcome").collect();
-        if !changed.is_empty() {
+        // A graph that grants nothing only reports: its changes stay in the audit
+        // log and the status, and no session is told.
+        if !changed.is_empty() && !g.grants.is_empty() {
             let summary = format!(
                 "[dag {}] {}",
                 g.program,
