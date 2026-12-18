@@ -1156,6 +1156,15 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = i64::from(child.id());
+        // `spawn` can return while the child is still inside exec, when its
+        // environment reads empty.
+        let environ = format!("/proc/{pid}/environ");
+        for _ in 0..200 {
+            if std::fs::read(&environ).is_ok_and(|b| !b.is_empty()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let ids = launched_ids(&BTreeSet::from([pid, i64::from(i32::MAX)]));
         let _ = child.kill();
         let _ = child.wait();
