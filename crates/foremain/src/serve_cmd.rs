@@ -26,6 +26,9 @@ use serde_json::{Value, json};
 
 use crate::sessions::{asks, asks_remote, collect, ctx::Ctx, keeper};
 use foremain_core::ask_bus::Kind;
+use foremain_core::effort_ask::Answer;
+use foremain_core::effort_board::Board;
+use foremain_core::effort_links::Services;
 
 /// Recent bus lines shown on the page.
 const BUS_LINES: usize = 20;
@@ -246,6 +249,7 @@ fn serve(
         cwd: cwd.to_path_buf(),
         push: push_text(c),
         asks_skipped: std::sync::Mutex::default(),
+        services: std::sync::Mutex::new(None),
     };
     crate::say!(
         io.err,
@@ -492,11 +496,33 @@ struct Local {
     /// What the asks screen last said it could not read, so the log says
     /// each change once and not on every page refresh.
     asks_skipped: std::sync::Mutex<Vec<String>>,
+    /// The services the effort board links to, and when they were read.
+    services: std::sync::Mutex<Option<(std::time::Instant, Arc<Services>)>>,
 }
+
+/// How long the status page uses one read of the linked services: a hunt and
+/// a hunger pass take seconds, and the board is read every 10.
+const SERVICES_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Local {
     fn ctx() -> Result<Ctx, String> {
         Ctx::for_service(|l| eprintln!("foremain serve: {l}"))
+    }
+
+    /// The linked services, read at most once every [`SERVICES_FOR`].
+    fn services(&self, ctx: &Ctx) -> Arc<Services> {
+        let mut held = self
+            .services
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, s)) = held.as_ref()
+            && at.elapsed() < SERVICES_FOR
+        {
+            return s.clone();
+        }
+        let s = Arc::new(crate::status_links::services(ctx));
+        *held = Some((std::time::Instant::now(), s.clone()));
+        s
     }
 
     fn bus_lines(ctx: &Ctx, dir: &Path, bus: Option<&str>) -> Value {
@@ -656,33 +682,45 @@ impl Local {
     }
 }
 
+/// A failure as the phone is shown it: an error can name a path.
+fn phone_error(e: &str) -> Value {
+    json!({ "error": foremain_core::redact::text(e) })
+}
+
+/// The board as the status page gets it, redacted before its digest and its
+/// HTML are made (design 14.3).
+fn board_payload(b: &Board) -> Value {
+    match foremain_core::redact::value(b) {
+        Ok(b) => json!({
+            "digest": foremain_core::effort_html::digest(&b),
+            "html": foremain_core::effort_html::html(&b),
+            "at": b.at,
+        }),
+        Err(e) => phone_error(&e),
+    }
+}
+
+/// An answer as the ask box gets it, redacted before its HTML is made.
+fn answer_payload(a: &Answer) -> Value {
+    match foremain_core::redact::value(a) {
+        Ok(a) => json!({ "html": foremain_core::effort_ask::html(&a) }),
+        Err(e) => phone_error(&e),
+    }
+}
+
 impl Backend for Local {
     fn efforts(&self) -> Value {
-        let ctx = match Self::ctx() {
-            Ok(c) => c,
-            Err(e) => return json!({ "error": e }),
-        };
-        let board = crate::status_efforts::load_config(&ctx)
-            .and_then(|cfg| crate::status_efforts::read(&ctx, &cfg));
-        match board {
-            Ok(b) => json!({
-                "digest": foremain_core::effort_html::digest(&b),
-                "html": foremain_core::effort_html::html(&b),
-                "at": b.at,
-            }),
-            Err(e) => json!({ "error": e }),
-        }
+        let board = Self::ctx().and_then(|ctx| {
+            let cfg = crate::status_efforts::load_config(&ctx)?;
+            crate::status_efforts::read_linked(&ctx, &cfg, Some(&self.services(&ctx)))
+        });
+        board.map_or_else(|e| phone_error(&e), |b| board_payload(&b))
     }
 
     fn ask(&self, question: &str) -> Value {
-        let ctx = match Self::ctx() {
-            Ok(c) => c,
-            Err(e) => return json!({ "error": e }),
-        };
-        match crate::ask_cmd::ask(&ctx, question) {
-            Ok(a) => json!({ "html": foremain_core::effort_ask::html(&a) }),
-            Err(e) => json!({ "error": e }),
-        }
+        Self::ctx()
+            .and_then(|ctx| crate::ask_cmd::ask(&ctx, question, &self.services(&ctx)))
+            .map_or_else(|e| phone_error(&e), |a| answer_payload(&a))
     }
 
     fn state(&self) -> Value {
@@ -862,6 +900,68 @@ impl Backend for Local {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every phone payload is redacted (design 14.3): the board and an
+    /// answer carry bus posts, findings and links.
+    #[test]
+    fn the_page_and_an_answer_withhold_tokens_and_home_directory_names() {
+        use foremain_core::effort_ask::{self, Sources};
+        use foremain_core::effort_board::{self, Evidence, Post};
+        use foremain_core::effort_links::{self, Index, Zombie};
+
+        let token = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+        let home = format!("/home/{}/work", "jdoe");
+        let (rows, _) = effort_board::parse("PUMP\tpump-lane\topen\tReplace the pump\t\n");
+        let ev = Evidence {
+            posts: vec![Post {
+                id: "m1".into(),
+                bus: "b".into(),
+                at: 90,
+                track: "pump-lane".into(),
+                text: format!("PUMP uses {token} now"),
+            }],
+            ..Evidence::default()
+        };
+        let services = Services {
+            zombies: vec![Zombie {
+                kind: "empty-window".into(),
+                subject: format!("{home}/w.lock"),
+                machine: "m1".into(),
+                source: "pump-lane".into(),
+                evidence: vec![format!("runs bash in {home}")],
+            }],
+            unread: vec![format!("{home}/plant.yaml: gone")],
+            ..Services::default()
+        };
+        let mut b = effort_board::board(&rows, Vec::new(), &[], &ev, 100);
+        effort_links::attach(&mut b, &Index::new(&rows, &ev, &services.nodes), &services);
+        let mut a = effort_ask::answer(
+            &Sources {
+                rows: &rows,
+                focus: &[],
+                ev: &ev,
+                services: &services,
+                now: 100,
+            },
+            "PUMP",
+            &|t| format!("{t}"),
+        );
+        a.unread.clone_from(&services.unread);
+        let raw = foremain_core::effort_html::html(&b) + &effort_ask::html(&a);
+        assert_eq!(raw.matches(&token).count(), 2, "both hold it unredacted");
+        for v in [
+            board_payload(&b),
+            answer_payload(&a),
+            phone_error(&format!("{home}/efforts.tsv: gone")),
+        ] {
+            let t = v.to_string();
+            assert!(!t.contains(&token) && !t.contains("jdoe"), "{t}");
+            assert!(t.contains("~/work") || t.contains("~/efforts"), "{t}");
+        }
+        let v = board_payload(&b);
+        assert!(v["html"].as_str().unwrap().contains("runs bash in ~/work"));
+        assert_eq!(v["at"], 100);
+    }
 
     #[test]
     fn serve_section_parses() {

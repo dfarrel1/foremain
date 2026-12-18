@@ -52,7 +52,7 @@ impl Intent {
 }
 
 /// One row of an efforts file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EffortRow {
     /// Its id.
     pub id: String,
@@ -159,7 +159,7 @@ pub struct Focus {
 }
 
 /// Where a lane's session is, from the session rows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lane {
     /// The lane's name (tab, label or track).
     pub name: String,
@@ -177,7 +177,7 @@ pub struct Lane {
 }
 
 /// A bus post, as read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Post {
     /// Its id.
     pub id: String,
@@ -192,7 +192,7 @@ pub struct Post {
 }
 
 /// A pull request, as the forge gives it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pr {
     /// `owner/name`.
     pub repo: String,
@@ -228,7 +228,7 @@ pub struct Evidence {
 }
 
 /// An effort's status, derived.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
     /// Open, and it moved within [`STALE_AFTER_SECS`] or its lane is busy.
@@ -254,7 +254,7 @@ impl Status {
 }
 
 /// What made an effort move last.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Moved {
     /// When (Unix seconds).
     pub at: i64,
@@ -263,7 +263,7 @@ pub struct Moved {
 }
 
 /// One row on the board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Effort {
     /// The row.
     pub row: EffortRow,
@@ -280,10 +280,14 @@ pub struct Effort {
     pub prs: Vec<Pr>,
     /// Its bus posts, newest first.
     pub posts: Vec<Post>,
+    /// Its items in the work graph, the zombie hunter, hunger and placement
+    /// (`effort_links::attach`); empty when those were not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::effort_links::Link>,
 }
 
 /// A focus effort or a group's entry: one or more rows under one name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// The focus name, or the row id.
     pub name: String,
@@ -297,12 +301,12 @@ pub struct Entry {
     /// Its rows.
     pub rows: Vec<Effort>,
     /// Focus ids that name no row in the file.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
 }
 
 /// A group of the board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     /// `focus`, `open`, `parked` or `complete`.
     pub name: String,
@@ -311,7 +315,7 @@ pub struct Group {
 }
 
 /// The board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Board {
     /// When it was made (Unix seconds).
     pub at: i64,
@@ -319,8 +323,11 @@ pub struct Board {
     /// are left out.
     pub groups: Vec<Group>,
     /// Lines of the efforts file that could not be read.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
+    /// Linked services that could not be read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 fn lane_matches(lane: &Lane, owner: &str) -> bool {
@@ -429,6 +436,7 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
         lanes,
         prs,
         posts,
+        links: Vec::new(),
     }
 }
 
@@ -533,6 +541,7 @@ pub fn board(
         at: now,
         groups,
         problems,
+        unread: Vec::new(),
     }
 }
 

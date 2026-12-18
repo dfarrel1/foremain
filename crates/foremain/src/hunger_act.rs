@@ -999,6 +999,7 @@ mod tests {
             accounts: Vec::new(),
             ready: Some(2),
             cards: vec![card("p/go"), card("p/people")],
+            waits: Vec::new(),
         };
         let acted = starts(&sctx, &store, &report, &ready, 600);
         assert_eq!(acted.len(), 1, "{acted:?}");

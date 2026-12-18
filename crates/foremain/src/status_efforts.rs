@@ -4,8 +4,9 @@
 //! configured bus; pull requests from GitHub through the work graph's cached,
 //! budgeted reader. The decisions are `foremain_core::effort_board`'s.
 
-use clap::{ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::effort_board::{self, Board, EffortRow, Evidence, Focus, Lane, Post, Pr};
+use foremain_core::effort_links::{self, Index, Services};
 use foremain_core::session_view::{self, Row, View};
 use serde::Deserialize;
 use serde_json::Value;
@@ -51,6 +52,12 @@ pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
 pub fn command() -> Command {
     Command::new("efforts")
         .about("Every effort of the efforts file: status derived from sessions, bus posts and pull requests, last moved, stale past an hour (design 50)")
+        .arg(
+            Arg::new("links")
+                .long("links")
+                .action(ArgAction::SetTrue)
+                .help("Also each effort's links to the work graph, the zombie hunter, hunger and placement, read now"),
+        )
         .arg(crate::output::json_flag().help("The board as JSON"))
 }
 
@@ -150,14 +157,41 @@ pub struct Gathered {
 /// Read every source and build the board. Sources that cannot be read are
 /// named in the board's problems; the rest still count.
 pub fn read(ctx: &Ctx, cfg: &Config) -> Result<Board, String> {
+    read_linked(ctx, cfg, None)
+}
+
+/// [`read`], with each effort's links to `services`.
+pub fn read_linked(ctx: &Ctx, cfg: &Config, services: Option<&Services>) -> Result<Board, String> {
     let g = gather(ctx, cfg)?;
-    Ok(effort_board::board(
-        &g.rows, g.problems, &cfg.focus, &g.ev, ctx.now,
-    ))
+    let mut b = effort_board::board(&g.rows, g.problems, &cfg.focus, &g.ev, ctx.now);
+    if let Some(s) = services {
+        effort_links::attach(&mut b, &Index::new(&g.rows, &g.ev, &s.nodes), s);
+    }
+    Ok(b)
 }
 
 /// Read every source the board reads.
 pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
+    let mut g = gather_rows(cfg, ctx)?;
+    g.ev.lanes = lanes(&crate::status_cmd::rows(ctx));
+    read_posts(ctx, cfg, &mut g);
+    read_prs(ctx, cfg, GH_TTL_SECS, GH_BUDGET, &mut g);
+    Ok(g)
+}
+
+/// What another command needs to name the efforts of its items: the rows,
+/// the lanes known without SSH and the pull requests the board last read.
+/// It calls neither GitHub nor another computer, and leaves bus posts out,
+/// which no link is made from.
+pub fn gather_at_hand(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
+    let mut g = gather_rows(cfg, ctx)?;
+    g.ev.lanes = lanes(&crate::status_cmd::rows_at_hand(ctx));
+    read_prs(ctx, cfg, i64::MAX, 0, &mut g);
+    Ok(g)
+}
+
+/// The efforts file's rows, and the repositories whose pull requests count.
+fn gather_rows(cfg: &Config, ctx: &Ctx) -> Result<Gathered, String> {
     let Some(path) = cfg.efforts.as_deref() else {
         return Err(
             "status.efforts is not set in the user config: name the efforts file (design 50)"
@@ -169,17 +203,22 @@ pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
             .unwrap_or_else(|| path.to_owned()),
     );
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (rows, mut problems) = effort_board::parse(&text);
+    let (rows, problems) = effort_board::parse(&text);
+    Ok(Gathered {
+        rows,
+        problems,
+        ev: Evidence {
+            repos: cfg.repos.clone(),
+            ..Evidence::default()
+        },
+    })
+}
 
-    let mut ev = Evidence {
-        lanes: lanes(&crate::status_cmd::rows(ctx)),
-        repos: cfg.repos.clone(),
-        ..Evidence::default()
-    };
+fn read_posts(ctx: &Ctx, cfg: &Config, g: &mut Gathered) {
     if let Some(bus) = cfg.bus.as_deref().or(ctx.config.bus.as_deref()) {
         match crate::status_cmd::messages(ctx, bus) {
             Ok(msgs) => {
-                ev.posts = msgs
+                g.ev.posts = msgs
                     .into_iter()
                     .map(|m| Post {
                         id: m.id,
@@ -190,9 +229,15 @@ pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
                     })
                     .collect();
             }
-            Err(e) => problems.push(format!("bus {bus} unread: {e}")),
+            Err(e) => g.problems.push(format!("bus {bus} unread: {e}")),
         }
     }
+}
+
+/// The pull requests of `status.repos`, from answers at most `ttl` seconds
+/// old and at most `budget` new calls; no call leaves the cache as it was.
+fn read_prs(ctx: &Ctx, cfg: &Config, ttl: i64, budget: usize, g: &mut Gathered) {
+    let Gathered { problems, ev, .. } = g;
     if !cfg.repos.is_empty() {
         let dir = ctx.state.join("status");
         let cache_path = dir.join("gh-cache.json");
@@ -206,7 +251,7 @@ pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
             .map(str::to_owned);
         let mut api = GhCli { token };
         {
-            let mut gh = Gh::new(&mut api, &mut cache, ctx.now, GH_TTL_SECS, GH_BUDGET);
+            let mut gh = Gh::new(&mut api, &mut cache, ctx.now, ttl, budget);
             for repo in &cfg.repos {
                 // The open ones, then the newest of any state: `gh pr list`
                 // orders by creation, so an old open one would drop out of a
@@ -230,18 +275,21 @@ pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
                                 }
                             }
                         }
+                        Err(_) if budget == 0 => problems.push(format!(
+                            "{state} pull requests of {repo}: not read yet (`foremain status efforts` reads them)"
+                        )),
                         Err(e) => problems.push(format!("pull requests of {repo} unread: {e}")),
                     }
                 }
             }
         }
-        if std::fs::create_dir_all(&dir).is_ok()
+        if budget > 0
+            && std::fs::create_dir_all(&dir).is_ok()
             && let Ok(t) = serde_json::to_vec(&cache)
         {
             let _ = state::write_private(&cache_path, &t);
         }
     }
-    Ok(Gathered { rows, problems, ev })
 }
 
 /// The board as text, ages from `now`.
@@ -258,7 +306,10 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
             return 1;
         }
     };
-    let board = match read(ctx, &cfg) {
+    let services = m
+        .get_flag("links")
+        .then(|| crate::status_links::services(ctx));
+    let board = match read_linked(ctx, &cfg, services.as_ref()) {
         Ok(b) => b,
         Err(e) => {
             crate::say!(io.err, "foremain status efforts: {e}");
@@ -271,6 +322,12 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     } else {
         for l in text(&board, ctx.now) {
             crate::say!(io.out, "{l}");
+        }
+        if services.is_some() {
+            crate::say!(io.out, "\nlinks");
+            for l in effort_links::lines(&board, |t| session_view::ago(ctx.now, t)) {
+                crate::say!(io.out, "{l}");
+            }
         }
     }
     0

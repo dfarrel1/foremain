@@ -250,6 +250,10 @@ pub struct Report {
     pub ready: Option<usize>,
     /// The proposals.
     pub cards: Vec<Card>,
+    /// Each ready item this pass found no seat for, with why it waits; the
+    /// cards name only how many. Not written to the log or `--json`.
+    #[serde(skip)]
+    pub waits: Vec<(String, String)>,
 }
 
 impl Report {
@@ -502,6 +506,25 @@ fn waiting_card(
     }
 }
 
+/// The one card for the waiting items, none at level off, and each item with
+/// why it waits.
+fn waits(
+    waiting: &[&str],
+    accounts: &[AccountLine],
+    seats: &[Seat<'_>],
+    up: u32,
+    allowed: &Allowed,
+) -> (Option<Card>, Vec<(String, String)>) {
+    let card = (!waiting.is_empty() && allowed.level != Level::Off)
+        .then(|| waiting_card(waiting.len(), accounts, seats, up, allowed));
+    let why = card.as_ref().map_or("hunger is off", |c| &c.why);
+    let each = waiting
+        .iter()
+        .map(|id| ((*id).to_owned(), why.to_owned()))
+        .collect();
+    (card, each)
+}
+
 /// The hold card for a ready item no lane can be started for, whatever room
 /// there is: it names no repository a lane can clone, it names a branch in
 /// one whose owner and name a lease cannot match, or a lane cannot carry
@@ -629,9 +652,8 @@ pub fn pass(
         });
     }
     cards.extend(unplaceable);
-    if !waiting.is_empty() && allowed.level != Level::Off {
-        cards.push(waiting_card(waiting.len(), &accounts, &seats, up, allowed));
-    }
+    let (card, waits) = waits(&waiting, &accounts, &seats, up, allowed);
+    cards.extend(card);
     cards.extend(holds);
     idle.sort_by_key(|c| c.kind);
     cards.extend(idle);
@@ -643,6 +665,7 @@ pub fn pass(
         accounts: account_lines(machines, allowed),
         ready: ready.map(<[Ready]>::len),
         cards,
+        waits,
     }
 }
 
@@ -833,6 +856,42 @@ mod tests {
         let r = run(&m, 3, Level::Medium, &limits);
         assert_eq!(starts(&r), []);
         assert_eq!(r.cards[0].why, "no account has room");
+    }
+
+    /// Every ready item that found no seat says why it waits; at level off,
+    /// where no card is made for them, that hunger is off.
+    #[test]
+    fn each_waiting_item_carries_the_reason_of_the_waiting_card() {
+        let m = [machine("host-a", 48, 1.0, &[("work", 95.0, 0)])];
+        let ready = [Ready::named("p/none"), {
+            let mut r = Ready::named("p/a");
+            r.repo = Some("https://github.com/acme/app".into());
+            r
+        }];
+        let pass_at = |level| {
+            pass(
+                &m,
+                Some(&ready),
+                &[],
+                &at(level, &Limits::default(), 1),
+                &Limits::default(),
+                0,
+                60,
+                NOW,
+            )
+        };
+        let r = pass_at(Level::Medium);
+        // `p/none` has a hold card of its own, which changes no other item's
+        // reason.
+        assert!(r.cards.iter().any(|c| c.subject == "p/none"));
+        assert_eq!(
+            r.waits,
+            [("p/a".to_owned(), "no account has room".to_owned())],
+            "{:?}",
+            r.cards
+        );
+        let r = pass_at(Level::Off);
+        assert_eq!(r.waits, [("p/a".to_owned(), "hunger is off".to_owned())]);
     }
 
     /// The account with room is signed in only on the full machine: the

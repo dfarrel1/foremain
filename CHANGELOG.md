@@ -17,6 +17,13 @@ board's sources and the work graphs' last passes: status, what moved it last, th
 bus posts, what it waits on, and the work graph's claim, verified or contradicted. Each fact names its source. No model
 is called. `--json` prints the `effort-ask` output (v1); the `/status` page has the same ask box (design 50.5).
 
+Each effort links to its work graph nodes, the zombie hunter's findings on its lane, what hunger proposes for it or why
+it waits, and where its lanes were placed and why: on the `/status` page, in `foremain ask` and with `foremain status
+efforts --links`. When `status.efforts` is set, `foremain dag status`, `hunt`, `hunger` and `lane place` name the
+efforts of their items, in text and as `efforts` in `--json`; without it their output is unchanged (design 50.5).
+
+`foremain hunt` no longer reports tmux as unread on a machine where no tmux server has run.
+
 A malformed user config, `~/.config/foremain/config.yaml` (or under `$XDG_CONFIG_HOME`) that does not parse or cannot
 be read, now has one rule. A command that reads it refuses and exits 1 with one message naming the file, the parse
 error and the fix (fix the file, or move it aside to run on the defaults). `team join` and `bus service install

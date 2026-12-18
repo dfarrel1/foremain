@@ -25,6 +25,7 @@ pub mod drive;
 pub mod effort_ask;
 pub mod effort_board;
 pub mod effort_html;
+pub mod effort_links;
 pub mod event;
 pub mod fleet;
 pub mod fun;

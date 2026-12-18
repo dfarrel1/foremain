@@ -59,12 +59,21 @@ pub fn checks_word(checks: &[Check]) -> &'static str {
 /// Every row `top` would show: this computer's and those of
 /// `sessions.machines`, with waits on jobs settled.
 pub(crate) fn rows(ctx: &Ctx) -> Vec<Row> {
+    rows_of(ctx, &ctx.config.machines)
+}
+
+/// [`rows`] without asking any computer over SSH: this computer's and the
+/// published ones.
+pub(crate) fn rows_at_hand(ctx: &Ctx) -> Vec<Row> {
+    rows_of(ctx, &[])
+}
+
+fn rows_of(ctx: &Ctx, machines: &[String]) -> Vec<Row> {
     let mut rows = crate::sessions::top::local_rows(ctx, None);
     let config = &ctx.config;
     let now = ctx.now;
     let remote: Vec<Vec<Row>> = std::thread::scope(|sc| {
-        let hs: Vec<_> = config
-            .machines
+        let hs: Vec<_> = machines
             .iter()
             .map(|h| {
                 sc.spawn(move || {

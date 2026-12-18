@@ -11,12 +11,11 @@
 //! that matches answers; a question that matches nothing is answered with
 //! the efforts not complete.
 
-use std::collections::BTreeSet;
-
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::effort_board::{self, Effort, EffortRow, Evidence, Focus, Intent, Pr, Status};
+use crate::effort_links::{self, Index, Link, Services};
 
 /// Pull requests shown per effort, newest first.
 pub const PRS_SHOWN: usize = 3;
@@ -37,6 +36,8 @@ const COMMON: &[&str] = &[
 pub struct GraphNode {
     /// The graph's program.
     pub program: String,
+    /// The graph's file, as `dag.graphs` names it.
+    pub file: String,
     /// Node id.
     pub id: String,
     /// Title.
@@ -55,7 +56,7 @@ pub struct GraphNode {
 }
 
 /// One fact and where it was read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fact {
     /// The fact.
     pub text: String,
@@ -65,7 +66,7 @@ pub struct Fact {
 }
 
 /// What the answer is about: an effort, a pull request, a lane or a machine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Topic {
     /// `effort`, `pull request`, `lane` or `machine`.
     pub kind: String,
@@ -76,7 +77,7 @@ pub struct Topic {
 }
 
 /// The answer to one question.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     /// The question as asked.
     pub question: String,
@@ -101,8 +102,8 @@ pub struct Sources<'a> {
     pub focus: &'a [Focus],
     /// Lanes, bus posts and pull requests, uncut.
     pub ev: &'a Evidence,
-    /// The work graphs' nodes.
-    pub nodes: &'a [GraphNode],
+    /// The work graph, the zombie hunter, hunger and placement.
+    pub services: &'a Services,
     /// Now (Unix seconds).
     pub now: i64,
 }
@@ -174,18 +175,29 @@ fn pr_in_effort(ev: &Evidence, r: &EffortRow, p: &Pr) -> bool {
 }
 
 fn node_fact(n: &GraphNode) -> Fact {
-    let mut text = format!("work graph {}/{} is {}", n.program, n.id, n.outcome);
-    if let Some(stage) = &n.claim {
-        let word = match n.verified {
-            Some(true) => "verified",
-            Some(false) => "contradicted by the artifacts",
-            None => "unchecked",
-        };
-        text.push_str(&format!("; it claims {stage}, {word}"));
-    }
+    let key = effort_links::node_key(n);
     Fact {
-        text,
-        source: format!("graph {}/{}", n.program, n.id),
+        text: format!("work graph {key} is {}", effort_links::node_says(n)),
+        source: format!("graph {key}"),
+    }
+}
+
+/// A link to one of the services as a fact, its source the command that
+/// shows the item.
+fn link_fact(l: &Link, ago: &dyn Fn(i64) -> String) -> Fact {
+    let when = l.at.map_or_else(String::new, |t| format!(" {}", ago(t)));
+    let why = if l.why.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", cut(&l.why))
+    };
+    Fact {
+        text: format!("{} {}: {}{when}{why}", l.service, l.item, l.says),
+        source: if l.service == effort_links::WORK_GRAPH {
+            format!("graph {}", l.item)
+        } else {
+            l.open.clone()
+        },
     }
 }
 
@@ -195,7 +207,7 @@ fn pick(i: usize, picked: &mut Vec<usize>) {
     }
 }
 
-fn effort_topic(e: &Effort, s: &Sources<'_>, ago: &dyn Fn(i64) -> String) -> Topic {
+fn effort_topic(e: &Effort, links: &[Link], ago: &dyn Fn(i64) -> String) -> Topic {
     let row = &e.row;
     let line = format!("efforts file line {}", row.line);
     let mut facts = vec![Fact {
@@ -277,34 +289,12 @@ fn effort_topic(e: &Effort, s: &Sources<'_>, ago: &dyn Fn(i64) -> String) -> Top
             source: format!("bus {}", p.id),
         });
     }
-    let refs: BTreeSet<String> = e.prs.iter().map(pr_ref).collect();
-    for n in s.nodes.iter().filter(|n| {
-        n.id.eq_ignore_ascii_case(&row.id)
-            || owned_by_lane(&n.owner, &row.owner, &e.lanes)
-            || n.pr.as_ref().is_some_and(|p| refs.contains(p))
-    }) {
-        facts.push(node_fact(n));
-    }
+    facts.extend(links.iter().map(|l| link_fact(l, ago)));
     Topic {
         kind: "effort".into(),
         name: row.id.clone(),
         facts,
     }
-}
-
-/// Whether a graph node's owner is the row's owner lane: `lane:<name>` or
-/// a bare name by name, `session:<id>` by one of the lane's live sessions.
-fn owned_by_lane(node_owner: &str, lane: &str, sessions: &[effort_board::Lane]) -> bool {
-    if lane.is_empty() {
-        return false;
-    }
-    if let Some(id) = node_owner.strip_prefix("session:") {
-        return sessions.iter().any(|l| l.session == id);
-    }
-    node_owner
-        .strip_prefix("lane:")
-        .unwrap_or(node_owner)
-        .eq_ignore_ascii_case(lane)
 }
 
 fn by_prs(
@@ -355,7 +345,8 @@ fn by_prs(
             }
             let reference = pr_ref(p);
             facts.extend(
-                s.nodes
+                s.services
+                    .nodes
                     .iter()
                     .filter(|x| x.pr.as_deref() == Some(reference.as_str()))
                     .map(node_fact),
@@ -553,11 +544,11 @@ pub fn answer(s: &Sources<'_>, question: &str, ago: &dyn Fn(i64) -> String) -> A
             matched = "words";
         }
     }
-    topics.extend(
-        picked
-            .into_iter()
-            .map(|i| effort_topic(&efforts[i], s, ago)),
-    );
+    let links = Index::new(s.rows, s.ev, &s.services.nodes).links(s.services);
+    topics.extend(picked.into_iter().map(|i| {
+        let of = links.get(&efforts[i].row.id).map_or(&[][..], Vec::as_slice);
+        effort_topic(&efforts[i], of, ago)
+    }));
     let mut list: Vec<String> = Vec::new();
     if topics.is_empty() {
         list.extend(
@@ -651,6 +642,7 @@ pub fn html(a: &Answer) -> String {
 mod tests {
     use super::*;
     use crate::effort_board::{Lane, Post, parse};
+    use crate::effort_links::Placed;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -701,6 +693,7 @@ mod tests {
     fn nodes() -> Vec<GraphNode> {
         vec![GraphNode {
             program: "p".into(),
+            file: "p.yaml".into(),
             id: "n1".into(),
             title: "portal".into(),
             owner: "other".into(),
@@ -718,6 +711,7 @@ mod tests {
             ]
             .map(|(id, owner)| GraphNode {
                 program: "p".into(),
+                file: "p.yaml".into(),
                 id: id.into(),
                 title: "work".into(),
                 owner: owner.into(),
@@ -731,7 +725,18 @@ mod tests {
     }
 
     fn ask(question: &str) -> Answer {
-        let (efforts, evidence, graph) = (rows(), ev(), nodes());
+        let (efforts, evidence) = (rows(), ev());
+        let services = Services {
+            nodes: nodes(),
+            placed: vec![Placed {
+                lane: "lane-r".into(),
+                target: "horse".into(),
+                at: NOW - 90,
+                why: "headroom 0.40".into(),
+                ..Placed::default()
+            }],
+            ..Services::default()
+        };
         let sources = Sources {
             rows: &efforts,
             focus: &[Focus {
@@ -739,7 +744,7 @@ mod tests {
                 rows: vec!["RMF-CA".into()],
             }],
             ev: &evidence,
-            nodes: &graph,
+            services: &services,
             now: NOW,
         };
         answer(&sources, question, &ago)
@@ -795,6 +800,11 @@ mod tests {
         assert!(t.facts.iter().any(|f| f.source == "graph p/n2"));
         assert!(t.facts.iter().any(|f| f.source == "graph p/n3"));
         assert!(!t.facts.iter().any(|f| f.source == "graph p/n4"));
+        // A link to another service names the command that shows the item.
+        assert!(t.facts.iter().any(|f| {
+            f.text == "placement lane-r: placed on horse 90s ago: headroom 0.40"
+                && f.source == "foremain lane show lane-r"
+        }));
     }
 
     #[test]

@@ -23,7 +23,7 @@ button{font:inherit;background:var(--panel);color:var(--ink);border:1px solid va
 .cells{display:flex;flex-wrap:wrap;gap:3px;margin:14px 0 6px}
 .cells i,.stage i{display:inline-block;width:14px;height:14px}
 i.active{background:var(--acc)}i.queued{outline:1.5px solid var(--held);outline-offset:-1.5px}i.held{background:var(--held)}i.complete{background:var(--done)}
-section.group h2{font-size:20px;margin:26px 0 2px}
+section.group h2,section.service h2{font-size:20px;margin:26px 0 2px}
 .verdict{color:var(--mute);margin:0 0 10px}
 .card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);padding:12px 16px;margin:0 0 12px}
 .card.active{border-left-color:var(--acc)}.card.held{border-left-color:var(--held)}.card.complete{opacity:.8}
@@ -40,8 +40,9 @@ table.rows{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
 table.rows th,table.rows td{text-align:left;padding:3px 8px 3px 0;border-top:1px solid var(--line);vertical-align:top}
 td.title{color:var(--mute);max-width:60ch;overflow-wrap:anywhere}
 h4{margin:10px 0 2px;font-size:13px}
-ul.prs,ul.posts{margin:0;padding-left:18px;font-size:13px}ul.posts li{overflow-wrap:anywhere}
+ul.prs,ul.posts,ul.links{margin:0;padding-left:18px;font-size:13px}ul.posts li,ul.links li{overflow-wrap:anywhere}
 .ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.ask label{flex-basis:100%;font-size:13px;color:var(--mute)}
 .ask input{flex:1;min-width:16ch;font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:inherit}
 #answer{flex-basis:100%}.topic h3{margin:8px 0 2px;font-size:15px}.topic ul{margin:0;padding-left:18px;font-size:13px}
 .topic li{overflow-wrap:anywhere}.src{color:var(--mute);font-size:12px}.src a{color:inherit}
+.service{overflow-x:auto}.service table{min-width:720px}.service code{font-size:12px}.service tr,.card{scroll-margin-top:72px}.service tr:target{outline:2px solid var(--acc)}
