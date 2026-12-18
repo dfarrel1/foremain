@@ -147,6 +147,15 @@ pub fn lease_for(
     }
 }
 
+/// How the target starts a placed lane: what `lane start` was given.
+#[derive(Debug, Clone, Default)]
+pub struct Launch {
+    /// The harness, when not Claude Code.
+    pub harness: Option<String>,
+    /// Prepare the checkout and launcher, open no session.
+    pub no_launch: bool,
+}
+
 /// Write `lane`'s lease for `target` and its placement line, in one sync,
 /// then read the lease back (design 48.5). When another machine's lease was
 /// the one kept, this machine's placement is voided and the answer names
@@ -159,6 +168,7 @@ pub fn commit(
     target: &str,
     account: Option<&str>,
     headroom: Option<f64>,
+    launch: &Launch,
     req: &TakeRequest,
     now: i64,
     ttl: i64,
@@ -185,10 +195,14 @@ pub fn commit(
         by: store.machine.clone(),
         headroom,
         void: false,
+        harness: launch.harness.clone(),
+        no_launch: launch.no_launch,
     };
     store.write_lease(&lease)?;
     record(&dir, &entry)?;
-    store.sync()?;
+    if let Err(e) = store.sync() {
+        return Err(take_back(store, &dir, existing.as_ref(), &entry, &e));
+    }
     let held = store.read_lease(lane)?;
     if held
         .as_ref()
@@ -210,6 +224,36 @@ pub fn commit(
     Err(format!(
         "another machine placed lane {lane} first; {who} holds it now\nwhy: two machines placed it at once, and the lease pushed first is the one kept (design 48.5)\nfix: foremain lane show {lane}"
     ))
+}
+
+/// After a sync that failed: put the lease back as it was and void the
+/// placement in this machine's clone, so the next sync shares no placement
+/// the person was told failed. The message says which happened.
+fn take_back(
+    store: &Store,
+    dir: &Path,
+    existing: Option<&Lease>,
+    entry: &Placement,
+    e: &str,
+) -> String {
+    let lease = match existing {
+        Some(l) => store.write_lease(l),
+        None => store.remove_lease(&entry.lane),
+    };
+    let void = Placement {
+        void: true,
+        ..entry.clone()
+    };
+    match lease.and_then(|()| record(dir, &void)) {
+        Ok(()) => format!(
+            "{e}\nwhy: lane {} was not placed: the fleet store did not sync, and its lease and placement were taken back in this machine's clone\nfix: run foremain fleet sync to see why the store does not sync, then try again",
+            entry.lane
+        ),
+        Err(u) => format!(
+            "{e}\nwhy: the placement of lane {} on {} could not be taken back ({u}), so it stands in this machine's clone and the next fleet sync shares it\nfix: foremain lane show {}; foremain lane release {} on {} if it should not run",
+            entry.lane, entry.target, entry.lane, entry.lane, entry.target
+        ),
+    }
 }
 
 /// The bus line for a placement, on the `capacity` topic (design 48.6).
@@ -380,6 +424,8 @@ mod tests {
             by: by.into(),
             headroom: None,
             void: false,
+            harness: None,
+            no_launch: false,
         };
         record(d.path(), &p("host-b", 3)).unwrap();
         record(d.path(), &p("host-a", 2)).unwrap();

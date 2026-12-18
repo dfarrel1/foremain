@@ -8,6 +8,7 @@ use foremain_core::fleet::{self, FleetConfig, Lease, TakeRequest, Taken};
 use foremain_core::placement::Kind;
 
 use crate::fleet_cmd::Store;
+use crate::fleet_failover::Claim;
 use crate::repo::{Ctx, Io};
 use crate::say;
 
@@ -228,6 +229,13 @@ fn start(
         .read_lease(lane)?
         .ok_or_else(|| format!("lane {lane} has no lease after the take"))?;
     let sctx = crate::sessions::ctx::Ctx::from_repo(ctx)?;
+    // A person may start a generation that started before; only a start
+    // under way stops this one.
+    let claim = match crate::fleet_failover::claim_start(&sctx, &lease)? {
+        Claim::Ours(c) => Some(c),
+        Claim::Started => None,
+        Claim::Starting => return Err(starting_now(lane, &lease)),
+    };
     let harness = m
         .get_one::<String>("harness")
         .map_or("claude-code", String::as_str);
@@ -239,9 +247,19 @@ fn start(
         !m.get_flag("no-launch"),
         None,
     )?;
-    crate::fleet_failover::mark_started(&sctx, &lease);
+    if let Some(c) = claim {
+        c.started();
+    }
     started_lines(&s, io);
     Ok(())
+}
+
+/// The refusal while another process starts `lane` here.
+fn starting_now(lane: &str, lease: &Lease) -> String {
+    format!(
+        "lane {lane} (generation {}) is being started here by another process, most likely the keeper\nwhy: a lane generation starts once on a machine (design 48.5)\nfix: foremain lane show {lane}",
+        lease.generation
+    )
 }
 
 fn started_lines(s: &crate::fleet_failover::Started, io: &mut Io<'_>) {
@@ -336,6 +354,10 @@ fn placed_start(
         };
         (to, a.account, a.headroom)
     };
+    let launch = crate::place::Launch {
+        harness: m.get_one::<String>("harness").cloned(),
+        no_launch: m.get_flag("no-launch"),
+    };
     let placed = crate::place::commit(
         store,
         lane,
@@ -343,6 +365,7 @@ fn placed_start(
         &target,
         account.as_deref(),
         headroom,
+        &launch,
         &req,
         now,
         ttl,
@@ -357,18 +380,41 @@ fn placed_start(
         );
         return Ok(());
     }
-    let harness = m
-        .get_one::<String>("harness")
-        .map_or("claude-code", String::as_str);
+    start_placed_here(&sctx, store, &placed, &launch, account.as_deref(), io)
+}
+
+/// Start a lane placed on this machine, unless the keeper's pass took the
+/// start first: it may have seen the placement before this point, and the
+/// claim lets one of the two start it (design 48.5).
+fn start_placed_here(
+    sctx: &crate::sessions::ctx::Ctx,
+    store: &Store,
+    placed: &crate::place::Placed,
+    launch: &crate::place::Launch,
+    account: Option<&str>,
+    io: &mut Io<'_>,
+) -> Result<(), String> {
+    let lane = &placed.lease.lane;
+    let claim = match crate::fleet_failover::claim_start(sctx, &placed.lease)? {
+        Claim::Ours(c) => c,
+        Claim::Starting | Claim::Started => {
+            say!(
+                io.out,
+                "the keeper on {} took this start; foremain lane show {lane} shows where it stands",
+                store.machine
+            );
+            return Ok(());
+        }
+    };
     let s = crate::fleet_failover::start_lane(
-        &sctx,
+        sctx,
         store,
         &placed.lease,
-        harness,
-        !m.get_flag("no-launch"),
-        account.as_deref(),
+        launch.harness.as_deref().unwrap_or("claude-code"),
+        !launch.no_launch,
+        account,
     )?;
-    crate::fleet_failover::mark_started(&sctx, &placed.lease);
+    claim.started();
     started_lines(&s, io);
     Ok(())
 }

@@ -518,6 +518,8 @@ pub fn pass(
             by: String::new(),
             headroom: a.headroom,
             void: false,
+            harness: None,
+            no_launch: false,
         });
         cards.push(Card {
             kind: Kind::Start,

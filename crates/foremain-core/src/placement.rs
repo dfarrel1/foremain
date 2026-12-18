@@ -57,6 +57,12 @@ pub struct Placement {
     /// lease another machine wrote at the same time was the one kept.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub void: bool,
+    /// The harness the target starts the lane in; absent means Claude Code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// The target prepares the checkout and launcher and opens no session.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_launch: bool,
 }
 
 /// Whether the lane has a lease yet.
@@ -209,6 +215,14 @@ pub fn standing(register: &[Placement]) -> Vec<&Placement> {
     newest.into_values().collect()
 }
 
+/// True when the target's heartbeat, taken after `p`, shows its session.
+fn shown(p: &Placement, machines: &[MachineFile]) -> bool {
+    machines
+        .iter()
+        .find(|m| m.machine == p.target)
+        .is_some_and(|m| m.at > p.at && shows_lane(m, &p.lane))
+}
+
 /// Whether a standing placement still counts on its target at `now`
 /// (design 48.3): for its first five minutes, and after that until the
 /// target's heartbeat shows its session, for at most `rules.start_secs`.
@@ -223,11 +237,7 @@ pub fn pending(
     if age < PENDING_SECS {
         return Ok(true);
     }
-    let shown = machines
-        .iter()
-        .find(|m| m.machine == p.target)
-        .is_some_and(|m| m.at > p.at && shows_lane(m, &p.lane));
-    if shown {
+    if shown(p, machines) {
         return Ok(false);
     }
     if age <= rules.start_secs {
@@ -277,7 +287,9 @@ pub fn place(
                 .or_default() += r.sessions;
         }
     }
-    for p in &counted {
+    // A placement adds to its account only until the target's heartbeat
+    // shows its session, which the account's count then holds.
+    for p in counted.iter().filter(|p| !shown(p, machines)) {
         if let Some(a) = &p.account {
             *sessions.entry(account_key(&p.target, a)).or_default() += 1;
         }
@@ -598,6 +610,8 @@ pub fn place_all(
                     by: by.to_owned(),
                     headroom: a.headroom,
                     void: false,
+                    harness: None,
+                    no_launch: false,
                 });
             }
             a
@@ -701,6 +715,8 @@ mod tests {
             by: "host-a".into(),
             headroom: Some(0.5),
             void: false,
+            harness: None,
+            no_launch: false,
         }
     }
 
@@ -844,6 +860,23 @@ mod tests {
         );
         let a = place("l3", Kind::New, &ms, &[old], &r, NOW);
         assert_eq!(a.not_started.len(), 1);
+    }
+
+    #[test]
+    fn a_young_placement_adds_to_its_account_only_until_its_session_shows() {
+        // Two lanes an account; the heartbeat counts l1's session on it.
+        let r = Rules {
+            lanes_per_account: 2,
+            ..rules()
+        };
+        let mut ms = vec![machine("host-a", 16, 1.6, 1, &[("a", 10.0, 1)])];
+        let reg = [placed("l1", "host-a", "a", NOW - 100)];
+        assert_eq!(place("l2", Kind::New, &ms, &reg, &r, NOW).to, None);
+        let shown: crate::session_view::Row = serde_json::from_value(row("l1", "busy")).unwrap();
+        ms[0].top.sessions.push(shown);
+        let a = place("l2", Kind::New, &ms, &reg, &r, NOW);
+        assert_eq!(a.to.as_deref(), Some("host-a"));
+        assert_eq!(a.machines[0].pending, 1, "headroom still counts it");
     }
 
     #[test]

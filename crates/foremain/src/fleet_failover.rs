@@ -663,15 +663,108 @@ fn propose_and_offer(
     Ok(log)
 }
 
-/// Record that `lease`'s generation started here, so the keeper does not
-/// start it a second time.
-pub fn mark_started(ctx: &crate::sessions::ctx::Ctx, lease: &Lease) {
-    let marks = ctx.keeper_dir().join("fleet-started");
-    let _ = foremain_sys::fsx::ensure_private_dir(&marks);
-    let _ = std::fs::write(
-        marks.join(format!("{}-{}", lease.lane, lease.generation)),
-        b"",
-    );
+/// Where a lease generation's start lock and started mark live.
+fn start_marks(ctx: &crate::sessions::ctx::Ctx) -> PathBuf {
+    ctx.keeper_dir().join("fleet-started")
+}
+
+/// Who holds a lease generation's start here.
+#[derive(Debug)]
+pub enum Claim {
+    /// This process: start the lane, then call [`StartClaim::started`].
+    Ours(StartClaim),
+    /// Another live process is starting it now.
+    Starting,
+    /// It started here already.
+    Started,
+}
+
+/// The claim on starting one lease generation on this machine: a file
+/// created only when absent, holding the claiming process's id. A person's
+/// `lane start` and the keeper's pass both take it, so the lane starts
+/// once. Dropping it without [`StartClaim::started`] removes the file and
+/// leaves the generation for the keeper to try again; the file of a
+/// process that died is taken over.
+#[derive(Debug)]
+pub struct StartClaim {
+    starting: PathBuf,
+    mark: PathBuf,
+    taken_at: String,
+}
+
+impl StartClaim {
+    /// Record that the generation started; dropping lets the claim go.
+    pub fn started(self) {
+        let _ = std::fs::write(&self.mark, self.taken_at.as_bytes());
+    }
+}
+
+impl Drop for StartClaim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.starting);
+    }
+}
+
+/// Create `path` holding this process's id; false when it exists.
+fn create_claim(path: &Path) -> Result<bool, String> {
+    use std::io::Write as _;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut f) => f
+            .write_all(std::process::id().to_string().as_bytes())
+            .map(|()| true)
+            .map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Claim the start of `lease`'s generation here. The mark holds the lease's
+/// `taken_at`, so a lane released and taken again at the same generation is
+/// a new start; an empty mark, as written before, counts as started.
+pub fn claim_start(ctx: &crate::sessions::ctx::Ctx, lease: &Lease) -> Result<Claim, String> {
+    let marks = start_marks(ctx);
+    foremain_sys::fsx::ensure_private_dir(&marks)
+        .map_err(|e| format!("{}: {e}", marks.display()))?;
+    let name = format!("{}-{}", lease.lane, lease.generation);
+    let starting = marks.join(format!("{name}.starting"));
+    if !create_claim(&starting)? {
+        let holder = std::fs::read_to_string(&starting).unwrap_or_default();
+        let alive = holder
+            .trim()
+            .parse::<i64>()
+            .is_ok_and(crate::tools::procs_pid_alive);
+        // A claim still being written has no id yet for a moment.
+        let writing = holder.is_empty()
+            && std::fs::metadata(&starting)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|d| d < Duration::from_secs(10));
+        if alive || writing {
+            return Ok(Claim::Starting);
+        }
+        if std::fs::read_to_string(&starting).ok().as_ref() == Some(&holder) {
+            let _ = std::fs::remove_file(&starting);
+        }
+        if !create_claim(&starting)? {
+            return Ok(Claim::Starting);
+        }
+    }
+    let claim = StartClaim {
+        starting,
+        mark: marks.join(&name),
+        taken_at: lease.taken_at.clone(),
+    };
+    if let Ok(was) = std::fs::read_to_string(&claim.mark)
+        && (was.is_empty() || was == lease.taken_at)
+    {
+        return Ok(Claim::Started);
+    }
+    Ok(Claim::Ours(claim))
 }
 
 /// Start each lane leased here by a move or a placement (design 48.5) that
@@ -683,7 +776,7 @@ fn start_moved_lanes(
     launch: bool,
 ) -> Vec<String> {
     let mut log = Vec::new();
-    let marks = ctx.keeper_dir().join("fleet-started");
+    let marks = start_marks(ctx);
     let register = crate::place::register(&crate::place::register_dir(Some(store), &ctx.state))
         .unwrap_or_else(|e| {
             log.push(format!("fleet: placements register: {e}"));
@@ -697,15 +790,23 @@ fn start_moved_lanes(
         if l.move_id.is_none() && placed.is_none() {
             continue;
         }
-        let mark = marks.join(format!("{}-{}", l.lane, l.generation));
-        if mark.exists() {
-            continue;
-        }
-        let _ = foremain_sys::fsx::ensure_private_dir(&marks);
+        let claim = match claim_start(ctx, &l) {
+            Ok(Claim::Ours(c)) => c,
+            Ok(Claim::Starting | Claim::Started) => continue,
+            Err(e) => {
+                log.push(format!("fleet: lane {}: {e}", l.lane));
+                continue;
+            }
+        };
+        // A placement carries how `lane start` asked for it to start.
         let account = placed.and_then(|p| p.account.as_deref());
-        match start_lane(ctx, store, &l, "claude-code", launch, account) {
+        let harness = placed
+            .and_then(|p| p.harness.as_deref())
+            .unwrap_or("claude-code");
+        let launch = launch && !placed.is_some_and(|p| p.no_launch);
+        match start_lane(ctx, store, &l, harness, launch, account) {
             Ok(s) => {
-                let _ = std::fs::write(&mark, b"");
+                claim.started();
                 log.push(format!(
                     "fleet: started lane {} in {}",
                     l.lane,
@@ -742,6 +843,79 @@ mod tests {
             .status()
             .unwrap();
         assert!(ok.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn a_keeper_pass_during_a_persons_start_leaves_the_lane_to_it() {
+        let t = tempfile::tempdir().unwrap();
+        let ctx = crate::sessions::ctx::Ctx {
+            home: t.path().to_path_buf(),
+            state: t.path().join("state"),
+            env: foremain_bus::Env::from_pairs(std::iter::empty::<(&str, &str)>()),
+            now: 1_000_000,
+            machine: "host-a".into(),
+            config: crate::sessions::ctx::SessionsConfig::default(),
+            probe: Box::new(crate::sessions::ctx::System),
+            user_config: std::sync::OnceLock::new(),
+        };
+        let store = Store {
+            dir: t.path().join("clone"),
+            repo: String::new(),
+            branch: "foremain/fleet".into(),
+            machine: "host-a".into(),
+        };
+        // A lane leased here by a move, as the keeper starts; it names no
+        // repository, so the keeper's start fails at once.
+        let (mut l, _) = fleet::take(
+            None,
+            "host-a",
+            "l1",
+            &fleet::TakeRequest::default(),
+            999_000,
+            600,
+        )
+        .unwrap();
+        l.move_id = Some("m1".into());
+        store.write_lease(&l).unwrap();
+        let tried = |log: &[String]| log.iter().any(|x| x.contains("lane l1 did not start"));
+
+        // The person's start holds the claim: the keeper's pass leaves it.
+        let Claim::Ours(person) = claim_start(&ctx, &l).unwrap() else {
+            panic!("the first claim is the person's")
+        };
+        assert!(matches!(claim_start(&ctx, &l), Ok(Claim::Starting)));
+        assert_eq!(
+            start_moved_lanes(&ctx, &store, &[], false),
+            Vec::<String>::new()
+        );
+        // A start that failed lets it go: the keeper tries on its next pass.
+        drop(person);
+        assert!(tried(&start_moved_lanes(&ctx, &store, &[], false)));
+        // A start that worked marks it: neither starts it again.
+        let c = match claim_start(&ctx, &l).unwrap() {
+            Claim::Ours(c) => c,
+            other => panic!("free after the keeper's failed start: {other:?}"),
+        };
+        c.started();
+        assert!(matches!(claim_start(&ctx, &l), Ok(Claim::Started)));
+        assert_eq!(
+            start_moved_lanes(&ctx, &store, &[], false),
+            Vec::<String>::new()
+        );
+        // The claim of a process that died is taken over.
+        let starting = start_marks(&ctx).join("l1-1.starting");
+        let mut later = l.clone();
+        later.taken_at = foremain_core::time::utc_seconds(1_000_400);
+        std::fs::write(&starting, i32::MAX.to_string()).unwrap();
+        assert!(matches!(claim_start(&ctx, &later), Ok(Claim::Ours(_))));
+        assert!(!starting.exists(), "dropped, the claim is gone");
+        // The same generation taken again later is a new start; an empty
+        // mark, as written before, still counts as started.
+        let mut again = l.clone();
+        again.taken_at = foremain_core::time::utc_seconds(1_000_500);
+        assert!(matches!(claim_start(&ctx, &again), Ok(Claim::Ours(_))));
+        std::fs::write(start_marks(&ctx).join("l1-1"), b"").unwrap();
+        assert!(matches!(claim_start(&ctx, &again), Ok(Claim::Started)));
     }
 
     #[test]
