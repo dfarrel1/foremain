@@ -56,7 +56,7 @@ pub struct GraphNode {
 }
 
 /// One fact and where it was read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fact {
     /// The fact.
     pub text: String,
@@ -66,7 +66,7 @@ pub struct Fact {
 }
 
 /// What the answer is about: an effort, a pull request, a lane or a machine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Topic {
     /// `effort`, `pull request`, `lane` or `machine`.
     pub kind: String,
@@ -77,7 +77,7 @@ pub struct Topic {
 }
 
 /// The answer to one question.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     /// The question as asked.
     pub question: String,

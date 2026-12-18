@@ -225,8 +225,6 @@ struct Reading {
     allowed: Allowed,
     /// Machines up.
     up: u32,
-    /// Ready work; `None` when no program is configured.
-    ready: Option<Vec<Ready>>,
     report: Report,
     /// The heartbeats, placements and rules it was placed by.
     placed: crate::place::Inputs,
@@ -269,7 +267,6 @@ fn reading(
         entries,
         allowed,
         up,
-        ready,
         report,
         placed,
         unread,
@@ -278,21 +275,19 @@ fn reading(
 
 /// What hunger proposes and why the rest of the ready work waits, in the
 /// plain facts the effort board links (design 50.5).
-fn proposals(report: &Report, ready: Option<&[Ready]>) -> Vec<Proposal> {
+fn proposals(report: &Report) -> Vec<Proposal> {
     let cards = report.cards.iter().map(|c| Proposal {
         kind: c.kind.word().to_owned(),
         subject: c.subject.clone(),
         place: c.machine.clone(),
         why: c.why.clone(),
     });
-    let waits = goldilocks::waits(report, ready.unwrap_or_default())
-        .into_iter()
-        .map(|(subject, why)| Proposal {
-            kind: WAITS.into(),
-            subject,
-            place: None,
-            why,
-        });
+    let waits = report.waits.iter().map(|(subject, why)| Proposal {
+        kind: WAITS.into(),
+        subject: subject.clone(),
+        place: None,
+        why: why.clone(),
+    });
     cards.chain(waits).collect()
 }
 
@@ -303,7 +298,7 @@ pub(crate) fn for_links(sctx: &SCtx) -> Result<(Vec<Proposal>, Vec<Placed>), Str
     let (fleet, store, limits) = parts(sctx, &user)?;
     let r = reading(sctx, &fleet, store.as_ref(), &limits)?;
     Ok((
-        proposals(&r.report, r.ready.as_deref()),
+        proposals(&r.report),
         crate::place::placed(&r.placed, sctx.now),
     ))
 }
@@ -315,7 +310,6 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
         entries: all,
         allowed,
         up,
-        ready,
         report,
         placed,
         unread,
@@ -323,7 +317,7 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let current = all.last();
     let pending = crate::place::pending_lines(&placed, now);
     let back = crate::status_links::back(&p.sctx, |i| {
-        proposals(&report, ready.as_deref())
+        proposals(&report)
             .into_iter()
             .map(|x| (x.subject.clone(), i.of_name(&x.subject)))
             .chain(

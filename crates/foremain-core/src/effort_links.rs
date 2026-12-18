@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::effort_ask::GraphNode;
 use crate::effort_board::{self, Board, EffortRow, Evidence};
@@ -79,7 +79,7 @@ pub struct Services {
 }
 
 /// One link from an effort to an item of a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Link {
     /// `work graph`, `zombie hunter`, `hunger` or `placement`.
     pub service: String,
@@ -89,7 +89,7 @@ pub struct Link {
     pub says: String,
     /// Why. It may carry ages and loads that change on every read
     /// ([`Link::why_is_steady`]), so the page's digest leaves those out.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,
     /// When it happened (Unix seconds), where the service records it.
     #[serde(skip_serializing_if = "Option::is_none")]
