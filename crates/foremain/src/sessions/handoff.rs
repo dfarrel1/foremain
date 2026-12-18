@@ -454,7 +454,10 @@ pub fn cmd(ctx: &super::ctx::Ctx, m: &clap::ArgMatches) -> std::process::ExitCod
         &new_sid,
         &resume_prompt(&note),
     );
-    let script = foremain_core::recover::launcher_script(&cwd, &argv, None, config_dir.as_deref());
+    let script = foremain_core::recover::with_session(
+        &foremain_core::recover::launcher_script(&cwd, &argv, None, config_dir.as_deref()),
+        &new_sid,
+    );
     let launch = ctx.launch_dir().join(format!("handoff-{new_sid}.sh"));
     let restart = !m.get_flag("no-restart");
     if m.get_flag("dry-run") {

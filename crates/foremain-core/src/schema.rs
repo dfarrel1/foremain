@@ -92,6 +92,8 @@ pub enum Output {
     FleetStatus,
     /// `foremain hunger --json`.
     Hunger,
+    /// `foremain hunt --json`.
+    Hunt,
     /// `foremain lane list --json`.
     LaneList,
     /// `foremain lane place --json`.
@@ -124,6 +126,7 @@ impl Output {
         Self::NoPersonal,
         Self::FleetStatus,
         Self::Hunger,
+        Self::Hunt,
         Self::LaneList,
         Self::LanePlace,
         Self::PeripheralFleet,
@@ -146,6 +149,7 @@ impl Output {
             Self::NoPersonal => "no-personal-report",
             Self::FleetStatus => "fleet-status",
             Self::Hunger => "hunger",
+            Self::Hunt => "hunt",
             Self::LaneList => "lane-list",
             Self::LanePlace => "lane-place",
             Self::PeripheralFleet => "peripheral-fleet",
@@ -169,6 +173,7 @@ impl Output {
             | Self::NoPersonal
             | Self::FleetStatus
             | Self::Hunger
+            | Self::Hunt
             | Self::LaneList
             | Self::LanePlace
             | Self::PeripheralFleet

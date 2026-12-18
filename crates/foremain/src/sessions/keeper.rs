@@ -292,6 +292,7 @@ pub fn run(
     let mut last_fleet_store: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
+    let mut last_hunt: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -319,6 +320,11 @@ pub fn run(
                     }
                 }
                 drive_and_graph_pass(&ctx, &mut last_dag);
+                // The processes each session started, for the zombie
+                // hunter (design 49.3).
+                if let Some(l) = crate::hunt_cmd::keeper_pass(&ctx, &mut last_hunt) {
+                    eprintln!("keeper: {l}");
+                }
                 if let Some(bus) = ctx.config.bus.clone()
                     && last_publish.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
