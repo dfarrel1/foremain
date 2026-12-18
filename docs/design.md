@@ -4424,14 +4424,16 @@ A new install has no setting, which is `off`. `hunger set <level>` starts from t
 
 | Key | Meaning | Default |
 |---|---|---|
-| `max_machines` | most work machines | none: no machine is added beyond those up |
+| `max_machines` | most work machines, counting every one that is up, not only those goldilocks added | none: no machine is added beyond those up |
 | `max_lanes_per_account` | most live sessions on one account | none: the level's value |
 | `accounts` | the accounts new lanes may use | empty: every signed-in account |
-| `spend_cap_usd` | monthly spend on added machines, US dollars | none: no machine is added |
+| `spend_cap_usd` | monthly spend on all work machines, US dollars (below) | none: no machine is added |
 | `burst_windows` | UTC windows such as `22:00-06:00` in which `high` starts lanes in bursts | none |
 | `idle_after` | how long a session is idle before a hand-off or stop is proposed | `2h` |
 | `band` | `low` and `high` load per core | `0.4` and `0.9` |
 | `machine_bands` | a machine's own band, by name | none |
+
+**Spend** is read from what each work machine declares: its instance type's hourly price in the deployment's work-host module, times the hours it has been up this month, summed over all work machines. In shadow mode a pass proposes `add machine` only when a cap is set; comparing that spend with the cap comes with acting (46.6).
 
 A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap, a band whose `low` is not under its `high`) is refused with its key named.
 
@@ -4464,8 +4466,10 @@ Each kind of capacity is changed through one provider interface, so the decision
 | Capacity | Provider | What goldilocks sets |
 |---|---|---|
 | lanes on machines that are up | `foremain lane start` (45.4) and a matching stop on every machine | which ready item starts on which machine and account; which idle session is handed off or stopped |
-| work machines | a Terraform module and an Ansible role in foremAIn, instantiated with the deployment's values in its own repository | how many work machines run, between none added and `max_machines`, under `spend_cap_usd` |
+| work machines | a Terraform module and an Ansible role that the deployment vendors from a foremAIn release, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
 | CI runners | the deployment's runner pool, which scales itself on its queue length | the pool's floor and ceiling only |
 | teams | the team directory (20) | which teams' accounts new lanes may use |
+
+**Work machines are changed through the deployment's repository.** Goldilocks holds no cloud credentials. To add or remove a machine it opens a change in the deployment's repository that adds or removes one work-host instance, and stops there: a person reviews and applies it. Every machine it adds sets `retire_after`. To remove a machine it first proposes stopping it with its disk kept; it proposes destroying the machine only once `retire_after` has passed or a person says to.
 
 Acting keeps every rule of 46.4: a session holding open work is handed off before it is stopped and is never closed with work on it; an added machine needs both limits set; bursts only as the level allows. Each action is recorded with the card it carried out. The page is one status view with the level as a single control and the limits it implies beside it, in the house style, light and dark.

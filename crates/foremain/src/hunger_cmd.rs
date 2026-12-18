@@ -78,7 +78,7 @@ pub fn command() -> Command {
                         .long("spend-cap")
                         .value_name("USD")
                         .value_parser(clap::value_parser!(f64))
-                        .help("Monthly spend on added machines, under the deployment's cap"),
+                        .help("Monthly spend on all work machines, under the deployment's cap"),
                 ),
         )
         .subcommand(

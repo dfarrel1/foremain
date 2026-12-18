@@ -96,13 +96,15 @@ impl Level {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
-    /// Most work machines; none is added beyond those up when absent.
+    /// Most work machines, counting every one that is up; none is added
+    /// beyond those up when absent.
     pub max_machines: Option<u32>,
     /// Most live sessions on one account.
     pub max_lanes_per_account: Option<u32>,
     /// The accounts new lanes may use; every signed-in account when empty.
     pub accounts: Vec<String>,
-    /// Monthly spend on added machines, US dollars; none is added without it.
+    /// Monthly spend on all work machines, US dollars (design 46.3); none is
+    /// added without it.
     pub spend_cap_usd: Option<f64>,
     /// UTC windows (`22:00-06:00`) in which `high` may start lanes in bursts.
     pub burst_windows: Vec<String>,
@@ -205,7 +207,7 @@ fn check_cap(key: &str, v: Option<f64>) -> Result<(), String> {
 /// Values set on their own, in place of the level's.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Overrides {
-    /// Most work machines.
+    /// Most work machines, counting every one that is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_machines: Option<u32>,
     /// Most live sessions on one account.
@@ -217,7 +219,7 @@ pub struct Overrides {
     /// Whether lanes may start in bursts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burst: Option<bool>,
-    /// Monthly spend on added machines, US dollars.
+    /// Monthly spend on all work machines, US dollars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_cap_usd: Option<f64>,
 }
@@ -347,7 +349,7 @@ pub struct Allowed {
     pub accounts: Option<Vec<String>>,
     /// Lanes may start in bursts now.
     pub burst: bool,
-    /// Monthly spend on added machines, US dollars.
+    /// Monthly spend on all work machines, US dollars.
     pub spend_cap_usd: Option<f64>,
     /// Each value the deployment's limits lowered, in words.
     pub held: Vec<String>,
