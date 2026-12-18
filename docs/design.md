@@ -4107,7 +4107,7 @@ GitHub reads use the read token in the environment variable `dag.token_env` name
 | 4. Observe | For each ready node (every dependency done, itself not done): its artifacts since it became ready, from the readers (43.5) |
 | 5. Decide | One outcome per ready node (43.6) |
 | 6. Act | Granted actions; suggestions (43.7); every action and outcome change is a line in the audit log |
-| 7. Write | The state, `status.json` for `dag status` and lens, and one bus line on topic `dag` when an outcome changed |
+| 7. Write | The state, `status.json` for `dag status` and lens, and one bus line on topic `dag` when an outcome changed. A graph with `grants: []` posts nothing: its outcome changes are in the audit log and `status.json` only |
 
 ### 43.4 Critical path and times
 
